@@ -1131,6 +1131,12 @@ async fn browser_pane_asks_in_the_chat_as_long_as_a_page_waits_for_the_person() 
   }
   // It is still the page that has to be answered.
   answered.answer(true);
+  window.waits_until(call, PersonHas::AnsweredThePage).await;
+  let mut answered = question_in_a_page(&mut chat).await;
+  // They have taken the page over meanwhile.
+  window.waits(call, true).await;
+  soon(answered.withdrawn()).await;
+  chat.nobody_is_asked();
   window.waits_until(call, PersonHas::LeftThePage).await;
   let mut left = question_in_a_page(&mut chat).await;
   window.waits(call, false).await;

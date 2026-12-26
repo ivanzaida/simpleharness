@@ -257,8 +257,8 @@ fn browser_real_page_says_whether_you_write_in_it() {
   let port = site.address().rsplit_once(':').unwrap().1.to_owned();
   let mut real = Real::shows(&stage, &folder, &site.page(&format!("/fields?localhost:{port}")));
   let runtime = runtime();
-  let is_in_a_field = |real: &Real<'_>| runtime.block_on(real.page().has_focus_in_a_field()).unwrap();
-  assert!(!is_in_a_field(&real));
+  let is_used = |real: &Real<'_>| runtime.block_on(real.page().is_used_by_keys()).unwrap();
+  assert!(!is_used(&real));
   for (place, (what, takes_letters)) in [
     ("a line", true),
     ("lines", true),
@@ -268,14 +268,89 @@ fn browser_real_page_says_whether_you_write_in_it() {
     ("a frame of another site", true),
     ("a checkbox", false),
     ("a button", false),
-    ("a line that cannot be changed", false),
+    ("a line that cannot be changed", true),
     ("words", false),
   ]
   .into_iter()
   .enumerate()
   {
     real.presses(30.0, 50.0 * place as f32 + 20.0);
-    assert_eq!(is_in_a_field(&real), takes_letters, "{what}");
+    assert_eq!(is_used(&real), takes_letters, "{what}");
   }
+
+  real.presses(30.0, 320.0);
+  for (key, what) in [("Tab", "a button"), ("Shift+Tab", "a checkbox")] {
+    real.own.screen.key(key);
+    real.rests();
+    assert!(is_used(&real), "{what} by keyboard");
+  }
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_leaves_you_the_button_that_you_have_come_to_by_tab() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/presses"));
+  real.presses(60.0, 30.0);
+  for key in ["Tab", "Shift+Tab"] {
+    real.own.screen.key(key);
+    real.rests();
+  }
+  real.thinks();
+  let own = real.site.clone();
+  let elsewhere = click("Far from it");
+  let call = real.own.asks(&who("Codex"), Some((real.number, &own)), elsewhere);
+  real.until("it waits until the person has left the button", |real| {
+    real.own.screen.wait(Duration::from_millis(100));
+    real.own.waits_until(call) == Some(PersonHas::LeftThePage)
+  });
+  let presses_it = |real: &mut Real<'_>, times: &str| {
+    real.own.screen.key("Enter");
+    real.rests();
+    let looked = real.look();
+    assert!(looked.contains(times), "{times}: {looked}");
+  };
+  presses_it(&mut real, "Pressed 2");
+  assert_eq!(real.own.answer(call), None);
+  real.own.screen.click(TEXT);
+  real.own.answers(call).unwrap();
+  real.own.screen.key("F6");
+  real.rests();
+  assert!(runtime().block_on(real.page().is_used_by_keys()).unwrap());
+  presses_it(&mut real, "Pressed 3");
+  drop(real);
+}
+
+#[test]
+fn browser_real_page_that_wants_to_close_stays_once_you_have_sent_it_elsewhere() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/fares"));
+  real
+    .own
+    .screen
+    .desk
+    .show_beside(&Url::parse(&site.page("/links")).unwrap());
+  real.rests();
+  real.presses(50.0, 170.0);
+  let is_there = |real: &Real<'_>, path: &str| real.page().address().get_untracked() == site.page(path);
+  real.until("the link has opened a window", |real| {
+    real.own.tabs() == 3 && is_there(real, "/closes") && !real.page().loads().get_untracked()
+  });
+  let page = std::sync::Arc::downgrade(&real.page());
+  real.own.screen.click("browser-address");
+  real.own.screen.key("Ctrl+A");
+  let wants = |real: &mut Real<'_>| real.page().wants_to_close().get_untracked();
+  real.until("it wants to close", wants);
+  real.own.screen.write(&site.page("/opened"));
+  real.own.screen.key("Enter");
+  real.until("it is there", |real| real.page().title().get_untracked() == "Opened");
+  real.thinks();
+  assert!(is_there(&real, "/opened") && real.own.tabs() == 3 && page.strong_count() > 0);
+
+  real.presses(150.0, 150.0);
+  real.until("a script of the next page has closed it", |real| real.own.tabs() == 2);
+  assert_eq!(page.strong_count(), 0);
   drop(real);
 }

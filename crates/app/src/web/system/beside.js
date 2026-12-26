@@ -35,23 +35,23 @@
       const isClosed = of.isClosedFrame(element) || secretsOf(element)?.closed().includes(element);
       if (isClosed || (name.includes("-") && !element.shadowRoot) || name === "canvas") return true;
       if (of.edits(element) || element.ownerDocument.designMode === "on") return true;
-      return of.isField(of.kindOf(element) ?? "") && element.readOnly !== true;
+      return of.isField(of.kindOf(element) ?? "");
     };
-    let leftIn = null;
+    let leftAt = null;
     return {
-      hasFocusInAField() {
+      isUsedByKeys() {
         const front = of.whatHasFocus();
-        return front !== null && takesLetters(front);
+        return front !== null && (takesLetters(front) || of.matches(front, ":focus-visible"));
       },
       remembersTheFocus() {
         const front = of.whatHasFocus();
-        leftIn = front && takesLetters(front) ? new WeakRef(front) : null;
+        leftAt = front && front !== of.bodyOf(front.ownerDocument) ? new WeakRef(front) : null;
         return { done: true };
       },
       leadsTheFocusBack() {
-        const field = leftIn?.deref();
-        leftIn = null;
-        if (field && of.isVisible(field)) field.focus();
+        const front = leftAt?.deref();
+        leftAt = null;
+        if (front && of.isVisible(front)) front.focus();
         return { done: true };
       },
       ratio: () => devicePixelRatio,

@@ -526,15 +526,15 @@ impl Hands<'_> {
             if let Some(id) = id {
               self.person_has_it(id);
             }
-            if let Some(until) = until {
+            asked = until.map(|until| {
               let who = guard.who();
               let in_page = AskedInPage {
                 call: call.number,
                 site: site.clone(),
                 words: goes_on_once(until, &who.agent),
               };
-              asked = Some(Box::pin(pane.questions.ask_in_page(who, in_page)));
-            }
+              Box::pin(pane.questions.ask_in_page(who, in_page))
+            });
           }
         }
       }

@@ -1456,6 +1456,19 @@ desk.call("page_go", json!({"address": "reload"})).await?; // the server hears t
 
 Mend: ask with a `Request` of its own, or load the address with GET.
 
+### A page that has wanted to close can never say so again
+
+`WebPage::close_wanted` becomes true with the first `close()` and stays so (`src/lib.rs:332`), also once somebody has sent the page
+elsewhere instead. The next page in it then closes itself without a word. By reading alone.
+
+```rust
+page.eval("close()").await?;
+page.go("https://example.com/next");
+assert!(!page.close_wanted().get_untracked()); // still true, and the `close()` of the next page changes nothing
+```
+
+Mend: set it back once another document has come. Until then the app writes `false` into the signal.
+
 ### A temporary profile leaves an empty page behind
 
 For each profile the engine keeps a page of its own, so that its data can be reached, until the browser ends. An app that gives each page

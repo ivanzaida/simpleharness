@@ -332,7 +332,6 @@ impl Work {
       if is_theirs != keeps_out.is_some() {
         keeps_out = is_theirs.then(|| at.hands.keeps_agents_out(Because::HasTheirFocus));
       }
-      self.is_waiting(true, self.until);
       let until = match is_theirs {
         true => Some(PersonHas::LeftThePage),
         false => at.hands.waits_until(),
@@ -340,9 +339,16 @@ impl Work {
       let now = self.clock.passed();
       needs_since = until.map(|_| needs_since.unwrap_or(now));
       let rests = needs_since.map(|since| REST.saturating_sub(now.saturating_sub(since)));
-      if rests == Some(Duration::ZERO) {
-        self.is_waiting(true, until);
-        is_shown = is_shown || until != Some(PersonHas::AnsweredThePage) || self.shows_where_it_asks(at);
+      let has_to_ask = rests == Some(Duration::ZERO);
+      let is_still_so = |has: &PersonHas| at.hands.still_waits_until(*has);
+      let asked = if has_to_ask {
+        until
+      } else {
+        self.until.filter(is_still_so)
+      };
+      self.is_waiting(true, asked);
+      if has_to_ask && until == Some(PersonHas::AnsweredThePage) {
+        is_shown = is_shown || self.shows_where_it_asks(at);
       }
       let looks_again = self.clock.after(rests.filter(|rests| !rests.is_zero()).unwrap_or(REST));
       tokio::select! {
@@ -365,7 +371,7 @@ impl Work {
       Takes::TheFocus | Takes::ThePage => {
         let is_theirs = at.hands.has_the_focus_where_the_person_left_it() && is_in(Keyboard::is_with_the_page);
         // Of one that does not say it nothing else comes either.
-        is_theirs && is_missing(&*at.page).is_none() && at.page.has_focus_in_a_field().await.unwrap_or(false)
+        is_theirs && is_missing(&*at.page).is_none() && at.page.is_used_by_keys().await.unwrap_or(false)
       }
     }
   }

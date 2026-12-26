@@ -51,6 +51,7 @@ pub trait Page: Send + Sync {
 
   fn stands(&self) -> &Signal<Stands>;
 
+  /// No longer once it goes elsewhere, for only what was there has wanted it.
   fn wants_to_close(&self) -> &Signal<bool>;
 
   /// The first of all that it asks. It waits until somebody answers, also while nobody sees the page.
@@ -115,12 +116,12 @@ pub trait Page: Send + Sync {
   /// From the last act, or from now on.
   fn comes_to_rest(&self) -> Working<()>;
 
-  /// Also where nobody can tell, such as in a frame of another site.
-  fn has_focus_in_a_field(&self) -> Working<bool>;
+  /// Not where somebody has only clicked a button. Also where nobody can tell, such as in a frame of another site.
+  fn is_used_by_keys(&self) -> Working<bool>;
 
   fn remembers_the_focus(&self) -> Working<()>;
 
-  /// Nowhere if it was in no field when it was last remembered.
+  /// Nowhere if nothing had it when it was last remembered.
   fn leads_the_focus_back(&self);
 }
 

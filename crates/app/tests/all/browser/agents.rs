@@ -10,14 +10,14 @@ use simpleharness::place::Place;
 use simpleharness::web::agent::hands::REST;
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{Act, Missing, NotDone, Page, Spot};
-use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply};
+use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News, TakenOut, With};
 use simpleharness_link::pages::{
   AllowedPage, Does, Happened, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot,
 };
 use simpleharness_link::question::{AskedInPage, Who};
-use simpleharness_link::turn::Ended;
-use simpleharness_ui::browser::At;
+use simpleharness_link::turn::{Ended, ToolCall};
+use simpleharness_ui::browser::{At, Question as Asks};
 use simpleharness_ui::marks;
 use simpleharness_ui::presses::DOUBLE;
 use url::Url;
@@ -1380,6 +1380,50 @@ fn browser_agent_goes_with_the_window_after_one_question() {
   window.screen.settle();
   assert_eq!(window.answers(ask), Err(WhyNot::Closed));
   assert_eq!(stage.web().pages().len(), 0);
+}
+
+#[test]
+fn browser_agent_does_not_hide_a_question_of_the_chat_behind_what_its_page_asks() {
+  let stage = codex_works_with(IMPORT);
+  let handle = Window::new();
+  let mut screen = Screen::with(&stage, handle.handle());
+  screen.open(CSV);
+  let mut window = Beside::of(screen);
+  let (page, number) = window.shows(IMPORT, &who("Codex"));
+  page.has_asked(Asks::Says {
+    text: "Session expired".into(),
+  });
+  let waits = "A question waits until you open simpleharness again.";
+  let asks_at_closing = |window: &mut Beside<'_>| {
+    closing::ask(&window.screen.desk);
+    window.screen.settle();
+    assert!(window.screen.shows("Codex is using a page in this window."));
+    let shows = window.screen.shows(waits);
+    window.screen.key("Esc");
+    window.screen.settle();
+    shows
+  };
+  let question = stage.chat(CSV, |chat| {
+    let call = ToolCall {
+      id: "b2".into(),
+      tool: "run_command".into(),
+      arguments: json!({"command": "cargo test"}),
+    };
+    chat.asks(who("Codex"), scene::runs(call, "cargo test", false))
+  });
+  window.screen.desk.places.go(Place::Chat(HEIC));
+  window.screen.settle();
+  assert!(asks_at_closing(&mut window), "no call waits for the page");
+
+  page.hands().takes_over(true);
+  let call = window.asks(&who("Codex"), Some((number, IMPORT)), look());
+  window.waits_for_the_person(call);
+  assert!(asks_at_closing(&mut window), "the chat asks nothing about that page");
+
+  page.hands().takes_over(false);
+  stage.chat(CSV, |chat| _ = chat.add(What::Withdrawn { question }));
+  window.is_told_that_it_waits_until(call, PersonHas::AnsweredThePage);
+  assert!(!asks_at_closing(&mut window));
 }
 
 #[test]

@@ -1,7 +1,6 @@
 use simpleharness::place::Pane;
-use simpleharness_link::chat::What;
 use simpleharness_link::turn::HelperNews;
-use simpleharness_ui::browser::{Opens, Question as Asks};
+use simpleharness_ui::browser::Opens;
 
 use super::*;
 use crate::browser::beside;
@@ -264,7 +263,7 @@ fn browser_agent_leaves_you_the_field_in_which_you_write() {
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   for does in that_move_the_focus() {
     window.screen.click("played-page");
-    page.has_the_focus_in_a_field(true);
+    page.is_used_by_keys(true);
     window.screen.key("s");
     window.screen.wait(REST);
     page.asked();
@@ -284,7 +283,7 @@ fn browser_agent_leaves_you_the_field_in_which_you_write() {
     assert!(!page.take_done().is_empty(), "{does:?}");
     assert!(page.asked().is_empty());
     assert_eq!(window.waits(call).last(), Some(&false));
-    page.has_the_focus_in_a_field(false);
+    page.is_used_by_keys(false);
   }
 }
 
@@ -294,7 +293,7 @@ fn browser_agent_goes_on_in_the_field_into_which_it_has_led_the_focus_itself() {
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   window.screen.click("played-page");
   window.does((number, IMPORT), click(4)).unwrap();
-  page.has_the_focus_in_a_field(true);
+  page.is_used_by_keys(true);
   let fill = that_move_the_focus()[1].clone();
   window.does((number, IMPORT), fill.clone()).unwrap();
   window.screen.scroll("played-page", 40.0);
@@ -318,7 +317,7 @@ fn browser_agent_does_not_act_where_a_page_has_led_you_into_a_field_while_its_cu
   let call = window.asks(&who("Codex"), Some((number, IMPORT)), click(80));
   let glides = |page: &PlayedPage| page.hands().shown().cursor.get_untracked().unwrap().at == (800.0, 400.0);
   window.screen.until("it glides", |_| glides(&page));
-  page.has_the_focus_in_a_field(true);
+  page.is_used_by_keys(true);
   window.is_told_that_it_waits_until(call, PersonHas::LeftThePage);
   assert_eq!(page.take_done(), []);
   window.screen.click(TEXT);
@@ -360,7 +359,7 @@ fn browser_agent_closes_no_page_in_which_you_write() {
   let stage = codex_works_with(IMPORT);
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   window.screen.click("played-page");
-  page.has_the_focus_in_a_field(true);
+  page.is_used_by_keys(true);
   window.screen.key("s");
   let call = window.asks(&who("Codex"), Some((number, IMPORT)), Does::Close);
   window.is_told_that_it_waits_until(call, PersonHas::LeftThePage);
@@ -420,6 +419,127 @@ fn browser_agent_closes_no_page_whose_address_you_write() {
     window.screen.key("b");
     assert_eq!(window.screen.value(TEXT), "b", "{name}");
   }
+}
+
+#[test]
+fn browser_page_that_wants_to_close_stays_once_you_have_sent_it_elsewhere() {
+  type Leads<'t> = &'t dyn Fn(&mut Screen<'_>);
+  let ways: [(&str, Leads<'_>); 3] = [
+    ("go http://localhost:8080/berths", &|screen| {
+      screen.write("ths");
+      screen.key("Enter");
+    }),
+    ("back", &|screen| screen.click("browser-back")),
+    ("load again", &|screen| screen.click("browser-reload")),
+  ];
+  for (way, leads) in ways {
+    let stage = codex_works_with(IMPORT);
+    let mut window = Beside::on(&stage);
+    beside(&mut window.screen, OFFICE);
+    let office = stage.web().last();
+    beside(&mut window.screen, IMPORT);
+    let page = stage.web().last();
+    page.can_go(true, false);
+    window.screen.click("browser-address");
+    window.screen.write("localhost:8080/ber");
+    page.closes_by_itself();
+    window.screen.wait(REST * 10);
+    leads(&mut window.screen);
+    let goes = way.starts_with("go");
+    if !goes {
+      // The button that they have pressed is one of the address.
+      window.screen.click(TEXT);
+    }
+    for _ in 0..5 {
+      window.screen.wait(REST);
+      std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!((page.asked(), window.tabs()), (vec![way.to_owned()], 2), "{way}");
+    if goes {
+      has_the_keyboard(&window, &page);
+      window.screen.key("a");
+      assert_eq!(page.asked(), ["key a"]);
+      assert_eq!(window.screen.value("browser-address"), "localhost:8080/berths");
+    }
+    assert!(office.asked().is_empty());
+
+    page.closes_by_itself();
+    drop(page);
+    window.screen.until("what is there now can close as well", |_| {
+      stage.web().pages().len() == 1
+    });
+  }
+}
+
+#[test]
+fn browser_agent_takes_back_what_it_asks_in_the_chat_once_something_else_has_to_be_done() {
+  let stage = codex_works_with(IMPORT);
+  let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
+  let alert = Asks::Says {
+    text: "Session expired".into(),
+  };
+  let is_told = |window: &mut Beside<'_>, call: u64, has: Option<PersonHas>| {
+    window.screen.until(&format!("the chat is told {has:?}"), |screen| {
+      screen.wait(Duration::from_millis(100));
+      let told = screen.stage.asked(|ask| match ask {
+        Ask::PageWaits { call: own, until, .. } if *own == call => Some(*until),
+        _ => None,
+      });
+      told.last() == Some(&has)
+    });
+  };
+  let answered = Some(PersonHas::AnsweredThePage);
+  let begins = |window: &mut Beside<'_>| {
+    page.has_asked(alert.clone());
+    let call = window.asks(&who("Codex"), Some((number, IMPORT)), look());
+    is_told(window, call, answered);
+    call
+  };
+  let has_no_question = |window: &mut Beside<'_>, call: u64| {
+    window.screen.wait(REST * 100);
+    window.has_no_answer(call);
+    assert_eq!(
+      (window.waits_until(call), window.waits(call).last()),
+      (None, Some(&true))
+    );
+  };
+
+  let call = begins(&mut window);
+  page.is_pressed_by_the_person();
+  window.screen.settle();
+  assert_eq!(window.waits_until(call), answered, "a touch changes nothing about it");
+  window.screen.click("browser-take-over");
+  is_told(&mut window, call, None);
+  window.screen.click("browser-asks-main");
+  has_no_question(&mut window, call);
+  window.screen.click("browser-take-over");
+  window.answers(call).unwrap();
+
+  let call = begins(&mut window);
+  page.is_pressed_by_the_person();
+  page.asks_no_more();
+  is_told(&mut window, call, None);
+  assert_eq!(window.answer(call), None, "they still use the page");
+  window.answers(call).unwrap();
+
+  let call = begins(&mut window);
+  let page_of_both = Some((number, IMPORT));
+  let other = window.asks(&who("Claude Code"), page_of_both, Does::Ask(WORDS.into()));
+  is_told(&mut window, call, None);
+  has_no_question(&mut window, call);
+  stage.tells(&News::LeavePage(other));
+  is_told(&mut window, call, answered);
+  page.asks_no_more();
+  window.answers(call).unwrap();
+
+  window.screen.click("played-page");
+  page.is_used_by_keys(true);
+  window.screen.wait(REST);
+  let call = window.asks(&who("Codex"), Some((number, IMPORT)), click(3));
+  is_told(&mut window, call, Some(PersonHas::LeftThePage));
+  window.screen.click("browser-take-over");
+  is_told(&mut window, call, None);
+  has_no_question(&mut window, call);
 }
 
 #[test]

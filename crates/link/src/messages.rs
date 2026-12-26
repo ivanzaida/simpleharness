@@ -317,7 +317,8 @@ pub enum Ask {
   PageWaits {
     call: u64,
     for_person: bool,
-    /// With it the chat asks them for that until the call no longer waits, or says something else here.
+    /// With it the chat asks them for that until the call no longer waits, or says something else here. Without it the chat asks
+    /// for nothing, and takes back what it has asked before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     until: Option<PersonHas>,
   },

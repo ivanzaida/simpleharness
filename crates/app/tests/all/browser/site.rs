@@ -91,7 +91,9 @@ const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
 const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(prefers-color-scheme: dark)');\
   const says=()=>document.title=dark.matches?'Dark':'Light';says();dark.onchange=says</script>";
 const LINKS: &str = "<title>Links</title><body style='margin:0'>\
-  <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>";
+  <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>\
+  <a href=/closes target=_blank rel=opener style='position:absolute;left:0;top:120px;width:200px;height:100px'>Closes</a>";
+const CLOSES: &str = "<title>Closes</title><body>Signed in<script>setTimeout(close,3000)</script>";
 const STOPS: &str = "<title>Stops</title><body><button>one</button><input><button>three</button><script>\
   addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
 
@@ -221,6 +223,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/leaves" => ("200 OK", LEAVES.to_owned()),
     "/looks" => ("200 OK", LOOKS.to_owned()),
     "/links" => ("200 OK", LINKS.to_owned()),
+    "/closes" => ("200 OK", CLOSES.to_owned()),
     "/stops" => ("200 OK", STOPS.to_owned()),
     "/asks" => ("200 OK", include_str!("asks.html").to_owned()),
     "/import" => ("200 OK", include_str!("agents.html").to_owned()),

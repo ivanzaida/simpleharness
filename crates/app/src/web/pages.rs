@@ -51,6 +51,7 @@ pub struct Use {
   pub who: Who,
   pub is_at_it: bool,
   pub is_named_at_the_page: bool,
+  /// Only with a call: a page can ask something while its agent is at work elsewhere.
   pub waits_for_you: bool,
   pub is_out: bool,
 }
@@ -896,7 +897,7 @@ fn finds_uses(pages: Weak<Inner>) -> impl Fn(&()) -> Arc<[Use]> + Send + Sync {
               who,
               is_at_it,
               is_named_at_the_page: at == last,
-              waits_for_you: hands.waits_for_the_person(),
+              waits_for_you: is_at_it && hands.waits_for_the_person(),
               is_out: hands.is_taken_over(),
             }),
         );
@@ -961,8 +962,15 @@ async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, page_number: u64) {
       let (Some(pages), Some(own)) = (pages.upgrade().map(Pages), own.upgrade()) else {
         return;
       };
-      // Somebody can have sent the tab elsewhere meanwhile.
       let Some(tab) = own.tab_of(page_number) else { return };
+      // Somebody can have sent it elsewhere meanwhile.
+      if !tab
+        .page
+        .as_ref()
+        .is_some_and(|page| page.wants_to_close().get_untracked())
+      {
+        return;
+      }
       if !own.is_in_front_with(&tab, |keyboard| keyboard.is_in(Part::Address)) {
         pages.close_one(&own, tab.number);
         return;

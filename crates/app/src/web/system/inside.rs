@@ -419,8 +419,8 @@ impl Inside {
     Ok(after.read(|_| What::Picture { picture, is_cut }))
   }
 
-  pub async fn has_focus_in_a_field(self) -> Result<bool, NotDone> {
-    Ok(self.run("hasFocusInAField()").await?.what == true)
+  pub async fn looks_for_use_by_keys(self) -> Result<bool, NotDone> {
+    Ok(self.run("isUsedByKeys()").await?.what == true)
   }
 
   pub async fn remembers_the_focus(self) -> Result<(), NotDone> {

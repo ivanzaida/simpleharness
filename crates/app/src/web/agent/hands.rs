@@ -269,8 +269,10 @@ impl Hands {
     self.truth.look(|kept| kept.asks.is_some())
   }
 
+  /// Where they have taken it over, nothing in the chat asks them for it.
   pub fn waits_for_the_person(&self) -> bool {
-    self.truth.look(|kept| kept.asks.is_some() || !kept.because.is_empty())
+    let is_asked = |kept: &Kept| kept.asks.is_some() || !(kept.is_taken_over || kept.because.is_empty());
+    self.truth.look(is_asked)
   }
 
   fn trace(&self) -> MutexGuard<'_, Trace> {
@@ -365,6 +367,14 @@ impl Hands {
       _ if kept.because.contains(&Because::AsksThePerson) => Some(PersonHas::AnsweredThePage),
       _ if kept.is_kept_out() => Some(PersonHas::LeftThePage),
       _ => None,
+    })
+  }
+
+  /// What the chat asks for stays there over a touch, but not once something else has to be done for it.
+  pub fn still_waits_until(&self, has: PersonHas) -> bool {
+    self.truth.look(|kept| {
+      let is_for_this = !kept.is_taken_over && kept.asks.is_none();
+      is_for_this && (has == PersonHas::LeftThePage || kept.because.contains(&Because::AsksThePerson))
     })
   }
 

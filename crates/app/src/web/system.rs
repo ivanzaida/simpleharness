@@ -227,6 +227,7 @@ impl Inner {
             // The browser can have fallen, and then the page is made anew and knows none of it.
             if let Some(page) = own.upgrade() {
               page.is_typed_in.store(false, Ordering::Relaxed);
+              set(page.led.page.close_wanted(), false);
               tell_the_theme(&page.led.page, page.theme.get_untracked());
               page.tells_of_the_keyboard();
             }
@@ -634,6 +635,7 @@ impl Led {
   }
 
   fn goes(&self, way: Way, goes: impl FnOnce(&WebPage)) {
+    set(self.page.close_wanted(), false);
     self.heard.is_sent(way);
     self.asks.is_left();
     goes(&self.page);
@@ -958,8 +960,8 @@ impl Page for Shown {
     Box::pin(self.inside.clone().comes_to_rest())
   }
 
-  fn has_focus_in_a_field(&self) -> Working<bool> {
-    Box::pin(self.inside.clone().has_focus_in_a_field())
+  fn is_used_by_keys(&self) -> Working<bool> {
+    Box::pin(self.inside.clone().looks_for_use_by_keys())
   }
 
   fn remembers_the_focus(&self) -> Working<()> {

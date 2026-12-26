@@ -229,11 +229,12 @@ The page is in the window and ends with it. An agent is told each of these, and 
 | you close the page, or keep it for yourself | it goes on without it |
 | you come into the page in the middle of a press | nobody knows whether that was still done, so the agent looks before it goes on |
 | you use the page, have taken it over or are asked something there, by an agent or by the page itself | the call waits for you, and its 60 seconds stand still. The agent is told that the page may be at another place by then. Only `browser.shown()` does not wait: it says that the page is there, and where |
-| you have the keyboard in a field of the page or in its address | `click`, `fill`, `press`, `selectOption` and `close` wait until you have left it, for your next letter would go elsewhere. All else goes on |
+| you have the keyboard in a field of the page, at a button or a link that you have come to with Tab, or in the address | `click`, `fill`, `press`, `selectOption` and `close` wait until you have left it, for your next key would go elsewhere. All else goes on |
 | the window does not answer | after these 60 seconds the script ends |
 
 If the page asks you something by itself, or you stay in a field, the chat waits for you after a moment as it does with `ask`, with the
-dot and the notice of Windows, until the page has its answer or you have left it.
+dot and the notice of Windows, until the page has its answer or you have left it. Once you take the page over the chat asks nothing about
+it, for then the agent goes on only when you give it back.
 
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
 Each page that an agent has opened has cookies and sign-ins of its own, which are gone once it is closed.

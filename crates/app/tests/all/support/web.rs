@@ -71,7 +71,7 @@ pub struct PlayedPage {
   pauses: watch::Sender<bool>,
   stirs: watch::Sender<bool>,
   finds: Mutex<Option<NotDone>>,
-  has_focus_in_a_field: Arc<AtomicBool>,
+  is_used_by_keys: Arc<AtomicBool>,
   led: Mutex<Vec<&'static str>>,
 }
 
@@ -166,7 +166,7 @@ impl Played {
       pauses: watch::Sender::new(self.new_ones_pause.load(Ordering::Relaxed)),
       stirs: watch::Sender::new(self.new_ones_stir.load(Ordering::Relaxed)),
       finds: Mutex::default(),
-      has_focus_in_a_field: Arc::default(),
+      is_used_by_keys: Arc::default(),
       led: Mutex::default(),
     });
     page.hands.is_at(address);
@@ -240,8 +240,8 @@ impl PlayedPage {
     std::mem::take(&mut lock(&self.led))
   }
 
-  pub fn has_the_focus_in_a_field(&self, is_in_a_field: bool) {
-    self.has_focus_in_a_field.store(is_in_a_field, Ordering::Relaxed);
+  pub fn is_used_by_keys(&self, is_used: bool) {
+    self.is_used_by_keys.store(is_used, Ordering::Relaxed);
   }
 
   pub fn fills_all(&self) {
@@ -320,6 +320,11 @@ impl PlayedPage {
 
   fn is_asked(&self, what: impl Into<String>) {
     lock(&self.asked).push(what.into());
+  }
+
+  fn is_sent(&self, way: impl Into<String>) {
+    set(&self.wants_to_close, false);
+    self.is_asked(way);
   }
 }
 
@@ -442,20 +447,20 @@ impl Page for PlayedPage {
   }
 
   fn go(&self, address: &Url) {
-    self.is_asked(format!("go {address}"));
+    self.is_sent(format!("go {address}"));
     self.goes_by_itself_to(address.as_str());
   }
 
   fn back(&self) {
-    self.is_asked("back");
+    self.is_sent("back");
   }
 
   fn forward(&self) {
-    self.is_asked("forward");
+    self.is_sent("forward");
   }
 
   fn load_again(&self) {
-    self.is_asked("load again");
+    self.is_sent("load again");
   }
 
   fn tries_again(&self) {
@@ -567,9 +572,9 @@ impl Page for PlayedPage {
     })
   }
 
-  fn has_focus_in_a_field(&self) -> Working<bool> {
-    let is_in_a_field = self.has_focus_in_a_field.clone();
-    Box::pin(async move { Ok(is_in_a_field.load(Ordering::Relaxed)) })
+  fn is_used_by_keys(&self) -> Working<bool> {
+    let is_used = self.is_used_by_keys.clone();
+    Box::pin(async move { Ok(is_used.load(Ordering::Relaxed)) })
   }
 
   fn remembers_the_focus(&self) -> Working<()> {
