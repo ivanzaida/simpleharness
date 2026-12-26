@@ -541,6 +541,25 @@ async fn together_a_command_says_whether_it_runs_where_its_agent_works() {
 }
 
 #[tokio::test]
+async fn together_an_existing_file_that_was_not_read_is_not_called_new() {
+  let mut chat = Chat::new(Mode::Write, &[]);
+  let path = chat.path("other/b.txt");
+  let (asked, answer) = chat.call("read_file", json!({"path": path.clone()}), NO).await;
+  assert_eq!(asked.len(), 1);
+  refused(answer, "The user said no");
+
+  let (asked, answer) = chat
+    .call("write_file", json!({"path": path, "content": "x\n"}), YES)
+    .await;
+  let [change] = &asked[0].1.changes[..] else {
+    panic!("there is no change")
+  };
+  assert_eq!(change.before, Some(Part::LeftOut { bytes: 4 }));
+  refused(answer, "There is already something at");
+  assert_eq!(chat.on_disk("other/b.txt"), "two\n");
+}
+
+#[tokio::test]
 async fn together_a_trusted_folder_is_like_the_project() {
   for spelled in ["whole", "../other", "link"] {
     let mut chat = Chat::new(Mode::Write, &["other"]);

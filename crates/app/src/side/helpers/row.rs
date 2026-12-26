@@ -6,6 +6,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::messages::With;
 use simpleharness_link::turn::{Ended, FailureKind};
+use simpleharness_link::worktree::Stand;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{self, GoesOn};
@@ -202,7 +203,13 @@ fn rows(desk: &Desk, chat: &OpenChat) -> Rows<Row> {
       name: helper.name.as_str().into(),
       agent: helper.by.agent.as_str().into(),
       works_for: helper.works_for.as_str().into(),
-      lines: helper.changed,
+      lines: match helper.worktree.and_then(|id| desk.known.worktree(id).get()) {
+        Some(look) => match &look.stand {
+          Stand::There(contents) => contents.lines,
+          _ => helper.changed,
+        },
+        None => helper.changed,
+      },
       goes_on: Goes::of(&desk.known, helper),
       awaits_answer: false,
     })

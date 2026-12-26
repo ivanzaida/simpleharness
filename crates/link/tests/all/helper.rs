@@ -108,6 +108,7 @@ fn of_helper(ended: Ended) -> OfHelper {
     call: "call-7".into(),
     begun: AT,
     at: AT + 252_000,
+    worked: None,
     stopped_by: (ended == Ended::Stopped).then_some(Stopper::EndOfTurn),
     ended,
     left: Some(left.into()),

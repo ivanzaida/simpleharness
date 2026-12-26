@@ -364,7 +364,21 @@ fn approval_says_how_many_more_wait() {
     assert_eq!(shown.screen.text("more-wait"), says);
   }
   let (more, deny) = (shown.screen.bounds("more-wait"), shown.screen.bounds("asks-deny"));
-  assert!(more.x + more.width <= deny.x, "it is left of what is pressed");
+  assert!(more.y >= deny.y + deny.height, "it stands under what is pressed");
+  assert_eq!(shown.screen.sticks_out_of("asks"), [""; 0]);
+}
+
+#[test]
+fn approval_keeps_half_of_a_narrow_card_for_what_is_asked() {
+  let mut shown = row((480, 300), [code("Run", "cargo bench")]);
+  shown.change(|asks| asks.waiting_behind = 1);
+  let (asks, body) = (shown.screen.bounds("asks"), shown.screen.bounds("asks-body"));
+  assert!(
+    body.width >= asks.width / 2.0,
+    "the command has {} of {}",
+    body.width,
+    asks.width
+  );
   assert_eq!(shown.screen.sticks_out_of("asks"), [""; 0]);
 }
 
