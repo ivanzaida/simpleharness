@@ -133,7 +133,12 @@ impl Room {
     self.kit.renew_folders().await?;
     // The yes to a plan could come between the look for it and what is made of that.
     let _no_yes = self.mode.lock().await;
-    self.wants_plan_as_before().await.map_err(of_chat)
+    let wants = self.chat.still_wants_plan().await.map_err(of_chat)?;
+    // Until its turn is over an agent can only read, also when the person has closed its plan without a yes.
+    if wants || !self.chat.is_answering() {
+      self.kit.desk.approval().set_wants_plan(wants);
+    }
+    Ok(())
   }
 
   /// Its message begins a turn of its own, now or when the agent that works is done.

@@ -274,11 +274,15 @@ or your project's, and ask.
 
 - QuickJS in the runner, one for each run: 64 MB, ended by Stop at once, and no files, network or programs but through `"app"`. It
   is the engine that computer use has already.
-- **What Stop cannot cut short** is one step of the engine itself, and for it some functions of the language are one: a search for a
-  long text in another of many MB, sorting long texts, calculating with numbers of a hundred thousand digits. The command is over at
-  once there as well, and can do nothing any more. But its thread computes on until that step is done, after all other programs, and
-  that can take hours if somebody has meant it so. It ends with the runner at the latest. To go through a list is none of these: one
-  with more places than fit into the 64 MB is refused.
+- **What Stop cannot cut short** is what the engine does between two looks for a stop. It looks every 10,000 steps, and for it some
+  functions of the language are one step, however long that takes: a search for a long text in another of many MB, sorting long texts,
+  calculating with numbers of a hundred thousand digits. The command is over at once there as well, and can do nothing any more. But its
+  thread computes on until the next look, after all other programs, and that can take hours if somebody has meant it so. It ends with
+  the runner at the latest.
+- **Going through lists** is cut short: one with more places than fit into the 64 MB is refused, and what goes through a whole list, or
+  through many as `concat` does, looks for a stop before each or at each place. Left are lists whose places take long themselves, for the
+  long texts in them or for a long chain of prototypes behind them, and a large object that is copied again and again in one
+  expression, `{ ...a, ...a }`. An object that a `Proxy` makes up has 1,000 names at most, for the engine compares each with all others.
 - `import` of other files in the same folder and below it, `./lib/dates.js`. No npm, no Node, no `require`.
 - No `eval`, no `new Function`, no timers and no `console`. A command that waits for something that never comes ends with an error.
 - Plain JavaScript at first, with types for the editor from an `app.d.ts` that the app writes beside your scripts when you press "New command". TypeScript
