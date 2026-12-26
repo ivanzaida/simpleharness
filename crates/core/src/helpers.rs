@@ -359,7 +359,7 @@ impl Helpers {
     self.at_work.borrow().contains(&helper)
   }
 
-  /// `None` while it works. It gets no task before the other is dropped.
+  /// `None` while it works. It gets no task before what comes back is dropped.
   pub(crate) fn takes_worktree_in_hand(self: &Arc<Self>, number: u32) -> Option<WorktreeInHand> {
     if let Some(helper) = self.known().get_mut(&number) {
       if helper.works.is_some() || helper.is_worktree_in_hand {
@@ -625,7 +625,6 @@ impl Helpers {
     answer.map_err(NotGiven::to_agent)
   }
 
-  /// Nobody has heard of the helper yet, so whatever cannot be is refused in here.
   async fn ready(&self, order: &Order) -> Result<Ready, NotGiven> {
     let known = order.helper.and_then(|number| {
       let known = self.known();
