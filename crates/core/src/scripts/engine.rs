@@ -1,5 +1,3 @@
-//! What JavaScript in the runner has and what it has not. It knows nothing of commands, so that others can stand on it.
-
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -35,27 +33,12 @@ pub const STACK_OF_ITS_THREAD: usize = 4 * 1024 * 1024;
 const LONGEST_ERROR: usize = 1000;
 pub const APP: &str = "app";
 
-/// What runs is what was read. A text that came from elsewhere would be code that nobody has seen.
-const BEFORE_ALL: &str = r#"(() => {
-  const no = function Function() {
-    throw new TypeError("A text cannot be made into code here: what runs stands in the files of the command");
-  };
-  Object.defineProperty(no, "prototype", { value: Function.prototype, writable: false });
-  for (const kind of [function () {}, function* () {}, async function () {}, async function* () {}]) {
-    Object.defineProperty(Object.getPrototypeOf(kind), "constructor", {
-      value: no, writable: false, configurable: false,
-    });
-  }
-  globalThis.Function = no;
-  globalThis.eval = no;
-  // For a thread that waits for another one.
-  delete globalThis.Atomics;
-  delete globalThis.SharedArrayBuffer;
-})()"#;
+const LANGUAGE: &str = include_str!("language.js");
+/// Each place of a list takes 16 bytes.
+const MOST_PLACES: usize = MOST_MEMORY / 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
-  /// Below the folder of the first one, `lib/dates.js`.
   pub name: String,
   pub text: String,
 }
@@ -64,40 +47,40 @@ pub struct Source {
 pub struct Broke {
   pub file: Option<String>,
   pub line: Option<u32>,
-  /// The field `code` of an error that has one.
   pub code: Option<String>,
   pub words: String,
 }
 
-/// An engine for one script alone, so nothing is left in it for another.
 pub struct Engine {
   pub context: Context,
   pub runtime: Runtime,
 }
 
 impl Engine {
-  /// `is_over` is asked again and again while it works, and ends it at once.
+  /// `is_over` is asked every few thousand steps, and within some functions of the language not at all.
   pub fn new(is_over: impl Fn() -> bool + Send + 'static) -> rquickjs::Result<Self> {
     let runtime = Runtime::new()?;
     runtime.set_memory_limit(MOST_MEMORY);
     runtime.set_max_stack_size(MOST_STACK);
     runtime.set_interrupt_handler(Some(Box::new(is_over)));
     let context = Context::builder().with::<Language>().build(&runtime)?;
-    context.with(|ctx| ctx.eval::<(), _>(BEFORE_ALL))?;
+    context.with(|ctx| {
+      let is_list = Function::new(ctx.clone(), |value: Value| value.is_array())?;
+      let narrow: Function = ctx.eval(LANGUAGE)?;
+      narrow.call::<_, ()>((is_list, MOST_PLACES as f64))
+    })?;
     Ok(Self { context, runtime })
   }
 }
 
 type Read = dyn FnMut(&str) -> Result<String, Told>;
 
-/// The files of a script by their names. What is not in it yet is read, unless nothing may be added any more.
 #[derive(Clone)]
 struct Shelf(Rc<RefCell<OnShelf>>);
 
 struct OnShelf {
   files: Vec<Source>,
   read: Option<Box<Read>>,
-  /// Why something could not be imported, better than the engine says it.
   wrong: Option<Told>,
 }
 
@@ -178,7 +161,7 @@ impl Loader for Shelf {
   }
 }
 
-/// Only these files can be imported, also by an `import()` in the middle.
+/// Also an `import()` in the middle gets no other.
 pub fn has_only(runtime: &Runtime, files: &[Source]) {
   let shelf = Shelf(Rc::new(RefCell::new(OnShelf {
     files: files.to_vec(),
@@ -190,7 +173,6 @@ pub fn has_only(runtime: &Runtime, files: &[Source]) {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Looked {
-  /// The first one is the script itself, and the others are all that it imports.
   pub files: Vec<Source>,
   pub has_default: bool,
   pub has_manifest: bool,
@@ -199,8 +181,8 @@ pub struct Looked {
 /// No name of a script can be so.
 const NOTHING: &str = "nothing$";
 
-/// Compiles the script and all that it imports, and links them with a module `"app"` that has only `parts`. Nothing of it runs:
-/// the module that is to be evaluated always asks for something that is not there, and the engine links all before it runs any.
+/// Nothing of the script runs: the module that is to be evaluated always asks for something that is not there, and the engine links
+/// all before it runs any.
 pub fn look(
   main: Source,
   parts: &[&str],
@@ -230,7 +212,7 @@ pub fn look(
       );
       let linked = Module::evaluate(ctx.clone(), format!("probe-{number}"), probe);
       match linked.map(drop).map_err(|error| said(&ctx, error)) {
-        Err(broke) => match missing(&broke.words) {
+        Err(broke) => match missing_name_and_module(&broke.words) {
           Some((NOTHING, _)) => Ok(None),
           Some((name, module)) => Ok(Some((name.to_owned(), module.to_owned()))),
           None => Err(broke),
@@ -261,8 +243,7 @@ pub fn look(
   })
 }
 
-/// The name that is missing, and the module in which.
-fn missing(words: &str) -> Option<(&str, &str)> {
+fn missing_name_and_module(words: &str) -> Option<(&str, &str)> {
   let rest = words.split_once("Could not find export '")?.1;
   let (name, rest) = rest.split_once("' in module '")?;
   Some((name, rest.split_once('\'')?.0))
@@ -399,7 +380,6 @@ impl Unhandled {
   }
 }
 
-/// `None` if the module has no function there.
 pub fn default_of<'js>(module: &Module<'js, rquickjs::module::Evaluated>) -> rquickjs::Result<Option<Function<'js>>> {
   let value: Value = module.namespace()?.get("default")?;
   Ok(value.into_function())
