@@ -976,9 +976,7 @@ impl Pages {
     let own = self.of_number(chat);
     let tabs = own.map(|own| own.tabs.get_untracked()).unwrap_or_default();
     let is_shared = |page: &Arc<dyn Page>| page.address().with_untracked(|at| page.hands().is_shared_at(at));
-    let pages = tabs
-      .iter()
-      .filter_map(|tab| Some((tab.page_number, tab.page.clone()?)));
+    let pages = tabs.iter().filter_map(|tab| Some((tab.page_number, tab.page.clone()?)));
     let mut shared: Vec<_> = pages.filter(|(_, page)| is_shared(page)).collect();
     shared.sort_by_key(|(number, _)| *number);
     shared

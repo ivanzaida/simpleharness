@@ -1196,6 +1196,27 @@ assert!(window.tree.focused_element().is_some()); // today None
 
 Mend: the focus for each button, as with the left one.
 
+### A reference never says that its element is gone
+
+`ElementRef::is_attached` stays `true` once the element was laid out, also after it has left the tree, and `bounds` say where it was.
+Whoever asks it whether a row is still there, to lead the focus into it, leads it nowhere.
+
+Where: `attached` in `src/core/element_ref.rs` is set to `false` only by `detach_canvas` (line 246), so only for a canvas.
+
+```rust
+let (is_there, row) = (Signal::new(true), ElementRef::new());
+let (shown, own) = (is_there.clone(), row.clone());
+let mut window = Window::of(200, 30, move |_| {
+  let row = shown.get().then(|| Row::new().size(10.0, 10.0).ref_element(own.clone()));
+  Column::new().with_children(row).into()
+});
+is_there.set(false);
+window.turn();
+assert!(!row.is_attached()); // today true
+```
+
+Mend: `attached` to `false` as the element is taken out of the tree.
+
 ### Two descriptions stand at the wrong functions
 
 What `with_start_without_focus` does is written over `with_orientations` (`src/app/winit_shell.rs:291-296`), and what
