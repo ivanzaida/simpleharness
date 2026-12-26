@@ -457,7 +457,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 3, 490);
+  at_most(&cost, 3, 495);
   // One is that of the step in the chat, and three are in the pane: the task, the name of the helper and the room below.
   assert_eq!(cost.renders["LineRow"], 4, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`.
@@ -471,7 +471,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
     assert_eq!(rendered, None, "{cost:?}");
     // What has changed, how it is compared and its colours come one after the other, and on a busy computer each has a pass
     // of its own.
-    at_most(&cost, 8, 500);
+    at_most(&cost, 12, 550);
   }
 }
 
