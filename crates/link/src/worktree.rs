@@ -72,6 +72,11 @@ pub enum Obstacle {
   OnTheNetwork {
     file: String,
   },
+  /// Git knows a file by this name, and none on Windows can be called so, or it would lie outside of the folder. What is not UTF-8
+  /// in it is U+FFFD here.
+  ImpossibleName {
+    name: String,
+  },
   /// In the words of git or of Windows.
   Fault {
     said: String,
@@ -112,6 +117,12 @@ pub enum Stand {
     /// `None` if it can be restored, and then it is not removed before that. Otherwise all that is in it goes, and nobody can say
     /// what of that is not committed. Whoever has it removed all the same gives this back as [`Contents::seen`].
     unseen: Option<String>,
+  },
+  /// Its files are there, but for this reason nobody can say what of them is not committed, and restoring does not help. It is
+  /// removed as above.
+  Unseen {
+    why: Obstacle,
+    unseen: String,
   },
   Unknown(Obstacle),
 }

@@ -19,36 +19,33 @@ const LARGEST_COUNTED: u64 = 1024 * 1024;
 /// Beside those of ASCII and numbers. Git finds no files by a filter whose name has others, so those are not counted.
 const LETTERS_OF_A_FILTER: &str = "-_";
 
-pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<Contents, GitError> {
-  let index = Index::read(git, repository, "").await?;
-  let mut status = Status::read(git, repository, &index, None).await?;
-  let commits = async {
-    let since = format!("{}..HEAD", row.began);
-    Ok(
-      git
-        .count(repository, &["rev-list", "--count", &since])
-        .await
-        .unwrap_or(0),
-    )
+/// With the reason if nobody can say what is not committed. Then there is only that in it which git finds without the index.
+pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<(Contents, Option<GitError>), GitError> {
+  let branch = git.branch(repository).await?;
+  let mut contents = Contents {
+    commit: git.commit(repository, "HEAD").await?.unwrap_or_default(),
+    unmerged: unmerged(git, repository, &row.branch, branch.as_deref()).await?,
+    branch,
+    seen: row.unseen(),
+    ..Contents::default()
   };
-  let (commits, unmerged, lines, unfiltered) = tokio::try_join!(
-    commits,
-    unmerged(git, repository, &row.branch, status.branch.as_deref()),
+  let index = match Index::read(git, repository, "").await {
+    Err(why @ GitError::ImpossibleName { .. }) => return Ok((contents, Some(why))),
+    index => index?,
+  };
+  let mut status = Status::read(git, repository, &index, None).await?;
+  let since = format!("{}..HEAD", row.began);
+  let commits = git.count(repository, &["rev-list", "--count", &since]).await;
+  contents.commits = commits.unwrap_or(0);
+  (contents.lines, contents.unfiltered) = tokio::try_join!(
     lines(git, repository, &index, &row.began, &status.new),
     unfiltered(git, repository),
   )?;
   status.uncommitted.extend(index.kept_quiet());
-  Ok(Contents {
-    seen: seen(&status),
-    commit: status.commit.unwrap_or_default(),
-    branch: status.branch,
-    commits,
-    unmerged,
-    lines,
-    uncommitted: names(status.uncommitted),
-    ignored: names(status.ignored),
-    unfiltered,
-  })
+  contents.seen = seen(&status);
+  contents.uncommitted = names(status.uncommitted);
+  contents.ignored = names(status.ignored);
+  Ok((contents, None))
 }
 
 fn names(all: BTreeSet<String>) -> Names {
@@ -75,8 +72,6 @@ fn look_at(workspace: &Workspace, name: &str) -> Result<Option<Metadata>, String
 
 #[derive(Debug, Default)]
 pub struct Status {
-  pub commit: Option<String>,
-  pub branch: Option<String>,
   pub uncommitted: BTreeSet<String>,
   new: Vec<String>,
   ignored: BTreeSet<String>,
@@ -89,7 +84,6 @@ impl Status {
     let mut arguments = vec![
       "status",
       "--porcelain=v2",
-      "--branch",
       "--untracked-files=all",
       "--no-renames",
       "--ignore-submodules=all",
@@ -115,11 +109,6 @@ impl Status {
     };
     let last = |fields: usize| rest.splitn(fields, ' ').nth(fields - 1).map(plain_name);
     match kind {
-      "#" => match rest.split_once(' ') {
-        Some(("branch.oid", commit)) if commit != "(initial)" => self.commit = Some(commit.into()),
-        Some(("branch.head", branch)) if branch != "(detached)" => self.branch = Some(branch.into()),
-        _ => {}
-      },
       "1" => self.uncommitted.extend(last(8)),
       "2" => self.uncommitted.extend(last(9)),
       "u" => self.uncommitted.extend(last(10)),
@@ -260,9 +249,7 @@ mod tests {
     let mut status = Status::default();
     let number = "5626abf0f72e58d7a153368ba57db4c673c0e171";
     for line in [
-      &format!("# branch.oid {number}"),
       "# branch.head last-csv-row",
-      "# branch.upstream origin/main",
       &format!("1 .M N... 100644 100644 100644 {number} {number} src/a file.rs"),
       &format!("u UU N... 100644 100644 100644 100644 {number} {number} {number} both.rs"),
       "? notes.md",
@@ -273,8 +260,6 @@ mod tests {
     ] {
       status.add(line);
     }
-    assert_eq!(status.commit.as_deref(), Some(number));
-    assert_eq!(status.branch.as_deref(), Some("last-csv-row"));
     let uncommitted: Vec<_> = status.uncommitted.iter().map(String::as_str).collect();
     assert_eq!(
       uncommitted,

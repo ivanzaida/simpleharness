@@ -627,7 +627,7 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
 
 /// Goes by what Windows makes of it as a path, which asks no disk. `nul.txt` is one for Windows 10 and a file for
 /// Windows 11. `nul .txt` is refused on both, for nobody calls a file so.
-fn is_device(name: &str) -> bool {
+pub(crate) fn is_device(name: &str) -> bool {
   let is_one = |name: &str| {
     let path = std::path::absolute(name);
     path.is_ok_and(|path| path.as_os_str().as_encoded_bytes().starts_with(br"\\.\"))

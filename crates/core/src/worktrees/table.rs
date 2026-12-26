@@ -103,6 +103,10 @@ impl Row {
       &self.began,
     )
   }
+
+  pub fn unseen(&self) -> String {
+    format!("unseen-{}", self.mark)
+  }
 }
 
 fn shown(

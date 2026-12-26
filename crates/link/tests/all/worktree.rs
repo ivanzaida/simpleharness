@@ -107,6 +107,9 @@ fn worktree_and_all_that_is_said_of_it_arrive_whole() {
     Obstacle::OnTheNetwork {
       file: r".git\config".into(),
     },
+    Obstacle::ImpossibleName {
+      name: "caf\u{fffd}/a:b.txt".into(),
+    },
     Obstacle::Fault {
       said: "fatal: bad config line 1 in file .git/config".into(),
     },
@@ -127,6 +130,14 @@ fn worktree_and_all_that_is_said_of_it_arrive_whole() {
       Stage::Made,
       Stand::Forgotten {
         unseen: Some("a1b2".into()),
+      },
+      None,
+    ),
+    (
+      Stage::Made,
+      Stand::Unseen {
+        why: Obstacle::ImpossibleName { name: "aux.c".into() },
+        unseen: "a1b2".into(),
       },
       None,
     ),
