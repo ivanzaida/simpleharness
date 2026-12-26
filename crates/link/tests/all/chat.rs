@@ -114,8 +114,8 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
   };
   let question = 3;
   let kinds = [
-    What::Woken(vec![of_task(ended(false)), of_task(ended(true))]),
-    What::WokenMeanwhile(vec![of_task(None)]),
+    What::Woken(vec![of_task(ended(false)).into(), of_task(ended(true)).into()]),
+    What::WokenMeanwhile(vec![of_task(None).into()]),
     What::Said("Fix it.".into()),
     What::SaidMeanwhile("And test it.".into()),
     What::Begun(begun.clone()),
@@ -149,6 +149,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
       name: "tests".into(),
       task: "Test it.".into(),
       call: "1".into(),
+      terms: Default::default(),
     }),
     helped(HelperNews::Step(Step::Session("a-b".into()))),
     helped(HelperNews::Step(Step::TakenBack(u64::MAX))),
@@ -272,7 +273,7 @@ fn chat_news_arrive_as_they_were_sent() {
   ];
   let untold = held.into_iter().zip(20..).map(|(held, number)| Untold {
     number,
-    of: of_task(None),
+    of: of_task(None).into(),
     by: Begun {
       agent: "Codex".into(),
       account: "work".into(),

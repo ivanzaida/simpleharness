@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use simpleharness_core::agent::Meanwhile;
-use simpleharness_link::woken::{Held, OfTask};
+use simpleharness_link::woken::{Became, Held, OfTask};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::*;
@@ -37,7 +37,7 @@ fn of_tasks(seen: &[What]) -> Vec<&OfTask> {
     What::Woken(all) | What::WokenMeanwhile(all) => Some(all),
     _ => None,
   });
-  all.flatten().collect()
+  all.flatten().filter_map(Became::task).collect()
 }
 
 async fn say(room: &Room, text: &str) {

@@ -53,6 +53,7 @@ fn helper_begun() -> HelperNews {
     name: "it".into(),
     task: "Do it.".into(),
     call: "20".into(),
+    terms: Default::default(),
   }
 }
 

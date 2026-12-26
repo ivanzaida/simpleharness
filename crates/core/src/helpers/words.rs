@@ -1,0 +1,286 @@
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use simpleharness_link::helper::{Left, OfHelper};
+use simpleharness_link::worktree::Names;
+
+use crate::event::{Ended, Failure, FailureKind};
+use crate::tools::commands::long;
+use crate::tools::delegate::NAME;
+
+pub const MOST_OF_BEGINNING: usize = 24 * 1024;
+pub const MOST_OF_END: usize = 8 * 1024;
+pub const MOST_COMMITS: usize = 10;
+const MOST_FILES: usize = 20;
+
+pub const ASK_THE_USER: &str = "Do not give the task away again by yourself; ask the user how to go on.";
+pub const ONLY_THE_USER: &str = "Only the user can put that right.";
+
+pub fn told(of: &OfHelper) -> String {
+  let mut said = format!("{}.", capital(&became(of)));
+  let mut add = |sentence: &str| said += &format!(" {sentence}");
+  match &of.ended {
+    Ended::Stopped if of.stopped_by.is_none() => add(ASK_THE_USER),
+    Ended::Failed(failure) => {
+      if let Some(what_now) = what_now(failure) {
+        add(&what_now);
+      }
+    }
+    Ended::Done | Ended::Interrupted | Ended::Stopped => {}
+  }
+  if let Some(left) = &of.left {
+    add(&left_in(left));
+  }
+  if of.left.is_none() && (of.ended != Ended::Done || of.said.trim().is_empty()) {
+    match of.changed.count {
+      0 => add("It changed no files."),
+      _ => add(&format!("It changed {}.", listed(&of.changed, MOST_FILES))),
+    }
+    if of.may_have_changed_more {
+      add("It also used commands or servers, or was cut off in the middle of a change, so there may be more; look.");
+    }
+  }
+  add(&format!("To go on with it, call `{NAME}` with `helper` {}.", of.helper));
+  if of.said.trim().is_empty() {
+    add("It has said nothing at its end.");
+  }
+  said
+}
+
+pub fn became(of: &OfHelper) -> String {
+  let who = format!("helper {}, `{}` (`{}`),", of.helper, of.name, of.by.agent);
+  let time = long(of.at.saturating_sub(of.begun));
+  match &of.ended {
+    Ended::Done => format!("{who} is done after {time}"),
+    Ended::Stopped if of.stopped_by.is_some() => format!("{who} was stopped after {time}, for nobody waited for it any more"),
+    Ended::Stopped => format!("{who} was stopped by the user after {time}"),
+    Ended::Interrupted => format!("{who} was cut off after {time}, for the app has ended"),
+    Ended::Failed(Failure { told, .. }) => {
+      format!("{who} has failed after {time}: {}", told.sentence.trim_end_matches('.'))
+    }
+  }
+}
+
+fn what_now(failure: &Failure) -> Option<String> {
+  match failure.kind {
+    FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused => Some(ONLY_THE_USER.into()),
+    FailureKind::AtLimit { until } => {
+      let time = until.and_then(local_time)?;
+      Some(format!("It can be used again at {time}."))
+    }
+    FailureKind::SessionLost | FailureKind::Picture(_) | FailureKind::Other => None,
+  }
+}
+
+pub fn left_in(left: &Left) -> String {
+  let on = match &left.branch {
+    Some(branch) => format!("on the branch `{branch}`"),
+    None => "on no branch".into(),
+  };
+  let count = left.commits.count;
+  let nowhere_else = match left.unmerged {
+    0 => " and merged already".into(),
+    unmerged if unmerged >= count => String::new(),
+    unmerged => format!(", {unmerged} of them nowhere else"),
+  };
+  let commits = match count {
+    0 => "no commits".into(),
+    _ => format!(
+      "{}{nowhere_else} ({})",
+      so_many(count, "commit"),
+      listed(&left.commits, MOST_COMMITS)
+    ),
+  };
+  let uncommitted = match left.uncommitted.count {
+    0 => "Nothing in it is left uncommitted.".into(),
+    1 => format!(
+      "1 file in it is not committed: {}.",
+      listed(&left.uncommitted, MOST_FILES)
+    ),
+    count => format!(
+      "{count} files in it are not committed: {}.",
+      listed(&left.uncommitted, MOST_FILES)
+    ),
+  };
+  format!("Its worktree is `{}`, {on}, with {commits}. {uncommitted}", left.folder)
+}
+
+fn so_many(count: u64, what: &str) -> String {
+  match count {
+    1 => format!("1 {what}"),
+    _ => format!("{count} {what}s"),
+  }
+}
+
+fn listed(names: &Names, most: usize) -> String {
+  let mut shown: Vec<_> = names.first.iter().take(most).map(|name| format!("`{name}`")).collect();
+  let more = names.count.saturating_sub(shown.len() as u64);
+  if more > 0 {
+    shown.push(format!("and {more} more"));
+  }
+  shown.join(", ")
+}
+
+fn capital(text: &str) -> String {
+  let (first, rest) = text.split_at(text.len().min(1));
+  first.to_uppercase() + rest
+}
+
+pub fn local_time(milliseconds: u64) -> Option<String> {
+  let time = Timestamp::from_millisecond(milliseconds.try_into().ok()?).ok()?;
+  let time = time.to_zoned_datetime(TimeZone::system());
+  Some(time.strftime("%H:%M on %Y-%m-%d").to_string())
+}
+
+/// `None` if it need not be cut. Together the two are below the about 40,000 characters at which Codex cuts by itself.
+pub fn cut(text: &str, beginning: usize, end: usize) -> Option<String> {
+  if text.len() <= beginning + end {
+    return None;
+  }
+  let beginning = text.floor_char_boundary(beginning);
+  let end = text.ceil_char_boundary(text.len() - end);
+  Some(format!(
+    "{}\n\n[{} KB in the middle are left out here. Ask the helper for what you miss.]\n\n{}",
+    &text[..beginning],
+    (end - beginning).div_ceil(1024),
+    &text[end..]
+  ))
+}
+
+#[cfg(test)]
+mod tests {
+  use simpleharness_link::chat::Begun;
+  use simpleharness_link::told::Told;
+
+  use super::*;
+
+  fn names(count: u64, first: &[&str]) -> Names {
+    Names {
+      count,
+      first: first.iter().map(|&name| name.into()).collect(),
+    }
+  }
+
+  fn of(ended: Ended) -> OfHelper {
+    OfHelper {
+      helper: 3,
+      name: "winter".into(),
+      by: Begun {
+        agent: "Codex".into(),
+        account: "work".into(),
+        model: None,
+        effort: None,
+      },
+      call: "a".into(),
+      begun: 1000,
+      at: 253_000,
+      ended,
+      stopped_by: None,
+      left: None,
+      changed: Names::default(),
+      may_have_changed_more: false,
+      said: "It reads them.".into(),
+    }
+  }
+
+  fn left() -> Left {
+    Left {
+      worktree: 5,
+      folder: r"E:\app\.simpleharness\worktrees\winter".into(),
+      branch: Some("winter".into()),
+      commits: names(2, &["0a1b2c3 Skip the line", "4d5e6f7 Read times"]),
+      unmerged: 2,
+      lines: None,
+      uncommitted: names(3, &["src/time.rs", "notes.md"]),
+    }
+  }
+
+  #[test]
+  fn helper_that_is_done_is_told_of_in_a_few_words() {
+    let done = of(Ended::Done);
+    let intro = "Helper 3, `winter` (`Codex`), is done after 4 min 12 s.";
+    let go_on = "To go on with it, call `delegate` with `helper` 3.";
+    assert_eq!(told(&done), format!("{intro} {go_on}"));
+    let in_worktree = OfHelper {
+      left: Some(left().into()),
+      ..done.clone()
+    };
+    let expected = format!(
+      r"{intro} Its worktree is `E:\app\.simpleharness\worktrees\winter`, on the branch `winter`, with 2 commits (`0a1b2c3 Skip the line`, `4d5e6f7 Read times`). 3 files in it are not committed: `src/time.rs`, `notes.md`, and 1 more. {go_on}"
+    );
+    assert_eq!(told(&in_worktree), expected);
+    let silent = OfHelper {
+      said: " \n".into(),
+      changed: names(1, &["a.rs"]),
+      may_have_changed_more: true,
+      ..done
+    };
+    let said = told(&silent);
+    assert!(said.contains(" It changed `a.rs`. It also used commands"), "{said}");
+    assert!(said.ends_with("It has said nothing at its end."), "{said}");
+  }
+
+  #[test]
+  fn helper_that_was_cut_off_is_told_of_with_what_can_be_done() {
+    let failed = |kind| {
+      let told = Told::said("Codex is at its limit.");
+      told_of(of(Ended::Failed(Failure { kind, told })))
+    };
+    fn told_of(of: OfHelper) -> String {
+      told(&of)
+    }
+    let limit = failed(FailureKind::AtLimit {
+      until: Some(1_800_000_000_000),
+    });
+    assert!(
+      limit.contains(" has failed after 4 min 12 s: Codex is at its limit. It can be used again at "),
+      "{limit}"
+    );
+    assert!(failed(FailureKind::SignedOut).contains(ONLY_THE_USER));
+    let stopped = told_of(of(Ended::Stopped));
+    assert!(
+      stopped.contains("was stopped by the user after 4 min 12 s. Do not give the task away again"),
+      "{stopped}"
+    );
+    assert!(stopped.contains(" It changed no files. To go on"), "{stopped}");
+    let cut_off = told_of(of(Ended::Interrupted));
+    assert!(
+      cut_off.contains("was cut off after 4 min 12 s, for the app has ended."),
+      "{cut_off}"
+    );
+  }
+
+  #[test]
+  fn helper_says_what_became_of_its_commits() {
+    let with = |commits: Names, unmerged, uncommitted: Names| {
+      left_in(&Left {
+        commits,
+        unmerged,
+        uncommitted,
+        ..left()
+      })
+    };
+    let one = || names(1, &["0a1b2c3 One"]);
+    for (said, part) in [
+      (
+        with(Names::default(), 0, Names::default()),
+        "with no commits. Nothing in it is left",
+      ),
+      (
+        with(one(), 1, Names::default()),
+        "with 1 commit (`0a1b2c3 One`). Nothing",
+      ),
+      (
+        with(one(), 0, one()),
+        "with 1 commit and merged already (`0a1b2c3 One`). 1 file in it is not",
+      ),
+      (
+        with(names(3, &["a"]), 1, one()),
+        "with 3 commits, 1 of them nowhere else (`a`, and 2 more).",
+      ),
+    ] {
+      assert!(said.contains(part), "{said}");
+    }
+    let nowhere = left_in(&Left { branch: None, ..left() });
+    assert!(nowhere.contains(", on no branch, with"), "{nowhere}");
+  }
+}

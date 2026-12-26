@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, Outcome, Picture, What};
 use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
-use simpleharness_link::woken::OfTask;
+use simpleharness_link::woken::Became;
 
 use super::ChatError;
 use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
@@ -73,7 +73,7 @@ pub(super) struct Left {
   pub ends: Ends,
   pub outcome: Option<Outcome>,
   pub undone_time: Range<u64>,
-  pub untold: Vec<(Begun, OfTask)>,
+  pub untold: Vec<(Begun, Became)>,
 }
 
 pub(super) fn go_back(
@@ -156,7 +156,7 @@ struct Gone {
   from: u64,
   at: u64,
   by: Option<Begun>,
-  told: Vec<(Begun, OfTask)>,
+  told: Vec<(Begun, Became)>,
   agents: BTreeSet<Agent>,
   sessions: Vec<String>,
   helpers: BTreeSet<u32>,
@@ -198,22 +198,23 @@ impl Gone {
             gone.agents.insert(Agent { name, account });
           }
           What::Woken(all) => told_first.extend(all),
-          What::WokenMeanwhile(all)
-          | What::Helped(Helped {
+          What::WokenMeanwhile(all) => gone.is_untold_again(all),
+          What::Helped(Helped {
             what: HelperNews::Woken(all),
             ..
-          }) => {
-            let by = gone.by.clone();
-            gone
-              .told
-              .extend(all.into_iter().filter_map(|of| Some((by.clone()?, of))));
-          }
+          }) => gone.is_untold_again(all.into_iter().map(Into::into)),
           what => gone.sessions.extend(session(what)),
         }
       }
       true
     })?;
     Ok(gone)
+  }
+
+  fn is_untold_again(&mut self, all: impl IntoIterator<Item = Became>) {
+    if let Some(by) = &self.by {
+      self.told.extend(all.into_iter().map(|of| (by.clone(), of)));
+    }
   }
 
   /// Also of an agent that never answered: its program can have kept what it was told.

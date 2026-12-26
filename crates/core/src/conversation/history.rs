@@ -8,7 +8,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
-use simpleharness_link::woken::OfTask;
+use simpleharness_link::woken::Became;
 
 use super::later;
 use super::woken::words;
@@ -106,7 +106,7 @@ impl Item {
     }
   }
 
-  fn of_app(all: &[OfTask]) -> Self {
+  fn of_app(all: &[Became]) -> Self {
     let refs: Vec<_> = all.iter().collect();
     let retold: Vec<_> = all.iter().map(words::retold).collect();
     Self {
@@ -260,7 +260,7 @@ impl History {
             use_tools(&mut self.since, &who, &step);
           }
         }
-        HelperNews::Woken(_) | HelperNews::Ended(_) => {}
+        HelperNews::Woken(_) | HelperNews::Ended(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       },
       What::Asked { question, .. } => {
         self.questions.insert(entry.number, question);
@@ -773,7 +773,7 @@ mod tests {
   use simpleharness_link::question::Who;
   use simpleharness_link::told::Told;
   use simpleharness_link::turn::Failure;
-  use simpleharness_link::woken::TaskEnd;
+  use simpleharness_link::woken::{OfTask, TaskEnd};
 
   use super::*;
 
@@ -896,6 +896,7 @@ mod tests {
       name: "tests".into(),
       task: "Run the tests.".into(),
       call: "1".into(),
+      terms: Default::default(),
     });
     for done in [asked, changed, handed_on, What::Step(Step::Text("Hello.".into()))] {
       let told = told_again(done);
@@ -905,24 +906,26 @@ mod tests {
 
   #[test]
   fn conversation_history_has_the_app_beside_the_person_and_never_as_them() {
-    let of = |task| OfTask {
-      task,
-      who: Who {
-        agent: "Codex".into(),
-        helper_of: None,
-        helper: None,
-      },
-      call: "1".into(),
-      command: format!("test {task}"),
-      begun: 0,
-      ended: Some(TaskEnd {
-        code: 1,
-        at: 2000,
-        left_running: false,
-      }),
-      lines: Vec::new(),
-      more_lines: 0,
-      printed: format!("prints {task}"),
+    let of = |task| {
+      Became::from(OfTask {
+        task,
+        who: Who {
+          agent: "Codex".into(),
+          helper_of: None,
+          helper: None,
+        },
+        call: "1".into(),
+        command: format!("test {task}"),
+        begun: 0,
+        ended: Some(TaskEnd {
+          code: 1,
+          at: 2000,
+          left_running: false,
+        }),
+        lines: Vec::new(),
+        more_lines: 0,
+        printed: format!("prints {task}"),
+      })
     };
     let failed = || {
       What::Ended(Ended::Failed(Failure {

@@ -103,6 +103,7 @@ impl Chat {
         name: "both files".into(),
         task: TASK.into(),
         call: "1".into(),
+        terms: Default::default(),
       },
       HelperNews::Step(call("1", "read_file", read("a.txt"))),
       HelperNews::Step(result("1", "one")),

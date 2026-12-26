@@ -606,6 +606,7 @@ async fn delegate_gives_a_helper_a_short_name_for_the_person() {
     name: name.into(),
     task: task.as_str().unwrap().into(),
     call: "the call".into(),
+    terms: Default::default(),
   };
   let long = "Read every file in the folder `suppliers` and say which ones have no price list.";
   let word = "ä".repeat(41);

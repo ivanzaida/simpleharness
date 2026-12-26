@@ -898,7 +898,7 @@ impl State {
           self.helpers.remove(helper);
           self.helper_is_done(*helper);
         }
-        HelperNews::Step(_) => {}
+        HelperNews::Step(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       }
     }
     let entry = Arc::new(Entry {

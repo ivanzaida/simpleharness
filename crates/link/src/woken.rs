@@ -1,8 +1,52 @@
 use serde::{Deserialize, Serialize};
 
 use crate::chat::Begun;
+use crate::helper::OfHelper;
 use crate::messages::Refusal;
 use crate::question::Who;
+
+/// Something that an agent has started and is told of by the app. In chats of older versions there are only tasks, written as here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Became {
+  Task(OfTask),
+  Helper(Box<OfHelper>),
+}
+
+impl Became {
+  pub fn begun(&self) -> u64 {
+    match self {
+      Self::Task(of) => of.begun,
+      Self::Helper(of) => of.begun,
+    }
+  }
+
+  pub fn task(&self) -> Option<&OfTask> {
+    match self {
+      Self::Task(of) => Some(of),
+      Self::Helper(_) => None,
+    }
+  }
+
+  pub fn helper(&self) -> Option<&OfHelper> {
+    match self {
+      Self::Task(_) => None,
+      Self::Helper(of) => Some(of),
+    }
+  }
+}
+
+impl From<OfTask> for Became {
+  fn from(of: OfTask) -> Self {
+    Self::Task(of)
+  }
+}
+
+impl From<OfHelper> for Became {
+  fn from(of: OfHelper) -> Self {
+    Self::Helper(of.into())
+  }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfTask {
@@ -40,10 +84,11 @@ pub struct TaskEnd {
 pub struct Untold {
   /// Never given twice in a chat, and neither a message that waits nor an entry has it.
   pub number: u64,
-  pub of: OfTask,
-  /// The agent of the chat when the command began.
+  pub of: Became,
+  /// The agent of the chat when that began.
   pub by: Begun,
-  /// `None` as long as it goes by itself: after the step of the agent that works, or with the next turn.
+  /// `None` as long as it goes by itself: after the step of the agent that works, or with the next turn. A helper that the person has
+  /// stopped begins no turn, and is told with whatever comes next.
   pub held: Option<Held>,
 }
 
