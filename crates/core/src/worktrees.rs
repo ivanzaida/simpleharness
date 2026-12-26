@@ -22,7 +22,7 @@ use crate::store::{Store, StoreError};
 use crate::tools::path::{Workspace, plain};
 pub use folder::is_place;
 use git::{Git, GitError};
-use index::Index;
+use index::{Index, commit_has_possible_names, has_possible_names};
 use look::Status;
 use name::{Taken, numbered};
 use repository::{Repository, blocking};
@@ -208,10 +208,9 @@ impl Worktrees {
     });
     let below = below.await?;
     let git = &self.git;
-    let at = git.found(&repository, &["symbolic-ref", "--quiet", "HEAD"]).await?;
-    let at = at.and_then(|name| Some(name.strip_prefix("refs/heads/")?.to_owned()));
+    let at = git.branch(&repository).await?;
     let wanted = from.unwrap_or("HEAD");
-    let Some(commit) = self.commit(&repository, wanted).await? else {
+    let Some(commit) = git.commit(&repository, wanted).await? else {
       return Err(match from {
         Some(from) => Refused::Other(WorktreeError::NoSuchCommit { from: from.into() }),
         None => Refused::NoCommit(at),
@@ -235,6 +234,8 @@ impl Worktrees {
         return Err(Refused::NoCommit(branch));
       }
     }
+    has_possible_names(git, &repository).await?;
+    commit_has_possible_names(git, &repository, &commit).await?;
     Ok(Start {
       repository,
       below,
@@ -243,14 +244,8 @@ impl Worktrees {
     })
   }
 
-  async fn commit(&self, repository: &Repository, of: &str) -> Result<Option<String>, GitError> {
-    let of = format!("{of}^{{commit}}");
-    let arguments = ["rev-parse", "--verify", "--quiet", "--end-of-options", &of];
-    self.git.found(repository, &arguments).await
-  }
-
   async fn tip(&self, repository: &Repository, branch: &str) -> Result<Option<String>, GitError> {
-    self.commit(repository, &format!("refs/heads/{branch}")).await
+    self.git.commit(repository, &format!("refs/heads/{branch}")).await
   }
 
   /// If it fails or is given up, nothing of it is left, and it can be tried again.
@@ -444,7 +439,7 @@ impl Worktrees {
   }
 
   async fn has_in_it(&self, repository: &Repository, tip: &str, commit: &str) -> Result<bool, GitError> {
-    let Some(commit) = self.commit(repository, commit).await? else {
+    let Some(commit) = self.git.commit(repository, commit).await? else {
       return Ok(false);
     };
     let arguments = ["merge-base", "--is-ancestor", &commit, tip];
@@ -458,17 +453,15 @@ impl Worktrees {
   }
 
   async fn goes_on_at(&self, repository: &Repository, row: &Row) -> Result<Option<Onward>, GitError> {
-    if let Some(commit) = self.own_tip(repository, row).await? {
-      return Ok(Some(Onward {
-        commit,
-        on_branch: true,
-      }));
-    }
-    let last = self.commit(repository, &row.last).await?;
-    Ok(last.map(|commit| Onward {
-      commit,
-      on_branch: false,
-    }))
+    let tip = self.own_tip(repository, row).await?;
+    let on_branch = tip.is_some();
+    let commit = match tip {
+      Some(tip) => Some(tip),
+      None => self.git.commit(repository, &row.last).await?,
+    };
+    let Some(commit) = commit else { return Ok(None) };
+    commit_has_possible_names(&self.git, repository, &commit).await?;
+    Ok(Some(Onward { commit, on_branch }))
   }
 
   async fn take_back(&self, repository: Option<&Repository>, row: Row) -> Result<Row, WorktreeError> {
@@ -592,9 +585,15 @@ impl Worktrees {
     };
     Ok(match stand {
       Found::Here(repository) => match look::contents(&self.git, &repository, row).await {
-        Ok(contents) => {
+        Ok((contents, why)) => {
           self.remember(&repository, row, &contents).await?;
-          Stand::There(contents)
+          match why {
+            None => Stand::There(contents),
+            Some(why) => Stand::Unseen {
+              why: why.into(),
+              unseen: contents.seen,
+            },
+          }
         }
         Err(error) => Stand::Unknown(error.into()),
       },
@@ -611,10 +610,13 @@ impl Worktrees {
   /// `None` if it can be restored: then nobody has to lose what is not committed in it.
   async fn unseen(&self, row: &Row) -> Result<Option<String>, GitError> {
     let can_go_on = match self.repository_of(row).await? {
-      Some(repository) => self.goes_on_at(&repository, row).await?.is_some(),
+      Some(repository) => match self.goes_on_at(&repository, row).await {
+        Err(GitError::ImpossibleName { .. }) => false,
+        onward => onward?.is_some(),
+      },
       None => false,
     };
-    Ok((!can_go_on).then(|| format!("unseen-{}", row.mark)))
+    Ok((!can_go_on).then(|| row.unseen()))
   }
 
   async fn repository_of(&self, row: &Row) -> Result<Option<Repository>, GitError> {
@@ -697,7 +699,7 @@ impl Worktrees {
         // Once the folder of this one is gone, it is the project that git is asked in. That one can be damaged and this one not.
         let project = self.repository_of(&row).await?;
         let _door = self.door_if(project.as_ref()).await;
-        let contents = look::contents(&self.git, &worktree, &row).await?;
+        let (contents, _) = look::contents(&self.git, &worktree, &row).await?;
         if contents.seen != seen {
           return Err(WorktreeError::ChangedSince);
         }
@@ -802,7 +804,7 @@ impl Worktrees {
   ) -> Result<Option<String>, WorktreeError> {
     // Not from the file `HEAD`: where the references are in a table it always says the same.
     let head = own.file_name().unwrap_or_default().to_string_lossy();
-    let Some(commit) = self.commit(repository, &format!("worktrees/{head}/HEAD")).await? else {
+    let Some(commit) = self.git.commit(repository, &format!("worktrees/{head}/HEAD")).await? else {
       return Ok(None);
     };
     let arguments = [

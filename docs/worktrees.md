@@ -25,7 +25,8 @@ of what the runner does is git's own `git worktree`, with the git that is instal
 
 There is none, and the app says why, without git, without a repository, before the first commit, if nothing of the project's folder is
 committed, for a repository without files of its own (bare), and for one that git does not trust because it belongs to another account.
-A path that gets longer than git allows takes back what was made; `core.longpaths` in the settings of git helps with that.
+Neither is there one as long as git knows a name in the repository that no file on Windows can have, such as `a:b.txt` or `aux.c`, that
+is not UTF-8 or that leads out of the folder. A path that gets longer than git allows takes back what was made; `core.longpaths` in the settings of git helps with that.
 
 ## Working in one
 
@@ -48,7 +49,8 @@ Nothing goes by itself, also not when a chat is archived. "Remove worktree", and
 
 - **Named is** each file that is not committed. So are files that git was told to look away from, with `--assume-unchanged` or
   `--skip-worktree`, and the folder of a submodule as soon as something is in it: its commits may be nowhere else, and nobody looks into
-  it. A file whose name is not UTF-8, or is none on Windows, is always named, for nobody can say how it stands.
+  it. If git has got a name in it since that no file on Windows can have, nobody can say what is not committed, and it goes unseen once
+  you say so.
 - **What git ignores** goes too, and is told apart, for git does not count it as a change.
 - The yes holds for what was named, what git ignores included. If something has been added since, nothing is removed and the question
   comes again.
