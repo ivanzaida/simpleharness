@@ -167,6 +167,7 @@ impl Clock {
     tokio::time::sleep(GATHER).await;
   }
 
+  #[cfg(feature = "driven")]
   pub(crate) fn is_gathering(&self) -> bool {
     self.0.gathering.load(Ordering::Acquire) > 0
   }
