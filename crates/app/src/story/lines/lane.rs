@@ -3,7 +3,7 @@ use std::mem;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, Question, Reply};
+use simpleharness_link::chat::{Begun, Compacted, Question, Reply};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, take_back};
 
@@ -12,7 +12,7 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
-use crate::story::{Asked, End, Key, Line, Says, Step, Word, plan};
+use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {
@@ -28,6 +28,7 @@ pub struct Lane {
   waiting: Option<usize>,
   has_broken_off: bool,
   last_end: Option<usize>,
+  last_compacts: Option<usize>,
   touched: BTreeSet<usize>,
   before: HashMap<Key, Arc<Line>>,
   plan: Option<Arc<Line>>,
@@ -178,6 +179,7 @@ impl Lane {
       let plan = self.turns.last().and_then(|turn| turn.plan);
       self.touched.extend(&self.unsettled);
       self.touched.extend(self.waiting);
+      self.touched.extend(self.last_compacts);
       self.touched.extend(plan.map(|plan| plan.last));
     }
   }
@@ -187,6 +189,36 @@ impl Lane {
       && let What::Says(_, Says::End(end)) = &mut self.items[at].what
     {
       end.is_last = false;
+      self.touched.insert(at);
+    }
+    if let Some(at) = self.last_compacts.take()
+      && let What::Says(_, Says::Compacts(compacts)) = &mut self.items[at].what
+    {
+      compacts.is_last = false;
+      self.touched.insert(at);
+    }
+  }
+
+  /// It is no turn, and has the last one stay as it is: what has failed in that can still be tried again.
+  pub fn compacts(&mut self, number: u64, by: &Begun, keep: &str) {
+    let last_end = self.last_end.take();
+    self.cannot_be_tried();
+    self.last_end = last_end;
+    let compacts = Compacts {
+      by: by.clone(),
+      keep: keep.to_owned(),
+      became: None,
+      is_last: true,
+    };
+    self.last_compacts = Some(self.items.len());
+    self.says(number, Key::Entry(number), Says::Compacts(compacts));
+  }
+
+  pub fn compacted(&mut self, became: &Compacted) {
+    if let Some(at) = self.last_compacts
+      && let What::Says(_, Says::Compacts(compacts)) = &mut self.items[at].what
+    {
+      compacts.became = Some(became.clone());
       self.touched.insert(at);
     }
   }
@@ -572,9 +604,15 @@ impl Lane {
       What::Says(_, Says::Agent { .. }) if self.says_nothing_before_the_next_message(place) => (Kind::Hidden, None),
       What::Says(key, says) => {
         let mut says = says.clone();
-        if let Says::Agent { ended, .. } = &mut says {
-          let turn = self.turn_of(place).filter(|turn| turn.bylines.last() == Some(&place));
-          *ended = turn.and_then(|turn| Some(turn.over.as_ref()?.at));
+        match &mut says {
+          Says::Agent { ended, .. } => {
+            let turn = self.turn_of(place).filter(|turn| turn.bylines.last() == Some(&place));
+            *ended = turn.and_then(|turn| Some(turn.over.as_ref()?.at));
+          }
+          Says::Compacts(compacts) if compacts.became.is_none() && self.has_broken_off => {
+            compacts.became = Some(Compacted::Interrupted);
+          }
+          _ => {}
         }
         (Kind::Alone, Some(Line { key: *key, says }))
       }

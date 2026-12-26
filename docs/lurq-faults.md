@@ -529,6 +529,53 @@ assert_eq!(window.focus().as_deref(), Some("inner")); // today "outer"
 
 Mend: leave out the `.rev()`.
 
+### A row that comes to lie under a resting pointer is marked, and Enter takes it
+
+A menu that leaves the focus in the app's field (`Menu::keeps_focus` with `MenuKeys`) marks the item under the pointer
+even if nobody has moved it. One types `/new` while the mouse lies above the field: the menu opens and is filtered under
+it, and Enter takes the item that happens to lie there and not the first match. Only a pointer that moves should mark.
+The arrow keys have it too: where the items scroll (`Menu::scrolling`), Down brings another one under the pointer and
+the mark jumps back to that, so that eight presses go four items on.
+
+`CommandPalette`, `Mentions` and the offers of a `LinkTrigger` in a `RichTextEditor` do the same: they open with the row
+under the pointer marked, and Enter takes it. In `Combobox` and `MultiSelect` it takes the first match, wherever the
+pointer lies.
+
+Where: the item marks itself in `on_mouse_enter` (`src/ui/menu.rs:1939`, `point` in `src/ui/menu/keys.rs:215`), and so
+do `src/ui/command_palette.rs:967`, `src/ui/mentions.rs:885` and `src/ui/rich_text_editor.rs:2859`. After a layout
+(`src/app/runtime.rs:3660`, `:8238`) `refresh_hover_at_pointer` in `src/app/runtime/hover.rs:97` runs that handler for
+what has come under a pointer that holds still. `hover_held_by_keys` would keep it from that, but only the keys that
+move the focus in a group with `follow_pointer` set it (`src/app/runtime.rs:5562`), and such a menu is no group.
+
+```rust
+let (typed, chosen, field) = (Signal::new("new".to_owned()), Signal::new(String::new()), ElementRef::new());
+let (text, takes, keys) = (typed.clone(), chosen.clone(), ui::MenuKeys::new(field.clone()));
+let mut window = Window::of(300, 200, move |_| {
+  let letters = text.get();
+  let mut menu = ui::Menu::controlled(!letters.is_empty(), field.clone(), |_| {}).keeps_focus(&keys);
+  for name in ["new", "renew", "release"].into_iter().filter(|name| name.contains(&*letters)) {
+    let takes = takes.clone();
+    menu = menu.item(ui::MenuItem::new(name).id(name).on_select(move || takes.set(name.to_owned())));
+  }
+  let input = TextInput::new(text.clone()).id("field").width(300.0).height(30.0);
+  Column::new().child(input.ref_element(field.clone())).child(menu).into()
+});
+let (x, y) = window.middle("renew");
+window.click("field");
+typed.set(String::new());
+window.turn();
+window.tree.mouse_move(x, y); // nothing is there yet, and the pointer moves no more
+window.turn();
+window.tree.keyboard_insert("new");
+window.turn();
+window.key("Enter");
+assert_eq!(chosen.get_untracked(), "new"); // today "renew"
+```
+
+Mend: mark in `on_mouse_move`, which no layout runs, in all four. Let typing and the keys of the list also hold the
+hover until the pointer moves, as the keys of such a group do. Else the item under the resting pointer stays lit as
+hovered (`src/ui/menu.rs:2220`) beside the marked one, as it does today after an arrow key.
+
 ### `focus_visible_within` is false although the focus is within
 
 When an element with `on_focus` or `on_blur` stands around the focused control, every `ElementRef` between the two says

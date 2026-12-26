@@ -367,10 +367,7 @@ async fn script_asks_each_time_for_keys_and_for_what_runs_by_itself_in_every_mod
   for mode in ALL_MODES {
     let stage = Stage::new(EVERYTHING, mode, false);
     for path in [".env", "DOCS/.ENV", "docs/../.env"] {
-      for (tool, arguments) in [
-        ("read_file", json!({"path": path})),
-        ("write_file", write(path)),
-      ] {
+      for (tool, arguments) in [("read_file", json!({"path": path})), ("write_file", write(path))] {
         let (answer, aside) = stage.calls(tool, arguments).await;
         assert_eq!(
           (aside.why_not, stage.asked()),
@@ -380,7 +377,9 @@ async fn script_asks_each_time_for_keys_and_for_what_runs_by_itself_in_every_mod
         assert!(!answer.text.contains("LIGHTHOUSE"));
       }
       let looks = json!({"path": path, "pattern": "KEY"});
-      assert_eq!((stage.gets("search", looks).await, stage.asked()), (json!([]), 0));
+      let (answer, aside) = stage.calls("search", looks).await;
+      assert!(answer.failed && aside.value.is_none() && stage.asked() == 0);
+      assert!(!answer.text.contains("LIGHTHOUSE"), "{answer:?}");
       // Whether an edit fails would tell what is in there, letter by letter.
       let guesses = async |text: &str| {
         let edit = json!({"path": path, "old_string": text, "new_string": ""});

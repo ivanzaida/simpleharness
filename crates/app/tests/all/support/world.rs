@@ -6,6 +6,7 @@ use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidO
 use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
+use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
@@ -43,6 +44,7 @@ pub struct World {
   pub surroundings: BTreeMap<String, Surroundings>,
   pub pages: Vec<Page>,
   pub found_for: BTreeMap<String, Found>,
+  pub offered: Vec<Offered>,
   pub folders: BTreeMap<String, Result<Folder, Refusal>>,
   pub remembered: Option<Value>,
   pub seen: Option<Seen>,
@@ -149,7 +151,7 @@ impl World {
       }
       Ask::Commands(project) => {
         self.has_project(project)?;
-        return Ok(Reply::Commands(Vec::new()));
+        return Ok(Reply::Commands(self.offered.clone()));
       }
       Ask::Scripts(_) | Ask::NewScript { .. } | Ask::TakeBackScript { .. } => {
         return Err(refusal("This runner has no commands in JavaScript."));
@@ -198,13 +200,16 @@ impl World {
           return refused("There is nothing in this message. Write something or add a picture.");
         }
         self.has_its_project(*chat)?;
+        self.can_be_picked(message)?;
         can_be_sent(&message.images)?;
         let by = self.begun(with)?;
         let chat = self.chat_mut(*chat)?;
         chat.at = now;
         if !chat.is_working() {
-          chat.said_with(&message.text, &message.images);
-          chat.begins(&by);
+          if message.command == Some(Command::Compact) && chat.listed.ended.is_none() {
+            return refused("Nothing has been said in this chat yet, so there is nothing to sum up.");
+          }
+          chat.begins_with(message, &by);
         } else if chat.is_full() {
           return refused(&format!(
             "{MOST_WAIT} messages wait here already. Remove one, or send this one later."
@@ -256,6 +261,10 @@ impl World {
         with,
       } => {
         self.is_free(*chat)?;
+        if message.command == Some(Command::Compact) {
+          return refused("A summary cannot take the place of a message. Send the message first.");
+        }
+        self.can_be_picked(message)?;
         can_be_sent(&message.images)?;
         let by = self.begun(with)?;
         let chat = self.chat_mut(*chat)?;
@@ -264,7 +273,7 @@ impl World {
         }
         chat.at = now;
         chat.goes_back(*of);
-        chat.said_with(&message.text, &message.images);
+        chat.said_as(message);
         chat.begins(&by);
       }
       Ask::GoBack { chat, before } => {
@@ -415,6 +424,26 @@ impl World {
       }
     }
     Ok(Reply::Done)
+  }
+
+  fn can_be_picked(&self, message: &Message) -> Result<(), Refusal> {
+    let Some(command) = &message.command else {
+      return Ok(());
+    };
+    let name = command.name();
+    match (command, command.words(&message.text)) {
+      (_, None) => refused(&format!("This message has to begin with `/{name}`.")),
+      (Command::Plan, Some(words)) if seen(words).all(char::is_whitespace) => {
+        refused("Write behind `/plan` what the plan is for.")
+      }
+      (Command::Compact, _) if !message.images.is_empty() => {
+        refused("A picture cannot say what a summary has to keep. Take it out, or send it with a message of its own.")
+      }
+      (Command::Skill { file, .. }, _) if !self.offered.iter().any(|offered| offered.file == *file) => {
+        refused(&format!("`/{name}` is no longer there: `{file}`"))
+      }
+      _ => Ok(()),
+    }
   }
 
   fn can_go_back(&mut self, chat: ChatId, before: u64) -> Result<&mut Conversation, Refusal> {

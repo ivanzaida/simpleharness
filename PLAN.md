@@ -483,8 +483,9 @@ What the screens share:
   - Planned messages stand in rows below those that wait, the next one first: "today at 18:30", "every weekday at 9:00, next tomorrow".
     While no agent works, an arrow sends one now; of a series that is one more. The pencil puts it into the box, and sending it keeps
     its time, unless you choose another one with the clock. If you have written something else before it is there, it stays in its row.
-    If it has been sent by the time you send it, or is gone with a part of the chat, your words stay in the box as a new message. The
-    cross removes it, or stops the series.
+    If you close the window meanwhile, it is planned as it was, and the next window has it in the box as you left it, but for pictures
+    that you had added. If it has been sent by the time you send it or open the window again, or is gone with a part of the chat, your
+    words stay in the box as a new message. The cross removes it, or stops the series.
   - One that was missed says "was for today at 9:00, not sent" and waits for the arrow in a row of its own, and what repeats goes on in
     its row below. Where there is little room the words are cut, and of what repeats goes first when it is next.
   - `@` lists files and folders of the project and of its trusted folders above the box, the best match first, each with its folder.
@@ -775,6 +776,9 @@ is drawn on the page `Side Pane`.
   one only in its `app-server`, where it takes no words on what to keep.
 - What acts right away: a new chat, summing up, the menus of model, mode and usage, the changes, the browser. Names that people know from
   Claude Code and Codex find the same thing here, `/clear` the new chat.
+- What acts takes only itself out of the box. With `/new` the other words, pictures and files go along into the new chat, before what stands
+  there already. Not while you change a message, for that one would still be sent as it was. `/init` puts words into the box that you can
+  still change, and what is not possible now is grey with the reason.
 
 **Commands of your own in JavaScript**, in `.simpleharness/commands` of a project or of your own folder. They are in the same menu. What
 they can do is one API for all scripts of the app, also for workflows and extensions later: `docs/scripts.md`.

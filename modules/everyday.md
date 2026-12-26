@@ -64,7 +64,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
 | 106 | 9 | Computer use waits less | computer-faster | planned |
 | 107 | 6 | Commands and skills by `/`: the runner | slash-runner | merged |
-| 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
+| 108 | 7 | Commands and skills by `/`: the window | slash-window | merged |
 | 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 | 111 | 6 | What the trial of later messages has found | later-tried | merged |
@@ -73,6 +73,8 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
+| 117 | 8 | Small faults around messages for later | later-small | merged |
+| 118 | 8 | What the trial of the menu of `/` has found | slash-tried | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -523,6 +525,8 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - The browser starts with the first page and ends five minutes after the last. After the window is closed no `msedgewebview2.exe` of ours is left.
   - Two windows at once both open pages, and a sign-in in one counts in the other.
   - Whole tests with the real WebView2 and a server of the test, with no window to be seen: load, fail, sign in, start again, still signed in, sign out.
+  - `/browser` is in the menu of 108, "Right away", between `/changes` and `/search`, as drawn: `RIGHT_AWAY` in `app/src/chat/slash/ours.rs`. It is grey with "needs WebView2 from Microsoft" where that is
+    missing, and `FIRST_RIGHT_AWAY` becomes 7. 108 could not have it without the pane; whoever is merged second adds it.
 - **Decided by the user** on 25 December: where addresses open, as above, and the exception for `src/web/` in `AGENTS.md`.
 - **Not here.** Agents, and so the menu "You and agents". "Running now", "Opened before", zoom, "Ask Codex to start it", downloads in a row of our own, and cards of our own for a page that crashed or hangs: a second step.
 
@@ -842,5 +846,36 @@ several agents: some build, each in a worktree, others review, and one leads. Th
   - The skill `task` works in Claude Code and in simpleharness alike: its steps name the roles and not the tools of one program.
   - A real small issue from the backlog is built, reviewed by another agent, tested and merged by agents in simpleharness, and what got in the way is written down as issues. It uses the accounts of the user, who is asked before.
 - **Not here.** The skill `module` with its script: that is a workflow.
+
+### 117. Small faults around messages for later
+
+- **Issue.** LURQ-52 in Multica. The user said on 25 December 2026 that they are to be mended.
+- **Goal.** What the second trial by hand found is gone.
+- **Files.** `ui`: `send_later*`, `time_list*`, `clock.rs`, `message_box*`; `app`: `chat/message_box*`, the rows of what waits; `scripts/dev.py` only if the last point needs it.
+- **Done when.**
+  - The window is closed while somebody changes a planned message: when it is opened again, the message is in the box as they left it, being changed, and what is planned stands as it was. The same when the runner ends or the chat is left. If it was sent or changed meanwhile, the words are not lost: they stand in the box as a new message.
+  - A double click on a pencil, also where the rows move under the pointer after the first press, puts the message into the box once and leaves the focus there.
+  - Tab after the arrows takes the marked choice, in the lists of days, times and repeating alike, as Enter does, and goes on to the next field.
+  - The list of days works by keyboard also if "Today" is chosen and was over meanwhile: the arrows move in the list, and Esc closes only the list.
+  - "Today" that is grey says that it cannot be chosen, as grey hours do.
+  - Esc leaves the focus where one can type also if the clock was greyed out while its menu was open.
+  - A press through `dev.py ui` on a row that has just moved counts like one of a person: `waited()` in `crates/ui/src/clock.rs` asks for the time of a message of Windows, which such a press does not have. What protects a person from a press on a row that jumped under the pointer stays.
+- **Not here.** Anything new in how it looks.
+
+### 118. What the trial of the menu of `/` has found
+
+- **Issue.** LURQ-53 in Multica.
+- **Goal.** What the trial by hand and the last review of 108 found is gone, but for the row under a resting pointer: that is a fault of lurq, see `docs/lurq-faults.md`.
+- **Files.** `app`: `chat/slash*`, `story/` for a summary that failed; `ui`: `command_menu.rs`, `menu/`, `message_box*`; the texts.
+- **Done when.**
+  - "Try again" behind a summary that failed is whole, also when the reason takes two lines and in a window of 480 px, as it is after an ordinary turn that failed.
+  - A command that is written and not possible says why where one looks: the tip of the grey Send has the reason that the menu had, and Enter opens the menu again on that grey line in place of doing nothing.
+  - In a new chat the menu stays on the side of the box on which it opened, however many lines it has, as long as it is open.
+  - A description that is cut is read whole in its tip.
+  - `/compact` picked from the menu while a message is being changed is refused with the same sentence as when it is written.
+  - `/usage` says what it does: it opens the menu of the accounts, each with what is used or left.
+  - A skill that was picked in one project and is called like one of ours is never sent with the file of the old project: `is_unsure` counts the text as open whenever a skill is picked, its name is written and `may_be_of_another_project` holds.
+  - A list of skills that could not be had is not an empty one: nothing picked is forgotten, and it is asked for again. The project changed while the runner is away, the runner back, Enter: the skill goes with the message.
+- **Not here.** `/browser`, commands in JS.
 
 ## Left out

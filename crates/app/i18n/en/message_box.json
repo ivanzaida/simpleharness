@@ -1,6 +1,6 @@
 {
   "answer_above": "Answer the question above",
-  "describe": "Describe a task",
+  "describe": "Describe a task, / for commands, @ for files",
   "follow_up": "Ask for a follow-up",
   "left_out": {
     "one": "{{names}} was left out. Only pictures can be sent: PNG, JPEG, GIF and WebP.",

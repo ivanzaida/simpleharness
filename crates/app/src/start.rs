@@ -28,9 +28,9 @@ const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
 
 pub const TEXTS: Texts = texts!(
-  "en": "accounts", "agent_menu", "agents", "approvals", "busy", "closing", "details", "ends", "frame", "general",
+  "en": "accounts", "agent_menu", "agents", "approvals", "busy", "closing", "compacts", "details", "ends", "frame", "general",
   "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers",
-  "sidebar", "steps", "transcript", "under_box", "usage", "woken_tasks",
+  "sidebar", "slash", "steps", "transcript", "under_box", "usage", "woken_tasks",
 );
 
 const PATIENCE: Duration = Duration::from_secs(1);
