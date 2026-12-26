@@ -68,7 +68,7 @@ pub enum Obstacle {
   OfSomebodyElse {
     folder: String,
   },
-  /// This file of git names a place on a network share, where nobody looks.
+  /// This file, link or folder leads git to a network share, or cannot be followed. So git was asked nothing.
   OnTheNetwork {
     file: String,
   },
