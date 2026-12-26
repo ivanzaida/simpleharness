@@ -340,7 +340,6 @@ impl Typing {
 pub enum AfterEnter {
   MenuCloses,
   MenuStays,
-  /// The next Enter chooses the first line, and no longer this one.
   KeysBeginAnew,
 }
 
