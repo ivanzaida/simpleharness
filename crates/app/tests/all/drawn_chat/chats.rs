@@ -230,10 +230,13 @@ fn call(tool: &str, arguments: Value) -> ToolCall {
 }
 
 pub fn asks_for_a_long_command() -> Conversation {
-  let command =
-    "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n&& cargo test --workspace";
-  let call = call("run_command", json!({ "command": command }));
-  asks_for(CHECK, CHECKS, scene::runs(call, command, false))
+  let mut command = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n".to_owned();
+  for at in 1..=9 {
+    command.push_str(&format!("&& cargo test --test case_{at}\n"));
+  }
+  command.push_str("&& cargo test --workspace");
+  let call = call("run_command", json!({ "command": &command }));
+  asks_for(CHECK, CHECKS, scene::runs(call, &command, false))
 }
 
 pub fn asks_for_another_folder() -> Conversation {

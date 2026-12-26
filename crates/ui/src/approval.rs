@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -23,10 +23,10 @@ use crate::clock::Clock;
 use crate::controls::{dimmed_if, focus, plain, split_button, tip};
 use crate::explained::Explained;
 use crate::i18n::Words;
-use crate::keys::{Listening, on_page};
+use crate::keys::{Keys, Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
 use crate::question::{Height, HeightProps};
-use crate::rows::changed;
+use crate::rows::{self, changed};
 use crate::sight::Sight;
 use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -202,16 +202,17 @@ impl Guard {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  fn has_changed_to(&self, approval: &Approval) -> bool {
+  fn has_changed_to(&self, approval: &Approval) -> (bool, bool) {
     let mut seen = self.seen();
     let can_now = approval.waits_for_nothing() && !seen.approval.waits_for_nothing();
-    let is_new = can_now || !seen.approval.asks_the_same(approval);
+    let is_another = !seen.approval.asks_the_same(approval);
+    let is_new = can_now || is_another;
     seen.approval = approval.clone();
     if is_new {
       seen.sight.is_another();
       seen.end = ElementRef::new();
     }
-    is_new
+    (is_new, is_another)
   }
 
   fn goes_down(&self) {
@@ -268,6 +269,7 @@ struct Asking {
   high: Signal<f32>,
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
+  unfolded: Signal<BTreeSet<usize>>,
   beside_the_buttons: Signal<f32>,
   watching: Watching,
   watching_the_buttons: Watching,
@@ -309,6 +311,7 @@ impl Component for Asking {
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
+      unfolded: ctx.signal(BTreeSet::new()),
       beside_the_buttons: Signal::new(0.0),
       watching: Watching::default(),
       watching_the_buttons: Watching::default(),
@@ -318,9 +321,12 @@ impl Component for Asking {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let approval = ctx.props::<Approval>().clone();
-    let is_new = self.guard.has_changed_to(&approval);
+    let (is_new, is_another) = self.guard.has_changed_to(&approval);
     if is_new {
       self.scrolled.set_scroll_pending(0.0, 0.0);
+    }
+    if is_another && !self.unfolded.get_untracked().is_empty() {
+      self.unfolded.set(BTreeSet::new());
     }
     if is_new || !approval.takes(Press::Allow) {
       self.menu.close();
@@ -518,10 +524,64 @@ impl Asking {
     let verb = Text::new(&want.verb).variant(Type::Label).color(Shade::Soft).nowrap();
     let verb = texts.in_front(Type::Label, in_line(verb));
     let mut shows = None;
+    let mut placed = false;
     let (about, of): (Element, Type) = match &want.about {
       About::Code(code) => {
-        let code = Pieces::from_the_left(words).of(code);
-        (spelled(&look, &code, Type::Code, Shade::Text).into(), Type::Code)
+        let lines: Vec<&str> = code.split_inclusive('\n').collect();
+        if lines.len() <= 3 {
+          let code = Pieces::from_the_left(words).of(code);
+          (spelled(&look, &code, Type::Code, Shade::Text).into(), Type::Code)
+        } else {
+          placed = true;
+          let is_open = self.unfolded.get().contains(&at);
+          let stop = self.stop(texts.ctx);
+          let id = approval.part(&format!("more-{at}"));
+          let unfolded = self.unfolded.clone();
+          let toggle = Keys::of(texts.ctx).presses().once(&id, move || {
+            unfolded.update(|open| {
+              if !open.remove(&at) {
+                open.insert(at);
+              }
+            });
+          });
+          let (symbol, label) = match is_open {
+            true => ("chevron-up", words.t("common.show_less")),
+            false => (
+              "chevron-down",
+              words.t_count("approval.show_more_lines", lines.len() - 3),
+            ),
+          };
+          let more: Element = rows::row(&label)
+            .symbol(symbol)
+            .quiet()
+            .id(id)
+            .ref_element(stop)
+            .on_click(toggle)
+            .into();
+          let block = match is_open {
+            true => {
+              let all = Pieces::from_the_left(words).of(code);
+              Column::new()
+                .width(ALL)
+                .spacing(Space::Xs)
+                .child(texts.in_front(Type::Code, spelled(&look, &all, Type::Code, Shade::Text)))
+                .child(more)
+            }
+            false => {
+              let first = format!("{}{}", lines[0], lines[1]);
+              let first = Pieces::from_the_left(words).of(&first);
+              let last = Pieces::from_the_left(words).of(lines[lines.len() - 1]);
+              Column::new()
+                .width(ALL)
+                .padding_vertical(around(line(&look.typography_style(Type::Code.wrapped()))))
+                .spacing(Space::Xs)
+                .child(texts.unpadded(Type::Code, rich(&look, &first, Type::Code, Shade::Text)))
+                .child(more)
+                .child(texts.unpadded(Type::Code, rich(&look, &last, Type::Code, Shade::Text)))
+            }
+          };
+          (block.into(), Type::Code)
+        }
       }
       About::Typed(text) => {
         let text = Pieces::from_the_left(words).typed(text);
@@ -581,11 +641,15 @@ impl Asking {
       says(&look, words, &left_out, Shade::Attention).into()
     });
     let beside = beside.chain(lines).chain(shows).chain(left_out);
+    let shown = match placed {
+      true => Column::new().max_width(ALL).child(about),
+      false => texts.in_front(of, about),
+    };
     let about = Row::new()
       .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_VERB))
       .wrap()
       .align_items(Alignment::Start)
-      .child(texts.in_front(of, about))
+      .child(shown)
       .with_children(beside.map(|beside: Element| texts.in_front(Type::Label, beside)));
     let about = match &want.explained {
       Some(explained) => {
@@ -735,6 +799,7 @@ impl Asking {
 struct Placed {
   place: ElementRef,
   line: f32,
+  unpadded: bool,
 }
 
 struct Texts<'ctx> {
@@ -751,6 +816,22 @@ impl Texts<'_> {
     self.all.push(Placed {
       place: place.clone(),
       line: line(&style),
+      unpadded: false,
+    });
+    Column::new()
+      .ref_element(place)
+      .max_width(ALL)
+      .padding_right(Space::Sm)
+      .child(text)
+  }
+
+  fn unpadded(&mut self, of: Type, text: impl Into<Element>) -> Column {
+    let place = self.ctx.element_ref();
+    let style = self.look.typography_style(of.wrapped());
+    self.all.push(Placed {
+      place: place.clone(),
+      line: line(&style),
+      unpadded: true,
     });
     Column::new()
       .ref_element(place)
@@ -1073,8 +1154,13 @@ struct Unseen {
 impl Placed {
   fn unseen(&self, room: ElementRect) -> Unseen {
     let text = self.place.bounds();
-    let lines = (1.0 + (text.height - height::ROW) / self.line).round().max(1.0);
-    let begin = text.y + around(self.line);
+    let (lines, begin) = match self.unpadded {
+      true => ((text.height / self.line).round().max(1.0), text.y),
+      false => (
+        (1.0 + (text.height - height::ROW) / self.line).round().max(1.0),
+        text.y + around(self.line),
+      ),
+    };
     let hidden = |high: f32| ((high - 0.5) / self.line).ceil().clamp(0.0, lines) as usize;
     Unseen {
       above: hidden(room.y - begin),
