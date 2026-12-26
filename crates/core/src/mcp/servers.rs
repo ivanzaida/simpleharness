@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 use self::connection::{Broken, Connection, Means, Trouble, connect, met, never_begun, sentence, spoken};
 pub(super) use self::connection::{Listed, all_pages, short};
 pub(super) use self::message::Missing;
+pub(crate) use self::tool::will_be_called;
 pub(super) use self::tool::{LONGEST_ANSWER, Said, cut};
 use self::values::Hidden;
 pub use self::words::ServerWords;

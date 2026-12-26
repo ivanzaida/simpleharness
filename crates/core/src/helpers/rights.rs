@@ -5,7 +5,7 @@ use simpleharness_link::helper::Terms;
 use crate::tools::plan_first::READING;
 use crate::tools::tool::{Shelf, Tool};
 
-/// They only take away from what the one that gave the task has.
+/// They only take away from what the one that gave the task has, also what it gets later, as from a server that is still connecting.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rights {
   pub read_only: bool,
@@ -23,6 +23,13 @@ impl Rights {
     }
   }
 
+  pub fn only_without(&self) -> Self {
+    Self {
+      without: self.without.clone(),
+      ..Self::default()
+    }
+  }
+
   pub fn allow(&self, tool: &str) -> bool {
     let named_in = |names: &[String]| names.iter().any(|name| fits(name, tool));
     let is_in_reach = !self.read_only || READING.contains(&tool);
@@ -30,11 +37,13 @@ impl Rights {
   }
 }
 
-/// All tools of a server are named as `github__*`.
+/// Whoever has written a role need not have called the server as it is called here, `GitHub`. A limit counts all the same.
 pub fn fits(name: &str, tool: &str) -> bool {
   match name.strip_suffix('*') {
-    Some(beginning) => tool.starts_with(beginning),
-    None => name == tool,
+    Some(beginning) => tool
+      .get(..beginning.len())
+      .is_some_and(|start| start.eq_ignore_ascii_case(beginning)),
+    None => name.eq_ignore_ascii_case(tool),
   }
 }
 
@@ -66,9 +75,11 @@ mod tests {
       role: Some(Role {
         name: "reviewer".into(),
         file: String::new(),
+        text: String::new(),
         only: only.map(names),
         without: names(without),
         not_followed: Vec::new(),
+        not_here: Vec::new(),
       }),
       ..Terms::default()
     })
@@ -89,6 +100,10 @@ mod tests {
     assert_eq!(
       left(rights(false, None, &["edit_file", "github__*"])),
       ["read_file", "run_command", "notes__add"]
+    );
+    assert_eq!(
+      left(rights(false, None, &["GitHub__Close", "Notes__*"])),
+      ["read_file", "edit_file", "run_command", "github__issues"]
     );
     assert_eq!(
       left(rights(false, Some(&["read_file", "github__*"]), &["github__close"])),

@@ -140,6 +140,21 @@ pub fn names_begin_with(server: &str) -> String {
   beginning
 }
 
+/// Of `server`, `server__tool` or `server__*`, before anybody knows whether there is such a server. The ending of a long name is not
+/// known by then: `*` stands for it as well, and others can fit too. Then the second is true.
+pub fn will_be_called(name: &str) -> (String, bool) {
+  let (beginning, is_whole) = match name.strip_suffix('*') {
+    Some(beginning) => (allowed(beginning), false),
+    None if name.contains("__") => (allowed(name), true),
+    None => (allowed(&format!("{name}__")), false),
+  };
+  if is_whole && beginning.len() <= LONGEST_NAME {
+    return (beginning, false);
+  }
+  let cut = &beginning[..beginning.len().min(LONGEST_NAME - LENGTH_OF_ENDING)];
+  (format!("{cut}*"), cut.len() < beginning.len())
+}
+
 /// One of the model APIs refuses a name that begins with a digit.
 fn allowed(name: &str) -> String {
   let letter = |c: char| {
@@ -424,7 +439,8 @@ mod tests {
 
   use tokio::runtime;
 
-  use super::{LONGEST_ANSWER, LONGEST_NAME, Said, cut, names};
+  use super::{LONGEST_ANSWER, LONGEST_NAME, Said, cut, names, will_be_called};
+  use crate::helpers::rights::fits;
   use crate::tools::picture::all_room;
 
   const GIF: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -476,6 +492,35 @@ mod tests {
     let turned: Vec<_> = tools.iter().rev().copied().collect();
     assert_eq!(named(&turned).into_iter().rev().collect::<Vec<_>>(), names);
     assert_eq!(super::names(&[("s", "t"), ("s", "t")]), [Some("s__t".into()), None]);
+  }
+
+  #[test]
+  fn servers_give_names_that_are_known_before_they_are_there() {
+    let long = "a_tool_whose_name_says_all_that_it_does_and_more";
+    let tools = [
+      ("github", "delete_repo"),
+      ("1st", "notes.add"),
+      ("server", long),
+      (long, "delete_repo"),
+      (&long.repeat(2), "add"),
+    ];
+    for ((server, tool), name) in tools.into_iter().zip(named(&tools)) {
+      let whole = format!("{server}__{tool}");
+      for wanted in [
+        server,
+        &whole,
+        &format!("{server}__*"),
+        &format!("{server}__{}*", &tool[..2]),
+      ] {
+        let (pattern, _) = will_be_called(wanted);
+        assert!(fits(&pattern, &name), "{wanted}: {pattern} {name}");
+      }
+      assert!(!fits(&will_be_called("git").0, &name));
+    }
+    let github = ["github__delete_repo", "github", "github__del*"].map(will_be_called);
+    let expected = ["github__delete_repo", "github__*", "github__del*"].map(|pattern| (pattern.to_owned(), false));
+    assert_eq!(github, expected);
+    assert!(will_be_called(&format!("server__{long}")).1 && will_be_called(long).1);
   }
 
   #[tokio::test]

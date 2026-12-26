@@ -101,7 +101,7 @@ impl Work {
         commands += self.rooms.running(chat);
         continue;
       }
-      commands += self.rooms.running_in(chat, row.top.as_ref());
+      commands += self.rooms.running_below(chat, row.top.as_ref());
       let Some(room) = self.rooms.there(chat) else { continue };
       let own = of_helpers.iter().filter(|own| own.chat == chat);
       for helper in own
@@ -137,7 +137,7 @@ impl Work {
     let mut held = Vec::new();
     for OfHelper { chat, helper, .. } in of_helpers {
       if let (Some(room), Some(helper)) = (self.rooms.there(chat), helper) {
-        held.push(room.helpers().hold(helper).ok_or_else(busy)?);
+        held.push(room.helpers().takes_worktree_in_hand(helper).ok_or_else(busy)?);
       }
     }
     match self.busy(&worktrees.row(id).await?).await? {
@@ -159,7 +159,7 @@ impl Work {
   }
 
   pub(super) async fn worktrees_of_chat(&self, chat: ChatId) -> Result<Vec<WorktreeOfChat>, Refusal> {
-    let all = self.all_of_chat(chat).await?.into_iter();
+    let all = self.all_there_of_chat(chat).await?.into_iter();
     let looks = all.map(async |(helper, id)| {
       let look = self.look_at_worktree(id).await?;
       Ok(WorktreeOfChat { helper, look })
@@ -167,8 +167,7 @@ impl Work {
     join_all(looks).await.into_iter().collect()
   }
 
-  /// Without those that were never made or are gone.
-  async fn all_of_chat(&self, chat: ChatId) -> Result<Vec<(Option<u32>, WorktreeId)>, Refusal> {
+  async fn all_there_of_chat(&self, chat: ChatId) -> Result<Vec<(Option<u32>, WorktreeId)>, Refusal> {
     let Parts { chats, worktrees, .. } = &*self.parts;
     let own = chats.listed(chat).await?.worktree.map(|own| (None, own.id));
     let of_helpers = worktrees.of_helpers(chat).await?.into_iter();
@@ -188,7 +187,7 @@ impl Work {
     seen: &'a BTreeMap<WorktreeId, String>,
   ) -> Result<Vec<(WorktreeId, &'a str)>, Refusal> {
     let mut go = Vec::new();
-    for (_, id) in self.all_of_chat(chat).await? {
+    for (_, id) in self.all_there_of_chat(chat).await? {
       if self.parts.worktrees.chats(id).await?.len() == 1 {
         let seen = seen.get(&id).ok_or_else(|| refused(told!("worktree.goes_with_chat")))?;
         go.push((id, seen.as_str()));

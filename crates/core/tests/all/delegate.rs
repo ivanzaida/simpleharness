@@ -101,10 +101,10 @@ impl Staff for Office {
     vec!["Codex".into(), "DeepSeek".into()]
   }
 
-  fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, String>> {
+  fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       if agent != "Codex" {
-        return Err("Its key is missing.".into());
+        return Err(Told::said("its key is missing"));
       }
       Ok(Seat {
         agent: self.codex.clone(),
@@ -115,7 +115,7 @@ impl Staff for Office {
     })
   }
 
-  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, String>> {
+  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, Told>> {
     Box::pin(async move {
       Ok(Equipment {
         shelves: vec![Arc::new(self.tools.clone())],

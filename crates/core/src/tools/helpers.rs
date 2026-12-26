@@ -16,7 +16,6 @@ struct Arguments {
   stop: Option<u32>,
 }
 
-/// Weak, as [`Delegate`](super::delegate::Delegate) is.
 pub struct ListHelpers(pub Weak<Helpers>);
 
 impl Tool for ListHelpers {

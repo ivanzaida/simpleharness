@@ -107,7 +107,8 @@ Roles are found
 3. in the same places of your own folder, `C:\Users\you`.
 
 If two have the same name, the first one counts. They are looked for again at the beginning of each turn, and the file is read when the helper
-begins. So a changed one counts for the next helper, and one that goes on keeps what it began with.
+begins. So a changed one counts for the next helper. One that goes on keeps the text and the limits that it began with, also if the file is
+gone.
 
 ```
 ---
@@ -132,8 +133,12 @@ agent that sent it, and whatever it does goes through [the same check](approval.
 | `color` | nothing |
 | anything else, such as `model`, `permissionMode: bypassPermissions`, `hooks` or `skills` | is not followed. The helper has the model that you have set for its account, and the mode of the chat |
 
-What is not followed is said, once to the agent and always beside the helper. So is a tool that nobody has here, and one of which the file
-allows or forbids only a part, as in `Bash(git diff:*)`: nobody could keep the helper to that, so it does not have this tool at all.
+What is not followed is said, once to the agent and always beside the helper. So is a tool of which the file allows or forbids only a
+part, as in `Bash(git diff:*)`: nobody could keep the helper to that, so it does not have this tool at all.
+
+A tool that nobody has at the moment is said in the same way, but its line counts: a server can connect only after the helper has begun, and then
+`disallowedTools: mcp__github__delete_repo` holds as well. Capitals do not matter, for you may call a server otherwise than the one who
+wrote the file.
 
 A role cannot be used, and the agent is told why, if its file has no front matter between two `---`, a name of more than 64 characters or no
 UTF-8, if it is a link out of the project, or if it allows only tools that nobody has here.

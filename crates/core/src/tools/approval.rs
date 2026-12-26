@@ -510,15 +510,18 @@ fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
 pub struct Kept {
   grant: Grant,
   asked_in: PathBuf,
+  was_asked_beside: bool,
 }
 
 impl Kept {
-  /// A command is allowed in the same folder. For a helper with a worktree that is the same one in there: else the person would be
-  /// asked for each of them.
-  fn covers(&self, called: &str, looked: &Looked, root: &Path) -> bool {
-    let here = |folder: &Path| Some(root.join(folder.strip_prefix(&self.asked_in).ok()?));
+  /// In the worktree of a helper a yes holds at the same place, or the person would be asked for each of them. It does not lead back
+  /// from there into the folder of the chat: they have said it about a copy.
+  fn covers(&self, called: &str, looked: &Looked, workspace: &Workspace) -> bool {
+    let leads_back = self.was_asked_beside && !workspace.is_beside();
+    let here = |folder: &Path| Some(workspace.root().join(folder.strip_prefix(&self.asked_in).ok()?));
     match &self.grant {
-      Grant::Command { command, shell, folder } if let Some(folder) = here(folder) => {
+      Grant::Tool(_) if leads_back && matches!(looked.need, Need::Change(_)) => false,
+      Grant::Command { command, shell, folder } if !leads_back && let Some(folder) = here(folder) => {
         let (command, shell) = (command.clone(), shell.clone());
         self.grant.covers(called, looked) || Grant::Command { command, shell, folder }.covers(called, looked)
       }
@@ -582,8 +585,7 @@ impl Approval {
     let asking: Vec<_> = looked.iter().filter(|looked| looked.asks(mode)).collect();
     let mut open = asking.clone();
     let grants = self.grants.borrow().clone();
-    let root = workspace.root();
-    open.retain(|looked| !grants.iter().any(|grant| grant.covers(&call.tool, looked, root)));
+    open.retain(|looked| !grants.iter().any(|grant| grant.covers(&call.tool, looked, workspace)));
     if !open.is_empty() {
       return Verdict::Asks(offers(workspace, &call.tool, &open));
     }
@@ -626,7 +628,11 @@ impl Approval {
   }
 
   pub(super) fn keep(&self, grant: Grant, workspace: &Workspace) {
-    let asked_in = workspace.root().to_owned();
-    self.grants.send_modify(|grants| grants.push(Kept { grant, asked_in }));
+    let kept = Kept {
+      grant,
+      asked_in: workspace.root().to_owned(),
+      was_asked_beside: workspace.is_beside(),
+    };
+    self.grants.send_modify(|grants| grants.push(kept));
   }
 }

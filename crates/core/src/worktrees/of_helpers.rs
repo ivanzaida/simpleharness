@@ -1,12 +1,7 @@
-//! A helper can have a worktree of its own. It belongs to the chat as well, and goes with that.
-
-use std::time::Duration;
-
 use rusqlite::{Connection, Transaction, params};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::helper::Left;
 use simpleharness_link::worktree::{Names, Worktree, WorktreeId};
-use tokio::time::timeout;
 
 use super::repository::Repository;
 use super::table::{self, Row, Stage, sql};
@@ -70,12 +65,13 @@ impl Worktrees {
   }
 
   /// Whoever waits for the helper has to hear at least where its work is.
-  pub async fn left_within(&self, id: WorktreeId, patience: Duration) -> Option<Left> {
-    let looked = timeout(patience, self.left(id)).await;
-    let why = match looked {
-      Ok(Ok(left)) => return left,
-      Ok(Err(error)) => error.to_string(),
-      Err(_) => "git takes too long".into(),
+  pub async fn left_or_unknown(&self, id: WorktreeId, too_long: impl Future<Output = ()>) -> Option<Left> {
+    let why = tokio::select! {
+      looked = self.left(id) => match looked {
+        Ok(left) => return left,
+        Err(error) => error.to_string(),
+      },
+      () = too_long => "git takes too long".into(),
     };
     tracing::warn!(
       why,
@@ -97,7 +93,7 @@ impl Worktrees {
   }
 
   /// `None` if it was never made, or is gone.
-  pub async fn left(&self, id: WorktreeId) -> Result<Option<Left>, WorktreeError> {
+  async fn left(&self, id: WorktreeId) -> Result<Option<Left>, WorktreeError> {
     let row = self.row(id).await?;
     if row.stage != Stage::Made {
       return Ok(None);

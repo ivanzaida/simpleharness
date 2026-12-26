@@ -11,6 +11,7 @@ use super::{LONGEST_NAME, MOST_LOADED, Reached, cut_at, read, too_long, wherever
 use crate::agent::ToolAccess;
 use crate::helpers::rights::fits;
 use crate::instructions::project::folders;
+use crate::mcp::servers::will_be_called;
 use crate::tools::log::hash;
 use crate::tools::path::{Place, plain};
 
@@ -52,7 +53,6 @@ const NAMES: [(&str, &[&str]); 27] = [
   ("EnterWorktree", &[]),
 ];
 const COMMANDS: &[&str] = &["run_command", "task_output", "send_to_task", "list_tasks", "stop_task"];
-/// It can do what these two do together.
 const PATCH: (&str, [&str; 2]) = ("apply_patch", ["edit_file", "write_file"]);
 
 #[derive(Clone, Debug)]
@@ -65,18 +65,15 @@ struct Entry {
 #[derive(Clone, Debug, Default)]
 pub struct Roles {
   entries: Vec<Entry>,
-  /// By the names of their files.
-  left_out: Vec<(String, Told)>,
+  left_out_files: Vec<(String, Told)>,
 }
 
 /// It can only take away from what a helper has: a file of the project can come from a stranger.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoleFile {
   pub role: Role,
-  pub text: String,
   pub wants_worktree: bool,
   pub read_only: bool,
-  /// Another one as soon as the file is.
   pub hash: String,
 }
 
@@ -91,7 +88,7 @@ pub fn find(project: &Path, trusted: &[PathBuf], data: Option<&Path>, home: Opti
     };
     match text.and_then(|(text, _)| Entry::read(own, file, &text)) {
       Ok(entry) => found.entries.push(entry),
-      Err(why) => found.left_out.push((own.to_owned(), why)),
+      Err(why) => found.left_out_files.push((own.to_owned(), why)),
     }
   };
   for folder in folders(project, trusted, data) {
@@ -122,7 +119,7 @@ impl Roles {
     let is_meant = |own: &str| own.to_lowercase() == name.to_lowercase();
     let Some(entry) = self.entries.iter().find(|entry| is_meant(&entry.name)) else {
       let mut said = format!("There is no role `{}`.", one_line(name, LONGEST_NAME));
-      if let Some((file, why)) = self.left_out.iter().find(|(file, _)| is_meant(file)) {
+      if let Some((file, why)) = self.left_out_files.iter().find(|(file, _)| is_meant(file)) {
         let why = why.sentence.trim_end_matches('.');
         let _ = write!(said, " The file `{file}.md` was left out: {why}.");
       }
@@ -147,22 +144,25 @@ impl Roles {
       FrontMatter::split(&text).map_err(|why| unusable(&format!("{}.", why.sentence.trim_end_matches('.'))))?;
     let mut role =
       Reading::of(&front, known).map_err(|why| unusable(&format!("{}.", why.sentence.trim_end_matches('.'))))?;
-    let nothing_left = role.only.as_ref().is_some_and(Vec::is_empty) && !role.not_followed.is_empty();
-    if nothing_left {
+    let is_here = |name: &String| known.iter().any(|tool| fits(name, tool));
+    let names_some = !role.not_followed.is_empty() || !role.not_here.is_empty();
+    if names_some && role.only.as_ref().is_some_and(|only| !only.iter().any(is_here)) {
       return Err(unusable("it allows only tools that nobody has here."));
     }
     role.not_followed.dedup();
+    role.not_here.dedup();
     Ok(RoleFile {
       hash: hash(text.as_bytes()),
-      text: format!("{}{}", body.trim(), cut_at(missing, &entry.file)),
       wants_worktree: role.wants_worktree,
       read_only: role.read_only,
       role: Role {
         name: entry.name.clone(),
         file,
+        text: format!("{}{}", body.trim(), cut_at(missing, &entry.file)),
         only: role.only,
         without: role.without,
         not_followed: role.not_followed,
+        not_here: role.not_here,
       },
     })
   }
@@ -191,6 +191,11 @@ struct Reading {
   wants_worktree: bool,
   read_only: bool,
   not_followed: Vec<String>,
+  not_here: Vec<String>,
+}
+
+fn written(field: &str, value: &str) -> String {
+  one_line(&format!("{field}: {value}"), LONGEST_VALUE)
 }
 
 impl Reading {
@@ -212,9 +217,7 @@ impl Reading {
   }
 
   fn misses(&mut self, field: &str, value: &str) {
-    self
-      .not_followed
-      .push(one_line(&format!("{field}: {value}"), LONGEST_VALUE));
+    self.not_followed.push(written(field, value));
   }
 
   fn allowed(&mut self, names: Option<Vec<String>>, known: &[String]) -> Option<Vec<String>> {
@@ -226,7 +229,12 @@ impl Reading {
     for name in names {
       match ours(&name, known) {
         // Of a tool of which it may use a part it gets nothing: nobody here can keep it to that part.
-        Some(ours) if !ours.tools.is_empty() && !ours.is_a_part => only.extend(ours.tools),
+        Some(ours) if !ours.tools.is_empty() && !ours.is_a_part => {
+          if !ours.are_here {
+            self.not_here.push(written("tools", &name));
+          }
+          only.extend(ours.tools);
+        }
         _ => self.misses("tools", &name),
       }
     }
@@ -247,6 +255,9 @@ impl Reading {
           if ours.is_a_part && !ours.tools.is_empty() {
             self.misses("disallowedTools", &name);
           }
+          if !ours.are_here {
+            self.not_here.push(written("disallowedTools", &name));
+          }
           self.without.extend(ours.tools);
         }
         None => self.misses("disallowedTools", &name),
@@ -263,11 +274,11 @@ impl Reading {
 
 struct Ours {
   tools: Vec<String>,
-  /// As in `Bash(git diff:*)`.
   is_a_part: bool,
+  are_here: bool,
 }
 
-/// `None` if nobody has such a tool, here or in Claude Code.
+/// `None` if neither Claude Code nor anybody here calls a tool like that, also not one of a server that is not connected yet.
 fn ours(name: &str, known: &[String]) -> Option<Ours> {
   let (name, part) = match name.split_once('(') {
     Some((name, part)) => (name.trim(), Some(part.trim_end_matches(')').trim())),
@@ -275,22 +286,24 @@ fn ours(name: &str, known: &[String]) -> Option<Ours> {
   };
   let is_a_part = part.is_some_and(|part| !matches!(part, "" | "*"));
   let own = name.strip_prefix(ToolAccess::IN_FRONT).unwrap_or(name);
-  let of_server = || {
-    let name = own.strip_prefix(OF_SERVERS)?;
-    Some(match name.contains("__") {
-      true => name.to_owned(),
-      false => format!("{name}__*"),
-    })
+  if let Some((_, tools)) = NAMES.iter().find(|(claude, _)| claude.eq_ignore_ascii_case(own)) {
+    return Some(Ours {
+      tools: tools.iter().map(|&tool| tool.to_owned()).collect(),
+      is_a_part,
+      are_here: true,
+    });
+  }
+  let is_letter_of_ours = |letter: char| letter.is_ascii_lowercase() || "_*".contains(letter);
+  let (tool, fits_others) = match own.strip_prefix(OF_SERVERS) {
+    Some(of_server) => will_be_called(of_server),
+    None if own.contains("__") => will_be_called(own),
+    None => (own.chars().all(is_letter_of_ours).then(|| own.to_owned())?, false),
   };
-  let of_claude = NAMES.iter().find(|(claude, _)| claude.eq_ignore_ascii_case(own));
-  let tools = match (of_claude, of_server()) {
-    (Some((_, tools)), _) => tools.iter().map(|&tool| tool.to_owned()).collect(),
-    (None, of_server) => {
-      let own = of_server.unwrap_or_else(|| own.to_owned());
-      known.iter().any(|tool| fits(&own, tool)).then_some(vec![own])?
-    }
-  };
-  Some(Ours { tools, is_a_part })
+  Some(Ours {
+    are_here: known.iter().any(|known| fits(&tool, known)),
+    tools: vec![tool],
+    is_a_part: is_a_part || fits_others,
+  })
 }
 
 #[cfg(test)]
@@ -348,6 +361,47 @@ mod tests {
   }
 
   #[test]
+  fn role_limits_tools_that_nobody_has_yet() {
+    let forbidden = "mcp__git_hub__delete_repo, mcp__linear, mcp__1st__*, notes__add, eval_js, mcp__github__close";
+    let role = read(&format!("disallowedTools: {forbidden}"));
+    let expected = [
+      "_1st__*",
+      "eval_js",
+      "git_hub__delete_repo",
+      "github__close",
+      "linear__*",
+      "notes__add",
+    ];
+    assert_eq!(role.without, expected);
+    let not_here = [
+      "disallowedTools: mcp__git_hub__delete_repo",
+      "disallowedTools: mcp__linear",
+      "disallowedTools: mcp__1st__*",
+      "disallowedTools: notes__add",
+      "disallowedTools: eval_js",
+    ];
+    assert_eq!(role.not_here, not_here);
+    assert!(role.not_followed.is_empty(), "{:?}", role.not_followed);
+
+    let long = format!("mcp__linear__{}", "find_".repeat(20));
+    let role = read(&format!("disallowedTools: {long}"));
+    assert!(
+      role.without[0].starts_with("linear__find_") && role.without[0].ends_with('*'),
+      "{:?}",
+      role.without
+    );
+    assert_eq!(read(&format!("tools: Read, {long}")).only.unwrap(), ["read_file"]);
+
+    for (forbidden, without) in [("\"*\"", ["*"]), ("web_*", ["web_*"])] {
+      assert_eq!(read(&format!("disallowedTools: {forbidden}")).without, without);
+    }
+
+    let role = read("tools: Read, mcp__linear__find");
+    assert_eq!(role.only.unwrap(), ["linear__find", "read_file"]);
+    assert_eq!(role.not_here, ["tools: mcp__linear__find"]);
+  }
+
+  #[test]
   fn role_says_what_is_not_followed() {
     let role = read(
       "model: opus\npermissionMode: bypassPermissions\nmaxTurns: 5\nskills:\n  - a\n  - b\ndisallowedTools: Edti\ntools: Read, Foo, Agent",
@@ -362,6 +416,10 @@ mod tests {
       "tools: Agent",
     ];
     assert_eq!(role.not_followed, expected);
+    assert_eq!(
+      (role.without, role.only.unwrap()),
+      (Vec::new(), vec!["read_file".to_owned()])
+    );
     assert!(!role.read_only && !role.wants_worktree);
     let role = read("model: inherit\npermissionMode: plan\nisolation: worktree");
     assert!(role.not_followed.is_empty() && role.read_only && role.wants_worktree);

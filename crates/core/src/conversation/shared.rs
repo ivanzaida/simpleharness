@@ -77,6 +77,7 @@ pub(super) struct State {
   given_up: bool,
   pub turn: Option<Running>,
   helpers: BTreeMap<u32, u64>,
+  pub helpers_work_for: BTreeMap<u32, Begun>,
   pub left_by_helpers: BTreeMap<u32, (Begun, OfHelper)>,
   pub ended: u64,
   pub outcome: Option<Outcome>,
@@ -176,12 +177,10 @@ impl Running {
   }
 }
 
-/// With whose end a question goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Asker {
   Agent,
   Helper(u32),
-  /// Of a command in JavaScript.
   Run(u64),
 }
 
@@ -359,6 +358,7 @@ impl Shared {
         given_up: false,
         turn: None,
         helpers: BTreeMap::new(),
+        helpers_work_for: BTreeMap::new(),
         left_by_helpers: BTreeMap::new(),
         ended: saved,
         outcome,
@@ -412,7 +412,6 @@ impl Shared {
     &self.list.timetable
   }
 
-  /// With its end go the questions that it has asked.
   pub fn append_helped(&self, helped: Helped) {
     self.change(|state| {
       if let HelperNews::Ended(_) = helped.what {
@@ -701,6 +700,7 @@ impl Shared {
       state.save_at = None;
       state.questions.clear();
       state.helpers.clear();
+      state.helpers_work_for.clear();
       state.left_by_helpers.clear();
       state.runs.clear();
       state.files = Arc::default();

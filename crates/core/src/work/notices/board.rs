@@ -136,7 +136,12 @@ impl Own {
       Happened::Begins { agent, account } => {
         (self.agent, self.account) = (agent, account);
         self.said = Said::default();
-        return self.has_nothing_to_tell(chat);
+        self.over = None;
+        // A helper or a command in JavaScript can still wait for an answer, and nobody need have seen that.
+        return match self.shown {
+          Shown::Question(_) => None,
+          _ => self.shows_newest_question(chat),
+        };
       }
       Happened::Now(Now::Idle) => {
         let over = self.over.take()?;
@@ -168,11 +173,7 @@ impl Own {
       What::Withdrawn { question } => {
         self.unseen.remove(question);
         if self.shown == Shown::Question(*question) {
-          let other = self.unseen.last_key_value();
-          return match other.map(|(number, asks)| (*number, asks.clone())) {
-            Some((number, asks)) => Some(self.shows(chat, Shown::Question(number), asks)),
-            None => self.takes_away(chat),
-          };
+          return self.shows_newest_question(chat);
         }
       }
       What::Helped(Helped {
@@ -237,6 +238,14 @@ impl Own {
     self.takes_away(chat)
   }
 
+  fn shows_newest_question(&mut self, chat: ChatId) -> Option<Act> {
+    let newest = self.unseen.last_key_value();
+    match newest.map(|(number, asks)| (*number, asks.clone())) {
+      Some((number, asks)) => Some(self.shows(chat, Shown::Question(number), asks)),
+      None => self.takes_away(chat),
+    }
+  }
+
   fn shows(&mut self, chat: ChatId, shown: Shown, what: Subject) -> Act {
     self.shown = shown;
     Act::Show(chat, what.into())
@@ -253,6 +262,7 @@ mod tests {
   use std::sync::Arc;
 
   use simpleharness_link::chat::{Begun, Entry, Reply};
+  use simpleharness_link::commands::Whose;
   use simpleharness_link::question::{Choice, PlanReply, ProposedPlan};
   use simpleharness_link::told::Told;
   use simpleharness_link::turn::{FailureKind, Helped, HelperNews, ToolCall};
@@ -368,6 +378,21 @@ mod tests {
     Failure {
       kind: FailureKind::Other,
       told: Told::said("It broke."),
+    }
+  }
+
+  fn begun(name: &str) -> HelperNews {
+    HelperNews::Begun {
+      by: Begun {
+        agent: "Codex".into(),
+        account: "a".into(),
+        model: None,
+        effort: None,
+      },
+      name: name.into(),
+      task: "Look.".into(),
+      call: "1".into(),
+      terms: Box::default(),
     }
   }
 
@@ -491,6 +516,62 @@ mod tests {
     let (second, shown) = told.asks("Two?");
     assert_eq!(shown, shows_question("Two?"));
     assert_eq!(told.answers(second), TAKES_AWAY);
+    assert_eq!(told.ends(Ended::Done), shows_done(""));
+  }
+
+  #[test]
+  fn notice_of_a_helper_that_asks_stays_while_turns_begin_by_themselves() {
+    let of_helper = Who {
+      helper_of: Some("Codex".into()),
+      helper: Some(2),
+      ..who()
+    };
+    let question = choices("Which route?");
+    let shows_it = || {
+      let asks = Subject::Asks {
+        who: of_helper.clone(),
+        helper_name: Some("routes".into()),
+        question: question.clone(),
+      };
+      Some(Act::Show(CHAT, asks.into()))
+    };
+    let mut told = Chat::new();
+    told.begins();
+    let what = begun("routes");
+    told.enters(What::Helped(Helped { helper: 2, what }));
+    told.enters(What::Ended(Ended::Done));
+    let asked = || What::Asked {
+      who: of_helper.clone(),
+      question: question.clone(),
+    };
+    assert_eq!(told.enters(asked()), shows_it());
+    let of_routes = told.last;
+
+    for _ in 0..2 {
+      assert_eq!(told.begins(), None);
+      let (own, shown) = told.asks("And now?");
+      assert_eq!(shown, shows_question("And now?"));
+      assert_eq!(told.enters(What::Withdrawn { question: own }), shows_it());
+      assert_eq!(told.enters(What::Ended(Ended::Done)), None);
+      assert_eq!(told.happens(Happened::Now(Now::Waiting)), None);
+    }
+
+    told.enters(What::Runs {
+      name: "winter".into(),
+      whose: Whose::Person,
+      file: String::new(),
+      text: String::new(),
+    });
+    let (run, title, text) = (told.last, "Winter".into(), "It snows.".into());
+    let what = ScriptNews::Notice { title, text };
+    assert!(told.enters(What::OfScript { run, what }).is_some());
+    assert_eq!(told.begins(), shows_it(), "the other one has taken its place");
+    assert_eq!(told.enters(What::Withdrawn { question: of_routes }), TAKES_AWAY);
+
+    assert_eq!(told.enters(asked()), shows_it());
+    assert_eq!(told.looks(1, Some(CHAT)), TAKES_AWAY);
+    told.looks(1, None);
+    assert_eq!(told.begins(), None, "somebody has seen it");
     assert_eq!(told.ends(Ended::Done), shows_done(""));
   }
 

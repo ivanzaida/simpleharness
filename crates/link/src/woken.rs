@@ -5,7 +5,7 @@ use crate::helper::OfHelper;
 use crate::messages::Refusal;
 use crate::question::Who;
 
-/// Something that an agent has started and is told of by the app. In chats of older versions there are only tasks, written as here.
+/// Chats of older versions have only tasks, written as here.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Became {
@@ -85,7 +85,7 @@ pub struct Untold {
   /// Never given twice in a chat, and neither a message that waits nor an entry has it.
   pub number: u64,
   pub of: Became,
-  /// The agent of the chat when that began.
+  /// For a command of a helper it is the one that the helper works for.
   pub by: Begun,
   /// `None` as long as it goes by itself: after the step of the agent that works, or with the next turn. A helper that the person has
   /// stopped begins no turn, and is told with whatever comes next.
