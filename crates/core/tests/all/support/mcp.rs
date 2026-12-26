@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::iter;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -6,6 +7,8 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use serde_json::{Value, json};
 use simpleharness_core::agent::ToolAccess;
 use simpleharness_core::secret::Secret;
@@ -93,7 +96,12 @@ async fn answer(State(shared): State<Arc<Mutex<Shared>>>, method: Method, header
       let name = params["name"].as_str().unwrap_or_default().to_owned();
       shared.calls.push((name, params["arguments"].clone()));
       let answer = shared.answers.pop_front().unwrap_or(ToolAnswer::ok("ok"));
-      json!({"content": [{"type": "text", "text": answer.text}], "isError": answer.failed})
+      let images = answer.images.iter().map(|image| {
+        let data = BASE64_STANDARD.encode(&image.bytes);
+        json!({"type": "image", "data": data, "mimeType": image.media_type})
+      });
+      let content = iter::once(json!({"type": "text", "text": answer.text})).chain(images);
+      json!({"content": content.collect::<Vec<_>>(), "isError": answer.failed})
     }
     _ => {
       let error = json!({"code": -32601, "message": "no such method"});

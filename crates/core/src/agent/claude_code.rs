@@ -28,6 +28,7 @@ use crate::process::{Launch, ProcessError, Running, find, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
 use coming::{Coming, Streamed};
+use unmarked::{Unmarked, WithPictures};
 
 mod coming;
 mod found;
@@ -36,6 +37,7 @@ mod models;
 mod names;
 mod search;
 mod sign_in;
+mod unmarked;
 mod usage;
 
 const TOKEN: &str = "HARNESS_TOKEN";
@@ -107,7 +109,12 @@ impl ClaudeCode {
   }
 
   async fn work(&self, mut turn: Turn, steps: Steps) -> Result<Ran, AgentError> {
-    let (tools, mut post) = handing::before(Arc::new(names::Described(turn.tools)), steps.mail().clone());
+    let unmarked = Unmarked::default();
+    let tools = Arc::new(WithPictures {
+      tools: turn.tools,
+      unmarked: unmarked.clone(),
+    });
+    let (tools, mut post) = handing::before(Arc::new(names::Described(tools)), steps.mail().clone());
     turn.tools = Arc::new(tools);
     // Both are declared before the program, so that they go after the program has ended.
     let (access, _server) = served(&self.access, &turn, "Claude Code").await?;
@@ -119,6 +126,7 @@ impl ClaudeCode {
       running: self.launch(turn, &access, &folder).await?.start()?,
       transcript: Transcript {
         is_going_on,
+        unmarked,
         ..Transcript::default()
       },
     });
@@ -468,6 +476,7 @@ struct Transcript {
   handed: HashMap<Uuid, u64>,
   taken: Vec<u64>,
   is_summing_up: bool,
+  unmarked: Unmarked,
 }
 
 #[derive(Default)]
@@ -678,6 +687,7 @@ impl Transcript {
       } = block
       {
         self.coming.is_interrupted();
+        let is_unmarked = self.unmarked.take(&tool_use_id);
         let texts: Vec<_> = content
           .blocks()
           .into_iter()
@@ -694,7 +704,7 @@ impl Transcript {
           answer: ToolAnswer {
             text: texts.join("\n"),
             images: Vec::new(),
-            failed: is_error,
+            failed: is_error || is_unmarked,
           },
         });
       }

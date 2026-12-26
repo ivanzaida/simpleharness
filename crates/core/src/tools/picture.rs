@@ -248,7 +248,7 @@ fn rough(from: (u32, u32), to: (u32, u32)) -> (u32, u32) {
   }
 }
 
-fn pack(image: DynamicImage, from: ImageFormat) -> ImageResult<(ImageFormat, Vec<u8>)> {
+pub(crate) fn pack(image: DynamicImage, from: ImageFormat) -> ImageResult<(ImageFormat, Vec<u8>)> {
   let image = match image.color().has_alpha() {
     true => DynamicImage::from(image.into_rgba8()),
     false => DynamicImage::from(image.into_rgb8()),

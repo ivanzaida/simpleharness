@@ -489,6 +489,7 @@ mod tests {
   use crate::browser::Options;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+  use crate::tools::tool::Actions;
 
   #[tokio::test]
   async fn web_page_is_named_for_the_person_every_time() {
@@ -507,6 +508,7 @@ mod tests {
         },
         arguments: &json!({"url": " https://EXAMPLE.com/a?b=c#d", "part": part}),
         workspace: &Workspace::open(folder.path(), &[], None).unwrap(),
+        actions: &Actions::default(),
         known: &|_| None,
         account: None,
         given_up: &CancellationToken::new(),

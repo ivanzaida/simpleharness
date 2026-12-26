@@ -77,6 +77,9 @@ impl Agents for OfSettings {
   }
 }
 
+/// Called anew for each chat that is opened.
+pub type NewTool = Box<dyn Fn() -> Arc<dyn Tool> + Send + Sync>;
+
 pub struct Parts {
   pub chats: Arc<Chats>,
   pub settings: Arc<SettingsStore>,
@@ -88,6 +91,7 @@ pub struct Parts {
   pub pages: Arc<Pages>,
   /// One for all rooms, for its searches wait for each other.
   pub search: Arc<WebSearch>,
+  pub more_tools: Vec<NewTool>,
   pub data: PathBuf,
   pub logs: PathBuf,
   pub worktrees: Arc<Worktrees>,
@@ -548,6 +552,10 @@ impl Room {
     self.helpers.idle().await;
     let tasks = self.running();
     join_all(tasks.iter().map(|task| self.tasks().stop(*task))).await;
+    // The runner may end after this, and would cut off the hands while they still hold a key down.
+    if timeout(LONGEST_LAST, self.kit.desk.at_rest()).await.is_err() {
+      tracing::warn!("a call that was stopped does not end");
+    }
     self.chat.all_saved().await;
     self.kit.keep_new_folders().await;
   }
