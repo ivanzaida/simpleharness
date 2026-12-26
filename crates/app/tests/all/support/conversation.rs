@@ -55,7 +55,7 @@ pub(super) const MOST_WAIT: usize = 50;
 #[derive(Clone, Default)]
 struct Open {
   turn: Option<u64>,
-  helpers: BTreeSet<u32>,
+  helpers: BTreeMap<u32, u64>,
   questions: BTreeSet<u64>,
 }
 
@@ -67,7 +67,7 @@ impl Open {
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
-        HelperNews::Begun { .. } => _ = self.helpers.insert(*helper),
+        HelperNews::Begun { .. } => _ = self.helpers.insert(*helper, number),
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
         HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       },
@@ -183,6 +183,8 @@ impl Conversation {
     if matches!(what, What::Ended(_) | What::Compacted(_)) {
       self.listed.over_before = number;
     }
+    let helpers = self.open.helpers.values().copied();
+    self.listed.still_open = helpers.filter(|begun| *begun < self.listed.over_before).collect();
     // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
     if let Some(last) = self.entries.last_mut()
       && last.number + length == number
@@ -353,8 +355,9 @@ impl Conversation {
     self.add(What::Asked { who, question })
   }
 
-  pub fn turn(&self) -> Option<u64> {
-    self.open.turn
+  pub fn turn_of(&self, who: &Who) -> Option<u64> {
+    let helper = who.helper.and_then(|helper| self.open.helpers.get(&helper));
+    helper.copied().or(self.open.turn)
   }
 
   pub fn open_questions(&self) -> Vec<u64> {
@@ -393,7 +396,7 @@ impl Conversation {
     self.listed.ended = Some(Outcome::from(&how));
     let is_done = how == Ended::Done;
     self.add(What::Ended(how));
-    for helper in self.open.helpers.clone() {
+    for (helper, _) in self.open.helpers.clone() {
       self.helps(helper, HelperNews::Ended(Ended::Stopped));
     }
     self.stop_tasks(|task| !task.background);
@@ -625,7 +628,7 @@ impl Conversation {
   }
 
   pub(super) fn stops_helper(&mut self, helper: u32, now: u64) {
-    if self.open.helpers.contains(&helper) {
+    if self.open.helpers.contains_key(&helper) {
       self.at = now;
       self.withdraw(|who| who.helper == Some(helper));
       self.stop_tasks(|task| !task.background && task.who.helper == Some(helper));
@@ -720,7 +723,7 @@ impl Conversation {
     self.at = now;
     let (was_working, changed) = (self.is_working(), self.listed.changed);
     self.withdraw(|_| true);
-    for helper in self.open.helpers.clone() {
+    for (helper, _) in self.open.helpers.clone() {
       self.helps(helper, HelperNews::Ended(Ended::Interrupted));
     }
     if self.open.turn.is_some() {

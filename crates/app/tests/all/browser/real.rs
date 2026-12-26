@@ -108,6 +108,9 @@ impl<'s> Window<'s> {
     self.screen.key("Ctrl+A");
     self.screen.write(address);
     self.screen.key("Enter");
+    // Its tip would lie over the page, and goes only a moment after the pointer.
+    self.screen.hover("message-text");
+    self.screen.wait(Duration::from_millis(500));
     self.is_called(title);
   }
 

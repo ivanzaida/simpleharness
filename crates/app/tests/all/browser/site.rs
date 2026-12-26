@@ -58,8 +58,10 @@ const LATER: &str = "<title>Later</title><body style='margin:0'>\
   const [what,after]=location.search.slice(1).split(',');\
   const does={alert:()=>alert('Again?'),confirm:()=>confirm('Again?'),prompt:()=>prompt('Again?'),\
   place:()=>navigator.geolocation.getCurrentPosition(()=>{},()=>{}),staff:()=>location='/staff',\
-  loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker()};\
-  if(what==='picker')later.onclick=()=>setTimeout(does.picker,after);else if(what)setTimeout(does[what],after);\
+  loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker(),window:()=>open('/opened'),\
+  choose:()=>Object.assign(document.createElement('input'),{type:'file'}).click()};\
+  if(['picker','window','choose'].includes(what))later.onclick=()=>setTimeout(does[what],after);\
+  else if(what)setTimeout(does[what],after);\
   addEventListener('keydown',e=>{if(e.key==='Enter')document.title+=' Enter'})</script>";
 const MOVES: &str = "<title>Moves</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}</style>\
   <button style='top:0' onclick=\"history.pushState({},'','?pushed')\">Push</button>\

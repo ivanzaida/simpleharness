@@ -243,6 +243,10 @@ impl PlayedPage {
     set(&self.asks, Some(asked));
   }
 
+  pub fn asks_no_more(&self) {
+    set(&self.asks, None);
+  }
+
   pub fn is_asking(&self) -> bool {
     self.asks.with_untracked(Option::is_some)
   }

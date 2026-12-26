@@ -1,3 +1,5 @@
+mod keyboard;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +20,7 @@ use simpleharness_ui::marks;
 use simpleharness_ui::presses::DOUBLE;
 use url::Url;
 
-use crate::support::conversation::{Conversation, helper, who};
+use crate::support::conversation::{helper, who};
 use crate::support::scene::{self, CSV, HEIC, csv_server_runs};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
@@ -118,7 +120,7 @@ impl<'s> Beside<'s> {
     let turn = self
       .screen
       .stage
-      .world(|world| world.chat(chat).and_then(Conversation::turn));
+      .world(|world| world.chat(chat).and_then(|chat| chat.turn_of(by)));
     self.asks_in_turn(turn, chat, by, page, does)
   }
 
@@ -914,17 +916,18 @@ fn browser_agent_opens_pages_without_taking_yours_from_you() {
   let mut window = Beside::on(&stage);
   window.screen.click("open-browser");
   super::types(&mut window.screen, "harbour-office.example");
-  window.screen.wait(REST);
   window.screen.click("played-page");
   window.screen.key("a");
   let focus = window.screen.focus();
+  window.screen.wait(REST);
   let (page, _) = window.shows(IMPORT, &who("Codex"));
   page.is_called("Ferry times");
   window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "harbour-office.example");
   assert_eq!(window.screen.focus(), focus);
   assert_eq!(window.screen.ids("browser-tab-").len(), 2);
-  // Once nobody is busy there, the next one comes to the front.
+  // Once nobody is there, the next one comes to the front.
+  window.screen.click("message-text");
   window.screen.wait(REST);
   window.shows("http://localhost:3000/", &who("Codex"));
   assert_eq!(window.screen.value("browser-address"), "localhost:3000");
@@ -938,7 +941,10 @@ fn browser_agent_that_asks_comes_to_the_front_once_nobody_is_busy_in_another_pag
   assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
   window.screen.click("played-page");
   window.asks_the_person((number, OFFICE), WORDS);
+  window.screen.wait(REST * 2);
+  window.screen.settle();
   assert_eq!(window.screen.value("browser-address"), "localhost:8080/import");
+  window.screen.click("message-text");
   window.screen.until("the one that asks is in front", |screen| {
     screen.wait(Duration::from_millis(100));
     screen.is_there("browser-asks")

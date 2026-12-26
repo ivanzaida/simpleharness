@@ -82,9 +82,8 @@ impl Keyboard {
     self.is_with_the_page() || self.is_in(Part::Asks)
   }
 
-  /// Of a pane that was closed nobody is told that they have left it.
   pub fn is_in_the_pane(&self) -> bool {
-    self.pane.is_attached() && (self.is_in_any_part() || self.is_in(Part::Address))
+    self.is_in_any_part() || self.is_in(Part::Address)
   }
 
   pub fn view(&self) -> ElementRef {
@@ -131,16 +130,9 @@ impl Keyboard {
     &self.end_of_agent
   }
 
-  pub fn last_before_the_page(&self) -> &ElementRef {
-    match self.end_of_agent.is_attached() {
-      true => &self.end_of_agent,
-      false => &self.end_of_address,
-    }
-  }
-
   /// Says whether it was there.
   pub fn leaves_the_page(&self) -> bool {
-    let was_there = self.pane.is_attached() && self.is_in_any_part();
+    let was_there = self.is_in_any_part();
     for part in [Part::View, Part::Opened, Part::Asks] {
       self.leaves(part);
     }

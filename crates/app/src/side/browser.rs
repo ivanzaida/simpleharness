@@ -482,8 +482,10 @@ impl Shown {
         _ if began_elsewhere => {}
         "Tab" if is_in_view && !(event.ctrl || event.alt || event.meta) => {
           let (of, focus, is_back) = (of.clone(), focus.clone(), event.shift);
+          let hands = page.hands().shown().clone();
           let leaves = move || {
             let keyboard = of.keyboard();
+            let has_a_row = hands.agent.with_untracked(Option::is_some) || hands.asks.with_untracked(Option::is_some);
             // The person can have led it elsewhere by now.
             if !keyboard.is_in(Part::View) {
               return;
@@ -491,10 +493,10 @@ impl Shown {
             if !is_back {
               keyboard.is_led_out(true);
             }
-            focus.focus(if is_back {
-              keyboard.last_before_the_page()
-            } else {
-              keyboard.way_out()
+            focus.focus(match (is_back, has_a_row) {
+              (true, true) => keyboard.end_of_agent(),
+              (true, false) => keyboard.end_of_address(),
+              (false, _) => keyboard.way_out(),
             });
           };
           page.tab(is_back, Box::new(leaves));
