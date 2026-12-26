@@ -4,7 +4,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::i18n::Words;
 
-/// It is worked out on another thread than the window's, where nobody may read a text.
+/// It is worked out once, on another thread than the window's, and a text would not change with the language there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Note {
   EmptyFile,

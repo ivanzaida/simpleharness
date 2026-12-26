@@ -218,7 +218,6 @@ impl Component for Panel {
 }
 
 impl Panel {
-  /// lurq's list would else look for where the first line in view has gone, and builds all of them for that.
   fn keeps_in_view(&self, found: &Arc<Vec<Found>>, at: usize, highest: f32) {
     let before = self
       .shown

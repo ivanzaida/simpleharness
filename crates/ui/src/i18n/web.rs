@@ -70,5 +70,14 @@ pub fn words(words: &Words) -> WebWords {
     give_back: words.t("browser.agent.give_back"),
     agent_asks: words.t("browser.web.agent_asks"),
     not_started: words.t("browser.instead.not_started"),
+    open_link: words.t("browser.web.open_link"),
+    save_link: words.t("browser.web.save_link"),
+    copy_link: words.t("browser.web.copy_link"),
+    save_image: words.t("browser.web.save_image"),
+    copy_image_link: words.t("browser.web.copy_image_link"),
+    paste_plain: words.t("browser.web.paste_plain"),
+    back: words.t("browser.address.back"),
+    forward: words.t("browser.address.forward"),
+    reload: words.t("browser.address.reload"),
   }
 }

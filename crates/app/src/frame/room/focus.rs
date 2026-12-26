@@ -255,8 +255,8 @@ impl Focus {
   }
 }
 
-/// For the element itself lurq would ask its first control, also where that is disabled. From here the focus goes on to the
-/// first stop of Tab.
+/// From here the focus goes on to the first stop of Tab, which of a group is what is chosen in it. For the element itself lurq
+/// would take the first control.
 pub fn way_in(at: &ElementRef, handle: &FocusHandle) -> Row {
   let handle = handle.clone();
   Row::new()

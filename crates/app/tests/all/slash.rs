@@ -247,6 +247,38 @@ fn slash_menu_has_the_best_match_first() {
   assert_eq!(rows(&screen), ["/new Start a new chat clear"]);
 }
 
+fn marked(screen: &mut Screen<'_>) -> Vec<String> {
+  let ids = (0..).map(|at| format!("{MENU}-{at}"));
+  let there: Vec<_> = ids.take_while(|id| screen.is_there(id)).collect();
+  let marked = |id: &String| screen.said(id, "a11y_selected").as_deref() == Some("true");
+  there.into_iter().filter(marked).collect()
+}
+
+#[test]
+fn slash_enter_takes_the_first_match_where_the_menu_opens_under_a_mouse_that_rests() {
+  let stage = Stage::drawn();
+  let mut screen = opened(&stage);
+  writes(&mut screen, "/re");
+  let second = screen.bounds("message-commands-1");
+  let (x, y) = (second.x + second.width / 2.0, second.y + second.height / 2.0);
+  types(&mut screen, "");
+  assert!(!screen.is_there(MENU));
+  screen.hover_at(x, y);
+
+  writes(&mut screen, "/");
+  writes(&mut screen, "re");
+  assert_eq!(names(&screen), ["/review", "/release", "/search"]);
+  assert_eq!(marked(&mut screen), [FIRST]);
+  screen.key("Enter");
+  assert_eq!(screen.value(TEXT), "/review ");
+
+  types(&mut screen, "/re");
+  screen.hover_at(x + 1.0, y);
+  assert_eq!(marked(&mut screen), ["message-commands-1"], "it has moved");
+  screen.key("Enter");
+  assert_eq!(screen.value(TEXT), "/release ");
+}
+
 #[test]
 fn slash_skill_goes_with_the_message_and_stands_in_blue_in_the_chat() {
   let stage = Stage::drawn();

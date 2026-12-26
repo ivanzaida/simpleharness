@@ -159,7 +159,6 @@ pub struct Step {
   pub opens: Opens,
 }
 
-/// Texts are read only when a step is drawn, for it is made in what lurq wakes while nobody can read one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Did {
   pub key: &'static str,

@@ -32,8 +32,6 @@ pub trait Outside: Send + Sync + 'static {
 
   fn is_on_a_screen(&self, place: &WindowPlace) -> bool;
 
-  fn rounds(&self, window: &WindowHandle) -> bool;
-
   fn is_in_front(&self, window: &WindowHandle) -> bool;
 
   fn to_front(&self, window: &WindowHandle);
@@ -78,11 +76,6 @@ impl Outside for System {
     // SAFETY: Windows only reads the rectangle, and only during the call.
     let screen = unsafe { MonitorFromRect(&raw const top, MONITOR_DEFAULTTONULL) };
     !screen.is_null()
-  }
-
-  fn rounds(&self, window: &WindowHandle) -> bool {
-    // It is not made yet.
-    made(window).is_none_or(is_rounded)
   }
 
   fn is_in_front(&self, window: &WindowHandle) -> bool {

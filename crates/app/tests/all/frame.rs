@@ -1425,7 +1425,7 @@ fn frame_comes_back_where_it_was() {
 }
 
 #[test]
-fn frame_has_square_corners_beside_another_window() {
+fn frame_has_its_line_round_the_corners_of_the_window() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
   let line = |screen: &Screen<'_>| {
@@ -1435,9 +1435,8 @@ fn frame_has_square_corners_beside_another_window() {
     lines[0].border_radius.map_or(0.0, |radius| radius.top_left)
   };
   assert_eq!(line(&screen), 8.0);
-  for (is_beside, x, corner) in [(true, 10, 0.0), (false, 40, 8.0)] {
-    stage.stands_beside_another(is_beside);
-    screen.move_to(x, 0);
+  for (is_rounded, corner) in [(false, 0.0), (true, 8.0)] {
+    screen.window().set_rounded_corners(is_rounded);
     screen.settle();
     assert_eq!(line(&screen), corner);
   }
@@ -1527,8 +1526,7 @@ fn frame_renders_no_more_than_what_changed() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  // `Frame` always does: lurq's chrome reads the window in the render that holds it.
-  let parts = ["Middle", "TitleBar", "Chat", "Details", "Sidebar"];
+  let parts = ["Frame", "Middle", "TitleBar", "Chat", "Details", "Sidebar"];
   let of = |rendered: BTreeMap<&'static str, usize>| {
     let parts = parts.into_iter().filter(|part| rendered.contains_key(part));
     parts.collect::<Vec<_>>()

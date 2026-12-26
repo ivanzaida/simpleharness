@@ -40,7 +40,6 @@ const READ_ALOUD: [&str; 5] = [
 ];
 
 const TAKES_A_KEY: [&str; 6] = ["t", "t_args", "t_count", "t_count_args", "t_parts", "t_count_parts"];
-const WAITS_FOR_EVER: [&str; 5] = ["Effect::new", "Memo::new", "memo", "on_effect", "watch"];
 
 #[derive(Default)]
 pub(super) struct Found<'s> {
@@ -52,7 +51,6 @@ pub(super) struct Key<'s> {
   pub line: usize,
   pub key: &'s str,
   pub taken_by: Option<String>,
-  pub is_in_a_memo: bool,
 }
 
 impl<'s> Found<'s> {
@@ -85,7 +83,6 @@ impl<'s> Found<'s> {
               line,
               key: text,
               taken_by: taken_by.map(|call| call.name.clone()),
-              is_in_a_memo: around.iter().any(|call| WAITS_FOR_EVER.contains(&&*call.name)),
             });
           } else if is_for_a_person(text, &around, &tokens, at) {
             found.texts.push((line, text));

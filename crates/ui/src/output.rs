@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Text};
-use lurq::core::{ElementRef, Memo, Ref, Signal};
+use lurq::core::{Memo, Signal};
 use lurq::layout::quad::RichTextSpan;
 use lurq::layout::text_style::TextStyle;
 use lurq::node::Element;
@@ -84,11 +84,6 @@ pub fn in_place_of_output(id: &str, says: &str) -> Element {
 struct OutputView {
   reading: Reading,
   items: Memo<Arc<Vec<Item>>>,
-  rendered: Ref<Arc<Vec<Item>>>,
-  /// lurq can render several times before it lays out, and only that moves the view.
-  laid_out: Ref<Arc<Vec<Item>>>,
-  /// A turn of the wheel ends as soon as lurq is sent there, so that the next render does not see where it went.
-  goes_to_end: Ref<bool>,
 }
 
 impl Component for OutputView {
@@ -104,13 +99,7 @@ impl Component for OutputView {
       let mut reader = reader.lock().unwrap_or_else(PoisonError::into_inner);
       printed.with(|printed| reader.read(printed))
     });
-    Self {
-      reading,
-      items,
-      rendered: Ref::new(Arc::default()),
-      laid_out: Ref::new(Arc::default()),
-      goes_to_end: Ref::new(false),
-    }
+    Self { reading, items }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -121,18 +110,10 @@ impl Component for OutputView {
     if end - scroll.scroll_target().1 <= NEAR {
       // By itself lurq stays there neither if everything has fitted before, nor if something above is gone.
       scroll.scroll_to_bottom_pending();
-      self.goes_to_end.set(true);
     }
-    let laid_out = self.laid_out.get();
-    let moves_to = match self.goes_to_end.get() {
-      true => end + come(&laid_out, &items, stands),
-      false => scroll.scroll_y() + gone(&laid_out, &items, stands),
-    };
-    self.rendered.set(items.clone());
     let list = self
       .reading
       .list(ctx, &items)
-      .overscan_px(self.reading.beside_once_at(moves_to))
       .estimate_height(move |item| about_so_high(item, stands));
     let list = stands
       .holds(list, HIGH)
@@ -156,27 +137,6 @@ impl Component for OutputView {
       .region(frame, &output.label, move || reader::copied(&words, &items))
       .child(list)
   }
-
-  fn after_layout(&self) {
-    self.laid_out.set(self.rendered.get());
-    self.goes_to_end.set(false);
-    self.reading.after_layout();
-  }
-}
-
-fn come(laid_out: &[Item], items: &[Item], stands: Stands) -> f32 {
-  // The page that was the last one can have grown.
-  let last = laid_out.iter().rev().find_map(Item::page);
-  let come = items.iter().filter(|item| item.page() >= last);
-  come.map(|item| about_so_high(item, stands)).sum()
-}
-
-fn gone(laid_out: &[Item], items: &[Item], stands: Stands) -> f32 {
-  let first = items.iter().find_map(Item::page);
-  let gone = laid_out
-    .iter()
-    .filter(|item| item.page().is_some() && item.page() < first);
-  gone.map(|item| about_so_high(item, stands)).sum()
 }
 
 fn about_so_high(item: &Item, stands: Stands) -> f32 {
@@ -218,18 +178,15 @@ struct Drawn {
 
 struct Lines {
   reading: Reading,
-  row: Arc<ElementRef>,
 }
 
 impl Component for Lines {
   type Props = Drawn;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (reading, row) = (Reading::of(ctx), Arc::new(ElementRef::new()));
-    if let Item::Page(_) = ctx.props::<Drawn>().item {
-      reading.has_row(&row);
+    Self {
+      reading: Reading::of(ctx),
     }
-    Self { reading, row }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -238,10 +195,7 @@ impl Component for Lines {
       stands,
       is_below_heading,
     } = ctx.props::<Drawn>().clone();
-    let row = Column::new()
-      .ref_element((*self.row).clone())
-      .width(ALL)
-      .padding(Padding::horizontal(beside(stands)));
+    let row = Column::new().width(ALL).padding(Padding::horizontal(beside(stands)));
     match item {
       Item::Top if is_below_heading => row,
       Item::Top | Item::Bottom => row.height(edge(stands)),

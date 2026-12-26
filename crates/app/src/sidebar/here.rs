@@ -25,7 +25,6 @@ pub struct Here {
   pub row: Memo<Option<Arc<Row>>>,
   pub folded_in_archive: Signal<Arc<BTreeSet<String>>>,
   asked: Asked,
-  first_of_shrunk: Asked,
   on_page: Option<Memo<bool>>,
 }
 
@@ -61,7 +60,6 @@ impl Here {
       row,
       folded_in_archive: Signal::new(Arc::default()),
       asked: Asked::default(),
-      first_of_shrunk: Asked::default(),
       on_page: ctx.use_context::<OnPage>().map(|OnPage(is_on_page)| is_on_page),
     };
     here.asks_as_it_opens(ctx, desk);
@@ -111,7 +109,6 @@ impl Here {
       return;
     };
     let (now, asked) = (desk.places.now().clone(), self.asked.clone());
-    // Not as an effect: that would follow what the memos read that it makes run, and ask again with rows that are scrolled past.
     ctx.watch(layout.laid_over(), move |laid_over| {
       if *laid_over == Some(Part::Sidebar)
         && let Place::Chat(id) = now.get_untracked()
@@ -123,10 +120,6 @@ impl Here {
 
   pub fn asked(&self) -> &Asked {
     &self.asked
-  }
-
-  pub fn first_of_shrunk(&self) -> &Asked {
-    &self.first_of_shrunk
   }
 
   pub fn is_news(&self, asked: u64) -> bool {
