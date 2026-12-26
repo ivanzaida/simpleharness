@@ -197,8 +197,7 @@ impl Component for Proposed {
       _ => Arc::default(),
     };
     let (all, chosen, proposing) = (ctx.signal(None), ctx.signal(None), Arc::new(desk.side.proposes()));
-    // No memo: each thread that has compared a file would work it out by itself, and the older result could come last. An effect
-    // runs once at a time, and again after whatever came meanwhile.
+    // No memo: it stops reading at the first file that is not compared yet, and a memo follows only what its first run has read.
     ctx.on_effect({
       let watched = Watched {
         of: chat.clone(),
