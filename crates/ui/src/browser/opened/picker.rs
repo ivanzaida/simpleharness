@@ -207,7 +207,6 @@ fn month(text: &str) -> Option<YearMonth> {
   YearMonth::new(year.parse().ok()?, month.parse().ok()?)
 }
 
-/// The Monday of `2026-W52`.
 fn week(text: &str) -> Option<Date> {
   let (year, week) = text.split_once("-W")?;
   // The fourth of January is always in the first week.

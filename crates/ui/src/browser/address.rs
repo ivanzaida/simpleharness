@@ -31,7 +31,6 @@ pub enum Press {
   Forward,
   Reload,
   StopLoading,
-  /// The keyboard has come into the field.
   IsIn,
   Go(String),
   GiveUp,

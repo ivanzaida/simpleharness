@@ -26,7 +26,6 @@ pub(super) fn card(id: &'static str, name: Arc<str>) -> Column {
     .describe("a11y_name", name)
 }
 
-/// The white one last.
 pub(super) fn buttons(buttons: impl IntoIterator<Item = Element>) -> Row {
   Row::new()
     .width(ALL)

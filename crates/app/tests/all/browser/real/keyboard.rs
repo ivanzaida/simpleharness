@@ -37,7 +37,6 @@ impl Window<'_> {
     self.screen.click_at(page.x + 100.0, page.y + y, button, 1);
   }
 
-  /// It is written in the page, and nothing else is.
   #[track_caller]
   fn types_into_the_page(&mut self, before: &mut String) {
     self.presses(20.0, MouseButton::Left);
@@ -96,6 +95,23 @@ fn browser_real_page_gets_no_word_of_a_message() {
     }
     window.ends();
   }
+}
+
+#[test]
+fn browser_real_page_that_asks_while_it_loads_is_heard_after_it() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  let asks = "This page wants to know where you are.";
+  window.goes_to(&format!("{}/slow", site.address()), "Slow");
+  window.until("it asks", |screen| screen.shows(asks));
+  let loads = |screen: &Screen<'_>| front(screen).unwrap().loads().get_untracked();
+  assert!(loads(&window.screen));
+  window.until("it has loaded", |screen| !loads(screen));
+  window.rests();
+  assert!(window.screen.shows(asks));
+  window.ends();
 }
 
 #[test]

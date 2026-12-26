@@ -97,7 +97,6 @@ impl Tab {
     }
   }
 
-  /// The project that it was left behind in.
   pub fn left_behind(&self) -> Option<String> {
     match &self.whose {
       Whose::OfProject(own) if self.is_left_behind => Some(own.clone()),
