@@ -9,6 +9,7 @@ use simpleharness_link::chat::{Begun, ChatId, Entry, Goes, Message, Picture, Wai
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::messages::Refusal;
+use simpleharness_link::scripts::Script;
 
 use super::ChatError;
 use super::alone::Reason;
@@ -54,11 +55,14 @@ pub(super) struct Letter {
   /// work is done.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
+  /// The run that has sent it and waits for the answer. So this begins a turn of its own as well.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub script: Option<Script>,
 }
 
 impl Letter {
   fn goes_into_a_turn_of(&self, by: &Begun) -> bool {
-    self.by == *by && self.command.is_none()
+    self.by == *by && self.command.is_none() && self.script.is_none()
   }
 
   pub fn planned_by(&self) -> Option<PlannedBy> {
@@ -102,6 +106,13 @@ impl ToSave {
 struct Entered {
   waited_as: u64,
   entry: u64,
+}
+
+pub(super) enum Fate {
+  Waits,
+  Entered(u64),
+  /// It does not go by itself any more, or was taken out.
+  Held(Option<Refusal>),
 }
 
 #[derive(Default)]
@@ -271,7 +282,7 @@ impl Queue {
     self.version += 1;
   }
 
-  fn add(&mut self, message: Message, by: Begun, place: Option<u64>) {
+  fn add(&mut self, message: Message, by: Begun, place: Option<u64>, script: Option<Script>) -> u64 {
     let taken_out = |slot: &Slot| slot.is_taken_out && Some(slot.number) == place;
     let at = self.slots.iter().position(taken_out);
     if let Some(at) = at {
@@ -280,7 +291,7 @@ impl Queue {
     self.last += 1;
     let slot = Slot {
       number: self.last,
-      letter: self.keep(message, by, None),
+      letter: self.keep(message, by, None, script),
       is_taken_out: false,
       is_sent: true,
       is_given: false,
@@ -288,9 +299,10 @@ impl Queue {
       still_planned: None,
     };
     self.insert(at.unwrap_or(self.slots.len()), slot);
+    self.last
   }
 
-  fn keep(&mut self, message: Message, by: Begun, planned: Option<Origin>) -> Arc<Letter> {
+  fn keep(&mut self, message: Message, by: Begun, planned: Option<Origin>, script: Option<Script>) -> Arc<Letter> {
     let images = named(message.images);
     let pictures = images.iter().map(|(picture, _)| picture.clone()).collect();
     self.images.extend(images);
@@ -300,6 +312,7 @@ impl Queue {
       by,
       planned,
       command: message.command,
+      script,
     })
   }
 
@@ -326,17 +339,19 @@ impl Queue {
   /// Without a place of its own, after a new start, it stands where its number says and is not sent.
   fn put_back(&mut self, number: u64, message: Message, by: Begun) {
     let at = self.slots.iter().position(|slot| slot.number == number);
-    let (at, is_sent, why, planned) = match at {
+    let (at, is_sent, why, planned, script) = match at {
       Some(at) => {
-        let before = self.slots.remove(at);
-        (at, before.is_sent, before.why, before.letter.planned.clone())
+        let Slot {
+          is_sent, why, letter, ..
+        } = self.slots.remove(at);
+        (at, is_sent, why, letter.planned.clone(), letter.script.clone())
       }
       None => {
         let behind = self.slots.iter().position(|slot| slot.number > number);
-        (behind.unwrap_or(self.slots.len()), false, None, None)
+        (behind.unwrap_or(self.slots.len()), false, None, None, None)
       }
     };
-    let letter = self.keep(message, by, planned);
+    let letter = self.keep(message, by, planned, script);
     self.insert(
       at,
       Slot {
@@ -411,6 +426,7 @@ impl Queue {
       was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
       is_missed: slot.letter.planned.as_ref().is_some_and(|origin| origin.is_missed),
       command: slot.letter.command.clone(),
+      script: slot.letter.script.clone(),
     };
     let mut all = Vec::new();
     for slot in self.here() {
@@ -423,7 +439,7 @@ impl Queue {
         goes = after(ahead);
       }
       ahead = Some(by);
-      if slot.letter.command.is_some() && goes == Goes::AfterStep {
+      if (slot.letter.command.is_some() || slot.letter.script.is_some()) && goes == Goes::AfterStep {
         goes = after(by);
       }
       all.push(shown(slot, goes.clone()));
@@ -435,8 +451,32 @@ impl Queue {
   }
 
   pub fn reason(&self, number: u64) -> Reason {
-    let is_of_an_agent = self.find(number).is_some_and(|slot| slot.letter.planned_by().is_some());
-    if is_of_an_agent { Reason::Plan } else { Reason::Person }
+    match self.find(number).map(|slot| &slot.letter) {
+      Some(letter) if letter.script.is_some() => Reason::Script,
+      Some(letter) if letter.planned_by().is_some() => Reason::Plan,
+      _ => Reason::Person,
+    }
+  }
+
+  pub fn fate(&self, number: u64) -> Fate {
+    if let Some(entered) = self.entered.iter().find(|entered| entered.waited_as == number) {
+      return Fate::Entered(entered.entry);
+    }
+    match self.find(number) {
+      Some(slot) if slot.is_sent => Fate::Waits,
+      slot => Fate::Held(slot.and_then(|slot| slot.why.clone())),
+    }
+  }
+
+  /// `false` if there was none.
+  pub fn let_go_of_run(&mut self, run: u64) -> bool {
+    let is_its = |slot: &mut Slot| slot.letter.script.as_ref().is_some_and(|script| script.run == run);
+    let gone: Vec<_> = self.slots.extract_if(.., is_its).collect();
+    self.version += u64::from(!gone.is_empty());
+    self
+      .gone
+      .extend(gone.iter().map(|slot| (slot.number, slot.letter.clone())));
+    !gone.is_empty()
   }
 
   pub fn is_compact(&self, number: u64) -> bool {
@@ -534,23 +574,29 @@ impl State {
 }
 
 impl Shared {
-  pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
+  /// `None` if nobody works, for then it would wait for ever.
+  pub async fn wait(
+    &self,
+    message: Message,
+    by: Begun,
+    place: Option<u64>,
+    script: Option<Script>,
+  ) -> Result<Option<u64>, ChatError> {
     let waits = self.change(|state| {
       if !state.is_answering() {
-        return Ok(false);
+        return Ok(None);
       }
       state.can_be_saved()?;
       if state.queue.is_full() {
         return Err(ChatError::TooManyWait);
       }
       // That is no word to the agent.
-      if message.command != Some(Command::Compact) {
+      if message.command != Some(Command::Compact) && script.is_none() {
         state.hears_the_person();
       }
-      state.change_queue(|queue| queue.add(message, by, place));
-      Ok(true)
+      Ok(Some(state.change_queue(|queue| queue.add(message, by, place, script))))
     })?;
-    if waits {
+    if waits.is_some() {
       self.queue_saved().await;
     }
     Ok(waits)

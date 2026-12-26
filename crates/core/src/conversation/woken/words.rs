@@ -121,6 +121,7 @@ mod tests {
         agent: "DeepSeek".into(),
         helper_of: None,
         helper: None,
+        script: None,
       },
       call: "a".into(),
       command: "cargo test\n--workspace".into(),

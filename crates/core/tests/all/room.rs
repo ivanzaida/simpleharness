@@ -38,6 +38,7 @@ mod later;
 pub mod notes;
 pub mod office;
 mod plans;
+mod scripts;
 mod servers;
 mod slash;
 mod waking;
@@ -488,6 +489,7 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
     helper: Some(1),
+    script: None,
   };
   assert_eq!(who, codex);
   let yes = Reply::Decision(simpleharness_link::approval::Decision::Allow { offer: None });

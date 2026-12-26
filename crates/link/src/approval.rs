@@ -44,6 +44,7 @@ pub enum Need {
   /// Whoever cuts the command has to say how much is missing: what matters can stand at its end.
   Command {
     command: String,
+    /// Empty if a program is started without one, as a command in JavaScript does it.
     shell: String,
     folder: String,
     background: bool,
