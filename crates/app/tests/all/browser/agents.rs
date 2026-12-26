@@ -246,6 +246,22 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
 }
 
 #[test]
+fn browser_agent_step_with_a_hidden_page_leads_to_no_page_beside_the_chat() {
+  let stage = works(IMPORT);
+  let (mut window, _, _) = Beside::with_a_page(&stage, IMPORT);
+  let leads = "localhost:8080/import, 3 s";
+  assert!(window.screen.shows(leads));
+  stage.chat(CSV, |chat| {
+    chat.gives("b1", "It is open.");
+    let code = "await page.goto(\"http://localhost:3000/fares\");";
+    chat.calls("b2", "browser", json!({ "code": code }));
+  });
+  window.screen.settle();
+  let texts = window.screen.texts();
+  assert!(texts.contains("localhost:3000, ") && !texts.contains(leads), "{texts}");
+}
+
+#[test]
 fn browser_agent_moves_its_cursor_there_before_it_presses() {
   let stage = works(IMPORT);
   let (mut window, page, number) = Beside::with_a_page(&stage, IMPORT);

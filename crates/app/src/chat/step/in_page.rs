@@ -14,7 +14,6 @@ use crate::place::Pane;
 use crate::story::{Did, InBrowser, Opens, Step};
 use crate::web::pages::Use;
 
-/// What a script does at the moment in a page beside the chat.
 pub struct InPage {
   /// `None` if another window has the page.
   used: Option<(Use, String)>,
@@ -29,8 +28,10 @@ fn asks(step: &Step) -> Option<&InBrowser> {
   }
 }
 
-fn is_running(step: &Step) -> bool {
-  matches!((step.state, &step.opens), (State::Running { .. }, Opens::Used { .. }))
+/// One that works only with hidden pages has nothing to do with the page that was used before in the same turn.
+fn is_running_there(step: &Step) -> bool {
+  let is_there = matches!(&step.opens, Opens::Used { script, .. } if ["browser.show(", "browser.shown("].iter().any(|calls| script.contains(calls)));
+  is_there && matches!(step.state, State::Running { .. })
 }
 
 fn found(used: &[Use], chat: &OpenChat, helper: Option<u32>) -> Option<Use> {
@@ -43,13 +44,13 @@ fn found(used: &[Use], chat: &OpenChat, helper: Option<u32>) -> Option<Use> {
 
 pub fn is_beside(desk: &Desk, chat: &OpenChat, helper: Option<u32>, step: &Step) -> Option<Use> {
   let used = desk.pages.used().get_untracked();
-  found(&used, chat, helper).filter(|_| is_running(step))
+  found(&used, chat, helper).filter(|_| is_running_there(step))
 }
 
 impl InPage {
   /// Whoever calls this in `render` renders again when it changes.
   pub fn of(desk: &Desk, chat: &OpenChat, helper: Option<u32>, step: &Step) -> Option<Self> {
-    if !is_running(step) {
+    if !is_running_there(step) {
       return None;
     }
     let used = found(&desk.pages.used().get(), chat, helper);

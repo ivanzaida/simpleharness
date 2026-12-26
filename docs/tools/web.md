@@ -232,6 +232,7 @@ The page is in the window and ends with it. An agent is told each of these, and 
 | the window does not answer | after these 60 seconds the script ends |
 
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
+Each page that an agent has opened has cookies and sign-ins of its own, which are gone once it is closed.
 With several windows, further pages open where the chat has some already, or else where you look at the chat.
 
 ### What script and page may do
