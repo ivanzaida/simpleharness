@@ -349,7 +349,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       "The answer did not reach the runner",
       command("refused", "cargo build").with(|asks| asks.refused = Some(STOPPED)),
     ),
-    ("Higher than half the window", command("long", &script(40))),
+    (
+      "A long command, folded to its beginning and end",
+      command("long", &script(40)),
+    ),
   ]
 }
 

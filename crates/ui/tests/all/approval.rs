@@ -156,12 +156,20 @@ fn numbered(lines: usize) -> String {
   (1..=lines).map(|at| format!("echo {at}\n")).collect()
 }
 
+fn twelve_lines() -> String {
+  let mut command = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n".to_owned();
+  for at in 1..=9 {
+    command.push_str(&format!("&& cargo test --test case_{at}\n"));
+  }
+  command + "&& cargo test --workspace"
+}
+
 #[test]
 fn approval_stands_as_drawn() {
   for (command, high) in [
     ("cargo test --test csv_rows", 44.0),
     (CHECKS, 80.0),
-    (&*numbered(6), 134.0),
+    (&*numbered(6), 116.0),
   ] {
     let mut shown = row((760, 900), [code("Run", command)]);
     assert_eq!(shown.screen.bounds("asks").height, high, "{command}");
@@ -173,6 +181,135 @@ fn approval_stands_as_drawn() {
     }
     assert_eq!(shown.rest(), None);
   }
+}
+
+#[test]
+fn approval_folds_a_long_command_to_its_first_two_and_last_lines() {
+  let mut shown = row((720, 480), [code("Run", twelve_lines())]);
+  assert_eq!(shown.screen.bounds("asks").height, 116.0);
+  assert_eq!(shown.rest(), None);
+  assert_eq!(shown.screen.label("asks-more-0"), "Show 9 more lines");
+  assert_eq!(shown.screen.said("asks-more-0", "a11y_role").as_deref(), Some("button"));
+  assert!(!shown.screen.shows("case_1"));
+  for part in ["asks-more-0", "asks-deny", "asks-allow", "asks-offers"] {
+    assert!(shown.screen.in_view(part), "{part}");
+  }
+  let first = "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings";
+  let last = "&& cargo test --workspace";
+  shown.screen.picture("approval-long-command-folded");
+  let body = shown.screen.bounds("asks-body");
+  let quads = shown.screen.painted();
+  let seen = |says: &str| {
+    quads.iter().any(|quad| {
+      let clip = &quad.clip;
+      said_by(quad).as_deref() == Some(says)
+        && quad.y >= body.y - 0.5
+        && quad.y + quad.height <= body.y + body.height + 0.5
+        && (!clip.active || (clip.y <= quad.y + 0.5 && clip.y + clip.height >= quad.y + quad.height - 0.5))
+    })
+  };
+  assert!(seen(first), "the first two lines are seen");
+  assert!(seen(last), "the last line is seen without scrolling");
+  let top = |says: &str| {
+    quads
+      .iter()
+      .find(|quad| said_by(quad).as_deref() == Some(says))
+      .map(|quad| quad.y)
+      .unwrap()
+  };
+  assert!(top(first) < top("Show 9 more lines"));
+  assert!(top("Show 9 more lines") < top(last));
+}
+
+#[test]
+fn approval_opens_and_folds_the_lines_between_a_long_command() {
+  let mut shown = row((720, 480), [code("Run", twelve_lines())]);
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
+  assert_eq!(shown.screen.label("asks-more-0"), "Show less");
+  for at in 1..=9 {
+    assert!(shown.screen.shows(&format!("&& cargo test --test case_{at}")), "{at}");
+  }
+  assert_eq!(shown.screen.bounds("asks").height, 240.0);
+  for part in ["asks-deny", "asks-allow", "asks-offers"] {
+    assert!(shown.screen.in_view(part), "{part}");
+  }
+  shown.screen.scroll("asks-body", 1000.0);
+  shown.screen.settle();
+  assert!(shown.screen.in_view("asks-more-0"), "Show less stands at the end");
+  assert!(shown.screen.in_view("asks-deny"));
+  assert!(shown.screen.in_view("asks-allow"));
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
+  assert_eq!(shown.screen.bounds("asks").height, 116.0);
+  assert_eq!(shown.screen.label("asks-more-0"), "Show 9 more lines");
+  assert_eq!(shown.rest(), None);
+  assert!(!shown.screen.shows("case_1"));
+  for part in ["asks-more-0", "asks-deny", "asks-allow", "asks-offers"] {
+    assert!(shown.screen.in_view(part), "{part}");
+  }
+}
+
+#[test]
+fn approval_says_when_one_middle_line_is_hidden() {
+  let mut shown = row((760, 900), [code("Run", "alpha\nbeta\ngamma\ndelta")]);
+  assert_eq!(shown.screen.bounds("asks").height, 116.0);
+  assert_eq!(shown.screen.label("asks-more-0"), "Show 1 more line");
+  assert!(shown.screen.shows("alpha\nbeta"));
+  assert!(!shown.screen.shows("gamma"));
+  assert!(shown.screen.shows("delta"));
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
+  assert!(shown.screen.shows("gamma"));
+  assert_eq!(shown.screen.label("asks-more-0"), "Show less");
+}
+
+#[test]
+fn approval_folds_only_long_commands() {
+  for (command, high) in [
+    ("cargo test --test csv_rows", 44.0),
+    ("echo one\necho two", 62.0),
+    (CHECKS, 80.0),
+  ] {
+    let mut shown = row((760, 900), [code("Run", command)]);
+    assert_eq!(shown.screen.bounds("asks").height, high, "{command}");
+    assert!(!shown.screen.is_there("asks-more-0"), "{command}");
+    assert!(shown.screen.shows(command), "{command}");
+    assert_eq!(shown.rest(), None, "{command}");
+  }
+  let long = "alpha\nbeta\ngamma\ndelta\nomega";
+  for ask in [
+    want("Type", About::Typed(format!("{long}\n"))),
+    want("Say", About::Words(long.to_owned())),
+    sends([listed("body", long)]),
+    goes_on("Go on with", long, None),
+  ] {
+    let mut shown = row((760, 900), [ask.clone()]);
+    assert!(!shown.screen.is_there("asks-more-0"), "{ask:?}");
+    assert!(shown.screen.shows("omega"), "{ask:?}");
+    assert_eq!(shown.rest(), None, "{ask:?}");
+  }
+}
+
+#[test]
+fn approval_folds_a_long_command_with_the_keyboard() {
+  let mut shown = row((720, 480), [code("Run", twelve_lines())]);
+  shown.screen.key("Tab");
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"));
+  assert_eq!(shown.screen.label("asks-more-0"), "Show 9 more lines");
+  assert_eq!(shown.screen.said("asks-more-0", "a11y_role").as_deref(), Some("button"));
+  shown.takes(|screen| screen.key("Enter"), &[]);
+  assert!(shown.screen.shows("case_1"));
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"));
+  assert_eq!(shown.screen.label("asks-more-0"), "Show less");
+  shown.takes(|screen| screen.key("Enter"), &[]);
+  assert!(!shown.screen.shows("case_1"));
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"));
+  assert_eq!(shown.screen.label("asks-more-0"), "Show 9 more lines");
+  shown.takes(|screen| screen.key("Tab"), &[]);
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-deny"));
+  shown.is_seen();
+  shown.takes(|screen| screen.key("Ctrl+Enter"), &[(1, Press::Allow)]);
 }
 
 #[test]
@@ -225,6 +362,10 @@ fn approval_says_which_link_was_pressed() {
 #[test]
 fn approval_grows_to_half_the_window_and_then_scrolls() {
   let mut shown = row((720, 480), [code("Run", numbered(300))]);
+  assert_eq!(shown.screen.bounds("asks").height, 116.0);
+  assert_eq!(shown.rest(), None);
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
   assert_eq!(shown.screen.bounds("asks").height, 240.0);
   assert_eq!(shown.rest().as_deref(), Some("288 more lines"));
   shown.screen.picture("approval-long");
@@ -233,7 +374,7 @@ fn approval_grows_to_half_the_window_and_then_scrolls() {
   assert_eq!(shown.rest().as_deref(), Some("278 more lines"));
   shown.screen.scroll("asks-body", 100_000.0);
   shown.screen.settle();
-  assert_eq!(shown.rest().as_deref(), Some("288 lines above"));
+  assert_eq!(shown.rest().as_deref(), Some("290 lines above"));
   for part in ["asks-deny", "asks-allow", "asks-offers", "asks-rest"] {
     assert!(shown.screen.in_view(part), "{part}");
   }
@@ -241,6 +382,11 @@ fn approval_grows_to_half_the_window_and_then_scrolls() {
   shown.screen.settle();
   assert_eq!(shown.screen.bounds("asks").height, 400.0);
   shown.comes(2, [code("Run", numbered(300))]);
+  assert_eq!(shown.screen.bounds("asks").height, 116.0);
+  assert_eq!(shown.rest(), None);
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
+  assert_eq!(shown.screen.bounds("asks").height, 400.0);
   assert_eq!(
     shown.rest().as_deref(),
     Some("279 more lines"),
@@ -268,22 +414,27 @@ fn approval_counts_the_lines_that_are_there() {
   let command = code("Run", numbered(20)).beside(r"in E:\code\other");
   let words = want("Search the web for", About::Words("ferry\n".repeat(10)));
   shown.comes(2, [command, words].into_iter().chain(files()).collect::<Vec<_>>());
-  // The command takes 370 of them, and of the words three lines are seen.
-  assert_eq!(shown.rest().as_deref(), Some("47 more lines"));
+  // The command stands folded, and of the words three lines are seen.
+  assert_eq!(shown.rest().as_deref(), Some("37 more lines"));
   shown.screen.resize(760, 1000);
   shown.screen.settle();
-  assert_eq!(shown.rest().as_deref(), Some("45 more lines"));
+  assert_eq!(shown.rest().as_deref(), Some("35 more lines"));
 }
 
 #[test]
 fn approval_scrolls_with_the_keys() {
   let mut shown = row((720, 480), [code("Run", numbered(300))]);
   shown.screen.key("Tab");
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"));
+  shown.screen.key("Enter");
+  shown.screen.settle();
+  assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"));
+  shown.screen.key("Shift+Tab");
   assert_eq!(shown.screen.focus().as_deref(), Some("asks-body"));
   shown.screen.key("End");
   shown.screen.settle();
-  assert_eq!(shown.rest().as_deref(), Some("288 lines above"));
-  for next in ["asks-deny", "asks-allow", "asks-offers", "other"] {
+  assert_eq!(shown.rest().as_deref(), Some("290 lines above"));
+  for next in ["asks-more-0", "asks-deny", "asks-allow", "asks-offers", "other"] {
     shown.screen.key("Tab");
     assert_eq!(shown.screen.focus().as_deref(), Some(next));
   }
@@ -335,6 +486,10 @@ fn approval_says_what_the_agent_says_of_its_command() {
     shown.screen.wait(HALF_A_SECOND);
     assert!(shown.screen.shows(SAID), "{name}");
     shown.takes(|screen| screen.key("Tab"), &[]);
+    if name == "long" {
+      assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"), "{name}");
+      shown.takes(|screen| screen.key("Tab"), &[]);
+    }
     assert_eq!(shown.screen.focus().as_deref(), Some("asks-deny"), "{name}");
   }
 }
@@ -364,6 +519,8 @@ fn approval_shows_nothing_of_the_command_before() {
 #[test]
 fn approval_scrolls_with_the_wheel_held_down_and_is_not_answered() {
   let mut shown = row((720, 480), [code("Run", numbered(300))]);
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
   shown.screen.click("other");
   shown.is_seen();
   shown.takes(
@@ -376,7 +533,7 @@ fn approval_scrolls_with_the_wheel_held_down_and_is_not_answered() {
   );
   let rest = shown.rest().unwrap();
   let more: usize = rest.strip_suffix(" more lines").unwrap().parse().unwrap();
-  assert!(more < 270, "{more}");
+  assert!(more < 288, "{more}");
   assert_eq!(shown.screen.focus().as_deref(), Some("other"));
 }
 
@@ -390,10 +547,21 @@ fn approval_can_be_read_to_the_end() {
     (&*hides, "hides", None),
   ] {
     let mut shown = row((720, 480), [code("Run", command)]);
+    let was_folded = shown.screen.is_there("asks-more-0");
+    if was_folded {
+      shown.screen.click("asks-more-0");
+      shown.screen.settle();
+    }
     shown.screen.picture(&format!("approval-{name}"));
     assert_eq!(shown.rest().as_deref(), more, "{name}");
     if more.is_some() {
-      shown.screen.key("Tab");
+      if was_folded {
+        assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"));
+        shown.screen.key("Shift+Tab");
+      } else {
+        shown.screen.key("Tab");
+      }
+      assert_eq!(shown.screen.focus().as_deref(), Some("asks-body"), "{name}");
       shown.screen.key("End");
       shown.screen.settle();
       assert!(shown.rest().unwrap().ends_with(" lines above"), "{name}");
@@ -411,9 +579,21 @@ fn approval_can_be_read_to_the_end() {
 #[test]
 fn approval_gives_many_spaces_and_lines_as_their_number() {
   let hidden = |text: &str| {
-    let shown = row((760, 900), [code("Run", text)]);
+    let mut shown = row((760, 900), [code("Run", text)]);
+    let was_folded = shown.screen.is_there("asks-more-0");
+    if was_folded {
+      shown.screen.click("asks-more-0");
+      shown.screen.settle();
+    }
     let says = shown.screen.text("asks-body");
-    says.strip_prefix("Run ").unwrap().to_owned()
+    let says = says.strip_prefix("Run ").unwrap();
+    match was_folded {
+      true => {
+        let control = shown.screen.text("asks-more-0");
+        says.strip_suffix(&control).unwrap().trim_end().to_owned()
+      }
+      false => says.to_owned(),
+    }
   };
   let same = "if a:\n                deep\n\n\n\tb";
   assert_eq!(hidden(same), same);
@@ -1187,6 +1367,8 @@ fn approval_is_busy_until_the_answer_is_there() {
 #[test]
 fn approval_renders_only_what_changes() {
   let mut shown = row((720, 480), [code("Run", numbered(300))]);
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
   let renders = shown.screen.renders(|screen| screen.scroll("asks-body", 90.0));
   assert_eq!(renders.keys().copied().collect::<Vec<_>>(), ["Rest"], "{renders:?}");
   let same = shown.asks.get_untracked();
