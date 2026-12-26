@@ -326,9 +326,9 @@ impl Inner {
       running.opened
     };
     let own = Arc::downgrade(self);
-    let clock = self.clock.clone();
+    let without_pages = self.clock.after(WITHOUT_PAGES);
     self.runtime.spawn(async move {
-      clock.after(WITHOUT_PAGES).await;
+      without_pages.await;
       let Some(own) = own.upgrade() else { return };
       let engine = {
         let mut running = lock(&own.running);

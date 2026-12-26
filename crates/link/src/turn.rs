@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::chat::Begun;
+use crate::helper::{Stage, Stopper, Terms};
 use crate::told::Told;
 use crate::woken::OfTask;
 
@@ -146,13 +147,19 @@ pub enum HelperNews {
   /// Also when a helper that was done gets something more to do.
   Begun {
     by: Begun,
-    /// Made of what is [`seen`](crate::visible::seen), so it can be shown as it is.
+    /// Made of what is [`seen`](crate::visible::seen), so it can be shown as it is. No other helper of the chat has it.
     name: String,
     task: String,
+    /// Empty if the person has let it go on.
     call: String,
+    #[serde(default)]
+    terms: Box<Terms>,
   },
+  Stage(Stage),
   Step(Step),
   Woken(Vec<OfTask>),
+  /// Right before [`Ended::Stopped`], unless it was the person.
+  StoppedBy(Stopper),
   Ended(Ended),
 }
 

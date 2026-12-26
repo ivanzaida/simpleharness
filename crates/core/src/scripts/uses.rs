@@ -86,7 +86,7 @@ impl Pattern {
 
 /// Only the letters of ASCII count as the same in both cases. Of others a disk can tell apart what Unicode takes for one, such
 /// as the long `ſ` from `s`.
-fn fits(pattern: &str, name: &str) -> bool {
+pub fn fits(pattern: &str, name: &str) -> bool {
   let (pattern, name): (Vec<_>, Vec<_>) = (pattern.chars().collect(), name.chars().collect());
   let (mut at, mut own, mut star) = (0, 0, None);
   while own < name.len() {

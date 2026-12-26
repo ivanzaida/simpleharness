@@ -139,7 +139,7 @@ pub fn takes_back(chat: &OpenChat) -> bool {
   has_waited
 }
 
-fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {
+pub(super) fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {
   let is_over = match chat.draft == *sent {
     true => sent.is_empty(),
     false => chat.in_box_untracked() != *sent,
