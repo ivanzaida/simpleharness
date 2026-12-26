@@ -1016,6 +1016,10 @@ fn slash_browser_opens_over_a_new_chat_that_has_no_room_beside_it() {
   assert!(screen.desk.side.shows(&Pane::Browser));
   assert!(screen.is_there("place-of-panes"), "{}", screen.outline());
   assert!(screen.is_there("browser-new"), "{}", screen.outline());
+  let pane = screen.bounds("place-of-panes");
+  assert!(pane.width > 400.0 && pane.height > 600.0, "{pane:?}");
+  assert!(screen.in_view("browser-new"), "{}", screen.outline());
+  assert!(screen.in_view("browser-address"), "{}", screen.outline());
   assert_eq!(screen.focus().as_deref(), Some("browser-address"));
 }
 
