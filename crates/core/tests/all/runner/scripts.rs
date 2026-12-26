@@ -29,7 +29,7 @@ fn write(folder: &Path, name: &str, text: &str) {
   fs::write(file, text).unwrap();
 }
 
-async fn command(screen: &Screen, project: &str, name: &str) -> Command {
+pub async fn command(screen: &Screen, project: &str, name: &str) -> Command {
   let Ok(Reply::Commands(offered)) = screen.ask(Ask::Commands(project.into())).await else {
     panic!("no commands")
   };
@@ -41,7 +41,7 @@ async fn command(screen: &Screen, project: &str, name: &str) -> Command {
   }
 }
 
-async fn starts(screen: &Screen, set: &(ChatId, String, String), text: &str) {
+pub async fn starts(screen: &Screen, set: &(ChatId, String, String), text: &str) {
   let (chat, account, project) = set;
   let name = text[1..].split_whitespace().next().unwrap();
   let message = Message {
@@ -76,7 +76,7 @@ async fn asked(screen: &mut Screen, chat: ChatId) -> (u64, Who, Question) {
   open_question(screen, chat).unwrap()
 }
 
-async fn answers(screen: &mut Screen, chat: ChatId, reply: Answer) -> (Who, Question) {
+pub async fn answers(screen: &mut Screen, chat: ChatId, reply: Answer) -> (Who, Question) {
   let (question, who, asked) = asked(screen, chat).await;
   screen.done(Ask::Answer { chat, question, reply }).await;
   screen
@@ -94,7 +94,7 @@ fn news(screen: &Screen, chat: ChatId) -> Vec<ScriptNews> {
   news.collect()
 }
 
-fn ends(screen: &Screen, chat: ChatId) -> Vec<ScriptEnded> {
+pub fn ends(screen: &Screen, chat: ChatId) -> Vec<ScriptEnded> {
   let news = news(screen, chat).into_iter().filter_map(|news| match news {
     ScriptNews::Ended(ended) => Some(ended),
     _ => None,
@@ -102,7 +102,7 @@ fn ends(screen: &Screen, chat: ChatId) -> Vec<ScriptEnded> {
   news.collect()
 }
 
-fn shown(screen: &Screen, chat: ChatId) -> Vec<String> {
+pub fn shown(screen: &Screen, chat: ChatId) -> Vec<String> {
   let news = news(screen, chat).into_iter().filter_map(|news| match news {
     ScriptNews::Shows(text) => Some(text),
     _ => None,
@@ -110,7 +110,7 @@ fn shown(screen: &Screen, chat: ChatId) -> Vec<String> {
   news.collect()
 }
 
-async fn until_ended(screen: &mut Screen, chat: ChatId, runs: usize) {
+pub async fn until_ended(screen: &mut Screen, chat: ChatId, runs: usize) {
   screen.until(|screen| ends(screen, chat).len() >= runs).await;
 }
 

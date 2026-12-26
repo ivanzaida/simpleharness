@@ -39,4 +39,5 @@ mod together;
 mod turn;
 mod web;
 mod web_search;
+mod worktrees;
 mod write_file;

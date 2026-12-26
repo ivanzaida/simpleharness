@@ -39,7 +39,9 @@ pub(super) fn begin_from(
   };
   let copied = Copied::all_before(change, old, end)?;
   let title = next_name(change, &chat, copied.old_goes_on_from.as_deref())?;
-  let new = database::begin(change, &chat.project, chat.mode, now)?;
+  // Both work in the same folder, as two in the folder of the project do: what the agent knows of its files is of this one.
+  let worktree = chat.worktree.as_ref().map(|worktree| worktree.id);
+  let new = database::begin(change, &chat.project, chat.mode, worktree, now)?;
   let name = "UPDATE chats SET title = ?, ended = ? WHERE id = ?";
   change.execute(name, params![title, copied.outcome.map(name_of), sql(new)])?;
   copied.put_into(change, old, new)?;

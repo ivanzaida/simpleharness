@@ -9,6 +9,7 @@ use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who}
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
 use crate::turn::{Ended, Failure, Helped, Image, Step};
 use crate::woken::{OfTask, Untold};
+use crate::worktree::Worktree;
 
 /// The one of a deleted chat is not given to another.
 pub type ChatId = u64;
@@ -37,6 +38,9 @@ pub struct Listed {
   /// For when the last planned message was that could not go by itself, as long as it waits there to be sent.
   #[serde(default)]
   pub missed: Option<u64>,
+  /// `None` if it works in the project's folder.
+  #[serde(default)]
+  pub worktree: Option<Box<Worktree>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

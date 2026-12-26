@@ -29,7 +29,7 @@ const FOLDERS: [&str; 15] = [
 ];
 
 /// A worktree in one of these, `.claude/worktrees/<name>`, is a project like any other. Claude Code sees it so too.
-const WITH_WORKTREES: [&str; 3] = [".claude", ".codex", ".cursor"];
+const WITH_WORKTREES: [&str; 4] = [".claude", ".codex", ".cursor", ".simpleharness"];
 
 const FILES: [&str; 39] = [
   ".gitconfig",

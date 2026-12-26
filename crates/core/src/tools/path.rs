@@ -17,8 +17,9 @@ use simpleharness_link::project::FolderKind;
 use simpleharness_link::told;
 use tokio::sync::watch;
 use windows_sys::Win32::Storage::FileSystem::{
-  BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
-  GetDriveTypeW, GetFileInformationByHandle, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
+  BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+  FILE_NAME_NORMALIZED, FileAttributeTagInfo, GetDriveTypeW, GetFileInformationByHandle, GetFileInformationByHandleEx,
+  GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_Profile, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
 
@@ -185,6 +186,10 @@ impl Workspace {
     let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
     let mut from_the_start = iter::once(&self.root).chain(&*trusted);
     !place.outside && !from_the_start.any(|folder| place.full.starts_with(folder))
+  }
+
+  pub(super) fn root(&self) -> &Path {
+    &self.root
   }
 
   /// The project first.
@@ -528,14 +533,14 @@ fn is_volume_in_a_folder(folder: &Path) -> bool {
 /// It is the same by whichever way one comes to the folder: `\\localhost\C$\Users` is another name for `C:\Users`, and
 /// nothing in the two says so.
 #[derive(PartialEq, Eq)]
-struct Identity {
+pub(super) struct Identity {
   disk: u32,
   folder: u64,
 }
 
 impl Identity {
   /// `None` if it is not there, or on a disk that numbers nothing.
-  fn of(folder: &Path) -> Option<Self> {
+  pub(super) fn of(folder: &Path) -> Option<Self> {
     let mut open = File::options();
     // Without a right to read anything in it. The first flag is what opens a folder. With the other one nobody is led
     // to a server by what has become a link just now.
@@ -554,6 +559,28 @@ impl Identity {
       folder: number,
     })
   }
+}
+
+/// Git and others go through one as through any folder, and only take a symbolic link for a link. Both are one to Rust.
+pub(crate) fn is_junction(path: &Path) -> bool {
+  /// In windows-sys it is behind a feature that nothing else here needs.
+  const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+  let mut open = File::options();
+  open
+    .access_mode(0)
+    .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+  let Ok(link) = open.open(path) else { return false };
+  let mut found = FILE_ATTRIBUTE_TAG_INFO::default();
+  // SAFETY: the handle is open, and `found` is what the call fills and as long as is said.
+  let is_told = unsafe {
+    GetFileInformationByHandleEx(
+      link.as_raw_handle(),
+      FileAttributeTagInfo,
+      (&raw mut found).cast(),
+      size_of_val(&found) as u32,
+    )
+  } != 0;
+  is_told && found.ReparseTag == IO_REPARSE_TAG_MOUNT_POINT
 }
 
 /// Without the `\\?\` in front.
@@ -605,7 +632,7 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
 
 /// Goes by what Windows makes of it as a path, which asks no disk. `nul.txt` is one for Windows 10 and a file for
 /// Windows 11. `nul .txt` is refused on both, for nobody calls a file so.
-fn is_device(name: &str) -> bool {
+pub(crate) fn is_device(name: &str) -> bool {
   let is_one = |name: &str| {
     let path = std::path::absolute(name);
     path.is_ok_and(|path| path.as_os_str().as_encoded_bytes().starts_with(br"\\.\"))
