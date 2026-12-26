@@ -319,10 +319,20 @@ fn browser_real_agent_leaves_you_the_button_that_you_have_come_to_by_tab() {
   assert_eq!(real.own.answer(call), None);
   real.own.screen.click(TEXT);
   real.own.answers(call).unwrap();
-  real.own.screen.key("F6");
-  real.rests();
-  assert!(runtime().block_on(real.page().is_used_by_keys()).unwrap());
+  let comes_back = |real: &mut Real<'_>| {
+    real.own.screen.key("F6");
+    real.rests();
+    assert!(runtime().block_on(real.page().is_used_by_keys()).unwrap());
+  };
+  comes_back(&mut real);
   presses_it(&mut real, "Pressed 3");
+
+  real.own.screen.click(TEXT);
+  real.thinks();
+  let call = real.own.asks(&who("Codex"), Some((real.number, &own)), click("Press"));
+  real.own.answers(call).unwrap();
+  comes_back(&mut real);
+  presses_it(&mut real, "Pressed 5");
   drop(real);
 }
 

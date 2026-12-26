@@ -51,7 +51,7 @@
       leadsTheFocusBack() {
         const front = leftAt?.deref();
         leftAt = null;
-        if (front && of.isVisible(front)) front.focus();
+        if (front && of.isVisible(front)) front.focus({ focusVisible: true });
         return { done: true };
       },
       ratio: () => devicePixelRatio,
