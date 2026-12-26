@@ -9,6 +9,7 @@ use simpleharness_link::later::Planned;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press};
 
+use crate::chat::making::is_made_a_worktree;
 use crate::chat::message_box::changing::{changes, removes, sends_now};
 use crate::desk::Desk;
 use crate::known::OpenChat;
@@ -23,6 +24,7 @@ pub struct WaitingRowsProps {
 pub struct WaitingRows {
   on_press: OnPress,
   can_send_planned: Memo<bool>,
+  makes_worktree: Memo<bool>,
 }
 
 impl Component for WaitingRows {
@@ -37,6 +39,10 @@ impl Component for WaitingRows {
         !is_away && listed.is_some_and(|listed| listed.chat.now == Now::Idle)
       })
     };
+    let makes_worktree = {
+      let chat = chat.clone();
+      ctx.memo(move || is_made_a_worktree(&chat))
+    };
     let on_press = Arc::new(move |number, press| match press {
       Press::Change => changes(&desk, &chat, number),
       Press::Remove => removes(&desk, &chat, number),
@@ -45,15 +51,16 @@ impl Component for WaitingRows {
     Self {
       on_press,
       can_send_planned,
+      makes_worktree,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let (chat, words) = (ctx.props::<WaitingRowsProps>().chat.clone(), Words::of(ctx));
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
-    let asked_back = chat.asked_back.get();
+    let (asked_back, makes_worktree) = (chat.asked_back.get(), self.makes_worktree.get());
     let waiting = waiting.iter().map(|waiting| {
-      let message = message(&words, waiting, works.as_deref());
+      let message = message(&words, waiting, works.as_deref(), makes_worktree);
       match asked_back.contains(&waiting.number) {
         true => asked(message),
         false => message,
@@ -94,9 +101,10 @@ fn asked(message: Message) -> Message {
   }
 }
 
-fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>) -> Message {
+fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>, makes_worktree: bool) -> Message {
   let is_for_the_agent_at_work = || works == Some(&waiting.by);
   let (goes, can_go_now) = match &waiting.goes {
+    Goes::Now if makes_worktree => (drawn::Goes::OnceItHasAWorktree, false),
     Goes::Now => (drawn::Goes::Now, false),
     Goes::AfterStep => (drawn::Goes::AfterStep, false),
     Goes::AfterTurn(agent) => (

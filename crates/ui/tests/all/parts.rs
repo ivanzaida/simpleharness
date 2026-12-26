@@ -1111,6 +1111,7 @@ fn question(pressed: &Pressed) -> Question {
     id: "question".into(),
     agent: "Codex".to_owned(),
     asked_by: None,
+    more: 0,
     asks: "Which cases should the tests cover?".to_owned(),
     choices: ["One blank line", "Several at the end", "Only spaces"]
       .map(plain_choice)
@@ -1156,12 +1157,15 @@ fn parts_a_question_is_as_high_as_drawn() {
   assert_eq!(card.height, 269.0);
   let mut helper = ask((688, 900), |question| {
     question.choices = Arc::default();
-    question.asked_by = Some("DeepSeek, for Claude Code".to_owned());
+    question.asked_by = Some("tests · DeepSeek".to_owned());
     question.place = Some((3, 3));
   });
   let height = helper.screen.bounds("question").height;
   assert_eq!(height, 89.0);
-  assert!(says(&helper.screen, "question").contains("DeepSeek, for Claude Code Which cases"));
+  assert!(says(&helper.screen, "question").contains("tests · DeepSeek Which cases"));
+  helper.shown.update(|question| question.more = 2);
+  helper.screen.settle();
+  assert_eq!(says(&helper.screen, "more-wait"), "2 more wait");
 }
 
 #[test]

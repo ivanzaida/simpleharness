@@ -191,7 +191,7 @@ impl Component for ServerRow {
   }
 }
 
-pub(super) fn helps(label: &str, shade: Shade) -> Button {
+pub(crate) fn helps(label: &str, shade: Shade) -> Button {
   const NOTHING: Color = Color::new(0, 0, 0, 0);
   let words = Recipe::new()
     .base(ButtonPart::Root, |style| style.foreground(shade))

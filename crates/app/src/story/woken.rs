@@ -1,17 +1,47 @@
 use std::sync::Arc;
 
-use simpleharness_link::woken::{self as link, Held, TaskEnd};
+use simpleharness_link::helper;
+use simpleharness_link::turn::Ended;
+use simpleharness_link::woken::{self as link, Became, Held, TaskEnd};
 
 use crate::story::steps::tested::tested;
-use crate::story::{Happened, Key, Line, OfTask, Outcome, Says, Untold, Woken};
+use crate::story::{Happened, HelperEnded, Key, Line, OfHelper, OfTask, Outcome, Says, Untold, Woken, WokenBy};
 
-pub fn told<'a>(all: impl IntoIterator<Item = &'a link::OfTask>) -> Option<Woken> {
-  let tasks: Vec<_> = all.into_iter().map(of_task).collect();
+pub fn told(all: &[Became]) -> Option<Woken> {
   let untold = None;
-  (!tasks.is_empty()).then(|| Woken {
-    tasks: tasks.into(),
+  (!all.is_empty()).then(|| Woken {
+    by: all.iter().map(by).collect(),
     untold,
   })
+}
+
+fn by(became: &Became) -> WokenBy {
+  match became {
+    Became::Task(of) => WokenBy::Task(of_task(of)),
+    Became::Helper(of) => WokenBy::Helper(of_helper(of)),
+  }
+}
+
+fn of_helper(of: &helper::OfHelper) -> OfHelper {
+  let whole = |number: u64| usize::try_from(number).unwrap_or(usize::MAX);
+  let how = match (&of.ended, of.stopped_by) {
+    (Ended::Done, _) => HelperEnded::Done {
+      after: of.at.saturating_sub(of.begun),
+    },
+    (Ended::Failed(failure), _) => HelperEnded::Failed(failure.clone()),
+    (Ended::Stopped, None) => HelperEnded::StoppedByYou,
+    (Ended::Stopped, Some(_)) => HelperEnded::StoppedWithTheTurn,
+    (Ended::Interrupted, _) => HelperEnded::CutOff,
+  };
+  OfHelper {
+    helper: of.helper,
+    begun: of.begun,
+    name: of.name.as_str().into(),
+    agent: of.by.agent.as_str().into(),
+    how,
+    commits: of.left.as_ref().map_or(0, |left| whole(left.commits.count)),
+    not_committed: of.left.as_ref().map_or(0, |left| whole(left.uncommitted.count)),
+  }
 }
 
 fn of_task(of: &link::OfTask) -> OfTask {
@@ -59,17 +89,10 @@ pub fn lines(untold: &[link::Untold]) -> Vec<Line> {
   let groups = untold.chunk_by(is_together);
   let line = |group: &[link::Untold]| {
     let last = group.last()?;
-    let tasks: Vec<_> = group
-      .iter()
-      .filter_map(|untold| Some(of_task(untold.of.task()?)))
-      .collect();
-    if tasks.is_empty() {
-      return None;
-    }
     Some(Line {
       key: Key::Untold(group.first()?.number),
       says: Says::Woken(Woken {
-        tasks: tasks.into(),
+        by: group.iter().map(|untold| by(&untold.of)).collect(),
         untold: last.held.clone().map(|held| Untold {
           number: last.number,
           by: last.by.clone(),

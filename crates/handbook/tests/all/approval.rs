@@ -38,7 +38,7 @@ fn approval_page_shows_the_next_one_after_each_answer() {
   screen.wait(COMPARES);
   screen.wait(HALF_A_SECOND);
   screen.click("try-allow");
-  answered(&mut screen, "Allow once", "DeepSeek, for Claude Code");
+  answered(&mut screen, "Allow once", "routes · DeepSeek");
   screen.click("try-deny");
   answered(&mut screen, "Deny", "create_issue");
   screen.click("try-allow");
@@ -60,7 +60,7 @@ fn approval_page_keeps_the_focus_on_allow_from_one_to_the_next() {
     }
     screen.key("Tab");
   }
-  let shown = ["winter-2019.csv", "csv.rs", "DeepSeek, for Claude Code", "create_issue"];
+  let shown = ["winter-2019.csv", "csv.rs", "routes · DeepSeek", "create_issue"];
   for next in shown {
     assert_eq!(screen.focus().as_deref(), Some("try-allow"), "before {next}");
     screen.key("Enter");

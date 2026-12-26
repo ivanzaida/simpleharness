@@ -1,4 +1,5 @@
 mod list;
+mod making;
 mod sending;
 mod stand;
 mod waiting;
@@ -54,6 +55,7 @@ pub struct Keeping {
   waits_on: Option<Place>,
   pub goes_at: Option<When>,
   is_tried_again: bool,
+  comes_back: bool,
 }
 
 struct OnItsWay {
@@ -143,6 +145,7 @@ pub fn show(known: &Known, place: Place, first_project: Option<String>) {
 fn goes_into(new: &OpenChat, project: String) {
   if new.project.with_untracked(|now| now.as_ref() != Some(&project)) {
     set(&new.chosen_mode, None);
+    set(&new.in_worktree, None);
     new.project.set(Some(project));
   }
 }
@@ -207,11 +210,14 @@ fn look(known: &Known, chat: &OpenChat, id: ChatId) {
 }
 
 fn ask_around(known: &Known, chat: &OpenChat) {
-  let (Some(project), Some(connection)) = (chat.project.get_untracked(), connection::number(known)) else {
+  let (Some(folder), Some(connection)) = (chat.works_in_untracked(), connection::number(known)) else {
     return;
   };
-  let number = stand(chat).change(|stand| stand.ask_around(&project, connection));
-  let asked = asking(known, Ask::Surroundings(project));
+  let number = stand(chat).change(|stand| stand.ask_around(&folder, connection));
+  if chat.number.get_untracked().is_none() {
+    known.asks_for_worktrees_of(&folder);
+  }
+  let asked = asking(known, Ask::Surroundings(folder));
   let chat = chat.clone();
   known.spawn(async move {
     if let Ok(Reply::Surroundings(around)) = asked.await {
@@ -293,7 +299,28 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       }
     })
   };
-  vec![sees, looks_around, breaks_off]
+  let moves = {
+    let known = Arc::downgrade(&known.0);
+    Effect::new(move || {
+      let Some(known) = known.upgrade().map(Known) else {
+        return;
+      };
+      let chat = known.0.shown.get();
+      // Its worktree is there now.
+      if let Some(folder) = chat.works_in.get()
+        && stand(&chat).change(|stand| stand.has_asked_elsewhere(&folder))
+      {
+        ask_around(&known, &chat);
+      }
+    })
+  };
+  vec![
+    sees,
+    looks_around,
+    breaks_off,
+    moves,
+    making::brings_back_what_waited(known),
+  ]
 }
 
 pub async fn begin_from(known: &Known, from: ChatId, until: Until) -> Result<(OpenChat, Option<Message>), Refusal> {

@@ -11,11 +11,12 @@ use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::details::{
-  Changes, Context, Environment, Held, Helpers, OnPress, Server, ServerState, Servers, Tasks,
+  Changes, Context, Environment, Held, Helpers, OnPress, OwnWorktree, Server, ServerState, Servers, Tasks,
 };
-use simpleharness_ui::pane::{Helper, Task};
+use simpleharness_ui::pane::{GoesOn, Helper, Room, Stands, Task};
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::Space;
+use simpleharness_ui::worktree::{self, Branch};
 
 use self::to_try::ToTry;
 use crate::pages::Page;
@@ -54,6 +55,7 @@ fn environments() -> Shown {
     folder: r"E:\code\ferry-times".into(),
     trusted: 0,
     branch: Some("main".into()),
+    worktree: None,
     instructions: Some(Arc::new([])),
     on_press: nothing(),
   };
@@ -95,6 +97,29 @@ fn environments() -> Shown {
       Environment {
         branch: None,
         instructions: None,
+        ..plain.clone()
+      },
+    )
+    .within(
+      CARD,
+      "In a worktree",
+      Environment {
+        worktree: Some(OwnWorktree {
+          path: r"E:\code\ferry-times\.simpleharness\worktrees\last-csv-row".into(),
+          branch: Branch {
+            id: "worktree-in-card".into(),
+            name: "last-csv-row".into(),
+            from: Some("main".into()),
+            began: Some("main at 326f4f7".into()),
+            stands: worktree::Stands::Commits(2),
+            lines: None,
+            room: Room::Card,
+            menu: None,
+            is_restoring: false,
+            on_restore: Arc::new(|| {}),
+          },
+        }),
+        instructions: files(&["AGENTS.md"]),
         ..plain.clone()
       },
     )
@@ -199,15 +224,20 @@ fn contexts() -> Shown {
     )
 }
 
-fn helper(number: u32, name: &str, agent: &str, state: State) -> Helper {
+fn helper(number: u32, name: &str, agent: &str, stands: Stands) -> Helper {
   Helper {
     number,
     name: name.into(),
     agent: agent.into(),
-    works_for: "Claude Code".into(),
-    state,
-    is_stopping: false,
+    lines: None,
+    stands,
+    goes_on: GoesOn::No,
+    is_awaited: false,
   }
+}
+
+fn is_done(after: u64) -> Stands {
+  Stands::Done { after: Some(after) }
 }
 
 fn done(after: u64) -> State {
@@ -220,14 +250,14 @@ fn five_helpers(now: u64) -> Vec<Helper> {
       1,
       "tests",
       "DeepSeek",
-      State::Running {
+      Stands::Works {
         since: now - 48 * SECOND,
       },
     ),
-    helper(2, "review", "Codex", done(2 * MINUTE + 5 * SECOND)),
-    helper(3, "changelog", "DeepSeek", done(22 * SECOND)),
-    helper(4, "docs", "OpenRouter", done(MINUTE + 40 * SECOND)),
-    helper(5, "error texts", "Claude Code", done(52 * SECOND)),
+    helper(2, "review", "Codex", is_done(2 * MINUTE + 5 * SECOND)),
+    helper(3, "changelog", "DeepSeek", is_done(22 * SECOND)),
+    helper(4, "docs", "OpenRouter", is_done(MINUTE + 40 * SECOND)),
+    helper(5, "error texts", "Claude Code", is_done(52 * SECOND)),
   ]
 }
 
@@ -247,24 +277,47 @@ fn helpers(now: u64) -> Shown {
     let agents = ["DeepSeek", "Codex", "Claude Code"];
     let agent = agents[number as usize % agents.len()];
     let state = match number {
-      1..=2 => State::Running {
+      1..=2 => Stands::Works {
         since: now - u64::from(number) * 71 * SECOND,
       },
-      3 => State::Failed { after: None },
-      _ => done(u64::from(number) * 7 * SECOND),
+      3 => Stands::Failed,
+      _ => is_done(u64::from(number) * 7 * SECOND),
     };
     helper(number, &format!("route {number}"), agent, state)
   };
+  let winter = Helper {
+    lines: Some(Lines {
+      added: 212,
+      removed: 40,
+    }),
+    ..helper(
+      3,
+      "winter",
+      "Claude Code",
+      Stands::Works {
+        since: now - 6 * MINUTE,
+      },
+    )
+  };
+  let side_by_side = vec![
+    helper(1, "routes", "DeepSeek", Stands::WaitsForYou),
+    helper(2, "importer", "Codex", Stands::AtLimit(Some("until 16:00".into()))),
+    winter,
+    helper(4, "error texts", "Codex", Stands::WaitsForPlace),
+    helper(5, "last-row", "Codex", Stands::MakesWorktree),
+  ];
   component("details::Helpers")
+    .within(CARD, "Who needs you comes first", card(side_by_side.clone(), false))
+    .within(CARD, "The same, opened", card(side_by_side, true))
     .within(CARD, "One works", card(five_helpers(now)[..1].to_vec(), false))
     .within(
       CARD,
       "Over in every way",
       card(
         vec![
-          helper(1, "tests", "DeepSeek", State::Failed { after: None }),
-          helper(2, "review", "Codex", State::Stopped { after: None }),
-          helper(3, "docs", "OpenRouter", done(MINUTE + 14 * SECOND)),
+          helper(1, "tests", "DeepSeek", Stands::Failed),
+          helper(2, "review", "Codex", Stands::StoppedByYou),
+          helper(3, "docs", "OpenRouter", is_done(MINUTE + 14 * SECOND)),
         ],
         false,
       ),
@@ -281,11 +334,11 @@ fn helpers(now: u64) -> Shown {
             1,
             "check that every importer keeps the last row",
             "DeepSeek",
-            State::Running {
+            Stands::Works {
               since: now - 9 * MINUTE,
             },
           ),
-          helper(2, "בדיקות לשורה האחרונה", "Codex", done(22 * SECOND)),
+          helper(2, "בדיקות לשורה האחרונה", "Codex", is_done(22 * SECOND)),
         ],
         false,
       ),

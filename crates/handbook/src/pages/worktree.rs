@@ -1,0 +1,247 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::node::Element;
+use simpleharness_link::changes::Lines;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::Handle;
+use simpleharness_ui::pane::Room;
+use simpleharness_ui::theme::{Shade, Space};
+use simpleharness_ui::worktree::{Branch, LostFiles, Pick, Picks, Stands, branch_menu};
+
+use crate::pages::Page;
+use crate::show::{Shown, all, component, note};
+
+pub const PAGE: Page = Page::of("worktree", "Worktrees", draw);
+
+const CARD: f32 = 288.0;
+const PANE: f32 = 496.0;
+const QUESTION: f32 = 432.0;
+
+const LONG: &str = "skip-duplicate-imports-from-two-cameras";
+const NOT_READABLE: &str = "Git knows a file “aux.c” in this repository, and no file on Windows can be called so.";
+
+fn draw(_: &mut Ctx) -> Element {
+  all([in_the_card(), menus(), lost()])
+}
+
+fn branch(id: &'static str, name: &str, stands: Stands) -> Begins {
+  Begins {
+    id,
+    name: name.into(),
+    from: Some("main".into()),
+    stands,
+    lines: None,
+    room: Room::Card,
+    picks: Picks {
+      has_folder: true,
+      ..Picks::default()
+    },
+  }
+}
+
+fn of_helper(id: &'static str, name: &str, stands: Stands, added: u64, removed: u64) -> Begins {
+  let branch = branch(id, name, stands);
+  Begins {
+    lines: Some(Lines { added, removed }),
+    room: Room::Pane,
+    picks: Picks {
+      changes: Some(true),
+      ..branch.picks
+    },
+    ..branch
+  }
+}
+
+fn lost_folder(says: &str, can_be_restored: bool) -> Stands {
+  Stands::Lost {
+    says: says.into(),
+    can_be_restored,
+  }
+}
+
+fn in_the_card() -> Shown {
+  let states = [
+    (
+      "In the card of a chat",
+      branch("own", "last-csv-row", Stands::Commits(2)),
+    ),
+    ("A long name", branch("long", LONG, Stands::Commits(2))),
+    (
+      "Nothing is on it yet",
+      branch("unchanged", "last-csv-row", Stands::Unchanged),
+    ),
+    (
+      "Something is not committed",
+      branch("uncommitted", "last-csv-row", Stands::NotCommitted(3)),
+    ),
+    ("While it is made", branch("made", "New worktree", Stands::BeingMade)),
+    (
+      "Its folder is gone",
+      branch("gone", "last-csv-row", lost_folder("folder is gone", true)),
+    ),
+    (
+      "Its folder is gone, and a long name",
+      branch("gone-long", LONG, lost_folder("folder is gone", true)),
+    ),
+  ];
+  let cards = states.into_iter().fold(
+    component("worktree::Branch").on(Shade::Raised),
+    |shown, (word, begins)| shown.within(CARD, word, tried(begins)),
+  );
+  let not_readable = Begins {
+    picks: Picks {
+      has_folder: true,
+      says: Some(NOT_READABLE.into()),
+      ..Picks::default()
+    },
+    ..branch("unseen", "last-csv-row", lost_folder("can’t be looked into", false))
+  };
+  let states = [
+    (
+      "Above the task of a helper that works",
+      of_helper("winter", "winter", Stands::Commits(2), 212, 40),
+    ),
+    (
+      "The helper is done",
+      of_helper("last-row", "last-row", Stands::NotMerged, 23, 1),
+    ),
+    (
+      "It is merged",
+      of_helper("changelog", "changelog", Stands::Merged, 6, 0),
+    ),
+    (
+      "The folder of a helper is gone",
+      of_helper("routes", "routes", lost_folder("folder is gone", true), 0, 0),
+    ),
+  ];
+  let panes = states.into_iter().fold(
+    cards
+      .within(CARD, "Nobody can look into it", tried(not_readable))
+      .on(Shade::Panel),
+    |shown, (word, begins)| shown.within(PANE, word, tried(begins)),
+  );
+  panes.within(
+    CARD,
+    "With little room",
+    tried(of_helper("narrow", LONG, Stands::Commits(2), 71, 8)),
+  )
+}
+
+fn menus() -> Shown {
+  let still_works = Begins {
+    picks: Picks {
+      has_folder: true,
+      not_to_be_removed: Some("still working".into()),
+      ..Picks::default()
+    },
+    ..branch("works", "last-csv-row", Stands::Commits(2))
+  };
+  let none = Begins {
+    picks: Picks {
+      changes: Some(false),
+      has_folder: true,
+      ..Picks::default()
+    },
+    ..of_helper("by-commands", "winter", Stands::Commits(2), 212, 40)
+  };
+  component("worktree::branch_menu")
+    .on(Shade::Raised)
+    .within(CARD, "While somebody works in it", tried(still_works))
+    .on(Shade::Panel)
+    .within(PANE, "Only commands have changed something", tried(none))
+}
+
+fn lost() -> Shown {
+  let files = |id: &str, names: &[&str], count| LostFiles {
+    id: id.into(),
+    files: names.iter().map(|name| (*name).to_owned()).collect(),
+    count,
+  };
+  let seven = [
+    "src/import/csv.rs",
+    "tests/csv_rows.rs",
+    "notes.md",
+    "src/import/gtfs.rs",
+    "src/import/json.rs",
+    "docs/importers.md",
+    "README.md",
+  ];
+  let deep = format!("{}ferries.csv", "timetables/checked-by-hand/".repeat(6));
+  component("worktree::LostFiles")
+    .within(QUESTION, "One of a helper", files("one", &["winter: src/time.rs"], 1))
+    .within(QUESTION, "Seven", files("seven", &seven, 7))
+    .within(QUESTION, "More than are named", files("many", &seven, 1204))
+    .within(
+      QUESTION,
+      "Long names",
+      files("deep", &[&deep, "notes/\u{202e}fdp.exe"], 2),
+    )
+}
+
+fn tried(begins: Begins) -> Element {
+  Element::component_keyed::<Tried>(begins.id, begins)
+}
+
+#[derive(Clone, PartialEq)]
+struct Begins {
+  id: &'static str,
+  name: Arc<str>,
+  from: Option<Arc<str>>,
+  stands: Stands,
+  lines: Option<Lines>,
+  room: Room,
+  picks: Picks,
+}
+
+struct Tried {
+  menu: Handle,
+  is_restoring: Signal<bool>,
+  said: Signal<Option<Pick>>,
+  on_restore: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Component for Tried {
+  type Props = Begins;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let is_restoring = ctx.signal(false);
+    let restores = is_restoring.clone();
+    Self {
+      menu: Handle::new(ctx),
+      is_restoring,
+      said: ctx.signal(None),
+      on_restore: Arc::new(move || restores.set(true)),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let begins = ctx.props::<Begins>().clone();
+    let id = format!("branch-{}", begins.id);
+    let picks = self.menu.is_open().then_some(&begins.picks);
+    let said = self.said.clone();
+    let menu = branch_menu(&Words::of(ctx), &self.menu, &id, picks, move |pick| {
+      said.set(Some(pick))
+    });
+    let branch = Branch {
+      id: id.into(),
+      name: begins.name,
+      began: begins.from.as_ref().map(|from| format!("{from} at 326f4f7").into()),
+      from: begins.from,
+      stands: begins.stands,
+      lines: begins.lines,
+      room: begins.room,
+      menu: Some(self.menu.clone()),
+      is_restoring: self.is_restoring.get(),
+      on_restore: self.on_restore.clone(),
+    };
+    Column::new()
+      .spacing(Space::Xs)
+      .child(branch)
+      .child(menu)
+      .with_children(self.said.get().map(|pick| note(&format!("Pressed: {pick:?}"))))
+  }
+}

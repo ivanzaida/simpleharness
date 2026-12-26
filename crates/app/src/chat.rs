@@ -8,6 +8,7 @@ pub mod attached;
 pub mod compacts;
 pub mod end;
 pub mod going_back;
+pub mod making;
 pub mod message_box;
 pub mod mode_menu;
 pub mod models;
@@ -15,6 +16,7 @@ mod naming;
 pub mod new;
 pub mod own_message;
 pub mod picture;
+pub mod places_menu;
 pub mod plan;
 pub mod planned;
 pub mod project_menu;
@@ -42,6 +44,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
 use crate::chat::asking::{Asking, AskingProps};
+use crate::chat::making::{MakesWorktree, MakesWorktreeProps};
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
 use crate::chat::new::{NewChat, NewChatProps};
 use crate::chat::refused::{Refused, RefusedProps};
@@ -147,6 +150,7 @@ impl Component for Chat {
     if chat.number.get().is_none() {
       return page.child(ctx.mount_keyed::<NewChat>("new", NewChatProps { chat }));
     }
+    let own = chat.clone();
     let lines = TranscriptProps {
       chat: chat.clone(),
       helper: None,
@@ -184,6 +188,7 @@ impl Component for Chat {
       .padding_horizontal(BESIDE)
       .padding_bottom(Space::Sm)
       .child(below);
-    page.child(lines).child(below)
+    let makes_worktree = ctx.mount_keyed::<MakesWorktree>("makes-worktree", MakesWorktreeProps { chat: own });
+    page.child(makes_worktree).child(lines).child(below)
   }
 }
