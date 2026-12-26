@@ -95,6 +95,7 @@ impl Shown {
       agent: "Codex".to_owned(),
       title: TITLE.to_owned(),
       plan: self.plan.into(),
+      more: 0,
       can_allow_edits: self.can_allow_edits,
       different: different.clone(),
       can_be_answered: self.can_be_answered,

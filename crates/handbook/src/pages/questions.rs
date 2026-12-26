@@ -64,6 +64,7 @@ fn cards() -> Shown {
     id: "only",
     agent: "Codex",
     asked_by: None,
+    more: 0,
     asks: asks("Where should the fix be mentioned?", &where_to, false),
     chosen: &[],
     words: "",
@@ -82,7 +83,8 @@ fn cards() -> Shown {
   let helper = State {
     id: "helper",
     agent: "DeepSeek",
-    asked_by: Some("DeepSeek, for Claude Code"),
+    asked_by: Some("tests · DeepSeek"),
+    more: 2,
     asks: name,
     place: Some((3, 3)),
     ..only.clone()
@@ -125,6 +127,7 @@ struct State {
   id: &'static str,
   agent: &'static str,
   asked_by: Option<&'static str>,
+  more: usize,
   asks: question::Choice,
   chosen: &'static [usize],
   words: &'static str,
@@ -164,6 +167,7 @@ impl Component for Card {
     let state = ctx.props::<State>();
     let shown = Question {
       asked_by: state.asked_by.map(str::to_owned),
+      more: state.more,
       place: state.place,
       refused: state.refused.map(str::to_owned),
       ..self

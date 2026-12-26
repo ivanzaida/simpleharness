@@ -15,6 +15,7 @@ mod waiting;
 mod window;
 mod woken;
 mod work;
+mod worktrees;
 
 fn variants(file: &str, name: &str) -> Vec<String> {
   let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../link/src").join(file);
@@ -60,8 +61,8 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     assert_eq!(all.len(), count, "{all:?}");
     // The page in which an agent waits for the person is task 101, which takes this line out.
     all.retain(|variant| variant != "PageWaits");
-    // The window of worktrees and of several helpers is task 115, which takes this line out.
-    all.retain(|variant| !variant.contains("Worktree") && variant != "GoOnHelper");
+    // The runner remembers it by itself with each chat that begins.
+    all.retain(|variant| variant != "ProjectInWorktree");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
     // The settings that ask for these are task 110, which takes this line out.
     all.retain(|variant| !["Scripts", "NewScript", "TakeBackScript"].contains(&&**variant));

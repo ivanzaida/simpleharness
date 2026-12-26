@@ -8,6 +8,7 @@ use simpleharness_link::chat::{
   What,
 };
 use simpleharness_link::commands::Command;
+use simpleharness_link::helper::{Stage as HelperStage, Stopper};
 use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
@@ -55,7 +56,9 @@ pub(super) const MOST_WAIT: usize = 50;
 #[derive(Clone, Default)]
 struct Open {
   turn: bool,
+  makes_worktree: bool,
   helpers: BTreeSet<u32>,
+  in_background: BTreeSet<u32>,
   questions: BTreeSet<u64>,
 }
 
@@ -67,7 +70,12 @@ impl Open {
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
-        HelperNews::Begun { .. } => _ = self.helpers.insert(*helper),
+        HelperNews::Begun { terms, .. } => {
+          self.helpers.insert(*helper);
+          if terms.in_background {
+            self.in_background.insert(*helper);
+          }
+        }
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
         HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       },
@@ -80,7 +88,7 @@ impl Open {
   fn now(&self) -> Now {
     if !self.questions.is_empty() {
       Now::Waiting
-    } else if self.turn || !self.helpers.is_empty() {
+    } else if self.turn || self.makes_worktree || !self.helpers.is_empty() {
       Now::Working
     } else {
       Now::Idle
@@ -385,6 +393,11 @@ impl Conversation {
     let is_done = how == Ended::Done;
     self.add(What::Ended(how));
     for helper in self.open.helpers.clone() {
+      match self.open.in_background.contains(&helper) {
+        true if self.listed.ended != Some(Outcome::Stopped) => continue,
+        true => {}
+        false => self.helps(helper, HelperNews::StoppedBy(Stopper::EndOfTurn)),
+      }
       self.helps(helper, HelperNews::Ended(Ended::Stopped));
     }
     self.stop_tasks(|task| !task.background);
@@ -459,6 +472,68 @@ impl Conversation {
       was_for: None,
     };
     self.letters.insert(at.unwrap_or(self.letters.len()), letter);
+  }
+
+  pub(super) fn waits_for_its_worktree(&mut self, taken: TakenOut, by: Begun, place: Option<u64>) {
+    if self.listed.title.is_empty() {
+      self.listed.title = title(&taken.message.text);
+    }
+    self.waits(taken, by, place);
+    self.letters.iter_mut().for_each(|letter| letter.is_sent = true);
+    self.makes_worktree(true);
+  }
+
+  fn makes_worktree(&mut self, makes: bool) {
+    self.open.makes_worktree = makes;
+    self.listed.now = self.open.now();
+  }
+
+  pub(super) fn is_making_worktree(&self) -> bool {
+    self.open.makes_worktree
+  }
+
+  pub(super) fn worktree_is_there(&mut self) {
+    self.makes_worktree(false);
+    self.next_begins();
+  }
+
+  pub(super) fn worktree_comes_to_nothing(&mut self, why: Option<Refusal>) {
+    self.makes_worktree(false);
+    self.holds_back();
+    if let Some(first) = self.letters.iter_mut().find(|letter| !letter.is_taken_out) {
+      first.why = why;
+    }
+  }
+
+  pub fn is_helping(&self, helper: u32) -> bool {
+    self.open.helpers.contains(&helper)
+  }
+
+  pub(super) fn asks_for_helper(&self, helper: u32) -> bool {
+    let asked = |entry: &Entry| match &entry.what {
+      What::Asked { who, .. } => who.helper == Some(helper) && self.open.questions.contains(&entry.number),
+      _ => false,
+    };
+    self.entries.iter().any(asked)
+  }
+
+  pub(super) fn goes_on_helping(&mut self, helper: u32, with: Option<Begun>) {
+    let begun = self.entries.iter().rev().find_map(|entry| match &entry.what {
+      What::Helped(Helped {
+        helper: own,
+        what: begun @ HelperNews::Begun { .. },
+      }) if *own == helper => Some(begun.clone()),
+      _ => None,
+    });
+    let mut begun = begun.expect("it has begun");
+    if let HelperNews::Begun { by, terms, .. } = &mut begun {
+      if let Some(with) = with {
+        *by = with;
+      }
+      terms.in_background = true;
+    }
+    self.helps(helper, begun);
+    self.helps(helper, HelperNews::Stage(HelperStage::Works));
   }
 
   pub(super) fn comes(&mut self, number: u64, taken: TakenOut, by: Begun, was_for: Option<u64>, is_missed: bool) {
@@ -615,6 +690,10 @@ impl Conversation {
     self.stop_tasks(|_| true);
   }
 
+  pub fn stage(&mut self, helper: u32, stage: HelperStage) {
+    self.helps(helper, HelperNews::Stage(stage));
+  }
+
   pub(super) fn stops_helper(&mut self, helper: u32, now: u64) {
     if self.open.helpers.contains(&helper) {
       self.at = now;
@@ -758,6 +837,16 @@ impl Conversation {
       _ => false,
     })
   }
+}
+
+pub(super) fn name_of_helper(chat: &Conversation, helper: u32) -> Option<String> {
+  chat.entries.iter().rev().find_map(|entry| match &entry.what {
+    What::Helped(Helped {
+      helper: own,
+      what: HelperNews::Begun { name, .. },
+    }) if *own == helper => Some(name.clone()),
+    _ => None,
+  })
 }
 
 pub(super) fn fits(question: &Question, reply: &Reply) -> bool {

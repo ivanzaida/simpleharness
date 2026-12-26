@@ -301,7 +301,7 @@ fn whole_has_helpers_and_commands_in_the_background() {
     let mut window = Window::open(&computer, hands);
     window.says("delegate");
     window.awaits_id("approval");
-    assert!(window.shows("DeepSeek, for Claude Code"));
+    assert!(window.shows("tests · DeepSeek"));
     window.allows();
     window.awaits("DeepSeek is done with it: the tests pass.");
     window.press("helper-1");
