@@ -783,7 +783,11 @@ async fn script_is_told_nothing_of_what_only_an_agent_was_let_into_without_a_yes
       for (tool, arguments) in calls {
         let (answer, aside) = stage.calls(tool, arguments.clone()).await;
         let is_denied = aside.why_not == Some(denied());
-        assert_eq!((is_denied, stage.asked()), (asks, usize::from(asks)), "{tool} {arguments}");
+        assert_eq!(
+          (is_denied, stage.asked()),
+          (asks, usize::from(asks)),
+          "{tool} {arguments}"
+        );
         answers.push((answer, aside.why_not));
       }
       assert!(answers.iter().all(|answer| *answer == answers[0]), "{answers:?}");
