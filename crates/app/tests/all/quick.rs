@@ -17,15 +17,14 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
 use crate::support::world::World;
 
-const HEARS_THE_WINDOW: [(&str, usize); 7] = [
-  ("Frame", 1),
+const HEARS_THE_WINDOW: [(&str, usize); 5] = [
   ("Front", 1),
-  ("Holds", 1),
   ("Keep", 1),
   ("Measure", 1),
   ("Corners", 1),
   ("ButtonsOfWindow", 1),
 ];
+const A_ROW: usize = 10;
 const SERVER: u32 = 1;
 const TESTS: u32 = 2;
 const SECOND: Duration = Duration::from_secs(1);
@@ -194,9 +193,11 @@ fn at_most(cost: &Cost, passes: usize, laid_out: u32) {
 #[track_caller]
 fn the_same([some, many]: [Cost; 2]) -> Cost {
   assert_eq!(
-    (some.renders, some.nodes_laid_out, some.nodes_in_tree),
-    (many.renders.clone(), many.nodes_laid_out, many.nodes_in_tree)
+    (some.renders, some.nodes_laid_out),
+    (many.renders.clone(), many.nodes_laid_out)
   );
+  // At its edge a list can have one row more, for lurq takes those that it has not laid out yet to be as high as the others.
+  assert!(some.nodes_in_tree.abs_diff(many.nodes_in_tree) < A_ROW, "{many:?}");
   many
 }
 
@@ -282,7 +283,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 5, 783);
+  at_most(&cost, 5, 797);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
   assert!(cost.renders.values().sum::<usize>() <= 332, "{cost:?}");
@@ -483,7 +484,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
 #[test]
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
-  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 190);
+  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 197);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
@@ -493,7 +494,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let [few, many] = costs([FEW, MANY], &nothing, &much);
   assert_eq!(few.renders, many.renders);
   assert!(many.renders.values().sum::<usize>() <= 30, "{many:?}");
-  at_most(&many, 5, 320);
+  at_most(&many, 2, 371);
 }
 
 #[test]

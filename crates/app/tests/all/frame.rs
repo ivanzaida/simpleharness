@@ -1526,8 +1526,7 @@ fn frame_renders_no_more_than_what_changed() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  // `Frame` always does: lurq's chrome reads the window in the render that holds it.
-  let parts = ["Middle", "TitleBar", "Chat", "Details", "Sidebar"];
+  let parts = ["Frame", "Middle", "TitleBar", "Chat", "Details", "Sidebar"];
   let of = |rendered: BTreeMap<&'static str, usize>| {
     let parts = parts.into_iter().filter(|part| rendered.contains_key(part));
     parts.collect::<Vec<_>>()
