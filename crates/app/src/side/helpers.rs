@@ -12,10 +12,9 @@ use simpleharness_link::messages::Ask;
 use simpleharness_ui::helper_task;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{List, Picked, halves, nothing};
-use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
-use self::row::{Row, rows};
+use self::row::{Row, followed};
 use super::stops::{Rows, Work, asks, chosen};
 use super::worktree::{BranchOfHelper, BranchOfHelperProps};
 use crate::chat::transcript::{Transcript, TranscriptProps};
@@ -44,11 +43,7 @@ impl Component for Helpers {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<HelpersProps>().chat.clone());
-    let shown = ctx.signal(rows(&desk, &chat));
-    ctx.on_effect({
-      let (desk, chat, shown) = (desk.clone(), chat.clone(), shown.clone());
-      move || set(&shown, rows(&desk, &chat))
-    });
+    let shown = followed(ctx, &desk, &chat);
     let on_press = {
       let (desk, rows) = (desk.clone(), shown.clone());
       move |picked| {

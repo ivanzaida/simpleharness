@@ -51,6 +51,7 @@ fn file(path: &str) -> File {
     how: How::Changed,
     lines: Some(Lines { added: 3, removed: 2 }),
     applied_by: Some("Claude Code".into()),
+    place: None,
   }
 }
 
@@ -704,6 +705,7 @@ fn pane_list_says_what_was_done_to_a_file() {
     how,
     lines: None,
     applied_by: by.map(Arc::from),
+    place: None,
   };
   let codex = Some("Codex");
   let rows = [
@@ -746,6 +748,18 @@ fn pane_list_says_what_was_done_to_a_file() {
         "src/i.rs",
       ),
       "i.rs · src, was in …ats/before-2026, by Codex",
+    ),
+    (
+      File {
+        place: Some("src/import".into()),
+        ..by(
+          Some("winter · Codex"),
+          How::Changed,
+          None,
+          r"E:\app\.simpleharness\worktrees\winter\src\import\w.rs",
+        )
+      },
+      "w.rs · src/import, by winter · Codex",
     ),
   ];
   let items: Vec<_> = rows.iter().map(|(file, _)| file.clone()).collect();

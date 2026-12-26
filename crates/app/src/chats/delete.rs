@@ -14,7 +14,7 @@ use simpleharness_link::worktree::{Stage, WorktreeId};
 use simpleharness_ui::controls::{main, quiet, spinner};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::rows::{Entry, card, folding, row};
+use simpleharness_ui::rows::{Entry, card, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::{Ago, split_path};
 
@@ -23,12 +23,11 @@ use super::menu::{Elsewhere, busy, listed};
 use crate::closing::with_state;
 use crate::desk::Desk;
 use crate::errand::Errand;
-use crate::known::{Busy, Opening};
+use crate::known::{Busy, OpenChat, Opening};
 use crate::place::{Opened, Place};
 use crate::side::worktree::name;
-use crate::story::is_over;
+use crate::story::last_turn_is_over;
 
-const FIRST: usize = 3;
 /// Of a chat without a worktree the answer is mostly there before anybody could read that it is waited for.
 const AT_ONCE: Duration = Duration::from_millis(500);
 
@@ -44,7 +43,8 @@ pub struct DeleteChat {
   /// With those of its helpers, of which the list of chats says nothing.
   worktrees: Asked<Arc<[WorktreeOfChat]>>,
   takes_long: Signal<bool>,
-  has_all: Signal<bool>,
+  /// Of a chat that is not open only the runner knows how many work.
+  at_work: Signal<Option<AtWork>>,
   errand: Errand,
   before: Ref<Option<Arc<Shown>>>,
 }
@@ -92,6 +92,11 @@ impl Component for DeleteChat {
         }
       }
     });
+    let at_work = ctx.signal(None);
+    ctx.on_effect({
+      let (known, at_work) = (desk.known.clone(), at_work.clone());
+      move || set(&at_work, who_works(&known.shown().get(), chat))
+    });
     let takes_long = ctx.signal(false);
     ctx
       .create_timeout(AT_ONCE, {
@@ -104,7 +109,7 @@ impl Component for DeleteChat {
       shown,
       worktrees,
       takes_long,
-      has_all: ctx.signal(false),
+      at_work,
       errand,
       before: ctx.create_ref(None),
     }
@@ -131,16 +136,13 @@ impl Component for DeleteChat {
       busy,
       worktrees: worktrees.as_deref().unwrap_or_default(),
     });
-    let what_goes = own.as_ref().map(|own| own.goes(self.helpers_at_work(chat)));
+    let what_goes = own.as_ref().map(|own| own.goes(self.at_work.get()));
     let losses = own.as_ref().map(What::losses).unwrap_or_default();
     let looks = worktrees.is_none() && cannot_look.is_none();
     let looks = looks && (self.takes_long.get() || shown.as_deref().is_some_and(has_worktree));
     let looks = looks.then(|| card().child(row(&words.t("worktrees.looks")).leading(spinner())));
     let several = own.as_ref().and_then(What::several);
-    let several = several.map(|rows| {
-      let rows = folding(ctx, "delete-worktrees-more", &self.has_all, FIRST, rows);
-      card().child(rows)
-    });
+    let several = several.map(|rows| card().with_children(rows));
     let chat_row = shown
       .as_deref()
       .map(|shown| card().child(self.row(&words, shown, busy)));
@@ -180,10 +182,20 @@ fn has_worktree(shown: &Shown) -> bool {
   worktree.is_some_and(|worktree| worktree.stage == Stage::Made)
 }
 
-/// What the window knows of a chat that it has open. Of another one only the runner knows how many work.
+#[derive(Clone, PartialEq)]
 struct AtWork {
   helpers: usize,
   agent: bool,
+}
+
+fn who_works(open: &OpenChat, chat: ChatId) -> Option<AtWork> {
+  let is_it = open.number.get() == Some(chat) && open.opening.get() == Opening::There;
+  is_it.then(|| AtWork {
+    helpers: open
+      .helpers
+      .with(|helpers| helpers.iter().filter(|helper| helper.works()).count()),
+    agent: !open.lines.with(|lines| last_turn_is_over(lines)),
+  })
 }
 
 struct What<'a> {
@@ -212,8 +224,12 @@ impl What<'_> {
   }
 
   fn several(&self) -> Option<Vec<Element>> {
-    let has_rows = !self.worktrees.is_empty() && !self.has_only_its_own();
-    has_rows.then(|| self.worktrees.iter().map(|own| row_of(self.words, own)).collect())
+    if self.worktrees.is_empty() || self.has_only_its_own() {
+      return None;
+    }
+    let mut own: Vec<_> = self.worktrees.iter().collect();
+    own.sort_by_key(|own| own.look.busy.is_none());
+    Some(own.into_iter().map(|own| row_of(self.words, own)).collect())
   }
 
   fn goes(&self, at_work: Option<AtWork>) -> String {
@@ -308,17 +324,6 @@ impl DeleteChat {
       Some(busy) => with_state(row, busy, words),
       None => row.note(&*words.ago(Ago::of(chat.changed, self.desk.clock.by_the_minute()))),
     }
-  }
-
-  fn helpers_at_work(&self, chat: ChatId) -> Option<AtWork> {
-    let open = self.desk.known.shown().get();
-    let is_it = open.number.get() == Some(chat) && open.opening.get() == Opening::There;
-    is_it.then(|| AtWork {
-      helpers: open
-        .helpers
-        .with(|helpers| helpers.iter().filter(|helper| helper.works()).count()),
-      agent: !open.lines.with(|lines| is_over(lines)),
-    })
   }
 
   fn deletes(

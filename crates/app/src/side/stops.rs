@@ -78,6 +78,13 @@ pub struct Rows<T> {
 }
 
 impl<T> Rows<T> {
+  pub fn none() -> Self {
+    Self {
+      shown: [].into(),
+      refused: Arc::default(),
+    }
+  }
+
   pub fn says_why(&self, words: &Words) -> WhyNotStopped<u32> {
     let refused = self.refused.iter();
     refused.map(|(number, told)| (*number, words.told(told))).collect()

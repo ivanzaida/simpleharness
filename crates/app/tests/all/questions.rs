@@ -851,7 +851,7 @@ fn questions_of_a_helper_say_whose_they_are() {
   let mut screen = page(&stage, SIZE);
   let card = screen.text("question");
   assert!(
-    card.contains("tests · DeepSeek What should the log file be called?"),
+    card.contains("blank · DeepSeek What should the log file be called?"),
     "{card}"
   );
   screen.picture("questions-helper");

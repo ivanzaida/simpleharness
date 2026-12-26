@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::mem;
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::worktree::{Look, Obstacle, WorktreeId, Worktrees};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::is_absolute;
+use tokio::sync::Notify;
 
 use crate::known::connection::asking;
 use crate::known::{Known, OpenChat, lock};
@@ -43,6 +45,7 @@ struct Own {
   folder: Folder,
   is_asked: bool,
   again: Option<Again>,
+  hurries: Arc<Notify>,
 }
 
 #[derive(Clone)]
@@ -81,13 +84,16 @@ impl Known {
     lock(&self.0.worktrees.looks).entry(id).or_default().folder.0.clone()
   }
 
-  /// One look at a time. What it says stays until the next one is there.
+  /// One look at a time. What it says stays until the next one is there. Somebody who waits for it does not wait for the rest.
   pub fn looks_at_worktree(&self, id: WorktreeId, again: Again) {
     {
       let mut looks = lock(&self.0.worktrees.looks);
       let own = looks.entry(id).or_default();
       if own.is_asked {
         own.again = own.again.max(Some(again));
+        if again == Again::AtOnce {
+          own.hurries.notify_waiters();
+        }
         return;
       }
       own.is_asked = true;
@@ -104,6 +110,10 @@ impl Known {
         set(&known.folder_of_worktree(id), folder);
         set(&known.worktree(id), Some(Arc::from(look)));
       }
+      let (clock, hurries) = (known.0.clock.clone(), known.hurries_with(id));
+      let mut hurries = pin!(hurries.notified());
+      // From here on, or what comes before it is waited for would be missed.
+      hurries.as_mut().enable();
       let again = {
         let mut looks = lock(&known.0.worktrees.looks);
         let own = looks.entry(id).or_default();
@@ -113,21 +123,29 @@ impl Known {
         own.again.take()
       };
       let Some(again) = again else { return };
+      drop(known);
       if again == Again::AfterARest {
-        let clock = known.0.clock.clone();
-        drop(known);
-        clock.after(RESTS).await;
-      } else {
-        drop(known);
+        tokio::select! {
+          () = clock.after(RESTS) => {}
+          () = hurries => {}
+        }
       }
       if let Some(known) = window.upgrade().map(Self) {
-        lock(&known.0.worktrees.looks).entry(id).or_default().is_asked = false;
+        {
+          let mut looks = lock(&known.0.worktrees.looks);
+          let own = looks.entry(id).or_default();
+          (own.is_asked, own.again) = (false, None);
+        }
         known.looks_at_worktree(id, Again::AtOnce);
       }
     });
   }
 
-  /// Whether a new chat of this project can have a worktree. `None` until the runner has said it for the first time.
+  fn hurries_with(&self, id: WorktreeId) -> Arc<Notify> {
+    lock(&self.0.worktrees.looks).entry(id).or_default().hurries.clone()
+  }
+
+  /// `None` until the runner has said it for the first time.
   pub fn worktrees_of(&self, project: &str) -> Signal<Option<Arc<Worktrees>>> {
     let mut possible = lock(&self.0.worktrees.possible);
     possible.entry(project.to_owned()).or_default().can_have.0.clone()
@@ -157,7 +175,6 @@ impl Known {
   }
 }
 
-/// What a new chat can choose.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
   /// Without git there is nothing to choose.
@@ -170,17 +187,16 @@ pub enum Choice {
 impl OpenChat {
   pub fn worktree_of(&self, helper: Option<u32>) -> Option<WorktreeId> {
     let helper = helper?;
-    self.worktrees_of_helpers.with(|worktrees| {
-      let own = worktrees.iter().find(|(number, _)| *number == helper);
-      own.map(|(_, worktree)| *worktree)
-    })
+    self
+      .who_helps
+      .with(|who| who.iter().find(|own| own.number == helper)?.worktree)
   }
 
   /// Where this helper works, or the agent of the chat. `None` until the worktree of a helper was looked at.
   pub fn folder_of(&self, known: &Known, helper: Option<u32>) -> Option<String> {
     match self.worktree_of(helper) {
       Some(worktree) => known.folder_of_worktree(worktree).get(),
-      None => self.works_in.get(),
+      None => self.works_in(),
     }
   }
 
@@ -191,15 +207,14 @@ impl OpenChat {
     };
     let has_its_own = helper.is_some() && !is_absolute(path);
     let folder = has_its_own.then(|| self.folder_of(known, helper)).flatten();
-    match folder.filter(|folder| Some(folder) != self.works_in.get().as_ref()) {
+    match folder.filter(|folder| Some(folder) != self.works_in().as_ref()) {
       Some(folder) => Pane::File {
-        path: format!(r"{folder}\{path}"),
+        path: [&*folder, path].join("\\"),
       },
       None => pane.clone(),
     }
   }
 
-  /// Where a new chat would begin.
   pub fn choice_of_place(&self, known: &Known) -> Choice {
     let Some(project) = self.project.get() else {
       return Choice::None;

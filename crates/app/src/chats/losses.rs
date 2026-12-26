@@ -18,9 +18,6 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::side::worktree::{busy, name, whole, why_not};
 
-/// Something was added since the person was told what would be lost, so the question has to be put anew.
-const GROWN: [&str; 2] = ["worktree.changed_since", "worktree.goes_with_chat"];
-
 #[derive(Clone, PartialEq)]
 pub enum Told<T> {
   NotYet,
@@ -87,19 +84,20 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Asked<T> {
   }
 }
 
-/// For an effect.
+/// Something was added since the person was told what would be lost, so the question has to be put anew.
 pub fn has_grown(errand: &Errand) -> bool {
   let refused = errand.refused();
-  refused.is_some_and(|refusal| GROWN.contains(&&*refusal.told.key))
+  let why = refused
+    .as_ref()
+    .and_then(|refusal| refusal.told.key.strip_prefix("worktree."));
+  matches!(why, Some("changed_since" | "goes_with_chat"))
 }
 
 #[derive(Default)]
 pub struct Losses {
   pub files: Vec<String>,
   pub count: usize,
-  /// Each is a whole sentence.
   pub cannot_be_named: Vec<Arc<str>>,
-  /// Nothing can be deleted as long as there is one of these.
   pub in_the_way: Vec<Arc<str>>,
   pub seen: BTreeMap<WorktreeId, String>,
 }
@@ -176,7 +174,6 @@ pub fn commits(words: &Words, look: &Look) -> Option<Arc<str>> {
   }
 }
 
-/// One of several that go with a chat.
 pub fn row_of(words: &Words, WorktreeOfChat { look, .. }: &WorktreeOfChat) -> Element {
   let branch = name(&look.worktree, Some(look));
   let is_shared = look.chats.len() > 1;

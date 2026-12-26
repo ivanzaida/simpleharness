@@ -554,8 +554,19 @@ pub fn help(label: &str) -> Button {
   plain(label).size(ButtonSize::Sm).state("help", true)
 }
 
-pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, mut rows: Vec<Element>) -> Column {
+pub fn folding(ctx: &mut Ctx, id: &str, open: &Signal<bool>, first: usize, rows: Vec<Element>) -> Column {
   let hidden = rows.len().saturating_sub(first);
+  folding_away(ctx, id, open, (first, hidden), rows)
+}
+
+/// The last row can stand for many, so what is `hidden` can be more than there are rows.
+pub(crate) fn folding_away(
+  ctx: &mut Ctx,
+  id: &str,
+  open: &Signal<bool>,
+  (first, hidden): (usize, usize),
+  mut rows: Vec<Element>,
+) -> Column {
   let is_open = open.get();
   if !is_open {
     rows.truncate(first);

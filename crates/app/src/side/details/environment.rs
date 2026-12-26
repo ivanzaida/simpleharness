@@ -16,6 +16,8 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::side::worktree::{Of, OfWorktree, of_chat};
 
+const BRANCH: &str = "branch";
+
 pub struct EnvironmentOfChat {
   desk: Desk,
   stands: Memo<Stands>,
@@ -55,7 +57,9 @@ impl Component for EnvironmentOfChat {
     };
     let says_more = {
       let (stands, lines) = (stands.clone(), chat.lines.clone());
-      move || (stands.get(), lines.with(|lines| lines.len()))
+      // A message can be refused since the folder has just gone, and then "Restore" has to be there.
+      let refused = chat.refused.clone();
+      move || (stands.get(), lines.with(|lines| lines.len()), refused.get())
     };
     Self {
       of: OfWorktree::new(ctx, &desk, &chat, id, says_more),
@@ -78,7 +82,7 @@ impl Component for EnvironmentOfChat {
       let words = Words::of(ctx);
       let path = worktree.folder.as_str().into();
       let of = Of {
-        id: "branch".into(),
+        id: BRANCH.into(),
         name: words.t("worktrees.new"),
         worktree: Some(worktree),
         helper: None,

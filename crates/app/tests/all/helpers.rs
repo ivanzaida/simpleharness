@@ -804,7 +804,7 @@ fn helpers_say_for_how_long_they_work() {
   assert_eq!(says(&screen, "pane-helper-1"), "tests · DeepSeek 48 s Stop");
   let stage = stage_with(csv(Far::Passed));
   let screen = page(&stage, helpers(None));
-  assert_eq!(says(&screen, "pane-helper-1"), "tests · DeepSeek done");
+  assert_eq!(says(&screen, "pane-helper-1"), "tests · DeepSeek +22 done");
   let stage = stage_with(csv_server_runs());
   let mut screen = page(&stage, tasks(None));
   screen.awaits("Listening on http://localhost:8080");

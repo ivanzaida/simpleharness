@@ -66,8 +66,7 @@ pub struct Told {
   pub answers: Option<Arc<Begun>>,
 }
 
-/// Whether the last turn has ended.
-pub fn is_over(lines: &[Arc<Line>]) -> bool {
+pub fn last_turn_is_over(lines: &[Arc<Line>]) -> bool {
   let mut turns = lines.iter().rev().filter_map(|line| match &line.says {
     Says::Agent { ended, .. } => Some(ended.is_some()),
     _ => None,

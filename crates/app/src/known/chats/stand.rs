@@ -12,7 +12,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
 
 use crate::known::connection::No;
-use crate::known::{OpenChat, Opening};
+use crate::known::{OpenChat, Opening, WhoHelps};
 use crate::story::{Story, Told};
 
 pub enum OfLook {
@@ -110,6 +110,7 @@ impl View {
     let told = self.told;
     set(&chat.lines, told.lines);
     set(&chat.asked, told.asked);
+    set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);
     set(&chat.context, told.context);
     set(&chat.answers, told.answers);

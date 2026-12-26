@@ -18,15 +18,17 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::pane::Room;
 use simpleharness_ui::signals::set;
+use simpleharness_ui::words::split_path;
 use simpleharness_ui::worktree::{Branch, Pick, Picks, Stands, branch_menu};
 
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::{Again, OpenChat, lock};
 use crate::place::{Dialog, Pane};
-use crate::story::Helper;
+use crate::side::stops::{Stops, Work};
 
 const LETTERS_OF_A_COMMIT: usize = 7;
+const WORKTREES: &str = "/.simpleharness/worktrees/";
 
 pub fn short(commit: &str) -> &str {
   commit.get(..LETTERS_OF_A_COMMIT).unwrap_or(commit)
@@ -49,6 +51,14 @@ pub fn began(words: &Words, beginning: &Beginning) -> Option<Arc<str>> {
     (Some(branch), commit) => Some(words.t_args("worktrees.began", [("branch", branch), ("commit", commit)])),
     (None, _) => from(beginning),
   }
+}
+
+/// The changes of a helper in its worktree have whole paths, whose beginning is the same for all of them.
+pub fn folder_within(path: &str) -> Option<Arc<str>> {
+  let slashed = path.replace('\\', "/");
+  let (_, inside) = slashed.rsplit_once(WORKTREES)?;
+  let (_, file) = inside.split_once('/')?;
+  Some(split_path(file).1.into())
 }
 
 /// An agent can have gone to another branch than its own, or to none.
@@ -83,7 +93,6 @@ pub fn why_not(words: &Words, obstacle: &Obstacle) -> Arc<str> {
   }
 }
 
-/// What a look says beside the branch, and why nobody can say what is in there.
 fn stands(words: &Words, worktree: &Worktree, look: Option<&Look>, is_over: bool) -> (Stands, Option<Arc<str>>) {
   let lost = |key, can_be_restored| Stands::Lost {
     says: words.t(key),
@@ -316,7 +325,6 @@ fn first_change(files: &[Arc<Edited>], helper: u32) -> Option<String> {
   own.map(|file| file.path.clone())
 }
 
-/// What is known without a look.
 pub struct Of {
   pub id: Arc<str>,
   pub worktree: Option<Worktree>,
@@ -377,11 +385,11 @@ impl Component for BranchOfHelper {
     let says_more = {
       let chat = chat.clone();
       move || {
-        let own = |own: &&Arc<Helper>| own.number == helper;
-        chat.helpers.with(|helpers| {
-          let own = helpers.iter().find(own)?;
-          Some((own.lines.len(), own.changed, own.is_at.clone()))
-        })
+        let (helpers, stops) = (chat.helpers.get(), Stops::of(&chat).get());
+        let own = helpers.iter().find(|own| own.number == helper)?;
+        // It can be refused since the folder has just gone, and then "Restore" has to be there.
+        let refused = stops.refused(Work::LetHelperGoOn(helper), Some(own.begun));
+        Some((own.lines.len(), own.changed, own.is_at.clone(), refused))
       }
     };
     Self {

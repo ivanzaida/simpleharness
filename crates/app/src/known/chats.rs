@@ -307,7 +307,7 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       };
       let chat = known.0.shown.get();
       // Its worktree is there now.
-      if let Some(folder) = chat.works_in.get()
+      if let Some(folder) = chat.works_in()
         && stand(&chat).change(|stand| stand.has_asked_elsewhere(&folder))
       {
         ask_around(&known, &chat);

@@ -608,9 +608,10 @@ pub struct OpenParts {
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
-  /// Its project, or its worktree once that is made.
-  pub works_in: Memo<Option<String>>,
-  pub worktrees_of_helpers: Memo<Arc<[(u32, WorktreeId)]>>,
+  /// No memos: of a signal that an effect writes, the effect would follow all that such a memo reads.
+  pub folder_of_worktree: Signal<Option<String>>,
+  /// `helpers` changes with each word that one of them writes, and this hardly ever.
+  pub who_helps: Signal<Arc<[WhoHelps]>>,
 
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
@@ -835,29 +836,21 @@ impl PartialEq for OpenChat {
   }
 }
 
-fn folder_that_is_made(listed: &Option<Arc<Shown>>) -> Option<String> {
-  let worktree = listed.as_ref()?.chat.worktree.as_ref()?;
-  (!worktree.folder.is_empty()).then(|| worktree.folder.clone())
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhoHelps {
+  pub number: u32,
+  pub name: Arc<str>,
+  pub worktree: Option<WorktreeId>,
 }
 
-fn works_in(project: &Signal<Option<String>>, listed: &Signal<Option<Arc<Shown>>>) -> Memo<Option<String>> {
-  let (project, listed) = (project.clone(), listed.clone());
-  Memo::new(move || {
-    let project = project.get();
-    listed.with(folder_that_is_made).or(project)
-  })
-}
-
-fn worktrees_of(helpers: &Signal<Arc<[Arc<Helper>]>>) -> Memo<Arc<[(u32, WorktreeId)]>> {
-  let helpers = helpers.clone();
-  Memo::new(move || {
-    helpers.with(|helpers| {
-      let own = helpers
-        .iter()
-        .filter_map(|helper| Some((helper.number, helper.worktree?)));
-      own.collect()
-    })
-  })
+impl WhoHelps {
+  fn of(helper: &Arc<Helper>) -> Self {
+    Self {
+      number: helper.number,
+      name: helper.name.as_str().into(),
+      worktree: helper.worktree,
+    }
+  }
 }
 
 impl OpenChat {
@@ -866,19 +859,17 @@ impl OpenChat {
       Some(_) => Opening::Reading,
       None => Opening::There,
     };
-    let (project, listed) = (Signal::new(None), Signal::new(None));
-    let helpers = Signal::new(Arc::<[Arc<Helper>]>::default());
     Self(Arc::new(OpenParts {
       identity: chats::next_identity(),
       number: Signal::new(number),
-      works_in: works_in(&project, &listed),
-      worktrees_of_helpers: worktrees_of(&helpers),
-      project,
-      listed,
+      folder_of_worktree: Signal::new(None),
+      who_helps: Signal::new(Arc::default()),
+      project: Signal::new(None),
+      listed: Signal::new(None),
       opening: Signal::new(opening),
       lines: Signal::new(Arc::default()),
       asked: Signal::new(Arc::default()),
-      helpers,
+      helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
       files: Signal::new(Arc::default()),
       context: Signal::new(Arc::default()),
@@ -921,9 +912,22 @@ impl OpenChat {
       .with(|listed| listed.as_ref()?.chat.worktree.as_deref().cloned())
   }
 
+  /// Its worktree once that is made, and else its project.
+  pub fn works_in(&self) -> Option<String> {
+    let (own, project) = (self.folder_of_worktree.get(), self.project.get());
+    own.or(project)
+  }
+
   pub fn works_in_untracked(&self) -> Option<String> {
-    let made = self.listed.with_untracked(folder_that_is_made);
-    made.or_else(|| self.project.get_untracked())
+    let own = self.folder_of_worktree.get_untracked();
+    own.or_else(|| self.project.get_untracked())
+  }
+
+  fn is_listed(&self, listed: Option<Arc<Shown>>) {
+    let worktree = listed.as_ref().and_then(|listed| listed.chat.worktree.as_ref());
+    let folder = worktree.map(|worktree| worktree.folder.clone());
+    set(&self.folder_of_worktree, folder.filter(|folder| !folder.is_empty()));
+    set(&self.listed, listed);
   }
 
   pub fn is_shown(&self) -> bool {

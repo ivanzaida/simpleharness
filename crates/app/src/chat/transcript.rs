@@ -28,7 +28,7 @@ use self::lines::Lines;
 pub use self::row::{OnPress, leads_there, stands};
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
-use crate::story::{Helper, Line, is_over};
+use crate::story::{Helper, Line, last_turn_is_over};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -56,7 +56,8 @@ impl TranscriptProps {
     match self.helper {
       // Its helpers can work on when its turn is over.
       None => {
-        listed.is_some_and(|listed| listed.chat.now == Now::Working) && !self.chat.lines.with(|lines| is_over(lines))
+        listed.is_some_and(|listed| listed.chat.now == Now::Working)
+          && !self.chat.lines.with(|lines| last_turn_is_over(lines))
       }
       Some(_) => {
         let works = self

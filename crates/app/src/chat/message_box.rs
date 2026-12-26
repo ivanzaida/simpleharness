@@ -33,7 +33,7 @@ use crate::chat::slash::{self, OfChat, has_begun};
 use crate::desk::Desk;
 use crate::known::{self, OpenChat, Opening};
 use crate::place::{Page, Place};
-use crate::story::{Helper, HelperIsAt, Says, is_over};
+use crate::story::{Helper, HelperIsAt, Says, last_turn_is_over};
 
 const ID: &str = "message";
 
@@ -50,8 +50,7 @@ pub struct MessageBox {
   agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   agent_that_sums_up: Memo<Option<String>>,
-  /// So many work on once the turn of their agent is over.
-  only_helpers: Memo<Option<usize>>,
+  helpers_that_work_on: Memo<Option<usize>>,
 }
 
 impl Component for MessageBox {
@@ -76,10 +75,10 @@ impl Component for MessageBox {
         })
       })
     };
-    let only_helpers = {
+    let helpers_that_work_on = {
       let chat = chat.clone();
       ctx.memo(move || {
-        let is_over = chat.lines.with(|lines| is_over(lines));
+        let is_over = chat.lines.with(|lines| last_turn_is_over(lines));
         let at_work = |helper: &&Arc<Helper>| !helper.is_over() && helper.is_at != HelperIsAt::Place;
         let many = chat.helpers.with(|helpers| helpers.iter().filter(at_work).count());
         (is_over && many > 0).then_some(many)
@@ -118,7 +117,7 @@ impl Component for MessageBox {
       agent,
       on_press,
       agent_that_sums_up,
-      only_helpers,
+      helpers_that_work_on,
     }
   }
 
@@ -216,7 +215,7 @@ impl MessageBox {
       },
       None => false,
     };
-    if !waits && let Some(helpers) = self.only_helpers.get() {
+    if !waits && let Some(helpers) = self.helpers_that_work_on.get() {
       return words.t_count("message_box.helpers_work", helpers);
     }
     if !waits && is_made_a_worktree(chat) {

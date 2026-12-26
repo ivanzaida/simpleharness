@@ -73,6 +73,8 @@ pub(super) enum Button {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
   pub path: Arc<str>,
+  /// In place of the folder in `path`.
+  pub place: Option<Arc<str>>,
   pub from: Option<Arc<str>>,
   pub how: How,
   pub lines: Option<Lines>,
@@ -201,7 +203,8 @@ impl Item for File {
     };
     let taken = name.chars().count() + behind.chars().count() + 4;
     let left = LETTERS_BESIDE_LINES.saturating_sub(taken);
-    let short = words::short_path(folder, left.max(LEAST_OF_A_FOLDER));
+    let place = self.place.as_deref().unwrap_or(folder);
+    let short = words::short_path(place, left.max(LEAST_OF_A_FOLDER));
     let detail = match short.is_empty() {
       true => behind,
       false => and(&short, &behind),

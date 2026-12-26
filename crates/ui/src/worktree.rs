@@ -16,7 +16,7 @@ use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::menu::{Handle, Menu, item, menu, note};
 use crate::pane::{Room, in_one_line};
-use crate::rows::{card, folding, row};
+use crate::rows::{card, folding_away, row};
 use crate::theme::{Shade, Space};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -39,7 +39,6 @@ pub enum Stands {
   },
 }
 
-/// The branch of a worktree, with what is on it.
 #[derive(Clone)]
 pub struct Branch {
   pub id: Arc<str>,
@@ -86,6 +85,11 @@ impl Stands {
   }
 }
 
+fn lines(says: [Option<&str>; 3]) -> String {
+  let says: Vec<_> = says.into_iter().flatten().collect();
+  says.join("\n")
+}
+
 struct Line {
   keys: Keys,
   row: ElementRef,
@@ -129,8 +133,12 @@ impl Component for Line {
     if let Some(detail) = detail {
       shown = shown.detail(in_one_line(&detail));
     }
-    if let Some(began) = began {
-      shown = shown.whole(format!("{name}\n{began}"));
+    if let Some(lost) = &lost {
+      // It says why nobody can go on there, so the name gives way for it.
+      shown = shown.with_one_gap_before_its_note();
+      shown = shown.whole(lines([Some(&name), began.as_deref(), Some(lost)]));
+    } else if began.is_some() {
+      shown = shown.whole(lines([Some(&name), began.as_deref(), None]));
     }
     if let Some(says) = says {
       shown = shown.note(&*says);
@@ -225,7 +233,6 @@ pub fn branch_menu(
     })
 }
 
-/// The files that go for good with a worktree.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LostFiles {
   pub id: Arc<str>,
@@ -265,11 +272,11 @@ impl Component for Files {
       let says = words.t_count("worktree.more_files", not_named);
       row(&says).symbol("file").id(format!("{id}-others")).into()
     });
-    let rows = folding(
+    let rows = folding_away(
       ctx,
       &format!("{id}-more"),
       &self.has_all,
-      FIRST,
+      (FIRST, count.saturating_sub(FIRST)),
       rows.chain(more).collect(),
     );
     Column::new()
