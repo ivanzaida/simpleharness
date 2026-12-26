@@ -30,6 +30,8 @@ use super::{waits_for, writes};
 use crate::support::model::{Model, Say};
 use crate::support::repository::{commit, git, is_there, stand_in, waits_for_ever};
 
+mod scripts;
+
 struct Set {
   one: Screen,
   _model: Model,
@@ -54,10 +56,14 @@ async fn set(near: &Near, script: impl IntoIterator<Item = Say>) -> Set {
 
 impl Set {
   async fn begin(&mut self, mode: Mode) -> ChatId {
+    self.begin_from(mode, None).await
+  }
+
+  async fn begin_from(&mut self, mode: Mode, from: Option<&str>) -> ChatId {
     let ask = Ask::BeginInWorktree {
       project: self.project.clone(),
       mode: Some(mode),
-      from: None,
+      from: from.map(str::to_owned),
     };
     let chat = match self.one.ask(ask).await {
       Ok(Reply::Begun(chat)) => chat,
@@ -782,12 +788,18 @@ fn runner_begins_a_worktree_with_a_command_in_javascript_and_runs_it_there() {
     is_quiet(&mut set.one, first).await;
 
     fs::remove_file(Path::new(&made.folder).join(".git")).unwrap();
-    starts(&set.one, &in_first, "/tidy").await;
-    until_ended(&mut set.one, first, 3).await;
-    let [.., ScriptEnded::Unusable(why)] = &ends(&set.one, first)[..] else {
-      panic!("{:?}", ends(&set.one, first))
+    let say = Ask::Say {
+      chat: first,
+      message: Message {
+        text: "/tidy".into(),
+        images: Vec::new(),
+        command: Some(command(&set.one, &set.project, "tidy").await),
+      },
+      with: with(&set.account),
+      place: None,
     };
-    assert_eq!(why.key, "worktree.folder_gone");
+    assert_eq!(set.one.refused(say).await.told.key, "worktree.folder_gone");
+    assert_eq!(ends(&set.one, first).len(), 2);
   });
 }
 

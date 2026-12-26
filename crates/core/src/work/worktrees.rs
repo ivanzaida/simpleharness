@@ -1,17 +1,21 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use futures_util::future::join_all;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Listed, Message, Now};
+use simpleharness_link::commands::Command;
 use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
 use simpleharness_link::worktree::{Busy, Look, Stage, WorktreeId};
+use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
-use super::room::{begun, kit, pictures};
+use super::room::refusal::fault;
+use super::room::{begun, kit, pictures, takes_no_pictures};
 use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
 use crate::worktrees::of_helpers::OfHelper;
@@ -20,6 +24,29 @@ use crate::worktrees::table::Row;
 pub fn is_to_be_made(chat: &Listed) -> bool {
   let worktree = chat.worktree.as_deref();
   worktree.is_some_and(|worktree| matches!(worktree.stage, Stage::Wanted | Stage::Making))
+}
+
+/// What git has against a worktree is not said here, but when it is made.
+pub async fn will_have(
+  parts: &Parts,
+  chat: &Listed,
+  command: &Command,
+  given_up: &CancellationToken,
+) -> Result<(), Refusal> {
+  let (Command::Skill { .. } | Command::Script { .. }, Some(worktree)) = (command, &chat.worktree) else {
+    return Ok(());
+  };
+  let committed = match parts.worktrees.committed(worktree.id, given_up).await {
+    Ok(committed) => Arc::new(committed),
+    Err(error) => {
+      tracing::debug!(%error, "what a new worktree will have in it cannot be told");
+      return Ok(());
+    }
+  };
+  let trusted = kit::trusted(&parts.settings.now(), &chat.project);
+  let (commands, command) = (kit::commands(parts, &chat.project, trusted), command.clone());
+  let looked = spawn_blocking(move || commands.comes_along(&command, &committed));
+  looked.await.map_err(|_| fault())?.map_err(refused)
 }
 
 impl Work {
@@ -71,10 +98,29 @@ impl Work {
     message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
     self.can_be_used(listed.id, &message).await?;
     let by = begun(&self.parts.settings.now(), with)?;
+    if let Some(command) = &message.command {
+      will_have(&self.parts, listed, command, &door.given_up).await?;
+    }
     let chat = self.parts.chats.chat(listed.id).await?;
     chat.wait_first(message, by, place).await?;
     Rooms::begin_beside(door, chat);
     Ok(())
+  }
+
+  pub(super) async fn can_run_first(
+    &self,
+    listed: &Listed,
+    message: &Message,
+    with: &With,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
+    self.has_project(listed.id).await?;
+    takes_no_pictures(message)?;
+    begun(&self.parts.settings.now(), with)?;
+    match &message.command {
+      Some(command) => will_have(&self.parts, listed, command, given_up).await,
+      None => Ok(()),
+    }
   }
 
   pub(super) async fn look_at_worktree(&self, id: WorktreeId) -> Result<Look, Refusal> {

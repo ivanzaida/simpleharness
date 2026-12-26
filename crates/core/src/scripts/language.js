@@ -4,7 +4,7 @@
   "use strict";
 
   const { Array, Error, JSON, Number, Object, Proxy, RangeError, Reflect, String, Symbol, TypeError } = globalThis;
-  const { apply, defineProperty, get, getPrototypeOf } = Reflect;
+  const { apply, construct, defineProperty, get, getPrototypeOf } = Reflect;
   const { isArray, prototype: lists } = Array;
   const { map } = lists;
   const { toString, valueOf } = Object.prototype;
@@ -75,6 +75,55 @@
         return made === list ? Object(this) : made;
       },
     }));
+  }
+
+  // These are never longer than what they are given, but the engine does not look within them either.
+  const looksBefore = (of, names) => {
+    for (let at = 0; at < names.length; at += 1) {
+      const name = names[at];
+      replace(of, name, (own) => ({
+        [name](...given) {
+          looks();
+          return apply(own, this, given);
+        },
+      }));
+    }
+  };
+  looksBefore(lists, ["includes", "indexOf", "lastIndexOf"]);
+  // Each place has a name, and all of them are collected first, also where only the first one is looked at.
+  looksBefore(Object, [
+    "create", "defineProperties", "entries", "freeze", "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols",
+    "isFrozen", "isSealed", "keys", "seal", "values",
+  ]);
+  looksBefore(Reflect, ["ownKeys"]);
+  const { ArrayBuffer, Int8Array, Set, Uint8Array } = globalThis;
+  // Both begin with a copy.
+  looksBefore(Set.prototype, ["symmetricDifference", "union"]);
+  looksBefore(getPrototypeOf(Int8Array), ["from"]);
+  looksBefore(getPrototypeOf(Int8Array.prototype), [
+    "copyWithin", "fill", "includes", "indexOf", "join", "lastIndexOf", "reverse", "set", "slice", "sort", "toReversed", "toSorted",
+    "with",
+  ]);
+  looksBefore(ArrayBuffer.prototype, [
+    "resize", "slice", "sliceToImmutable", "transfer", "transferToFixedLength", "transferToImmutable",
+  ]);
+  looksBefore(Uint8Array, ["fromBase64", "fromHex"]);
+  looksBefore(Uint8Array.prototype, ["setFromBase64", "setFromHex", "toBase64", "toHex"]);
+  const ofNumbers = [
+    "ArrayBuffer", "BigInt64Array", "BigUint64Array", "Float16Array", "Float32Array", "Float64Array", "Int16Array", "Int32Array",
+    "Int8Array", "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray",
+  ];
+  for (let at = 0; at < ofNumbers.length; at += 1) {
+    const name = ofNumbers[at];
+    const kind = new Proxy(globalThis[name], {
+      __proto__: null,
+      construct(own, given, wanted) {
+        looks();
+        return construct(own, given, wanted);
+      },
+    });
+    defineProperty(kind.prototype, "constructor", { value: kind });
+    globalThis[name] = kind;
   }
 
   const spreads = (value) => {

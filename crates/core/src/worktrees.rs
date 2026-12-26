@@ -20,6 +20,7 @@ use crate::instructions::project::{git_folder, git_line};
 use crate::keys::unique;
 use crate::store::{Store, StoreError};
 use crate::tools::path::{Workspace, plain};
+use committed::Committed;
 pub use folder::is_place;
 use git::{Git, GitError};
 use index::{Index, commit_has_possible_names, has_possible_names};
@@ -28,6 +29,7 @@ use name::{Taken, numbered};
 use repository::{Repository, blocking};
 use table::{Row, Stage};
 
+pub mod committed;
 mod folder;
 pub mod git;
 mod index;
@@ -243,6 +245,20 @@ impl Worktrees {
       commit,
       branch,
     })
+  }
+
+  /// Of one that is still to be made.
+  pub async fn committed(&self, id: WorktreeId, given_up: &CancellationToken) -> Result<Committed, WorktreeError> {
+    let row = self.row(id).await?;
+    let git = self.git.until(given_up);
+    let repository = Repository::around(&git, row.project.as_ref()).await?;
+    let from = if row.began.is_empty() { "HEAD" } else { &row.began };
+    let commit = git.commit(&repository, from).await?.ok_or(WorktreeError::NoCommit)?;
+    let begins_at = (!row.began.is_empty()).then(|| {
+      let number = commit.get(..7).unwrap_or(&commit);
+      row.from_branch.clone().unwrap_or_else(|| number.into())
+    });
+    Ok(Committed::at(git, repository, &commit, begins_at).await?)
   }
 
   async fn tip(&self, repository: &Repository, branch: &str) -> Result<Option<String>, GitError> {

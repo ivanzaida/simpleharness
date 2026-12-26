@@ -42,13 +42,17 @@ pub fn offered(project: &Path, trusted: &[PathBuf], data: Option<&Path>, home: O
     };
     in_places(&|path| within(folder, path), Path::new(""), &whose, &mut all);
   }
-  if let Some(home) = home {
-    in_places(&wherever, home, &Whose::Person, &mut all);
-  }
+  all.extend(home.map(of_person).unwrap_or_default());
   // One that cannot be used does not stand in the way of another one with its name.
   let mut names = HashSet::new();
   let mut is_first = |Offered { name, why_not, .. }: &Offered| names.insert((name.to_lowercase(), why_not.is_some()));
   all.retain(|own| is_first(&own.offered));
+  all
+}
+
+pub fn of_person(home: &Path) -> Vec<Own> {
+  let mut all = Vec::new();
+  in_places(&wherever, home, &Whose::Person, &mut all);
   all
 }
 
