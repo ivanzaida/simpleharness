@@ -1,5 +1,5 @@
 use std::mem;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +25,7 @@ struct Inner {
   time: Time,
   minute: Signal<u64>,
   next_frame: Mutex<Frame>,
+  gathering: AtomicUsize,
 }
 
 enum Time {
@@ -78,6 +79,7 @@ impl Clock {
       time,
       minute: Signal::new(0),
       next_frame: Mutex::default(),
+      gathering: AtomicUsize::new(0),
     }));
     clock.0.minute.set(clock.now() / MINUTE);
     clock
@@ -161,7 +163,12 @@ impl Clock {
 
   /// It takes real time in a test too, where the clock stands still.
   pub async fn gather(&self) {
+    let _gathering = Gathering::begin(&self.0.gathering);
     tokio::time::sleep(GATHER).await;
+  }
+
+  pub(crate) fn is_gathering(&self) -> bool {
+    self.0.gathering.load(Ordering::Acquire) > 0
   }
 
   pub async fn tick(&self) {
@@ -194,6 +201,21 @@ impl Clock {
     if let Time::Standing { waited, .. } = &self.0.time {
       waited.store(millis(time), Ordering::Relaxed);
     }
+  }
+}
+
+struct Gathering<'c>(&'c AtomicUsize);
+
+impl<'c> Gathering<'c> {
+  fn begin(gathering: &'c AtomicUsize) -> Self {
+    gathering.fetch_add(1, Ordering::Relaxed);
+    Self(gathering)
+  }
+}
+
+impl Drop for Gathering<'_> {
+  fn drop(&mut self) {
+    self.0.fetch_sub(1, Ordering::Release);
   }
 }
 
