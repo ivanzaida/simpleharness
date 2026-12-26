@@ -1,5 +1,6 @@
 mod accounts;
 mod busy;
+mod changing;
 mod chats;
 pub(crate) mod connection;
 mod looks;
@@ -7,6 +8,7 @@ mod remembered;
 mod usage;
 
 pub use busy::Busy;
+pub use changing::{Held, Is};
 pub use usage::{Room, allowances};
 
 use std::any::{Any, TypeId};
@@ -23,7 +25,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
 use simpleharness_link::commands::Command;
-use simpleharness_link::later::{Planned, Times, When};
+use simpleharness_link::later::{Planned, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
@@ -759,7 +761,7 @@ pub enum Edits {
   /// The runner keeps it as it was, and holds it back meanwhile.
   Planned {
     number: u64,
-    times: Times,
+    held: Signal<Held>,
     chosen_before: Option<With>,
   },
 }
@@ -776,6 +778,13 @@ impl Editing {
     match self.what {
       Edits::Planned { number, .. } => Some(number),
       Edits::Earlier { .. } | Edits::Waiting { .. } => None,
+    }
+  }
+
+  pub fn awaits_the_runner(&self) -> bool {
+    match &self.what {
+      Edits::Planned { held, .. } => held.with(|held| !matches!(held.is, Is::There { .. })),
+      Edits::Earlier { .. } | Edits::Waiting { .. } => false,
     }
   }
 }

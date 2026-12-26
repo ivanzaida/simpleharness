@@ -597,6 +597,158 @@ fn send_later_takes_a_number_that_is_typed_when_one_goes_on() {
   assert_eq!(shown.taken(), []);
 }
 
+const DAYS: &str = "message-later-days";
+const REPEATS: &str = "message-later-repeats";
+
+fn presses_keys(screen: &mut Screen, keys: &str) {
+  for key in keys.split(' ') {
+    screen.key(key);
+    screen.settle();
+  }
+}
+
+#[test]
+fn send_later_takes_what_the_arrows_have_gone_to_when_one_goes_on_with_tab() {
+  for (line, list, keys, to, expected) in [
+    (DAY, DAYS, "Down Tab", TIME, ["Saturday", "9:00", "Never"]),
+    (
+      DAY,
+      DAYS,
+      "Down Shift+Tab",
+      "message-later-back",
+      ["Saturday", "9:00", "Never"],
+    ),
+    (DAY, DAYS, "Down Down Up Tab", TIME, ["Saturday", "9:00", "Never"]),
+    (DAY, DAYS, "M Tab", TIME, ["Monday", "9:00", "Never"]),
+    (DAY, DAYS, "Tab", TIME, ["Tomorrow", "9:00", "Never"]),
+    (TIME, TIMES, "Down Tab", REPEAT, ["Tomorrow", "10:00", "Never"]),
+    (TIME, TIMES, "Down Shift+Tab", DAY, ["Tomorrow", "10:00", "Never"]),
+    (REPEAT, REPEATS, "Down Tab", SEND, ["Tomorrow", "9:00", "Every day"]),
+    (
+      REPEAT,
+      REPEATS,
+      "End Shift+Tab",
+      TIME,
+      ["Tomorrow", "9:00", "Every 10 minutes"],
+    ),
+  ] {
+    let shown = Shown::new(None);
+    let mut screen = shown.at_another();
+    while screen.focus().as_deref() != Some(line) {
+      screen.key("Tab");
+    }
+    presses_keys(&mut screen, "Enter");
+    assert!(screen.is_there(list));
+    presses_keys(&mut screen, keys);
+    assert!(!screen.is_there(list) && screen.is_there(MENU), "{keys} in {list}");
+    assert_eq!(says_all(&screen), expected, "{keys} in {list}");
+    assert_eq!(screen.focus().as_deref(), Some(to), "{keys} in {list}");
+    assert_eq!(shown.taken(), []);
+  }
+}
+
+#[test]
+fn send_later_takes_nothing_with_tab_that_only_the_pointer_has_gone_to() {
+  type Goes = fn(&mut Screen);
+  let all: [(&str, Goes, &str); 4] = [
+    ("over it", |screen| screen.hover("message-later-day-3"), "Tomorrow"),
+    (
+      "over it after the arrows",
+      |screen| {
+        screen.key("Down");
+        screen.hover("message-later-day-3");
+      },
+      "Tomorrow",
+    ),
+    (
+      "over it before the arrows",
+      |screen| {
+        screen.hover("message-later-day-3");
+        screen.key("Down");
+      },
+      "Monday",
+    ),
+    (
+      "a minute later",
+      |screen| {
+        screen.key("Down");
+        screen.wait(Duration::from_secs(60));
+      },
+      "Saturday",
+    ),
+  ];
+  for (how, goes, expected) in all {
+    let mut screen = Shown::new(None).at_another();
+    presses_keys(&mut screen, "Enter");
+    goes(&mut screen);
+    screen.settle();
+    screen.key("Tab");
+    screen.settle();
+    assert_eq!(says(&screen, DAY), expected, "{how}");
+    assert_eq!(screen.focus().as_deref(), Some(TIME), "{how}");
+    presses_keys(&mut screen, "Shift+Tab Enter Tab");
+    assert_eq!(says(&screen, DAY), expected, "{how}, and opened once more");
+  }
+}
+
+fn today_in_the_last_minutes(shown: &Shown) -> Screen {
+  let mut screen = shown.screen((700, 600), BOX_TOP);
+  screen.backstage.clock.set(time("2026-03-12 23:53"), zone());
+  screen.click(LATER);
+  screen.click("message-later-another");
+  screen.settle();
+  picks(&mut screen, "day", "day-0");
+  assert_eq!(says_all(&screen), ["Today", "23:55", "Never"]);
+  assert_eq!(screen.focus().as_deref(), Some(DAY));
+  screen
+}
+
+#[test]
+fn send_later_is_used_by_keyboard_when_today_is_chosen_and_over() {
+  const OVER: Duration = Duration::from_secs(3 * 60);
+  for is_open_before in [false, true] {
+    let shown = Shown::new(None);
+    let mut screen = today_in_the_last_minutes(&shown);
+    if is_open_before {
+      presses_keys(&mut screen, "Enter");
+      assert_eq!(screen.focus().as_deref(), Some("message-later-day-0"));
+    }
+    screen.wait(OVER);
+    if !is_open_before {
+      presses_keys(&mut screen, "Enter");
+    }
+    assert_eq!(
+      screen.focus().as_deref(),
+      Some("message-later-day-1"),
+      "{is_open_before}"
+    );
+    presses_keys(&mut screen, "Down");
+    assert_eq!(screen.focus().as_deref(), Some("message-later-day-2"));
+    presses_keys(&mut screen, "Esc");
+    assert!(!screen.is_there(DAYS) && screen.is_there(MENU), "{is_open_before}");
+    assert_eq!(screen.focus().as_deref(), Some(DAY));
+    assert_eq!(says_all(&screen), ["Today", "23:55", "Never"]);
+
+    presses_keys(&mut screen, "Enter Tab");
+    assert_eq!(says(&screen, DAY), "Today", "nobody has gone to another one");
+    presses_keys(&mut screen, "Shift+Tab Enter Down Up Tab");
+    assert_eq!(says_all(&screen), ["Tomorrow", "23:55", "Never"]);
+    screen.click(SEND);
+    assert_eq!(shown.taken(), [at("2026-03-13T23:55", None)]);
+  }
+}
+
+#[test]
+fn send_later_says_that_today_cannot_be_chosen() {
+  let mut screen = today_in_the_last_minutes(&Shown::new(None));
+  presses_keys(&mut screen, "Enter");
+  let mut is_off = |id: &str| screen.said(id, "a11y_disabled").as_deref() == Some("true");
+  assert!(!is_off("message-later-day-0") && !is_off("message-later-day-1"));
+  screen.wait(Duration::from_secs(3 * 60));
+  let mut is_off = |id: &str| screen.said(id, "a11y_disabled").as_deref() == Some("true");
+  assert!(is_off("message-later-day-0") && !is_off("message-later-day-1"));
+}
+
 #[test]
 fn send_later_goes_round_past_what_cannot_be_pressed() {
   let mut screen = Shown::new(None).at_another();

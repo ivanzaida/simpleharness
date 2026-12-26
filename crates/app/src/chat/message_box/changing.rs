@@ -2,14 +2,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use simpleharness_link::chat::{Message, Waiting};
+use lurq::core::Signal;
+use simpleharness_link::chat::Waiting;
 use simpleharness_link::messages::{TakenOut, With};
 use simpleharness_ui::clock::Clock;
 
 use super::just_put::{is_just_put, is_put};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
-use crate::known::{Attached, Draft, Editing, Edits, OpenChat};
+use crate::known::{Attached, Draft, Editing, Edits, Held, OpenChat};
 use crate::story::Key;
 
 /// The runner answers each time with the whole message, and may need longer than a double click.
@@ -107,13 +108,15 @@ fn changes_a_planned(desk: &Desk, chat: &OpenChat, planned: u64) {
           .expect("only its answer takes it out");
         match held {
           Ok(Some(_)) if press.has_gone_on(&own) => own.let_go_planned(planned),
-          Ok(Some(TakenOut { message, with, times })) => {
+          Ok(Some(taken)) => {
+            let with = taken.with.clone();
+            let (held, draft) = Held::taken(taken);
             let what = Edits::Planned {
               number: planned,
-              times: times.unwrap_or_else(|| unreachable!("the runner says when a planned one goes")),
+              held: Signal::new(held),
               chosen_before: own.chosen.get_untracked(),
             };
-            asked.puts(&clock, &own, press.at, || is_in_box(&clock, &own, message, with, what));
+            asked.puts(&clock, &own, press.at, || is_in_box(&clock, &own, draft, with, what));
           }
           Ok(None) => {}
           Err(refusal) => own.refused.set(Some(refusal.into())),
@@ -149,19 +152,20 @@ fn has_gone_on(chat: &OpenChat, waiting: u64, before: &InBox) -> bool {
 
 fn comes(clock: &Clock, chat: &OpenChat, pressed: Duration, row: Arc<Waiting>, taken: TakenOut) {
   let TakenOut { message, with, .. } = taken.clone();
+  let draft = Draft::of(message);
   let what = Edits::Waiting {
     row,
     taken: taken.into(),
     chosen_before: chat.chosen.get_untracked(),
   };
   let asked_for = chat.own::<AskedFor>(Key::Entry(0));
-  asked_for.update(|asked| asked.puts(clock, chat, pressed, || is_in_box(clock, chat, message, with, what)));
+  asked_for.update(|asked| asked.puts(clock, chat, pressed, || is_in_box(clock, chat, draft, with, what)));
 }
 
-fn is_in_box(clock: &Clock, chat: &OpenChat, message: Message, with: With, what: Edits) {
+fn is_in_box(clock: &Clock, chat: &OpenChat, draft: Draft, with: With, what: Edits) {
   forget_all_refused(chat);
   let editing = Editing {
-    draft: Draft::of(message),
+    draft,
     what,
     stood_there_before: chat.editing.get_untracked(),
   };
