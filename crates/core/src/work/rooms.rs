@@ -2,6 +2,7 @@
 //! has allowed "in this chat" is known nowhere else, nor what a command has printed.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use futures_util::future::join_all;
@@ -114,7 +115,8 @@ impl Drop for AtDoor {
 
 #[derive(Clone, Copy)]
 enum What {
-  /// Its helper ends with it, and so does a command in JavaScript. Commands in the background go on.
+  /// Its helpers end with it, those in the background too, and so does a command in JavaScript. What it has in the background itself goes
+  /// on.
   Agent,
   Everything,
 }
@@ -205,7 +207,7 @@ impl Rooms {
       if makes_worktree {
         self.make_worktree(*chat, called, given_up).await?;
       }
-      self.make(*chat).await
+      self.make(*chat, given_up).await
     };
     let inside = place.inside();
     let room = inside.room.get_or_try_init(make).await?;
@@ -255,8 +257,8 @@ impl Rooms {
     });
   }
 
-  async fn make(&self, chat: ChatId) -> Result<Arc<Room>, Refusal> {
-    let room = Room::open(self.parts.clone(), chat).await?;
+  async fn make(&self, chat: ChatId, given_up: &CancellationToken) -> Result<Arc<Room>, Refusal> {
+    let room = Room::open(self.parts.clone(), chat, given_up).await?;
     // It ends with the room.
     tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone()));
     Ok(room)
@@ -357,6 +359,14 @@ impl Rooms {
     self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks))
   }
 
+  pub fn running_below(&self, chat: ChatId, folder: &Path) -> u32 {
+    let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let folder = small(folder);
+    let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
+    let tasks = self.commands.borrow().of(chat);
+    tasks.iter().filter(is_there).count() as u32
+  }
+
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
     self.all().get(&chat)?.room()
   }
@@ -399,7 +409,7 @@ impl Rooms {
   }
 }
 
-fn busy() -> Refusal {
+pub(super) fn busy() -> Refusal {
   refused(told!("worktree.busy"))
 }
 

@@ -99,6 +99,7 @@ fn helps(chat: &mut Conversation, number: u32, name: &str, ended: Option<Ended>)
     name: name.to_owned(),
     task: "Look at it.".to_owned(),
     call: format!("help-{number}"),
+    terms: Default::default(),
   };
   chat.helps(number, begun);
   if let Some(ended) = ended {

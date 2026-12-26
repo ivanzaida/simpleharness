@@ -859,6 +859,7 @@ fn helper_begins() -> HelperNews {
     name: "tests".to_owned(),
     task: "Write tests.".to_owned(),
     call: "d1".to_owned(),
+    terms: Default::default(),
   }
 }
 

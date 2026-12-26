@@ -39,10 +39,15 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
       let command = command(script, project).sentence;
       (told!("notice.from_command", command, title), text.clone())
     }
-    Subject::Asks { who, question } => {
-      let agent = match &who.script {
-        Some(script) => &command(script, project).sentence,
-        None => &who.agent,
+    Subject::Asks {
+      who,
+      helper_name,
+      question,
+    } => {
+      let agent = &match (&who.script, helper_name) {
+        (Some(script), _) => command(script, project).sentence,
+        (None, Some(name)) => format!("{name} \u{b7} {}", who.agent),
+        (None, None) => who.agent.clone(),
       };
       match question {
         Question::Approval(approval) => (told!("notice.needs_yes", agent), wants(approval).sentence),
@@ -257,7 +262,31 @@ mod tests {
       helper: None,
       script: None,
     };
-    of("Last CSV row missing", &Subject::Asks { who, question })
+    let helper_name = None;
+    of(
+      "Last CSV row missing",
+      &Subject::Asks {
+        who,
+        helper_name,
+        question,
+      },
+    )
+  }
+
+  #[test]
+  fn notice_names_the_helper_that_asks() {
+    let about = Subject::Asks {
+      who: Who {
+        agent: "DeepSeek".into(),
+        helper_of: Some("Claude Code".into()),
+        helper: Some(2),
+        script: None,
+      },
+      helper_name: Some("routes".into()),
+      question: Question::Choices(Vec::new()),
+    };
+    let [what, ..] = of("Last CSV row missing", &about);
+    assert!(what.starts_with("routes \u{b7} DeepSeek "), "{what}");
   }
 
   fn stopped(kind: FailureKind, told: Told) -> [String; 3] {
