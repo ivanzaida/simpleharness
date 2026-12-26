@@ -535,11 +535,28 @@ impl State {
 
 impl Shared {
   pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
+    self.wait_if(State::is_answering, message, by, place).await
+  }
+
+  pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
+    self.wait_if(|_| true, message, by, place).await.map(drop)
+  }
+
+  async fn wait_if(
+    &self,
+    can_wait: impl FnOnce(&State) -> bool,
+    message: Message,
+    by: Begun,
+    place: Option<u64>,
+  ) -> Result<bool, ChatError> {
     let waits = self.change(|state| {
-      if !state.is_answering() {
+      if !can_wait(state) {
         return Ok(false);
       }
-      state.can_be_saved()?;
+      match state.goes_back {
+        true => return Err(ChatError::Working),
+        false => state.can_be_saved()?,
+      }
       if state.queue.is_full() {
         return Err(ChatError::TooManyWait);
       }

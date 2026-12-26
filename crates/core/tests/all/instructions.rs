@@ -95,6 +95,7 @@ fn about(folder: &Path) -> About<'_> {
     servers: &[],
     data: None,
     helper: false,
+    worktree: None,
   }
 }
 

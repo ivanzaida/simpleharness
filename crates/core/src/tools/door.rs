@@ -8,16 +8,17 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jiff::ZonedDateTime;
 use serde_json::Value;
-use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
+use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, shortened};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
 use crate::question::{Questions, Who};
+use crate::worktrees;
 
 pub struct Setup {
   pub workspace: PathBuf,
@@ -31,21 +32,30 @@ pub struct Setup {
   pub changes: Changes,
 }
 
+struct Worktree {
+  top: PathBuf,
+  mark: String,
+}
+
 pub struct Desk {
   workspace: Workspace,
   approval: Approval,
-  /// Held by a call that may change files until it is over.
   changing: Arc<tokio::sync::Mutex<()>>,
+  changing_folder: Arc<tokio::sync::Mutex<()>>,
+  worktree: OnceLock<Worktree>,
   log: Mutex<ToolLog>,
   changes: Changes,
 }
 
 impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
+    let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?;
     Ok(Arc::new(Self {
-      workspace: Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?,
+      changing_folder: door_of(workspace.root()),
+      workspace,
       approval: Approval::new(setup.mode, setup.questions),
       changing: Arc::default(),
+      worktree: OnceLock::new(),
       log: Mutex::new(setup.log),
       changes: setup.changes,
     }))
@@ -57,6 +67,23 @@ impl Desk {
 
   pub fn workspace(&self) -> &Workspace {
     &self.workspace
+  }
+
+  /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
+  /// and commit it to the branch of the project. So nothing is changed there any more.
+  pub fn works_in_worktree(&self, top: PathBuf, mark: String) {
+    let _ = self.worktree.set(Worktree { top, mark });
+  }
+
+  fn has_its_worktree(&self) -> Result<(), String> {
+    match self.worktree.get() {
+      Some(Worktree { top, mark }) if !worktrees::is_still(top, mark) => Err(format!(
+        "The worktree that you work in is gone: `{}`. Somebody has removed or moved it, so nothing was done. Tell the user: \
+         they can restore it in the details of this chat.",
+        top.display()
+      )),
+      _ => Ok(()),
+    }
   }
 
   /// A call that was given up while it changed files goes on to its end.
@@ -195,12 +222,13 @@ struct Visit {
   asked_at: OnceLock<ZonedDateTime>,
 }
 
-type Changing = Option<OwnedMutexGuard<()>>;
 type Said = (Request, Result<(), String>);
 
 enum Next {
   Answered(ToolAnswer),
   Ask(Request),
+  /// It would change something, or say what is on the disk, while somebody else changes files there.
+  Wait,
   /// Dropped in this order: the work first, then what logs its end.
   Run(Work, Open),
 }
@@ -214,8 +242,9 @@ impl Visit {
       }
       Err(refusal) => (Arc::new(call), Err(refusal)),
     };
+    let desk = &self.door.desk;
     let mut changing = match &tool {
-      Ok(tool) if tool.changes_files() => Some(self.door.desk.changing.clone().lock_owned().await),
+      Ok(tool) if tool.changes_files() => Some(Changing::begin(&desk.changing, &desk.changing_folder).await),
       _ => None,
     };
     let mut said = None;
@@ -225,8 +254,18 @@ impl Visit {
       match next {
         Next::Answered(answer) => break answer,
         Next::Run(work, open) => break open.finish(work).await,
+        Next::Wait => {
+          if let Some(changing) = &mut changing {
+            changing.waits(&desk.changing_folder).await;
+          }
+          said = None;
+        }
         Next::Ask(request) => {
-          let answer = self.door.desk.ask(&self.who, &request).await;
+          changing.iter_mut().for_each(Changing::lets_others);
+          let answer = desk.ask(&self.who, &request).await;
+          if let Some(changing) = &mut changing {
+            changing.waits(&desk.changing_folder).await;
+          }
           said = Some((request, answer));
         }
       }
@@ -241,17 +280,24 @@ impl Visit {
     call: Arc<ToolCall>,
     tool: Result<Arc<dyn Tool>, String>,
     said: Option<Said>,
-    changing: Changing,
-  ) -> (Next, Changing) {
+    changing: Option<Changing>,
+  ) -> (Next, Option<Changing>) {
     // Here it also goes on to its end when this future is dropped, so that a change and its record stay together.
-    let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, said), changing));
+    let can_change = changing.as_ref().is_none_or(Changing::can_change);
+    let work = tokio::task::spawn_blocking(move || (self.step(&call, tool, said, can_change), changing));
     work.await.unwrap_or_else(|error| {
       tracing::error!(%error, "a tool broke");
       (Next::Answered(broken()), None)
     })
   }
 
-  fn step(self: &Arc<Self>, call: &Arc<ToolCall>, tool: Result<Arc<dyn Tool>, String>, said: Option<Said>) -> Next {
+  fn step(
+    self: &Arc<Self>,
+    call: &Arc<ToolCall>,
+    tool: Result<Arc<dyn Tool>, String>,
+    said: Option<Said>,
+    can_change: bool,
+  ) -> Next {
     if self.given_up.is_cancelled() {
       return Next::Answered(given_up());
     }
@@ -271,6 +317,9 @@ impl Visit {
     };
     let known = |place: &Place| self.door.known().get(&self.who.agent)?.get(&place.full).cloned();
     let plan = tool.and_then(|tool| {
+      if tool.changes_files() {
+        self.door.desk.has_its_worktree()?;
+      }
       tool.plan(&Call {
         id: &call.id,
         who: &self.who,
@@ -284,6 +333,7 @@ impl Visit {
     });
     let Plan { mut needs, act } = match plan {
       Ok(plan) => plan,
+      Err(_) if !can_change => return Next::Wait,
       Err(refusal) => {
         about.keys.extend(self.mentioned_with_keys(&call.arguments));
         return Next::Answered(self.refuse(&about, refusal));
@@ -308,6 +358,7 @@ impl Visit {
         return Next::Answered(self.refuse(&about, refusal.into()));
       }
       None => match self.door.desk.approval.verdict(&self.door.desk.workspace, call, &needs) {
+        Verdict::Runs(_) if !can_change => return Next::Wait,
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
           return Next::Ask(Request::new(ToolCall::clone(call), needs, changes, offers));
