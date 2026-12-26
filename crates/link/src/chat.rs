@@ -2,10 +2,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
-use crate::commands::Command;
+use crate::commands::{Command, Whose};
 use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
+use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
 use crate::turn::{Ended, Failure, Helped, Image, Step};
 use crate::woken::{OfTask, Untold};
 
@@ -139,6 +140,9 @@ pub struct Waiting {
   /// Such a one always begins a turn of its own.
   #[serde(default)]
   pub command: Option<Command>,
+  /// Then a command says it and not the person. It goes when that ends.
+  #[serde(default)]
+  pub script: Option<Script>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,7 +172,7 @@ pub struct Entry {
   /// Then the words of [`What::Said`] or [`What::SaidMeanwhile`] are those of an agent and not of the person.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub planned_by: Option<PlannedBy>,
-  /// Only of [`What::Said`].
+  /// Only of [`What::Said`] and [`What::SentBy`].
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
 }
@@ -207,6 +211,11 @@ pub enum What {
   /// Said by the person while the agent worked, and given to it here, in the middle of its turn. So nobody can go back to
   /// before it.
   SaidMeanwhile(String),
+  /// Said by a command in JavaScript and not by the person. A turn begins with it as with [`What::Said`].
+  SentBy {
+    script: Script,
+    text: String,
+  },
   /// A turn begins with it, or with what the person says right behind it. Whoever goes back to before it gets an empty message,
   /// and it is untold again.
   Woken(Vec<OfTask>),
@@ -238,6 +247,18 @@ pub enum What {
     keep: String,
   },
   Compacted(Compacted),
+  /// The person has started a command in JavaScript with these words, which begin with `/` and its name. The number of this
+  /// entry is that of the run. It is no turn: an agent can work meanwhile, but no other run.
+  Runs {
+    name: String,
+    whose: Whose,
+    file: String,
+    text: String,
+  },
+  OfScript {
+    run: u64,
+    what: ScriptNews,
+  },
   /// All before it is a copy from another chat, which can have another title since then, or be gone.
   GoesOnFrom {
     chat: ChatId,
@@ -279,6 +300,9 @@ pub enum Question {
   Plan(ProposedPlan),
   /// Withdrawn when that page or its window goes.
   InPage(AskedInPage),
+  /// Whether a command in JavaScript may run. This one and the next are only withdrawn with their run, and not with a turn.
+  ToRun(ToRun),
+  OfScript(ScriptAsks),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -291,6 +315,8 @@ pub enum Reply {
   InPage {
     done: bool,
   },
+  ToRun(Allows),
+  OfScript(ScriptAnswer),
   /// Closed without an answer. It means no.
   Dropped,
 }

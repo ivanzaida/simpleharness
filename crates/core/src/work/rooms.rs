@@ -63,7 +63,7 @@ impl Place {
   async fn stop(&self, what: What) -> RwLockWriteGuard<'_, ()> {
     std::mem::take(&mut *self.given_up()).cancel();
     let stop = async || match (self.room.get(), what) {
-      (Some(room), What::Agent) => room.chat().stop().await,
+      (Some(room), What::Agent) => room.stop().await,
       (Some(room), What::Everything) => room.stop_all().await,
       // Nothing works without a room.
       (None, _) => {}
@@ -81,7 +81,7 @@ impl Place {
 
 #[derive(Clone, Copy)]
 enum What {
-  /// Its helper ends with it. Commands in the background go on.
+  /// Its helper ends with it, and so does a command in JavaScript. Commands in the background go on.
   Agent,
   Everything,
 }

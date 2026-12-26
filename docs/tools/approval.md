@@ -51,8 +51,8 @@ Code obeys the settings that it finds in one, and Explorer shows the icons that 
 running a command, only later and outside of this check. It asks in "Workspace write" too, in the project and in trusted folders
 alike, for making, changing, moving and deleting, and the question says because of which name. These are
 
-- everything in a folder `.git`, `.config/git`, `.claude`, `.codex`, `.agents`, `.aws`, `.vscode`, `.idea`, `.cursor`, `.husky`,
-  `.githooks`, `.cargo`, `.devcontainer`, `.yarn` or `.mvn`, and a file that is called so;
+- everything in a folder `.git`, `.config/git`, `.simpleharness`, `.claude`, `.codex`, `.agents`, `.aws`, `.vscode`, `.idea`,
+  `.cursor`, `.husky`, `.githooks`, `.cargo`, `.devcontainer`, `.yarn` or `.mvn`, and a file that is called so;
 - of git `.gitconfig` and `.gitmodules`; of agents and editors `.mcp.json`, `.claude.json`, `.devcontainer.json` and
   `pyrightconfig.json`;
 - of package managers `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnp.cjs`, `.pnp.loader.mjs`, `.pnpmfile.cjs` and `bunfig.toml`, also
@@ -140,6 +140,25 @@ has ended, which it does when no window is open and nothing works any more, the 
 - What you allow for a server is for that server as it is set up now. If its address, its headers, its command, the arguments, the
   folder or the variables change, or if you remove it and add another one of the same name, it asks again.
 
+## A command in JavaScript
+
+[A command of your own](../scripts.md) goes through the same check, with its manifest before it: what that does not name fails without a
+question, in every mode. What it names is then asked about like this:
+
+| | Workspace read | Workspace write | Autopilot |
+|---|---|---|---|
+| reading, finding and searching files | runs | runs | runs |
+| changing files | asks | runs | runs |
+| programs | asks | runs | runs |
+| `git log`, `describe`, `tag`, `status` or `branch` with an argument that is not known to be harmless, unless the manifest names it | asks | asks | asks |
+| reading or changing a file that is likely to hold keys, and changing what other programs run by themselves | asks | asks | asks |
+
+Programs run in "Workspace write", other than for an agent, because you have said yes to them by name. The last two rows ask in
+Autopilot too, for the question before the first run did not speak of them. There are no offers beside "Allow", and nothing that you have
+allowed an agent in the chat counts for a command.
+
+An agent that writes a file in `.simpleharness/commands` is told whether it can be used as a command, and the first time how one is made.
+
 ## Trusted folders
 
 The workspace is the project folder and its trusted folders. You add those in the project's settings, or from a question. For the
@@ -167,7 +186,7 @@ Each record of a call says in `decided` who let it run:
 | | |
 |---|---|
 | `{"mode": "write"}` | in this mode the call does not ask |
-| `"earlier"` | you, with something you allowed for the rest of the chat |
+| `"earlier"` | you, with something you allowed for the rest of the chat, or with your yes to a command in JavaScript |
 | `"person"` | you, when you were asked about this call |
 | `"refused"` | you said no, or nobody was there to answer |
 

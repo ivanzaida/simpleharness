@@ -23,7 +23,10 @@ pub(super) fn look_up(look: &Connection, chat: ChatId) -> rusqlite::Result<PlanF
   let mut closed = Vec::new();
   while let Some(row) = rows.next()? {
     let entry = row.get_ref(0)?.as_str()?;
-    if !matches!(Kind::of(entry), Kind::Said | Kind::Asked | Kind::Answered) {
+    if !matches!(
+      Kind::of(entry),
+      Kind::Said | Kind::SentBy | Kind::Asked | Kind::Answered
+    ) {
       continue;
     }
     let Ok(Entry {
@@ -43,6 +46,8 @@ pub(super) fn look_up(look: &Connection, chat: ChatId) -> rusqlite::Result<PlanF
           _ => PlanFirst::NotWanted,
         });
       }
+      // A command can have the agent show a plan first, but only the person can do without one.
+      What::SentBy { .. } if command == Some(Command::Plan) => return Ok(PlanFirst::Wanted),
       What::Answered { reply, question } => match reply {
         Reply::Plan(PlanReply::Start { .. }) => return Ok(PlanFirst::Approved),
         Reply::Dropped => closed.push(question),
