@@ -130,7 +130,7 @@ const SHADES_IN_FRAMES: [(&str, Area, Shade); 17] = [
   ("tests-passed", Area::at(839.0, 385.0, 269.0, 37.0), Shade::Raised),
   (
     "approval-long-command",
-    Area::at(862.0, 580.0, 260.0, 96.0),
+    Area::at(862.0, 544.0, 260.0, 96.0),
     Shade::Raised,
   ),
   ("mode-menu", Area::at(545.0, 658.0, 372.0, 198.0), Shade::Raised),
