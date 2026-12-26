@@ -91,10 +91,8 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
         Stands::Beside(PANES)
       } else if has_room(alone, GAP + NARROW_PANES) {
         Stands::Beside(NARROW_PANES)
-      } else if view == View::Chat {
-        Stands::Over { is_large: false }
       } else {
-        return without_panes;
+        Stands::Over { is_large: false }
       };
       Fit {
         sidebar,
@@ -131,6 +129,7 @@ struct Inner {
   made_small: Signal<bool>,
   focus: Focus,
   page: ElementRef,
+  over_anchor: ElementRef,
   around_lines: Signal<AroundLines>,
   pressed_in: Mutex<Option<Part>>,
   asks_at_press: Mutex<Option<u64>>,
@@ -154,13 +153,17 @@ impl Layout {
         (false, true) => Panes::Large,
       })
     };
-    let (page, around_lines) = (ElementRef::new(), Signal::new(AroundLines::default()));
-    let measuring = [&page, side.lines()].map(|watched| {
-      let (page, lines, around) = (page.clone(), side.lines().clone(), around_lines.clone());
+    let (page, over_anchor, around_lines) = (
+      ElementRef::new(),
+      ElementRef::new(),
+      Signal::new(AroundLines::default()),
+    );
+    let measuring = [&page, &over_anchor].map(|watched| {
+      let (page, anchor, around) = (page.clone(), over_anchor.clone(), around_lines.clone());
       watched.add_rect_observer_before_paint(move |_| {
-        let (page, lines) = (page.bounds(), lines.bounds());
-        let above = (lines.y - page.y).max(0.0);
-        let below = (page.height - above - lines.height).max(0.0);
+        let (page, anchor) = (page.bounds(), anchor.bounds());
+        let above = (anchor.y - page.y).max(0.0);
+        let below = (page.height - above - anchor.height).max(0.0);
         set(&around, AroundLines { above, below });
       })
     });
@@ -187,6 +190,7 @@ impl Layout {
       laid_over,
       made_small,
       page,
+      over_anchor,
       around_lines,
       pressed_in: Mutex::new(None),
       asks_at_press: Mutex::new(None),
@@ -231,6 +235,10 @@ impl Layout {
 
   pub fn page(&self) -> &ElementRef {
     &self.0.page
+  }
+
+  pub fn over_anchor(&self) -> &ElementRef {
+    &self.0.over_anchor
   }
 
   pub fn has_sidebar(&self) -> bool {
