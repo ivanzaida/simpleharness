@@ -126,7 +126,7 @@ agent that sent it, and whatever it does goes through [the same check](approval.
 | In the file | Here |
 |---|---|
 | `name`, `description` | what the agent sees. Without a `name` it is that of the file |
-| `tools` | the helper has only these. `Read` is `read_file`, `Glob` `list_files`, `Grep` `search`, `Edit` `edit_file`, `Write` `write_file`, `Bash` `run_command` and what belongs to it, and so on. Our own names count too, and `mcp__github` is all that this server has. `apply_patch` is there only with both `Edit` and `Write` |
+| `tools` | the helper has only these. `Read` is `read_file`, `Glob` `list_files`, `Grep` `search`, `Edit` `edit_file`, `Write` `write_file`, `Bash` `run_command` and what belongs to it, and so on. Our own names count too, `mcp__github` is all that this server has, and `mcp__*` all that any server has. `apply_patch` is there only with both `Edit` and `Write` |
 | `disallowedTools` | the helper does not have these |
 | `permissionMode: plan` | the helper [only reads](helpers.md#only-reading) |
 | `isolation: worktree` | the helper gets [a worktree](helpers.md#in-a-worktree-of-its-own), unless its agent does not want that |
@@ -138,7 +138,8 @@ part, as in `Bash(git diff:*)`: nobody could keep the helper to that, so it does
 
 A tool that nobody has at the moment is said in the same way, but its line counts: a server can connect only after the helper has begun, and then
 `disallowedTools: mcp__github__delete_repo` holds as well. Capitals do not matter, for you may call a server otherwise than the one who
-wrote the file.
+wrote the file. A `*` stands for any letters wherever it is, as in `mcp__*__delete_repo`. A name counts as the server gives it, also where
+[it gets an ending here](servers.md#how-the-tools-are-called), because two tools would be called the same or it is too long.
 
 A role cannot be used, and the agent is told why, if its file has no front matter between two `---`, a name of more than 64 characters or no
 UTF-8, if it is a link out of the project, or if it allows only tools that nobody has here.

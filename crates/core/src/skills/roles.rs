@@ -9,16 +9,15 @@ use super::front_matter::FrontMatter;
 use super::offered::{look_for_files, one_line};
 use super::{LONGEST_NAME, MOST_LOADED, Reached, cut_at, read, too_long, wherever, within};
 use crate::agent::ToolAccess;
-use crate::helpers::rights::fits;
 use crate::instructions::project::folders;
-use crate::mcp::servers::will_be_called;
+use crate::mcp::servers::{behind, meant_in_role};
+use crate::scripts::uses::fits;
 use crate::tools::log::hash;
 use crate::tools::path::{Place, plain};
 
 const PLACES: [&str; 2] = [".claude/agents", ".agents/agents"];
 const LONGEST_DESCRIPTION: usize = 160;
 const LONGEST_VALUE: usize = 60;
-const OF_SERVERS: &str = "mcp__";
 /// They say nothing that somebody would miss here.
 const SILENT: [&str; 3] = ["name", "description", "color"];
 
@@ -114,7 +113,8 @@ impl Roles {
       .collect()
   }
 
-  /// The file is read anew, for it can be another one by now. `known` are all tools that a helper could have. It blocks.
+  /// The file is read anew, for it can be another one by now. `known` are all names, also those in roles, of the tools that a helper
+  /// could have. It blocks.
   pub fn read(&self, name: &str, known: &[String]) -> Result<RoleFile, String> {
     let is_meant = |own: &str| own.to_lowercase() == name.to_lowercase();
     let Some(entry) = self.entries.iter().find(|entry| is_meant(&entry.name)) else {
@@ -239,7 +239,7 @@ impl Reading {
       }
     }
     let (patch, parts) = PATCH;
-    if parts.iter().all(|part| only.iter().any(|own| own == part)) {
+    if parts.iter().all(|part| only.iter().any(|own| fits(own, part))) {
       only.push(patch.into());
     }
     only.sort_unstable();
@@ -264,7 +264,7 @@ impl Reading {
       }
     }
     let (patch, parts) = PATCH;
-    if parts.iter().any(|part| self.without.iter().any(|own| own == part)) {
+    if parts.iter().any(|part| self.without.iter().any(|own| fits(own, part))) {
       self.without.push(patch.into());
     }
     self.without.sort_unstable();
@@ -285,7 +285,11 @@ fn ours(name: &str, known: &[String]) -> Option<Ours> {
     None => (name, None),
   };
   let is_a_part = part.is_some_and(|part| !matches!(part, "" | "*"));
-  let own = name.strip_prefix(ToolAccess::IN_FRONT).unwrap_or(name);
+  let own = match behind(ToolAccess::IN_FRONT, name) {
+    Some(own) => own,
+    None if name.eq_ignore_ascii_case(ToolAccess::IN_FRONT.trim_end_matches('_')) => "*",
+    None => name,
+  };
   if let Some((_, tools)) = NAMES.iter().find(|(claude, _)| claude.eq_ignore_ascii_case(own)) {
     return Some(Ours {
       tools: tools.iter().map(|&tool| tool.to_owned()).collect(),
@@ -294,15 +298,14 @@ fn ours(name: &str, known: &[String]) -> Option<Ours> {
     });
   }
   let is_letter_of_ours = |letter: char| letter.is_ascii_lowercase() || "_*".contains(letter);
-  let (tool, fits_others) = match own.strip_prefix(OF_SERVERS) {
-    Some(of_server) => will_be_called(of_server),
-    None if own.contains("__") => will_be_called(own),
-    None => (own.chars().all(is_letter_of_ours).then(|| own.to_owned())?, false),
+  let tool = match own.contains("__") {
+    true => meant_in_role(own)?,
+    false => Some(own.to_owned()).filter(|own| !own.is_empty() && own.chars().all(is_letter_of_ours))?,
   };
   Some(Ours {
     are_here: known.iter().any(|known| fits(&tool, known)),
     tools: vec![tool],
-    is_a_part: is_a_part || fits_others,
+    is_a_part,
   })
 }
 
@@ -312,7 +315,7 @@ mod tests {
 
   fn known() -> Vec<String> {
     let known = "read_file list_files search edit_file write_file apply_patch run_command task_output send_to_task list_tasks \
-                 stop_task web_fetch ask_user github__issues github__close";
+                 stop_task web_fetch ask_user github__issues github__close mcp__github__issues mcp__github__close";
     known.split_whitespace().map(ToOwned::to_owned).collect()
   }
 
@@ -332,13 +335,20 @@ mod tests {
       "tools: mcp__harness__read_file, grep,, mcp__github__close",
     ] {
       let role = read(front);
-      assert_eq!(role.only.unwrap(), ["github__close", "read_file", "search"], "{front}");
+      assert_eq!(
+        role.only.unwrap(),
+        ["mcp__github__close", "read_file", "search"],
+        "{front}"
+      );
       assert!(role.not_followed.is_empty(), "{front}");
     }
     assert_eq!(read("tools: \"*\"").only, None);
     assert_eq!(read("tools:").only, None);
     assert_eq!(read("tools: []").only, Some(Vec::new()));
-    assert_eq!(read("tools: mcp__github").only.unwrap(), ["github__*"]);
+    assert_eq!(read("tools: mcp__github").only.unwrap(), ["mcp__github__*"]);
+    assert_eq!(read("tools: Read, mcp__*").only.unwrap(), ["mcp__*", "read_file"]);
+    assert_eq!(read("tools: \"*_file\"").only.unwrap(), ["*_file", "apply_patch"]);
+    assert_eq!(read("tools: MCP__Harness__Read").only.unwrap(), ["read_file"]);
   }
 
   #[test]
@@ -365,12 +375,12 @@ mod tests {
     let forbidden = "mcp__git_hub__delete_repo, mcp__linear, mcp__1st__*, notes__add, eval_js, mcp__github__close";
     let role = read(&format!("disallowedTools: {forbidden}"));
     let expected = [
-      "_1st__*",
       "eval_js",
-      "git_hub__delete_repo",
-      "github__close",
-      "linear__*",
-      "notes__add",
+      "mcp__1st__*",
+      "mcp__git_hub__delete_repo",
+      "mcp__github__close",
+      "mcp__linear__*",
+      "mcp__notes__add",
     ];
     assert_eq!(role.without, expected);
     let not_here = [
@@ -384,21 +394,55 @@ mod tests {
     assert!(role.not_followed.is_empty(), "{:?}", role.not_followed);
 
     let long = format!("mcp__linear__{}", "find_".repeat(20));
-    let role = read(&format!("disallowedTools: {long}"));
-    assert!(
-      role.without[0].starts_with("linear__find_") && role.without[0].ends_with('*'),
-      "{:?}",
-      role.without
+    assert_eq!(read(&format!("disallowedTools: {long}")).without, [&*long]);
+    assert_eq!(
+      read(&format!("tools: Read, {long}")).only.unwrap(),
+      [&*long, "read_file"]
     );
-    assert_eq!(read(&format!("tools: Read, {long}")).only.unwrap(), ["read_file"]);
-
-    for (forbidden, without) in [("\"*\"", ["*"]), ("web_*", ["web_*"])] {
-      assert_eq!(read(&format!("disallowedTools: {forbidden}")).without, without);
-    }
 
     let role = read("tools: Read, mcp__linear__find");
-    assert_eq!(role.only.unwrap(), ["linear__find", "read_file"]);
+    assert_eq!(role.only.unwrap(), ["mcp__linear__find", "read_file"]);
     assert_eq!(role.not_here, ["tools: mcp__linear__find"]);
+  }
+
+  #[test]
+  fn role_names_many_tools_at_once() {
+    let known = known();
+    for (forbidden, without, gone) in [
+      ("mcp__*", "mcp__*", "mcp__github__close"),
+      ("mcp__*__close", "mcp__*__close", "mcp__github__close"),
+      ("mcp__git*", "mcp__git*", "mcp__github__issues"),
+      ("\"*__close\"", "mcp__*__close", "mcp__github__close"),
+      ("web_*", "web_*", "web_fetch"),
+      ("\"*\"", "*", "apply_patch"),
+      ("mcp__harness", "*", "read_file"),
+      ("mcp__harness__*", "*", "read_file"),
+      ("e*_file", "e*_file", "apply_patch"),
+      ("\"*_file\"", "*_file", "apply_patch"),
+    ] {
+      let role = read(&format!("disallowedTools: {forbidden}"));
+      assert!(role.without.contains(&without.to_owned()), "{:?}", role.without);
+      assert!(role.without.iter().any(|own| fits(own, gone)), "{forbidden}");
+      assert!(known.iter().any(|known| known == gone), "{gone}");
+      assert!(
+        role.not_here.is_empty() && role.not_followed.is_empty(),
+        "{forbidden}: {:?} {:?}",
+        role.not_here,
+        role.not_followed
+      );
+    }
+    for servers in ["mcp__*", "mcp__read*", "mcp__*_file"] {
+      let without = read(&format!("disallowedTools: {servers}")).without;
+      assert!(!without.iter().any(|own| fits(own, "read_file")), "{without:?}");
+      assert!(!without.iter().any(|own| own == "apply_patch"), "{without:?}");
+    }
+    let role = read("disallowedTools: mcp__*__delete_repo, mcp__, mcp__github__, mcp__harness__");
+    assert_eq!(role.not_here, ["disallowedTools: mcp__*__delete_repo"]);
+    let nothing = ["mcp__", "mcp__github__", "mcp__harness__"];
+    assert_eq!(
+      role.not_followed,
+      nothing.map(|name| format!("disallowedTools: {name}"))
+    );
   }
 
   #[test]

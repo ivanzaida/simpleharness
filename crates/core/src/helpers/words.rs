@@ -11,6 +11,7 @@ pub const MOST_OF_BEGINNING: usize = 24 * 1024;
 pub const MOST_OF_END: usize = 8 * 1024;
 pub const MOST_COMMITS: usize = 10;
 const MOST_FILES: usize = 20;
+const MOST_RETOLD: usize = 3;
 
 pub const ASK_THE_USER: &str = "Do not give the task away again by yourself; ask the user how to go on.";
 pub const ONLY_THE_USER: &str = "Only the user can put that right.";
@@ -46,7 +47,19 @@ pub fn told(of: &OfHelper) -> String {
   said
 }
 
-pub fn became(of: &OfHelper) -> String {
+/// An agent whose turn was stopped before it had heard of this reads nothing else about it.
+pub fn retold(of: &OfHelper) -> String {
+  let became = became(of);
+  match &of.left {
+    Some(left) => {
+      let left = left_with(left, MOST_RETOLD, MOST_RETOLD);
+      format!("{became}. {}", left.trim_end_matches('.'))
+    }
+    None => became,
+  }
+}
+
+fn became(of: &OfHelper) -> String {
   let who = format!("helper {}, `{}` (`{}`),", of.helper, of.name, of.by.agent);
   let time = long(of.at.saturating_sub(of.begun));
   match &of.ended {
@@ -101,6 +114,10 @@ pub fn of_role(role: &Role) -> String {
 }
 
 pub fn left_in(left: &Left) -> String {
+  left_with(left, MOST_COMMITS, MOST_FILES)
+}
+
+fn left_with(left: &Left, most_commits: usize, most_files: usize) -> String {
   let on = match &left.branch {
     Some(branch) => format!("on the branch `{branch}`"),
     None => "on no branch".into(),
@@ -122,18 +139,18 @@ pub fn left_in(left: &Left) -> String {
     _ => format!(
       "{}{nowhere_else} ({})",
       so_many(count, "commit"),
-      listed(&left.commits, MOST_COMMITS)
+      listed(&left.commits, most_commits)
     ),
   };
   let uncommitted = match left.uncommitted.count {
     0 => "Nothing in it is left uncommitted.".into(),
     1 => format!(
       "1 file in it is not committed: {}.",
-      listed(&left.uncommitted, MOST_FILES)
+      listed(&left.uncommitted, most_files)
     ),
     count => format!(
       "{count} files in it are not committed: {}.",
-      listed(&left.uncommitted, MOST_FILES)
+      listed(&left.uncommitted, most_files)
     ),
   };
   format!("Its worktree is `{}`, {on}, with {commits}. {uncommitted}", left.folder)
@@ -283,6 +300,23 @@ mod tests {
       cut_off.contains("was cut off after 4 min 12 s, for the app has ended."),
       "{cut_off}"
     );
+  }
+
+  #[test]
+  fn helper_is_told_of_again_with_where_its_work_is() {
+    let done = of(Ended::Done);
+    assert_eq!(retold(&done), "helper 3, `winter` (`Codex`), is done after 4 min 12 s");
+    let in_worktree = OfHelper {
+      left: Some(Box::new(Left {
+        commits: names(12, &["a", "b", "c", "d", "e"]),
+        unmerged: 12,
+        uncommitted: Names::default(),
+        ..left()
+      })),
+      ..done
+    };
+    let expected = r"helper 3, `winter` (`Codex`), is done after 4 min 12 s. Its worktree is `E:\app\.simpleharness\worktrees\winter`, on the branch `winter`, with 12 commits (`a`, `b`, `c`, and 9 more). Nothing in it is left uncommitted";
+    assert_eq!(retold(&in_worktree), expected);
   }
 
   #[test]

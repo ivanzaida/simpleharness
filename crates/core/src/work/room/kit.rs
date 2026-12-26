@@ -17,7 +17,6 @@ use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
-use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
@@ -27,7 +26,7 @@ use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Reach};
 use crate::helpers::rights::{Allowed, Rights};
-use crate::helpers::{Equipment, Grounds, Seat, Staff};
+use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
 use crate::instructions::{self, About, Worktree as InWorktree};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
@@ -361,7 +360,7 @@ impl Staff for Kit {
     let roles = self.roles.read().unwrap_or_else(PoisonError::into_inner).clone();
     let shelves = with_finding(vec![self.tools.clone(), self.parts.servers.clone()]);
     let known = shelves.iter().flat_map(|shelf| shelf.tools());
-    let known = known.map(|tool| tool.definition().name);
+    let known = known.flat_map(|tool| tool.names_in_roles());
     roles.read(name, &known.collect::<Vec<_>>())
   }
 
@@ -499,7 +498,7 @@ impl Kit {
     let left = match all.into_iter().find(|own| own.helper == Some(helper.helper)) {
       Some(own) => {
         // Whoever stops the chat waits until the room is open.
-        let too_long = async { drop(timeout(LONGEST_LOOK, given_up.cancelled()).await) };
+        let too_long = looks_too_long(LONGEST_LOOK, given_up);
         worktrees.left_or_unknown(own.worktree, too_long).await.map(Box::new)
       }
       None => None,

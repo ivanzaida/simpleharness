@@ -14,7 +14,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::office::Given;
 use super::waking::goes_on_as_in_rooms;
 use super::*;
-use crate::support::repository::{commit, git};
+use crate::support::repository::{commit, commits, git};
 
 const REVIEWER: &str =
   "---\nname: reviewer\ndescription: Reads a change.\ntools: Read, Grep\nmodel: opus\n---\nYou review.\n";
@@ -468,26 +468,37 @@ async fn helper_keeps_to_its_role_also_with_tools_that_come_later() {
     role("tools: Read, mcp__notes__note_8"),
     role("disallowedTools: ToolSearch"),
   );
+  let (closed, open) = (role("disallowedTools: mcp__*"), role("tools: Read, mcp__*"));
   let office = Office::new(&[
     ("app/.claude/agents/careful.md", &careful),
     ("app/.claude/agents/reader.md", &reader),
     ("app/.claude/agents/blind.md", &blind),
+    ("app/.claude/agents/closed.md", &closed),
+    ("app/.claude/agents/open.md", &open),
   ])
   .await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   let connected = CancellationToken::new();
   let note = |number: u32| json!({"name": format!("notes__note_{number}"), "arguments": {}});
-  for name in ["careful", "reader"] {
+  for (name, has) in [
+    ("careful", &[8][..]),
+    ("reader", &[8]),
+    ("closed", &[]),
+    ("open", &[7, 8]),
+  ] {
     let is_there = connected.clone();
     let looks = async move |stage: Stage| {
       refused(stage.uses("call_tool", note(8)).await, "There is no tool");
       is_there.cancelled().await;
-      refused(
-        stage.uses("call_tool", note(7)).await,
-        "There is no tool `notes__note_7`",
-      );
-      succeeds(stage.uses("call_tool", note(8)).await);
-      assert!(stage.offered().contains(&"find_tools".to_owned()));
+      for number in [7, 8] {
+        let answer = stage.uses("call_tool", note(number)).await;
+        match has.contains(&number) {
+          true => drop(succeeds(answer)),
+          false => refused(answer, &format!("There is no tool `notes__note_{number}`")),
+        }
+      }
+      let finds = stage.offered().contains(&"find_tools".to_owned());
+      assert_eq!(finds, !has.is_empty(), "nothing else has to be found");
       stage.step(Step::Text(format!("{name} keeps to it."))).await;
     };
     office.cast.plays_for(CODEX, &format!("Do {name}."), scene(looks));
@@ -512,6 +523,8 @@ async fn helper_keeps_to_its_role_also_with_tools_that_come_later() {
       ),
       ("reader", "`tools: mcp__notes__note_8`."),
       ("blind", ""),
+      ("closed", "`disallowedTools: mcp__*`."),
+      ("open", "`tools: mcp__*`."),
     ] {
       let order = gives("Codex", role, json!({"role": role, "background": true}));
       let said = succeeds(stage.uses("delegate", order).await);
@@ -527,12 +540,12 @@ async fn helper_keeps_to_its_role_also_with_tools_that_come_later() {
     }
   };
   office.cast.plays(CLAUDE, scene(gives_it));
-  for _ in 0..3 {
+  for _ in 0..5 {
     office.cast.plays(CLAUDE, says("c", "Good."));
   }
   say(&room, "Look.", CLAUDE).await;
   screen.done().await;
-  until(|| given_to(&office, CODEX).len() == 3).await;
+  until(|| given_to(&office, CODEX).len() == 5).await;
   let notes = Notes::start().await;
   office.connects(notes.server()).await;
   connected.cancel();
@@ -542,7 +555,7 @@ async fn helper_keeps_to_its_role_also_with_tools_that_come_later() {
   said.sort_unstable();
   assert_eq!(
     said,
-    ["blind", "careful", "reader"].map(|name| format!("{name} keeps to it."))
+    ["blind", "careful", "closed", "open", "reader"].map(|name| format!("{name} keeps to it."))
   );
 }
 
@@ -1157,13 +1170,6 @@ async fn with_repository(files: &[(&str, &str)]) -> Office {
   git(&project, &["init", "--quiet", "--initial-branch=main"]);
   commit(&project, &[("a.txt", "one\n"), (".gitignore", ".env\n")]);
   office
-}
-
-fn commits(message: &str) -> Value {
-  let command = format!(
-    "git add --all; git -c user.name=a -c user.email=a@b.c -c commit.gpgSign=false commit --quiet --message '{message}'"
-  );
-  json!({"command": command})
 }
 
 #[tokio::test(flavor = "multi_thread")]

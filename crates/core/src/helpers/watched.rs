@@ -127,6 +127,10 @@ impl Tool for WatchedTool {
     self.tool.definition()
   }
 
+  fn names_in_roles(&self) -> Vec<String> {
+    self.tool.names_in_roles()
+  }
+
   fn on_demand(&self) -> bool {
     self.tool.on_demand()
   }

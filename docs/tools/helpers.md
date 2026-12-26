@@ -105,7 +105,7 @@ nobody asks you about one either. A command that only reads is refused as well, 
   account of the same agent. Then it works in the background.
 
 When simpleharness was closed or has crashed while helpers worked, the agent is told with your next message which ones were cut off, and
-what is in their worktrees.
+what is in their worktrees. For that git has ten seconds, or three once you press Stop.
 
 ## `helpers`
 

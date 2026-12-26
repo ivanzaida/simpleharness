@@ -52,7 +52,7 @@ fn marked(said: String, from: &str, theirs: &str, instead: &str) -> String {
 pub fn retold(of: &Became) -> String {
   match of {
     Became::Task(of) => retold_task(of),
-    Became::Helper(of) => format!("(the app said: {})", of_helpers::became(of)),
+    Became::Helper(of) => format!("(the app said: {})", of_helpers::retold(of)),
   }
 }
 

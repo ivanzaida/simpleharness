@@ -30,7 +30,7 @@ pub struct Role {
   /// As it was when the helper began. The file can be another one by now, or gone.
   #[serde(default)]
   pub text: String,
-  /// `None` if its file does not say it. Here and in the next one `github__*` is all that a server has.
+  /// `None` if its file does not say it. Here and in the next one `mcp__github__*` is all that a server has.
   #[serde(default)]
   pub only: Option<Vec<String>>,
   #[serde(default)]

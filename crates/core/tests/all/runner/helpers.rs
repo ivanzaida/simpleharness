@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use simpleharness_core::work::Means;
+use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now, What};
 use simpleharness_link::helper::WorktreeOfChat;
@@ -14,16 +14,17 @@ use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::serve::Service;
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::worktree::{Busy, Contents, Stage as Stands, Stand, WorktreeId};
+use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{is_quiet, said};
-use super::ends::ends_of_helpers;
-use super::near::{Near, near, near_in, until};
-use super::screen::{Screen, is_a_sentence};
+use super::ends::{begun as asks_and_waits, ends_of_helpers};
+use super::near::{Near, asks, near, near_in, until};
+use super::screen::{Screen, is_a_sentence, say, soon};
 use super::{means, project};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
 use crate::support::project::succeeds;
-use crate::support::repository::{commit, git, is_there, stand_in, waits_for_ever};
+use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever};
 
 struct Set {
   one: Screen,
@@ -117,6 +118,11 @@ fn with_cast(test: impl AsyncFnOnce(&Near, &Cast)) {
 fn running(one: &Screen, chat: ChatId) -> usize {
   let tasks = one.open[&chat].tasks.iter().flatten();
   tasks.filter(|task| !task.state.is_over()).count()
+}
+
+fn given_to(cast: &Cast, account: &str) -> Vec<String> {
+  let given = cast.given().into_iter().filter(|given| given.account == account);
+  given.map(|given| given.prompt).collect()
 }
 
 fn turns_of(cast: &Cast, account: &str) -> usize {
@@ -441,6 +447,89 @@ fn runner_stops_at_once_while_git_looks_at_what_a_helper_has_left() {
         given.prompt
       );
       assert!(given.prompt.contains("on the branch `one`"), "{}", given.prompt);
+    });
+  }
+}
+
+async fn leaves_a_helper_at_work(folder: &Path, cast: &Cast) -> ChatId {
+  let means = means(Arc::new(cast.clone()));
+  let near = Near {
+    work: Arc::new(Work::open(&folder.join("data"), means).await.unwrap()),
+    folder: folder.into(),
+  };
+  let mut set = set(&near).await;
+  let chat = set.begin().await;
+  let has_committed = CancellationToken::new();
+  let committed = has_committed.clone();
+  let commits = async move |stage: Stage| {
+    succeeds(stage.uses("write_file", json!({"path": "b.txt", "content": "x"})).await);
+    succeeds(stage.uses("run_command", commits("Skip the second line")).await);
+    committed.cancel();
+    pending::<()>().await;
+  };
+  cast.plays(CODEX, scene(commits));
+  cast.plays(CLAUDE, hands_out(vec![order("one", true)]));
+  set.says(chat, "Go.").await;
+  soon(has_committed.cancelled()).await;
+  chat
+}
+
+#[test]
+fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left() {
+  for answers in [true, false] {
+    let folder = tempfile::tempdir().unwrap();
+    let cast = Cast::default();
+    let crashes = Runtime::new().unwrap();
+    let chat = crashes.block_on(leaves_a_helper_at_work(folder.path(), &cast));
+    crashes.shutdown_timeout(Duration::from_secs(10));
+
+    let (reached, for_ever) = waits_for_ever(folder.path());
+    let go = folder.path().join("go");
+    let until_go = format!(
+      "echo 1 > \"{}\"\r\n:wait\r\nif exist \"{}\" goto other\r\nping -n 1 127.0.0.1 >nul\r\ngoto wait",
+      reached.display(),
+      go.display()
+    );
+    // It is the last thing that git is asked, so that nothing slow comes after the stop.
+    let git = stand_in(folder.path(), "log", if answers { &until_go } else { &for_ever }, false);
+    let means = Means {
+      git: Some(git),
+      ..means(Arc::new(cast.clone()))
+    };
+    near_in(folder.path(), means, async |near| {
+      let mut one = Screen::following(near).await;
+      one.open(chat).await;
+      for _ in 0..2 {
+        cast.plays(CLAUDE, says("c", "Good."));
+      }
+      let said = asks(&one, say(chat, CLAUDE, "And?"));
+      is_there(&reached).await;
+      let begun = Instant::now();
+      let stopped = asks_and_waits(&one, Ask::Stop(chat)).await;
+      if answers {
+        fs::write(&go, "").unwrap();
+      }
+      assert_eq!(stopped.reply().await, Ok(Reply::Done));
+      // Without the stop git has ten seconds.
+      assert!(begun.elapsed() < Duration::from_secs(8), "{:?}", begun.elapsed());
+      assert_eq!(said.reply().await, Ok(Reply::Done));
+      one.until_ended(chat, 2).await;
+      one.say(chat, CLAUDE, "And now?").await;
+      one.until_ended(chat, 3).await;
+      let told: Vec<_> = given_to(&cast, CLAUDE)
+        .into_iter()
+        .filter(|prompt| prompt.contains("Its worktree is"))
+        .collect();
+      let expected = match answers {
+        true => "on the branch `one`, with 1 commit (",
+        false => "on the branch `one`. Git did not say what is in it",
+      };
+      assert!(
+        !told.is_empty() && told.iter().all(|prompt| prompt.contains(expected)),
+        "{:?}",
+        given_to(&cast, CLAUDE)
+      );
+      assert!(!answers || told[0].contains("Skip the second line"), "{told:?}");
     });
   }
 }
