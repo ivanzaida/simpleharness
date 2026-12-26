@@ -379,18 +379,19 @@ fn i18n_says_anew_what_was_worked_out_before() {
   }
 }
 
-/// Once lurq has mended this, a memo can read texts as well.
 #[test]
-fn i18n_waits_for_ever_in_a_memo_when_the_language_changes() {
+fn i18n_changes_the_language_in_a_memo_too() {
   let (done, is_done) = channel();
   thread::spawn(move || {
     let app = app();
     let words = Words::of_app(&app);
     let memo = Memo::new(move || words.t("words.thousands"));
+    let before = memo.get();
     i18n::speak(&app, "uk");
-    let _ = done.send(memo.get());
+    let _ = done.send((before, memo.get()));
   });
-  assert!(is_done.recv_timeout(Duration::from_millis(300)).is_err());
+  let says = is_done.recv_timeout(Duration::from_secs(10));
+  assert_eq!(says, Ok((",".into(), "\u{a0}".into())), "it does not wait for ever");
 }
 
 fn files<const MANY: usize>(files: [(&str, &str); MANY]) -> Files {

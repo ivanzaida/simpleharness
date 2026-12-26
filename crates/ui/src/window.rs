@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -109,6 +108,7 @@ pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
 
 #[derive(Clone)]
 pub struct Edge {
+  is_maximized: Signal<bool>,
   fills_screen: Signal<bool>,
   is_rounded: Signal<bool>,
 }
@@ -116,6 +116,7 @@ pub struct Edge {
 impl Edge {
   fn new() -> Self {
     Self {
+      is_maximized: Signal::new(false),
       fills_screen: Signal::new(false),
       is_rounded: Signal::new(true),
     }
@@ -131,6 +132,7 @@ impl Edge {
   }
 
   pub fn follow(&self, window: &WindowInfo) {
+    set(&self.is_maximized, window.is_maximized);
     set(&self.fills_screen, window.is_maximized || window.is_full_screen);
   }
 }
@@ -165,8 +167,8 @@ struct Holds<D> {
   dialogs: Dialogs<D>,
   keys: Keys,
   bar: ElementRef,
-  presses: Signal<u32>,
-  taken_at: AtomicU32,
+  window: WindowHandle,
+  edge: Edge,
 }
 
 impl<D: Dialog> Component for Holds<D> {
@@ -177,8 +179,8 @@ impl<D: Dialog> Component for Holds<D> {
       dialogs: Dialogs::of(ctx),
       keys: Keys::of(ctx),
       bar: ElementRef::new(),
-      presses: ctx.signal(0),
-      taken_at: AtomicU32::new(0),
+      window: ctx.use_context().expect("`Around::provide` has provided it"),
+      edge: Edge::of(ctx),
     }
   }
 
@@ -188,14 +190,8 @@ impl<D: Dialog> Component for Holds<D> {
       true => HitTestBehavior::None,
       false => HitTestBehavior::Auto,
     };
-    // A press beside a field takes the focus from it, which lurq's bar prevents and only `render` can ask for. A field on the
-    // page keeps it: who drags the window while writing there writes on.
-    let presses = self.presses.get();
-    if self.taken_at.swap(presses, Ordering::Relaxed) != presses {
-      ctx.blur();
-    }
-    let (dialogs, bar, presses) = (self.dialogs.clone(), self.bar.clone(), self.presses.clone());
-    let keys = self.keys.clone();
+    let (dialogs, keys, bar) = (self.dialogs.clone(), self.keys.clone(), self.bar.clone());
+    let (window, edge) = (self.window.clone(), self.edge.clone());
     // As high as the bar, or a press at its edge would go by.
     Row::new()
       .width(ALL)
@@ -208,11 +204,20 @@ impl<D: Dialog> Component for Holds<D> {
         if event.button != MouseButton::Middle {
           dialogs.close_topmost();
         }
-        // Once a mouse is pressed, only a field still shows that it has the focus.
-        let has_focus = bar.focus_visible_within_signal().get_untracked();
-        if event.button == MouseButton::Left && has_focus {
-          presses.update(|presses| *presses += 1);
+        if event.button != MouseButton::Left {
+          return;
         }
+        // A field on the page keeps the focus: who drags the window while writing there writes on. Once a mouse is pressed,
+        // only a field still shows that it has it.
+        if !bar.focus_visible_within_signal().get_untracked() {
+          event.prevent_default();
+        }
+        // lurq's bar would do this only for a press that nobody in it hears.
+        match event.click_count % 2 {
+          0 => window.set_maximized(!edge.is_maximized.get_untracked()),
+          _ => window.start_drag(),
+        }
+        event.stop_propagation();
       })
       .with_children(ctx.children().to_vec())
   }

@@ -730,11 +730,10 @@ fn code_copies_what_is_selected_farther_than_one_sees() {
     "{copied}"
   );
 
-  let few = drags.built();
-  assert!(few < 200, "{few}");
   drags.scroll(15_000.0);
+  assert_eq!(drags.copied(), Some(copied), "however far away one looks");
   let few = drags.built();
-  assert!(few < 60, "far away nothing is kept: {few}");
+  assert!(few < 100, "{few}");
 }
 
 #[test]

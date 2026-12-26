@@ -340,6 +340,8 @@ impl Typing {
 pub enum AfterEnter {
   MenuCloses,
   MenuStays,
+  /// The next Enter chooses the first line, and no longer this one.
+  KeysBeginAnew,
 }
 
 /// `effort` is `None` for the default of the model, and so is what `save` gets once the field was emptied.
@@ -354,7 +356,12 @@ pub fn typed_effort(
   let (name, unset) = (words.t("agent_menu.effort"), words.t("agent_menu.default"));
   let says = in_one_line(effort.unwrap_or(&unset));
   // With the effort in the name, a menu with a search would begin at its first line again as soon as one is saved.
-  let line = item(&name)
+  // lurq has the keys begin anew once a line is called otherwise.
+  let is_called = match typing.is_on.get() && after_enter == AfterEnter::KeysBeginAnew {
+    true => format!("{name} "),
+    false => name.to_string(),
+  };
+  let line = item(&is_called)
     .detail(&says)
     .id(typing.id.clone())
     // Only of a choice is the content all that the line shows.

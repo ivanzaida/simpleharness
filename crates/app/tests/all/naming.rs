@@ -107,6 +107,33 @@ fn naming_finds_a_file_and_sends_its_path_as_it_stands() {
 }
 
 #[test]
+fn naming_enter_takes_the_first_match_where_the_menu_opens_under_a_mouse_that_rests() {
+  let stage = Stage::drawn();
+  finds_what_is_drawn(&stage);
+  let mut screen = opened(&stage);
+  screen.write("@csv");
+  screen.awaits_id(FIRST);
+  let third = screen.bounds("message-files-2");
+  let (x, y) = (third.x + third.width / 2.0, third.y + third.height / 2.0);
+  let is_marked = |screen: &mut Screen<'_>, id: &str| screen.said(id, "a11y_selected").as_deref() == Some("true");
+  for (moves, marked, chosen) in [(0.0, FIRST, DRAWN[0]), (1.0, "message-files-2", DRAWN[2])] {
+    screen.key("Ctrl+A");
+    screen.key("Backspace");
+    screen.settle();
+    assert!(!screen.is_there(MENU));
+    screen.hover_at(x, y);
+    screen.write("@csv");
+    screen.awaits_id(FIRST);
+    if moves > 0.0 {
+      screen.hover_at(x + moves, y);
+    }
+    assert!(is_marked(&mut screen, marked), "{marked}");
+    screen.key("Enter");
+    assert_eq!(screen.value(TEXT), format!("@{chosen} "));
+  }
+}
+
+#[test]
 fn naming_asks_once_for_the_files_and_then_only_for_letters() {
   let stage = Stage::drawn();
   finds(&stage, "", &["src/import/csv.rs"], false);
