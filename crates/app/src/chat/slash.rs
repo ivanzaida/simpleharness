@@ -11,7 +11,7 @@ use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use simpleharness_link::chat::Now;
 use simpleharness_link::commands::Command;
-use simpleharness_link::messages::Shown;
+use simpleharness_link::messages::{Refusal, Shown};
 use simpleharness_ui::command_menu::{Offers, Takes};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::message_box::{Commands, Counts, Edit};
@@ -101,19 +101,26 @@ pub fn as_sent(chat: &OpenChat, draft: &Draft) -> (String, Option<Command>) {
   }
 }
 
+/// What was picked in one project is in another only if its list says so. By its name alone it can be one of ours as well.
+fn has_picked_elsewhere(chat: &OpenChat) -> bool {
+  let draft = chat.in_box_untracked();
+  let stands = |picked: Command| {
+    let is_written = |text: &String| slash::written(text, picked.name()).is_some();
+    matches!(picked, Command::Skill { .. }) && draft.text.with_untracked(is_written)
+  };
+  skills::may_be_of_another_project(chat) && draft.picked.get_untracked().is_some_and(stands)
+}
+
 /// While the list of the skills is awaited, nobody can say whether a name that is written is one of them.
 pub fn is_unsure(desk: &Desk, chat: &OpenChat) -> Option<impl Future<Output = ()> + Send + use<>> {
-  let draft = chat.in_box_untracked();
-  let picked = draft
-    .picked
-    .get_untracked()
-    .filter(|_| !skills::may_be_of_another_project(chat));
+  let (draft, is_from_elsewhere) = (chat.in_box_untracked(), has_picked_elsewhere(chat));
+  let picked = draft.picked.get_untracked();
   let is_open = draft.text.with_untracked(|text| {
     let behind = slash::begins_at(text).map(|at| &text[at + slash::SIGN.len_utf8()..]);
     let is_a_name = behind.is_some_and(|behind| behind.starts_with(|next: char| !next.is_whitespace()));
     is_a_name && meant(text, picked.as_ref(), &[]).is_none()
   });
-  if !is_open {
+  if !is_open && !is_from_elsewhere {
     return None;
   }
   skills::ask(desk, chat, true);
@@ -123,15 +130,22 @@ pub fn is_unsure(desk: &Desk, chat: &OpenChat) -> Option<impl Future<Output = ()
       let meant = meant(text, None, skills.all());
       matches!(meant.map(|meant| meant.what), Some(What::Skill(_)))
     };
-    !skills.is_asked() || draft.text.with_untracked(is_one)
+    !skills.is_asked() || !is_from_elsewhere && draft.text.with_untracked(is_one)
   });
   (!is_known).then(|| skills::once_told(chat))
+}
+
+/// The list could not be had, so what was picked would go with the file of the project before.
+pub fn cannot_go(chat: &OpenChat) -> Option<Refusal> {
+  has_picked_elsewhere(chat).then(|| skills::refused(chat))?
 }
 
 /// With what was not sent and with what is pasted no menu opens, and still it counts.
 pub fn knows_what_is_written(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send + Sync + use<> {
   let (desk, chat, was_one) = (desk.clone(), chat.clone(), AtomicBool::new(false));
   move || {
+    // A list that could not be had is asked for again once the next runner is there.
+    desk.known.connection().with(|_| ());
     let (draft, project) = (chat.in_box(), chat.project.get());
     let is_one = draft.text.with(|text| slash::begins_at(text).is_some());
     let is_new = !was_one.swap(is_one, Ordering::Relaxed);
@@ -193,6 +207,12 @@ impl Commands for OfChat {
         is_possible: true,
       },
     })
+  }
+
+  fn why_not(&self, ctx: &mut Ctx, id: &str) -> Option<Arc<str>> {
+    let ours = ours::all().find(|ours| ours.name() == id)?;
+    let why_not = Stands::of(&self.desk, &self.chat).why_not(ours)?;
+    Some(why_not.says(&Words::of(ctx)))
   }
 
   fn becomes(&self, _: &str) -> Arc<str> {

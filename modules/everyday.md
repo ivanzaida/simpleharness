@@ -74,7 +74,8 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
 | 117 | 8 | Small faults around messages for later | later-small | merged |
-| 118 | 8 | What the trial of the menu of `/` has found | slash-tried | planned |
+| 118 | 8 | What the trial of the menu of `/` has found | slash-tried | merged |
+| 119 | 8 | What the trial of the browser has found | browser-tried | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -877,5 +878,25 @@ several agents: some build, each in a worktree, others review, and one leads. Th
   - A skill that was picked in one project and is called like one of ours is never sent with the file of the old project: `is_unsure` counts the text as open whenever a skill is picked, its name is written and `may_be_of_another_project` holds.
   - A list of skills that could not be had is not an empty one: nothing picked is forgotten, and it is asked for again. The project changed while the runner is away, the runner back, Enter: the skill goes with the message.
 - **Not here.** `/browser`, commands in JS.
+
+### 119. What the trial of the browser has found
+
+- **Issue.** LURQ-55 in Multica.
+- **Goal.** What one types lands where one has clicked, always; and the faults of the trial by hand of 99 are gone.
+- **Files.** `app`: `web/`, `side/` for the pane, the keys of the window; `ui`: the pane of the browser, a box over a page; the handbook, the texts; `docs/lurq-faults.md`.
+- **Done when.**
+  - **A page never takes the keyboard by itself.** What it asks, `alert`, `confirm`, `prompt`, a sign-in of HTTP, a permission, a certificate that is not right, stands in a small box over the page inside the pane, see "What a page asks" in `item-browser`.
+    Only the page is dimmed; the chat and all else go on. The box takes the focus only if the page had it; else the first click into it does. A key that is held or typed at that moment stays where it was.
+  - **A click into the message box, or anywhere else in the app, takes the focus there**, whatever is open in the page: its menu, a list, a date, a box, full screen. One click, and the next letter is there. A test types by turns into both while each of these is open.
+  - Ctrl+Enter allows a waiting approval only from the chat and its message box, never from the address, the page or a box of it.
+  - An address of another kind of site, from a server on this PC to the web or back, opens in a tab of its own beside the page, so that the old page stays with what was written in it and its way back.
+  - After "Stay" the address says again where the page is. Coming back to a tab leaves the focus where it was in it, and never half of the address marked. There is one text cursor and never two.
+  - Tab and Shift+Tab lead out of a page at its end and into it again. F6 leads from the message box to the page as well, and the tip of the address names it. After a link has opened a new page the focus is in that page.
+  - In a `confirm` Enter means OK, if the focus is in the box.
+  - Pages are told the theme of the app and not that of Windows.
+  - A page that was opened in a new chat goes with it when its project is changed: it is loaded anew with the sign-ins of the new project, or closed if something was written in it and the person says so.
+  - Ctrl+0, Ctrl+plus and Ctrl+minus change the size of a page that has the focus.
+- **What the crate cannot do** goes into `docs/lurq-faults.md` with an example, and into the report: it is not worked around.
+- **Not here.** Finding in a page, asking at closing the window with a half-written form, where a download went: issues in the backlog.
 
 ## Left out
