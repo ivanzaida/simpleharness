@@ -90,7 +90,7 @@ pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
   WindowChrome::new().title_bar(title_bar).border(line)
 }
 
-/// For the title bar as it is pressed. A render that asked the window for it would come with each step in which that is moved.
+/// A render that asked the window for it would come with each step in which that is moved.
 #[derive(Clone)]
 struct IsMaximized(Signal<bool>);
 
