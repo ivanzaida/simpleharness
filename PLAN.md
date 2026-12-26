@@ -871,6 +871,14 @@ Usage of every account in a chat, and its tokens. Both are cards beside the chat
   again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
   used, there stands "not known", and the sum is "over 610k".
 
+Hooks: something of yours that runs by itself at a certain moment, such as a formatter after each edit or the tests when an agent is done.
+They have all events and kinds of those of Claude Code and are described in `docs/hooks.md`. They run in the runner, so they hold for every
+agent and its helpers. They lie in `.simpleharness/hooks.json`, of the project and on your PC, and those of Claude Code can be imported.
+
+- Nothing runs before you have seen and allowed it, also in Autopilot, and it asks again when a hook has changed.
+- A hook can refuse a call or have you asked. Only one on your PC can allow something in your place, never one of a project.
+- Three events never happen here, `CwdChanged`, `PreSkillShellCommand` and `TeammateIdle`, and the settings say so.
+
 Messages between chats: the agent of one chat writes to that of another, for example to hand over a file or to ask what the other one
 is doing. A helper belongs to its chat and ends with the turn; these are chats that you talk to yourself. The runner carries the
 messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is drawn on the page
