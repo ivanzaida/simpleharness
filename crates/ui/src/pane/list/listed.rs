@@ -147,7 +147,9 @@ impl<T: Item> Component for Line<T> {
           .tooltip_when_cut(true)
           .disabled(!is_free);
         let on_press = listed.on_press.clone();
-        let presses = self.keys.presses().once(&own, move || on_press(picked.clone()));
+        // The account can change under the pointer.
+        let control = format!("{own}-{label}");
+        let presses = self.keys.presses().once(&control, move || on_press(picked.clone()));
         let shown = match awaits_answer {
           true => shown.loading(true),
           false => shown.on_click(presses),

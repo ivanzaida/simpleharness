@@ -332,6 +332,33 @@ fn pane_list_cuts_a_long_name_and_never_a_number() {
 }
 
 #[test]
+fn pane_list_hears_no_press_for_an_account_that_nobody_has_read() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let goes_on = Signal::new(GoesOn::AsBefore);
+  let mut screen = {
+    let goes_on = goes_on.clone();
+    in_a_pane(600, move || {
+      let shown = Helper {
+        goes_on: goes_on.get(),
+        ..helper(1, Stands::AtLimit { until: None })
+      };
+      List {
+        on_press: on_press.clone(),
+        ..list([shown], None)
+      }
+    })
+  };
+  screen.wait(DOUBLE * 2);
+  goes_on.set(GoesOn::WithAccount("Personal".into()));
+  screen.turn();
+  assert!(says(&screen, "row-1").ends_with("Go on with Personal"));
+  screen.pressed_before(DOUBLE, |screen| screen.click("go-on-row-1"));
+  assert_eq!(take(&taken), []);
+  screen.click("go-on-row-1");
+  assert_eq!(take(&taken), [Picked::GoOn(1)]);
+}
+
+#[test]
 fn pane_list_can_be_walked_with_the_arrows() {
   let helpers: Vec<_> = (1..=3)
     .map(|number| helper(number, Stands::Works { since: now() }))
