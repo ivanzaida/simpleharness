@@ -350,21 +350,20 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
     ("one is taken", &|screen| {
       composes(screen, ImeEvent::Commit("\u{c4}".into()))
     }),
-    ("something is dragged for a while", &|screen| {
+    // A page in a window that nobody sees is told of the moves only with the last of them.
+    ("something was dragged for a while", &|screen| {
       screen.hold_down("browser-page");
       screen.wait(REST);
       thread::sleep(Duration::from_millis(500));
       let page = screen.bounds("browser-page");
-      for right in 1..=5_u8 {
-        screen.hover_at(page.x + 40.0 * f32::from(right), page.y + 400.0);
-        thread::sleep(Duration::from_millis(50));
-      }
+      screen.hover_at(page.x + 40.0, page.y + 400.0);
+      screen.let_go_at(page.x + 40.0, page.y + 400.0);
     }),
   ];
   for (what, touches) in touches {
     touches(&mut real.own.screen);
     // What is read before it is in the page has nothing of it.
-    thread::sleep(Duration::from_millis(100));
+    real.rests();
     let read = Does::Look { of: None };
     let call = real.own.asks(&who("Codex"), Some((real.number, &allowed)), read);
     real.own.answers(call).unwrap();
@@ -374,7 +373,6 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
       "that is the person as well: {what}"
     );
   }
-  real.presses(300.0, 400.0);
 
   // An agent knows what it has written itself.
   real.is_done(Does::Fill {
