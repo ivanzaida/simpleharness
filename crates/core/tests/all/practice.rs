@@ -1353,7 +1353,8 @@ async fn practice_helpers_commit_their_own_notes_over_existing_ones() {
   let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
   let chat = chatting.chat;
   git(&chatting.project, &["init", "--quiet", "--initial-branch=main"]);
-  let existing = "# Notes\n\nThis file is for practising, and can be removed.\n\n- Round 1: made this file\n\nEdited 1 times.\n";
+  let existing =
+    "# Notes\n\nThis file is for practising, and can be removed.\n\n- Round 1: made this file\n\nEdited 1 times.\n";
   fs::write(chatting.project.join("practice.md"), existing).unwrap();
   commit(&chatting.project, &[]);
   chatting.say("helpers").await;
