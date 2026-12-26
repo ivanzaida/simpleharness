@@ -55,6 +55,7 @@ impl Person<'_> {
         shell,
         folder,
         background,
+        ..
       } => (
         [(CHECKSUM, false), (COUNTER, true)].contains(&(command.as_str(), *background))
           && shell == "PowerShell"

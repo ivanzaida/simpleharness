@@ -189,6 +189,7 @@ pub fn asks_to_run(chat: &mut Conversation, number: u32, agent: &str, folder: &s
     command: command.to_owned(),
     shell: "PowerShell".to_owned(),
     folder: folder.to_owned(),
+    is_own_folder: true,
     background: false,
   }];
   let question = Question::Approval(Approval {

@@ -34,9 +34,17 @@ fn branch(id: &'static str, name: &str, stands: Stands) -> Begins {
     name: name.into(),
     from: Some("main".into()),
     stands,
+    files_not_committed: 0,
     lines: None,
     room: Room::Card,
     picks: Picks::default(),
+  }
+}
+
+fn with_files(files_not_committed: usize, begins: Begins) -> Begins {
+  Begins {
+    files_not_committed,
+    ..begins
   }
 }
 
@@ -73,12 +81,26 @@ fn in_the_card() -> Shown {
     ),
     (
       "Something is not committed",
-      branch("uncommitted", "last-csv-row", Stands::NotCommitted(3)),
+      with_files(3, branch("uncommitted", "last-csv-row", Stands::Unchanged)),
+    ),
+    (
+      "Commits, and something that is not",
+      with_files(7, branch("both", "last-csv-row", Stands::Commits(2))),
     ),
     ("While it is made", branch("made", "New worktree", Stands::BeingMade)),
     (
       "Its folder is gone",
       branch("gone", "last-csv-row", lost_folder("folder is gone", true)),
+    ),
+    (
+      "You have removed it",
+      Begins {
+        picks: Picks {
+          is_removed: true,
+          ..Picks::default()
+        },
+        ..branch("removed", "last-csv-row", Stands::Removed)
+      },
     ),
     (
       "Its folder is gone, and a long name",
@@ -100,6 +122,10 @@ fn in_the_card() -> Shown {
     (
       "Above the task of a helper that works",
       of_helper("winter", "winter", Stands::Commits(2), 212, 40),
+    ),
+    (
+      "Something is not committed there",
+      with_files(1, of_helper("routes-too", "routes", Stands::Commits(1), 38, 12)),
     ),
     (
       "The helper is done",
@@ -186,6 +212,7 @@ struct Begins {
   name: Arc<str>,
   from: Option<Arc<str>>,
   stands: Stands,
+  files_not_committed: usize,
   lines: Option<Lines>,
   room: Room,
   picks: Picks,
@@ -226,6 +253,7 @@ impl Component for Tried {
       from_with_commit: begins.from.as_ref().map(|from| format!("{from} at 326f4f7").into()),
       from: begins.from,
       stands: begins.stands,
+      files_not_committed: begins.files_not_committed,
       lines: begins.lines,
       room: begins.room,
       menu: Some(self.menu.clone()),

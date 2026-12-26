@@ -394,7 +394,16 @@ pub(super) fn insert(change: &Transaction, chat: ChatId, entry: &Entry) -> rusql
   let text = json(entry)?;
   let mut add = change.prepare_cached("INSERT INTO chat_entries VALUES (?, ?, ?)")?;
   add.execute(params![sql(chat), sql(entry.number), text])?;
-  if let What::Ended(ended) = &entry.what {
+  let ended = match &entry.what {
+    What::Ended(ended) => Some(ended),
+    // It was cut off with its runner, and so nobody goes on in this chat, although the turn before it can have been done.
+    What::Helped(Helped {
+      what: HelperNews::Ended(ended @ Ended::Interrupted),
+      ..
+    }) => Some(ended),
+    _ => None,
+  };
+  if let Some(ended) = ended {
     set(change, chat, "ended", name_of(ended.into()))?;
   }
   Ok(())

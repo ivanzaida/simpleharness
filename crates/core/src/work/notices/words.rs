@@ -419,6 +419,7 @@ mod tests {
       command: command.into(),
       shell: "PowerShell".into(),
       folder: r"E:\code\ferry-times".into(),
+      is_own_folder: true,
       background,
     };
     let input = |text: Part<String>, close| Need::Input {

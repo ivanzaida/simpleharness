@@ -15,7 +15,7 @@ use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews};
 use simpleharness_ui::pane::{self, Heading, Pin};
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::TO_SEE_IT;
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, claude, csv, csv_server_runs, deepseek_flash};
@@ -73,6 +73,7 @@ fn page<'s>(stage: &'s Stage, pane: Pane) -> Screen<'s> {
 fn opens(screen: &mut Screen, pane: Pane) {
   screen.desk.side.open(pane);
   screen.settle();
+  screen.wait(TO_SEE_IT);
 }
 
 fn helpers(helper: Option<u32>) -> Pane {
@@ -286,7 +287,7 @@ fn helpers_and_tasks_stay_under_the_pointer_when_they_are_stopped() {
     screen.leave();
     assert_eq!(screen.ids(rows), [second.clone(), first.clone()]);
 
-    screen.wait(DOUBLE);
+    screen.wait(TO_SEE_IT);
     screen.click(&format!("stop-{second}"));
     screen.until("it is stopped", |screen| is_stopped(screen, &second));
     assert_eq!(screen.ids(rows), [second.clone(), first.clone()]);
@@ -367,6 +368,8 @@ fn helpers_can_not_be_stopped_without_a_runner() {
   assert!(is_chosen(&mut screen, "pane-helper-2"), "one can still look");
   finds_the_runner(&mut screen);
   assert_eq!(stopped(&stage), []);
+  screen.settle();
+  screen.wait(TO_SEE_IT);
   screen.click("stop-pane-helper-1");
   screen.until("it is stopped", |screen| is_stopped(screen, "pane-helper-1"));
 }
@@ -381,6 +384,7 @@ fn helpers_can_be_stopped_again_when_they_get_more_to_do() {
   stage.chat(CSV, |chat| hands_over(chat, 1, "tests"));
   screen.awaits_id("stop-pane-helper-1");
   assert!(!is_busy(&mut screen, "stop-pane-helper-1"));
+  screen.wait(TO_SEE_IT);
   screen.click("stop-pane-helper-1");
   screen.until("it is stopped", |screen| !screen.is_there("stop-pane-helper-1"));
   assert_eq!(stopped(&stage), [("helper", 1), ("helper", 1)]);
@@ -402,6 +406,7 @@ fn helpers_show_the_first_until_one_is_chosen() {
     ["pane-helper-3", "pane-helper-1", "pane-helper-2"]
   );
   assert!(is_chosen(&mut screen, "pane-helper-2"), "what one reads stays");
+  screen.wait(TO_SEE_IT);
   screen.click("pane-helper-1");
   assert!(is_chosen(&mut screen, "pane-helper-1") && !is_chosen(&mut screen, "pane-helper-2"));
   let open = |pane| OpenPane { pane, pinned: false };

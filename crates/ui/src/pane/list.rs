@@ -240,7 +240,11 @@ impl<T: Item> Component for ListView<T> {
       .describe("a11y_name", list.label)
       .with_children(rows)
       .with_children(more);
-    let rows = scroll(self.places.watches(rows))
+    let rows = Column::new()
+      .width(ALL)
+      .ref_element(self.beside.content().clone())
+      .child(self.places.watches(rows));
+    let rows = scroll(rows)
       .max_height(ALL)
       .scroll_state(self.scroll.clone())
       .bar_in(ctx, Space::Sm);

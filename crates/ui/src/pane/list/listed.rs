@@ -21,6 +21,7 @@ use crate::keys::Keys;
 use crate::pane::ALL;
 use crate::pane::item::{Button, Item, Note, Room, Runs};
 use crate::rows::{Entry, noted, row};
+use crate::sight::InPlace;
 use crate::theme::{Shade, Space, Type};
 
 const SECOND: u64 = 1000;
@@ -56,6 +57,8 @@ impl<T: Item> From<Listed<T>> for Element {
 struct Line<T> {
   keys: Keys,
   row: ElementRef,
+  in_place: InPlace,
+  button_in_place: InPlace,
   stop: Becomes<()>,
   go_on: Becomes<()>,
   of: PhantomData<fn() -> T>,
@@ -65,9 +68,14 @@ impl<T: Item> Component for Line<T> {
   type Props = Listed<T>;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let (row, clock) = (ElementRef::new(), Clock::of(ctx));
+    let (in_place, button_in_place) = (InPlace::new(clock.clone()), InPlace::new(clock));
+    InPlace::follow(ctx, &row, [&in_place, &button_in_place]);
     Self {
       keys: Keys::of(ctx),
-      row: ElementRef::new(),
+      row,
+      in_place,
+      button_in_place,
       stop: Becomes::new(),
       go_on: Becomes::new(),
       of: PhantomData,
@@ -84,10 +92,11 @@ impl<T: Item> Component for Line<T> {
       .symbol(says.symbol)
       .lines(says.lines)
       .selected(listed.is_chosen)
+      .in_place(&self.in_place)
       .on_click({
         let (key, on_press) = (key.clone(), listed.on_press.clone());
         let presses = self.keys.presses();
-        presses.once(&id, move || on_press(Picked::Chosen(key.clone())))
+        presses.once_in_place(&id, &self.in_place, move || on_press(Picked::Chosen(key.clone())))
       });
     if says.is_code {
       entry = entry.code();
@@ -149,7 +158,9 @@ impl<T: Item> Component for Line<T> {
         let on_press = listed.on_press.clone();
         // The account can change under the pointer.
         let control = format!("{own}-{label}");
-        let presses = self.keys.presses().once(&control, move || on_press(picked.clone()));
+        self.button_in_place.shows(&control);
+        let presses = self.keys.presses();
+        let presses = presses.once_in_place(&control, &self.button_in_place, move || on_press(picked.clone()));
         let shown = match awaits_answer {
           true => shown.loading(true),
           false => shown.on_click(presses),
@@ -158,7 +169,10 @@ impl<T: Item> Component for Line<T> {
           Some(_) => entry.control_to_cut(shown),
           None => entry.control(shown),
         };
+        entry = entry.controls_in_place(&self.button_in_place);
         can_be_pressed = is_free.then_some(button);
+      } else {
+        self.button_in_place.shows("");
       }
     }
     // Not from one to the other: a second Enter would undo the first.

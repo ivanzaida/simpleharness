@@ -100,7 +100,8 @@ fn stands(words: &Words, worktree: &Worktree, look: Option<&Look>, is_over: bool
   match (worktree.stage, look.map(|look| &look.stand)) {
     (Stage::Making, _) => (Stands::BeingMade, None),
     (Stage::Wanted, _) | (Stage::Made, None | Some(Stand::NotMade)) => (Stands::NotKnown, None),
-    (Stage::Removed, _) | (_, Some(Stand::Gone)) => (lost("worktrees.gone", true), None),
+    (Stage::Removed, _) => (Stands::Removed, None),
+    (_, Some(Stand::Gone)) => (lost("worktrees.gone", true), None),
     (_, Some(Stand::Replaced)) => (lost("worktrees.replaced", true), None),
     (_, Some(Stand::Forgotten { unseen: None })) => (lost("worktrees.forgotten", true), None),
     (_, Some(Stand::Forgotten { unseen: Some(_) })) => {
@@ -115,12 +116,11 @@ fn stands(words: &Words, worktree: &Worktree, look: Option<&Look>, is_over: bool
 }
 
 fn holds(contents: &Contents, is_over: bool) -> Stands {
-  match (contents.unmerged, contents.commits, contents.uncommitted.count) {
-    (0, 0, 0) => Stands::Unchanged,
-    (0, 0, files) => Stands::NotCommitted(whole(files)),
-    (0, ..) => Stands::Merged,
+  match (contents.unmerged, contents.commits) {
+    (0, 0) => Stands::Unchanged,
+    (0, _) => Stands::Merged,
     _ if is_over => Stands::NotMerged,
-    (commits, ..) => Stands::Commits(whole(commits)),
+    (commits, _) => Stands::Commits(whole(commits)),
   }
 }
 
@@ -239,8 +239,9 @@ impl OfWorktree {
       Some(worktree) => stands(words, worktree, look, of.is_over),
       None => (Stands::NotKnown, None),
     };
-    let lines = look.and_then(|look| match &look.stand {
-      Stand::There(contents) => contents.lines,
+    let is_removed = stands == Stands::Removed;
+    let there = look.filter(|_| !is_removed).and_then(|look| match &look.stand {
+      Stand::There(contents) => Some(contents),
       _ => None,
     });
     let name = worktree
@@ -254,9 +255,11 @@ impl OfWorktree {
         ..
       }
     );
-    let has_menu = matches!(worktree, Some(worktree) if worktree.stage == Stage::Made) && !can_be_restored;
+    let is_made = matches!(worktree, Some(worktree) if worktree.stage == Stage::Made);
+    let has_menu = is_removed || is_made && !can_be_restored;
     let menu = has_menu.then(|| {
       let picks = self.menu.is_open().then(|| Picks {
+        is_removed,
         has_changes: of.helper.map(|helper| self.first_change(helper).is_some()),
         why_unseen: why,
         why_not_removed: of.busy.or(look.and_then(|look| look.busy)).map(|own| busy(words, own)),
@@ -270,7 +273,10 @@ impl OfWorktree {
       from: worktree.and_then(|worktree| branch_or_commit(&worktree.from)),
       from_with_commit: worktree.and_then(|worktree| branch_and_commit(words, &worktree.from)),
       stands,
-      lines: lines.filter(|_| of.helper.is_some()),
+      files_not_committed: there.map_or(0, |contents| whole(contents.uncommitted.count)),
+      lines: there
+        .and_then(|contents| contents.lines)
+        .filter(|_| of.helper.is_some()),
       room: if of.helper.is_some() { Room::Pane } else { Room::Card },
       menu: has_menu.then(|| self.menu.clone()),
       is_restoring: self.restoring.errand.is_busy(),
@@ -292,8 +298,9 @@ impl OfWorktree {
     folder: Option<String>,
   ) -> Element {
     let (desk, chat, own) = (self.desk.clone(), self.chat.clone(), self.id.clone());
-    let files = self.chat.files.clone();
+    let (files, on_restore) = (self.chat.files.clone(), self.on_restore.clone());
     let on_select = move |pick| match pick {
+      Pick::Restore => on_restore(),
       Pick::ShowChanges => {
         let file = helper.and_then(|helper| first_change(&files.get_untracked(), helper));
         desk.side.open(Pane::Changes { file });
