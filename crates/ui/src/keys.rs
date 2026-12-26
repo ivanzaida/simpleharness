@@ -207,17 +207,16 @@ impl Keys {
     self.0.presses.key_goes_down();
     let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
     let now = self.0.presses.passed();
-    let is_held = {
-      let mut way = lock(&self.0.way);
-      way.is_held = !way.down.insert(place(event));
-      way.were_last = true;
-      way.has_menu = has_menu;
-      way.last = Some(now);
-      way.writes_with_a_method = event.composing;
-      way.dialog = dialog.as_ref().map(Entered::number);
-      way.is_held
-    };
-    if is_held && acts(event) {
+    let mut way = lock(&self.0.way);
+    way.down.insert(place(event));
+    way.is_held = event.repeat;
+    way.were_last = true;
+    way.has_menu = has_menu;
+    way.last = Some(now);
+    way.writes_with_a_method = event.composing;
+    way.dialog = dialog.as_ref().map(Entered::number);
+    drop(way);
+    if event.repeat && acts(event) {
       event.prevent_default();
     }
   }
