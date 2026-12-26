@@ -186,6 +186,7 @@ struct Seen {
   approval: Approval,
   sight: Sight,
   end: ElementRef,
+  generation: u64,
 }
 
 impl Guard {
@@ -194,6 +195,7 @@ impl Guard {
       approval,
       sight: Sight::new(clock),
       end: ElementRef::new(),
+      generation: 0,
     };
     Self(Arc::new(Mutex::new(seen)))
   }
@@ -202,17 +204,20 @@ impl Guard {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  fn has_changed_to(&self, approval: &Approval) -> (bool, bool) {
+  fn has_changed_to(&self, approval: &Approval) -> (bool, u64) {
     let mut seen = self.seen();
     let can_now = approval.waits_for_nothing() && !seen.approval.waits_for_nothing();
     let is_another = !seen.approval.asks_the_same(approval);
     let is_new = can_now || is_another;
     seen.approval = approval.clone();
+    if is_another {
+      seen.generation += 1;
+    }
     if is_new {
       seen.sight.is_another();
       seen.end = ElementRef::new();
     }
-    (is_new, is_another)
+    (is_new, seen.generation)
   }
 
   fn goes_down(&self) {
@@ -259,6 +264,12 @@ impl Guard {
   }
 }
 
+#[derive(Clone, Default)]
+struct Unfolded {
+  generation: u64,
+  wants: BTreeSet<usize>,
+}
+
 struct Asking {
   guard: Guard,
   _key: Listening,
@@ -269,7 +280,7 @@ struct Asking {
   high: Signal<f32>,
   scrolls: Signal<bool>,
   unseen: Signal<Unseen>,
-  unfolded: Signal<BTreeSet<usize>>,
+  unfolded: Signal<Unfolded>,
   beside_the_buttons: Signal<f32>,
   watching: Watching,
   watching_the_buttons: Watching,
@@ -311,7 +322,7 @@ impl Component for Asking {
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
       unseen: Signal::new(Unseen::default()),
-      unfolded: ctx.signal(BTreeSet::new()),
+      unfolded: ctx.signal(Unfolded::default()),
       beside_the_buttons: Signal::new(0.0),
       watching: Watching::default(),
       watching_the_buttons: Watching::default(),
@@ -321,12 +332,9 @@ impl Component for Asking {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let approval = ctx.props::<Approval>().clone();
-    let (is_new, is_another) = self.guard.has_changed_to(&approval);
+    let (is_new, generation) = self.guard.has_changed_to(&approval);
     if is_new {
       self.scrolled.set_scroll_pending(0.0, 0.0);
-    }
-    if is_another && !self.unfolded.get_untracked().is_empty() {
-      self.unfolded.set(BTreeSet::new());
     }
     if is_new || !approval.takes(Press::Allow) {
       self.menu.close();
@@ -349,7 +357,7 @@ impl Component for Asking {
       let (beside, whole, buttons) = (self.beside_the_buttons.clone(), whole.clone(), buttons.clone());
       move || set(&beside, whole.width() - buttons.width())
     });
-    let body = self.body(ctx, &approval, below.is_some());
+    let body = self.body(ctx, &approval, below.is_some(), generation);
     let line = Row::new()
       .ref_element(whole)
       .width(ALL)
@@ -459,7 +467,7 @@ impl Asking {
     Some(before)
   }
 
-  fn body(&self, ctx: &mut Ctx, approval: &Approval, is_below: bool) -> Element {
+  fn body(&self, ctx: &mut Ctx, approval: &Approval, is_below: bool, generation: u64) -> Element {
     let (room, content, end) = (self.stop(ctx), ctx.element_ref(), self.guard.seen().end.clone());
     let words = Words::of(ctx);
     let look = ctx.theme().clone();
@@ -478,7 +486,7 @@ impl Asking {
       .flex_full(1.0, 0.0, Some(LEAST_BESIDE_THE_NAME))
       .with_children(wants.map(|(at, want)| match (&want.about, is_below) {
         (About::Message { words: text, end }, true) => message(&words, &mut texts, text, end.as_deref()).into(),
-        _ => Element::from(self.want(&words, &mut texts, approval, at, want)),
+        _ => Element::from(self.want(&words, &mut texts, approval, at, want, generation)),
       }))
       .child(Row::new().width(ALL).ref_element(end.clone()));
     let texts: Arc<[Placed]> = texts.all.into();
@@ -519,37 +527,47 @@ impl Asking {
     Element::from(body).id(approval.part("body"))
   }
 
-  fn want(&self, words: &Words, texts: &mut Texts, approval: &Approval, at: usize, want: &Want) -> Row {
+  fn want(
+    &self,
+    words: &Words,
+    texts: &mut Texts,
+    approval: &Approval,
+    at: usize,
+    want: &Want,
+    generation: u64,
+  ) -> Row {
     let look = texts.look.clone();
     let verb = Text::new(&want.verb).variant(Type::Label).color(Shade::Soft).nowrap();
     let verb = texts.in_front(Type::Label, in_line(verb));
     let mut shows = None;
     let mut placed = false;
     let (about, of): (Element, Type) = match &want.about {
-      About::Code(code) => {
-        let lines: Vec<&str> = code.split_inclusive('\n').collect();
-        if lines.len() <= 3 {
+      About::Code(code) => match folded_command(code) {
+        None => {
           let code = Pieces::from_the_left(words).of(code);
           (spelled(&look, &code, Type::Code, Shade::Text).into(), Type::Code)
-        } else {
+        }
+        Some((hidden, first, last)) => {
           placed = true;
-          let is_open = self.unfolded.get().contains(&at);
+          let open = self.unfolded.get();
+          let is_open = open.generation == generation && open.wants.contains(&at);
           let stop = self.stop(texts.ctx);
           let id = approval.part(&format!("more-{at}"));
           let unfolded = self.unfolded.clone();
           let toggle = Keys::of(texts.ctx).presses().once(&id, move || {
             unfolded.update(|open| {
-              if !open.remove(&at) {
-                open.insert(at);
+              if open.generation != generation {
+                *open = Unfolded::default();
+                open.generation = generation;
+              }
+              if !open.wants.remove(&at) {
+                open.wants.insert(at);
               }
             });
           });
           let (symbol, label) = match is_open {
             true => ("chevron-up", words.t("common.show_less")),
-            false => (
-              "chevron-down",
-              words.t_count("approval.show_more_lines", lines.len() - 3),
-            ),
+            false => ("chevron-down", words.t_count("approval.show_more_lines", hidden)),
           };
           let more: Element = rows::row(&label)
             .symbol(symbol)
@@ -568,9 +586,8 @@ impl Asking {
                 .child(more)
             }
             false => {
-              let first = format!("{}{}", lines[0], lines[1]);
-              let first = Pieces::from_the_left(words).of(&first);
-              let last = Pieces::from_the_left(words).of(lines[lines.len() - 1]);
+              let first = Pieces::from_the_left(words).of(first);
+              let last = Pieces::from_the_left(words).of(last);
               Column::new()
                 .width(ALL)
                 .padding_vertical(around(line(&look.typography_style(Type::Code.wrapped()))))
@@ -582,7 +599,7 @@ impl Asking {
           };
           (block.into(), Type::Code)
         }
-      }
+      },
       About::Typed(text) => {
         let text = Pieces::from_the_left(words).typed(text);
         (spelled(&look, &text, Type::Code, Shade::Text).into(), Type::Code)
@@ -1123,6 +1140,20 @@ impl<'w> Pieces<'w> {
       self.all.push(Piece::Text(std::mem::take(&mut self.text)));
     }
   }
+}
+
+fn folded_command(code: &str) -> Option<(usize, &str, &str)> {
+  let (mut lines, mut first_two, mut last) = (0usize, "", "");
+  let mut at = 0usize;
+  for line in code.split_inclusive('\n') {
+    lines += 1;
+    if lines <= 2 {
+      first_two = &code[..at + line.len()];
+    }
+    last = line;
+    at += line.len();
+  }
+  (lines > 3).then(|| (lines - 3, first_two, last))
 }
 
 fn says_empty_lines(words: &Words, many: usize) -> Arc<str> {
