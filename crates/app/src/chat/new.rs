@@ -14,6 +14,7 @@ use crate::chat::message_box::{MessageBox, MessageBoxProps};
 use crate::chat::refused::{Refused, RefusedProps};
 use crate::chat::under_box::{UnderBox, UnderBoxProps};
 use crate::desk::Desk;
+use crate::frame::room::Layout;
 use crate::known::OpenChat;
 use crate::runner_gone::{RunnerLine, RunnerLineProps};
 
@@ -77,7 +78,7 @@ impl Component for NewChat {
       .justify(Justify::Center)
       .padding_horizontal(BESIDE)
       .padding_bottom(Space::Sm)
-      .ref_element(self.desk.side.lines().clone())
+      .ref_element(Layout::of(ctx).over_anchor().clone())
       .child(middle)
   }
 }
