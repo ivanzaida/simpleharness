@@ -1,6 +1,6 @@
 mod parse;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 use std::path::{Component, Path};
 
@@ -71,6 +71,28 @@ impl Tool for ApplyPatch {
 
   fn changes_files(&self) -> bool {
     true
+  }
+
+  fn named_keys(&self, call: &Call) -> Vec<String> {
+    let Ok(Arguments { patch }) = arguments(call.arguments) else {
+      return Vec::new();
+    };
+    let Ok(sections) = parse(&patch) else { return Vec::new() };
+    let mut found = BTreeSet::new();
+    for section in &sections {
+      let to = match &section.what {
+        What::Update { to, .. } => *to,
+        _ => None,
+      };
+      for path in std::iter::once(section.path).chain(to) {
+        if let Ok(place) = call.workspace.find(path)
+          && place.holds_keys()
+        {
+          found.insert(place.shown);
+        }
+      }
+    }
+    found.into_iter().collect()
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {

@@ -12,13 +12,15 @@ use jiff::ZonedDateTime;
 use serde_json::Value;
 use simpleharness_link::scripts::{NotNamed, Script};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use tokio_util::task::task_tracker::TaskTrackerToken;
 
 use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, plain, shortened};
-use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
+use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
@@ -51,6 +53,8 @@ pub struct Desk {
   changers: Arc<Mutex<Vec<Weak<tokio::sync::Mutex<()>>>>>,
   changing_folder: Changer,
   worktree: Mutex<Option<Worktree>>,
+  /// Of all the agents of the chat. Always closed, so that it can be waited for at any time.
+  working: TaskTracker,
   log: Arc<Mutex<ToolLog>>,
   changes: Changes,
   is_of_a_helper: bool,
@@ -64,6 +68,8 @@ enum Allowed {
 
 impl Desk {
   pub fn open(setup: Setup) -> io::Result<Arc<Self>> {
+    let working = TaskTracker::new();
+    working.close();
     let workspace = Workspace::open(&setup.workspace, &setup.trusted, setup.data.as_deref())?;
     Ok(Arc::new(Self {
       changing_folder: door_of(workspace.root()),
@@ -71,6 +77,7 @@ impl Desk {
       approval: Arc::new(Approval::new(setup.mode, setup.questions)),
       changers: Arc::default(),
       worktree: Mutex::default(),
+      working,
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
       is_of_a_helper: false,
@@ -87,6 +94,7 @@ impl Desk {
       approval: self.approval.clone(),
       changers: self.changers.clone(),
       worktree: Mutex::default(),
+      working: self.working.clone(),
       log: self.log.clone(),
       changes: self.changes.clone(),
       is_of_a_helper: true,
@@ -113,6 +121,11 @@ impl Desk {
   /// and commit it to the branch of the project. So nothing is changed there any more.
   pub fn works_in_worktree(&self, top: PathBuf, mark: String) {
     *self.worktree.lock().unwrap_or_else(PoisonError::into_inner) = Some(Worktree { top, mark });
+  }
+
+  /// A call that was given up can still let go of what it holds, such as a key. It is over once its end is in the log.
+  pub(crate) async fn at_rest(&self) {
+    self.working.wait().await;
   }
 
   fn has_its_worktree(&self) -> Result<(), String> {
@@ -492,7 +505,11 @@ impl Visit {
       call: call.clone(),
       through_call_tool: self.called != call.tool,
       decided: None,
-      keys: said.iter().flat_map(|(asked, _)| with_keys(&asked.needs)).collect(),
+      keys: said
+        .iter()
+        .flat_map(|(asked, _)| with_keys(&asked.needs).chain(asked.keys.iter().cloned()))
+        .collect(),
+      actions: Actions::default(),
     };
     let allowed = match said {
       Some((_, Err(no))) => {
@@ -512,21 +529,28 @@ impl Visit {
     let changes_files = tool.as_ref().is_ok_and(|tool| tool.changes_files());
     let told_of = uses.and_then(|uses| self.place_told_of(uses, call, changes_files));
     let workspace = &self.door.desk.workspace;
+    let mut named_keys = BTreeSet::new();
     let plan = tool.and_then(|tool| {
       if tool.changes_files() {
         self.door.desk.has_its_worktree()?;
       }
-      tool.plan(&Call {
+      let tool_call = Call {
         id: &call.id,
         who: &self.who,
         account: self.account.as_deref(),
         arguments: &call.arguments,
         workspace,
+        actions: &about.actions,
         known: &known,
         given_up: &self.given_up,
         asked_at: &self.asked_at,
         script: uses,
-      })
+      };
+      let plan = tool.plan(&tool_call)?;
+      if matches!(&plan.act, Act::Change { .. }) {
+        named_keys.extend(tool.named_keys(&tool_call));
+      }
+      Ok(plan)
     });
     let Plan { mut needs, act } = match plan {
       Ok(plan) => plan,
@@ -542,8 +566,15 @@ impl Visit {
         }
       }
     };
+    about.keys.extend(named_keys);
     let (act, changes) = match act {
-      Act::Change { changes, answer } => (Err(answer), changes),
+      Act::Change { changes, answer } => {
+        if changes.is_empty() {
+          // A write that changes nothing lists no `Need::Change`, so only its path names the file it was about.
+          about.keys.extend(self.path_with_keys(&call.arguments));
+        }
+        (Err(answer), changes)
+      }
       act => (Ok(act), Vec::new()),
     };
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
@@ -581,13 +612,9 @@ impl Visit {
         Verdict::Runs(_) if !can_change => return Next::Wait,
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
-          return Next::Ask(Request::new(
-            ToolCall::clone(call),
-            needs,
-            changes,
-            offers,
-            workspace.root(),
-          ));
+          return Next::Ask(
+            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root()).with_keys(about.keys.clone()),
+          );
         }
         Verdict::Refuses(why) => {
           self.aside().why_not = Some(WhyNot::Denied(why.into()));
@@ -622,6 +649,7 @@ impl Visit {
               about,
               files_with_keys,
               answer: Some(ToolAnswer::failed("The call was stopped before it was over.")),
+              works: self.door.desk.working.token(),
             };
             Next::Run(work, open)
           }
@@ -731,12 +759,15 @@ impl Visit {
     self.logged(about, ToolAnswer::failed(refusal))
   }
 
+  fn path_with_keys(&self, arguments: &Value) -> Option<String> {
+    let path = arguments["path"].as_str()?;
+    let place = self.door.desk.workspace.find(path).ok()?;
+    place.holds_keys().then_some(place.shown)
+  }
+
   /// Its tool has not said which files it means, so every word in its texts that could name one counts.
   fn mentioned_with_keys(&self, arguments: &Value) -> BTreeSet<String> {
-    let path = arguments["path"].as_str();
-    let place = path.and_then(|path| self.door.desk.workspace.find(path).ok());
-    let place = place.filter(Place::holds_keys).map(|place| place.shown);
-    let mut found = BTreeSet::from_iter(place);
+    let mut found = BTreeSet::from_iter(self.path_with_keys(arguments));
     let mut values = vec![arguments];
     while let Some(value) = values.pop() {
       match value {
@@ -850,6 +881,7 @@ impl Asks {
       through_call_tool: self.visit.called != self.call.tool,
       decided: Some(decided),
       keys: BTreeSet::new(),
+      actions: Actions::default(),
     };
     let record = Record::on_the_way(&self.visit.who, &about, need.logged());
     match self.visit.door.desk.log().append(&record, || Ok(())) {
@@ -869,6 +901,7 @@ struct Open {
   about: About,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
   answer: Option<ToolAnswer>,
+  works: TaskTrackerToken,
 }
 
 impl Open {
@@ -900,11 +933,16 @@ impl Drop for Open {
     let Some(answer) = self.answer.take() else { return };
     let files = std::mem::take(&mut *self.files_with_keys.lock().unwrap_or_else(PoisonError::into_inner));
     self.about.keys.extend(files);
-    let record = Record::new(&self.visit.who, &self.about, &answer, Vec::new());
-    // The call has happened, so the agent gets its answer whatever becomes of this record.
-    if let Err(NotDone::Record(error)) = self.visit.door.desk.log().append(&record, || Ok(())) {
-      tracing::error!(%error, tool = self.about.call.tool, "the end of a call could not be logged");
-    }
+    let mut record = Record::new(&self.visit.who, &self.about, &answer, Vec::new());
+    let (desk, works) = (self.visit.door.desk.clone(), self.works.clone());
+    self.about.actions.at_the_end(move |actions| {
+      record.actions = actions;
+      // The call has happened, so the agent gets its answer whatever becomes of this record.
+      if let Err(NotDone::Record(error)) = desk.log().append(&record, || Ok(())) {
+        tracing::error!(%error, tool = record.tool, "the end of a call could not be logged");
+      }
+      drop(works);
+    });
   }
 }
 

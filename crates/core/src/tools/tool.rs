@@ -1,5 +1,6 @@
+use std::mem::take;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use futures_util::future::BoxFuture;
 use jiff::ZonedDateTime;
@@ -11,6 +12,7 @@ use super::approval::Need;
 use super::change::FileChange;
 use super::door::Asks;
 use super::path::{Place, Workspace};
+use crate::hands::Did;
 use crate::question::Who;
 use crate::scripts::uses::Uses;
 
@@ -31,6 +33,11 @@ pub trait Tool: Send + Sync + 'static {
     false
   }
 
+  /// Keys-holding files that a call names, also where its plan changes nothing there.
+  fn named_keys(&self, _call: &Call) -> Vec<String> {
+    Vec::new()
+  }
+
   /// It changes nothing, may block, and is asked again once the person has allowed the call. Until then nothing may be
   /// told of what is outside the workspace: what a tool reads for the model, it reads in [`Act::Look`] or [`Act::Run`].
   fn plan(&self, call: &Call) -> Result<Plan, String>;
@@ -44,6 +51,7 @@ pub struct Call<'a> {
   pub account: Option<&'a str>,
   pub arguments: &'a Value,
   pub workspace: &'a Workspace,
+  pub actions: &'a Actions,
   pub(super) known: &'a dyn Fn(&Place) -> Option<String>,
   /// A plan that takes its time ends with it.
   pub given_up: &'a CancellationToken,
@@ -58,6 +66,46 @@ impl Call<'_> {
   /// The hash of the file as this agent last saw it.
   pub fn known(&self, place: &Place) -> Option<String> {
     (self.known)(place)
+  }
+}
+
+/// The record of the call has what is noted here. It is written once the last clone is gone, so a tool that is stopped
+/// can keep one until it knows what was still done.
+#[derive(Clone, Default)]
+pub struct Actions(Arc<Noted>);
+
+#[derive(Default)]
+struct Noted(Mutex<(Vec<Did>, Option<End>)>);
+
+type End = Box<dyn FnOnce(Vec<Did>) + Send>;
+
+impl Actions {
+  pub fn note(&self, did: Did) {
+    self.0.lock().0.push(did);
+  }
+
+  pub(super) fn so_far(&self) -> Vec<Did> {
+    self.0.lock().0.clone()
+  }
+
+  /// `end` must not hold a clone of this, or it never comes.
+  pub(super) fn at_the_end(&self, end: impl FnOnce(Vec<Did>) + Send + 'static) {
+    self.0.lock().1 = Some(Box::new(end));
+  }
+}
+
+impl Noted {
+  fn lock(&self) -> MutexGuard<'_, (Vec<Did>, Option<End>)> {
+    self.0.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+impl Drop for Noted {
+  fn drop(&mut self) {
+    let (did, end) = take(&mut *self.lock());
+    if let Some(end) = end {
+      end(did);
+    }
   }
 }
 

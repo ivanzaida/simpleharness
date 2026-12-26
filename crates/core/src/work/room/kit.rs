@@ -107,6 +107,8 @@ pub struct Kit {
   skill: Arc<Skill>,
   roles: RwLock<Roles>,
   tools: Arc<dyn Shelf>,
+  /// The same ones for a helper with a folder of its own: what they keep is kept for the chat.
+  more_tools: Vec<Arc<dyn Tool>>,
   /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
   saved: Mutex<Vec<PathBuf>>,
 }
@@ -146,7 +148,9 @@ impl Kit {
       let skill = Arc::new(Skill::new(skills::Found::default()));
       let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
-      let tools = tools(&parts, questions.clone(), &tasks, shells.clone(), &browser, &skill);
+      let more_tools: Vec<_> = parts.more_tools.iter().map(|new| new()).collect();
+      let mut tools = tools(&parts, questions.clone(), &tasks, shells.clone(), &browser, &skill);
+      tools.extend(more_tools.iter().cloned());
       Ok(Arc::new(Self {
         chat: chat.id,
         project: chat.project,
@@ -160,6 +164,7 @@ impl Kit {
         skill,
         roles: RwLock::default(),
         tools: Arc::new(tools),
+        more_tools,
         saved: Mutex::default(),
         parts,
       }))
@@ -488,7 +493,8 @@ impl Kit {
     });
     let (desk, skill) = made.await?;
     let (questions, shells) = (self.questions.clone(), self.shells.clone());
-    let tools = tools(&self.parts, questions, &self.tasks, shells, &self.browser, &skill);
+    let mut tools = tools(&self.parts, questions, &self.tasks, shells, &self.browser, &skill);
+    tools.extend(self.more_tools.iter().cloned());
     Ok(Workplace {
       desk,
       worktree,
