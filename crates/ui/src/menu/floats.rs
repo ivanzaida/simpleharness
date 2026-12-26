@@ -28,6 +28,12 @@ const BESIDE_THE_BAR: Space = Space::Lg;
 
 type Page = Option<Arc<str>>;
 
+#[derive(Clone, Copy)]
+enum Side {
+  Above,
+  Below,
+}
+
 #[derive(Clone)]
 struct InMenus(Vec<SignalId>);
 
@@ -41,8 +47,10 @@ pub(super) struct Floats {
   moved: Signal<f32>,
   watched: Mutex<Option<RectObserver>>,
   shown_before: Mutex<Option<Page>>,
+  opened_on: Arc<Mutex<Option<Side>>>,
   back: Arc<Mutex<Option<Does>>>,
   has_focus: Ref<bool>,
+  _placed: RectObserver,
 }
 
 impl Component for Floats {
@@ -54,8 +62,16 @@ impl Component for Floats {
     let handle = ctx.props::<Menu>().handle.clone();
     handle.stands_in(around.map(|InMenus(menus)| menus).unwrap_or_default());
     ctx.provide(InMenus(handle.and_around()));
+    let (beside, opened_on) = (Beside::provide(ctx), Arc::<Mutex<Option<Side>>>::default());
+    let placed = beside.frame().add_rect_observer_before_paint({
+      let (button, opened_on) = (handle.button.clone(), opened_on.clone());
+      move |lines| {
+        let side = if lines.y < button.y() { Side::Above } else { Side::Below };
+        lock(&opened_on).get_or_insert(side);
+      }
+    });
     Self {
-      beside: Beside::provide(ctx),
+      beside,
       keys: Keys::of(ctx),
       focus: ctx.focus_handle(),
       is_in_menu,
@@ -63,8 +79,10 @@ impl Component for Floats {
       moved: Signal::new(0.0),
       watched: Mutex::default(),
       shown_before: Mutex::default(),
+      opened_on,
       back: Arc::default(),
       has_focus: Ref::new(false),
+      _placed: placed,
       handle,
     }
   }
@@ -77,7 +95,12 @@ impl Component for Floats {
     let menu = ctx.props::<Menu>().clone();
     let handle = menu.handle.clone();
     let heights = handle.heights.get_or_init(Heights::new);
-    let placement = menu.placement.unwrap_or(Placement::BottomStart);
+    let side = lock(&self.opened_on).filter(|_| menu.stays_on_its_side);
+    let placement = match side {
+      Some(Side::Above) => Placement::TopStart,
+      Some(Side::Below) => Placement::BottomStart,
+      None => menu.placement.unwrap_or(Placement::BottomStart),
+    };
     let leaves_focus = menu.leaves_focus;
     let offset = menu.offset.unwrap_or(Offset {
       // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
@@ -90,6 +113,7 @@ impl Component for Floats {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
       let _ = Element::from(menu.within(0.0, Free::NOTHING, heights, false));
       *lock(&self.shown_before) = None;
+      *lock(&self.opened_on) = None;
       *lock(&self.watched) = None;
       // Opened from elsewhere, it leads back there, which lurq does.
       if handle.was_closed_with_esc() && handle.is_pressed.swap(false, Ordering::Relaxed) {
@@ -147,7 +171,7 @@ impl Component for Floats {
         }
       });
     let free = Free::of(ctx);
-    let room = self.room(free, &handle, offset.away).min(menu.highest);
+    let room = self.room(free, &handle, offset.away, side).min(menu.highest);
     // The reference of `content` is another one with each page.
     let lines = Column::new()
       .align_items(Alignment::Stretch)
@@ -249,7 +273,7 @@ impl Floats {
       .on_focus(move || focus.focus(&content))
   }
 
-  fn room(&self, free: Free, handle: &Handle, away: f32) -> f32 {
+  fn room(&self, free: Free, handle: &Handle, away: f32, side: Option<Side>) -> f32 {
     if handle.at.get().is_some() {
       return free.whole();
     }
@@ -261,7 +285,11 @@ impl Floats {
         .button
         .add_rect_observer_before_paint(move |button| set(&moved, button.y))
     });
-    free.beside(&handle.button, away)
+    match side {
+      Some(Side::Above) => free.above(&handle.button, away),
+      Some(Side::Below) => free.below(&handle.button, away),
+      None => free.beside(&handle.button, away),
+    }
   }
 }
 
@@ -289,14 +317,17 @@ impl Free {
   }
 
   fn beside(self, button: &ElementRef, away: f32) -> f32 {
-    let above = self.above(button, away);
-    let button = button.bounds();
-    let below = self.bottom - button.y - button.height - away;
+    let (above, below) = (self.above(button, away), self.below(button, away));
     above.max(below).min(self.whole())
   }
 
   fn above(self, button: &ElementRef, away: f32) -> f32 {
     button.bounds().y - away - self.top
+  }
+
+  fn below(self, button: &ElementRef, away: f32) -> f32 {
+    let button = button.bounds();
+    self.bottom - button.y - button.height - away
   }
 }
 

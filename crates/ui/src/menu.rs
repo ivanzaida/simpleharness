@@ -177,6 +177,7 @@ pub fn menu(handle: &Handle) -> Menu {
     offset: None,
     highest: f32::INFINITY,
     enough_above: f32::INFINITY,
+    stays_on_its_side: false,
     page: None,
     back: None,
     begins_at: None,
@@ -192,6 +193,7 @@ pub(crate) fn over_a_field(id: &str, handle: &Handle, keys: &MenuKeys, width: f3
     .width(width)
     .placement(Placement::TopStart)
     .offset(0.0, Space::Sm.px())
+    .stays_on_its_side()
     .leaves_focus(keys)
 }
 
@@ -214,6 +216,7 @@ pub struct Menu {
   offset: Option<Offset>,
   highest: f32,
   enough_above: f32,
+  stays_on_its_side: bool,
   page: Option<Arc<str>>,
   back: Option<Does>,
   begins_at: Option<ElementRef>,
@@ -279,6 +282,12 @@ impl Menu {
   /// Heeded only in a second menu, which otherwise opens wherever there is more room.
   pub fn enough_above(mut self, enough: f32) -> Self {
     self.enough_above = enough;
+    self
+  }
+
+  /// Heeded only in a menu that opens above its button or below it, flush with its start.
+  fn stays_on_its_side(mut self) -> Self {
+    self.stays_on_its_side = true;
     self
   }
 

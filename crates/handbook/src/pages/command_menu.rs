@@ -95,7 +95,12 @@ fn right_away() -> Vec<Row> {
     ),
     acts("model", "bot", "Choose agent, model and effort", Ends::Nothing),
     acts("mode", "shield", "Choose what agents may do", Ends::Nothing),
-    acts("usage", "gauge", "Show what is used and left", says("week 61%")),
+    acts(
+      "usage",
+      "gauge",
+      "Open the accounts, each with what is used or left",
+      says("week 61%"),
+    ),
     acts("changes", "file-diff", "Show what was changed", Ends::Nothing),
     acts("search", "search", "Find a chat", Ends::Keys("Ctrl+K")),
     acts("servers", "plug", "Open the settings of MCP servers", Ends::Nothing),
@@ -202,6 +207,14 @@ impl Commands for Practice {
         id: command.id,
       })
     })
+  }
+
+  fn why_not(&self, _: &mut Ctx, id: &str) -> Option<Arc<str>> {
+    let mut all = commands(with_message()).into_iter().chain(commands(right_away()));
+    match all.find(|command| *command.id == *id)?.ends {
+      Ends::WhyNot(why) => Some(why),
+      _ => None,
+    }
   }
 
   fn becomes(&self, _: &str) -> Arc<str> {
