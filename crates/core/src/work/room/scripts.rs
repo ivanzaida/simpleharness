@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::thread;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -78,13 +79,6 @@ impl Runs {
     self.all.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  fn begin(&self, run: u64, stop: CancellationToken, work: impl Future<Output = ()> + Send + 'static) {
-    let task = AbortOnDropHandle::new(tokio::spawn(work));
-    let mut all = self.all();
-    all.retain(|_, run| !run.task.is_finished());
-    all.insert(run, Run { stop, task });
-  }
-
   /// Comes back when the end of each is in the chat.
   pub async fn stop(&self) {
     let all = std::mem::take(&mut *self.all());
@@ -103,33 +97,29 @@ impl Room {
     let loaded = self.load(&name, &file).await.map_err(refused)?;
     let by = begun(&self.kit.settings(), with)?;
     let text = message.text;
-    let begins = self.chat.begins_run(name, loaded.whose, file.clone(), text.clone());
-    let script = begins.await.map_err(of_chat)?;
-    let (run, stop) = (script.run, CancellationToken::new());
-    let begins = Begins {
-      room: self.me.clone(),
-      chat: self.chat.clone(),
-      kit: self.kit.clone(),
-      with: with.clone(),
-      script,
-      file,
-      text,
-      by,
+    let run = {
+      // In one go, or a stop could miss it, and a window that goes away could leave a run that never ends.
+      let mut all = self.scripts.all();
+      all.retain(|_, run| !run.task.is_finished());
+      let begins = self.chat.begins_run(name, loaded.whose, file.clone(), text.clone());
+      let script = begins.map_err(of_chat)?;
+      let (run, stop) = (script.run, CancellationToken::new());
+      let begins = Begins {
+        room: self.me.clone(),
+        chat: self.chat.clone(),
+        kit: self.kit.clone(),
+        with: with.clone(),
+        script,
+        file,
+        text,
+        by,
+      };
+      let task = begins.in_turn(self.scripts.turn.clone(), stop.clone());
+      let task = AbortOnDropHandle::new(tokio::spawn(task));
+      all.insert(run, Run { stop, task });
+      run
     };
-    let (turn, stopped) = (self.scripts.turn.clone(), stop.clone());
-    self.scripts.begin(run, stop, async move {
-      let chat = begins.chat.clone();
-      let work = async {
-        let _turn = turn.lock_owned().await;
-        begins.run().await
-      };
-      let ended = tokio::select! {
-        biased;
-        () = stopped.cancelled() => ScriptEnded::Stopped,
-        ended = work => ended,
-      };
-      chat.ends_run(run, ended);
-    });
+    self.chat.run_is_saved(run).await;
     Ok(())
   }
 
@@ -180,8 +170,38 @@ struct Begins {
   by: Begun,
 }
 
+/// A run has an end in the chat whatever happens to it.
+struct Ends {
+  chat: Arc<Chat>,
+  run: u64,
+}
+
+impl Drop for Ends {
+  fn drop(&mut self) {
+    let ended = match thread::panicking() {
+      true => ScriptEnded::Unusable(fault().told),
+      false => ScriptEnded::Stopped,
+    };
+    self.chat.ends_run(self.run, ended);
+  }
+}
+
 impl Begins {
-  /// Dropping it ends all that the command does.
+  async fn in_turn(self, turn: Arc<tokio::sync::Mutex<()>>, stop: CancellationToken) {
+    let ends = Ends {
+      chat: self.chat.clone(),
+      run: self.script.run,
+    };
+    let work = async {
+      let _turn = turn.lock_owned().await;
+      self.run().await
+    };
+    // A stop drops the work, and with that all it does.
+    if let Some(ended) = stop.run_until_cancelled(work).await {
+      ends.chat.ends_run(ends.run, ended);
+    }
+  }
+
   async fn run(self) -> ScriptEnded {
     // Only now, for the one before it can have run for an hour. From here on nobody looks at the files again.
     let loaded = match load(&self.kit, &self.script.name, &self.file).await {
@@ -241,19 +261,25 @@ impl Begins {
     let since = allowed.map(|allowed| (uses.new_since(&allowed.uses), allowed.uses.new_since(&uses)));
     let desk = self.kit.desk.clone();
     let trusted_folders = desk.workspace().trusted().len() as u64;
-    let counted = spawn_blocking(move || {
-      let wants = |uses: &Uses| {
-        let mut wants = uses.wants();
-        count(desk.workspace(), &mut wants);
-        wants
-      };
-      let since = since.map(|(new, gone)| Since {
-        new: wants(&new),
-        gone: wants(&gone),
-      });
-      (wants(&uses), since)
+    let mut since = since.map(|(new, gone)| Since {
+      new: new.wants(),
+      gone: gone.wants(),
     });
-    let (wants, since) = counted.await.unwrap_or_default();
+    let mut wants = uses.wants();
+    // If it breaks, the question still says all that the command wants.
+    let mut counted = (wants.clone(), since.clone());
+    let counted = spawn_blocking(move || {
+      let (wants, since) = &mut counted;
+      count(desk.workspace(), wants);
+      if let Some(Since { new, gone }) = since {
+        count(desk.workspace(), new);
+        count(desk.workspace(), gone);
+      }
+      counted
+    });
+    if let Ok(counted) = counted.await {
+      (wants, since) = counted;
+    }
     ToRun {
       file: loaded.file.clone(),
       wants,

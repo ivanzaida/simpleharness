@@ -774,7 +774,8 @@ async fn script_is_refused_where_it_cannot_run_and_nothing_of_it_is_in_the_chat(
 async fn begun(chat: ChatId, office: &Office) -> (Script, u64) {
   let chat = office.parts.chats.chat(chat).await.unwrap();
   let begun = chat.begins_run("tidy".into(), Whose::Project, r"C:\a.js".into(), "/tidy now".into());
-  let script = begun.await.unwrap();
+  let script = begun.unwrap();
+  chat.run_is_saved(script.run).await;
   let run = script.run;
   (script, run)
 }
@@ -934,4 +935,27 @@ async fn script_is_over_when_all_is_done_that_it_began() {
   allows(&room, &mut screen, Allows::Once).await;
   assert!(shows(&mut screen).await.is_empty());
   assert_eq!(fs::read_to_string(office.path("app/out.txt")).unwrap(), "a");
+}
+
+#[tokio::test]
+async fn script_has_an_end_when_its_room_goes_away() {
+  let office = Office::new(&[]).await;
+  write(&office, "spin", "export default () => { while (true); };");
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/spin").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  screen
+    .until(|what| {
+      matches!(
+        what,
+        What::OfScript {
+          what: ScriptNews::Starts,
+          ..
+        }
+      )
+    })
+    .await;
+  drop(room);
+  assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped);
 }

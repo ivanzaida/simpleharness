@@ -75,7 +75,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 
-There are commands in JavaScript as well. Each asks before it runs for the first time:
+There are commands in JavaScript as well, in the menu of `/` from task 110 on. Each asks before it runs for the first time:
 
 | Command | What there is to see |
 |---|---|
