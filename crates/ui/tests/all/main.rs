@@ -50,3 +50,4 @@ mod watching;
 mod window;
 mod woken;
 mod words;
+mod worktree;

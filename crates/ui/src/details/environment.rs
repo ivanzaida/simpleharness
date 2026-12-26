@@ -14,12 +14,22 @@ use crate::pane::{from_the_left, in_one_line};
 use crate::rows::{card, card_heading, row};
 use crate::theme::Shade;
 use crate::words;
+use crate::worktree::Branch;
+
+#[derive(Clone, PartialEq)]
+pub struct OwnWorktree {
+  /// Empty until it is made.
+  pub path: Arc<str>,
+  pub branch: Branch,
+}
 
 #[derive(Clone)]
 pub struct Environment {
   pub folder: Arc<str>,
   pub trusted: usize,
   pub branch: Option<Arc<str>>,
+  /// Then its branch stands in the place of `branch`.
+  pub worktree: Option<OwnWorktree>,
   /// The first one is named. `None` until it is known whether there are any.
   pub instructions: Option<Arc<[String]>>,
   pub on_press: OnPress,
@@ -28,7 +38,7 @@ pub struct Environment {
 impl PartialEq for Environment {
   fn eq(&self, other: &Self) -> bool {
     (&self.folder, self.trusted, &self.branch) == (&other.folder, other.trusted, &other.branch)
-      && self.instructions == other.instructions
+      && (&self.worktree, &self.instructions) == (&other.worktree, &other.instructions)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -73,9 +83,18 @@ impl Component for EnvironmentCard {
       .symbol("folder")
       .ref_element(self.folder.clone())
       .on_click(once("project-folder", Press::Project, &self.folder));
-    if !parent.is_empty() {
-      folder = folder.detail(in_one_line(parent));
-    }
+    folder = match &environment.worktree {
+      Some(OwnWorktree { path, .. }) => {
+        let folder = folder.detail(&*words.t("details.worktree"));
+        if path.is_empty() {
+          folder
+        } else {
+          folder.whole(in_one_line(path))
+        }
+      }
+      None if parent.is_empty() => folder,
+      None => folder.detail(in_one_line(parent)),
+    };
     let trusted = (environment.trusted > 0).then(|| {
       let says = words.t_count("details.trusted_folders", environment.trusted);
       row(&says)
@@ -84,8 +103,13 @@ impl Component for EnvironmentCard {
         .ref_element(self.trusted.clone())
         .on_click(once("trusted-folders", Press::Project, &self.trusted))
     });
-    let branch = environment.branch.as_deref();
-    let branch = branch.map(|branch| row(&in_one_line(branch)).id("branch").symbol("git-branch"));
+    let branch = match environment.worktree {
+      Some(OwnWorktree { branch, .. }) => Some(Element::from(branch)),
+      None => environment.branch.as_deref().map(|branch| {
+        let branch = row(&in_one_line(branch)).id("branch").symbol("git-branch");
+        branch.into()
+      }),
+    };
     let instructions = row(&words.t("details.instructions"))
       .id("instructions")
       .symbol("sticky-note");

@@ -353,6 +353,10 @@ impl Lane {
   }
 
   pub fn hands(&mut self, handed: &Handed) {
+    // The person has let it go on, and no agent has called for that.
+    if handed.call.is_empty() {
+      return;
+    }
     let calls = self.calls.get(&handed.call).map_or(&[][..], Vec::as_slice);
     let is_same = |place: &&usize| {
       let own = self.call(**place).and_then(|call| call.handed.as_ref());

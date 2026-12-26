@@ -15,7 +15,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{nothing, pane};
 use simpleharness_ui::picture::{self, OpenPicture};
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::words::split_path;
+use simpleharness_ui::words::{is_absolute, split_path};
 
 use crate::desk::Desk;
 use crate::place::Pane;
@@ -65,10 +65,14 @@ impl Component for File {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, OnePaneProps { chat, open, .. }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
     let ask = {
-      let (project, pane) = (chat.project.clone(), open.pane.clone());
+      let (chat, pane) = (chat.clone(), open.pane.clone());
       move || match &pane {
         Pane::File { path } => Some(Ask::File {
-          project: project.get_untracked()?,
+          // The worktrees lie in the project, so from there each whole path of a file in one is found.
+          project: match is_absolute(path) {
+            true => chat.project.get_untracked()?,
+            false => chat.folder_untracked()?,
+          },
           path: path.clone(),
         }),
         _ => None,

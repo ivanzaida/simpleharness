@@ -92,8 +92,8 @@ impl Component for Panes {
           Pane::Changes { .. } => ctx.mount_keyed::<Changes>("changes", props),
           Pane::Proposed { question } => ctx.mount_keyed::<Proposed>(&format!("proposed-{question}"), props),
           Pane::File { path } => {
-            let project = chat.project.get().unwrap_or_default();
-            ctx.mount_keyed::<File>(&format!("file-{path}-of-{project}"), props)
+            let folder = chat.folder().unwrap_or_default();
+            ctx.mount_keyed::<File>(&format!("file-{path}-of-{folder}"), props)
           }
           Pane::Helpers { .. } => ctx.mount_keyed::<Works>("helpers", props),
           Pane::Tasks { .. } => ctx.mount_keyed::<Works>("tasks", props),

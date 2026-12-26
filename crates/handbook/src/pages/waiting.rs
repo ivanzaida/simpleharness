@@ -80,6 +80,11 @@ fn draw(ctx: &mut Ctx) -> Element {
       ],
     ),
     (
+      "While the worktree of its chat is made",
+      "worktree",
+      vec![crlf(Goes::OnceItHasAWorktree)],
+    ),
+    (
       "With pictures, or only pictures, and while it goes",
       "pictures",
       vec![

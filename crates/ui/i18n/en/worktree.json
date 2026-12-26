@@ -1,0 +1,29 @@
+{
+  "being_made": "being made",
+  "commits": {
+    "one": "{{count}} commit",
+    "other": "{{count}} commits"
+  },
+  "copy_path": "Copy path",
+  "merged": "merged",
+  "more_files": {
+    "one": "{{count}} more file",
+    "other": "{{count}} more files"
+  },
+  "no_changes": "none by its tools",
+  "not_committed": {
+    "one": "{{count}} file not committed",
+    "other": "{{count}} files not committed"
+  },
+  "not_merged": "not merged",
+  "open_folder": "Open folder",
+  "read_as": "Branch {{branch}}",
+  "remove": "Remove worktree",
+  "restore": "Restore",
+  "restore_it": "Restore the worktree {{branch}}",
+  "show_changes": "Show changes",
+  "will_be_lost": {
+    "one": "{{count}} file is not committed and will be lost:",
+    "other": "{{count}} files are not committed and will be lost:"
+  }
+}

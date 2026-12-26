@@ -8,14 +8,15 @@ use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::messages::{Refusal, With};
-use simpleharness_link::turn::{FailureKind, ToolAnswer};
+use simpleharness_link::turn::{Failure, FailureKind, ToolAnswer};
 use simpleharness_link::woken::Held;
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::in_place_of_output;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::woken::{self as drawn, Press, Tells, Why};
+use simpleharness_ui::woken::{self as drawn, Press, Subject, Tells, Why};
 
 use super::end::again::{free_of_its_agent, is_used_up, model_in};
 use super::end::mended::is_mended;
@@ -25,7 +26,7 @@ use crate::desk::Desk;
 use crate::known::{Known, OpenChat};
 use crate::place::Pane;
 use crate::story::words::together;
-use crate::story::{Happened, Key, OfTask, Untold, Woken};
+use crate::story::{Happened, HelperEnded, Key, OfHelper, OfTask, Untold, Woken, WokenBy};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -47,8 +48,8 @@ impl Component for WokenLines {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let WokenLinesProps { chat, key, woken } = ctx.props::<WokenLinesProps>().clone();
-    let last = woken.tasks.len().saturating_sub(1);
-    let lines = woken.tasks.iter().enumerate().map(|(at, of)| {
+    let last = woken.by.len().saturating_sub(1);
+    let lines = woken.by.iter().enumerate().map(|(at, of)| {
       let props = OneProps {
         chat: chat.clone(),
         key,
@@ -56,8 +57,12 @@ impl Component for WokenLines {
         of: of.clone(),
         untold: woken.untold.clone().filter(|_| at == last),
       };
-      // The same task can stand there twice.
-      ctx.mount_keyed::<One>(&format!("{}-{}-{at}", of.task, of.begun), props)
+      // The same one can stand there twice.
+      let of = match of {
+        WokenBy::Task(of) => format!("{}-{}-{at}", of.task, of.begun),
+        WokenBy::Helper(of) => format!("helper-{}-{}-{at}", of.helper, of.begun),
+      };
+      ctx.mount_keyed::<One>(&of, props)
     });
     let lines: Vec<Element> = lines.collect();
     Column::new()
@@ -73,7 +78,7 @@ struct OneProps {
   chat: OpenChat,
   key: Key,
   at: usize,
-  of: OfTask,
+  of: WokenBy,
   untold: Option<Untold>,
 }
 
@@ -103,12 +108,19 @@ impl Component for One {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let OneProps { chat, key, at, of, .. } = ctx.props::<OneProps>().clone();
-    let (task, begun) = (of.task, of.begun);
-    let has_pane = {
-      let tasks = chat.tasks.clone();
-      ctx.memo(move || tasks.with(|tasks| tasks.iter().any(|own| (own.id, own.begun) == (task, begun))))
+    let (task, begun, has_pane, pane) = match &of {
+      WokenBy::Task(OfTask { task, begun, .. }) => {
+        let (task, begun, tasks) = (*task, *begun, chat.tasks.clone());
+        let is_there = move || tasks.with(|tasks| tasks.iter().any(|own| (own.id, own.begun) == (task, begun)));
+        (task, begun, ctx.memo(is_there), Pane::Tasks { task: Some(task) })
+      }
+      WokenBy::Helper(OfHelper { helper, begun, .. }) => {
+        let (helper, helpers) = (*helper, chat.helpers.clone());
+        let is_there = move || helpers.with(|helpers| helpers.iter().any(|own| own.number == helper));
+        let pane = Pane::Helpers { helper: Some(helper) };
+        (helper, *begun, ctx.memo(is_there), pane)
+      }
     };
-    let pane = Pane::Tasks { task: Some(task) };
     let is_in_pane = {
       let (side, pane) = (desk.side.clone(), pane.clone());
       ctx.memo(move || side.shows(&pane))
@@ -169,13 +181,39 @@ impl Component for One {
     } = ctx.props::<OneProps>().clone();
     let words = Words::of(ctx);
     let id = format!("woken-{key}-{at}");
-    let opens = match self.has_pane.get() {
-      true => Opens::Pane {
+    let opens = match (self.has_pane.get(), &of) {
+      (true, _) => Opens::Pane {
         is_open: self.is_in_pane.get(),
       },
-      false => Opens::Below {
+      (false, WokenBy::Task(_)) => Opens::Below {
         is_open: self.is_open.get(),
       },
+      (false, WokenBy::Helper(_)) => Opens::Nothing,
+    };
+    let untold = untold.map(|untold| self.untold(&words, &chat, key, &untold));
+    if untold.is_none() {
+      self.gives_the_focus_on();
+    }
+    let of = match of {
+      WokenBy::Task(of) => of,
+      WokenBy::Helper(of) => {
+        let line = drawn::Woken {
+          id: id.into(),
+          happened: self.became(&words, &of),
+          of: Subject::Helper {
+            name: of.name,
+            agent: of.agent,
+          },
+          opens,
+          untold,
+          on_press: self.on_press.clone(),
+        };
+        return Column::new()
+          .width(ALL)
+          .overflow_visible()
+          .ref_element(self.element.clone())
+          .child(Element::from(line));
+      }
     };
     let happened = match &of.happened {
       Happened::Ended {
@@ -192,10 +230,6 @@ impl Component for One {
         more: *more,
       },
     };
-    let untold = untold.map(|untold| self.untold(&words, &chat, key, &untold));
-    if untold.is_none() {
-      self.gives_the_focus_on();
-    }
     let below = (opens == Opens::Below { is_open: true }).then(|| {
       let output = format!("{id}-output");
       if of.printed.trim().is_empty() {
@@ -210,7 +244,7 @@ impl Component for One {
     });
     let line = drawn::Woken {
       id: id.into(),
-      command: of.command,
+      of: Subject::Command(of.command),
       happened,
       opens,
       untold,
@@ -231,6 +265,23 @@ impl Component for One {
 }
 
 impl One {
+  fn became(&self, words: &Words, of: &OfHelper) -> drawn::Happened {
+    let how = match &of.how {
+      HelperEnded::Done { after } => drawn::Became::Done { after: *after },
+      HelperEnded::StoppedByYou => drawn::Became::StoppedByYou,
+      HelperEnded::StoppedWithTheTurn => drawn::Became::StoppedWithTheTurn,
+      HelperEnded::CutOff => drawn::Became::CutOff,
+      HelperEnded::Failed(failure) => drawn::Became::Stopped {
+        why: why_stopped(words, &self.desk.clock, &of.agent, failure),
+      },
+    };
+    drawn::Happened::Became {
+      how,
+      commits: of.commits,
+      not_committed: of.not_committed,
+    }
+  }
+
   /// Once the agent has been told the button is gone, and lurq drops the focus with it.
   fn gives_the_focus_on(&self) {
     if self.button.focus_signal().get_untracked() {
@@ -305,6 +356,22 @@ impl One {
       (None, Some(model)) => words.t_args("woken_tasks.model_at_limit", [account, ("model", model)]),
       (None, None) => words.t_args("woken_tasks.at_limit", [account]),
     }
+  }
+}
+
+fn why_stopped(words: &Words, clock: &Clock, agent: &str, failure: &Failure) -> Arc<str> {
+  let FailureKind::AtLimit { until } = &failure.kind else {
+    return words.told(&failure.told).trim_end_matches('.').into();
+  };
+  let agent = ("agent", agent);
+  match until {
+    // Read by the minute only while it can still change what is said.
+    Some(until) if *until <= clock.now() => words.t_args("woken_tasks.agent_was_at_limit", [agent]),
+    Some(until) => {
+      let until = words.until(*until, clock.by_the_minute(), &clock.zone());
+      words.t_args("woken_tasks.agent_at_limit_until", [agent, ("until", &*until)])
+    }
+    None => words.t_args("woken_tasks.agent_at_limit", [agent]),
   }
 }
 

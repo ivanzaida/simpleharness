@@ -6,10 +6,12 @@ pub(crate) mod connection;
 mod looks;
 mod remembered;
 mod usage;
+mod worktrees;
 
 pub use busy::Busy;
 pub use changing::{Held, Is};
 pub use usage::{Room, allowances};
+pub use worktrees::{Again, Choice};
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -34,6 +36,7 @@ use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, dee
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
+use simpleharness_link::worktree::Worktree;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
@@ -69,6 +72,7 @@ struct Inner {
   line: connection::Line,
   open: chats::Open,
   asked: accounts::Asked,
+  worktrees: worktrees::OfRunner,
   looking: Mutex<Option<AbortOnDropHandle<()>>>,
   rules: Mutex<Vec<Effect>>,
 }
@@ -125,6 +129,7 @@ impl Known {
         line: connection::Line::default(),
         open: chats::Open::new(first),
         asked: accounts::Asked::default(),
+        worktrees: worktrees::OfRunner::default(),
         looking: Mutex::default(),
         rules: Mutex::default(),
       }
@@ -606,6 +611,8 @@ pub struct OpenParts {
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// Of a new chat, as the person has chosen it. Where it begins says `begins_in_worktree`.
+  pub in_worktree: Signal<Option<bool>>,
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
   pub editing: Signal<Option<Arc<Editing>>>,
@@ -849,6 +856,7 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
+      in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
       sending: Signal::new(false),
@@ -872,6 +880,27 @@ impl OpenChat {
 
   fn draft_with(&self, editing: Option<&Editing>) -> Draft {
     editing.map_or(&self.draft, |editing| &editing.draft).clone()
+  }
+
+  pub fn worktree(&self) -> Option<Worktree> {
+    self
+      .listed
+      .with(|listed| listed.as_ref()?.chat.worktree.as_deref().cloned())
+  }
+
+  /// Where its agents work: its project, or its worktree once that is made.
+  pub fn folder(&self) -> Option<String> {
+    let project = self.project.get();
+    let made = self.worktree().map(|worktree| worktree.folder);
+    made.filter(|folder| !folder.is_empty()).or(project)
+  }
+
+  pub fn folder_untracked(&self) -> Option<String> {
+    let made = self.listed.with_untracked(|listed| {
+      let worktree = listed.as_ref()?.chat.worktree.as_ref()?;
+      (!worktree.folder.is_empty()).then(|| worktree.folder.clone())
+    });
+    made.or_else(|| self.project.get_untracked())
   }
 
   pub fn is_shown(&self) -> bool {

@@ -12,7 +12,7 @@ use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::{Justify, ShrinkLimit};
 use lurq::node::border::Border;
-use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, IntoMouseEventHandler, Style};
+use lurq::node::{BackgroundColor, CursorIcon, Element, EventHandler, FocusGroup, IntoMouseEventHandler, Style};
 use lurq::ui::{Button, ButtonSize};
 use simpleharness_link::changes::Lines;
 
@@ -326,8 +326,9 @@ impl From<Entry> for Element {
     values.extend(entry.mark.map(Element::from));
     let has_controls = !entry.controls.is_empty();
     if has_controls {
-      // lurq tells the row of a press on what is in it.
+      // lurq tells the row of a press on what is in it. The arrows go from row to row.
       let controls = components::Row::new()
+        .focus_group(FocusGroup::none())
         .spacing(Space::Xs)
         .align_items(Alignment::Center)
         .cursor(CursorIcon::Default)

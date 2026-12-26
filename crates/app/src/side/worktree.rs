@@ -1,0 +1,410 @@
+use std::mem;
+use std::sync::{Arc, Mutex};
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::{Memo, Signal};
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_link::changes::Edited;
+use simpleharness_link::chat::Now;
+use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::visible::written_out;
+use simpleharness_link::worktree::{
+  self as link, Beginning, Busy, Contents, Look, Obstacle, Stage, Stand, Worktree, WorktreeId,
+};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::menu::Handle;
+use simpleharness_ui::pane::Room;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::worktree::{Branch, Pick, Picks, Stands, branch_menu};
+
+use crate::desk::Desk;
+use crate::errand::Errand;
+use crate::known::{Again, OpenChat, lock};
+use crate::place::{Dialog, Pane};
+use crate::story::Helper;
+
+const LETTERS_OF_A_COMMIT: usize = 7;
+
+pub fn short(commit: &str) -> &str {
+  commit.get(..LETTERS_OF_A_COMMIT).unwrap_or(commit)
+}
+
+pub fn whole(number: u64) -> usize {
+  usize::try_from(number).unwrap_or(usize::MAX)
+}
+
+/// The branch, or the commit if it was at none.
+pub fn from(beginning: &Beginning) -> Option<Arc<str>> {
+  let at = beginning.branch.as_deref().unwrap_or_else(|| short(&beginning.commit));
+  (!at.is_empty()).then(|| at.into())
+}
+
+pub fn began(words: &Words, beginning: &Beginning) -> Option<Arc<str>> {
+  let (branch, commit) = (beginning.branch.as_deref(), short(&beginning.commit));
+  match (branch, commit) {
+    (Some(branch), "") => Some(branch.into()),
+    (Some(branch), commit) => Some(words.t_args("worktrees.began", [("branch", branch), ("commit", commit)])),
+    (None, _) => from(beginning),
+  }
+}
+
+/// An agent can have gone to another branch than its own, or to none.
+pub fn name(worktree: &Worktree, look: Option<&Look>) -> Arc<str> {
+  let contents = look.and_then(|look| match &look.stand {
+    Stand::There(contents) => Some(contents),
+    _ => None,
+  });
+  match contents {
+    Some(Contents {
+      branch: Some(branch), ..
+    }) => branch.as_str().into(),
+    Some(Contents { commit, .. }) if !commit.is_empty() => short(commit).into(),
+    _ => worktree.branch.as_str().into(),
+  }
+}
+
+pub fn why_not(words: &Words, obstacle: &Obstacle) -> Arc<str> {
+  match obstacle {
+    Obstacle::GitNotInstalled => words.t("worktrees.obstacle.no_git"),
+    Obstacle::NoRepository => words.t("worktrees.obstacle.no_repository"),
+    Obstacle::NoCommit { .. } => words.t("worktrees.obstacle.no_commit"),
+    Obstacle::Bare => words.t("worktrees.obstacle.bare"),
+    Obstacle::OfSomebodyElse { folder } => {
+      words.t_args("worktrees.obstacle.of_somebody_else", [("folder", written_out(folder))])
+    }
+    Obstacle::OnTheNetwork { file } => words.t_args("worktrees.obstacle.on_the_network", [("file", written_out(file))]),
+    Obstacle::ImpossibleName { name } => {
+      words.t_args("worktrees.obstacle.impossible_name", [("name", written_out(name))])
+    }
+    Obstacle::Fault { said } => words.t_args("worktrees.obstacle.fault", [("said", written_out(said.trim()))]),
+  }
+}
+
+/// What a look says beside the branch, and why nobody can say what is in there.
+fn stands(words: &Words, worktree: &Worktree, look: Option<&Look>, is_over: bool) -> (Stands, Option<Arc<str>>) {
+  let lost = |key, can_be_restored| Stands::Lost {
+    says: words.t(key),
+    can_be_restored,
+  };
+  match (worktree.stage, look.map(|look| &look.stand)) {
+    (Stage::Making, _) => (Stands::BeingMade, None),
+    (Stage::Wanted, _) | (Stage::Made, None | Some(Stand::NotMade)) => (Stands::NotKnown, None),
+    (Stage::Removed, _) | (_, Some(Stand::Gone)) => (lost("worktrees.gone", true), None),
+    (_, Some(Stand::Replaced)) => (lost("worktrees.replaced", true), None),
+    (_, Some(Stand::Forgotten { unseen: None })) => (lost("worktrees.forgotten", true), None),
+    (_, Some(Stand::Forgotten { unseen: Some(_) })) => {
+      let why = words.t("worktrees.lost_its_repository");
+      (lost("worktrees.forgotten", false), Some(why))
+    }
+    (_, Some(Stand::Unseen { why, .. } | Stand::Unknown(why))) => {
+      (lost("worktrees.unseen", false), Some(why_not(words, why)))
+    }
+    (_, Some(Stand::There(contents))) => (holds(contents, is_over), None),
+  }
+}
+
+fn holds(contents: &Contents, is_over: bool) -> Stands {
+  match (contents.unmerged, contents.commits, contents.uncommitted.count) {
+    (0, 0, 0) => Stands::Unchanged,
+    (0, 0, files) => Stands::NotCommitted(whole(files)),
+    (0, ..) => Stands::Merged,
+    _ if is_over => Stands::NotMerged,
+    (commits, ..) => Stands::Commits(whole(commits)),
+  }
+}
+
+pub fn busy(words: &Words, busy: Busy) -> Arc<str> {
+  match busy {
+    Busy::Making => words.t("worktrees.busy.making"),
+    Busy::Working => words.t("search.menu.still_working"),
+    Busy::WaitsForPerson => words.t("search.menu.waits_for_you"),
+    Busy::Commands(_) => words.t("search.menu.command_runs"),
+  }
+}
+
+#[derive(Clone)]
+pub struct Restoring {
+  desk: Desk,
+  chat: OpenChat,
+  errand: Errand,
+}
+
+impl Restoring {
+  fn restores(&self, id: WorktreeId) {
+    let (known, chat) = (self.desk.known.clone(), self.chat.clone());
+    let restores = async move {
+      let restored: Result<_, Refusal> = known.ask(Ask::RestoreWorktree(id)).await;
+      if let Err(refusal) = &restored {
+        chat.refused.set(Some(refusal.clone().into()));
+      }
+      known.looks_at_worktree(id, Again::AtOnce);
+      Ok(())
+    };
+    self.errand.run(&self.desk, restores, |()| {});
+  }
+}
+
+/// All that a row and its menu have in common for a chat and for a helper. `id` may change: the first message makes the worktree.
+pub struct OfWorktree {
+  desk: Desk,
+  chat: OpenChat,
+  id: Memo<Option<WorktreeId>>,
+  look: Signal<Option<Arc<Look>>>,
+  restoring: Restoring,
+  menu: Handle,
+  on_restore: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl OfWorktree {
+  /// `says_more` is read in an effect, and each change in it is a reason for a new look.
+  pub fn new<T: PartialEq + Clone + Send + Sync + 'static>(
+    ctx: &mut Ctx,
+    desk: &Desk,
+    chat: &OpenChat,
+    id: impl Fn() -> Option<WorktreeId> + Send + Sync + 'static,
+    says_more: impl Fn() -> T + Send + Sync + 'static,
+  ) -> Self {
+    let (id, says_more, menu) = (ctx.memo(id), ctx.memo(says_more), Handle::new(ctx));
+    // No memo, for which signal is read depends on `id`.
+    let look = ctx.signal(None);
+    ctx.on_effect({
+      let (known, id, look) = (desk.known.clone(), id.clone(), look.clone());
+      move || {
+        let now = id.get().and_then(|id| known.worktree(id).get());
+        set(&look, now);
+      }
+    });
+    ctx.on_effect({
+      let (desk, id) = (desk.clone(), id.clone());
+      move || {
+        says_more.with(|_| ());
+        if let Some(id) = id.get().filter(|_| desk.known.is_there()) {
+          desk.known.looks_at_worktree(id, Again::AfterARest);
+        }
+      }
+    });
+    ctx.on_effect({
+      let (desk, id, menu) = (desk.clone(), id.clone(), menu.clone());
+      let before = Mutex::new((false, desk.places.in_front().get_untracked()));
+      move || {
+        let now = (menu.is_open(), desk.places.in_front().get());
+        let before = mem::replace(&mut *lock(&before), now);
+        let comes = now.0 && !before.0 || now.1 && !before.1;
+        if let Some(id) = id.get().filter(|_| comes) {
+          desk.known.looks_at_worktree(id, Again::AtOnce);
+        }
+      }
+    });
+    let restoring = Restoring {
+      desk: desk.clone(),
+      chat: chat.clone(),
+      errand: Errand::default(),
+    };
+    let on_restore = {
+      let (restoring, id) = (restoring.clone(), id.clone());
+      Arc::new(move || {
+        if let Some(id) = id.get() {
+          restoring.restores(id);
+        }
+      })
+    };
+    Self {
+      desk: desk.clone(),
+      chat: chat.clone(),
+      id,
+      look,
+      restoring,
+      menu,
+      on_restore,
+    }
+  }
+
+  pub fn drawn(&self, words: &Words, of: &Of) -> (Branch, Option<Element>) {
+    let look = self.look.get();
+    let look = look.as_deref().filter(|look| Some(look.worktree.id) == self.id.get());
+    // What the list of chats says of it can be newer, and is there at once.
+    let worktree = of.worktree.as_ref().or(look.map(|look| &look.worktree));
+    let (stands, why) = match worktree {
+      Some(worktree) => stands(words, worktree, look, of.is_over),
+      None => (Stands::NotKnown, None),
+    };
+    let lines = look.and_then(|look| match &look.stand {
+      Stand::There(contents) => contents.lines,
+      _ => None,
+    });
+    let name = worktree
+      .map(|worktree| name(worktree, look))
+      .filter(|name| !name.is_empty())
+      .unwrap_or_else(|| of.name.clone());
+    let can_be_restored = matches!(
+      stands,
+      Stands::Lost {
+        can_be_restored: true,
+        ..
+      }
+    );
+    let has_menu = matches!(worktree, Some(worktree) if worktree.stage == Stage::Made) && !can_be_restored;
+    let menu = has_menu.then(|| {
+      let picks = self.menu.is_open().then(|| Picks {
+        changes: of.helper.map(|helper| self.first_change(helper).is_some()),
+        has_folder: true,
+        says: why,
+        not_to_be_removed: of.busy.or(look.and_then(|look| look.busy)).map(|own| busy(words, own)),
+      });
+      let folder = worktree.map(|worktree| worktree.folder.clone());
+      self.menu(words, &of.id, picks.as_ref(), of.helper, folder)
+    });
+    let branch = Branch {
+      id: of.id.clone(),
+      name,
+      from: worktree.and_then(|worktree| from(&worktree.from)),
+      began: worktree.and_then(|worktree| began(words, &worktree.from)),
+      stands,
+      lines: lines.filter(|_| of.helper.is_some()),
+      room: if of.helper.is_some() { Room::Pane } else { Room::Card },
+      menu: has_menu.then(|| self.menu.clone()),
+      is_restoring: self.restoring.errand.is_busy(),
+      on_restore: self.on_restore.clone(),
+    };
+    (branch, menu)
+  }
+
+  fn first_change(&self, helper: u32) -> Option<String> {
+    first_change(&self.chat.files.get(), helper)
+  }
+
+  fn menu(
+    &self,
+    words: &Words,
+    id: &str,
+    picks: Option<&Picks>,
+    helper: Option<u32>,
+    folder: Option<String>,
+  ) -> Element {
+    let (desk, chat, own) = (self.desk.clone(), self.chat.clone(), self.id.clone());
+    let files = self.chat.files.clone();
+    let on_select = move |pick| match pick {
+      Pick::ShowChanges => {
+        let file = helper.and_then(|helper| first_change(&files.get_untracked(), helper));
+        desk.side.open(Pane::Changes { file });
+      }
+      Pick::OpenFolder => {
+        if let Some(folder) = &folder {
+          desk.outside.open_folder(folder);
+        }
+      }
+      Pick::CopyPath => {
+        if let Some(folder) = &folder {
+          desk.window.copy_to_clipboard(folder);
+        }
+      }
+      Pick::Remove => {
+        if let (Some(worktree), Some(chat)) = (own.get(), chat.number.get_untracked()) {
+          desk.dialogs.open(Dialog::RemoveWorktree { worktree, chat });
+        }
+      }
+    };
+    branch_menu(words, &self.menu, id, picks, on_select).into()
+  }
+}
+
+fn first_change(files: &[Arc<Edited>], helper: u32) -> Option<String> {
+  let own = files.iter().find(|file| file.who.helper == Some(helper));
+  own.map(|file| file.path.clone())
+}
+
+/// What is known without a look.
+pub struct Of {
+  pub id: Arc<str>,
+  pub worktree: Option<Worktree>,
+  /// For as long as nobody has looked at it.
+  pub name: Arc<str>,
+  pub helper: Option<u32>,
+  pub is_over: bool,
+  pub busy: Option<link::Busy>,
+}
+
+pub fn of_chat(now: Now, commands: u32) -> Option<Busy> {
+  match now {
+    Now::Working => Some(Busy::Working),
+    Now::Waiting => Some(Busy::WaitsForPerson),
+    Now::Idle => (commands > 0).then_some(Busy::Commands(commands)),
+  }
+}
+
+#[derive(Clone, PartialEq)]
+pub struct BranchOfHelperProps {
+  pub chat: OpenChat,
+  pub helper: u32,
+  pub worktree: WorktreeId,
+}
+
+#[derive(Clone, PartialEq)]
+struct OwnHelper {
+  name: Arc<str>,
+  is_over: bool,
+  busy: Option<Busy>,
+}
+
+pub struct BranchOfHelper {
+  of: OfWorktree,
+  own: Memo<Option<OwnHelper>>,
+}
+
+impl Component for BranchOfHelper {
+  type Props = BranchOfHelperProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let BranchOfHelperProps { chat, helper, worktree } = ctx.props::<BranchOfHelperProps>().clone();
+    let own = {
+      let chat = chat.clone();
+      ctx.memo(move || {
+        let (helpers, asked) = (chat.helpers.get(), chat.asked.get());
+        let own = helpers.iter().find(|own| own.number == helper)?;
+        let waits = asked.iter().any(|asked| asked.who.helper == Some(helper));
+        let busy = if waits { Busy::WaitsForPerson } else { Busy::Working };
+        Some(OwnHelper {
+          name: own.name.as_str().into(),
+          is_over: own.is_over(),
+          busy: own.works().then_some(busy),
+        })
+      })
+    };
+    let says_more = {
+      let chat = chat.clone();
+      move || {
+        let own = |own: &&Arc<Helper>| own.number == helper;
+        chat.helpers.with(|helpers| {
+          let own = helpers.iter().find(own)?;
+          Some((own.lines.len(), own.changed, own.is_at.clone()))
+        })
+      }
+    };
+    Self {
+      of: OfWorktree::new(ctx, &desk, &chat, move || Some(worktree), says_more),
+      own,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let helper = ctx.props::<BranchOfHelperProps>().helper;
+    let own = self.own.get();
+    let of = Of {
+      id: format!("branch-of-{helper}").into(),
+      worktree: None,
+      name: own.as_ref().map(|own| own.name.clone()).unwrap_or_default(),
+      helper: Some(helper),
+      is_over: own.as_ref().is_none_or(|own| own.is_over),
+      busy: own.and_then(|own| own.busy),
+    };
+    let (branch, menu) = self.of.drawn(&Words::of(ctx), &of);
+    Column::new()
+      .width(Dimension::Pct(100.0))
+      .child(branch)
+      .with_children(menu)
+  }
+}

@@ -39,7 +39,7 @@ impl Naming {
     let begins = self.asking().take().is_none();
     let number = self.last.fetch_add(1, Ordering::Relaxed) + 1;
     let asks = letters
-      .zip(self.chat.project.get_untracked())
+      .zip(self.chat.folder_untracked())
       .map(|(letters, project)| Asks {
         desk: self.desk.clone(),
         project,

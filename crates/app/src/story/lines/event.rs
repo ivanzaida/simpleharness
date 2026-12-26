@@ -4,9 +4,10 @@ use serde_json::Value;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Entry, Picture, Reply, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
-use simpleharness_link::woken::{Became, OfTask};
+use simpleharness_link::woken::Became;
 
 use crate::story::{Asked, Unanswered, Woken, woken};
 
@@ -37,7 +38,10 @@ pub enum News {
     name: String,
     task: String,
     call: String,
+    terms: Box<Terms>,
   },
+  Stage(Stage),
+  StoppedBy(Stopper),
   Text(String),
   TakenBack(u64),
   Called(Arc<Called>),
@@ -106,19 +110,30 @@ impl From<Entry> for Event {
     let (helper, news) = match what {
       What::Said(text) => (None, said(text, false)),
       What::SaidMeanwhile(text) => (None, said(text, true)),
-      What::Woken(all) => (None, of_tasks(all.iter().filter_map(Became::task), false)),
-      What::WokenMeanwhile(all) => (None, of_tasks(all.iter().filter_map(Became::task), true)),
+      What::Woken(all) => (None, woken(&all, false)),
+      What::WokenMeanwhile(all) => (None, woken(&all, true)),
       What::Begun(by) => (None, News::Begun(by)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {
         let news = match what {
           HelperNews::Begun {
-            by, name, task, call, ..
-          } => News::Handed { by, name, task, call },
+            by,
+            name,
+            task,
+            call,
+            terms,
+          } => News::Handed {
+            by,
+            name,
+            task,
+            call,
+            terms,
+          },
           HelperNews::Step(step) => of_step(step, pictures),
-          HelperNews::Woken(all) => of_tasks(&all, true),
+          HelperNews::Woken(all) => woken(&all.into_iter().map(Became::from).collect::<Vec<_>>(), true),
           HelperNews::Ended(how) => News::Ended(how),
-          HelperNews::Stage(_) | HelperNews::StoppedBy(_) => News::Quiet,
+          HelperNews::Stage(stage) => News::Stage(stage),
+          HelperNews::StoppedBy(stopper) => News::StoppedBy(stopper),
         };
         (Some(helper), news)
       }
@@ -155,7 +170,7 @@ impl From<Entry> for Event {
   }
 }
 
-fn of_tasks<'a>(all: impl IntoIterator<Item = &'a OfTask>, is_meanwhile: bool) -> News {
+fn woken(all: &[Became], is_meanwhile: bool) -> News {
   match woken::told(all) {
     Some(woken) => News::Woken { woken, is_meanwhile },
     None => News::Quiet,

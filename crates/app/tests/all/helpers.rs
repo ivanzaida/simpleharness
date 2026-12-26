@@ -9,6 +9,7 @@ use simpleharness::desk::Desk;
 use simpleharness::place::{OpenPane, Pane, Place};
 use simpleharness::side::helpers::{HelperTask, HelperTaskProps, Helpers, HelpersProps};
 use simpleharness::side::tasks::{Tasks, TasksProps};
+use simpleharness_link::helper::Terms;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
@@ -93,6 +94,11 @@ fn says(screen: &Screen, id: &str) -> String {
   text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn is_stopped(screen: &Screen, row: &str) -> bool {
+  let says = says(screen, row);
+  says.contains("stopped by you") || says.ends_with("Stopped")
+}
+
 fn is_chosen(screen: &mut Screen, id: &str) -> bool {
   screen.said(id, "a11y_selected").as_deref() == Some("true")
 }
@@ -111,7 +117,10 @@ fn hands_over(chat: &mut Conversation, number: u32, name: &str) {
       name: name.to_owned(),
       task: format!("Do what {name} says."),
       call,
-      terms: Default::default(),
+      terms: Box::new(Terms {
+        works_for: Some(claude()),
+        ..Terms::default()
+      }),
     },
   );
 }
@@ -211,28 +220,16 @@ fn helpers_that_work_come_first() {
     screen.ids("pane-helper-"),
     ["pane-helper-4", "pane-helper-2", "pane-helper-1", "pane-helper-3"]
   );
-  assert_eq!(
-    says(&screen, "pane-helper-4"),
-    "review · DeepSeek, for Claude Code 1 min 15 s Stop"
-  );
-  assert_eq!(
-    says(&screen, "pane-helper-2"),
-    "docs · DeepSeek, for Claude Code Failed"
-  );
-  assert_eq!(
-    says(&screen, "pane-helper-1"),
-    "tests · DeepSeek, for Claude Code 1 min 15 s"
-  );
+  assert_eq!(says(&screen, "pane-helper-4"), "review · DeepSeek 1 min Stop");
+  assert_eq!(says(&screen, "pane-helper-2"), "docs · DeepSeek failed Go on");
+  assert_eq!(says(&screen, "pane-helper-1"), "tests · DeepSeek done");
   assert_eq!(
     says(&screen, "pane-helper-3"),
-    "changelog · DeepSeek, for Claude Code Stopped"
+    "changelog · DeepSeek stopped by you Go on"
   );
   assert!(is_chosen(&mut screen, "pane-helper-4"));
-  screen.wait(SECOND);
-  assert_eq!(
-    says(&screen, "pane-helper-4"),
-    "review · DeepSeek, for Claude Code 1 min 16 s Stop"
-  );
+  screen.wait(45 * SECOND);
+  assert_eq!(says(&screen, "pane-helper-4"), "review · DeepSeek 2 min Stop");
 }
 
 #[test]
@@ -260,7 +257,7 @@ fn helpers_and_tasks_are_busy_until_they_are_stopped() {
     assert!(is_busy(&mut screen, &stop), "also if one looks away meanwhile");
     screen.click(&stop);
     news.go();
-    screen.until("it is stopped", |screen| says(screen, row).ends_with("Stopped"));
+    screen.until("it is stopped", |screen| is_stopped(screen, row));
     assert!(!screen.is_there(&stop));
     assert_eq!(stopped(&stage), [work]);
   }
@@ -281,7 +278,7 @@ fn helpers_and_tasks_stay_under_the_pointer_when_they_are_stopped() {
     let (x, y) = screen.bounds(&format!("stop-{first}")).center();
     stage.forget_asked();
     screen.click_at(x, y, MouseButton::Left, 1);
-    screen.until("it is stopped", |screen| says(screen, &first).ends_with("Stopped"));
+    screen.until("it is stopped", |screen| is_stopped(screen, &first));
     screen.click_at(x, y, MouseButton::Left, 1);
     screen.settle();
     assert_eq!(stopped(&stage), [work]);
@@ -291,7 +288,7 @@ fn helpers_and_tasks_stay_under_the_pointer_when_they_are_stopped() {
 
     screen.wait(DOUBLE);
     screen.click(&format!("stop-{second}"));
-    screen.until("it is stopped", |screen| says(screen, &second).ends_with("Stopped"));
+    screen.until("it is stopped", |screen| is_stopped(screen, &second));
     assert_eq!(screen.ids(rows), [second.clone(), first.clone()]);
     screen.desk.side.close(&pane);
     screen.settle();
@@ -317,7 +314,7 @@ fn helpers_and_tasks_keep_the_focus_among_many() {
       screen.key("Tab");
     }
     screen.key("Enter");
-    screen.until("it is stopped", |screen| says(screen, &row).ends_with("Stopped"));
+    screen.until("it is stopped", |screen| is_stopped(screen, &row));
     assert_eq!(screen.focus(), Some(row.clone()));
     screen.key("Shift+Tab");
     screen.settle();
@@ -346,7 +343,7 @@ fn helpers_say_in_their_row_why_one_was_not_stopped() {
     screen.picture(&format!("{row}-not-stopped"));
     stage.obeys();
     screen.click(&stop);
-    screen.until("it is stopped", |screen| says(screen, row).ends_with("Stopped"));
+    screen.until("it is stopped", |screen| is_stopped(screen, row));
     assert!(!screen.shows(why));
   }
 }
@@ -362,7 +359,7 @@ fn helpers_can_not_be_stopped_without_a_runner() {
   loses_the_runner(&mut screen);
   assert_eq!(screen.focus().as_deref(), Some("pane-helper-1"));
   assert_eq!(screen.ids("stop-"), [""; 0]);
-  let row = "review · DeepSeek, for Claude Code Stopped";
+  let row = "review · DeepSeek broke off Go on";
   assert_eq!(says(&screen, "pane-helper-2"), row);
   screen.wait(SECOND);
   assert_eq!(says(&screen, "pane-helper-2"), row, "no seconds go on");
@@ -371,9 +368,7 @@ fn helpers_can_not_be_stopped_without_a_runner() {
   finds_the_runner(&mut screen);
   assert_eq!(stopped(&stage), []);
   screen.click("stop-pane-helper-1");
-  screen.until("it is stopped", |screen| {
-    says(screen, "pane-helper-1").ends_with("Stopped")
-  });
+  screen.until("it is stopped", |screen| is_stopped(screen, "pane-helper-1"));
 }
 
 #[test]
@@ -685,7 +680,7 @@ fn helpers_show_the_task_the_steps_and_the_answer_of_the_chosen_one() {
   let below = says(&screen, "side");
   let at = |text: &str| below.find(text).unwrap_or_else(|| panic!("{text} is not in {below}"));
   let order = [
-    "tests · DeepSeek, for Claude Code",
+    "tests · DeepSeek",
     "Task from Claude Code Add tests for read_rows",
     "Explored 2 files",
     "Wrote csv_rows.rs",
@@ -794,7 +789,7 @@ fn helpers_render_only_what_changed() {
   let writes = |chat: &mut Conversation| chat.as_helper(1, |chat| chat.text("I look at the parser."));
   assert_eq!(renders(&mut screen, &writes, "I look at the parser."), [0; 4]);
   let ends = |chat: &mut Conversation| chat.helps(2, HelperNews::Ended(Ended::Done));
-  assert_eq!(renders(&mut screen, &ends, "2 min 30 s"), [1, 0, 1, 1]);
+  assert_eq!(renders(&mut screen, &ends, "done"), [1, 0, 1, 1]);
 
   let mut screen = page(&stage, tasks(None));
   screen.awaits("Listening");
@@ -803,19 +798,13 @@ fn helpers_render_only_what_changed() {
 }
 
 #[test]
-fn helpers_say_for_whom_they_work_and_for_how_long() {
+fn helpers_say_for_how_long_they_work() {
   let stage = stage_with(csv(Far::Delegated));
   let screen = page(&stage, helpers(None));
-  assert_eq!(
-    says(&screen, "pane-helper-1"),
-    "tests · DeepSeek, for Claude Code 48 s Stop"
-  );
+  assert_eq!(says(&screen, "pane-helper-1"), "tests · DeepSeek 48 s Stop");
   let stage = stage_with(csv(Far::Passed));
   let screen = page(&stage, helpers(None));
-  assert_eq!(
-    says(&screen, "pane-helper-1"),
-    "tests · DeepSeek, for Claude Code 1 min 14 s"
-  );
+  assert_eq!(says(&screen, "pane-helper-1"), "tests · DeepSeek done");
   let stage = stage_with(csv_server_runs());
   let mut screen = page(&stage, tasks(None));
   screen.awaits("Listening on http://localhost:8080");

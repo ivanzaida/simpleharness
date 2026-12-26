@@ -15,22 +15,25 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{Now, Question};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::{AgentKind, deepseek};
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::message_box::{self as drawn, Edits, Press, Slash, State, add_account};
 use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
+use crate::chat::asking::{first, name_of};
 use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
+use crate::chat::making::is_made_a_worktree;
 use crate::chat::models::choice::listed;
 use crate::chat::naming::Naming;
 use crate::chat::slash::{self, OfChat, has_begun};
 use crate::desk::Desk;
 use crate::known::{self, OpenChat, Opening};
 use crate::place::{Page, Place};
-use crate::story::Says;
+use crate::story::{Helper, HelperIsAt, Says, is_over};
 
 const ID: &str = "message";
 
@@ -47,6 +50,8 @@ pub struct MessageBox {
   agent: Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   agent_that_sums_up: Memo<Option<String>>,
+  /// So many work on once the turn of their agent is over.
+  only_helpers: Memo<Option<usize>>,
 }
 
 impl Component for MessageBox {
@@ -69,6 +74,15 @@ impl Component for MessageBox {
           Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
           _ => None,
         })
+      })
+    };
+    let only_helpers = {
+      let chat = chat.clone();
+      ctx.memo(move || {
+        let is_over = chat.lines.with(|lines| is_over(lines));
+        let at_work = |helper: &&Arc<Helper>| !helper.is_over() && helper.is_at != HelperIsAt::Place;
+        let many = chat.helpers.with(|helpers| helpers.iter().filter(at_work).count());
+        (is_over && many > 0).then_some(many)
       })
     };
     let on_press = {
@@ -104,6 +118,7 @@ impl Component for MessageBox {
       agent,
       on_press,
       agent_that_sums_up,
+      only_helpers,
     }
   }
 
@@ -192,11 +207,21 @@ impl MessageBox {
         "message_box.describe"
       });
     }
-    let waits = match chat.asked.get().first().map(|asked| &asked.question) {
-      Some(Question::Choices(_)) => return words.t("message_box.answer_above"),
-      Some(_) => true,
+    let asked = first(&chat.asked.get());
+    let waits = match &asked {
+      Some(asked) => match (&asked.question, name_of(chat, &asked.who)) {
+        (_, Some(helper)) => return words.t_args("message_box.waits", [("agent", written_out(&helper))]),
+        (Question::Choices(_), None) => return words.t("message_box.answer_above"),
+        (_, None) => true,
+      },
       None => false,
     };
+    if !waits && let Some(helpers) = self.only_helpers.get() {
+      return words.t_count("message_box.helpers_work", helpers);
+    }
+    if !waits && is_made_a_worktree(chat) {
+      return words.t("message_box.makes_worktree");
+    }
     let answers = || chat.answers.with(|by| by.as_ref().map(|by| by.agent.clone()));
     // Unknown only until the chat has been read.
     let Some(agent) = self.agent_that_sums_up.get().or_else(answers) else {
