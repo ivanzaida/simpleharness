@@ -73,6 +73,7 @@ impl Open {
       },
       What::Woken(_) | What::WokenMeanwhile(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
+      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } => {}
     }
   }
 
@@ -422,6 +423,7 @@ impl Conversation {
         goes,
         was_for: letter.was_for,
         command: message.command.clone(),
+        script: None,
       };
       if !letter.is_sent {
         all.push(waiting(Goes::NotSent(letter.why.clone())));
@@ -849,6 +851,7 @@ pub fn who(agent: &str) -> Who {
     agent: agent.to_owned(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 
@@ -857,5 +860,6 @@ pub fn helper(agent: &str, of: &str, number: u32) -> Who {
     agent: agent.to_owned(),
     helper_of: Some(of.to_owned()),
     helper: Some(number),
+    script: None,
   }
 }

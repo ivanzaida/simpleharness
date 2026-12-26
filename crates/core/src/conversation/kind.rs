@@ -1,6 +1,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
   Said,
+  SentBy,
   Woken,
   WokenMeanwhile,
   Begun,
@@ -12,6 +13,8 @@ pub(super) enum Kind {
   Compacts,
   Compacted,
   GoesOnFrom,
+  Runs,
+  OfScript { run: u64, ends: bool },
   Helped(u32, Helped),
   Other,
 }
@@ -32,6 +35,7 @@ impl Kind {
     let (_, what) = entry.split_once(r#""what":"#).unwrap_or_default();
     match name_and_rest(what) {
       ("said", _) => Self::Said,
+      ("sent_by", _) => Self::SentBy,
       ("woken", _) => Self::Woken,
       ("woken_meanwhile", _) => Self::WokenMeanwhile,
       ("begun", _) => Self::Begun,
@@ -42,6 +46,8 @@ impl Kind {
       ("compacts", _) => Self::Compacts,
       ("compacted", _) => Self::Compacted,
       ("goes_on_from", _) => Self::GoesOnFrom,
+      ("runs", _) => Self::Runs,
+      ("of_script", news) => of_script(news).unwrap_or(Self::Other),
       ("step", step) if is_session(step) => Self::Session,
       ("helped", helped) => of_helper(helped).unwrap_or(Self::Other),
       _ => Self::Other,
@@ -68,6 +74,17 @@ fn of_helper(helped: &str) -> Option<Kind> {
   Some(Kind::Helped(number.parse().ok()?, what))
 }
 
+fn of_script(news: &str) -> Option<Kind> {
+  let ("run", rest) = name_and_rest(news) else {
+    return None;
+  };
+  let (run, what) = rest.split_once(r#","what":"#)?;
+  Some(Kind::OfScript {
+    run: run.parse().ok()?,
+    ends: name_and_rest(what).0 == "ended",
+  })
+}
+
 fn is_session(step: &str) -> bool {
   name_and_rest(step).0 == "session"
 }
@@ -81,7 +98,9 @@ fn name_and_rest(json: &str) -> (&str, &str) {
 mod tests {
   use serde_json::json;
   use simpleharness_link::chat::{Begun, Changed, Compacted, Entry, Picture, Reply, What};
+  use simpleharness_link::commands::Whose;
   use simpleharness_link::later::{OneOf, PlannedBy};
+  use simpleharness_link::scripts::{Script, ScriptEnded, ScriptNews};
   use simpleharness_link::turn::{self, Ended, HelperNews, Step, ToolCall};
 
   use super::*;
@@ -111,6 +130,22 @@ mod tests {
       chat: 1,
       title: "One".into(),
     };
+    let (name, whose) = (String::from("tidy"), Whose::Above("what".into()));
+    let sent_by = What::SentBy {
+      script: Script {
+        run: 12,
+        name: name.clone(),
+        whose: whose.clone(),
+      },
+      text: "Tidy up.".into(),
+    };
+    let runs = What::Runs {
+      name,
+      whose,
+      file: "a".into(),
+      text: "/tidy".into(),
+    };
+    let of_script = |what| What::OfScript { run: 12, what };
     let changed = Changed {
       call: "a".into(),
       files: Vec::new(),
@@ -148,6 +183,20 @@ mod tests {
       ),
       (What::Compacted(Compacted::Stopped), Kind::Compacted),
       (from, Kind::GoesOnFrom),
+      (sent_by, Kind::SentBy),
+      (runs, Kind::Runs),
+      (
+        of_script(ScriptNews::Shows(r#"{"ended":1}"#.into())),
+        Kind::OfScript { run: 12, ends: false },
+      ),
+      (
+        of_script(ScriptNews::Step(call_that_looks_like_all_others())),
+        Kind::OfScript { run: 12, ends: false },
+      ),
+      (
+        of_script(ScriptNews::Ended(ScriptEnded::Stopped)),
+        Kind::OfScript { run: 12, ends: true },
+      ),
       (helped(begun), Kind::Helped(12, Helped::Begun)),
       (helped(HelperNews::Step(session())), Kind::Helped(12, Helped::Session)),
       (helped(HelperNews::Woken(Vec::new())), Kind::Helped(12, Helped::Woken)),

@@ -75,7 +75,7 @@ fn place(behind: &str) -> Option<(Place, usize)> {
   ends(&behind[1..]).then_some((Place::Word(digit as usize), 1))
 }
 
-fn apart(words: &str) -> Vec<&str> {
+pub(crate) fn apart(words: &str) -> Vec<&str> {
   let mut each = Vec::new();
   let mut rest = words.trim_start();
   while let Some(first) = rest.chars().next() {

@@ -28,10 +28,11 @@ use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
 use crate::clock::Clock;
 use crate::clock::windows::WindowsClock;
-use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan};
+use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan, title};
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
+use crate::scripts::trust::{Owner, Trust};
 use crate::settings::{SettingsStore, folder};
 use crate::store::Store;
 use crate::tasks::Outputs;
@@ -193,6 +194,7 @@ impl Work {
       home,
       outputs: Outputs::default(),
       lists: Lists::default(),
+      trust: Arc::new(Trust::new(store.clone())),
       clock,
     });
     let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
@@ -343,11 +345,14 @@ impl Work {
         place,
       } => {
         says_something(&message)?;
-        let door = self.rooms.door_to_begin(chat).await?;
+        let mut door = self.rooms.door_to_begin(chat).await?;
         let listed = chats.listed(chat).await?;
-        if is_to_be_made(&listed) {
+        // A command in JavaScript cannot wait in the chat, so its answer waits for the worktree.
+        let can_wait = !matches!(message.command, Some(Command::Script { .. }));
+        if is_to_be_made(&listed) && can_wait {
           self.say_first(door, &listed, message, &with, place).await?;
         } else {
+          door.called = title(&message);
           let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
           self.rooms.begin_at(door, say).await?;
         }
@@ -458,8 +463,10 @@ impl Work {
         with,
       } => {
         says_something(&message)?;
-        if message.command == Some(Command::Compact) {
-          return Err(refused(told!("compact.not_instead")));
+        match &message.command {
+          Some(Command::Compact) => return Err(refused(told!("compact.not_instead"))),
+          Some(Command::Script { name, .. }) => return Err(refused(told!("script.not_instead", name))),
+          _ => {}
         }
         let say_instead =
           async |room: &Room, given_up: &CancellationToken| room.say_instead(of, message, &with, given_up).await;
@@ -571,6 +578,19 @@ impl Work {
         return commands.await.map(Reply::Commands);
       }
 
+      Ask::Scripts(project) => {
+        let scripts = while_there(window, project::scripts(&self.parts, project));
+        return scripts.await.map(Reply::Scripts);
+      }
+      Ask::NewScript { project, name } => {
+        let file = project::new_script(&self.parts, project, name).await?;
+        return Ok(Reply::Changed(Some(file)));
+      }
+      Ask::TakeBackScript { project, name } => {
+        let owner = Owner::new(project.as_deref(), &name);
+        self.parts.trust.take_back(&owner).await?;
+      }
+
       Ask::Remember(value) => {
         let json = value.to_string();
         if json.len() > MOST_OF_THE_WINDOW {
@@ -603,6 +623,9 @@ impl Work {
   }
 
   async fn can_be_used(&self, chat: ChatId, message: &Message) -> Result<(), Refusal> {
+    if let Some(Command::Script { name, .. }) = &message.command {
+      return Err(refused(told!("script.not_later", name)));
+    }
     let listed = self.parts.chats.listed(chat).await?;
     let trusted = kit::trusted(&self.parts.settings.now(), &listed.project);
     can_be_used(kit::commands(&self.parts, kit::folder_of(&listed), trusted), message).await
@@ -667,6 +690,7 @@ impl Work {
     self.tell_servers();
     if let Some(project) = removed {
       self.rooms.stop_project(&project).await;
+      self.parts.trust.take_back_all_of(&project).await?;
     }
     Ok(added)
   }

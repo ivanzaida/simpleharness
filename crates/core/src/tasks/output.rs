@@ -12,8 +12,10 @@ use super::terminal::clean;
 const BEGINNING: u64 = 1024 * 1024;
 const RECENT: u64 = 63 * 1024 * 1024;
 const MOST_TOLD: usize = 32 * 1024;
-/// Far more than is told, for colours and progress bars take much of it.
-const LOOKED_AT: usize = 256 * 1024;
+/// A command in JavaScript does not pay for each word.
+const MOST_FOR_A_SCRIPT: usize = 1024 * 1024;
+/// Colours and progress bars take much of what is not told.
+const LOOKED_AT_FOR_EACH: usize = 8;
 const PIECE: usize = 64 * 1024;
 
 pub struct Output {
@@ -213,7 +215,17 @@ impl Output {
   }
 
   pub fn told(&self, from: u64) -> io::Result<(String, u64)> {
-    let mut first = self.read(from, 2 * LOOKED_AT)?;
+    self.told_up_to(from, MOST_TOLD)
+  }
+
+  pub fn told_to_a_script(&self) -> io::Result<String> {
+    self.told_up_to(0, MOST_FOR_A_SCRIPT).map(|(told, _)| told)
+  }
+
+  fn told_up_to(&self, from: u64, most: usize) -> io::Result<(String, u64)> {
+    let looked_at = LOOKED_AT_FOR_EACH * most;
+    let (head, tail) = (|text| head(text, most / 2), |text| tail(text, most / 2));
+    let mut first = self.read(from, 2 * looked_at)?;
     let Progress { printed, broken, .. } = first.progress;
     let next;
     let mut told;
@@ -221,14 +233,14 @@ impl Output {
       let all = first.of_whole_characters();
       next = all.end();
       told = clean(&all.text());
-      if told.len() > MOST_TOLD {
+      if told.len() > most {
         let (head, tail) = (head(&told), tail(&told));
         told = shortened(head, (told.len() - head.len() - tail.len()) as u64, tail);
       }
     } else {
-      first.bytes.truncate(LOOKED_AT);
+      first.bytes.truncate(looked_at);
       let last = self
-        .read(printed.saturating_sub(LOOKED_AT as u64), LOOKED_AT)?
+        .read(printed.saturating_sub(looked_at as u64), looked_at)?
         .of_whole_characters();
       next = last.end();
       let (first, last) = (clean(&first.text()), clean(&last.text()));
@@ -263,16 +275,16 @@ fn whole(bytes: &[u8]) -> usize {
   }
 }
 
-fn head(text: &str) -> &str {
-  let most = &text[..text.floor_char_boundary(MOST_TOLD / 2)];
+fn head(text: &str, most: usize) -> &str {
+  let most = &text[..text.floor_char_boundary(most)];
   match most.rfind('\n') {
     Some(end) if end > most.len() / 2 && most.len() < text.len() => &most[..=end],
     _ => most,
   }
 }
 
-fn tail(text: &str) -> &str {
-  let most = &text[text.ceil_char_boundary(text.len().saturating_sub(MOST_TOLD / 2))..];
+fn tail(text: &str, most: usize) -> &str {
+  let most = &text[text.ceil_char_boundary(text.len().saturating_sub(most))..];
   match most.find('\n') {
     Some(end) if end < most.len() / 2 && most.len() < text.len() => &most[end + 1..],
     _ => most,

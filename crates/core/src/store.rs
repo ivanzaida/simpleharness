@@ -11,6 +11,7 @@ use simpleharness_link::told::Told;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::agent::chat;
+use crate::scripts::trust;
 use crate::work::remembered;
 use crate::{conversation, settings, worktrees};
 
@@ -21,6 +22,7 @@ const VERSIONS: &[&[&str]] = &[
   &[conversation::WAITING],
   &[conversation::UNTOLD],
   &[conversation::LATER],
+  &[trust::TABLES],
   &[worktrees::table::TABLES],
 ];
 /// Another program may look into the file, and that can hold it for a moment.

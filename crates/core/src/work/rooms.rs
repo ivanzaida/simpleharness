@@ -71,7 +71,7 @@ impl Place {
   async fn stop(&self, what: What) -> RwLockWriteGuard<'_, ()> {
     std::mem::take(&mut *self.given_up()).cancel();
     let stop = async || match (self.room(), what) {
-      (Some(room), What::Agent) => room.chat().stop().await,
+      (Some(room), What::Agent) => room.stop().await,
       (Some(room), What::Everything) => room.stop_all().await,
       // Nothing works without a room.
       (None, _) => {}
@@ -101,6 +101,8 @@ pub struct AtDoor {
   chat: ChatId,
   place: Arc<Place>,
   given_up: CancellationToken,
+  /// For the worktree, if neither the chat nor what waits in it has a name for that.
+  pub called: String,
   _begins: OwnedRwLockReadGuard<()>,
 }
 
@@ -112,7 +114,7 @@ impl Drop for AtDoor {
 
 #[derive(Clone, Copy)]
 enum What {
-  /// Its helper ends with it. Commands in the background go on.
+  /// Its helper ends with it, and so does a command in JavaScript. Commands in the background go on.
   Agent,
   Everything,
 }
@@ -166,6 +168,7 @@ impl Rooms {
     let given_up = place.given_up().clone();
     AtDoor {
       given_up,
+      called: String::new(),
       _begins: place.door.clone().read_owned().await,
       rooms: self.clone(),
       chat,
@@ -191,12 +194,16 @@ impl Rooms {
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
     let AtDoor {
-      chat, place, given_up, ..
+      chat,
+      place,
+      given_up,
+      called,
+      ..
     } = door;
     can(place).await?;
     let make = async || {
       if makes_worktree {
-        self.make_worktree(*chat, given_up).await?;
+        self.make_worktree(*chat, called, given_up).await?;
       }
       self.make(*chat).await
     };
@@ -255,7 +262,7 @@ impl Rooms {
     Ok(room)
   }
 
-  async fn make_worktree(&self, id: ChatId, given_up: &CancellationToken) -> Result<(), Refusal> {
+  async fn make_worktree(&self, id: ChatId, called: &str, given_up: &CancellationToken) -> Result<(), Refusal> {
     let Parts { chats, worktrees, .. } = &*self.parts;
     let listed = chats.listed(id).await?;
     let wanted = |worktree: &&Worktree| matches!(worktree.stage, Stage::Wanted | Stage::Making);
@@ -266,7 +273,7 @@ impl Rooms {
     let first = chat.next_to_send().map(|(_, _, message)| title(&message));
     let name = Some(listed.title).filter(|title| !title.is_empty()).or(first);
     let made = worktrees
-      .make(worktree.id, &name.unwrap_or_default(), id, given_up)
+      .make(worktree.id, name.as_deref().unwrap_or(called), id, given_up)
       .await;
     match made {
       Ok(_) => Ok(()),

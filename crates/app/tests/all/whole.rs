@@ -52,8 +52,8 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 58),
-    ("messages.rs", "News", 14),
+    ("messages.rs", "Ask", 61),
+    ("messages.rs", "News", 15),
     ("settings.rs", "Change", 24),
   ] {
     let mut all = variants(file, name);
@@ -63,6 +63,8 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     // The window of worktrees is task 115, which takes this line out.
     all.retain(|variant| !variant.contains("Worktree"));
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
+    // The settings that ask for these are task 110, which takes this line out.
+    all.retain(|variant| !["Scripts", "NewScript", "TakeBackScript"].contains(&&**variant));
     assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
   }
 }

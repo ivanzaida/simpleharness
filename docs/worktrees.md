@@ -33,7 +33,8 @@ settings of git helps with that.
 
 - It is a chat of its project like any other. Its workspace is the worktree with the trusted folders. A change in the project's own
   folder [asks](tools/approval.md), by whatever path. If you trust that folder from such a question, it holds for this chat only.
-- Rules, skills and commands of the project are those that are committed in the worktree.
+- Rules, skills and commands of the project are those that are committed in the worktree. A [command in JavaScript](scripts.md) works
+  there as well, and what you allowed it in the project holds for the same code. As the first message it runs once the worktree is made.
 - Changes and commands wait for each other by folder: two chats in one folder take turns, whatever name each has for it, and a chat in a
   worktree waits for none of them. While one waits for your answer it holds up only its own chat.
 - "Undo", and going back with files, puts back files in the worktree and nowhere else, so not in a trusted folder either. Once the

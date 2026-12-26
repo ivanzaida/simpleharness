@@ -13,6 +13,7 @@ use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Reply as An
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::project::Contents as File;
+use simpleharness_link::scripts::{Allows, ScriptEnded};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount};
 use simpleharness_link::turn::{Ended, Step};
 use simpleharness_link::worktree::{Busy, Contents, Look, Stage, Stand, Worktree, WorktreeId, Worktrees};
@@ -23,6 +24,7 @@ use super::back::{is_quiet, said};
 use super::means;
 use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, soon, with};
+use super::scripts::{answers, command, ends, shown, starts, until_ended};
 use super::waiting::{NOT_SENT, number, until_rows};
 use super::{waits_for, writes};
 use crate::support::model::{Model, Say};
@@ -725,6 +727,105 @@ fn runner_begins_a_worktree_with_a_skill_that_was_picked_in_the_project() {
     assert_eq!(set.one.open[&chat].ends(), [Ended::Done]);
     let told = serde_json::to_string(&set._model.asked()[0].body).unwrap();
     assert!(told.contains("Tag it as v2."), "{told}");
+  });
+}
+
+#[test]
+fn runner_begins_a_worktree_with_a_command_in_javascript_and_runs_it_there() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, []).await;
+    let tidy = "import { project, show } from 'app';
+      export const manifest = { api: 1, uses: { project: { read: ['*'], write: ['*'] } } };
+      export default async () => {
+        await project.write('b.txt', await project.read('a.txt'));
+        show(project.name);
+        show(project.folder);
+      };";
+    let files = [
+      (".simpleharness/commands/tidy.js", tidy),
+      (
+        ".simpleharness/commands/spin.js",
+        "export default () => { while (true); };",
+      ),
+    ];
+    commit(&set.folder, &files);
+    let first = set.begin(Mode::Write).await;
+    let in_first = (first, set.account.clone(), set.project.clone());
+    starts(&set.one, &in_first, "/tidy all of it").await;
+    let made = set.worktree(first, Stage::Made).await;
+    assert_eq!(made.branch, "tidy-all-of-it");
+    let (_, asked) = answers(&mut set.one, first, Answer::ToRun(Allows::UntilItChanges)).await;
+    let Question::ToRun(to_run) = asked else {
+      panic!("{asked:?}")
+    };
+    assert!(to_run.file.starts_with(&made.folder), "{}", to_run.file);
+    until_ended(&mut set.one, first, 1).await;
+    assert_eq!(ends(&set.one, first), [ScriptEnded::Done]);
+    let name = set.folder.file_name().unwrap().to_str().unwrap();
+    assert_eq!(shown(&set.one, first), [name, &made.folder]);
+    assert_eq!(set.contents(made.id).await.uncommitted.first, ["b.txt"]);
+    assert!(!set.folder.join("b.txt").exists());
+
+    // The yes is one to this code in this project, wherever that is checked out.
+    let second = set.begin(Mode::Write).await;
+    let in_second = (second, set.account.clone(), set.project.clone());
+    starts(&set.one, &in_second, "/tidy").await;
+    until_ended(&mut set.one, second, 1).await;
+    assert_eq!(ends(&set.one, second), [ScriptEnded::Done]);
+
+    starts(&set.one, &in_first, "/spin").await;
+    answers(&mut set.one, first, Answer::ToRun(Allows::Once)).await;
+    assert_eq!(set.look(made.id).await.busy, Some(Busy::Working));
+    assert_eq!(set.remove(made.id).await.unwrap_err().told.key, "worktree.busy");
+    set.one.done(Ask::Stop(first)).await;
+    until_ended(&mut set.one, first, 2).await;
+    is_quiet(&mut set.one, first).await;
+
+    fs::remove_file(Path::new(&made.folder).join(".git")).unwrap();
+    starts(&set.one, &in_first, "/tidy").await;
+    until_ended(&mut set.one, first, 3).await;
+    let [.., ScriptEnded::Unusable(why)] = &ends(&set.one, first)[..] else {
+      panic!("{:?}", ends(&set.one, first))
+    };
+    assert_eq!(why.key, "worktree.folder_gone");
+  });
+}
+
+#[test]
+fn runner_stops_the_making_of_a_worktree_for_a_command_in_javascript() {
+  let folder = tempfile::tempdir().unwrap();
+  let (reached, then) = waits_for_ever(folder.path());
+  let git = stand_in(folder.path(), "reset", &then, true);
+  near_in(folder.path(), with_git(git), async |near| {
+    let mut set = set(near, []).await;
+    let quiet = (".simpleharness/commands/quiet.js", "export default () => {};");
+    commit(&set.folder, &[quiet]);
+    let chat = set.begin(Mode::Write).await;
+    let say = Ask::Say {
+      chat,
+      message: Message {
+        text: "/quiet".into(),
+        images: Vec::new(),
+        command: Some(command(&set.one, &set.project, "quiet").await),
+      },
+      with: with(&set.account),
+      place: None,
+    };
+    let stop = async {
+      is_there(&reached).await;
+      set.one.done(Ask::Stop(chat)).await;
+    };
+    let (refused, ()) = tokio::join!(set.one.refused(say), stop);
+    assert_eq!(refused.told.key, "chat.message_stopped");
+    set.worktree(chat, Stage::Wanted).await;
+    is_quiet(&mut set.one, chat).await;
+
+    let again = (chat, set.account.clone(), set.project.clone());
+    starts(&set.one, &again, "/quiet").await;
+    answers(&mut set.one, chat, Answer::ToRun(Allows::Once)).await;
+    until_ended(&mut set.one, chat, 1).await;
+    assert_eq!(ends(&set.one, chat), [ScriptEnded::Done]);
+    assert_eq!(set.worktree(chat, Stage::Made).await.branch, "quiet");
   });
 }
 

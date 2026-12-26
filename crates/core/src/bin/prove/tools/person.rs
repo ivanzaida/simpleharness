@@ -30,6 +30,7 @@ impl Person<'_> {
       }
       Question::Plan(_) => Reply::Plan(PlanReply::Start { allow_edits: false }),
       Question::InPage(_) => Reply::InPage { done: false },
+      Question::ToRun(_) | Question::OfScript(_) => Reply::Dropped,
     }
   }
 
