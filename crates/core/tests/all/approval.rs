@@ -1362,6 +1362,29 @@ async fn approval_log_holds_no_keys() {
 }
 
 #[tokio::test]
+async fn approval_log_holds_no_keys_of_a_write_that_changes_nothing() {
+  let mut chat = Chat::new(Mode::Autopilot, &[]);
+  let secret = "KEY=secret-0";
+  fs::write(chat.path("app/.env"), secret).unwrap();
+  chat.call("read_file", json!({"path": ".env"}), YES).await;
+  let (_, answer) = chat
+    .call("write_file", json!({"path": ".env", "content": secret}), YES)
+    .await;
+  assert_eq!(
+    succeeds(answer),
+    "`.env` already has exactly this text. Nothing was changed."
+  );
+  let all = chat.on_disk("log.jsonl");
+  assert!(!all.contains("secret"), "{all}");
+  let log = chat.log();
+  assert_eq!(log.len(), 2);
+  assert_eq!(log[0].arguments, json!({"path": ".env"}));
+  assert_eq!(log[0].answer, "[Left out, as it may hold keys from `.env`.]");
+  assert_eq!(log[1].arguments, json!({"path": ".env", "content": "[Left out]"}));
+  assert_eq!(log[1].answer, "[Left out, as it may hold keys from `.env`.]");
+}
+
+#[tokio::test]
 async fn approval_log_knows_a_file_with_keys_by_its_folder() {
   let mut chat = Chat::new(Mode::Autopilot, &[]);
   fs::create_dir(chat.path("app/.ssh")).unwrap();
