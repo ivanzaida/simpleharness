@@ -1,11 +1,8 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use simpleharness_link::chat::Begun;
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
-use tokio::sync::Notify;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 
@@ -17,24 +14,26 @@ use crate::event::FailureKind;
 
 const GATHERS_FOR: Duration = Duration::from_secs(1);
 
+#[cfg(feature = "testing")]
 #[derive(Default)]
 pub struct Gathering {
-  armed: AtomicBool,
-  entered: Notify,
-  released: Notify,
+  armed: std::sync::atomic::AtomicBool,
+  entered: tokio::sync::Notify,
+  released: tokio::sync::Notify,
 }
 
+#[cfg(feature = "testing")]
 impl Gathering {
   pub fn new() -> Arc<Self> {
     Arc::new(Self::default())
   }
 
   pub fn arm(&self) {
-    self.armed.store(true, Ordering::SeqCst);
+    self.armed.store(true, std::sync::atomic::Ordering::SeqCst);
   }
 
   fn is_armed(&self) -> bool {
-    self.armed.load(Ordering::SeqCst)
+    self.armed.load(std::sync::atomic::Ordering::SeqCst)
   }
 
   pub async fn entered(&self) {
@@ -51,15 +50,19 @@ impl Gathering {
   }
 }
 
+#[cfg(feature = "testing")]
+use std::sync::Arc;
+
 impl Room {
   /// Before anything is locked, for the person can say something in the meantime, and then that goes first.
   pub(super) async fn gathers(&self, given_up: &CancellationToken) {
     if self.chat.next_to_send().is_none() {
+      #[cfg(feature = "testing")]
       if let Some(gathering) = self.gathering.get().filter(|gathering| gathering.is_armed()) {
         let _ = given_up.run_until_cancelled(gathering.holds()).await;
-      } else {
-        let _ = given_up.run_until_cancelled(sleep(GATHERS_FOR)).await;
+        return;
       }
+      let _ = given_up.run_until_cancelled(sleep(GATHERS_FOR)).await;
     }
   }
 

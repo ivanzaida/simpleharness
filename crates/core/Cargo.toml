@@ -61,5 +61,11 @@ windows.workspace = true
 windows-core.workspace = true
 windows-sys.workspace = true
 
+[features]
+testing = []
+
+[dev-dependencies]
+simpleharness-core = { path = ".", features = ["testing"] }
+
 [lints]
 workspace = true
