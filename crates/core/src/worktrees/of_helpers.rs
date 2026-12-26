@@ -5,7 +5,7 @@ use std::time::Duration;
 use rusqlite::{Connection, Transaction, params};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::helper::Left;
-use simpleharness_link::worktree::{Names, Stand, Worktree, WorktreeId};
+use simpleharness_link::worktree::{Names, Worktree, WorktreeId};
 use tokio::time::timeout;
 
 use super::repository::Repository;
@@ -105,7 +105,7 @@ impl Worktrees {
     let Found::Here(repository) = self.found(&row).await? else {
       return Ok(None);
     };
-    let contents = look::contents(&self.git, &repository, &row).await?;
+    let (contents, why) = look::contents(&self.git, &repository, &row).await?;
     self.remember(&repository, &row, &contents).await?;
     let first = match contents.commits {
       0 => Vec::new(),
@@ -117,7 +117,7 @@ impl Worktrees {
       worktree: id,
       folder: row.shown().folder,
       branch: contents.branch,
-      is_unknown: false,
+      is_unknown: why.is_some(),
       commits: Names {
         count: contents.commits,
         first,
@@ -155,9 +155,22 @@ impl Worktrees {
 
   /// What would be lost with it is that of which the person was told, so that of several all go or none.
   pub async fn can_go(&self, id: WorktreeId, seen: &str) -> Result<(), WorktreeError> {
-    match self.stand(&self.row(id).await?).await? {
-      Stand::There(contents) if contents.seen != seen => Err(WorktreeError::ChangedSince),
-      _ => Ok(()),
+    let row = self.row(id).await?;
+    if row.stage != Stage::Made {
+      return Ok(());
+    }
+    let is_there = match self.found(&row).await? {
+      Found::Here(repository) => look::contents(&self.git, &repository, &row).await?.0.seen,
+      Found::Forgotten => match self.unseen(&row).await? {
+        Some(unseen) => unseen,
+        None => return Err(WorktreeError::Forgotten { folder: row.top }),
+      },
+      Found::Unknown(error) => return Err(error.into()),
+      Found::Gone | Found::Replaced => return Ok(()),
+    };
+    match is_there == seen {
+      true => Ok(()),
+      false => Err(WorktreeError::ChangedSince),
     }
   }
 }

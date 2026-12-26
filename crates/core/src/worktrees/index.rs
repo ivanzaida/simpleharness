@@ -4,15 +4,18 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::iter;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::str;
 
 use super::git::{Git, GitError};
 use super::repository::{Looked, Repository, blocking};
-use crate::tools::path::is_junction;
+use crate::tools::path::{is_device, is_junction, shortened};
 
-/// Matches one byte that is not of ASCII. The arguments of a program on Windows can only hold whole letters.
-const NO_ASCII: &str = "[! -~]";
+const LISTED: [&str; 3] = ["ls-files", "-v", "--stage"];
+/// Windows finds the folder by its short name as well.
+const NAMES_OF_GIT: [&str; 2] = [".git", "git~1"];
+const NOT_IN_A_NAME: &str = r#"\:*?"<>|"#;
 
 #[derive(Default)]
 pub struct Index {
@@ -27,38 +30,43 @@ struct Kept {
   is_changed: bool,
 }
 
+impl Kept {
+  fn of(folder: &str, is_changed: bool) -> Self {
+    Self {
+      name: format!("{folder}/"),
+      pathspec: format!(":(top,exclude,literal){folder}"),
+      is_changed,
+    }
+  }
+}
+
 impl Index {
   /// Of all if `only` is empty.
   pub async fn read(git: &Git, repository: &Repository, only: &str) -> Result<Self, GitError> {
-    let below = format!(":(top,literal){only}");
-    let arguments = ["-c", "core.quotePath=true", "ls-files", "-v", "--stage", "--", &below];
-    let mut entries = Vec::new();
-    let add = |line: &str| entries.extend(Entry::of(line));
-    git.each(repository, &arguments, "", add).await?;
-    entries.dedup_by(|one, other| one.name == other.name);
-
-    let top = repository.top.clone();
-    let mut walk = blocking(move || Walk::among(&top, entries)).await?;
-    let mut open = vec![only.to_owned()];
-    while !open.is_empty() {
-      let unknown;
-      (walk, unknown) = blocking(move || {
-        let unknown = walk.unknown_below(open)?;
-        Ok((walk, unknown))
-      })
-      .await?;
-      let ignored = ignored(git, repository, &unknown).await?;
-      open = Vec::new();
-      for Unknown { folder, holds } in unknown {
+    let entries = listed(git, repository, &LISTED).await?;
+    let (top, only) = (repository.top.clone(), only.to_owned());
+    let begin = blocking(move || {
+      let mut walk = Walk {
+        looked: Looked::open(&top)?,
+        known: HashMap::new(),
+        open: vec![only],
+        unknown: Vec::new(),
+        seen: HashSet::new(),
+        index: Self::default(),
+      };
+      entries.into_iter().for_each(|(name, entry)| walk.add(&name, entry));
+      Ok(walk)
+    });
+    let mut walk = begin.await?;
+    while !walk.open.is_empty() {
+      walk = blocking(move || walk.go_on()).await?;
+      let ignored = ignored(git, repository, &walk.unknown).await?;
+      for Unknown { folder, holds } in mem::take(&mut walk.unknown) {
         match (holds, ignored.contains(&folder)) {
           // Git looks into an ignored one, whatever it was told to leave out.
           (Err(leads_away), true) => return Err(leads_away),
-          (Err(_), false) => walk.index.kept.push(Kept {
-            pathspec: format!(":(top,exclude,literal){folder}"),
-            name: folder + "/",
-            is_changed: true,
-          }),
-          (Ok(Holds::More), false) => open.push(folder),
+          (Err(_), false) => walk.index.kept.push(Kept::of(&folder, true)),
+          (Ok(Holds::More), false) => walk.open.push(folder),
           _ => {}
         }
       }
@@ -82,6 +90,48 @@ impl Index {
   }
 }
 
+pub async fn has_possible_names(git: &Git, repository: &Repository) -> Result<(), GitError> {
+  listed(git, repository, &LISTED).await.map(drop)
+}
+
+/// A new worktree gets all of them into its index.
+pub async fn commit_has_possible_names(git: &Git, repository: &Repository, commit: &str) -> Result<(), GitError> {
+  listed(git, repository, &["ls-tree", "-r", commit]).await.map(drop)
+}
+
+/// Git goes to no file for this. For whatever else it does with the index it takes a name as it is, and so could look on a share
+/// or pass over another file.
+async fn listed(git: &Git, repository: &Repository, arguments: &[&str]) -> Result<Vec<(String, Entry)>, GitError> {
+  let arguments = [&["-c", "core.quotePath=true"], arguments].concat();
+  let (mut entries, mut impossible) = (Vec::new(), None);
+  // Windows is asked about each part, and the folders come again and again.
+  let mut possible = HashSet::new();
+  let mut is_possible =
+    |part: &str| possible.contains(part) || is_possible_on_windows(part) && possible.insert(part.to_owned());
+  let add = |line: &str| {
+    let Some((about, name)) = line.split_once('\t') else {
+      return;
+    };
+    let name = unquoted(name);
+    match str::from_utf8(&name) {
+      Ok(name) if name.split('/').all(&mut is_possible) => entries.push((name.to_owned(), Entry::of(about))),
+      _ => _ = impossible.get_or_insert_with(|| shortened(&String::from_utf8_lossy(&name))),
+    }
+  };
+  git.each(repository, &arguments, "", add).await?;
+  impossible.map_or(Ok(entries), |name| Err(GitError::ImpossibleName { name }))
+}
+
+fn is_possible_on_windows(part: &str) -> bool {
+  let stem = part.split('.').next().unwrap_or(part);
+  let is_allowed = |letter: char| letter >= ' ' && !NOT_IN_A_NAME.contains(letter);
+  !part.is_empty()
+    && !part.ends_with(['.', ' '])
+    && part.chars().all(is_allowed)
+    && !NAMES_OF_GIT.iter().any(|git| part.eq_ignore_ascii_case(git))
+    && !is_device(stem)
+}
+
 /// Git goes on into those that it neither knows nor ignores.
 async fn ignored(git: &Git, repository: &Repository, folders: &[Unknown]) -> Result<HashSet<String>, GitError> {
   let mut ignored = HashSet::new();
@@ -97,38 +147,18 @@ async fn ignored(git: &Git, repository: &Repository, folders: &[Unknown]) -> Res
 }
 
 struct Entry {
-  name: Vec<u8>,
   is_submodule: bool,
   is_looked_away: bool,
 }
 
 impl Entry {
-  fn of(line: &str) -> Option<Self> {
-    let (about, name) = line.split_once('\t')?;
+  fn of(about: &str) -> Self {
     let (tag, mode) = about.split_once(' ').unwrap_or((about, ""));
     let is_submodule = mode.starts_with("160000");
     let is_told_so = tag == "S" || tag.starts_with(|letter: char| letter.is_ascii_lowercase());
-    (!name.is_empty()).then(|| Self {
-      name: unquoted(name),
+    Self {
       is_submodule,
       is_looked_away: is_told_so && !is_submodule,
-    })
-  }
-
-  /// `None` for one that Windows finds under another name, or not below the project at all. Git itself writes no such entry here,
-  /// but looks for it on the disk.
-  fn plain_name(&self) -> Option<&str> {
-    let is_plain = |part: &str| !part.is_empty() && !part.ends_with(['.', ' ']) && !part.contains(['\\', ':']);
-    let name = str::from_utf8(&self.name).ok()?;
-    name.split('/').all(is_plain).then_some(name)
-  }
-
-  fn kept(&self, is_folder: bool) -> Kept {
-    let name = String::from_utf8_lossy(&self.name).into_owned();
-    Kept {
-      pathspec: exactly(&self.name),
-      name: if is_folder { name + "/" } else { name },
-      is_changed: !self.is_submodule,
     }
   }
 }
@@ -145,46 +175,19 @@ fn unquoted(name: &str) -> Vec<u8> {
       plain.push(byte);
       continue;
     }
-    plain.extend(bytes.next().map(|letter| match letter {
-      b'0'..=b'3' => {
+    let Some(letter) = bytes.next() else { break };
+    // `\a` is 7, `\b` is 8, and so on.
+    let named = (7..).zip(b"abtnvfr").find(|(_, known)| **known == letter);
+    plain.push(match (letter, named) {
+      (b'0'..=b'3', _) => {
         let digits = iter::once(letter).chain(bytes.by_ref().take(2));
         digits.fold(0, |number, digit| number << 3 | digit & 7)
       }
-      b'a' => 7,
-      b'b' => 8,
-      b't' => b'\t',
-      b'n' => b'\n',
-      b'v' => 11,
-      b'f' => 12,
-      b'r' => b'\r',
-      other => other,
-    }));
+      (_, Some((byte, _))) => byte,
+      _ => letter,
+    });
   }
   plain
-}
-
-/// Only this entry. As a pattern it does not hold for what is in a folder in its place, and a `\` makes it one.
-fn exactly(name: &[u8]) -> String {
-  let mut pattern = ":/!:".to_owned();
-  let mut is_first = true;
-  for piece in name.utf8_chunks() {
-    for letter in piece.valid().chars() {
-      if is_first || matches!(letter, '*' | '?' | '[' | '\\') {
-        pattern.push('\\');
-      }
-      pattern.push(letter);
-      is_first = false;
-    }
-    pattern.extend(iter::repeat_n(NO_ASCII, piece.invalid().len()));
-    is_first &= piece.invalid().is_empty();
-  }
-  pattern
-}
-
-/// Those whose pattern could hold for each other have the same.
-fn shape(name: &[u8]) -> Vec<u8> {
-  let blurred = name.iter().map(|byte| if byte.is_ascii() { *byte } else { 0xff });
-  blurred.collect()
 }
 
 struct Unknown {
@@ -207,36 +210,19 @@ struct Known {
 struct Walk {
   looked: Looked,
   known: HashMap<String, Known>,
+  open: Vec<String>,
+  unknown: Vec<Unknown>,
   /// A junction can lead back to where one came from.
   seen: HashSet<PathBuf>,
   index: Index,
 }
 
 impl Walk {
-  fn among(top: &Path, entries: Vec<Entry>) -> Result<Self, GitError> {
-    let mut walk = Self {
-      looked: Looked::open(top)?,
-      known: HashMap::new(),
-      seen: HashSet::new(),
-      index: Index::default(),
-    };
-    let blurred = entries.iter().filter(|entry| str::from_utf8(&entry.name).is_err());
-    let blurred: HashSet<_> = blurred.map(|entry| shape(&entry.name)).collect();
-    for entry in entries {
-      let is_told_apart = blurred.is_empty() || !blurred.contains(&shape(&entry.name));
-      match entry.plain_name().filter(|_| is_told_apart).map(str::to_owned) {
-        Some(name) => walk.add(&name, entry),
-        // Nobody can say how it stands, so it counts as changed.
-        None => walk.index.kept.push(entry.kept(entry.is_submodule)),
-      }
-    }
-    Ok(walk)
-  }
-
   fn add(&mut self, name: &str, entry: Entry) {
     let (mut folder, last) = name.rsplit_once('/').unwrap_or(("", name));
     let known = self.known.entry(folder.into()).or_default();
-    known.files.insert(last.into(), entry);
+    // While two versions are merged it has more than one of this name.
+    known.files.entry(last.into()).or_insert(entry);
     while !folder.is_empty() {
       let (above, last) = folder.rsplit_once('/').unwrap_or(("", folder));
       let known = self.known.entry(above.into()).or_default();
@@ -247,10 +233,9 @@ impl Walk {
     }
   }
 
-  fn unknown_below(&mut self, folders: Vec<String>) -> Result<Vec<Unknown>, GitError> {
-    let mut unknown = Vec::new();
+  fn go_on(mut self) -> Result<Self, GitError> {
     let mut open = Vec::new();
-    for folder in folders {
+    for folder in mem::take(&mut self.open) {
       let full = self.full(&folder)?;
       let is_known = self.known.contains_key(&folder);
       if self.seen.insert(full.clone()) || is_known {
@@ -276,7 +261,7 @@ impl Walk {
           open.push((path, entry.path()));
         } else if kind.is_dir() || is_junction(&entry.path()) {
           let holds = self.holds(&path, &entry.path(), kind.is_symlink());
-          unknown.push(Unknown { folder: path, holds });
+          self.unknown.push(Unknown { folder: path, holds });
         }
       }
       // What is left is not there, is something else by now, or is found by a short name or in other letters.
@@ -297,7 +282,7 @@ impl Walk {
         }
       }
     }
-    Ok(unknown)
+    Ok(self)
   }
 
   fn full(&self, folder: &str) -> Result<PathBuf, GitError> {
@@ -345,7 +330,7 @@ impl Walk {
       false => folder.join(".git").symlink_metadata().is_ok(),
     });
     if is_kept {
-      self.index.kept.push(entry.kept(true));
+      self.index.kept.push(Kept::of(name, !entry.is_submodule));
     }
   }
 }
@@ -367,53 +352,17 @@ mod tests {
       ("a b.txt", &b"a b.txt"[..]),
       (r#""caf\351""#, b"caf\xe9"),
       (r#""caf\303\251\t\\\"x\"""#, "café\t\\\"x\"".as_bytes()),
-      (r#""\001""#, b"\x01"),
+      (r#""\001\a\r""#, b"\x01\x07\r"),
     ] {
       assert_eq!(unquoted(said), name, "{said}");
     }
-    let entry = |line: &str| Entry::of(line).map(|entry| (entry.is_submodule, entry.is_looked_away));
-    assert_eq!(entry("H 100644 0a1b 0\ta.txt"), Some((false, false)));
-    assert_eq!(entry("H 160000 0a1b 0\tvendor/a"), Some((true, false)));
-    assert_eq!(entry("h 100644 0a1b 0\ta.txt"), Some((false, true)));
-    assert_eq!(entry("S 100644 0a1b 0\ta.txt"), Some((false, true)));
-    assert_eq!(entry("something new"), None);
-  }
-
-  #[test]
-  fn worktree_index_has_names_that_are_none_on_windows() {
-    let plain = |name: &[u8]| {
-      let entry = Entry {
-        name: name.into(),
-        is_submodule: false,
-        is_looked_away: false,
-      };
-      entry.plain_name().is_some()
+    let entry = |about: &str| {
+      let entry = Entry::of(about);
+      (entry.is_submodule, entry.is_looked_away)
     };
-    for name in ["a.txt", ".gitignore", "vendor/a [b]", "ä/é"] {
-      assert!(plain(name.as_bytes()), "{name}");
-    }
-    for name in [
-      "//server/share/x",
-      r"\\server\share\x",
-      "C:/x",
-      "../x",
-      "a/../../x",
-      "a//b",
-      "a./b",
-      "a /b",
-      "",
-    ] {
-      assert!(!plain(name.as_bytes()), "{name}");
-    }
-    assert!(!plain(b"caf\xe9/a"));
-  }
-
-  #[test]
-  fn worktree_entry_is_taken_away_by_a_pattern_of_its_own() {
-    assert_eq!(exactly(b"thing"), r":/!:\thing");
-    assert_eq!(exactly(b"[a]*\\"), r":/!:\[a]\*\\");
-    assert_eq!(exactly("é/a b".as_bytes()), r":/!:\é/a b");
-    assert_eq!(exactly(b"caf\xe9/x"), r":/!:\caf[! -~]/x");
-    assert_eq!(exactly(b"\xe9\xe8x*"), r":/!:[! -~][! -~]x\*");
+    assert_eq!(entry("H 100644 0a1b 0"), (false, false));
+    assert_eq!(entry("H 160000 0a1b 0"), (true, false));
+    assert_eq!(entry("h 100644 0a1b 0"), (false, true));
+    assert_eq!(entry("S 100644 0a1b 0"), (false, true));
   }
 }

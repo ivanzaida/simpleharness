@@ -36,7 +36,8 @@ pub struct Share {
 impl Share {
   /// Nobody notices a look at anything else, so all that a test leads to has to be here. A folder comes after those in
   /// it: Windows takes no new pipe whose name goes on from that of another one.
-  const FILES: [&str; 10] = [
+  const FILES: [&str; 12] = [
+    r"git\.gitattributes",
     r"git\HEAD",
     r"git\config",
     r"git\objects",
@@ -45,6 +46,7 @@ impl Share {
     r"git\info\alternates",
     r"git\commondir",
     "git",
+    ".gitattributes",
     "ignore",
     "",
   ];

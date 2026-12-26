@@ -28,7 +28,7 @@ use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
 use crate::clock::Clock;
 use crate::clock::windows::WindowsClock;
-use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan};
+use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan, title};
 use crate::keys::Keys;
 use crate::keys::windows::WindowsKeys;
 use crate::mcp::Servers;
@@ -349,11 +349,14 @@ impl Work {
         place,
       } => {
         says_something(&message)?;
-        let door = self.rooms.door_to_begin(chat).await?;
+        let mut door = self.rooms.door_to_begin(chat).await?;
         let listed = chats.listed(chat).await?;
-        if is_to_be_made(&listed) {
+        // A command in JavaScript cannot wait in the chat, so its answer waits for the worktree.
+        let can_wait = !matches!(message.command, Some(Command::Script { .. }));
+        if is_to_be_made(&listed) && can_wait {
           self.say_first(door, &listed, message, &with, place).await?;
         } else {
+          door.called = title(&message);
           let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
           self.rooms.begin_at(door, say).await?;
         }
