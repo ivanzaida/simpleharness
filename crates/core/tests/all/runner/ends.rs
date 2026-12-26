@@ -341,7 +341,9 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     .unwrap();
   let runs = async || {
     let chat = parts.chats.begin(&project, Mode::Autopilot).await.unwrap();
-    let room = Room::open(parts.clone(), chat.id()).await.unwrap();
+    let room = Room::open(parts.clone(), chat.id(), &CancellationToken::new())
+      .await
+      .unwrap();
     let message = Message {
       text: "go".into(),
       images: Vec::new(),

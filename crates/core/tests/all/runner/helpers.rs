@@ -3,6 +3,7 @@ use std::fs;
 use std::future::pending;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use simpleharness_core::work::Means;
@@ -396,6 +397,52 @@ fn runner_puts_a_chat_away_and_its_helpers_go_on() {
     set.one.until_ended(chat, 2).await;
     assert_eq!(ends_of_helpers(&set.one.open[&chat]), [Ended::Done]);
   });
+}
+
+#[test]
+fn runner_stops_at_once_while_git_looks_at_what_a_helper_has_left() {
+  for is_whole_chat in [true, false] {
+    let folder = tempfile::tempdir().unwrap();
+    let (reached, then) = waits_for_ever(folder.path());
+    let cast = Cast::default();
+    let means = Means {
+      git: Some(stand_in(folder.path(), "status", &then, false)),
+      ..means(Arc::new(cast.clone()))
+    };
+    near_in(folder.path(), means, async |near| {
+      let mut set = set(near).await;
+      let chat = set.begin().await;
+      cast.plays(CODEX, writes_down("b.txt"));
+      cast.plays(CLAUDE, hands_out(vec![order("one", true)]));
+      cast.plays(CLAUDE, says("c", "Good."));
+      set.says(chat, "Go.").await;
+      is_there(&reached).await;
+      let begun = Instant::now();
+      set
+        .one
+        .done(match is_whole_chat {
+          true => Ask::Stop(chat),
+          false => Ask::StopHelper { chat, helper: 1 },
+        })
+        .await;
+      assert!(begun.elapsed() < Duration::from_secs(30), "{:?}", begun.elapsed());
+      set.one.until(|one| !ends_of_helpers(&one.open[&chat]).is_empty()).await;
+      assert_eq!(ends_of_helpers(&set.one.open[&chat]), [Ended::Done]);
+      if is_whole_chat {
+        until(|| !near.work.works()).await;
+        assert_eq!(turns_of(&cast, CLAUDE), 1, "nothing begins by itself after that");
+        set.says(chat, "And?").await;
+      }
+      is_quiet(&mut set.one, chat).await;
+      let given = cast.last();
+      assert!(
+        given.prompt.contains("Git did not say what is in it"),
+        "{}",
+        given.prompt
+      );
+      assert!(given.prompt.contains("on the branch `one`"), "{}", given.prompt);
+    });
+  }
 }
 
 #[test]

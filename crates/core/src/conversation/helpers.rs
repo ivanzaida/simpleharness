@@ -52,7 +52,17 @@ impl MailOfHelpers {
     turn.map(|turn| turn.by.clone())
   }
 
-  /// Whether the person has stopped the turn, also if that is over by now.
+  /// Not with the news of its beginning: the chat can be busy with something else when the helper uses its first tool.
+  pub fn begins(&self, helper: u32, works_for: Begun) {
+    if let Some(chat) = self.0.upgrade() {
+      let mut state = chat.state();
+      if !state.gone {
+        state.helpers_work_for.insert(helper, works_for);
+      }
+    }
+  }
+
+  /// Also if the turn is over by now.
   pub fn is_stopped(&self) -> bool {
     self.0.upgrade().is_some_and(|chat| chat.state().was_stopped())
   }

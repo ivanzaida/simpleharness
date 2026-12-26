@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use simpleharness_link::worktree::Names;
+use tokio::time::sleep;
 
 use crate::support::repository::{Desk, commit, git, stand_in, top, waits_for_ever, write};
 
@@ -16,12 +17,12 @@ async fn worktree_of_a_helper_begins_where_its_agent_is_and_says_what_is_left_in
   let wanted = desk.worktrees.wanted_beside(desk.named(), &folder).await.unwrap();
   let id = desk.worktrees.give_to_helper(chat, 1, wanted).await.unwrap();
   assert!(desk.worktrees.is_to_be_made(id).await.unwrap());
-  assert_eq!(desk.worktrees.left_within(id, LONG).await, None);
+  assert_eq!(desk.worktrees.left_or_unknown(id, sleep(LONG)).await, None);
 
   let row = desk.makes(id, "winter", chat).await.unwrap();
   let own = desk.project.join(r".simpleharness\worktrees\winter");
   assert_eq!((top(&row), &*row.began), (&*own, &*head));
-  let left = desk.worktrees.left_within(id, LONG).await.unwrap();
+  let left = desk.worktrees.left_or_unknown(id, sleep(LONG)).await.unwrap();
   assert_eq!(
     (left.is_unknown, left.commits, left.uncommitted.count),
     (false, Names::default(), 0)
@@ -31,7 +32,7 @@ async fn worktree_of_a_helper_begins_where_its_agent_is_and_says_what_is_left_in
     commit(&own, &[("a.txt", &format!("{number}\n"))]);
   }
   write(&own, &[("left.txt", "x")]);
-  let left = desk.worktrees.left_within(id, LONG).await.unwrap();
+  let left = desk.worktrees.left_or_unknown(id, sleep(LONG)).await.unwrap();
   assert_eq!(left.branch.as_deref(), Some("winter"));
   assert_eq!(
     (left.commits.count, left.unmerged, left.commits.first.len()),
@@ -52,7 +53,7 @@ async fn worktree_of_a_helper_is_named_also_if_git_never_answers() {
   ] {
     let git = stand_in(desk.folder.path(), "status", &then, false);
     desk.again(Some(git)).await;
-    let left = desk.worktrees.left_within(row.id, patience).await.unwrap();
+    let left = desk.worktrees.left_or_unknown(row.id, sleep(patience)).await.unwrap();
     assert!(left.is_unknown, "{left:?}");
     assert_eq!((left.folder, left.branch), (row.shown().folder, Some("winter".into())));
   }

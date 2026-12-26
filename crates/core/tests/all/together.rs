@@ -34,6 +34,7 @@ use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswe
 use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
 use simpleharness_link::helper::Terms;
 use simpleharness_link::messages::With;
+use simpleharness_link::told::Told;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -293,7 +294,7 @@ impl Staff for Office {
     vec!["Codex".into()]
   }
 
-  fn seat<'a>(&'a self, _: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, String>> {
+  fn seat<'a>(&'a self, _: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async {
       Ok(Seat {
         agent: self.codex.clone(),
@@ -304,7 +305,7 @@ impl Staff for Office {
     })
   }
 
-  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, String>> {
+  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, Told>> {
     Box::pin(async {
       Ok(Equipment {
         shelves: vec![Arc::new(self.tools.clone())],

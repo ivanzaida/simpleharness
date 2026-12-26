@@ -120,10 +120,12 @@ impl Tool for Delegate {
       role,
     } = arguments(call.arguments)?;
     let helpers = self.0.upgrade().ok_or("This conversation is closed.")?;
-    let role = role.filter(|role| !role.trim().is_empty());
-    let role = role.map(|role| helpers.role(role.trim())).transpose()?;
-    let is_new = helper.is_none();
-    let wants_worktree = worktree.unwrap_or_else(|| is_new && role.as_ref().is_some_and(|role| role.wants_worktree));
+    let role = role.map(|role| role.trim().to_owned()).filter(|role| !role.is_empty());
+    let role_file = match (&role, helper) {
+      (Some(role), None) => Some(helpers.role(role)?),
+      _ => None,
+    };
+    let wants_worktree = worktree.unwrap_or_else(|| role_file.as_ref().is_some_and(|role| role.wants_worktree));
     let order = Order {
       agent,
       name,
@@ -137,6 +139,7 @@ impl Tool for Delegate {
       wants_worktree,
       read_only,
       role,
+      role_file,
       from: GivenBy::Agent,
     };
     helpers.check(&order)?;

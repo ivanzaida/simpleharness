@@ -809,7 +809,9 @@ async fn room_that_is_dropped_ends_all_that_runs_in_it() {
   assert_eq!(seen.last().unwrap().1, What::Ended(Ended::Stopped));
   drop(tasks);
 
-  let room = in_time(Room::open(parts, chat)).await.unwrap();
+  let room = in_time(Room::open(parts, chat, &CancellationToken::new()))
+    .await
+    .unwrap();
   assert!(helpers.upgrade().is_none());
   assert!(!room.chat().is_answering() && !room.works());
   busy.office.cast.plays(CLAUDE, says("s", "Here I am."));
@@ -1226,13 +1228,17 @@ async fn room_says_why_it_cannot_be_opened_or_begin() {
   assert!(gone.told.sentence.contains("no longer there") && gone.told.sentence.contains(&office.project));
   assert!(!room.works());
   drop(room);
-  assert_eq!(Room::open(office.parts.clone(), chat).await.err(), Some(gone));
+  let given_up = CancellationToken::new();
+  assert_eq!(
+    Room::open(office.parts.clone(), chat, &given_up).await.err(),
+    Some(gone)
+  );
   fs::rename(office.path("moved"), office.path("app")).unwrap();
   let room = office.open(chat).await;
   drop(room);
 
   office.parts.chats.delete(chat).await.unwrap();
-  let gone = Room::open(office.parts.clone(), chat).await.err().unwrap();
+  let gone = Room::open(office.parts.clone(), chat, &given_up).await.err().unwrap();
   assert_eq!(
     (gone.kind, &*gone.told.sentence),
     (FailureKind::Other, "This chat is no longer there.")

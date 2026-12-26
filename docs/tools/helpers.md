@@ -82,7 +82,7 @@ Helper 3 (`Codex`) is done. To go on with it, call `delegate` with `helper` 3. I
 times past midnight`). 1 file in it is not committed: `notes.md`. It says: ...
 ```
 
-If git needs over a minute for that, or three seconds after a stop, the answer names only the folder and the branch.
+If git needs over a minute for that, or three seconds once you press Stop, the answer names only the folder and the branch.
 
 The agent merges the branch with git, as you would. Nothing of it goes by itself: the worktree stays until you remove it or delete the
 chat, and both first say what would be lost. If you go back in the chat to before the helper, its worktree stays with the chat, and none of

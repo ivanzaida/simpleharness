@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use simpleharness_link::helper::{Left, OfHelper};
+use simpleharness_link::helper::{Left, OfHelper, Role};
 use simpleharness_link::worktree::Names;
 
 use crate::event::{Ended, Failure, FailureKind};
@@ -84,6 +84,20 @@ fn what_now(failure: &Failure) -> Option<String> {
     }
     FailureKind::SessionLost | FailureKind::Picture(_) | FailureKind::Other => None,
   }
+}
+
+pub fn of_role(role: &Role) -> String {
+  let mut said = String::new();
+  if !role.not_followed.is_empty() {
+    let not_followed = super::listed(&role.not_followed);
+    said += &format!(" In the file of its role this does not count here: {not_followed}.");
+  }
+  if !role.not_here.is_empty() {
+    let not_here = super::listed(&role.not_here);
+    said +=
+      &format!(" Nobody has a tool now that these lines of it name, and they count once somebody has: {not_here}.");
+  }
+  said
 }
 
 pub fn left_in(left: &Left) -> String {

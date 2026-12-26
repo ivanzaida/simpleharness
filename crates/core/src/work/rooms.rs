@@ -207,7 +207,7 @@ impl Rooms {
       if makes_worktree {
         self.make_worktree(*chat, called, given_up).await?;
       }
-      self.make(*chat).await
+      self.make(*chat, given_up).await
     };
     let inside = place.inside();
     let room = inside.room.get_or_try_init(make).await?;
@@ -257,8 +257,8 @@ impl Rooms {
     });
   }
 
-  async fn make(&self, chat: ChatId) -> Result<Arc<Room>, Refusal> {
-    let room = Room::open(self.parts.clone(), chat).await?;
+  async fn make(&self, chat: ChatId, given_up: &CancellationToken) -> Result<Arc<Room>, Refusal> {
+    let room = Room::open(self.parts.clone(), chat, given_up).await?;
     // It ends with the room.
     tokio::spawn(hand_on(chat, room.tasks().watch(), self.commands.clone()));
     Ok(room)
@@ -359,8 +359,7 @@ impl Rooms {
     self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks))
   }
 
-  /// In this folder or below it.
-  pub fn running_in(&self, chat: ChatId, folder: &Path) -> u32 {
+  pub fn running_below(&self, chat: ChatId, folder: &Path) -> u32 {
     let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
     let folder = small(folder);
     let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);

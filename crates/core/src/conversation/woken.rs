@@ -552,10 +552,14 @@ impl Chat {
 struct Bell(Weak<Shared>);
 
 impl Listener for Bell {
-  fn who_works(&self) -> Option<Begun> {
+  fn hears_of_tasks_of(&self, who: &Who) -> Option<Begun> {
     let chat = self.0.upgrade()?;
     let state = chat.state();
-    state.turn.as_ref().map(|turn| turn.by.clone())
+    match who.helper {
+      // It can work on after the turn, and beside one of another agent.
+      Some(helper) => state.helpers_work_for.get(&helper).cloned(),
+      None => state.turn.as_ref().map(|turn| turn.by.clone()),
+    }
   }
 
   fn reader(&self, who: &Who, to: &Begun) -> Who {

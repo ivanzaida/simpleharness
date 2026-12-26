@@ -141,7 +141,7 @@ impl Shelf for NotForHelpers {
 
 impl Room {
   /// From here on the mode is changed only with [`Room::set_mode`], for the tools have their own copy of it.
-  pub async fn open(parts: Arc<Parts>, chat: ChatId) -> Result<Arc<Self>, Refusal> {
+  pub async fn open(parts: Arc<Parts>, chat: ChatId, given_up: &CancellationToken) -> Result<Arc<Self>, Refusal> {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
@@ -165,7 +165,7 @@ impl Room {
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
     let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
     let cut_off = chat.cut_off_helpers().into_iter();
-    let looked_at = join_all(cut_off.map(|helper| kit.looks_at(helper))).await;
+    let looked_at = join_all(cut_off.map(|helper| kit.looks_at_what_was_cut_off(helper, given_up))).await;
     looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),

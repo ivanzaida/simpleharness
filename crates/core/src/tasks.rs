@@ -210,7 +210,9 @@ impl Tasks {
     let (Some(listener), Some(task)) = (self.0.listener.get(), self.get(id)) else {
       return false;
     };
-    let Some(to) = listener.who_works() else { return false };
+    let Some(to) = listener.hears_of_tasks_of(&task.who) else {
+      return false;
+    };
     let mut known = self.known();
     let Some(entry) = known.entries.get_mut(&id) else {
       return false;

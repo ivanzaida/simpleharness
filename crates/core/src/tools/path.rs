@@ -196,6 +196,10 @@ impl Workspace {
     }
   }
 
+  pub(super) fn is_beside(&self) -> bool {
+    self.is_beside
+  }
+
   pub fn was_trusted_beside(&self, folder: &Path) -> bool {
     let beside = self.beside.read().unwrap_or_else(PoisonError::into_inner);
     beside.iter().any(|own| Path::new(&plain(own)) == folder)

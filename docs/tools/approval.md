@@ -141,7 +141,9 @@ has ended, which it does when no window is open and nothing works any more, the 
 - A file that is likely to hold keys, or one that other programs run, can only be allowed by itself. It also asks in a trusted
   folder.
 - "This command" holds for the same folder. In the worktree of a helper that is the same place in there, or you would be asked once for
-  each of them.
+  each of them. "This tool" holds there as well.
+- What you allow a helper in its worktree holds in those of the other helpers too, but not in the folder of the chat: `git reset --hard` in a
+  copy is one thing and in your project another. There "this command", and "this tool" for changes to files, ask once more.
 - "This command" allows its text, not what it does. An agent that may write in the project can still change the script that the
   command starts.
 - What you allow for a server is for that server as it is set up now. If its address, its headers, its command, the arguments, the

@@ -134,7 +134,6 @@ pub struct Cast(Arc<Mutex<Script>>);
 
 #[derive(Default)]
 struct Script {
-  /// Each with what has to stand in the prompt.
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
   given: Vec<Given>,
 }
@@ -346,8 +345,8 @@ impl Office {
   }
 
   pub async fn open(&self, chat: ChatId) -> Arc<Room> {
-    let room = Room::open(self.parts.clone(), chat);
-    in_time(room).await.unwrap()
+    let given_up = CancellationToken::new();
+    in_time(Room::open(self.parts.clone(), chat, &given_up)).await.unwrap()
   }
 
   pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: SystemTime) {

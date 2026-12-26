@@ -17,6 +17,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
@@ -206,11 +207,15 @@ impl Kit {
   }
 
   fn shelves_of_helper(&self, tools: Arc<dyn Shelf>, rights: &Rights) -> Vec<Arc<dyn Shelf>> {
-    let allowed = |shelf: Arc<dyn Shelf>| -> Arc<dyn Shelf> {
-      let rights = rights.clone();
-      Arc::new(Allowed { shelf, rights })
-    };
-    with_finding(vec![allowed(tools), allowed(self.parts.servers.clone())])
+    let allowed = |shelf: Arc<dyn Shelf>, rights: Rights| -> Arc<dyn Shelf> { Arc::new(Allowed { shelf, rights }) };
+    let mut shelves = vec![
+      allowed(tools, rights.clone()),
+      allowed(self.parts.servers.clone(), rights.clone()),
+    ];
+    // They find and call only what is on the others, so the helper has them unless its role names them.
+    let finding = Finding::new(shelves.clone());
+    shelves.push(allowed(Arc::new(finding), rights.only_without()));
+    shelves
   }
 
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
@@ -354,27 +359,28 @@ impl Staff for Kit {
 
   fn role(&self, name: &str) -> Result<RoleFile, String> {
     let roles = self.roles.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let known = [&self.tools, &(self.parts.servers.clone() as Arc<dyn Shelf>)].map(|shelf| shelf.tools());
-    let known = known.iter().flatten().map(|tool| tool.definition().name);
+    let shelves = with_finding(vec![self.tools.clone(), self.parts.servers.clone()]);
+    let known = shelves.iter().flat_map(|shelf| shelf.tools());
+    let known = known.map(|tool| tool.definition().name);
     roles.read(name, &known.collect::<Vec<_>>())
   }
 
-  fn seat<'a>(&'a self, agent: &'a str, with: Option<&'a With>) -> BoxFuture<'a, Result<Seat, String>> {
+  fn seat<'a>(&'a self, agent: &'a str, with: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       let settings = self.settings();
       let mut own = settings.accounts.iter().filter(|account| account.agent.name() == agent);
       let wanted = with.and_then(|with| own.clone().find(|account| account.id == with.account));
       let account = wanted
         .or_else(|| own.next())
-        .ok_or("The user has no account for it any more.")?;
+        .ok_or_else(|| told!("helper.no_account", agent))?;
       let agent = self.agent(&account.id).await;
-      let agent = agent.map_err(|error| of_settings(error).told.sentence)?;
+      let agent = agent.map_err(|error| of_settings(error).told)?;
       let with = With {
         account: account.id.clone(),
         model: with.and_then(|with| with.model.clone()),
         effort: with.and_then(|with| with.effort.clone()),
       };
-      let begun = begun(&settings, &with).map_err(|refusal| refusal.told.sentence)?;
+      let begun = begun(&settings, &with).map_err(|refusal| refusal.told)?;
       Ok(Seat {
         agent,
         account: begun.account,
@@ -388,14 +394,14 @@ impl Staff for Kit {
     &'a self,
     seat: &'a Seat,
     terms: &'a Terms,
-    before: Option<Arc<Desk>>,
-  ) -> BoxFuture<'a, Result<Equipment, String>> {
+    last_desk: Option<Arc<Desk>>,
+  ) -> BoxFuture<'a, Result<Equipment, Told>> {
     Box::pin(async move {
       let rights = Rights::of(terms);
-      let said = |refusal: Refusal| refusal.told.sentence;
+      let told = |refusal: Refusal| refusal.told;
       let (tools, own) = match terms.worktree {
         Some(worktree) => {
-          let workplace = self.workplace(worktree, before).await.map_err(said)?;
+          let workplace = self.workplace(worktree, last_desk).await.map_err(told)?;
           let Workplace { desk, worktree, tools } = workplace;
           (tools, Some((desk, worktree)))
         }
@@ -417,7 +423,7 @@ impl Staff for Kit {
       let instructions = self.instructions_at(folder, worktree, seat.agent.clone(), names, Some(&rights));
       Ok(Equipment {
         shelves,
-        instructions: instructions.await.map_err(said)?,
+        instructions: instructions.await.map_err(told)?,
         own: own.map(|(desk, worktree)| (desk, worktree.folder.into())),
       })
     })
@@ -451,14 +457,14 @@ struct Workplace {
 
 impl Kit {
   /// The rules and the skills there are those that are committed in it.
-  async fn workplace(&self, worktree: WorktreeId, before: Option<Arc<Desk>>) -> Result<Workplace, Refusal> {
+  async fn workplace(&self, worktree: WorktreeId, last_desk: Option<Arc<Desk>>) -> Result<Workplace, Refusal> {
     let row = self.worktree_of_helper(worktree).await?;
     let worktree = row.shown();
     let (chats, folder) = (self.desk.clone(), PathBuf::from(&worktree.folder));
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let data = self.parts.data.clone();
     let made = blocking(move || {
-      let same = before.filter(|before| before.is_at(&folder));
+      let same = last_desk.filter(|desk| desk.is_at(&folder));
       let desk = match same {
         Some(desk) => desk,
         None => chats
@@ -487,12 +493,15 @@ impl Kit {
     })
   }
 
-  /// Of those that the last runner has cut off, for the one that is told of them.
-  pub async fn looks_at(&self, helper: OfHelper) -> OfHelper {
+  pub async fn looks_at_what_was_cut_off(&self, helper: OfHelper, given_up: &CancellationToken) -> OfHelper {
     let worktrees = &self.parts.worktrees;
     let all = worktrees.of_helpers(self.chat).await.unwrap_or_default();
     let left = match all.into_iter().find(|own| own.helper == Some(helper.helper)) {
-      Some(own) => worktrees.left_within(own.worktree, LONGEST_LOOK).await.map(Box::new),
+      Some(own) => {
+        // Whoever stops the chat waits until the room is open.
+        let too_long = async { drop(timeout(LONGEST_LOOK, given_up.cancelled()).await) };
+        worktrees.left_or_unknown(own.worktree, too_long).await.map(Box::new)
+      }
       None => None,
     };
     OfHelper { left, ..helper }
@@ -521,11 +530,11 @@ impl Grounds for Kit {
     Box::pin(async move { self.parts.worktrees.is_to_be_made(worktree).await.unwrap_or(false) })
   }
 
-  fn is_usable(&self, worktree: WorktreeId) -> BoxFuture<'_, Result<(), String>> {
+  fn is_usable(&self, worktree: WorktreeId) -> BoxFuture<'_, Result<(), Told>> {
     Box::pin(async move {
       if !self.has_to_make(worktree).await {
         let there = self.worktree_of_helper(worktree).await;
-        there.map_err(|refusal| refusal.told.sentence)?;
+        there.map_err(|refusal| refusal.told)?;
       }
       Ok(())
     })
@@ -546,8 +555,8 @@ impl Grounds for Kit {
     })
   }
 
-  fn left(&self, worktree: WorktreeId, patience: Duration) -> BoxFuture<'_, Option<Left>> {
-    Box::pin(self.parts.worktrees.left_within(worktree, patience))
+  fn left<'a>(&'a self, worktree: WorktreeId, too_long: BoxFuture<'a, ()>) -> BoxFuture<'a, Option<Left>> {
+    Box::pin(self.parts.worktrees.left_or_unknown(worktree, too_long))
   }
 }
 

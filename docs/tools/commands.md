@@ -88,7 +88,8 @@ when no window is open. The runner stays until then.
 - **It is no order.** The message says that it comes from the app and not from you, and what a program has printed stands between
   two lines with a random code, as a web page does. A turn that begins in this way may do what the mode of the chat allows at that
   moment, and asks for everything else as always.
-- **A helper** is told as long as it works. After that the agent of the chat is told, and which helper had started it.
+- **A helper** is told as long as it works, also after the turn of its agent. After that the agent that it works for is told, and which
+  helper had started it, whichever agent the chat has by then.
 
 Nobody is told by itself, and the chat keeps it for you to pass on, with a button beside the line of the task:
 
