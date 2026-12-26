@@ -538,7 +538,6 @@ fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
     "demo/src/ferry.rs:4: the text `ferries.late` has no forms for a number",
     "demo/src/ferry.rs:5: there is no text `harbour.name`",
     "demo/src/ferry.rs:6: the key `ferries.{name}` is put together, so that nobody can tell what is used",
-    "demo/src/ferry.rs:7: the text `common.stop` is read in a memo or an effect, which would wait for ever",
     "nobody uses the text `common.cancel`",
     "nobody uses the text `ferries.nobody`",
     "`ui` has a text `ferries.twice` as well",

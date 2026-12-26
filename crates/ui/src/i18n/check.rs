@@ -181,7 +181,6 @@ impl Key<'_> {
     let key = self.key;
     let fault = match (text, self.taken_by.as_deref()) {
       _ if key.contains('{') => format!("the key `{key}` is put together, so that nobody can tell what is used"),
-      _ if self.is_in_a_memo => format!("the text `{key}` is read in a memo or an effect, which would wait for ever"),
       (None, _) => format!("there is no text `{key}`"),
       (Some(Text::Forms(_)), Some("t" | "t_args" | "t_parts")) => format!("the text `{key}` needs a number"),
       (Some(Text::Whole(_)), Some("t_count" | "t_count_args" | "t_count_parts")) => {

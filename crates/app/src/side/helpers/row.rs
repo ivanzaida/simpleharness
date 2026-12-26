@@ -17,7 +17,6 @@ use crate::known::{Known, OpenChat};
 use crate::side::stops::{Rows, Stops, Work};
 use crate::story::{Asked, Helper, HelperIsAt};
 
-/// Without texts, for it is made in an effect.
 #[derive(Clone, PartialEq)]
 pub struct Row {
   pub number: u32,

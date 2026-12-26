@@ -1,16 +1,13 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
-use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Shown;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::search::{self, Found};
-use simpleharness_ui::signals::set;
 use simpleharness_ui::words::Ago;
 
 use crate::apart::Apart;
@@ -25,15 +22,7 @@ pub struct SearchProps {
 pub struct Search {
   desk: Desk,
   search: search::Search,
-  said: Said,
   close: Arc<dyn Fn() + Send + Sync>,
-}
-
-/// A memo cannot read a text, so each render puts here what `found` needs.
-#[derive(Clone)]
-struct Said {
-  names: Signal<BTreeMap<ChatId, Arc<str>>>,
-  ages: Signal<BTreeMap<ChatId, Arc<str>>>,
 }
 
 impl Component for Search {
@@ -56,11 +45,7 @@ impl Component for Search {
       })
     };
     let text = Signal::new(String::new());
-    let said = Said {
-      names: Signal::new(BTreeMap::new()),
-      ages: Signal::new(BTreeMap::new()),
-    };
-    let found = found(ctx, &desk, &text, &said);
+    let found = found(ctx, &desk, &text);
     let search = search::Search {
       id: "search-chats".into(),
       text,
@@ -68,29 +53,11 @@ impl Component for Search {
       are_chats_disabled: false,
       on_open,
     };
-    Self {
-      desk,
-      search,
-      said,
-      close,
-    }
+    Self { desk, search, close }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let opened = ctx.props::<SearchProps>().opened.clone();
-    let (words, now) = (Words::of(ctx), self.desk.clock.by_the_minute());
-    let (names, ages) = self.desk.known.chats().with(|chats| {
-      let chats = chats.iter().map(|shown| &shown.chat);
-      let of_each = chats.map(|chat| {
-        (
-          (chat.id, words.chat_name(chat)),
-          (chat.id, words.ago(Ago::of(chat.changed, now))),
-        )
-      });
-      of_each.unzip()
-    });
-    set(&self.said.names, names);
-    set(&self.said.ages, ages);
     let search = search::Search {
       are_chats_disabled: self.desk.known.is_away(),
       ..self.search.clone()
@@ -99,24 +66,26 @@ impl Component for Search {
   }
 }
 
-fn found(ctx: &mut Ctx, desk: &Desk, text: &Signal<String>, said: &Said) -> Memo<Arc<Vec<Found>>> {
+fn found(ctx: &mut Ctx, desk: &Desk, text: &Signal<String>) -> Memo<Arc<Vec<Found>>> {
   let named = {
     let (chats, settings) = (desk.known.chats().clone(), desk.known.settings().clone());
-    let names = said.names.clone();
+    let (clock, words) = (desk.clock.clone(), Words::of(ctx));
     ctx.memo(move || {
-      let (chats, settings, names) = (chats.get(), settings.get(), names.get());
+      let (chats, settings, now) = (chats.get(), settings.get(), clock.by_the_minute());
+      // If there is no chat yet, the memo would never hear that another language is spoken.
+      let _speaks = words.t("words.new_chat");
       let apart = Apart::of(&settings.projects);
       let named = chats
         .iter()
         .filter(|shown| settings.project(&shown.chat.project).is_some())
-        .filter_map(|shown| Named::of(shown, &names, &apart));
+        .map(|shown| Named::of(shown, &words, now, &apart));
       Arc::new(named.collect::<Vec<_>>())
     })
   };
-  let (desk, text, ages) = (desk.clone(), text.clone(), said.ages.clone());
+  let (desk, text) = (desk.clone(), text.clone());
   ctx.memo(move || {
     let known = &desk.known;
-    let (named, place, ages) = (named.get(), desk.places.now().get(), ages.get());
+    let (named, place) = (named.get(), desk.places.now().get());
     // `mark` reads these for each chat. If there is none yet, the memo would never hear of them.
     let _marks_go_by = (known.is_away(), known.remembered().seen.get());
     let found = |named: &Named| {
@@ -127,7 +96,7 @@ fn found(ctx: &mut Ctx, desk: &Desk, text: &Signal<String>, said: &Said) -> Memo
         project: named.project.clone(),
         mark: known.mark(&named.shown),
         is_archived: chat.put_away,
-        age: ages.get(&chat.id).map(|age| age.to_string()).unwrap_or_default(),
+        age: named.age.to_string(),
       }
     };
     let typed = text.with(|text| text.to_lowercase());
@@ -154,6 +123,7 @@ struct Named {
   shown: Arc<Shown>,
   name: String,
   project: String,
+  age: Arc<str>,
   in_lowercase: String,
 }
 
@@ -164,15 +134,16 @@ enum At {
 }
 
 impl Named {
-  fn of(shown: &Arc<Shown>, names: &BTreeMap<ChatId, Arc<str>>, apart: &Apart<'_>) -> Option<Self> {
-    let name = names.get(&shown.chat.id)?.to_string();
+  fn of(shown: &Arc<Shown>, words: &Words, now: u64, apart: &Apart<'_>) -> Self {
+    let name = words.chat_name(&shown.chat).to_string();
     let project = written_out(&apart.name(&shown.chat.project)).into_owned();
-    Some(Self {
+    Self {
       shown: shown.clone(),
       in_lowercase: format!("{name}\n{project}").to_lowercase(),
       name,
       project,
-    })
+      age: words.ago(Ago::of(shown.chat.changed, now)),
+    }
   }
 
   fn has(&self, typed: &[&str]) -> Option<At> {
