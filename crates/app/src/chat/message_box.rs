@@ -194,7 +194,7 @@ impl MessageBox {
     }
     let waits = match chat.asked.get().first().map(|asked| &asked.question) {
       Some(Question::Choices(_)) => return words.t("message_box.answer_above"),
-      Some(Question::Approval(_) | Question::Plan(_) | Question::InPage(_)) => true,
+      Some(_) => true,
       None => false,
     };
     let answers = || chat.answers.with(|by| by.as_ref().map(|by| by.agent.clone()));

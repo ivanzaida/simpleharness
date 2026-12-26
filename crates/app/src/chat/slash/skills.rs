@@ -80,7 +80,11 @@ pub fn ask(desk: &Desk, chat: &OpenChat, only_if_unknown: bool) {
   let (known, chat) = (desk.known.clone(), chat.clone());
   desk.runtime().spawn(async move {
     let all: Option<Arc<[Skill]>> = match known.ask(Ask::Commands(project.clone())).await {
-      Ok(Reply::Commands(all)) => Some(all.into_iter().map(Skill::new).collect()),
+      Ok(Reply::Commands(mut all)) => {
+        // Nobody could answer the question before the first run of one. Task 110 takes this line out.
+        all.retain(|one| !one.is_script);
+        Some(all.into_iter().map(Skill::new).collect())
+      }
       _ => None,
     };
     // The new chat can have gone into another project meanwhile.

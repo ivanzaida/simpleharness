@@ -1,0 +1,90 @@
+//! Whether a call of a tool is in the manifest. It is looked at twice: before the tool has seen anything, for already what that says
+//! of a place can be more than the command may know, and with what the tool then says it needs.
+
+use simpleharness_link::scripts::NotNamed;
+use simpleharness_link::visible::written_out;
+
+use super::uses::{Named, Uses};
+use crate::tools::ToolCall;
+use crate::tools::approval::Need;
+use crate::tools::path::{Place, Workspace, shortened};
+
+/// They look through a folder, and leave out by themselves what the command may not read.
+const LOOKS_THROUGH: [&str; 2] = ["list_files", "search"];
+
+pub fn before(uses: &Uses, workspace: &Workspace, call: &ToolCall) -> Result<(), NotNamed> {
+  let text = |name: &str| call.arguments[name].as_str().unwrap_or(".");
+  // As the command has written it: where a link leads is not for it to know.
+  let shown = |name: &str| written_out(&shortened(text(name))).into_owned();
+  let place = |name: &str| workspace.find(text(name)).ok().filter(|place| !place.outside);
+  let may = |is_it: fn(&Uses, &str) -> bool| place("path").is_some_and(|place| is_it(uses, &place.shown));
+  let is_named = match &*call.tool {
+    "read_file" => may(Uses::may_read),
+    "write_file" | "edit_file" if !may(Uses::may_change) => return Err(NotNamed::Change(shown("path"))),
+    "write_file" => true,
+    // Whether it finds a text tells what is in the file.
+    "edit_file" => may(Uses::may_read),
+    tool if LOOKS_THROUGH.contains(&tool) => {
+      let reads = uses.project.as_ref().is_some_and(|project| !project.read.is_empty());
+      reads && place("path").is_some()
+    }
+    "run_command" => {
+      let words = words(call);
+      if uses.may_run(&words) == Named::Not {
+        return Err(not_run(uses, &words));
+      }
+      return place("workdir").map(drop).ok_or(NotNamed::Read(shown("workdir")));
+    }
+    // Nobody asks for another one.
+    other => return Err(NotNamed::Run(other.into())),
+  };
+  is_named.then_some(()).ok_or(NotNamed::Read(shown("path")))
+}
+
+pub fn with(uses: &Uses, call: &ToolCall, needs: &[Need]) -> Result<(), NotNamed> {
+  let is_inside = |place: &Place| !place.outside;
+  let not_named = needs.iter().find_map(|need| match need {
+    Need::Read(place) if LOOKS_THROUGH.contains(&&*call.tool) && is_inside(place) => None,
+    Need::Read(place) if is_inside(place) && uses.may_read(&place.shown) => None,
+    Need::Read(place) => Some(NotNamed::Read(place.shown.clone())),
+    Need::Change(place) if is_inside(place) && uses.may_change(&place.shown) => None,
+    Need::Change(place) => Some(NotNamed::Change(place.shown.clone())),
+    Need::Program { words, folder, .. } if is_inside(folder) => {
+      let words: Vec<_> = words.iter().map(String::as_str).collect();
+      (uses.may_run(&words) == Named::Not).then(|| not_run(uses, &words))
+    }
+    other => Some(NotNamed::Run(other.logged())),
+  });
+  not_named.map_or(Ok(()), Err)
+}
+
+fn words(call: &ToolCall) -> Vec<&str> {
+  let program = call.arguments["program"].as_str().unwrap_or_default();
+  let given = call.arguments["args"].as_array().into_iter().flatten();
+  // One that is no text is nothing that a manifest can name.
+  let given = given.map(|word| word.as_str().unwrap_or("\0"));
+  [program].into_iter().chain(given).collect()
+}
+
+fn not_run(uses: &Uses, words: &[&str]) -> NotNamed {
+  let program = words.first().copied().unwrap_or_default();
+  let command = match uses.names_program(program) {
+    true => words.join(" "),
+    false => program.to_owned(),
+  };
+  NotNamed::Run(written_out(&shortened(&command)).into_owned())
+}
+
+/// For the one who writes the command.
+pub fn in_words(not_named: &NotNamed) -> String {
+  let list = |what: &str, name: &str| format!("The manifest does not name `{what}` in `uses.project.{name}`.");
+  let word = |name: &str, value: &str| format!("The manifest does not say `{name}: \"{value}\"` in `uses`.");
+  match not_named {
+    NotNamed::Run(command) => list(command, "run"),
+    NotNamed::Read(path) => list(path, "read"),
+    NotNamed::Change(path) => list(path, "write"),
+    NotNamed::TellAgent => word("chat", "send"),
+    NotNamed::ReadChat => word("chat", "read"),
+    NotNamed::OpenChats => word("chats", "open"),
+  }
+}

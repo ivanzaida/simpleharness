@@ -251,6 +251,7 @@ impl Later {
       by,
       planned: None,
       command: message.command,
+      script: None,
     }
   }
 

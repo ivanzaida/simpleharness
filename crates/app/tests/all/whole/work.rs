@@ -45,7 +45,7 @@ fn whole_names_a_file_in_a_message() {
     let mut window = Window::open(&computer, hands);
     window.types("message-text", "read @csv/im");
     window.until("nothing fits", |own| own.shows("No file or folder found"));
-    window.types("message-text", "read @im/cs");
+    window.types("message-text", "read @impo/cs");
     window.awaits_in("message-files-0", "csv.rs");
     window.takes_a_name("message-files-0");
     assert_eq!(window.value("message-text"), "read @src/import/csv.rs ");

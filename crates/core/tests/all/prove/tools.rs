@@ -39,6 +39,7 @@ fn agent(helper_of: Option<&str>) -> Who {
     agent: AGENT.into(),
     helper_of: helper_of.map(str::to_owned),
     helper: helper_of.map(|_| 1),
+    script: None,
   }
 }
 

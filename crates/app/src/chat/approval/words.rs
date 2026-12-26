@@ -90,7 +90,9 @@ pub fn wants(
         };
         let is_elsewhere = !project.is_some_and(|project| is_same_folder(project, folder));
         let want = code(words, key, command)
-          .beside((shell != USUAL_SHELL).then(|| words.t_args("approvals.with_shell", [("shell", shell)])))
+          .beside(
+            (!["", USUAL_SHELL].contains(&&**shell)).then(|| words.t_args("approvals.with_shell", [("shell", shell)])),
+          )
           .beside(is_elsewhere.then(|| words.t_args("approvals.in_folder", [("folder", folder)])));
         wants.push(Want {
           explained: said.explains(words, command),
