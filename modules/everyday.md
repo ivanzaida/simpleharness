@@ -34,7 +34,7 @@ What there is stands in `AGENTS.md`, in `modules/window.md` under "Ground" and i
 
 ## Tasks
 
-The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS.md`. The table here serves the scripts that build and merge.
+The state of a task that is not merged stands in Multica; see "How work is done" in `AGENTS.md`. The table here is no longer kept. `LURQ-` issues are done and stand in the workspace `lurq`.
 
 | # | Wave | Task | Agent | State |
 |---|---|---|---|---|
@@ -556,7 +556,7 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
 
 ### 101. An agent in a page of the pane
 
-- **Issue.** LURQ-28 in Multica.
+- **Issue.** SH-5 in Multica.
 - **Goal.** You see an agent work in the page, can take over, close the page, and are asked there.
 - **Files.** `app`: new `web/agent.rs`; `web/rules.rs`, `side/browser.rs`, `side/panes.rs`, `story/steps*`, the words of the message box, `closing.rs`; tests; `PLAN.md`. Begins after 98, 99 and 100.
 - **Given.** `Desk` of `lurq_browser` with `shows_agent(false)`; the pictures `browser-agent-at-work`, `browser-agent-asks-you`, `browser-narrow`, `browser-close-while-in-use`; "Keep working without the window?".
@@ -647,7 +647,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 103. The hands say what they do
 
-- **Issue.** LURQ-35 in Multica.
+- **Issue.** SH-9 in Multica.
 - **Goal.** Each act is told before it happens, also one by control or message, and our own windows never disturb the hands.
 - **Files.** `hands.rs`, `hands/messages.rs` (first commit: the news), `hands/act.rs`, `act/person.rs`, `act/desk.rs`, `look/whose.rs`, `tests/all/hands_act*`.
 - **Done when.**
@@ -662,7 +662,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 104. Computer use in the chats: the runner
 
-- **Issue.** LURQ-36 in Multica.
+- **Issue.** SH-10 in Multica.
 - **Goal.** With the switch on, every agent of a chat has the tool, asks for it, and is seen and stopped.
 - **Files.** `link/src/approval.rs`, `settings.rs`, `tools.rs` (first commit), `link/i18n`; in core `tools/approval.rs`, `tool.rs`, `door.rs`, `tools/computer.rs` with its folder, `agent/`, `conversation/list.rs`, new
   `work/on_screen.rs`, `work/room/kit.rs`, `work.rs`, `work/notices/words.rs`; the agents that practise, `prove`; `scripts/dev.py`, whose `open` copies the hands too; `docs/tools/computer.md`, `approval.md`, `docs/tools.md`.
@@ -681,7 +681,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 105. Computer use in the chats: the window
 
-- **Issue.** LURQ-37 in Multica.
+- **Issue.** SH-11 in Multica.
 - **Goal.** One reads what is asked, switches it on, and sees what was done.
 - **Files.** `app/src/chat/approval/words.rs`, `story/steps.rs` and `story/steps/`, `settings/general.rs`, `chat/under_box.rs`, `chat/servers_menu.rs`, their texts and tests. Begins from the first commit of 104.
 - **Done when.**
@@ -693,7 +693,7 @@ No agent runs a test that needs the real screen, mouse or keyboard: whoever runs
 
 ### 106. Computer use waits less
 
-- **Issue.** LURQ-38 in Multica.
+- **Issue.** SH-12 in Multica.
 - **Goal.** The two scripted tasks take half the time and are as safe. On 25 December the form took 58 seconds for 17 inputs and the table 39 for 5.
 - **Files.** `hands/look.rs`, `look/picture.rs`, `look/controls.rs`, `hands/act.rs`, their tests; the time of each action in the table of `prove`.
 - **Done when.**
@@ -773,7 +773,7 @@ but nothing of v1 may stand in its way.
 
 ### 110. Commands of your own in JavaScript: the window
 
-- **Issue.** LURQ-32 in Multica.
+- **Issue.** SH-6 in Multica.
 - **Goal.** One sees what a command wants, allows it, is asked by it, and finds one's way to a first one.
 - **Files.** `ui`: the list of what it wants as a part of its own, for extensions will have it too; `approval.rs`, `question.rs`; `app`: `chat/approval*`, `chat/question.rs`, `story/steps*`, `settings/general.rs`, the page of a project, `side/` for
   the code and its difference; texts, tests. Begins from the first commit of 109.
@@ -841,7 +841,7 @@ several agents: some build, each in a worktree, others review, and one leads. Th
 
 ### 116. simpleharness builds itself
 
-- **Issue.** LURQ-51 in Multica.
+- **Issue.** SH-17 in Multica.
 - **Goal.** A task of simpleharness goes from its issue to a merge in simpleharness.
 - **Files.** `.claude/skills/task`, `module`; `.claude/agents/*`, only as the user agrees; `docs/`; what the trial finds.
 - **Given.** 108, 114 and 115, and Multica as an MCP server in the app.

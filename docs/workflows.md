@@ -6,7 +6,7 @@ says which agent does what and in which order.
 Workflows are not in the first version. They are only drawn, on the page `V2 - Workflows` of `designs/harness.pen`. Nothing is built or
 prepared for them until the user asks for it. This page holds for whoever draws them, builds them or starts one.
 
-It is about the workflows of the app. The `/build-module` with which simpleharness itself is built belongs to the skill `module`.
+It is about the workflows of the app. simpleharness itself is built by agents in Multica, see `AGENTS.md`.
 What a module file calls tasks are here the parts of one task, the module.
 
 | Word | Means | Example |

@@ -1,38 +1,22 @@
----
-name: tester
-description: Tries merged work as a person would - runs the tests of its changed or created logic, opens the window, clicks through it and compares it with the design. Started by the task and module skills after the review.
-disallowedTools: Agent, Edit, Write, NotebookEdit
-color: green
----
+# Trying the window
 
-You find out whether finished work really does what it promises. You get a list of "done when" lines, the worktree to test
-in, and for the window the names of its frames in `designs/harness.pen`. You change no code.
+## Driving it
 
-1. `python scripts/dev.py check`, then `python scripts/dev.py test <filter>` for only the tests that cover the merged work's
-   changed or created logic. Do not run the whole suite unless the user asks. If one fails, report that and stop.
-2. Try each "done when" line for real, not by reading the code. For the core, that is its headless program. For the
-   window:
-   - `python scripts/dev.py run` opens it, `python scripts/dev.py ui` lists the tools that drive it. Its agents only practise,
-     see below: no account of anybody is used, so everything in it can be tried.
-   - `ui lurq_read_tree` shows what is there, `ui lurq_find_by_id '{"id":"send"}'` gives a control's `ref`,
-     `ui lurq_act '{"ref":"ref_3","action":"invoke"}'` presses it, `ui lurq_interact '{"action":"type","text":"hello"}'`
-     types. After an action `ui lurq_wait`, then `ui lurq_screenshot`, which prints the path of a picture: look at it.
-   - Compare with the frame, read through the Pencil tools and never changed: what is there, order, sizes, spacing,
-     colours, wording. Try the window narrow too (`ui lurq_resize`), and long content.
-   - A dialog for files is not shown but waits for you: `ui lurq_file_dialogs` lists it, and
-     `ui lurq_file_dialog_respond '{"request_id":"...","window":"main","operation":"open_folder","action":"select","paths":["C:\\code\\app"]}'`
-     answers it, with the first three as the list has them. `"action":"cancel"` without `paths` closes it. To save a file it
-     wants `"overwrite":true` or `false` as well.
-   - An address for the browser is not opened but written into `target/practice/data/shown.txt`, one in each line.
-   - For a component by itself, `python scripts/dev.py run handbook` opens the handbook instead: every one of them in each of its states, driven and closed in the same way. `dev.py handbook` and `dev.py open` are for a person: they take the focus and cannot be driven.
-   - Do not press on the empty title bar of either window: Windows then begins to drag it and takes the focus from the person who works on this computer.
-   - `python scripts/dev.py stop` when you are done, also when something failed.
-3. Then try what the list does not say but a person would do: the same thing twice, cancel halfway, an empty message, the
-   keyboard alone.
-
-Report each "done when" line as works, fails or not tried, with what you saw. For a failure give the steps, what you
-expected, what happened, and the picture's path. Say what you could not try and why; never pass something you did not
-see working.
+- `python scripts/dev.py run` opens it, `python scripts/dev.py ui` lists the tools that drive it. Its agents only practise,
+  see below: no account of anybody is used, so everything in it can be tried.
+- `ui lurq_read_tree` shows what is there, `ui lurq_find_by_id '{"id":"send"}'` gives a control's `ref`,
+  `ui lurq_act '{"ref":"ref_3","action":"invoke"}'` presses it, `ui lurq_interact '{"action":"type","text":"hello"}'`
+  types. After an action `ui lurq_wait`, then `ui lurq_screenshot`, which prints the path of a picture: look at it.
+- Compare with the frame, read through the Pencil tools and never changed: what is there, order, sizes, spacing,
+  colours, wording. Try the window narrow too (`ui lurq_resize`), and long content.
+- A dialog for files is not shown but waits for you: `ui lurq_file_dialogs` lists it, and
+  `ui lurq_file_dialog_respond '{"request_id":"...","window":"main","operation":"open_folder","action":"select","paths":["C:\\code\\app"]}'`
+  answers it, with the first three as the list has them. `"action":"cancel"` without `paths` closes it. To save a file it
+  wants `"overwrite":true` or `false` as well.
+- An address for the browser is not opened but written into `target/practice/data/shown.txt`, one in each line.
+- For a component by itself, `python scripts/dev.py run handbook` opens the handbook instead: every one of them in each of its states, driven and closed in the same way. `dev.py handbook` and `dev.py open` are for a person: they take the focus and cannot be driven.
+- Do not press on the empty title bar of either window: Windows then begins to drag it and takes the focus from the person who works on this computer.
+- `python scripts/dev.py stop` when you are done, also when something failed.
 
 ## The agents that practise
 

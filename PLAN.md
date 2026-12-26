@@ -692,16 +692,12 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
 
 ## How we build it
 
-The rules are in `AGENTS.md`, the loops are skills in `.claude/skills`.
+The rules are in `AGENTS.md`. Issues, and the agents that build, review and try them one after the other, are in Multica, each
+issue on a branch of its own. You start an issue and merge it. A screen is drawn first with the skill `design`, reviewed by a
+fresh agent until you say yes.
 
-| Loop | Goes round | Ends with |
-|---|---|---|
-| `/design` | draw, review by a fresh agent | your yes |
-| `/task` | implement, review, test | a merge into `master` |
-| `/module` | as many independent tasks as there are, each implemented and reviewed at the same time in its own worktree; then merged together and tested as a whole | a merge into `master` |
-
-A module starts with what its tasks share: types, empty files and new dependencies. After that no file belongs to two
-tasks, so they merge without conflicts. Designing can go on in the main folder meanwhile.
+Issues that are built at the same time have no file in common, so they merge without conflicts. What they share, types, empty
+files and new dependencies, is built before them. Designing can go on in the main folder meanwhile.
 
 Dependencies are built once. `scripts/dev.py` gives each new worktree the ones already built, so only our own crates
 are compiled there. Measured on 2026-12-22, with crates that were still almost empty:

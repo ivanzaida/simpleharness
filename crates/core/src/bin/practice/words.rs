@@ -1,4 +1,4 @@
-//! `.claude/agents/tester.md` says the same to whoever tries the window.
+//! `docs/practice.md` says the same to whoever tries the window.
 
 use std::time::Duration;
 
