@@ -44,7 +44,6 @@ const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='wi
   onclick=()=>{const w=open(`http://${to}`);\
   if(!back)fill(w);else setTimeout(()=>{w.location='about:blank';fill(w)},1500)}</script>";
 
-/// The query says what it does by itself, and after how many milliseconds. Its title is all that was typed in it.
 const LATER: &str = "<title>Later</title><body style='margin:0'>\
   <input id=field oninput='document.title=`Later ${value}`' style='position:absolute;left:0;top:0;width:200px;height:40px'>\
   <input id=day type=date style='position:absolute;left:0;top:60px;width:200px;height:40px'>\
@@ -55,6 +54,18 @@ const LATER: &str = "<title>Later</title><body style='margin:0'>\
   loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker()};\
   if(what==='picker')later.onclick=()=>setTimeout(does.picker,after);else if(what)setTimeout(does[what],after);\
   addEventListener('keydown',e=>{if(e.key==='Enter')document.title+=' Enter'})</script>";
+const MOVES: &str = "<title>Moves</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}</style>\
+  <button style='top:0' onclick=\"history.pushState({},'','?pushed')\">Push</button>\
+  <button style='top:60px' onclick=\"setTimeout(()=>document.title=`Deletes ${confirm('Delete it?')} ${++n}`)\">Delete</button>\
+  <a style='top:120px' target=inner href=/fares?inner>Inner</a><iframe style='top:180px' name=inner src=/fares></iframe>\
+  <script>n=0</script>";
+const MIRRORS: &str = "<title>Mirrors</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}</style>\
+  <input type=date value=2026-12-25 style='top:120px' oninput=\"setAttribute('value',value);document.title=`Day ${value}`\">\
+  <select style='top:180px' onchange='document.title=`Harbour ${value}`'><option>Amrum<option>Skerry</select>";
+const TWO: &str = "<title>Two</title><iframe src=/staff></iframe><script>\
+  const other=document.createElement('iframe');other.src=`http://${location.search.slice(1)}/staff`;document.body.append(other)</script>";
+const OFFERS: &str = "<title>Offers</title><script>location='/file';\
+  setTimeout(()=>location=`http://${location.search.slice(1)}/`,1500)</script>";
 const SLOW: &str = "<title>Slow</title><body><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{})</script>\
   <img src=/late>";
 const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
@@ -185,6 +196,10 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/opened" | "/by-itself" => ("200 OK", OPENED.to_owned()),
     "/full" => ("200 OK", FULL.to_owned()),
     "/later" => ("200 OK", LATER.to_owned()),
+    "/moves" => ("200 OK", MOVES.to_owned()),
+    "/mirrors" => ("200 OK", MIRRORS.to_owned()),
+    "/two" => ("200 OK", TWO.to_owned()),
+    "/offers" => ("200 OK", OFFERS.to_owned()),
     "/leaves" => ("200 OK", LEAVES.to_owned()),
     "/looks" => ("200 OK", LOOKS.to_owned()),
     "/links" => ("200 OK", LINKS.to_owned()),

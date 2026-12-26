@@ -3,7 +3,7 @@ use std::time::Duration;
 use lurq::app::events::{ImeEvent, MouseButton};
 use lurq::layout::quad::Quad;
 use simpleharness::place::{Pane, Place};
-use simpleharness::web::Page;
+use simpleharness::web::{Missing, Page};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Choice, Command, Fault, Opens, Picker, Picks, Question, Wish};
@@ -12,7 +12,7 @@ use super::{OFFICE, TIMES, addresses, answers, beside, screen_on, stage, types, 
 use crate::support::scene::{CSV, FERRY_TIMES, HEIC, PHOTO_SORTER};
 use crate::support::screen::{Screen, light};
 use crate::support::stage::Stage;
-use crate::support::web::STOPS;
+use crate::support::web::{PlayedPage, STOPS};
 
 const TEXT: &str = "message-text";
 const A_PAUSE: Duration = Duration::from_millis(500);
@@ -388,6 +388,60 @@ fn browser_keyboard_goes_with_one_press_from_all_that_a_page_has_open() {
 }
 
 #[test]
+fn browser_keyboard_gives_a_page_the_color_as_one_goes_on_elsewhere() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  fn presses(screen: &mut Screen<'_>, button: MouseButton) {
+    let (x, y) = screen.bounds(TEXT).center();
+    screen.click_at(x, y, button, 1);
+  }
+  type Goes = fn(&mut Screen<'_>);
+  let goes: [(&str, Goes); 7] = [
+    ("the message", |screen| screen.click(TEXT)),
+    ("the address", |screen| screen.click("browser-address")),
+    ("a finger", |screen| screen.tap_with_finger(TEXT)),
+    ("the right button", |screen| presses(screen, MouseButton::Right)),
+    ("the wheel", |screen| presses(screen, MouseButton::Middle)),
+    ("the page", |screen| {
+      let at = screen.bounds("played-page");
+      screen.click_at(at.x + at.width - 8.0, at.y + 8.0, MouseButton::Left, 1);
+    }),
+    ("another chat", |screen| screen.open(HEIC)),
+  ];
+  let opens = |screen: &mut Screen<'_>| {
+    screen.wait(A_PAUSE);
+    screen.click("played-page");
+    screen.settle();
+    page.asked();
+    page.has_opened(picker(Picks::Color, "#4d6bfe"));
+    screen.settle();
+  };
+  for (name, goes) in goes {
+    opens(&mut screen);
+    screen.click("browser-picker-color-area");
+    goes(&mut screen);
+    screen.settle();
+    let asked = page.asked();
+    let is_another = |asked: &String| asked.starts_with("choose Value(\"#") && !asked.contains("4d6bfe");
+    assert!(asked.len() == 1 && asked.iter().all(is_another), "{name}: {asked:?}");
+    assert!(!page.has_something_open(), "{name}");
+  }
+  screen.open(CSV);
+  screen.settle();
+  opens(&mut screen);
+  screen.click("browser-picker-color-hex");
+  screen.key("Ctrl+A");
+  screen.write("ff8800");
+  screen.click(TEXT);
+  screen.key("a");
+  screen.settle();
+  assert_eq!(page.asked(), ["choose Value(\"#ff8800\")"], "typed, and no Enter");
+  assert_eq!(screen.value(TEXT), "a");
+}
+
+#[test]
 fn browser_keyboard_goes_with_one_tap_of_a_finger() {
   let stage = stage();
   let mut screen = screen_on(&stage);
@@ -396,14 +450,14 @@ fn browser_keyboard_goes_with_one_tap_of_a_finger() {
   screen.click(TEXT);
   let mut written = String::new();
   for opens in [None, Some(all_that_is_opened()[1].1.clone())] {
-    screen.tap("played-page");
+    screen.tap_with_finger("played-page");
     screen.settle();
     page.asked();
     screen.key("p");
     assert_eq!(page.asked(), ["key p"]);
     opens.into_iter().for_each(|opens| page.has_opened(opens));
     screen.settle();
-    screen.tap(TEXT);
+    screen.tap_with_finger(TEXT);
     screen.key("End");
     screen.key("a");
     screen.settle();
@@ -450,6 +504,55 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
     screen.settle();
     assert_eq!(answers(&stage), 0, "{place}");
   }
+  screen.click("browser-address");
+  screen.settle();
+  for _ in 0..2 {
+    screen.key("Esc");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("browser-address"));
+    screen.key("Ctrl+Enter");
+    screen.settle();
+    assert_eq!(answers(&stage), 0, "there was nothing to give up");
+  }
+  page.can_go(true, false);
+  type Goes = fn(&PlayedPage);
+  let goes: [(&str, Goes); 3] = [
+    ("browser-back", |page| page.can_go(false, false)),
+    ("browser-reload", |page| page.is_loading(true)),
+    ("browser-stop", |page| page.is_loading(false)),
+  ];
+  for (button, goes) in goes {
+    screen.settle();
+    screen.wait(A_PAUSE);
+    screen.click(button);
+    goes(&page);
+    screen.settle();
+    screen.key("Ctrl+Enter");
+    screen.settle();
+    assert_eq!(answers(&stage), 0, "{button} is gone: {:?}", screen.focus());
+  }
+  page.is_missing(Missing::NoAnswer);
+  screen.settle();
+  screen.click("browser-load-again");
+  page.has_come();
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), 0, "the page has come: {:?}", screen.focus());
+  page.has_a_file("timetable-2027.pdf");
+  screen.settle();
+  let not_now = screen.ids("browser-not-saved-").remove(0);
+  screen.click(&not_now);
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), 0, "the file is gone: {:?}", screen.focus());
+  let cross = screen.ids("browser-close-").remove(0);
+  screen.click(&cross);
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), 0, "the tab is gone: {:?}", screen.focus());
   screen.click("played-page");
   screen.wait(A_PAUSE);
   page.has_asked(Question::Prompt {
@@ -468,10 +571,28 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
   screen.key("Esc");
   screen.settle();
   assert!(screen.is_there("approval-allow"), "the key was for the page alone");
-  screen.click(TEXT);
+  screen.key("F6");
+  screen.key("F6");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
   screen.key("Ctrl+Enter");
   screen.settle();
   assert_eq!(answers(&stage), 1);
+
+  waits_for_approval(&stage, &mut screen);
+  screen.click("played-page");
+  screen.settle();
+  let approval = screen.bounds("approval-allow");
+  screen.click_at(approval.x, approval.y - 12.0, MouseButton::Left, 1);
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(
+    answers(&stage),
+    2,
+    "one has pressed beside the question: {:?}",
+    screen.focus()
+  );
 }
 
 #[test]
@@ -521,7 +642,6 @@ fn browser_keyboard_is_where_it_was_when_one_comes_back_to_a_tab() {
   assert_eq!(screen.focus().as_deref(), Some(TEXT), "another chat is no other tab");
 }
 
-/// One is drawn for each field that lurq takes for the one with the keyboard.
 fn text_cursors(screen: &mut Screen<'_>) -> usize {
   let fields: Vec<_> = [TEXT, "browser-address"].map(|id| screen.bounds(id)).into();
   let is_in = |x: f32, y: f32| {
@@ -780,20 +900,104 @@ fn browser_offers_to_save_a_file_above_the_page() {
   assert_eq!(screen.value(TEXT), "abcdabcd");
 }
 
-#[test]
-fn browser_goes_with_a_new_chat_into_another_project() {
-  let stage = stage();
-  let mut screen = Screen::on(&stage);
-  let goes_into = |screen: &mut Screen<'_>, folder: &str| {
-    screen.wait(Duration::from_secs(1));
-    screen.click("under-box-project");
-    screen.click(&format!("choose-project-{folder}"));
-    screen.settle();
-  };
+fn goes_into(screen: &mut Screen<'_>, folder: &str) {
+  screen.wait(Duration::from_secs(1));
+  screen.click("under-box-project");
+  screen.click(&format!("choose-project-{folder}"));
+  screen.settle();
+}
+
+fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
+  let mut screen = Screen::on(stage);
   screen.desk.places.go(Place::NewChat {
     project: Some(FERRY_TIMES.to_owned()),
   });
   screen.settle();
+  screen
+}
+
+#[test]
+fn browser_keyboard_goes_into_the_box_of_a_page_that_is_left_behind() {
+  let stage = stage();
+  let mut screen = with_a_new_chat(&stage);
+  beside(&mut screen, OFFICE);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  page.is_written_in(true);
+  let tabs = screen.ids("browser-tab-");
+  type Leads<'t> = &'t dyn Fn(&mut Screen<'_>);
+  let leads: [(&str, Leads<'_>); 2] = [
+    ("F6", &|screen| screen.key("F6")),
+    ("a tab", &|screen| {
+      screen.click(&tabs[0]);
+      screen.settle();
+      screen.wait(A_PAUSE);
+      screen.click(&tabs[1]);
+    }),
+  ];
+  for (name, leads) in leads {
+    for key in ["Esc", "Enter"] {
+      goes_into(&mut screen, PHOTO_SORTER);
+      screen.awaits_id("browser-left-behind");
+      screen.click(TEXT);
+      leads(&mut screen);
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some("browser-keep-left-behind"), "{name}");
+      assert!(!page.is_with_the_keyboard(), "{name}");
+      screen.key("a");
+      screen.settle();
+      assert_eq!(page.asked(), [""; 0], "{name}");
+      assert!(screen.is_there("browser-left-behind"), "{name}");
+      screen.key(key);
+      screen.settle();
+      assert!(!screen.is_there("browser-left-behind"), "{name} {key}");
+      assert_eq!(
+        screen.focus().as_deref(),
+        Some("played-page"),
+        "{name} {key}: it goes back"
+      );
+      assert!(page.is_with_the_keyboard());
+      goes_into(&mut screen, FERRY_TIMES);
+    }
+  }
+}
+
+#[test]
+fn browser_asks_first_when_something_was_pasted_into_a_page() {
+  let stage = stage();
+  let mut screen = with_a_new_chat(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  for keys in ["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X", "Delete", "a"] {
+    page.is_written_in(false);
+    screen.click("played-page");
+    screen.settle();
+    screen.key(keys);
+    goes_into(&mut screen, PHOTO_SORTER);
+    screen.until(&format!("it asks after {keys}"), |screen| {
+      screen.is_there("browser-left-behind")
+    });
+    goes_into(&mut screen, FERRY_TIMES);
+    screen.until("it is where it belongs", |screen| {
+      !screen.is_there("browser-left-behind")
+    });
+  }
+  page.is_written_in(false);
+  screen.click("played-page");
+  for keys in ["Ctrl+C", "Ctrl+A", "Down", "Esc"] {
+    screen.key(keys);
+  }
+  drop(page);
+  goes_into(&mut screen, PHOTO_SORTER);
+  screen.until("it is loaded anew", |_| {
+    stage.web().last().whose == simpleharness::web::rules::Whose::OfProject(PHOTO_SORTER.to_owned())
+  });
+}
+
+#[test]
+fn browser_goes_with_a_new_chat_into_another_project() {
+  let stage = stage();
+  let mut screen = with_a_new_chat(&stage);
   beside(&mut screen, OFFICE);
   beside(&mut screen, TIMES);
   goes_into(&mut screen, PHOTO_SORTER);

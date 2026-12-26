@@ -1,4 +1,4 @@
-mod asks;
+pub mod asks;
 pub mod commands;
 mod heard;
 mod installed;
@@ -13,8 +13,8 @@ use futures_util::future::BoxFuture;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
-  Area, Browser as Engine, Cookie, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest, PageOptions,
-  Pending, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView,
+  Area, Browser as Engine, Cookie, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest, PageOptions, Part,
+  Pending, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView, What,
 };
 use serde_json::{Value, json};
 use simpleharness_link::settings::Theme;
@@ -27,7 +27,7 @@ use tokio::time::timeout;
 use url::Url;
 
 use self::asks::Asking;
-use self::heard::{Heard, without_place};
+use self::heard::{Heard, Way, without_place};
 use crate::known::lock;
 use crate::web::rules::{Whose, may_go_to, may_open};
 use crate::web::{Asked, OnWindow, Opened, Page, Saved, Stands, Web};
@@ -39,7 +39,7 @@ const LONGEST_ADDRESS: usize = 4096;
 const PATIENCE: Duration = Duration::from_secs(1);
 
 const HAS_FOCUS: &str = "document.hasFocus()";
-/// Said once Tab has led out of it at one of its ends. A moment later WebView2 has led the focus to the other one.
+/// Once Tab has led out of a page at one of its ends, WebView2 leads the focus to the other one a moment later.
 const IS_LEFT: &str = include_str!("system/scripts/is_left.js");
 const HAS_NO_STOP: &str = include_str!("system/scripts/has_no_stop.js");
 const IS_SEEN: &str = include_str!("system/scripts/is_seen.js");
@@ -141,8 +141,12 @@ impl Inner {
     };
     let page = engine.blank(options);
     let listening = page.journal().listen({
-      let heard = heard.clone();
-      move |entry| heard.has_failed(&entry.what)
+      let (heard, asks) = (heard.clone(), asks.clone());
+      move |entry| match &entry.what {
+        // Of a page that it loads again by itself after a fall, lurq_browser says it nowhere else.
+        What::Crashed(crash) if crash.of != Part::Frame => asks.is_over(),
+        what => heard.has_failed(what),
+      }
     });
     page.on_cdp("Page.frameNavigated", {
       let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
@@ -155,6 +159,16 @@ impl Inner {
             tell_the_theme(&page.led.page, page.theme.get_untracked());
             page.tells_of_the_keyboard();
           }
+        } else if heard.has_moved_there(&said) {
+          asks.has_come_or_stays();
+        }
+      }
+    });
+    page.on_cdp("Page.navigatedWithinDocument", {
+      let (heard, asks) = (heard.clone(), asks.clone());
+      move |said| {
+        if heard.has_moved_there(&said) {
+          asks.has_come_or_stays();
         }
       }
     });
@@ -253,13 +267,42 @@ impl Inner {
       Request::Menu { of, items, reply } => {
         let items = commands::ours(&inner.upgrade()?.words, items);
         let shown = page.upgrade()?;
-        let page = page.clone();
+        let (page, own) = (page.clone(), page.clone());
         let reply = commands::with_our_reload(&items, reply, move || {
           if let Some(page) = page.upgrade() {
             page.load_again();
           }
         });
+        let that_write = commands::that_write(&items);
+        let reply = once_given(reply, move |command| {
+          if let Some(page) = own.upgrade().filter(|_| that_write.contains(command)) {
+            page.hears_typing();
+          }
+        });
         asks.takes(Request::Menu { of, items, reply }, Some(&shown.led.page))
+      }
+      Request::Files {
+        address,
+        accepts,
+        many,
+        folder,
+        reply,
+      } => {
+        let own = page.clone();
+        let reply = once_given(reply, move |_| {
+          if let Some(page) = own.upgrade() {
+            page.hears_typing();
+          }
+        });
+        let page = page.upgrade();
+        let files = Request::Files {
+          address,
+          accepts,
+          many,
+          folder,
+          reply,
+        };
+        asks.takes(files, page.as_ref().map(|page| &page.led.page))
       }
       other => {
         let page = page.upgrade();
@@ -298,6 +341,16 @@ impl Inner {
   }
 }
 
+fn once_given<T: Send + 'static>(reply: Reply<T>, tells: impl FnOnce(&T) + Send + 'static) -> Reply<T> {
+  Reply::new(move |given: Option<T>| match given {
+    Some(given) => {
+      tells(&given);
+      reply.give(given);
+    }
+    None => reply.refuse(),
+  })
+}
+
 struct Counted(Weak<Inner>);
 
 impl Drop for Counted {
@@ -328,13 +381,9 @@ fn follows_life(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>) -> Effec
   Effect::new(move || {
     let life = life.get();
     heard.is_stuck(life == Life::Stuck);
-    match life {
-      Life::Failed(_) => {
-        asks.is_over();
-        heard.has_no_browser();
-      }
-      Life::Crashed(_) => asks.is_over(),
-      _ => {}
+    if matches!(life, Life::Failed(_)) {
+      asks.is_over();
+      heard.has_no_browser();
     }
   })
 }
@@ -378,7 +427,7 @@ struct Led {
 
 impl Led {
   fn goes_to(&self, address: &str) {
-    self.goes(Some(address), |page| page.go(address));
+    self.goes(Way::To(address.to_owned()), |page| page.go(address));
   }
 
   fn loads_again(&self) {
@@ -388,7 +437,7 @@ impl Led {
       // WebView2 would send the form that has led here once more, and does not ask as a browser does.
       match where_a_form_led(&said.unwrap_or_default()) {
         Some(address) => led.loads_anew(address),
-        None => led.goes(None, WebPage::reload),
+        None => led.goes(Way::Again, WebPage::reload),
       }
     });
   }
@@ -398,8 +447,8 @@ impl Led {
     self.goes_to(without_place(address));
   }
 
-  fn goes(&self, to: Option<&str>, goes: impl FnOnce(&WebPage)) {
-    self.heard.is_sent(to);
+  fn goes(&self, way: Way, goes: impl FnOnce(&WebPage)) {
+    self.heard.is_sent(way);
     self.asks.is_left();
     goes(&self.page);
     // A browser that does not start for the same reason as before is still in the life that it was in.
@@ -530,7 +579,7 @@ impl Page for Shown {
 
   fn answers(&self, number: u64, given: Given, lasts: bool) {
     if self.led.asks.answers(number, given, lasts) {
-      self.led.heard.stays();
+      self.led.heard.stays_after_all();
     }
   }
 
@@ -539,7 +588,9 @@ impl Page for Shown {
   }
 
   fn chooses(&self, number: u64, chosen: Option<Chosen>) {
-    self.led.asks.chooses(number, chosen);
+    if self.led.asks.chooses(number, chosen) {
+      self.hears_typing();
+    }
   }
 
   fn saves(&self) -> &Signal<Option<Saved>> {
@@ -603,7 +654,7 @@ impl Page for Shown {
     // Without a place in the address the browser loads again by itself what is there already.
     match is_there && address.fragment().is_some() {
       true => {
-        heard.is_sent(Some(address.as_str()));
+        heard.is_sent(Way::To(address.to_string()));
         self.led.loads_again();
       }
       false => self.led.goes_to(address.as_str()),
@@ -613,13 +664,13 @@ impl Page for Shown {
   // Where it can go nowhere, the engine does nothing and tells nobody, and what is covered would stay so.
   fn back(&self) {
     if self.can_go_back().get_untracked() {
-      self.led.goes(None, WebPage::back);
+      self.led.goes(Way::ThroughHistory, WebPage::back);
     }
   }
 
   fn forward(&self) {
     if self.can_go_forward().get_untracked() {
-      self.led.goes(None, WebPage::forward);
+      self.led.goes(Way::ThroughHistory, WebPage::forward);
     }
   }
 
@@ -632,8 +683,11 @@ impl Page for Shown {
   }
 
   fn tries_again(&self) {
-    let Led { page, heard, .. } = &self.led;
+    let Led { page, heard, asks } = &self.led;
+    // The engine would refuse to save it any more.
+    let has_a_file = asks.saves().with_untracked(Option::is_some);
     if let Some(address) = heard.missing_address()
+      && !has_a_file
       && heard.is_sent_quietly()
     {
       page.go(&address);

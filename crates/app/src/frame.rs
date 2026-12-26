@@ -153,8 +153,13 @@ impl Component for Middle {
         .flex_shrink(0.0)
         .child(details)
     });
+    let comes_into_the_chat = {
+      let (pages, chat) = (desk.pages.clone(), chat.clone());
+      move || pages.keyboard_goes_on_in(&chat)
+    };
     let panel = Row::new()
       .id("page")
+      .on_focus(comes_into_the_chat)
       .flex(1.0)
       .min_width(0.0)
       .height(ALL)
@@ -217,7 +222,8 @@ impl Component for Middle {
           pressed.is_pressed((event.x, event.y));
         }
         let chat = desk.known.shown().get_untracked();
-        let was_in_the_page = desk.pages.lose_the_keyboard_to_a_press(&chat, (event.x, event.y));
+        let at = (event.x, event.y);
+        let was_in_the_page = desk.pages.lose_the_keyboard_to_a_press(&chat, &desk.keys, at);
         // lurq moves the focus for the left button alone, and what is typed next would go on into the page.
         let is_led = event.button == MouseButton::Left || event.default_prevented();
         if was_in_the_page && !is_led {

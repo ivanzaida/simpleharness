@@ -130,6 +130,10 @@ impl Keys {
     lock(&self.0.menus).iter().any(|(_, open)| open.get_untracked())
   }
 
+  pub fn close_all_menus(&self) {
+    self.close_menus(&[]);
+  }
+
   pub(crate) fn close_menus(&self, but: &[SignalId]) {
     let menus: Vec<Signal<bool>> = lock(&self.0.menus).iter().map(|(_, open)| open.clone()).collect();
     let others = menus.iter().filter(|open| !but.contains(&open.id()));

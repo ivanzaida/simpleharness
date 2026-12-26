@@ -1,10 +1,11 @@
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use lurq::core::Signal;
 use lurq_browser::{End, What};
 use serde_json::Value;
 use simpleharness_ui::signals::set;
+use url::Url;
 
 use crate::known::lock;
 use crate::web::{Missing, Stands};
@@ -15,11 +16,20 @@ pub struct Heard {
   pub address: Signal<String>,
   pub loads: Signal<bool>,
   pub stands: Signal<Stands>,
+  way: Mutex<Way>,
   going: Mutex<String>,
   has_come_to: Mutex<String>,
   is_quiet: AtomicBool,
   has_not_begun: AtomicBool,
-  asks_who_it_is: AtomicBool,
+  asks_who_it_is: AtomicUsize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Way {
+  To(String),
+  ThroughHistory,
+  #[default]
+  Again,
 }
 
 impl Heard {
@@ -28,11 +38,12 @@ impl Heard {
       address: Signal::new(address.to_owned()),
       loads: Signal::new(true),
       stands: Signal::new(Stands::Shown),
+      way: Mutex::default(),
       going: Mutex::default(),
       has_come_to: Mutex::default(),
       is_quiet: AtomicBool::new(false),
       has_not_begun: AtomicBool::new(true),
-      asks_who_it_is: AtomicBool::new(false),
+      asks_who_it_is: AtomicUsize::new(0),
     }
   }
 
@@ -42,17 +53,17 @@ impl Heard {
   }
 
   /// By a person. Until something is there, what failed before is covered, for behind it is the browser's own page.
-  pub fn is_sent(&self, address: Option<&str>) {
+  pub fn is_sent(&self, way: Way) {
     self.is_quiet.store(false, Ordering::Relaxed);
     self.has_not_begun.store(true, Ordering::Relaxed);
-    if let Some(address) = address {
-      set(&self.address, address.to_owned());
+    if let Way::To(address) = &way {
+      set(&self.address, address.clone());
     }
+    *lock(&self.way) = way;
     self.covers();
   }
 
-  /// Somebody has said that it is not to be left after all.
-  pub fn stays(&self) {
+  pub fn stays_after_all(&self) {
     self.has_not_begun.store(false, Ordering::Relaxed);
     self.is_where_it_was();
   }
@@ -86,12 +97,16 @@ impl Heard {
 
   /// WebView2 has a page that asks for it fail at once, and loads it again whatever the answer is.
   pub fn asks_who_it_is(&self) {
-    self.asks_who_it_is.store(true, Ordering::Relaxed);
+    self.asks_who_it_is.fetch_add(1, Ordering::Relaxed);
     self.covers();
   }
 
   pub fn is_told_who_it_is(&self) {
-    self.asks_who_it_is.store(false, Ordering::Relaxed);
+    self.asks_who_it_is.fetch_sub(1, Ordering::Relaxed);
+  }
+
+  fn still_asks_who_it_is(&self) -> bool {
+    self.asks_who_it_is.load(Ordering::Relaxed) > 0
   }
 
   fn uncovers(&self) {
@@ -105,7 +120,7 @@ impl Heard {
     if let Some(going) = going.filter(|_| !is_sent_elsewhere) {
       set(&self.address, going.to_owned());
     }
-    let stands = match self.asks_who_it_is.load(Ordering::Relaxed) {
+    let stands = match self.still_asks_who_it_is() {
       true => Stands::Covered(why),
       false => Stands::Missing(why),
     };
@@ -151,7 +166,7 @@ impl Heard {
     self.is_quiet.store(false, Ordering::Relaxed);
     set(&self.loads, false);
     // What ended just before somebody has sent it on says nothing of where it goes now.
-    let has_ended = !self.has_not_begun.load(Ordering::Relaxed) && !self.asks_who_it_is.load(Ordering::Relaxed);
+    let has_ended = !self.has_not_begun.load(Ordering::Relaxed) && !self.still_asks_who_it_is();
     if has_ended {
       self.is_where_it_was();
     }
@@ -172,6 +187,19 @@ impl Heard {
     let is_the_page = kind == "Document" && without_place(address) == without_place(&going);
     if let Some(missing) = missing(why).filter(|_| is_the_page) {
       self.fails(missing, Some(&going));
+    }
+  }
+
+  /// Of a move within the page or in a frame the browser never says that it loads. A page moves by itself as well, also while it is
+  /// on its way to another one.
+  pub fn has_moved_there(&self, said: &Value) -> bool {
+    match &*lock(&self.way) {
+      Way::To(address) => {
+        let at = said["url"].as_str().map(Url::parse);
+        at.is_some_and(|at| at.is_ok_and(|at| at.as_str() == address))
+      }
+      Way::ThroughHistory => true,
+      Way::Again => false,
     }
   }
 

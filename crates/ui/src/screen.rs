@@ -571,9 +571,8 @@ impl Screen {
     self.turn();
   }
 
-  /// With a finger.
   #[track_caller]
-  pub fn tap(&mut self, id: &str) {
+  pub fn tap_with_finger(&mut self, id: &str) {
     let (x, y) = self.bounds(id).center();
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));

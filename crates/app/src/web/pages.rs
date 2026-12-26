@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use lurq::core::{Effect, Signal};
 use simpleharness_link::chat::ChatId;
+use simpleharness_ui::keys::Keys;
 use simpleharness_ui::signals::{Truth, set};
 use tokio::runtime::Handle;
 use url::Url;
@@ -64,7 +65,6 @@ pub struct Tab {
   pub page_number: u64,
   pub is_refused: bool,
   pub not_started: Option<Url>,
-  /// Its chat has gone into another project, and nobody has said yet what becomes of what is written in it.
   is_left_behind: bool,
   whose: Whose,
   _closes: Option<Arc<Effect>>,
@@ -249,6 +249,16 @@ impl Pages {
     own
   }
 
+  fn known_of(&self, chat: &OpenChat) -> Option<Arc<OfChat>> {
+    lock(&self.0.of_chats).get(&chat.identity).cloned()
+  }
+
+  pub fn keyboard_goes_on_in(&self, chat: &OpenChat) {
+    if let Some(own) = self.known_of(chat) {
+      own.keyboard.goes_on_in_the_chat();
+    }
+  }
+
   fn go_into_the_project_of(&self, own: &Arc<OfChat>) -> Effect {
     let (pages, project, own) = (Arc::downgrade(&self.0), own.project.clone(), Arc::downgrade(own));
     Effect::new(move || {
@@ -378,7 +388,6 @@ impl Pages {
     true
   }
 
-  /// One that was left behind is closed, or it stays with the sign-ins that it has.
   pub fn decides_what_becomes_of(&self, chat: &OpenChat, number: u64, is_closed: bool) {
     if is_closed {
       self.close(chat, number);
@@ -391,16 +400,20 @@ impl Pages {
     });
   }
 
-  /// Says whether they had it. What a page has open is closed with the press, and the next must not take the keyboard back.
-  pub fn lose_the_keyboard_to_a_press(&self, chat: &OpenChat, at: (f32, f32)) -> bool {
-    let own = lock(&self.0.of_chats).get(&chat.identity).cloned();
-    let Some(own) = own.filter(|own| own.keyboard.goes_with_a_press_at(at)) else {
+  /// Says whether they had it. What a page has open is closed with the press, or the next one would take the keyboard back.
+  pub fn lose_the_keyboard_to_a_press(&self, chat: &OpenChat, keys: &Keys, at: (f32, f32)) -> bool {
+    let Some(own) = self.known_of(chat) else { return false };
+    own.keyboard.hears_a_press_at(at);
+    if !own.keyboard.goes_with_a_press_at(at) {
       return false;
-    };
+    }
+    // As it closes, a color picker gives what was chosen in it.
+    keys.close_all_menus();
+    let is_drawn = own.keyboard.is_in(Part::Opened);
     own.keyboard.leaves(Part::Opened);
     if let Some(page) = own.tab(own.front.get_untracked()).and_then(|tab| tab.page) {
       page.has_the_keyboard(own.keyboard.is_with_the_page());
-      if let Some(opened) = page.opens().get_untracked() {
+      if let Some(opened) = page.opens().get_untracked().filter(|_| !is_drawn) {
         page.chooses(opened.number, None);
       }
     }

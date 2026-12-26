@@ -4,6 +4,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Text};
+use lurq::core::{ElementRef, Ref};
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_link::visible::written_out;
@@ -15,17 +16,20 @@ use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::theme::{Shade, Space, Type};
 
-/// The chat has gone into another project, and something is written in the page. It needs what it fills to have a height.
+/// It needs what it fills to have a height.
 #[derive(Clone)]
 pub struct LeftBehind {
   pub project: Arc<str>,
+  /// The focus goes into it when this is another number than before, also as it comes, unless that is 0.
+  pub asks_for_focus: u64,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(Answer) + Send + Sync>,
 }
 
 impl PartialEq for LeftBehind {
   fn eq(&self, other: &Self) -> bool {
-    self.project == other.project && Arc::ptr_eq(&self.on_press, &other.on_press)
+    (&self.project, self.asks_for_focus) == (&other.project, other.asks_for_focus)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
 
@@ -35,17 +39,33 @@ impl From<LeftBehind> for Element {
   }
 }
 
-struct Drawn;
+struct Drawn {
+  keep: ElementRef,
+  asked: Ref<u64>,
+}
 
 impl Component for Drawn {
   type Props = LeftBehind;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      keep: ElementRef::new(),
+      asked: ctx.create_ref(0),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let LeftBehind { project, on_press } = ctx.props::<LeftBehind>().clone();
+    let LeftBehind {
+      project,
+      asks_for_focus,
+      on_press,
+    } = ctx.props::<LeftBehind>().clone();
+    if self.asked.get() != asks_for_focus {
+      self.asked.set(asks_for_focus);
+      if asks_for_focus != 0 {
+        ctx.focus(&self.keep);
+      }
+    }
     let (words, keys) = (Words::of(ctx), Keys::of(ctx));
     let title = words.t_args("browser.left_behind.title", [("project", written_out(&project))]);
     let once = |id: &str, answer: Answer| {
@@ -59,11 +79,14 @@ impl Component for Drawn {
     let keep = main(&words.t("browser.left_behind.keep"))
       .size(ButtonSize::Sm)
       .id("browser-keep-left-behind")
+      .ref_element(self.keep.clone())
       .on_click(once("browser-keep-left-behind", Answer::Keep));
     let on_key = {
       let (keys, on_press) = (keys.clone(), on_press.clone());
       move |event: KeyboardEvent| {
-        if event.key == "Escape" && event.focus_within && !keys.is_held() {
+        let is_plain = !(event.ctrl || event.alt || event.shift || event.meta);
+        let is_main = event.key == "Enter" && is_plain && !event.focus_takes_enter;
+        if (event.key == "Escape" || is_main) && event.focus_within && !keys.is_held() {
           event.stop_propagation();
           event.prevent_default();
           on_press(Answer::Keep);

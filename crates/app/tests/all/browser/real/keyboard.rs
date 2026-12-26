@@ -324,6 +324,27 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
   goes_into(&mut window, FERRY_TIMES);
   window.is_called("Signed in as Kim");
 
+  let mirrors = format!("{}/mirrors", site.address());
+  let is_left_behind = |screen: &mut Screen<'_>| screen.is_there("browser-left-behind");
+  window.goes_to(&mirrors, "Mirrors");
+  window.presses_once((185.0, 140.0), "a date", has_something_open_and_drawn);
+  window.screen.click_text("17");
+  window.is_called("Day 2026-12-17");
+  goes_into(&mut window, PHOTO_SORTER);
+  window.until("it asks although the page has written it into itself", is_left_behind);
+  goes_into(&mut window, FERRY_TIMES);
+  window.screen.click("browser-reload");
+  window.is_called("Mirrors");
+  window.presses_once((50.0, 200.0), "a list", has_something_open_and_drawn);
+  window.screen.key("Esc");
+  window.until("it is closed", |screen| !has_something_open(screen));
+  window.rests();
+  window.screen.key("Down");
+  window.is_called("Harbour Skerry");
+  goes_into(&mut window, PHOTO_SORTER);
+  window.until("it asks although no list was used", is_left_behind);
+  goes_into(&mut window, FERRY_TIMES);
+
   window.goes_to(&format!("{}/later?", site.address()), "Later");
   window.types_into_the_page(&mut String::new());
   goes_into(&mut window, PHOTO_SORTER);

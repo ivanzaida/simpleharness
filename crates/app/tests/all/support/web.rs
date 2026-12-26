@@ -11,7 +11,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness::web::rules::Whose;
 use simpleharness::web::{Asked, Missing, OnWindow, Opened, Page, Saved, Stands, Web};
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::browser::{Chosen, Given, Opens, Place, Question};
+use simpleharness_ui::browser::{Chosen, Given, Opens, PlaceInPage, Question};
 use simpleharness_ui::signals::set;
 use url::Url;
 
@@ -50,7 +50,6 @@ pub struct PlayedPage {
   saves: Signal<Option<Saved>>,
   has_the_keyboard: AtomicBool,
   is_written_in: AtomicBool,
-  /// The one that the focus is on, counted from 1.
   stop: AtomicUsize,
   asked: Arc<Mutex<Vec<String>>>,
 }
@@ -161,7 +160,7 @@ impl PlayedPage {
   pub fn has_opened(&self, opens: Opens) {
     let opened = Opened {
       number: next_number(),
-      at: Place {
+      at: PlaceInPage {
         x: 40.0,
         y: 60.0,
         width: 160.0,

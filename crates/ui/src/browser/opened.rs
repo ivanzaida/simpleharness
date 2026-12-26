@@ -6,7 +6,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::{CollisionStrategy, Ctx, OutsidePress, Placement};
 use lurq::app::events::{KeyboardEvent, MouseEvent};
 use lurq::components::{Column, Popup, Row, SelectOption};
-use lurq::core::{Effect, ElementRef, Signal};
+use lurq::core::{ElementRef, Signal};
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use lurq::ui::{Listbox, ListboxPart};
@@ -23,9 +23,8 @@ const HIGHEST: f32 = 320.0;
 const SHORT: usize = 100;
 const LEAST: f32 = 160.0;
 
-/// In the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Place {
+pub struct PlaceInPage {
   pub x: f32,
   pub y: f32,
   pub width: f32,
@@ -95,7 +94,7 @@ pub enum Chosen {
 #[derive(Clone)]
 pub struct Opened {
   pub number: u64,
-  pub at: Place,
+  pub at: PlaceInPage,
   pub opens: Opens,
   /// With `None` it was closed. It can be told more than once, and the first time counts. Made once, in `create`.
   pub on_choose: Arc<dyn Fn(u64, Option<Chosen>) + Send + Sync>,
@@ -136,7 +135,8 @@ impl Component for OfCommands {
   fn create(ctx: &mut Ctx) -> Self {
     let handle = Handle::new(ctx);
     handle.open();
-    let closed = Closed(Arc::new(ctx.props::<Opened>().chooses()));
+    let chooses = ctx.props::<Opened>().chooses();
+    let closed = Closed(Arc::new(move || chooses(None)));
     Self { handle, closed }
   }
 
@@ -184,7 +184,7 @@ impl Component for OfCommands {
 }
 
 #[derive(Clone)]
-struct Closed(Arc<dyn Fn(Option<Chosen>) + Send + Sync>);
+struct Closed(Arc<dyn Fn() + Send + Sync>);
 
 impl PartialEq for Closed {
   fn eq(&self, other: &Self) -> bool {
@@ -192,7 +192,7 @@ impl PartialEq for Closed {
   }
 }
 
-/// lurq closes a menu first, and says after that what was chosen.
+/// lurq closes a menu first, and says after that what was chosen. A field takes what was typed in it once the focus has gone.
 struct TellsOnceClosed(Closed);
 
 impl Component for TellsOnceClosed {
@@ -207,7 +207,7 @@ impl Component for TellsOnceClosed {
   }
 
   fn on_unmounted(&self) {
-    (self.0.0)(None);
+    (self.0.0)();
   }
 }
 
@@ -215,9 +215,9 @@ struct OfAField {
   open: Signal<bool>,
   field: ElementRef,
   chooses: Arc<Chooses>,
+  closed: Closed,
   keys: Keys,
   _covers: Covering,
-  _closes: Effect,
 }
 
 impl Component for OfAField {
@@ -232,19 +232,12 @@ impl Component for OfAField {
       _ => None,
     };
     let chooses = Arc::new(Chooses::new(picker, opened.chooses()));
-    let closes = {
-      let (open, chooses) = (open.clone(), chooses.clone());
-      Effect::new(move || {
-        if !open.get() {
-          chooses.closes();
-        }
-      })
-    };
+    let closes = chooses.clone();
     Self {
       field: ElementRef::new(),
       chooses,
+      closed: Closed(Arc::new(move || closes.closes())),
       _covers: keys.covers(open.clone()),
-      _closes: closes,
       keys,
       open,
     }
@@ -294,11 +287,11 @@ impl Component for OfAField {
           set(&open, false);
         })
     };
-    over_the_page().child(field).child(popup)
-  }
-
-  fn on_unmounted(&self) {
-    set(&self.open, false);
+    let is_there = self
+      .open
+      .get()
+      .then(|| ctx.mount_keyed::<TellsOnceClosed>("closed", self.closed.clone()));
+    over_the_page().child(field).child(popup).with_children(is_there)
   }
 }
 
@@ -318,7 +311,6 @@ impl OfAField {
   }
 }
 
-/// A press goes by where nothing stands in it.
 fn over_the_page() -> Column {
   Column::new()
     .absolute(0.0, 0.0, ALL, ALL)

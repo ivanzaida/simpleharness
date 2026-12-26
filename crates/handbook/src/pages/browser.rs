@@ -8,8 +8,8 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{
   AddressRow, AgentAsks, AgentRow, Answer, At, Before, Choice, Command, Download, Fault, InUse, Instead, LeftBehind,
-  NewPage, OnTab, Opened, Opens, PageAsks, Picker, Picks, Place, Press, Question, Running, Saving, Tab, Tabs, Uses,
-  Who, Why, Wish,
+  NewPage, OnTab, Opened, Opens, PageAsks, Picker, Picks, PlaceInPage, Press, Question, Running, Saving, Tab, Tabs,
+  Uses, Who, Why, Wish,
 };
 use simpleharness_ui::details::{self, Browser};
 use simpleharness_ui::theme::{Shade, Space};
@@ -555,6 +555,7 @@ fn left_behind() -> Shown {
       ASKS,
       LeftBehind {
         project: "ferry-times".into(),
+        asks_for_focus: 0,
         on_press: Arc::new(|_| {}),
       },
     ),
@@ -581,7 +582,7 @@ impl Component for OpenedToTry {
     let button = simpleharness_ui::controls::quiet(what)
       .id(format!("opened-{}", what.to_lowercase()))
       .on_click(move |_| comes.set(true));
-    let at = Place {
+    let at = PlaceInPage {
       x: 120.0,
       y: 0.0,
       width: 160.0,

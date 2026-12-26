@@ -57,7 +57,6 @@ pub struct AddressRow {
   pub can_be_closed: bool,
   /// The field takes the focus when this is another number than before, also as it comes, unless that is 0.
   pub asks_for_focus: u64,
-  /// The last button is in it. It leads there from behind.
   pub end: ElementRef,
   /// Made once, in `create`: a new one in each `render` would render the row each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
@@ -345,14 +344,15 @@ impl Component for Field {
         }
         let is_plain = !(event.ctrl || event.alt || event.meta);
         match event.key.as_str() {
-          // With any other Enter lurq takes the focus out of the field, and the next key would be for the window.
+          // With each Enter and Esc that is left to lurq it takes the focus out of the field, and the next key would be for the
+          // window.
           "Enter" => {
             let typed = text.get_untracked();
             if is_plain && !typed.trim().is_empty() {
               on_press(Press::Go(typed.trim().to_owned()));
             }
           }
-          "Escape" if text.with_untracked(|text| **text != *now.get()) => {
+          "Escape" => {
             let whole = now.get();
             set(&text, whole.to_string());
             let _ = field.select(0, whole.len());
