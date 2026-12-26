@@ -1,5 +1,4 @@
-//! The module `"app"`, and the thread on which one command runs. What the command asks for goes out of here as plain values, and
-//! whoever answers looks again at each of them: a script can do with its side of this what it likes.
+//! A script can do with its side of this what it likes. So whoever answers it looks again at each value that comes out of here.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -23,11 +22,9 @@ const PARTS: &str = include_str!("app.js");
 /// Taken away before anything of the script runs.
 const HANDED_OVER: &str = "parts of the module app";
 const MOST_CALLS: usize = 5000;
-/// Of what waits for its answer, and of answers that wait for the script.
-const MOST_BYTES: usize = 64 * 1024 * 1024;
+const MOST_BYTES_ON_THEIR_WAY: usize = 64 * 1024 * 1024;
 const NOTHING_KEEPS_IT: &str = "The command waits for a promise that nothing keeps, and would do so for ever.";
 
-/// What fails has one of these, by which a script can tell it from the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Code {
@@ -37,7 +34,6 @@ pub enum Code {
   NotFound,
   Limit,
   Offline,
-  /// The file is no text, what is to be replaced is not in it, and the like.
   Failed,
 }
 
@@ -64,7 +60,6 @@ pub struct Asked {
   bytes: Taken,
 }
 
-/// Counts until it is dropped.
 #[derive(Debug)]
 struct Taken {
   all: Arc<AtomicUsize>,
@@ -96,10 +91,8 @@ struct Answered {
 
 #[derive(Clone, Debug)]
 pub struct Command {
-  /// The first one is the command itself.
   pub code: Vec<Source>,
   pub parts: Vec<&'static str>,
-  /// `args`, `chat` and `project`, as `app.js` takes them.
   pub given: Json,
 }
 
@@ -109,6 +102,7 @@ pub struct Running {
   answers: Option<blocking::Sender<Answered>>,
   ended: oneshot::Receiver<Result<(), Broke>>,
   stop: CancellationToken,
+  at_rest: CancellationToken,
   thread: Option<JoinHandle<()>>,
 }
 
@@ -124,10 +118,13 @@ impl Running {
     let (end, ended) = oneshot::channel();
     let stop = CancellationToken::new();
     let stopped = stop.clone();
+    let at_rest = CancellationToken::new();
+    let rests = at_rest.clone();
     let thread = thread::Builder::new()
       .name("command in JavaScript".into())
       .stack_size(STACK_OF_ITS_THREAD);
     let thread = thread.spawn(move || {
+      let _rests = rests.drop_guard();
       let line = Line {
         asks,
         answers: RefCell::new(Answers {
@@ -147,8 +144,14 @@ impl Running {
       answers: Some(answers),
       ended,
       stop,
+      at_rest,
       thread: Some(thread),
     })
+  }
+
+  /// It can come long after the last news, and after the drop, see there.
+  pub fn at_rest(&self) -> CancellationToken {
+    self.at_rest.clone()
   }
 
   pub async fn next(&mut self) -> News {
@@ -181,8 +184,8 @@ impl Running {
 }
 
 impl Drop for Running {
-  /// The engine looks for this every few thousand steps, and one that waits for an answer wakes up at once. Within one long step
-  /// of its own, such as a search in a text of 30 MB, it does not look, and nothing can end it there. It does no harm any more,
+  /// The engine looks for this every few thousand steps, and one that waits for an answer wakes up at once. Within one step of its
+  /// own, such as a search for a long text in one of 30 MB, it does not look, and nothing can end it there. It does no harm any more,
   /// for nobody hears it, and leaves the computer to all others.
   fn drop(&mut self) {
     self.stop.cancel();
@@ -208,7 +211,6 @@ struct Line {
 }
 
 impl Line {
-  /// The error is the one of the script, as JSON.
   fn send(&self, id: u64, what: String, json: &str) -> Result<(), String> {
     let refused = |words: String| {
       let error = AppError::new(Code::Limit, words);
@@ -220,8 +222,8 @@ impl Line {
         "A command can use the parts of `app` {MOST_CALLS} times in one run."
       ));
     }
-    if self.bytes.load(Ordering::Relaxed) + json.len() > MOST_BYTES {
-      let megabytes = MOST_BYTES >> 20;
+    if self.bytes.load(Ordering::Relaxed) + json.len() > MOST_BYTES_ON_THEIR_WAY {
+      let megabytes = MOST_BYTES_ON_THEIR_WAY >> 20;
       return refused(format!(
         "More than {megabytes} MB are on their way at once. Wait for some of it first."
       ));
@@ -244,7 +246,6 @@ impl Line {
     Ok(())
   }
 
-  /// `None` once nobody answers any more.
   fn next(&self) -> Option<Answered> {
     let mut answers = self.answers.borrow_mut();
     match answers.here.pop_front() {

@@ -1,5 +1,3 @@
-//! From the side of somebody who has a command in the runner of somebody else and wants more than that.
-
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -54,7 +52,6 @@ async fn plays(mut running: Running, answer: impl Fn(&Asked) -> Answer) -> (Hear
   }
 }
 
-/// It shows what it finds out, and every other question is answered with `null`.
 async fn shows(text: &str) -> Vec<String> {
   let text = format!("import {{ {} }} from \"app\";\n{text}", PARTS.join(", "));
   let (heard, ended) = plays(begins(&text), |_| Ok(Value::Null)).await;
@@ -221,20 +218,106 @@ async fn script_that_never_ends_is_ended_at_once() {
     "export default () => [].indexOf.call({ length: 2 ** 53 - 1 }, 1)",
     "export default () => { function* all() { while (true) yield 1; } return [...all()].length; }",
     "export default () => new Promise(() => {}).finally(() => { while (true); })",
-    // It ends by itself within a minute, for nothing can end it before.
-    "export default () => [].reverse.call({ length: 2 ** 29 })",
+    "export default () => { const all = [1]; return [].flat.call({ length: 2 ** 53 - 1, 0: all }); }",
   ] {
-    let text = format!("import {{ show }} from 'app'; show('begun');\n{text}");
-    let mut running = begins(&text);
-    let News::Asks(asked) = next(&mut running).await else {
-      panic!("{text}")
-    };
-    running.answer(asked, Ok(Value::Null), None);
-    let _ = timeout(Duration::from_millis(300), running.next()).await;
-    let begun = Instant::now();
-    drop(running);
-    assert!(begun.elapsed() < Duration::from_secs(1), "{text}");
+    is_begun_and_dropped(text).await;
   }
+}
+
+async fn is_begun_and_dropped(text: &str) {
+  let text = format!("import {{ show }} from 'app'; show('begun');\n{text}");
+  let mut running = begins(&text);
+  let News::Asks(asked) = next(&mut running).await else {
+    panic!("{text}")
+  };
+  running.answer(asked, Ok(Value::Null), None);
+  let _ = timeout(Duration::from_millis(300), running.next()).await;
+  let (at_rest, begun) = (running.at_rest(), Instant::now());
+  drop(running);
+  assert!(begun.elapsed() < Duration::from_secs(1), "{text}");
+  let rests = timeout(SOON, at_rest.cancelled()).await;
+  assert!(rests.is_ok(), "it still computes: {text}");
+}
+
+/// The engine does not look for a stop within any of these.
+#[tokio::test]
+async fn script_has_no_list_so_long_that_the_engine_never_comes_back() {
+  let sly = "let reads = 0; const sly = { get length() { return reads++ ? 2 ** 53 - 1 : 0; } };";
+  for text in [
+    "[].reverse.call({ length: 2 ** 53 - 1 })",
+    "[].reverse.call({ length: 2n ** 53n })",
+    "[].reverse.call({ length: { valueOf: () => 2 ** 53 - 1 } })",
+    "[].reverse.call(sly)",
+    "[].reverse.call({ length: { valueOf() { return sly.length; } } })",
+    "[].reverse.call(new Proxy([], { get: (list, name) => (name === 'length' ? sly.length : list[name]) }))",
+    "[].shift.call({ length: 2 ** 53 - 1 })",
+    "[].unshift.call({ length: 2 ** 53 - 2 }, 1)",
+    "[].copyWithin.call({ length: 2 ** 53 - 1 }, 0, 1)",
+    "[].sort.call({ length: 2 ** 53 - 1 })",
+    "[].join.call({ length: 2 ** 53 - 1 })",
+    "[].toLocaleString.call({ length: 2 ** 53 - 1 })",
+    "[].slice.call(new Proxy(all, {}))",
+    "[].splice.call(new Proxy(all, {}), 0)",
+    "[].fill.call(Object.defineProperty(new Uint8Array(1), 'length', { value: 2 ** 53 - 1 }), 0)",
+    "[].concat({ length: 2 ** 53 - 1, [Symbol.isConcatSpreadable]: true })",
+    "[].concat.call({ length: 2 ** 53 - 1, [Symbol.isConcatSpreadable]: true })",
+    "[].concat(1, new Proxy([], { get: (list, name) => (name === 'length' ? 2 ** 53 - 1 : list[name]) }))",
+    "[new Proxy([], { get: (list, name) => (name === 'length' ? 2 ** 53 - 1 : list[name]) })].flat()",
+    "[1].flatMap(() => new Proxy([], { get: (list, name) => (name === 'length' ? 2 ** 53 - 1 : list[name]) }))",
+    "new Array(2 ** 32 - 1).reverse()",
+    "String(new Array(2 ** 32 - 1))",
+    "String.raw({ raw: { length: 2 ** 53 - 1 } })",
+    "JSON.stringify({}, new Array(2 ** 32 - 1))",
+    "new Set([].values.call({ length: 2 ** 53 - 1 }))",
+    "new Set(own.call({ length: 2 ** 53 - 1 }))",
+    "[].values.call({ length: 2 ** 53 - 1 }).drop(2 ** 53 - 1).next()",
+    "new Set().union({ size: 1, has: () => false, keys: () => [].keys.call({ length: 2 ** 53 - 1 }) })",
+    "Array.from({ length: 2 ** 53 - 1 })",
+  ] {
+    let bends = "Array.prototype.map = Array.prototype[Symbol.iterator] = Object.prototype.has = () => [{ length: 2 ** 53 - 1 }];";
+    let before = format!(
+      "{sly}\nconst own = (function () {{ return arguments[Symbol.iterator]; }})();
+       const all = new Array(2 ** 32 - 1); all.constructor = {{ [Symbol.species]: function () {{ return {{}}; }} }};"
+    );
+    for bends in ["", bends] {
+      is_begun_and_dropped(&format!("{before}\nexport default () => {{ {bends}\nreturn {text}; }}")).await;
+    }
+  }
+}
+
+#[tokio::test]
+async fn script_has_lists_that_do_what_they_do_everywhere() {
+  let text = "export default () => {
+      const list = [3, 1, 2];
+      show([list.reverse() === list, list.sort() === list, list, [...list].fill(0), [1, , 3].slice(1).length]);
+      show([[1, [2, [3, [4]]]].flat(), [1, [2, [3]]].flat(Infinity), [[1], 2].flat(0), [1, 2].flatMap((n) => [n, [n]])]);
+      show([[1].concat(2, [3, [4]], 'ab'), [].concat.call('a', [1]).length, [].concat({ length: 1, 0: 'a' })]);
+      show([[].slice.call('abc', 1), [].join.call({ length: 2, 0: 'a', 1: 'b' }, '-'), `${[1, [2, 3]]}`]);
+      const like = { length: 2, 0: 'a', 1: 'b' };
+      show([[].reverse.call(like) === like, like, [].shift.call(like), like, [].unshift.call(like, 'c'), like]);
+      show([list.splice(1, 1, 7, 8), list, list.shift(), list.unshift(9), list.copyWithin(0, 1), String.raw`a\\n${1}b`]);
+      const [first, ...others] = new Set([5, 6, 7]);
+      show([first, others, [...new Map([[1, 2]])], Array.from([1, 2].entries()), JSON.stringify({ a: 1, b: 2 }, ['b'])]);
+      class Own extends Array {}
+      show([Own.from([1]).concat([2]) instanceof Own, Object.keys(Array.prototype), [].flat.name, [].sort.name]);
+      for (const wrong of [() => [].sort(1), () => [].reverse.call(null), () => [1].flatMap(1), () => [].fill.call(undefined)]) {
+        try { wrong(); show('done'); } catch (error) { show(error.name); }
+      }
+    }";
+  let shown = shows(text).await;
+  let read = |at: usize| serde_json::from_str::<Value>(&shown[at]).unwrap();
+  assert_eq!(read(0), json!([true, true, [1, 2, 3], [0, 0, 0], 2]));
+  let flat = json!([[1, 2, [3, [4]]], [1, 2, 3], [[1], 2], [1, [1], 2, [2]]]);
+  assert_eq!(read(1), flat);
+  assert_eq!(read(2), json!([[1, 2, 3, [4], "ab"], 2, [{"0": "a", "length": 1}]]));
+  assert_eq!(read(3), json!([["b", "c"], "a-b", "1,2,3"]));
+  let like = json!({"0": "c", "1": "a", "length": 2});
+  assert_eq!(read(4), json!([true, like, "b", like, 2, like]));
+  let list = json!([7, 8, 3, 3]);
+  assert_eq!(read(5), json!([[2], list, 1, 4, list, "a\\n1b"]));
+  assert_eq!(read(6), json!([5, [6, 7], [[1, 2]], [[0, 1], [1, 2]], "{\"b\":2}"]));
+  assert_eq!(read(7), json!([true, [], "flat", "sort"]));
+  assert_eq!(shown[8..], ["TypeError"; 4]);
 }
 
 #[tokio::test]
