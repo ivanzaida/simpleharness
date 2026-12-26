@@ -7,7 +7,8 @@ use crate::chat::ChatId;
 pub type WorktreeId = u64;
 
 /// As it is saved, for nobody looks at the disk for the list of chats. How it stands comes with
-/// [`Ask::LookAtWorktree`](crate::messages::Ask::LookAtWorktree). A chat that begins from another one works in the same.
+/// [`Ask::LookAtWorktree`](crate::messages::Ask::LookAtWorktree). A chat that begins from another one works in the same, and so do its
+/// helpers.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Worktree {
   pub id: WorktreeId,
@@ -82,7 +83,7 @@ pub enum Obstacle {
 pub struct Look {
   pub worktree: Worktree,
   pub stand: Stand,
-  /// All that work in it. If one of several is deleted, it stays.
+  /// All that work in it, themselves or with a helper. If one of several is deleted, it stays.
   pub chats: Vec<ChatId>,
   /// It cannot be removed as long as this goes on.
   pub busy: Option<Busy>,

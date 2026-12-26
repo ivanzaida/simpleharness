@@ -588,6 +588,8 @@ impl Work {
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
       Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
 
+      Ask::GoOnHelper { .. } | Ask::WorktreesOfChat(_) => return Err(room::refusal::fault()),
+
       Ask::StopAll => self.stop_everything(window).await,
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
     }

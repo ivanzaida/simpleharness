@@ -870,7 +870,7 @@ async fn practice_leaves_a_command_running() {
 
 fn news(what: &What) -> Option<&OfTask> {
   match what {
-    What::Woken(all) | What::WokenMeanwhile(all) => all.first(),
+    What::Woken(all) | What::WokenMeanwhile(all) => all.first()?.task(),
     _ => None,
   }
 }

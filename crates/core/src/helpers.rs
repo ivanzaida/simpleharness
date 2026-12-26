@@ -6,8 +6,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::told;
 use simpleharness_link::turn::take_back;
@@ -22,12 +20,11 @@ use crate::tools::delegate::NAME;
 use crate::tools::tool::{Answer, Shelf};
 use crate::tools::{Desk, find_tools};
 use watched::Watched;
+use words::{MOST_OF_BEGINNING, MOST_OF_END, local_time};
 
 mod watched;
+pub(crate) mod words;
 
-/// Together below the about 40,000 characters at which Codex cuts by itself.
-const MOST_OF_BEGINNING: usize = 24 * 1024;
-const MOST_OF_END: usize = 8 * 1024;
 const LONGEST_NAME: usize = 40;
 
 pub trait Staff: Send + Sync + 'static {
@@ -220,6 +217,7 @@ impl Helpers {
       name,
       task: order.task.clone(),
       call: order.call,
+      terms: Default::default(),
     };
     tell(&self.news, number, begun).await;
 
@@ -408,7 +406,7 @@ impl Helper {
       HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
       HelperNews::Step(step) => self.cut_off.hear(&self.agent, step),
       HelperNews::Ended(Ended::Done) => self.cut_off = CutOff::default(),
-      HelperNews::Begun { .. } | HelperNews::Woken(_) | HelperNews::Ended(_) => {}
+      _ => {}
     }
   }
 }
@@ -447,28 +445,12 @@ impl Said {
 }
 
 fn cut(text: &str) -> String {
-  if text.len() <= MOST_OF_BEGINNING + MOST_OF_END {
-    return text.into();
-  }
-  let beginning = text.floor_char_boundary(MOST_OF_BEGINNING);
-  let end = text.ceil_char_boundary(text.len() - MOST_OF_END);
-  format!(
-    "{}\n\n[{} KB in the middle are left out here. Ask the helper for what you miss.]\n\n{}",
-    &text[..beginning],
-    (end - beginning).div_ceil(1024),
-    &text[end..]
-  )
+  words::cut(text, MOST_OF_BEGINNING, MOST_OF_END).unwrap_or_else(|| text.to_owned())
 }
 
 fn listed(names: &[String]) -> String {
   let names: Vec<_> = names.iter().map(|name| format!("`{name}`")).collect();
   names.join(", ")
-}
-
-fn local_time(milliseconds: u64) -> Option<String> {
-  let time = Timestamp::from_millisecond(milliseconds.try_into().ok()?).ok()?;
-  let time = time.to_zoned_datetime(TimeZone::system());
-  Some(time.strftime("%H:%M on %Y-%m-%d").to_string())
 }
 
 #[cfg(test)]

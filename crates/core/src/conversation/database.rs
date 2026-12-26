@@ -637,7 +637,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
           HelperNews::Ended(_) => {
             helpers.remove(&helper);
           }
-          HelperNews::Step(_) | HelperNews::Woken(_) => {
+          HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {
             helpers.entry(helper).and_modify(|heard| *heard = entry.at);
           }
         },
