@@ -1385,6 +1385,47 @@ async fn approval_log_holds_no_keys_of_a_write_that_changes_nothing() {
 }
 
 #[tokio::test]
+async fn approval_log_holds_no_keys_of_a_patch_that_changes_nothing() {
+  let mut chat = Chat::new(Mode::Autopilot, &[]);
+  let secret = "KEY=secret-0\n";
+  fs::write(chat.path("app/.env"), secret).unwrap();
+  fs::write(chat.path("app/src/a.txt"), "one\ntwo\n").unwrap();
+  succeeds(chat.call("read_file", json!({"path": ".env"}), YES).await.1);
+  succeeds(chat.call("read_file", json!({"path": "src/a.txt"}), YES).await.1);
+  let add = "*** Begin Patch\n*** Add File: .env\n+KEY=secret-0\n*** End Patch";
+  let (_, answer) = chat.call("apply_patch", json!({"patch": add}), YES).await;
+  assert_eq!(
+    succeeds(answer),
+    "`.env` already is as the patch wants it, and stays as it was."
+  );
+  let update = "*** Begin Patch\n*** Update File: .env\n@@\n-KEY=secret-0\n+KEY=secret-0\n*** End Patch";
+  let (_, answer) = chat.call("apply_patch", json!({"patch": update}), YES).await;
+  assert_eq!(
+    succeeds(answer),
+    "`.env` already is as the patch wants it, and stays as it was."
+  );
+  let mixed = "*** Begin Patch\n*** Update File: .env\n@@\n-KEY=secret-0\n+KEY=secret-0\n*** Update File: \
+               src/a.txt\n@@\n-one\n+ONE\n two\n*** End Patch";
+  let (_, answer) = chat.call("apply_patch", json!({"patch": mixed}), YES).await;
+  assert!(succeeds(answer).contains("Changed `src/a.txt` on line 1."));
+  let real = "*** Begin Patch\n*** Update File: .env\n@@\n-KEY=secret-0\n+KEY=secret-1\n*** End Patch";
+  let (_, answer) = chat.call("apply_patch", json!({"patch": real}), YES).await;
+  succeeds(answer);
+  let all = chat.on_disk("log.jsonl");
+  assert!(!all.contains("secret"), "{all}");
+  let log = chat.log();
+  assert_eq!(log.len(), 6);
+  let note = "[Left out, as it may hold keys from `.env`.]";
+  assert_eq!(log[0].arguments, json!({"path": ".env"}));
+  assert_eq!(log[0].answer, note);
+  assert_eq!(log[1].arguments, json!({"path": "src/a.txt"}));
+  for record in &log[2..] {
+    assert_eq!(record.arguments, json!({"patch": "[Left out]"}));
+    assert_eq!(record.answer, note);
+  }
+}
+
+#[tokio::test]
 async fn approval_log_knows_a_file_with_keys_by_its_folder() {
   let mut chat = Chat::new(Mode::Autopilot, &[]);
   fs::create_dir(chat.path("app/.ssh")).unwrap();
