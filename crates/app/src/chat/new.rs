@@ -77,6 +77,7 @@ impl Component for NewChat {
       .justify(Justify::Center)
       .padding_horizontal(BESIDE)
       .padding_bottom(Space::Sm)
+      .ref_element(self.desk.side.lines().clone())
       .child(middle)
   }
 }
