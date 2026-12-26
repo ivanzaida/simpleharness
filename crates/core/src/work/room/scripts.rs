@@ -217,10 +217,6 @@ impl Begins {
   }
 
   async fn may_run(&self, loaded: &Loaded) -> bool {
-    // It can only talk with the person and keep something for itself.
-    if loaded.manifest.is_none() {
-      return true;
-    }
     let owner = Owner::of(&loaded.whose, &self.kit.project, &loaded.name);
     let trust = self.kit.trust();
     let allowed = trust.find(&owner).await.unwrap_or_else(|error| {

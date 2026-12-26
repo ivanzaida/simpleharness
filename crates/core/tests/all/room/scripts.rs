@@ -301,7 +301,7 @@ async fn script_of_the_person_asks_again_only_when_it_wants_more() {
 }
 
 #[tokio::test]
-async fn script_without_a_manifest_runs_at_once_and_has_nothing_that_can_do_harm() {
+async fn script_without_a_manifest_asks_once_and_has_nothing_that_can_do_harm() {
   let office = Office::new(&[("app/a.txt", "LIGHTHOUSE")]).await;
   let body = "import * as app from 'app';\nimport { chat, show } from 'app';\nexport default async () => {\n  \
               show(Object.keys(app).sort().join(' '));\n  for (const attempt of [\n    () => chat.send('Go'), () => chat.last(), \
@@ -311,6 +311,8 @@ async fn script_without_a_manifest_runs_at_once_and_has_nothing_that_can_do_harm
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
   starts(&office, &room, "/standup").await.unwrap();
+  let to_run = allows(&room, &mut screen, Allows::UntilItChanges).await;
+  assert!(to_run.wants.is_empty(), "{to_run:?}");
   let shown = shows(&mut screen).await;
   assert_eq!(shown[0], "AppError args chat show store you");
   assert_eq!(shown[1..], ["not-in-manifest"; 5]);
@@ -501,6 +503,7 @@ async fn script_shows_the_person_something_and_no_agent_hears_of_it() {
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
   starts(&office, &room, "/sly LIGHTHOUSE").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
   shows(&mut screen).await;
   office.cast.plays(CODEX, says("a", "Hello."));
   screen.say(&room, "Hello?", CODEX).await;
@@ -875,4 +878,62 @@ async fn script_that_ran_before_a_message_that_is_taken_back_has_an_end_all_the_
   let chat = room.chat().id() as i64;
   let last: String = office.database().query_row(find, [chat], |row| row.get(0)).unwrap();
   assert!(last.contains(r#""ended":"stopped""#), "{last}");
+}
+
+#[tokio::test]
+async fn script_is_started_by_no_agent_and_no_helper() {
+  let office = Office::new(&[]).await;
+  write(&office, "tidy", &script("chat: 'send'", "await chat.send('Go.');"));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let play = async |stage: Stage| {
+    let task = json!({"agent": "Claude Code", "task": "/tidy"});
+    succeeds(stage.uses("delegate", task).await);
+    stage.step(Step::Text("/tidy".into())).await;
+  };
+  office.cast.plays(CODEX, scene(play));
+  office.cast.plays(CLAUDE, says("a", "/tidy"));
+  let seen = screen.say(&room, "Tidy up.", CODEX).await;
+  let is_of_script = |what: &What| matches!(what, What::Runs { .. } | What::Asked { .. } | What::OfScript { .. });
+  assert!(!seen.iter().any(is_of_script), "{seen:?}");
+}
+
+#[tokio::test]
+async fn script_that_does_too_much_is_stopped_with_what_it_was() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  for (body, lines, words) in [
+    ("for (let line = 0; ; line++) show(line);", 1000, "1000 lines"),
+    ("show('a');\nshow('x'.repeat(300 * 1024));", 1, "256 KB"),
+    ("await store.set('a', 'x'.repeat(2 ** 21));", 0, "1 MB"),
+    ("while (true) await store.get('a');", 0, "5000 times in one run"),
+  ] {
+    write(&office, "much", &script("", body));
+    starts(&office, &room, "/much").await.unwrap();
+    allows(&room, &mut screen, Allows::Once).await;
+    let (shown, ended) = ends(&mut screen).await;
+    let ScriptEnded::Failed(fault) = ended else {
+      panic!("{body}: {ended:?}")
+    };
+    assert_eq!(
+      (shown.len(), &fault.kind),
+      (lines, &FaultKind::Limit),
+      "{body}: {fault:?}"
+    );
+    assert!(fault.words.contains(words), "{fault:?}");
+  }
+}
+
+#[tokio::test]
+async fn script_is_over_when_all_is_done_that_it_began() {
+  let office = Office::new(&[]).await;
+  let body = "project.write('out.txt', 'a');";
+  write(&office, "tidy", &script(TIDY, body));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/tidy").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  assert!(shows(&mut screen).await.is_empty());
+  assert_eq!(fs::read_to_string(office.path("app/out.txt")).unwrap(), "a");
 }

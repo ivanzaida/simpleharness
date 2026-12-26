@@ -88,20 +88,25 @@ uses: {
 - **Asked for at once.** `import { project } from "app"` without `uses.project` is an error when the file is loaded, and not in
   the middle of the third step.
 - **No manifest at all** is fine for a small command: then it has only `args`, `you`, `show`, `store` and `chat.fill`, none of
-  which can do harm.
+  which can do harm. The question before its first run then says that it wants nothing.
 - **`run` has no shell.** Program and arguments are given apart, so `git log` in the manifest can never become `git log; del *`. A
-  script that needs a shell names it: `"powershell"`, and that is said to you as a warning.
+  script that needs a shell names it: `"powershell"`, and that is said to you as a warning. A program is named without a path and
+  without quotation marks, and as the script starts it: `git` is not `git.exe`, and `git log` is not `git -c x log`.
 - **It is a limit, not a key.** The mode of the chat still counts: in "Workspace read" a command asks before it changes or runs
   something, also what you have allowed.
 - **A program is a big permission.** Even `git log` can write a file, with the right option, and `node` or `npx` can do anything.
   So the question shows every program in orange, "It can do anything that you can", but for a few that we know to be harmless, and
-  of those only with arguments that we know.
+  of those only with arguments that we know: `git log`, `git describe`, `git tag`, `git status` and `git branch`. With any other
+  argument one of these asks each time, in every mode, for you have been told that it can do no harm.
 - **At most 12 entries of a kind.** Else a bad one could hide in a long list.
 - **A pattern** stands in the question as it is, with how many files it is now: `docs/**`, 14 files. One that takes in everything
-  says "every file of the project".
+  says "every file of the project". It counts from the project's folder and is compared with where a file really is: `*` and `?` stay
+  within a name, so `*.md` are those at the top, and `**` is any number of folders. There is no `..`, no drive and no `\` in it.
+  Capital and small letters of a to z are the same. Files of a trusted folder are only in a pattern for everything, `**`.
 - **Opening a chat gives no orders.** In v1 the text of a new chat waits in its box, for else a command could set an agent to work
   in another chat without having asked for it.
-- **Names** have small letters, digits and hyphens only, so that no two look alike.
+- **Names** have small letters, digits and hyphens only, so that no two look alike. A name that Windows keeps for itself, such as
+  `con`, cannot be one, and a skill or a command of ours of the same name is another entry in the menu.
 - **An extension has the same manifest**, as `extension.json`, for it is a whole folder. A workflow has it too; one copied from
   Claude Code, which has `meta`, is read as well.
 
@@ -120,7 +125,7 @@ export const args: { text: string; words: string[] };
 
 /** The chat in which the script was started. */
 export const chat: {
-  id: string; name: string; agent: string; model: string; mode: Mode;
+  id: string; name: string; agent: string; model: string | null; mode: Mode;   // as they were when it began
   send(text: string, options?: { agent?: string; model?: string; plan?: boolean; skill?: string; files?: string[] }): Promise<Reply>;  // when the turn is over
   fill(text: string): void;                          // only into the message box
   last(): Promise<Reply | null>;
@@ -129,6 +134,9 @@ export const chat: {
 export const chats: {
   open(text?: string): Promise<void>;                // a new chat in this project; the text waits in its box, and you send it
 };
+
+/** What became of a turn, also of one that did not end well. */
+type Reply = { text: string; agent: string; model: string | null; ended: "done" | "stopped" | "failed" | "limit"; error: string | null };
 
 /** You. Each gives null if you close it. */
 export const you: {
@@ -147,7 +155,7 @@ export const project: {
   edit(path: string, from: string, to: string): Promise<void>;
   find(pattern: string): Promise<string[]>;
   search(pattern: string, options?: { in?: string }): Promise<{ path: string; line: number; text: string }[]>;
-  run(program: string, args?: string[], options?: { folder?: string; seconds?: number; background?: boolean }): Promise<{ code: number; output: string }>;
+  run(program: string, args?: string[], options?: { folder?: string; seconds?: number; background?: boolean }): Promise<{ code: number | null; output: string }>;  // null while it goes on in the background
 };
 
 /** Kept between two runs, for this script alone: in this project, or everywhere. */
@@ -170,7 +178,54 @@ export const secrets: { get(name: string): Promise<string> };   // extensions on
 export function show(value: any): void;
 ```
 
-What fails throws an `AppError` with a `code`: `denied`, `stopped`, `not-in-manifest`, `not-found`, `limit`, `offline`.
+What fails throws an `AppError` with a `code`:
+
+| Code | |
+|---|---|
+| `denied` | you have said no, or wait for a plan |
+| `stopped` | the chat has ended |
+| `not-in-manifest` | `uses` does not name it |
+| `not-found` | there is no such file, program, agent or skill |
+| `limit` | it is too much, see [below](#how-much-a-command-can-do) |
+| `offline` | it needs a window, and none is open: all of `you`, `chat.fill`, `chats.open` |
+| `failed` | anything else, such as a text that `project.edit` does not find |
+
+That a program ends with another code than 0 is no error: `project.run` gives the code. Neither is a turn that was stopped or has met
+a limit: `chat.send` says so in `ended`.
+
+## A run
+
+- **In the chat.** A run has its line in the chat, and below it each of its steps, as an agent's have. No agent is told of them, or of
+  what the command shows: else a command could give it orders without having asked for that. What it says with `chat.send` the agent
+  gets with a line that names the command and says that you have not written it yourself.
+- **One after the other.** Of two commands in one chat the second waits for the first. While an agent works, the message of a command
+  waits as one of yours does, and begins a turn of its own. After 20 turns without a word from you the chat waits for you, as it does
+  for an agent that goes on by itself.
+- **It is over** when its function has ended and all that it has begun is done, also a call without an `await`.
+- **What runs is what you saw.** The files are read once, before the question. Whoever changes one after that changes the next run.
+- **Stop** ends the command and the turn. What it has written stays, and a file is written whole or not at all. If the runner ends, the
+  chat says that the command was cut off. While one runs, the chat cannot go back.
+- **A plan first.** After `/plan` a command can only read until you have said yes, and what it tells the agent does not lift that.
+- **Each call is a call of the tool**, with its limits: `project.read` reads files with text up to 4 MB, `project.find` and
+  `project.search` leave out what `.gitignore` names and what `read` does not name, and a search does not look into files with keys.
+  A pattern for `find` is one of [`list_files`](tools/finding.md#list_files), where `*.md` are those in every folder. So `find` can
+  only name fewer files than the manifest, never more.
+
+### How much a command can do
+
+| | At most |
+|---|---|
+| its files | 1 MB, 50 of them |
+| memory | 64 MB |
+| uses of the parts of `app` in one run | 5,000; of those of `project` 8 work at a time |
+| lines of `show` and `you.tell` | 1,000, and 256 KB in all |
+| `you.notify`, `chats.open` | 20, and 10 |
+| a question, a label | 2,000 characters, and 200 |
+| a text for the agent or the message box | 256 KB |
+| found files, found lines | 10,000 |
+| the output of a program | 1 MB; of more the middle is missing |
+| `store` | 1 MB |
+| commands in one chat that run or wait | 10 |
 
 ## Who gets which part
 
@@ -191,24 +246,31 @@ or your project's, and ask.
 
 ## Trust
 
-- **Every command asks once before its first run**, with what its manifest says, whether it is yours or the project's. Only one
-  without a manifest runs at once, for it can do no harm.
+- **Every command asks once before its first run**, with what its manifest says, whether it is yours or the project's. One without a
+  manifest asks as well, although it can do no harm: no line of it runs before your yes.
 - **Yours**, in `C:\Users\you\.simpleharness`, asks again only when it wants more. So you can work on it in peace.
 - **A project's**, in `.simpleharness` of the project, asks again after every change of its code, also in a file that it imports,
   for somebody else may have written it. What you allowed is kept with the app's data, never in the project, so a cloned
   repository brings nothing in unseen.
 - **Written by an agent**: every change in `.simpleharness` asks, also in "Workspace write".
 - **In Autopilot** this one question is asked all the same: it is about the code and not about a step.
+- **"Allow once"** is for this run and kept nowhere. What you allow in one project is for that folder alone, also if another one has the
+  same files in it. One of your own is allowed for all projects.
+- **What you allow an agent** in a chat is not allowed to a command there, and the other way round.
+- **Only a folder of the project itself**: `.simpleharness` is not looked for further up, and one that is a link to somewhere else is not
+  used.
 - **What a command shows says whose it is**: a question, a line, a notice. So none can look like the app.
-- **Files with keys, and files that run by themselves**, ask each time, as for an agent.
+- **Files with keys, and files that run by themselves**, ask each time and in every mode, also in Autopilot. So does `.simpleharness`
+  itself.
 - **Taken back** in the settings, at any time.
 
 ## The engine
 
 - QuickJS in the runner, one for each run: 64 MB, ended by Stop at once, and no files, network or programs but through `"app"`. It
   is the engine that computer use has already.
-- `import` of other files in the same folder. No npm, no Node, no `require`.
-- Plain JavaScript at first, with types for the editor from an `app.d.ts` that the app writes beside your scripts. TypeScript
+- `import` of other files in the same folder and below it, `./lib/dates.js`. No npm, no Node, no `require`.
+- No `eval`, no `new Function`, no timers and no `console`. A command that waits for something that never comes ends with an error.
+- Plain JavaScript at first, with types for the editor from an `app.d.ts` that the app writes beside your scripts when you press "New command". TypeScript
   comes with extensions: the compiler in `lurq_js` needs Rust 1.98, and we build with 1.95.
 - The scripts of `browser` run in a page of the hidden Edge today. They would move into QuickJS, so that all scripts are alike.
   Nothing changes for agents.

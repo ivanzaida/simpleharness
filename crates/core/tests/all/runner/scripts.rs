@@ -323,6 +323,9 @@ fn runner_stops_a_command_with_its_chat() {
     };
     for (count, stop) in [Ask::Stop(chat), Ask::StopAll].into_iter().enumerate() {
       starts(&one, &set, "/spin").await;
+      if count == 0 {
+        answers(&mut one, chat, Answer::ToRun(Allows::UntilItChanges)).await;
+      }
       one.until(is_begun(count + 1)).await;
       one.until(|one| one.now(chat) == Some(Now::Working)).await;
       one.done(stop).await;
