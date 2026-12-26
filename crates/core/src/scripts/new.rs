@@ -1,5 +1,3 @@
-//! What "New command" writes.
-
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
@@ -35,7 +33,7 @@ export default async function () {{
   )
 }
 
-/// The file that it has made. It blocks.
+/// It blocks.
 pub fn write(project: Option<&str>, home: Option<&Path>, name: &str) -> Result<String, Told> {
   can_be_a_name(name).map_err(|why| told!("script.no_new_name", name, why))?;
   let above = project.map(Path::new).or(home);

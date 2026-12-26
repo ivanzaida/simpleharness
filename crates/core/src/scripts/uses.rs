@@ -122,7 +122,6 @@ impl From<Pattern> for String {
   }
 }
 
-/// The name of a program and how its arguments begin.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Program(String);
@@ -336,7 +335,6 @@ pub const QUIET_GIT: [(&str, &str); 14] = [
   ("GIT_OPTIONAL_LOCKS", "0"),
 ];
 
-/// How a run stands to the manifest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Named {
   Not,

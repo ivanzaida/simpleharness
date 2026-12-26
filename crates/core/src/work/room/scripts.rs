@@ -1,5 +1,3 @@
-//! A run of a command in JavaScript: its turn, the question before it, and an answer to everything that it asks for.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -50,8 +48,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Door, EditFile, ReadFile, WhyNot};
 
-/// Calls of tools that work at the same time.
-const AT_ONCE: usize = 8;
+const MOST_AT_ONCE: usize = 8;
 const MOST_SHOWN: usize = 1000;
 const MOST_BYTES_SHOWN: usize = 256 * 1024;
 const MOST_NOTICES: usize = 20;
@@ -60,7 +57,6 @@ const MOST_CHOICES: usize = 100;
 /// In characters.
 const LONGEST_QUESTION: usize = 2000;
 const LONGEST_LABEL: usize = 200;
-/// Of what goes into a message, or a box for one.
 const MOST_SAID: usize = 256 * 1024;
 /// Of an answer that stands in the chat. The command has all of it.
 const MOST_OF_A_STEP: usize = 4 * 1024;
@@ -371,7 +367,7 @@ impl Host {
       owner: Owner::of(&script.whose, &begins.kit.project, &script.name),
       uses,
       begins,
-      at_once: Arc::new(Semaphore::new(AT_ONCE)),
+      at_once: Arc::new(Semaphore::new(MOST_AT_ONCE)),
       calls: AtomicUsize::new(0),
       shown: Mutex::default(),
       not_named: Mutex::default(),
@@ -834,7 +830,6 @@ impl Host {
   }
 }
 
-/// The tool behind a part of `project`, with the arguments that it takes from an agent as well.
 fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
   let text = |place: usize| at::<String>(values, place);
   Ok(match does {

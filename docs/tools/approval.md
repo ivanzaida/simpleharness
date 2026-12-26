@@ -151,7 +151,7 @@ question, in every mode. What it names is then asked about like this:
 | changing files | asks | runs | runs |
 | programs | asks | runs | runs |
 | `git log`, `describe`, `tag`, `status` or `branch` with an argument that is not known to be harmless, unless the manifest names it | asks | asks | asks |
-| files that are likely to hold keys, and what other programs run by themselves | asks | asks | asks |
+| reading or changing a file that is likely to hold keys, and changing what other programs run by themselves | asks | asks | asks |
 
 Programs run in "Workspace write", other than for an agent, because you have said yes to them by name. The last two rows ask in
 Autopilot too, for the question before the first run did not speak of them. There are no offers beside "Allow", and nothing that you have

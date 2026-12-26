@@ -91,7 +91,6 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
-  /// What the person has allowed commands in JavaScript.
   pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
 }

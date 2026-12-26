@@ -20,11 +20,10 @@ pub fn before(uses: &Uses, workspace: &Workspace, call: &ToolCall) -> Result<(),
   let may = |is_it: fn(&Uses, &str) -> bool| place("path").is_some_and(|place| is_it(uses, &place.shown));
   let is_named = match &*call.tool {
     "read_file" => may(Uses::may_read),
-    "write_file" | "edit_file" => {
-      return may(Uses::may_change)
-        .then_some(())
-        .ok_or(NotNamed::Change(shown("path")));
-    }
+    "write_file" | "edit_file" if !may(Uses::may_change) => return Err(NotNamed::Change(shown("path"))),
+    "write_file" => true,
+    // Whether it finds a text tells what is in the file.
+    "edit_file" => may(Uses::may_read),
     tool if LOOKS_THROUGH.contains(&tool) => {
       let reads = uses.project.as_ref().is_some_and(|project| !project.read.is_empty());
       reads && place("path").is_some()

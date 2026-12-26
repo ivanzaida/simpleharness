@@ -1,4 +1,4 @@
-//! Where commands are, and what is in their files. Nothing of them runs here.
+//! Nothing of a command runs in here.
 
 use std::collections::HashSet;
 use std::fs;
@@ -26,7 +26,6 @@ const MOST_BYTES: usize = 1024 * 1024;
 const LONGEST_NAME: usize = 64;
 const LONGEST_DESCRIPTION: usize = 1000;
 
-/// The folder with the commands of a project, or of the person.
 #[derive(Clone)]
 pub struct Folder {
   pub whose: Whose,

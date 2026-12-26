@@ -244,7 +244,7 @@ impl Looked<'_> {
   fn asks_of_script(&self, mode: Mode, uses: &Uses) -> bool {
     match self.need {
       Need::Read(_) => self.special.is_some(),
-      Need::Change(_) => mode == Mode::Read || !matches!(self.special, None | Some(shown::Special::Keys)),
+      Need::Change(_) => mode == Mode::Read || self.special.is_some(),
       Need::Program { words, .. } => {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
         mode == Mode::Read || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)

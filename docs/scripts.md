@@ -208,6 +208,8 @@ a limit: `chat.send` says so in `ended`.
 - **A plan first.** After `/plan` a command can only read until you have said yes, and what it tells the agent does not lift that.
 - **Each call is a call of the tool**, with its limits: `project.read` reads files with text up to 4 MB, `project.find` and
   `project.search` leave out what `.gitignore` names and what `read` does not name, and a search does not look into files with keys.
+  `project.edit` needs the file in `read` and in `write`, for whether it finds a text tells what is in the file. One that is likely to
+  hold keys it does not edit at all.
   A pattern for `find` is one of [`list_files`](tools/finding.md#list_files), where `*.md` are those in every folder. So `find` can
   only name fewer files than the manifest, never more.
 
