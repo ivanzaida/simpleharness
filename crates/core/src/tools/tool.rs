@@ -33,6 +33,11 @@ pub trait Tool: Send + Sync + 'static {
     false
   }
 
+  /// Keys-holding files that a call names, also where its plan changes nothing there.
+  fn named_keys(&self, _call: &Call) -> Vec<String> {
+    Vec::new()
+  }
+
   /// It changes nothing, may block, and is asked again once the person has allowed the call. Until then nothing may be
   /// told of what is outside the workspace: what a tool reads for the model, it reads in [`Act::Look`] or [`Act::Run`].
   fn plan(&self, call: &Call) -> Result<Plan, String>;
