@@ -476,6 +476,7 @@ fn browser_keeps_a_page_in_use_open_unless_somebody_says_so() {
   let mut screen = Screen::of(PANE, move |_| {
     let in_use = shown.get().then(|| InUse {
       uses: Uses::Agent("Codex".into()),
+      asks_for_focus: 0,
       on_press: on_press.clone(),
     });
     let page = quiet("Import").id("page");
@@ -883,6 +884,7 @@ fn browser_lets_one_take_a_page_over_and_give_it_back() {
   let of = |at| AgentRow {
     agent: "Codex".into(),
     at,
+    around_last_stop: ElementRef::new(),
     on_press: on_press.clone(),
   };
   let now = Signal::new(of(At::Works));
@@ -890,6 +892,11 @@ fn browser_lets_one_take_a_page_over_and_give_it_back() {
   for (at, says, button) in [
     (At::Works, "is using this page", "Take over"),
     (At::Waits, "waits while you use this page", "Take over"),
+    (
+      At::WaitsForAnswer,
+      "waits until you have answered the page",
+      "Take over",
+    ),
     (At::Out, "is out of this page", "Give back"),
   ] {
     now.set(of(at));

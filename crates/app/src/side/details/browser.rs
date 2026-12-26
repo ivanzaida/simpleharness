@@ -4,14 +4,13 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_ui::browser::Who;
 use simpleharness_ui::details::{Browser, Page};
 use simpleharness_ui::words::site;
 use url::Url;
 
 use super::{CardProps, Kept, card_if_any};
 use crate::desk::Desk;
-use crate::side::browser::name_of;
+use crate::side::browser::{name_of, who_is_in};
 use crate::web::pages::OfChat;
 
 pub struct BrowserOfChat {
@@ -40,7 +39,7 @@ impl Component for BrowserOfChat {
         number: tab.number,
         name: name_of(&page.title().get(), &address),
         site: site.into(),
-        who: Who::You,
+        who: who_is_in(&**page),
       })
     });
     let pages: Vec<_> = pages.collect();

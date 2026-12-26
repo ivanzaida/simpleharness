@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use simpleharness_core::tools::computer;
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
@@ -26,6 +27,7 @@ use super::screen::{Screen, is_a_sentence, say, soon};
 use super::{means, project};
 use crate::computer::tool::{did, that_acts_after_a_stop};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
+use crate::support::computer::Drawn;
 use crate::support::project::succeeds;
 use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever};
 
@@ -135,9 +137,14 @@ fn turns_of(cast: &Cast, account: &str) -> usize {
 #[test]
 fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
   let (folder, cast) = (tempfile::tempdir().unwrap(), Cast::default());
-  let (new, mut asked) = that_acts_after_a_stop();
+  let (hands, proof, mut asked) = that_acts_after_a_stop();
   let means = Means {
-    more_tools: vec![new],
+    computer: computer::Means {
+      hands,
+      screen: Drawn::in_folder(folder.path()).start(),
+      proof: Some(proof),
+      ..computer::Means::default()
+    },
     ..means(Arc::new(cast.clone()))
   };
   near_in(folder.path(), means, async |near| {

@@ -1,14 +1,20 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use simpleharness_ui::words::is_on_this_pc;
 use url::{Host, Url};
 
+use crate::web::agent::hands::Shared;
+
 const FOR_A_SCRIPT_TO_FILL: &str = "about:blank";
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Whose {
   Yours,
   OfProject(String),
+  /// Each has one of its own, whose sign-ins end with it.
+  AnAgents(u64),
 }
 
 impl Whose {
@@ -19,10 +25,28 @@ impl Whose {
     }
   }
 
+  pub fn an_agents() -> Self {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    Self::AnAgents(NEXT.fetch_add(1, Ordering::Relaxed))
+  }
+
+  pub fn begins(&self) -> Shared {
+    match self {
+      Self::Yours => Shared::Not,
+      Self::OfProject(_) | Self::AnAgents(_) => Shared::With,
+    }
+  }
+
+  pub fn is_kept(&self) -> bool {
+    !matches!(self, Self::AnAgents(_))
+  }
+
   /// Of a folder only a number, for the browser takes few signs and no long names. It has to stay the same for good.
   pub fn profile(&self) -> String {
     match self {
       Self::Yours => "yours".to_owned(),
+      // Several windows share one folder, and what is of the same name in it is the same.
+      Self::AnAgents(number) => format!("agent-{}-{number}", process::id()),
       Self::OfProject(folder) => {
         const BASIS: u64 = 0xcbf2_9ce4_8422_2325;
         const PRIME: u64 = 0x0100_0000_01b3;

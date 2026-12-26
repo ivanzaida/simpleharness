@@ -11,6 +11,7 @@ mod limits;
 mod naming;
 mod near;
 mod notices;
+mod on_screen;
 mod pictures;
 mod plans;
 mod programs;
@@ -35,6 +36,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use simpleharness_core::browser;
 use simpleharness_core::keys::Keys;
+use simpleharness_core::tools::computer::{self, Start};
 use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
@@ -59,11 +61,24 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     },
     // The accounts in the settings of these tests are those of the person.
     searchers: Some(Stage::that_finds("https://ferries.example/")),
-    more_tools: Vec::new(),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
     clock: crate::support::clock::Played::anywhere(),
     git: None,
+    computer: used_by_nobody(),
+  }
+}
+
+/// These tests must not look for the programs of whoever sits there.
+fn used_by_nobody() -> computer::Means {
+  let nobody = Start {
+    program: "nobody starts it".into(),
+    arguments: Vec::new(),
+  };
+  computer::Means {
+    hands: nobody.clone(),
+    screen: nobody,
+    ..computer::Means::default()
   }
 }
 

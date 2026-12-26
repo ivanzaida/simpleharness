@@ -223,10 +223,17 @@ pub enum Opens {
     /// `None` while it is awaited.
     back: Option<Arc<ToolAnswer>>,
     pictures: Arc<[Picture]>,
+    asks: Option<InBrowser>,
   },
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),
   Written(Arc<str>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InBrowser {
+  pub call: u64,
+  pub words: Arc<str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

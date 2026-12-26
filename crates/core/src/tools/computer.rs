@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -7,24 +8,88 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use simpleharness_link::on_screen::ARGUMENT;
+use tokio::sync::mpsc;
 
 use super::ToolDefinition;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
+use crate::conversation::Chats;
 use crate::hands::script::words;
 use crate::hands::{App, Largest, Program, Run, Wish, Work};
+use crate::process::Launch;
 use crate::question::Who;
+use crate::settings::SettingsStore;
+use crate::work::on_screen::{OnScreen, Pace, Stopped};
 
 mod chat;
 mod described;
+mod mouse;
+mod permit;
 mod refused;
 pub(crate) mod version;
 
-use chat::Chat;
+pub use chat::Chat;
+use mouse::Mouse;
 pub use refused::always_refused;
+pub(crate) use refused::is_same as is_same_program;
 
+pub const NAME: &str = "computer";
 const SECONDS: usize = 60;
 const MOST_SECONDS: usize = 600;
+
+/// A program of ours that the runner starts.
+#[derive(Clone, Debug)]
+pub struct Start {
+  pub program: PathBuf,
+  pub arguments: Vec<OsString>,
+}
+
+impl Start {
+  fn beside_this_one(name: &str) -> Self {
+    let own = env::current_exe().unwrap_or_default();
+    Self {
+      program: own.with_file_name(name),
+      arguments: Vec::new(),
+    }
+  }
+
+  pub(crate) fn launch(&self) -> Launch {
+    let folder = self.program.parent().unwrap_or(&self.program);
+    Launch::new(self.program.clone(), folder).args(self.arguments.iter().cloned())
+  }
+}
+
+pub struct Means {
+  pub hands: Start,
+  pub screen: Start,
+  pub pace: Pace,
+  /// An agent waits so long for the mouse of another one, or for another one of its chat.
+  pub patience: Duration,
+  pub proof: Option<Proof>,
+}
+
+impl Default for Means {
+  fn default() -> Self {
+    Self {
+      hands: Start::beside_this_one("simpleharness-hands.exe"),
+      screen: Start {
+        arguments: vec![ARGUMENT.into()],
+        ..Start::beside_this_one("simpleharness.exe")
+      },
+      pace: Pace::default(),
+      patience: Duration::from_secs(30),
+      proof: None,
+    }
+  }
+}
+
+/// With it the tool is on whatever the settings say, and nobody is asked. All else is as in a chat of a person.
+pub struct Proof {
+  pub allow: Arc<dyn Allow>,
+  pub form: Form,
+  pub sees: Option<Largest>,
+}
 
 /// It is asked by the script for each app and each time, so it has to know what was allowed already. The refusal is for the
 /// model. Those that are [always refused](always_refused) never come here.
@@ -68,20 +133,77 @@ pub enum Form {
   List,
 }
 
-pub struct Setup {
-  pub program: PathBuf,
-  pub arguments: Vec<OsString>,
-  pub allow: Arc<dyn Allow>,
-  pub form: Form,
-  pub sees: Option<Largest>,
+/// What all chats of a runner share: there is one screen, and one mouse.
+pub struct Computer {
+  hands: Start,
+  on_screen: Arc<OnScreen>,
+  mouse: Arc<Mouse>,
+  patience: Duration,
+  settings: Arc<SettingsStore>,
+  proof: Option<Proof>,
 }
 
-/// One for each chat: its helpers use the same one, and with it the same program.
-pub struct Computer(Arc<Chat>);
-
 impl Computer {
-  pub fn new(setup: Setup) -> Self {
-    Self(Arc::new(Chat::new(setup)))
+  /// What comes with it tells of each agent that the person has stopped on the screen, and somebody has to stop its turn.
+  pub fn new(
+    means: Means,
+    chats: Arc<Chats>,
+    settings: Arc<SettingsStore>,
+  ) -> (Arc<Self>, mpsc::UnboundedReceiver<Stopped>) {
+    let Means {
+      hands,
+      screen,
+      pace,
+      patience,
+      proof,
+    } = means;
+    let (on_screen, stopped) = OnScreen::begin(chats, settings.clone(), screen, pace);
+    let computer = Self {
+      hands,
+      on_screen,
+      mouse: Arc::default(),
+      patience,
+      settings,
+      proof,
+    };
+    (Arc::new(computer), stopped)
+  }
+
+  pub fn is_on(&self) -> bool {
+    self.proof.is_some() || self.settings.now().general.programs
+  }
+
+  async fn is_switched_off(&self) {
+    let mut settings = self.settings.follow();
+    let off = settings.wait_for(|settings| self.proof.is_none() && !settings.general.programs);
+    if off.await.is_err() {
+      std::future::pending().await
+    }
+  }
+
+  pub async fn close(&self) {
+    self.on_screen.close().await;
+  }
+}
+
+pub struct UseComputer {
+  chat: Arc<Chat>,
+  form: Form,
+  sees: Option<Largest>,
+}
+
+impl Chat {
+  /// For a model that takes pictures of this size, or none. There is no tool while the use of programs is switched off.
+  pub fn tool(self: &Arc<Self>, sees: Option<Largest>) -> Option<Arc<dyn Tool>> {
+    let computer = self.computer();
+    let (form, sees) = match &computer.proof {
+      Some(proof) => (proof.form, proof.sees),
+      None => (Form::Script, sees),
+    };
+    let chat = self.clone();
+    computer
+      .is_on()
+      .then(|| Arc::new(UseComputer { chat, form, sees }) as Arc<dyn Tool>)
   }
 }
 
@@ -101,10 +223,9 @@ struct List {
   timeout: Option<NonZeroUsize>,
 }
 
-impl Tool for Computer {
+impl Tool for UseComputer {
   fn definition(&self) -> ToolDefinition {
-    let setup = self.0.setup();
-    let (name, kind) = match setup.form {
+    let (name, kind) = match self.form {
       Form::Script => (
         "code",
         json!({"type": "string", "description": "The script, in JavaScript."}),
@@ -122,8 +243,8 @@ impl Tool for Computer {
       ),
     };
     ToolDefinition {
-      name: "computer".into(),
-      description: described::description(setup.form, setup.sees.is_some()),
+      name: NAME.into(),
+      description: described::description(self.form, self.sees.is_some()),
       parameters: json!({
         "type": "object",
         "properties": {
@@ -146,7 +267,7 @@ impl Tool for Computer {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let (work, description, timeout) = match self.0.setup().form {
+    let (work, description, timeout) = match self.form {
       Form::Script => {
         let given: Script = arguments(call.arguments)?;
         if given.code.trim().is_empty() {
@@ -170,15 +291,15 @@ impl Tool for Computer {
       who: call.who.clone(),
       work,
       limit: Duration::from_secs(seconds as u64),
-      sees: self.0.setup().sees,
+      sees: self.sees,
       memory: Value::Null,
       last_number: 0,
     };
-    let (chat, actions) = (self.0.clone(), call.actions.clone());
+    let (chat, actions) = (self.chat.clone(), call.actions.clone());
     Ok(Plan {
       // Each app is asked for when the script comes to it.
       needs: Vec::new(),
-      act: Act::run(chat.play(run, actions)),
+      act: Act::asking(async move |asks| chat.play(run, actions, asks).await),
     })
   }
 }

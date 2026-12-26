@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod clock;
+pub mod computer;
 pub mod keys;
 pub mod letters;
 pub mod limits;

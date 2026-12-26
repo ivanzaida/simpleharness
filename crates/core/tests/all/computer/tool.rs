@@ -1,5 +1,4 @@
 use std::env;
-use std::ffi::OsString;
 use std::io;
 use std::process;
 use std::sync::Arc;
@@ -8,10 +7,9 @@ use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::hands::{Did, Done, News, Program, Way, Wish, serve_with};
-use simpleharness_core::tools::computer::{Allow, Computer, Form, Named, Setup};
-use simpleharness_core::tools::tool::Tool;
+use simpleharness_core::tools::computer::{Allow, Form, Named, Proof, Start};
+use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
-use simpleharness_core::work::room::NewTool;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
 use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
@@ -21,14 +19,16 @@ use windows_sys::Win32::System::Threading::{
 
 use super::*;
 use crate::door::wait_for_records;
-use crate::support::project::{Project, call, refused, succeeds};
+use crate::support::computer::{Bench, inside, this_test};
+use crate::support::project::{self, Project, call, refused};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_simpleharness-hands");
 const HELPER: &str = "computer::tool::computer_helper_that_serves";
-const SCRIPTS: &str = "scene:scripts";
+pub const SCRIPTS: &str = "scene:scripts";
 const SCRIPTS_THAT_NAME_THEIR_PROCESS: &str = "scene:scripts-that-name-their-process";
 const NAMES_ITS_PROCESS: &str = "scene:names-its-process";
 const ACTS_AFTER_A_STOP: &str = "scene:acts-after-a-stop";
+pub const ENDS_BY_ESC: &str = "scene:ends-by-esc";
 /// It hears nothing, not even that its input is closed.
 const DEAF: &str = "scene:deaf";
 const SLOW_TO_LET_GO: Duration = Duration::from_millis(500);
@@ -45,6 +45,11 @@ fn computer_helper_that_serves() {
       world.has_app(App {
         name: "Notes too".into(),
         program: Program::File(r"C:\Windows\System32\cmd.exe".into()),
+        signer: None,
+      });
+      world.has_app(App {
+        name: "Explorer".into(),
+        program: Program::File(r"C:\Windows\explorer.exe".into()),
         signer: None,
       });
       world.window(&world.app("Paint"), "drawing", [button("Break")]);
@@ -76,6 +81,18 @@ fn computer_helper_that_serves() {
         thread::sleep(SLOW_TO_LET_GO);
         call.did(&did("press 3"));
         End::failed(stopped.unwrap_err())
+      })
+    }),
+    Some(ENDS_BY_ESC) => serve_with(|| {
+      Box::new(|_, call| {
+        let went = call
+          .app(MadeUp::new().app("Notes"))
+          .and_then(|_| call.stop.wait(MINUTE / 60));
+        went.unwrap();
+        End {
+          by_esc: true,
+          ..End::failed(Why::Esc)
+        }
       })
     }),
     Some(DEAF) => {
@@ -128,34 +145,37 @@ impl Allow for Asked {
 struct Chat {
   project: Project,
   asked: UnboundedReceiver<Wish>,
+  _bench: Bench,
 }
 
 impl Chat {
-  fn with(setup: Setup, asked: UnboundedReceiver<Wish>) -> Self {
+  async fn with(hands: Start, proof: Proof, asked: UnboundedReceiver<Wish>) -> Self {
+    let bench = Bench::new(hands, proof).await;
     Self {
-      project: Project::with_tools(vec![Arc::new(Computer::new(setup))]),
+      project: Project::with_tools(vec![bench.tool(None)]),
       asked,
+      _bench: bench,
     }
   }
 
-  fn new(scene: &str) -> Self {
+  async fn new(scene: &str) -> Self {
     let answers = [SCRIPTS, SCRIPTS_THAT_NAME_THEIR_PROCESS].contains(&scene);
-    Self::allowing(scene, Vec::new(), answers)
+    Self::allowing(scene, Vec::new(), answers).await
   }
 
-  fn allowing(scene: &str, refuses: Vec<Wish>, answers: bool) -> Self {
+  async fn allowing(scene: &str, refuses: Vec<Wish>, answers: bool) -> Self {
     let (tell, asked) = unbounded_channel();
     let allow = Asked {
       asked: tell,
       refuses,
       answers,
     };
-    Self::with(made_up(scene, Arc::new(allow)), asked)
+    Self::with(made_up(scene), proof(Arc::new(allow), Form::Script), asked).await
   }
 
-  fn real() -> Self {
+  async fn real(form: Form) -> Self {
     let (_, asked) = unbounded_channel();
-    Self::with(real(Form::Script, None), asked)
+    Self::with(real(), names_nothing(form), asked).await
   }
 
   async fn runs(&self, code: &str) -> ToolAnswer {
@@ -172,49 +192,53 @@ impl Chat {
   }
 }
 
-fn made_up(scene: &str, allow: Arc<dyn Allow>) -> Setup {
-  let arguments = ["--exact", HELPER, "--ignored", "--nocapture", scene];
-  Setup {
-    program: env::current_exe().unwrap(),
-    arguments: arguments.map(OsString::from).into(),
-    allow,
-    form: Form::Script,
-    sees: Some(LARGEST),
-  }
+pub fn made_up(scene: &str) -> Start {
+  this_test(HELPER, scene)
+}
+
+fn proof(allow: Arc<dyn Allow>, form: Form) -> Proof {
+  let sees = Some(LARGEST);
+  Proof { allow, form, sees }
 }
 
 /// Of a call that was stopped `press 3` is done only after [`SLOW_TO_LET_GO`].
-pub fn that_acts_after_a_stop() -> (NewTool, UnboundedReceiver<Wish>) {
+pub fn that_acts_after_a_stop() -> (Start, Proof, UnboundedReceiver<Wish>) {
   let (tell, asked) = unbounded_channel();
-  let allow = Arc::new(Asked {
+  let allow = Asked {
     asked: tell,
     refuses: Vec::new(),
     answers: false,
-  });
-  let new = move || Arc::new(Computer::new(made_up(ACTS_AFTER_A_STOP, allow.clone()))) as Arc<dyn Tool>;
-  (Box::new(new), asked)
+  };
+  let proof = proof(Arc::new(allow), Form::Script);
+  (made_up(ACTS_AFTER_A_STOP), proof, asked)
 }
 
-fn real(form: Form, sees: Option<Largest>) -> Setup {
-  Setup {
+fn real() -> Start {
+  Start {
     program: PROGRAM.into(),
     arguments: Vec::new(),
-    allow: Arc::new(Named(Vec::new())),
-    form,
-    sees,
   }
+}
+
+fn names_nothing(form: Form) -> Proof {
+  proof(Arc::new(Named(Vec::new())), form)
+}
+
+#[track_caller]
+fn succeeds(answer: ToolAnswer) -> String {
+  inside(&project::succeeds(answer)).into()
 }
 
 #[tokio::test]
 async fn computer_goes_from_a_call_to_the_window_and_back() {
-  let mut chat = Chat::new(SCRIPTS);
+  let mut chat = Chat::new(SCRIPTS).await;
   let answer = chat
     .runs(&format!(
       "{WINDOW}\nshow(win.look({{ picture: true }}));\nwin.set(2, 'typed'); memory.name = 'kept'"
     ))
     .await;
   assert_eq!(
-    answer.text,
+    inside(&answer.text),
     format!(
       "{NOTES}\n[Picture 1: \"a.txt\" of Notes, 400 x 300]\n\n\
        Changed in \"a.txt\" of Notes:\nWith the same number as before: field \"Name\" = \"typed\"\n\n\
@@ -242,14 +266,10 @@ async fn computer_goes_from_a_call_to_the_window_and_back() {
 #[tokio::test]
 async fn computer_takes_no_for_an_answer() {
   let app = MadeUp::new().app("Notes");
-  let mut chat = Chat::allowing(SCRIPTS, vec![Wish::MouseAndKeyboard(app.clone())], true);
+  let mut chat = Chat::allowing(SCRIPTS, vec![Wish::MouseAndKeyboard(app.clone())], true).await;
   let answer = chat.runs(&format!("{WINDOW} show(win.look()); win.press(3)")).await;
   assert!(answer.failed && answer.text.contains(NOTES), "{}", answer.text);
-  assert!(
-    answer
-      .text
-      .starts_with("Failed in line 1: The user has said no. Nothing was done before that.")
-  );
+  assert!(inside(&answer.text).starts_with("Failed in line 1: The user has said no. Nothing was done before that."));
   assert_eq!(chat.asked().len(), 2);
   assert!(chat.project.log()[1].actions.is_empty());
 
@@ -261,7 +281,7 @@ async fn computer_takes_no_for_an_answer() {
 
 #[tokio::test]
 async fn computer_runs_scripts_in_its_real_program() {
-  let chat = Chat::real();
+  let chat = Chat::real(Form::Script).await;
   assert_eq!(succeeds(chat.runs("show('one'); return await 2").await), "one\n2");
   let runs = |code: &str, seconds: u32| {
     let given = json!({"code": code, "description": "a test", "timeout": seconds});
@@ -282,7 +302,7 @@ async fn computer_runs_scripts_in_its_real_program() {
 
 #[tokio::test]
 async fn computer_says_when_its_program_breaks_and_starts_another() {
-  let chat = Chat::new(SCRIPTS);
+  let chat = Chat::new(SCRIPTS).await;
   let paint = "const win = computer.open('Paint').window(); show(win.look()); win.press(";
   let looked = chat.runs(&format!("memory.a = 1; {paint}99)")).await;
   let number = last_number(&looked.text, "Break");
@@ -305,7 +325,7 @@ async fn computer_says_when_its_program_breaks_and_starts_another() {
 
 #[tokio::test]
 async fn computer_notices_that_its_program_has_ended_between_two_calls() {
-  let chat = Chat::new(NAMES_ITS_PROCESS);
+  let chat = Chat::new(NAMES_ITS_PROCESS).await;
   let first: u32 = succeeds(chat.runs("1").await).parse().unwrap();
   end_the_process(first);
   let second = succeeds(chat.runs("1").await);
@@ -325,7 +345,7 @@ fn end_the_process(id: u32) {
 
 #[tokio::test]
 async fn computer_gives_no_number_again_that_a_program_before_has_given() {
-  let chat = Chat::new(SCRIPTS_THAT_NAME_THEIR_PROCESS);
+  let chat = Chat::new(SCRIPTS_THAT_NAME_THEIR_PROCESS).await;
   let look = format!("{WINDOW} show(win.look()); memory.save = 3");
   let looked = succeeds(chat.runs(&look).await);
   assert_eq!(last_number(&looked, "Save"), 3);
@@ -341,7 +361,7 @@ async fn computer_gives_no_number_again_that_a_program_before_has_given() {
 
 #[tokio::test]
 async fn computer_notes_what_is_still_done_after_a_stop() {
-  let mut chat = Chat::new(ACTS_AFTER_A_STOP);
+  let mut chat = Chat::new(ACTS_AFTER_A_STOP).await;
   stop_at_the_question(&mut chat).await;
   wait_for_records(&chat.project, 2).await;
   let log = chat.project.log();
@@ -350,12 +370,19 @@ async fn computer_notes_what_is_still_done_after_a_stop() {
 
 #[tokio::test]
 async fn computer_does_not_hold_the_log_for_a_program_that_does_not_end() {
-  let mut chat = Chat::new(DEAF);
+  let mut chat = Chat::new(DEAF).await;
   stop_at_the_question(&mut chat).await;
   let began = Instant::now();
   wait_for_records(&chat.project, 2).await;
   assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
   assert_eq!(chat.project.log()[1].actions, [did("press 2")]);
+  // Another room can have it as soon as this one is gone.
+  let Project { tools, folder } = chat.project;
+  drop(tools);
+  while ToolLog::open(&folder.path().join("log.jsonl")).is_err() {
+    assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
+    tokio::task::yield_now().await;
+  }
 }
 
 async fn stop_at_the_question(chat: &mut Chat) {
@@ -370,27 +397,26 @@ async fn stop_at_the_question(chat: &mut Chat) {
 #[tokio::test]
 async fn computer_says_when_its_program_cannot_be_started() {
   let (_, asked) = unbounded_channel();
-  let setup = Setup {
+  let none = Start {
     program: env::temp_dir().join("simpleharness-none.exe"),
-    ..real(Form::Script, None)
+    arguments: Vec::new(),
   };
-  let chat = Chat::with(setup, asked);
+  let chat = Chat::with(none, names_nothing(Form::Script), asked).await;
   refused(chat.runs("1").await, "The apps on this PC cannot be used: ");
 
   // It ends at once, for no test has this name.
   let (_, asked) = unbounded_channel();
-  let setup = Setup {
+  let ends = Start {
     program: env::current_exe().unwrap(),
     arguments: vec!["--exact".into(), "none".into()],
-    ..real(Form::Script, None)
   };
-  let chat = Chat::with(setup, asked);
+  let chat = Chat::with(ends, names_nothing(Form::Script), asked).await;
   refused(chat.runs("1").await, "simpleharness-hands ended before it had started");
 }
 
 #[tokio::test]
 async fn computer_takes_a_script_or_a_list_as_it_was_set_up() {
-  let chat = Chat::real();
+  let chat = Chat::real(Form::Script).await;
   for (given, wrong) in [
     (json!({"description": "a test"}), "code"),
     (json!({"code": " ", "description": "a test"}), "`code` is empty."),
@@ -401,8 +427,7 @@ async fn computer_takes_a_script_or_a_list_as_it_was_set_up() {
   ] {
     refused(chat.project.call("computer", given).await, wrong);
   }
-  let (_, asked) = unbounded_channel();
-  let chat = Chat::with(real(Form::List, None), asked);
+  let chat = Chat::real(Form::List).await;
   let list = |actions: Value| json!({"actions": actions, "description": "a test"});
   refused(
     chat.project.call("computer", list(json!([]))).await,
@@ -441,13 +466,17 @@ async fn computer_allows_the_programs_that_are_named_and_not_their_names() {
   }
 }
 
-#[test]
-fn computer_is_described_in_as_much_as_a_model_gets() {
+#[tokio::test]
+async fn computer_is_described_in_as_much_as_a_model_gets() {
   /// Claude Code cuts what is longer.
   const LONGEST: usize = 4096;
   for form in [Form::Script, Form::List] {
     for sees in [Some(LARGEST), None] {
-      let definition = Computer::new(real(form, sees)).definition();
+      let proof = Proof {
+        sees,
+        ..names_nothing(form)
+      };
+      let definition = Bench::new(real(), proof).await.tool(None).definition();
       let described = &definition.description;
       let length = described.chars().count();
       assert!(length <= LONGEST, "{length}");
@@ -467,11 +496,8 @@ fn computer_is_described_in_as_much_as_a_model_gets() {
 #[ignore = "opens the character map on the screen and writes into it"]
 async fn live_computer_writes_into_the_character_map() {
   let (_, asked) = unbounded_channel();
-  let setup = Setup {
-    allow: Arc::new(Named(vec![Program::File(r"C:\Windows\System32\charmap.exe".into())])),
-    ..real(Form::Script, Some(LARGEST))
-  };
-  let chat = Chat::with(setup, asked);
+  let named = Named(vec![Program::File(r"C:\Windows\System32\charmap.exe".into())]);
+  let chat = Chat::with(real(), proof(Arc::new(named), Form::Script), asked).await;
   let looked = chat
     .runs("show(computer.open('charmap').window().look({ picture: true }))")
     .await;

@@ -11,6 +11,7 @@ use crate::support::windows::{Listening, MadeUp, button, field, password};
 
 mod list;
 mod script;
+mod shown;
 pub mod tool;
 
 const WINDOW: &str = "const win = computer.open('Notes').window();";
