@@ -162,9 +162,10 @@ Autopilot too, for the question before the first run did not speak of them. Ther
 allowed an agent in the chat counts for a command.
 
 The last row is a folder that you trusted from a question of an agent and that is not in the project's settings, such as the project's
-own folder for a chat in a [worktree](../worktrees.md). For a command it is outside, and the question says so. If a file there cannot be
-edited or written, the command hears why only after you have let it read that file. All else outside of the workspace fails without a
-question, for no manifest can name it.
+own folder for a chat in a [worktree](../worktrees.md). For a command it is outside, and the question says so. Even an answer about a
+call that changes nothing would tell what is there, so it asks to read the file first: for an edit that finds nothing, a write of just
+what is in the file, a search with a wrong pattern. Such a write to a file that is likely to hold keys asks too, wherever it is. All
+else outside of the workspace fails without a question, for no manifest can name it.
 
 An agent that writes a file in `.simpleharness/commands` is told whether it can be used as a command, and the first time how one is made.
 

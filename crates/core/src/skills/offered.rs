@@ -50,7 +50,6 @@ pub fn offered(project: &Path, trusted: &[PathBuf], data: Option<&Path>, home: O
   all
 }
 
-/// Also those that are behind one of the project with the same name.
 pub fn of_person(home: &Path) -> Vec<Own> {
   let mut all = Vec::new();
   in_places(&wherever, home, &Whose::Person, &mut all);

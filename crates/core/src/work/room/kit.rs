@@ -172,10 +172,8 @@ impl Kit {
   pub fn commands(&self) -> OfProject {
     let trusted = self.desk.workspace().trusted();
     let mut commands = commands(&self.parts, &self.folder, trusted);
-    commands.worktree = self.worktree.as_ref().map(|worktree| commands::InWorktree {
-      repository: repository_of(&self.project, worktree),
-      top: top_of(worktree),
-    });
+    let worktree = self.worktree.as_ref();
+    commands.worktree = worktree.map(|worktree| in_worktree(&self.project, worktree));
     commands
   }
 
@@ -411,6 +409,13 @@ pub fn commands(parts: &Parts, folder: &str, trusted: Vec<PathBuf>) -> OfProject
     trusted,
     data: parts.data.clone(),
     home: parts.home.clone(),
+  }
+}
+
+pub fn in_worktree(project: &str, worktree: &Worktree) -> commands::InWorktree {
+  commands::InWorktree {
+    repository: repository_of(project, worktree),
+    top: top_of(worktree),
   }
 }
 

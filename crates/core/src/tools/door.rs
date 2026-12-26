@@ -392,6 +392,8 @@ impl Visit {
     }
     let known = |place: &Place| self.door.known().get(&self.who.agent)?.get(&place.full).cloned();
     let changes_files = tool.as_ref().is_ok_and(|tool| tool.changes_files());
+    let told_of = uses.and_then(|uses| self.place_told_of(uses, call, changes_files));
+    let workspace = &self.door.desk.workspace;
     let plan = tool.and_then(|tool| {
       if tool.changes_files() {
         self.door.desk.has_its_worktree()?;
@@ -401,7 +403,7 @@ impl Visit {
         who: &self.who,
         account: self.account.as_deref(),
         arguments: &call.arguments,
-        workspace: &self.door.desk.workspace,
+        workspace,
         known: &known,
         given_up: &self.given_up,
         asked_at: &self.asked_at,
@@ -412,20 +414,14 @@ impl Visit {
       Ok(plan) => plan,
       Err(_) if !can_change => return Next::Wait,
       Err(refusal) => {
-        // It says something of what is in the file, and so has to wait for a yes to reading that.
-        if allowed.is_none()
-          && changes_files
-          && let Some(need) = self.reads_outside_for_script(call)
-        {
-          return Next::Ask(Request::new(
-            ToolCall::clone(call),
-            vec![need],
-            Arc::default(),
-            Vec::new(),
-          ));
-        }
         about.keys.extend(self.mentioned_with_keys(&call.arguments));
-        return Next::Answered(self.refuse(&about, refusal));
+        if !told_of.as_ref().is_some_and(|place| workspace.is_newly_trusted(place)) {
+          return Next::Answered(self.refuse(&about, refusal));
+        }
+        Plan {
+          needs: Vec::new(),
+          act: Act::look(|_| Err(refusal)),
+        }
       }
     };
     let (act, changes) = match act {
@@ -438,8 +434,14 @@ impl Visit {
       if let Err(not_named) = named::with(uses, call, &needs) {
         return Next::Answered(self.refuse_not_named(&about, not_named));
       }
-      let workspace = &self.door.desk.workspace;
-      needs.iter_mut().for_each(|need| need.look_at_for_script(workspace));
+      // Even that nothing is to be done tells what is there, and so does the reason why something cannot be done.
+      if needs.is_empty() {
+        needs.extend(told_of.map(Need::Read));
+        about.keys.extend(with_keys(&needs));
+      }
+      needs
+        .iter_mut()
+        .for_each(|need| need.newly_trusted_is_outside(workspace));
     }
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
@@ -500,13 +502,10 @@ impl Visit {
     }
   }
 
-  fn reads_outside_for_script(&self, call: &ToolCall) -> Option<Need> {
-    self.door.script.as_ref()?;
-    let workspace = &self.door.desk.workspace;
-    let place = workspace.find(call.arguments["path"].as_str()?).ok()?;
-    let mut need = Need::Read(place);
-    need.look_at_for_script(workspace);
-    matches!(&need, Need::Read(place) if place.outside).then_some(need)
+  /// `None` for a search in what the manifest does not name: that finds nothing, whatever is there.
+  fn place_told_of(&self, uses: &Uses, call: &ToolCall, changes_files: bool) -> Option<Place> {
+    let place = self.door.desk.workspace.find(call.arguments["path"].as_str()?).ok()?;
+    (changes_files || uses.may_read(&place.shown)).then_some(place)
   }
 
   fn of_commands(&self, changes: &[FileChange]) -> String {

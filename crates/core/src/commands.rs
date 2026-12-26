@@ -109,9 +109,9 @@ impl OfProject {
       (true, None) => told!("command.not_committed", name, file),
     };
     if let Command::Skill { .. } = command {
-      let mut own = self.home.as_deref().map(skills::of_person).into_iter().flatten();
-      let stays = own.any(|own| own.offered.file == *file);
-      return (stays || committed.has(path)).then_some(()).ok_or_else(not_there);
+      return (self.own_skill(file).is_some() || committed.has(path))
+        .then_some(())
+        .ok_or_else(not_there);
     }
     let own = self.home.as_deref().and_then(Folder::of_person);
     if let Some(own) = own.filter(|folder| has_it(folder, name, path)) {
@@ -137,11 +137,16 @@ impl OfProject {
         }),
       }
     };
-    match folder.load_from(name, read) {
+    match folder.load_as_read_by(name, read) {
       // Then it comes out once the worktree is there.
       Err(why) if !is_unclear.get() => Err(cannot_run(name, path, why)),
       _ => Ok(()),
     }
+  }
+
+  fn own_skill(&self, file: &str) -> Option<skills::Own> {
+    let mut own = skills::of_person(self.home.as_deref()?).into_iter();
+    own.find(|own| own.offered.file == file)
   }
 
   fn all(&self) -> Vec<skills::Own> {
@@ -178,9 +183,12 @@ impl Commands for OfProject {
       Command::Compact | Command::Script { .. } => Ok(message.into()),
       // Only one that is offered now: a window could name any file.
       Command::Skill { name, file } => {
-        let (here, all) = (self.here(file), self.all());
-        let named = all.iter().find(|own| own.offered.file == *file);
-        let own = named.or_else(|| all.iter().find(|own| Path::new(&own.offered.file) == here));
+        let here = self.here(file);
+        // In a worktree of the repository that the person's own folder is, a copy of their skill has its name and comes first.
+        let own = self.own_skill(file).or_else(|| {
+          let mut all = self.all().into_iter();
+          all.find(|own| Path::new(&own.offered.file) == here)
+        });
         own.ok_or_else(|| gone(name, &here))?.told(message, words)
       }
     }

@@ -8,7 +8,7 @@ use simpleharness_core::process::find;
 use simpleharness_core::question::{Question, Questions};
 use simpleharness_core::scripts::manifest::Top;
 use simpleharness_core::tasks::Tasks;
-use simpleharness_core::tools::approval::{Decision, Mode};
+use simpleharness_core::tools::approval::{Decision, Grant, Mode};
 use simpleharness_core::tools::commands::RunProgram;
 use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::log::{Record, ToolLog};
@@ -16,7 +16,7 @@ use simpleharness_core::tools::search::Search;
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::web_fetch::WebFetch;
 use simpleharness_core::tools::write_file::WriteFile;
-use simpleharness_core::tools::{Aside, Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, WhyNot};
+use simpleharness_core::tools::{Aside, Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, Toolbox, WhyNot};
 use simpleharness_link::approval::Need;
 use simpleharness_link::commands::Whose;
 use simpleharness_link::scripts::{NotNamed, Script};
@@ -69,6 +69,13 @@ impl Stage {
         let Question::Approval(question) = question else {
           panic!("{question:?}")
         };
+        if question.who.script.is_none() {
+          let mut offers = question.what.offers.iter();
+          let grant = offers.find(|offer| matches!(offer, Grant::Folder(_))).cloned();
+          assert!(grant.is_some(), "an agent can be let into a folder");
+          question.answer(Decision::Allow { grant });
+          continue;
+        }
         let shown = question.what.shown();
         assert!(shown.offers.is_empty(), "each time by itself: {shown:?}");
         assert_eq!(question.who.agent, "/changelog");
@@ -423,7 +430,12 @@ async fn script_asks_each_time_for_keys_and_for_what_runs_by_itself_in_every_mod
   for mode in ALL_MODES {
     let stage = Stage::new(EVERYTHING, mode, false);
     for path in [".env", "DOCS/.ENV", "docs/../.env"] {
-      for (tool, arguments) in [("read_file", json!({"path": path})), ("write_file", write(path))] {
+      for (tool, arguments) in [
+        ("read_file", json!({"path": path})),
+        ("write_file", write(path)),
+        // Else a right guess would be done at once, for it changes nothing.
+        ("write_file", json!({"path": path, "content": "KEY=LIGHTHOUSE"})),
+      ] {
         let (answer, aside) = stage.calls(tool, arguments).await;
         assert_eq!(
           (aside.why_not, stage.asked()),
@@ -466,7 +478,10 @@ async fn script_asks_each_time_for_keys_and_for_what_runs_by_itself_in_every_mod
     }
     let stage = Stage::new(EVERYTHING, mode, true);
     assert_eq!(stage.gets("read_file", json!({"path": ".env"})).await, "KEY=LIGHTHOUSE");
-    assert_eq!(stage.asked(), 1);
+    let same = json!({"path": ".env", "content": "KEY=LIGHTHOUSE"});
+    let (answer, _) = stage.calls("write_file", same).await;
+    assert!(!answer.failed, "{answer:?}");
+    assert_eq!(stage.asked(), 2);
     let logged = stage
       .log()
       .into_iter()
@@ -723,6 +738,57 @@ async fn script_can_only_read_while_the_person_waits_for_a_plan() {
   let (_, aside) = stage.runs(&["cmd", "/c", "echo", "a"]).await;
   assert!(waits(aside.why_not));
   assert_eq!(stage.asked(), 0);
+}
+
+#[tokio::test]
+async fn script_is_told_nothing_of_what_only_an_agent_was_let_into_without_a_yes_whatever_it_tries() {
+  for waits_for_plan in [false, true] {
+    let stage = Stage::with(EVERYTHING, Mode::Write, false, |path| {
+      fs::create_dir(path("elsewhere")).unwrap();
+      fs::write(path("elsewhere/a.md"), "one\ntwo").unwrap();
+      fs::write(path("elsewhere/bytes.bin"), b"a\0b").unwrap();
+    });
+    let folder = stage.folder.path().join("elsewhere");
+    let path = |name: &str| folder.join(name).to_str().unwrap().to_owned();
+    let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(ReadFile)];
+    let agent = Door::new(stage.desk.clone(), vec![Arc::new(tools)]);
+    let reads = call("read_file", json!({"path": path("a.md")}));
+    succeeds(agent.call("Codex", reads).await);
+    stage.desk.approval().set_wants_plan(waits_for_plan);
+
+    let writes = |name: &str, content: &str| ("write_file", json!({"path": path(name), "content": content}));
+    let edits = |name: &str, old: &str| {
+      let arguments = json!({"path": path(name), "old_string": old, "new_string": "three"});
+      ("edit_file", arguments)
+    };
+    let searches = |name: &str| ("search", json!({"path": path(name), "pattern": "("}));
+    let changing = [
+      writes("a.md", "one\ntwo"),
+      writes("a.md", "one"),
+      writes("none.md", "one"),
+      writes("bytes.bin", "one"),
+      writes("", "one"),
+      edits("a.md", "one"),
+      edits("a.md", "four"),
+      edits("none.md", "one"),
+    ];
+    let looking = [
+      searches("a.md"),
+      searches("none.md"),
+      searches(".env"),
+      ("read_file", json!({"path": path("none.md")})),
+    ];
+    for (calls, asks) in [(&changing[..], !waits_for_plan), (&looking[..], true)] {
+      let mut answers = Vec::new();
+      for (tool, arguments) in calls {
+        let (answer, aside) = stage.calls(tool, arguments.clone()).await;
+        let is_denied = aside.why_not == Some(denied());
+        assert_eq!((is_denied, stage.asked()), (asks, usize::from(asks)), "{tool} {arguments}");
+        answers.push((answer, aside.why_not));
+      }
+      assert!(answers.iter().all(|answer| *answer == answers[0]), "{answers:?}");
+    }
+  }
 }
 
 #[tokio::test]

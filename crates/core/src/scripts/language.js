@@ -90,10 +90,15 @@
     }
   };
   looksBefore(lists, ["includes", "indexOf", "lastIndexOf"]);
-  // Each place has a name.
-  looksBefore(Object, ["entries", "getOwnPropertyDescriptors", "getOwnPropertyNames", "keys", "values"]);
+  // Each place has a name, and all of them are collected first, also where only the first one is looked at.
+  looksBefore(Object, [
+    "create", "defineProperties", "entries", "freeze", "getOwnPropertyDescriptors", "getOwnPropertyNames", "getOwnPropertySymbols",
+    "isFrozen", "isSealed", "keys", "seal", "values",
+  ]);
   looksBefore(Reflect, ["ownKeys"]);
-  const { ArrayBuffer, Int8Array, Uint8Array } = globalThis;
+  const { ArrayBuffer, Int8Array, Set, Uint8Array } = globalThis;
+  // Both begin with a copy.
+  looksBefore(Set.prototype, ["symmetricDifference", "union"]);
   looksBefore(getPrototypeOf(Int8Array), ["from"]);
   looksBefore(getPrototypeOf(Int8Array.prototype), [
     "copyWithin", "fill", "includes", "indexOf", "join", "lastIndexOf", "reverse", "set", "slice", "sort", "toReversed", "toSorted",

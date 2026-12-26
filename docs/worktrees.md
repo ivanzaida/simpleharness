@@ -40,8 +40,8 @@ settings of git helps with that.
   folder [asks](tools/approval.md), by whatever path. If you trust that folder from such a question, it holds for this chat only, and
   there for the agents: a command in JavaScript still asks each time.
 - Rules, skills and commands of the project are those that are committed in the worktree. A [command in JavaScript](scripts.md) works
-  there as well. As the first message it runs once the worktree is made. A command or a skill of your own is always the one in your user
-  folder, also if that is itself the repository around the project.
+  there as well. As the first message it runs once the worktree is made. A command or a skill of your own that you pick is the one in your
+  user folder as it is now, also if that is itself the repository around the project and the worktree has a copy of it.
 - What you allowed a command holds for the same code in the project and in all its worktrees, whichever of them you were asked in. Another
   version of it on another branch asks, and [each keeps its yes](scripts.md#trust). What you take back asks again in all of them.
 - Changes and commands wait for each other by folder: two chats in one folder take turns, whatever name each has for it, and a chat in a

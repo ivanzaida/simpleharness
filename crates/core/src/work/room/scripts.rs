@@ -58,8 +58,7 @@ const MOST_CHOICES: usize = 100;
 const LONGEST_QUESTION: usize = 2000;
 const LONGEST_LABEL: usize = 200;
 const MOST_SAID: usize = 256 * 1024;
-/// They run also while the person waits for a plan.
-const LOOK: [&str; 3] = ["read_file", "list_files", "search"];
+const RUN_DURING_A_PLAN: [&str; 3] = ["read_file", "list_files", "search"];
 /// The command has all of it.
 const MOST_BYTES_OF_A_STEP_IN_THE_CHAT: usize = 4 * 1024;
 
@@ -850,7 +849,7 @@ impl Host {
       tool: tool.into(),
       arguments,
     };
-    if !LOOK.contains(&tool)
+    if !RUN_DURING_A_PLAN.contains(&tool)
       && let Some(room) = self.begins.room.upgrade()
       && let Err(refusal) = room.plan_may_be_over().await
     {
