@@ -35,6 +35,7 @@ pub mod git;
 mod index;
 mod look;
 mod name;
+pub mod of_helpers;
 mod repository;
 pub mod table;
 

@@ -63,7 +63,7 @@ fn as_a_task(of: &OfTask) -> Task {
 fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
   Untold {
     number,
-    of,
+    of: of.into(),
     by: claude(),
     held,
   }
@@ -133,7 +133,7 @@ fn woken_line_stands_where_a_message_would_and_the_agent_goes_on_below_it() {
   let mut chat = has_begun_the_tests();
   chat.ends(Ended::Done);
   chat.wait(252);
-  chat.add(What::Woken(vec![tests_failed()]));
+  chat.add(What::Woken(vec![tests_failed().into()]));
   chat.begins(&claude());
   chat.text("One of 61 tests fails: reads_feed_with_bom.");
   chat.ends_at(scene::now());
@@ -158,7 +158,7 @@ fn woken_line_stands_where_a_message_would_and_the_agent_goes_on_below_it() {
 fn woken_line_opens_the_pane_of_its_task_or_what_is_known_of_a_task_of_another_runner() {
   let mut chat = has_begun_the_tests();
   chat.ends(Ended::Done);
-  chat.add(What::Woken(vec![tests_failed()]));
+  chat.add(What::Woken(vec![tests_failed().into()]));
   chat.begins(&claude());
   chat.ends(Ended::Done);
   let mut task = as_a_task(&tests_failed());
@@ -390,7 +390,7 @@ fn woken_lines_of_one_task_are_told_apart() {
   let mut chat = has_begun_the_tests();
   for line in ["error 1", "error 2"] {
     chat.ends(Ended::Done);
-    chat.add(What::Woken(vec![printed(line)]));
+    chat.add(What::Woken(vec![printed(line).into()]));
     chat.begins(&claude());
   }
   chat.untold = vec![
@@ -424,7 +424,7 @@ fn woken_twenty_times_the_chat_stops_and_says_so() {
     chat.wait(350);
     chat.ends(Ended::Done);
     let of = of_task(week, &format!("cargo run -- week {week}"), 0, 348, "No change.");
-    chat.add(What::Woken(vec![of]));
+    chat.add(What::Woken(vec![of.into()]));
     chat.begins(&claude());
     chat.text(&format!("Nothing changes in week {week}."));
   }

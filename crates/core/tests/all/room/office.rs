@@ -134,7 +134,7 @@ pub struct Cast(Arc<Mutex<Script>>);
 
 #[derive(Default)]
 struct Script {
-  scenes: HashMap<String, VecDeque<Scene>>,
+  scenes: HashMap<String, VecDeque<(String, Scene)>>,
   given: Vec<Given>,
 }
 
@@ -146,8 +146,14 @@ struct Player {
 
 impl Cast {
   pub fn plays(&self, account: &str, scene: Scene) {
+    self.plays_for(account, "", scene);
+  }
+
+  /// Of several that begin at the same time nobody knows which is the first.
+  pub fn plays_for(&self, account: &str, task: &str, scene: Scene) {
     let mut script = self.0.lock().unwrap();
-    script.scenes.entry(account.into()).or_default().push_back(scene);
+    let scenes = script.scenes.entry(account.into()).or_default();
+    scenes.push_back((task.into(), scene));
   }
 
   pub fn given(&self) -> Vec<Given> {
@@ -186,7 +192,9 @@ impl Agent for Player {
       effort: turn.effort.clone(),
       session: turn.session.clone(),
     });
-    let scene = script.scenes.get_mut(&self.account).and_then(VecDeque::pop_front);
+    let scenes = script.scenes.entry(self.account.clone()).or_default();
+    let next = scenes.iter().position(|(task, _)| turn.prompt.contains(task));
+    let scene = next.and_then(|next| scenes.remove(next)).map(|(_, scene)| scene);
     let work = scene.expect("a scene for this turn")(Stage {
       name: self.name.clone(),
       turn,
@@ -261,6 +269,7 @@ impl Office {
     let folder = tempfile::tempdir().unwrap();
     let path = |path: &str| folder.path().join(path);
     fs::create_dir(path("app")).unwrap();
+    fs::create_dir(path("data")).unwrap();
     for (file, text) in files {
       fs::create_dir_all(path(file).parent().unwrap()).unwrap();
       fs::write(path(file), text).unwrap();
@@ -336,8 +345,8 @@ impl Office {
   }
 
   pub async fn open(&self, chat: ChatId) -> Arc<Room> {
-    let room = Room::open(self.parts.clone(), chat);
-    in_time(room).await.unwrap()
+    let given_up = CancellationToken::new();
+    in_time(Room::open(self.parts.clone(), chat, &given_up)).await.unwrap()
   }
 
   pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: SystemTime) {

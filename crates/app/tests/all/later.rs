@@ -674,6 +674,31 @@ fn later_message_is_in_the_box_once_however_often_its_pencil_is_pressed() {
   }
 }
 
+#[test]
+fn later_message_comes_into_the_box_once_the_runner_has_answered_it() {
+  let stage = stage_of(Far::Fixed);
+  let mut screen = opened(&stage);
+  shown(&screen).chosen.set(Some(with(&codex())));
+  writes(&mut screen, REVIEW);
+  let reply = stage.holds_replies(|ask| matches!(ask, Ask::Plan { .. }));
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  has_rows(&mut screen, &[&format!("{REVIEW} tomorrow at 9:00")]);
+  let own = screen.ids("waiting-").into_iter().find(|id| id.ends_with("-change"));
+  presses(&mut screen, &own.unwrap());
+  screen.settle();
+  assert!(!screen.is_there(BANNER));
+  reply.go();
+  screen.awaits_id(BANNER);
+  screen.settle();
+  assert_eq!(screen.value(TEXT), REVIEW);
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+  screen.wait(DOUBLE);
+  screen.key("Escape");
+  has_rows(&mut screen, &[&format!("{REVIEW} tomorrow at 9:00")]);
+  assert_eq!(screen.value(TEXT), "");
+}
+
 const THREE_LINES: &str = "Look at the log of the night.\nMend what broke.\nThen run all tests.";
 
 fn point(screen: &mut Screen<'_>, id: &str) -> (f32, f32) {

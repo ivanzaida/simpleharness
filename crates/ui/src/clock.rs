@@ -1,5 +1,5 @@
 use std::mem;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +25,7 @@ struct Inner {
   time: Time,
   minute: Signal<u64>,
   next_frame: Mutex<Frame>,
+  gathering: AtomicUsize,
 }
 
 enum Time {
@@ -78,6 +79,7 @@ impl Clock {
       time,
       minute: Signal::new(0),
       next_frame: Mutex::default(),
+      gathering: AtomicUsize::new(0),
     }));
     clock.0.minute.set(clock.now() / MINUTE);
     clock
@@ -144,21 +146,30 @@ impl Clock {
     }
   }
 
-  pub async fn after(&self, time: Duration) {
-    match &self.0.time {
-      Time::Real { .. } => tokio::time::sleep(time).await,
-      Time::Standing { moment, .. } => {
-        let mut moved = moment.subscribe();
-        let until = self.now() + millis(time);
-        // It ends only with its clock, which is borrowed here.
-        let _ = moved.wait_for(|moment| moment.now >= until).await;
+  /// The time counts from this call on, and not from when a busy thread comes to wait for its end.
+  pub fn after(&self, time: Duration) -> impl Future<Output = ()> + Send + use<> {
+    let (clock, until, now) = (self.clone(), tokio::time::Instant::now() + time, self.now());
+    async move {
+      match &clock.0.time {
+        Time::Real { .. } => tokio::time::sleep_until(until).await,
+        Time::Standing { moment, .. } => {
+          let until = now + millis(time);
+          // It ends only with its clock, which is held here.
+          let _ = moment.subscribe().wait_for(|moment| moment.now >= until).await;
+        }
       }
     }
   }
 
   /// It takes real time in a test too, where the clock stands still.
   pub async fn gather(&self) {
+    let _gathering = Gathering::begin(&self.0.gathering);
     tokio::time::sleep(GATHER).await;
+  }
+
+  #[cfg(feature = "driven")]
+  pub(crate) fn is_gathering(&self) -> bool {
+    self.0.gathering.load(Ordering::Acquire) > 0
   }
 
   pub async fn tick(&self) {
@@ -191,6 +202,21 @@ impl Clock {
     if let Time::Standing { waited, .. } = &self.0.time {
       waited.store(millis(time), Ordering::Relaxed);
     }
+  }
+}
+
+struct Gathering<'c>(&'c AtomicUsize);
+
+impl<'c> Gathering<'c> {
+  fn begin(gathering: &'c AtomicUsize) -> Self {
+    gathering.fetch_add(1, Ordering::Relaxed);
+    Self(gathering)
+  }
+}
+
+impl Drop for Gathering<'_> {
+  fn drop(&mut self) {
+    self.0.fetch_sub(1, Ordering::Release);
   }
 }
 

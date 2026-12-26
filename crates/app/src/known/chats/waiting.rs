@@ -35,7 +35,7 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
     return;
   };
   let mut asked = Box::pin(asking(&known, Ask::TakeOut { chat: id, waiting }));
-  let (clock, runtime) = (known.0.clock.clone(), known.0.runtime.clone());
+  let (is_late, runtime) = (known.0.clock.after(PATIENCE), known.0.runtime.clone());
   let (chat, kept_open) = (chat.clone(), chat.keep_open());
   let then = {
     let chat = chat.clone();
@@ -50,7 +50,7 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
     tokio::select! {
       biased;
       answer = &mut asked => return then(taken(answer)),
-      () = clock.after(PATIENCE) => {}
+      () = is_late => {}
     }
     // A closing window does not wait for this. The message then stays where it waits.
     runtime.spawn(async move {

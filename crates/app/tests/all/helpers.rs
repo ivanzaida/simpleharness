@@ -111,6 +111,7 @@ fn hands_over(chat: &mut Conversation, number: u32, name: &str) {
       name: name.to_owned(),
       task: format!("Do what {name} says."),
       call,
+      terms: Default::default(),
     },
   );
 }

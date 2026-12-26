@@ -13,6 +13,7 @@ use crate::tools::path::{Place, Workspace, holds_keys, plain};
 
 mod front_matter;
 mod offered;
+pub(crate) mod roles;
 mod words;
 
 use front_matter::FrontMatter;

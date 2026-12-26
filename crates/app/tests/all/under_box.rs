@@ -168,7 +168,7 @@ fn press_the_switch(screen: &mut Screen<'_>, server: &str) {
 fn under_box_says_what_the_next_message_goes_with() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);
-  assert_eq!(row(&screen), ["ferry-times", "Work", "Workspace write", "48 tools on"]);
+  assert_eq!(row(&screen), ["ferry-times", "Work", "Workspace write", "49 tools on"]);
   screen.picture("under-box-begun");
   screen.desk.places.go(Place::NewChat {
     project: Some(PHOTO_SORTER.to_owned()),
@@ -233,16 +233,16 @@ fn under_box_counts_the_tools_of_servers_that_are_on_and_ready() {
     screen.settle();
     assert_eq!(says(&screen, "under-box-tools"), many);
   };
-  counts(|world| world.server("GitHub", ServerState::Connecting), "30 tools on");
-  counts(|world| world.server("Postgres", failed()), "24 tools on");
-  counts(|world| world.connects("GitHub"), "42 tools on");
-  counts(|world| world.connects("Figma"), "46 tools on");
+  counts(|world| world.server("GitHub", ServerState::Connecting), "31 tools on");
+  counts(|world| world.server("Postgres", failed()), "25 tools on");
+  counts(|world| world.connects("GitHub"), "43 tools on");
+  counts(|world| world.connects("Figma"), "47 tools on");
   counts(
     |world| {
       let mut servers = world.settings.servers.iter_mut();
       servers.find(|server| server.name == "GitHub").unwrap().on = false;
     },
-    "28 tools on",
+    "29 tools on",
   );
 }
 
@@ -537,7 +537,7 @@ fn under_box_shows_the_servers_and_their_tools() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);
   screen.click("under-box-tools");
-  assert_eq!(says(&screen, "built-in-tools"), "Built-in tools · 24 always on");
+  assert_eq!(says(&screen, "built-in-tools"), "Built-in tools · 25 always on");
   for (server, line, is_on) in [
     ("GitHub", "G GitHub · 18", true),
     ("Postgres", "P Postgres · 6", true),
@@ -567,11 +567,11 @@ fn under_box_has_its_own_tools_without_any_server() {
     world.servers.clear();
   });
   let mut screen = begun(&stage);
-  assert_eq!(says(&screen, "under-box-tools"), "24 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "25 tools on");
   screen.click("under-box-tools");
   assert_eq!(
     says(&screen, "servers-menu"),
-    "Built-in tools · 24 always on Manage servers"
+    "Built-in tools · 25 always on Manage servers"
   );
   let (own, manage) = (screen.bounds("built-in-tools"), screen.bounds("manage-servers"));
   let between = manage.y - (own.y + own.height);
@@ -602,7 +602,7 @@ fn under_box_switches_servers_on_and_off() {
   held.go();
   screen.settle();
   assert_eq!(says(&screen, "switch-server-Playwright"), "Playwright");
-  assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "49 tools on");
   screen.picture("under-box-connecting");
 
   stage.change(|world| world.connects("Playwright"));
@@ -612,7 +612,7 @@ fn under_box_switches_servers_on_and_off() {
     says(&screen, "switch-server-Playwright"),
     format!("P Playwright · {tools}")
   );
-  assert_eq!(says(&screen, "under-box-tools"), format!("{} tools on", 48 + tools));
+  assert_eq!(says(&screen, "under-box-tools"), format!("{} tools on", 49 + tools));
 
   for _ in 0..2 {
     let was = is_checked(&mut screen, "switch-server-GitHub");
@@ -654,7 +654,7 @@ fn under_box_turns_a_switch_back_that_the_runner_refuses() {
   assert!(is_checked(&mut screen, "switch-server-GitHub"));
   assert_eq!(says(&screen, "switch-server-GitHub"), "G GitHub · 18");
   assert_eq!(refused(&screen).as_deref(), Some(REFUSED));
-  assert_eq!(says(&screen, "under-box-tools"), "48 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "49 tools on");
   stage.obeys();
   screen.key("Esc");
   screen.click("under-box-mode");
@@ -838,7 +838,7 @@ fn under_box_signs_in_to_a_server() {
   stage.signs_in(&figma());
   screen.settle();
   assert_eq!(says(&screen, "switch-server-Figma"), "F Figma · 4");
-  assert_eq!(says(&screen, "under-box-tools"), "52 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "53 tools on");
 }
 
 #[test]
@@ -872,7 +872,7 @@ fn under_box_is_dimmed_without_a_runner() {
     screen.settle();
   }
   assert!(!screen.is_there("manage-servers") && !screen.is_there("choose-mode-read"));
-  assert_eq!(row(&screen), ["ferry-times", "Work", "Workspace write", "48 tools on"]);
+  assert_eq!(row(&screen), ["ferry-times", "Work", "Workspace write", "49 tools on"]);
   screen.click("elsewhere");
   screen.key("Tab");
   let mut passed = Vec::new();

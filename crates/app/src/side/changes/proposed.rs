@@ -221,9 +221,9 @@ impl Component for Proposed {
       waiting: {
         let clock = desk.clock.clone();
         ctx.future((), move |()| {
-          let clock = clock.clone();
+          let moment = clock.after(MOMENT);
           async move {
-            clock.after(MOMENT).await;
+            moment.await;
             Ok(())
           }
         })
