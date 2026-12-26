@@ -7,6 +7,9 @@ use lurq::core::Effect;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::Question;
+use simpleharness_link::question::Who;
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::words::in_one_line;
 
 use crate::chat::approval::{ApprovalRow, ApprovalRowProps, can_be_compared};
 use crate::chat::proposed_plan::{PlanCard, PlanCardProps};
@@ -31,17 +34,18 @@ impl Component for Asking {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<AskingProps>().chat.clone();
+    let more = chat.asked.with(|asked| shown(asked).count().saturating_sub(1));
     let asks = oldest(&chat).and_then(|asked| match asked.question {
       // The next one takes the place of this one, so the focus stays where it is.
-      Question::Approval(_) => Some(ctx.mount_keyed::<ApprovalRow>("approval", ApprovalRowProps { chat, asked })),
+      Question::Approval(_) => Some(ctx.mount_keyed::<ApprovalRow>("approval", ApprovalRowProps { chat, asked, more })),
       Question::Choices(_) => {
         let key = format!("question-{}", asked.number);
-        Some(ctx.mount_keyed::<QuestionCard>(&key, QuestionCardProps { chat, asked }))
+        Some(ctx.mount_keyed::<QuestionCard>(&key, QuestionCardProps { chat, asked, more }))
       }
       Question::Plan(_) => {
         // Questions of two chats can have the same number.
         let key = format!("plan-{}-{}", chat.identity, asked.number);
-        Some(ctx.mount_keyed::<PlanCard>(&key, PlanCardProps { chat, asked }))
+        Some(ctx.mount_keyed::<PlanCard>(&key, PlanCardProps { chat, asked, more }))
       }
       Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => None,
     });
@@ -50,7 +54,34 @@ impl Component for Asking {
 }
 
 fn oldest(chat: &OpenChat) -> Option<Arc<Asked>> {
-  chat.asked.with(|asked| asked.first().cloned())
+  chat.asked.with(|asked| first(asked))
+}
+
+/// One that nobody can answer here must not hold back those of the helpers behind it.
+fn shown(asked: &[Arc<Asked>]) -> impl Iterator<Item = &Arc<Asked>> {
+  asked.iter().filter(|asked| match asked.question {
+    Question::Approval(_) | Question::Choices(_) | Question::Plan(_) => true,
+    Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => false,
+  })
+}
+
+pub fn first(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {
+  shown(asked).next().cloned()
+}
+
+/// `None` for the agent of the chat itself.
+pub fn name_of(chat: &OpenChat, who: &Who) -> Option<Arc<str>> {
+  let number = who.helper?;
+  chat.who_helps.with(|who| {
+    let own = who.iter().find(|helper| helper.number == number)?;
+    Some(own.name.clone())
+  })
+}
+
+pub fn asked_by(words: &Words, chat: &OpenChat, who: &Who) -> Option<String> {
+  let name = name_of(chat, who).map(|name| words.helper(&in_one_line(&name), &who.agent));
+  let asked_by = name.or_else(|| words.asked_by(who))?;
+  Some(asked_by.to_string())
 }
 
 /// For the desk. As an effect of the row it would write while the page is built, and all around the row would be built twice.

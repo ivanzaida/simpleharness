@@ -57,7 +57,7 @@ impl Listing {
       if let Some(listed) = &listed {
         set(&chat.project, Some(listed.chat.project.clone()));
       }
-      set(&chat.listed, listed);
+      chat.is_listed(listed);
     }
     set(chats, self.chats);
   }
@@ -120,7 +120,7 @@ impl List {
     // Nobody reads these yet, so they can be written here.
     if let Some(listed) = self.all.get(&id) {
       chat.project.set(Some(listed.chat.project.clone()));
-      chat.listed.set(Some(listed.clone()));
+      chat.is_listed(Some(listed.clone()));
     }
     if let Some(unsent) = self.unsent.remove(&id) {
       chat.draft.becomes(&unsent);

@@ -5,7 +5,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Ref, Signal};
-use lurq::node::Element;
+use lurq::node::{Element, FocusGroup};
 use simpleharness_link::changes::Lines;
 
 use super::{ALL, FIRST, OnPress, Press};
@@ -158,7 +158,7 @@ impl Picks {
     let on_press = {
       let (rows, tells) = (rows.clone(), tells.clone());
       Arc::new(move |picked| {
-        let (Picked::Chosen(number) | Picked::Stop(number)) = picked;
+        let (Picked::Chosen(number) | Picked::Stop(number) | Picked::GoOn(number)) = picked;
         let (row, tells) = (row_of(&rows, number), tells.get());
         tells(says(number), &row);
       })
@@ -210,6 +210,7 @@ impl Picks {
       .opens()
       .on_click(opens);
     let rows = folding(ctx, &format!("more-{id}"), is_open, FIRST, rows);
+    let rows = rows.focus_group(FocusGroup::vertical());
     card().child(heading).child(self.places.watches(rows))
   }
 }

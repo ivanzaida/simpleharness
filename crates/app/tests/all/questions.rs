@@ -183,7 +183,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
     let desk = Desk::of(ctx);
     let chat = desk.known.shown().get();
     let asked = chat.asked.get().first().cloned();
-    let card = asked.map(|asked| ctx.mount::<QuestionCard>(QuestionCardProps { chat, asked }));
+    let card = asked.map(|asked| ctx.mount::<QuestionCard>(QuestionCardProps { chat, asked, more: 0 }));
     let message = MessageBox {
       id: "message".into(),
       text: text.clone(),
@@ -851,7 +851,7 @@ fn questions_of_a_helper_say_whose_they_are() {
   let mut screen = page(&stage, SIZE);
   let card = screen.text("question");
   assert!(
-    card.contains("DeepSeek, for Claude Code What should the log file be called?"),
+    card.contains("blank · DeepSeek What should the log file be called?"),
     "{card}"
   );
   screen.picture("questions-helper");

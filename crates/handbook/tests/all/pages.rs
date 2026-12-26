@@ -60,7 +60,7 @@ of_each_page! {
   dialogs settings accounts servers name_value
   code
   replies chat questions proposed_plan pictures message_box send_later waiting woken file_menu command_menu under_box approval
-  details pane browser helper_task marks
+  details pane worktree browser helper_task marks
   title_bar sidebar settings_sidebar search
 }
 
@@ -182,12 +182,19 @@ fn shows_shadows_whole(name: &str) {
   assert!(cut.is_empty(), "{cut:#?}");
 }
 
+/// Of a higher window no picture can be taken, so of a longer page it has only the beginning.
+const HIGHEST: u32 = 8192;
+
 fn has_pictures(name: &str) {
   let Some(page) = filled(name) else { return };
   for (width, picture) in [(SIZE.0, "handbook"), (LEAST.0, "handbook-narrow")] {
     let mut screen = handbook((width, 600));
     turn_to(&mut screen, page.name);
     as_high_as_its_page(&mut screen, width);
+    if screen.bounds("page").height > HIGHEST as f32 {
+      screen.resize(width, HIGHEST);
+      screen.settle();
+    }
     screen.picture(&format!("{picture}-{name}"));
   }
 }

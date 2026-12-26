@@ -48,6 +48,7 @@ impl Round {
       id: id.into(),
       agent: agent.to_owned(),
       asked_by: None,
+      more: 0,
       asks: asks.clone(),
       choices: choices.clone(),
       takes_several: *takes_several,

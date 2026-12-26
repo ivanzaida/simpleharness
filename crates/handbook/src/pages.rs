@@ -35,6 +35,7 @@ pub mod typography;
 pub mod under_box;
 pub mod waiting;
 mod woken;
+mod worktree;
 
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
@@ -78,7 +79,14 @@ pub static PAGES: [(&str, &[Page]); 8] = [
   ),
   (
     "Details and panes",
-    &[details::PAGE, pane::PAGE, browser::PAGE, helper_task::PAGE, marks::PAGE],
+    &[
+      details::PAGE,
+      pane::PAGE,
+      worktree::PAGE,
+      browser::PAGE,
+      helper_task::PAGE,
+      marks::PAGE,
+    ],
   ),
   (
     "Window",

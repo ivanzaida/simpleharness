@@ -20,6 +20,7 @@ use simpleharness_link::question::Picked;
 use simpleharness_link::visible::written_out;
 
 pub use self::round::{End, Round};
+use crate::approval::more_wait;
 use crate::controls::{focus, growing, icon_button, main, plain};
 use crate::i18n::Words;
 use crate::keys::Keys;
@@ -174,8 +175,10 @@ pub enum Press {
 pub struct Question {
   pub id: Arc<str>,
   pub agent: String,
-  /// Only of a helper, such as "DeepSeek, for Claude Code".
+  /// Only of a helper, such as "routes · DeepSeek".
   pub asked_by: Option<String>,
+  /// So many others wait behind it.
+  pub more: usize,
   pub asks: String,
   pub choices: Arc<[Choice]>,
   pub takes_several: bool,
@@ -198,6 +201,7 @@ impl PartialEq for Question {
     (&self.id, &self.agent, &self.asked_by, &self.asks) == (&other.id, &other.agent, &other.asked_by, &other.asks)
       && (&self.choices, self.takes_several, &self.chosen) == (&other.choices, other.takes_several, &other.chosen)
       && (self.place, self.is_busy, &self.refused) == (other.place, other.is_busy, &other.refused)
+      && self.more == other.more
       && self.own_words.id() == other.own_words.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && begins(self) == begins(other)
@@ -383,7 +387,8 @@ impl Card {
       .spacing(Space::Xxs)
       .padding_vertical(Space::Xs)
       .child(Text::new(&written_out(&question.asks)).variant(Type::Strong.wrapped()))
-      .with_children(hint);
+      .with_children(hint)
+      .with_children((question.more > 0).then(|| more_wait(&texts, question.more)));
     let heading = Row::new()
       .width(ALL)
       .spacing(Space::Sm)

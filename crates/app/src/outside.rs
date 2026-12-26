@@ -1,6 +1,7 @@
 use std::ffi::c_void;
 use std::num::NonZeroIsize;
 use std::path::PathBuf;
+use std::{ptr, thread};
 
 use futures_util::future::BoxFuture;
 use lurq::app::window::WindowHandle;
@@ -10,8 +11,10 @@ use simpleharness_ui::i18n::Words;
 use url::Url;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-  GetForegroundWindow, IsIconic, IsWindowArranged, IsWindowVisible, SW_RESTORE, SetForegroundWindow, ShowWindow,
+  GetForegroundWindow, IsIconic, IsWindowArranged, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
+  ShowWindow,
 };
 use windows_sys::core::HRESULT;
 
@@ -34,9 +37,13 @@ pub trait Outside: Send + Sync + 'static {
   fn is_in_front(&self, window: &WindowHandle) -> bool;
 
   fn to_front(&self, window: &WindowHandle);
+
+  fn open_folder(&self, folder: &str);
 }
 
 const TOP: i32 = 32;
+/// What `ShellExecuteW` answers up to here is an error.
+const LARGEST_ERROR: usize = 32;
 
 pub struct System;
 
@@ -99,6 +106,32 @@ impl Outside for System {
       }
       SetForegroundWindow(window);
     }
+  }
+
+  fn open_folder(&self, folder: &str) {
+    let folder = folder.to_owned();
+    // Explorer can take its time.
+    thread::spawn(move || explore(&folder));
+  }
+}
+
+/// With `open` Windows would start a program that has taken the place of the folder.
+fn explore(folder: &str) {
+  let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+  let (verb, folder) = (wide("explore"), wide(folder));
+  // SAFETY: both texts end with a zero and live until the call is over, and Windows only reads them.
+  let answer = unsafe {
+    ShellExecuteW(
+      ptr::null_mut(),
+      verb.as_ptr(),
+      folder.as_ptr(),
+      ptr::null(),
+      ptr::null(),
+      SW_SHOWNORMAL,
+    )
+  };
+  if answer as usize <= LARGEST_ERROR {
+    tracing::warn!("Explorer cannot open the folder: {}", answer as usize);
   }
 }
 

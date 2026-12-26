@@ -9,7 +9,32 @@
     "was": "was {{path}}",
     "was_in": "was in {{folder}}"
   },
+  "go_on": "Go on",
+  "go_on_with": "Go on with {{account}}",
+  "helper": {
+    "at_limit": "at its limit",
+    "at_limit_until": "at its limit {{until}}",
+    "broke_off": "broke off",
+    "done": "done",
+    "failed": "failed",
+    "makes_worktree": "making its worktree",
+    "read_as": "{{helper}}, {{agent}}, {{state}}",
+    "starts_later": "starts later",
+    "stopped": "stopped",
+    "stopped_by": "stopped by {{agent}}",
+    "stopped_by_you": "stopped by you",
+    "stopped_with_the_turn": "stopped with the turn",
+    "waits_for_place": "starts when another is done",
+    "waits_for_you": "waits for you",
+    "was_at_limit": "was at its limit",
+    "works": "working"
+  },
   "larger": "Make larger",
+  "of": {
+    "go_on": "Let {{name}} go on",
+    "go_on_with": "Let {{name}} go on with {{account}}",
+    "stop": "Stop {{name}}"
+  },
   "pin": "Keep open",
   "programs_still_run": "Programs still run",
   "smaller": "Make smaller",

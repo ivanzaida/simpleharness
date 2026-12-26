@@ -1,0 +1,72 @@
+{
+  "began": "{{branch}} at {{commit}}",
+  "busy": {
+    "making": "being made"
+  },
+  "delete": {
+    "agent_stops": "The agent in it is stopped.",
+    "all_is_gone": "All that was said in it is gone for good.",
+    "commands_stop": {
+      "one": "The command in it is stopped.",
+      "other": "The {{count}} commands in it are stopped."
+    },
+    "commits_get_a_branch": {
+      "one": "Its {{count}} commit gets a branch of its own.",
+      "other": "Its {{count}} commits get a branch of their own."
+    },
+    "commits_stay": {
+      "one": "Its {{count}} commit stays on the branch {{branch}}.",
+      "other": "Its {{count}} commits stay on the branch {{branch}}."
+    },
+    "folders": {
+      "one": "The folder of this worktree is deleted, also what git ignores there, such as .env.",
+      "other": "The folders of these {{count}} worktrees are deleted, also what git ignores there, such as .env."
+    },
+    "helpers_stop": {
+      "one": "All that was said in it is gone for good, and its helper is stopped.",
+      "other": "All that was said in it is gone for good, and its {{count}} helpers are stopped."
+    },
+    "planned": "Its planned messages go with it.",
+    "unmerged_stay": "Commits that are merged nowhere stay on their branches.",
+    "with_its_folder": "All that was said in it is gone for good, and the folder of its worktree is deleted, also what git ignores there, such as .env.",
+    "worktree_stays": "Its worktree stays, for another chat works in it."
+  },
+  "file_of": "{{branch}}: {{file}}",
+  "forgotten": "git has forgotten it",
+  "gone": "folder is gone",
+  "looks": "Looking at what would be lost",
+  "lost_its_repository": "The repository of this worktree was deleted or made anew, so nobody can say what in it is not committed.",
+  "lost_unseen": "What in {{branch}} is not committed can’t be named, for the repository of this worktree was deleted or made anew. All of it will be lost.",
+  "lost_unseen_because": "What in {{branch}} is not committed can’t be named, and all of it will be lost. {{why}}",
+  "making": {
+    "does": "Making",
+    "what": "a worktree for this chat"
+  },
+  "new": "New worktree",
+  "obstacle": {
+    "bare": "This repository has no files of its own, so no worktree can be made of it.",
+    "fault": "Git could not do it and says: {{said}}",
+    "impossible_name": "Git knows a file “{{name}}” in this repository, and no file on Windows can be called so.",
+    "no_commit": "A worktree needs a first commit.",
+    "no_git": "A worktree needs git, and that is not installed on this computer.",
+    "no_repository": "A worktree needs git, and this project has no repository.",
+    "of_somebody_else": "The folder {{folder}} belongs to another account of this computer, and git leaves its repository alone.",
+    "on_the_network": "{{file}} leads git to a network share outside this project, or nowhere."
+  },
+  "remove": {
+    "commits_get_a_branch": {
+      "one": "Its folder is deleted, also what git ignores there, such as .env. The chat stays, and the {{count}} commit gets a branch of its own.",
+      "other": "Its folder is deleted, also what git ignores there, such as .env. The chat stays, and the {{count}} commits get a branch of their own."
+    },
+    "commits_stay": {
+      "one": "Its folder is deleted, also what git ignores there, such as .env. The chat stays, and the {{count}} commit stays on the branch {{branch}}.",
+      "other": "Its folder is deleted, also what git ignores there, such as .env. The chat stays, and the {{count}} commits stay on the branch {{branch}}."
+    },
+    "nothing_stays": "Its folder is deleted, also what git ignores there, such as .env. The chat stays.",
+    "title": "Remove this worktree?"
+  },
+  "replaced": "something else is in its folder",
+  "restore_it_first": "Git has forgotten the worktree {{branch}}, so nobody can say what in it is not committed. Restore it first.",
+  "stays": "stays, another chat works in it",
+  "unseen": "can’t be looked into"
+}

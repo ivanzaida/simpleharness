@@ -165,6 +165,10 @@ impl Words {
     Some(self.t_args("words.asked_by", [("helper", &who.agent), ("agent", of)]))
   }
 
+  pub fn helper(&self, name: &str, agent: &str) -> Arc<str> {
+    self.t_args("words.helper", [("name", name), ("agent", agent)])
+  }
+
   pub fn short(&self, number: u64) -> Arc<str> {
     match number {
       0..1000 => self.number(whole(number)).into(),
@@ -360,6 +364,12 @@ pub fn split_path(path: &str) -> (&str, &str) {
     // A drive, or a name alone.
     _ => (if whole.is_empty() { path } else { whole }, ""),
   }
+}
+
+/// Of the runner's computer, so it is only a text here.
+pub fn is_absolute(path: &str) -> bool {
+  let has_drive = path.as_bytes().get(1) == Some(&b':') && path.starts_with(|first: char| first.is_ascii_alphabetic());
+  has_drive || path.starts_with(['/', '\\'])
 }
 
 /// lurq keeps the room of a letter that it cuts, and what stands behind it would be too far away.

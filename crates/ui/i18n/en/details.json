@@ -25,5 +25,6 @@
     "of": "Usage, {{name}}: {{says}}",
     "paid_in": "Paid in",
     "until_reset": "{{says}} · {{resets}}"
-  }
+  },
+  "worktree": "worktree"
 }

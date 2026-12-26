@@ -71,6 +71,7 @@ impl Part {
       },
       lines: self.shown.lines(),
       applied_by: None,
+      place: None,
     }
   }
 }

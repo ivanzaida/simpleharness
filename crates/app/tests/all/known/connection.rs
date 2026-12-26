@@ -2,11 +2,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use simpleharness::known::{Connection, OpenChat, SignInTo};
-use simpleharness::story::{Line, Says};
+use simpleharness::story::{HelperIsAt, Line, Says};
 use simpleharness_link::messages::{Ask, News, Reply};
 use simpleharness_link::pages::{Does, WhyNot};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::turn::Ended;
 use simpleharness_ui::step::State;
 use url::Url;
 
@@ -166,10 +167,10 @@ fn known_says_only_after_a_second_that_the_runner_is_started_again() {
   assert_eq!(connection(&desk), Connection::There);
 }
 
-fn steps_helper_and_task(chat: &OpenChat) -> (usize, Option<State>, Option<TaskState>) {
+fn steps_helper_and_task(chat: &OpenChat) -> (usize, Option<HelperIsAt>, Option<TaskState>) {
   let runs = |line: &&Arc<Line>| matches!(&line.says, Says::Step(step) if matches!(step.state, State::Running { .. }));
   let steps = chat.lines.get_untracked().iter().filter(runs).count();
-  let helper = chat.helpers.get_untracked().last().map(|helper| helper.state);
+  let helper = chat.helpers.get_untracked().last().map(|helper| helper.is_at.clone());
   let task = chat.tasks.get_untracked().last().map(|task| task.state.clone());
   (steps, helper, task)
 }
@@ -195,7 +196,7 @@ fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
   let chat = open(&stage, &desk, CSV);
   let before = steps_helper_and_task(&chat);
   assert!(
-    matches!(before, (1, Some(State::Running { .. }), Some(TaskState::Running))),
+    matches!(before, (1, Some(HelperIsAt::Work { .. }), Some(TaskState::Running))),
     "{before:?}"
   );
 
@@ -207,7 +208,15 @@ fn known_breaks_off_what_goes_on_while_the_runner_is_away() {
   stage.wait(SECOND);
   stage.until("a second is over", || connection(&desk) == Connection::Again);
   let broken = steps_helper_and_task(&chat);
-  let (0, Some(State::Stopped { after: Some(_) }), Some(TaskState::Stopped { at })) = broken else {
+  let (
+    0,
+    Some(HelperIsAt::End {
+      how: Ended::Interrupted,
+      ..
+    }),
+    Some(TaskState::Stopped { at }),
+  ) = broken.clone()
+  else {
     panic!("{broken:?}");
   };
   assert_eq!(at, now());
@@ -242,7 +251,14 @@ fn known_breaks_off_what_went_on_in_a_chat_that_is_shown_later() {
   let chat = go(&stage, &desk, CSV);
   assert!(matches!(
     steps_helper_and_task(&chat),
-    (0, Some(State::Stopped { .. }), None)
+    (
+      0,
+      Some(HelperIsAt::End {
+        how: Ended::Interrupted,
+        ..
+      }),
+      None
+    )
   ));
 }
 
