@@ -123,15 +123,16 @@ impl<'s> Window<'s> {
     });
   }
 
-  /// For what counts the presses, once the page has rested.
+  /// Where each press opens or counts something: on a busy computer what it does can come later than a second one.
   #[track_caller]
   fn presses_once(&mut self, (x, y): (f32, f32), what: &str, holds: impl FnMut(&mut Screen<'s>) -> bool) {
+    self.rests();
     let page = self.screen.bounds("browser-page");
     self.screen.click_at(page.x + x, page.y + y, MouseButton::Left, 1);
     self.until(what, holds);
   }
 
-  /// A page that was only just drawn takes a moment to be led the pointer.
+  /// Where a second press changes nothing. A page that was only just drawn takes a moment to be led the pointer.
   #[track_caller]
   fn presses_until(&mut self, (x, y): (f32, f32), what: &str, mut holds: impl FnMut(&mut Screen<'s>) -> bool) {
     let began = Instant::now();
@@ -563,7 +564,7 @@ fn browser_real_window_says_no_address_where_another_page_can_write() {
     let mut window = Window::on(&stage, &browser);
     let opener = format!("{}/opener?{query}", site.address());
     window.goes_to(&opener, "Opener");
-    window.presses_until((50.0, 50.0), "a window is opened", |screen| {
+    window.presses_once((50.0, 50.0), "a window is opened", |screen| {
       of_chat(screen).tabs().get_untracked().len() == 2
     });
     let mut has_said_the_other = false;
@@ -659,7 +660,7 @@ fn browser_real_window_is_opened_by_a_person_alone() {
   window.rests();
   let opened = site.asked().iter().filter(|asked| asked.contains("/opened")).count();
   assert_eq!((window.tabs(), opened), (2, 1), "one press opens one window");
-  window.presses_until((50.0, 50.0), "it closes itself", |screen| title(screen) == "Windows");
+  window.presses_once((50.0, 50.0), "it closes itself", |screen| title(screen) == "Windows");
   assert_eq!(window.tabs(), 1);
   window.ends();
 }
@@ -696,12 +697,12 @@ fn browser_real_page_asks_in_our_words() {
     ("color", (100.0, 396.0), "#4D6BFE"),
     ("download", (100.0, 496.0), "timetable-2027.pdf"),
   ] {
-    window.presses_until((x, y), name, |screen| screen.outline().contains(says));
+    window.presses_once((x, y), name, |screen| screen.outline().contains(says));
     window.has_picture(&format!("browser-real-{name}"));
     assert!(!window.screen.hears_a_key_on_the_page(), "{name}");
     if name == "time" {
       // In that of lurq nothing has the focus, and so the key is not for it.
-      window.presses_until((x, y), "it is closed", |screen| !screen.shows(says));
+      window.presses_once((x, y), "it is closed", |screen| !screen.shows(says));
       continue;
     }
     window.screen.key("Esc");
