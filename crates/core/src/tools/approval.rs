@@ -20,6 +20,7 @@ use super::log::Decided;
 use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
 use super::plan_first;
 use crate::question::{Questions, Who};
+use crate::scripts::uses::{Named, Uses};
 
 const MOST_SHOWN: usize = LONGEST / 4;
 
@@ -31,6 +32,13 @@ pub enum Need {
     command: String,
     shell: String,
     folder: PathBuf,
+    background: bool,
+  },
+  /// Without a shell, and only of a command in JavaScript.
+  Program {
+    words: Vec<String>,
+    shown: String,
+    folder: Place,
     background: bool,
   },
   Input {
@@ -97,11 +105,12 @@ impl Need {
     }
   }
 
-  pub(super) fn logged(&self) -> String {
+  pub(crate) fn logged(&self) -> String {
     match self {
       Self::Read(place) | Self::Change(place) => place.shown.clone(),
       Self::Page { url } | Self::Open { url, .. } => url.origin().ascii_serialization(),
       Self::Command { command, .. } | Self::Input { command, .. } => command.clone(),
+      Self::Program { shown, .. } => shown.clone(),
       Self::Search { query, .. } => query.clone(),
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
       Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
@@ -120,7 +129,7 @@ impl Need {
       Self::Command {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
-      Self::Input { .. } | Self::Later { .. } => Vec::new(),
+      Self::Program { .. } | Self::Input { .. } | Self::Later { .. } => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
@@ -168,6 +177,17 @@ impl Need {
         command: visible(command),
         shell: visible(shell),
         folder: name_written_out(&plain(folder)),
+        background: *background,
+      },
+      Self::Program {
+        shown,
+        folder,
+        background,
+        ..
+      } => shown::Need::Command {
+        command: visible(shown),
+        shell: String::new(),
+        folder: name_written_out(&plain(&folder.full)),
         background: *background,
       },
       Self::Input { command, text, close } => shown::Need::Input {
@@ -224,6 +244,20 @@ impl Looked<'_> {
         },
       ) => !within_this_computer,
       (Mode::Write, Need::Change(place)) => place.outside || !matches!(self.special, None | Some(shown::Special::Keys)),
+      _ => true,
+    }
+  }
+
+  /// The person has said yes to what the manifest names, and this need is in there. What the question then has left open is asked
+  /// in every mode, for that yes was not about it.
+  fn asks_of_script(&self, mode: Mode, uses: &Uses) -> bool {
+    match self.need {
+      Need::Read(_) => self.special.is_some(),
+      Need::Change(_) => mode == Mode::Read || self.special.is_some(),
+      Need::Program { words, .. } => {
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        mode == Mode::Read || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)
+      }
       _ => true,
     }
   }
@@ -565,6 +599,19 @@ impl Approval {
 
   pub(super) fn granting(&self) -> watch::Receiver<Vec<Kept>> {
     self.grants.subscribe()
+  }
+
+  /// Nothing that was allowed to an agent in this chat holds for a command, and a yes is always for one call. It looks at the disk,
+  /// so it may block.
+  pub fn verdict_of_script(&self, call: &ToolCall, needs: &[Need], uses: &Uses) -> Verdict {
+    if self.wants_plan() && !plan_first::only_reads(call, needs) {
+      return Verdict::Refuses(plan_first::REFUSED_FOR_A_SCRIPT);
+    }
+    let mode = self.mode();
+    match look_at(needs).iter().any(|looked| looked.asks_of_script(mode, uses)) {
+      true => Verdict::Asks(Vec::new()),
+      false => Verdict::Runs(Decided::Earlier),
+    }
   }
 
   /// What else they allow with it comes back, and does not hold before the caller keeps it.

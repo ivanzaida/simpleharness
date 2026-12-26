@@ -21,6 +21,7 @@ use simpleharness_link::pages::{Does, PageNow, Said, Shot};
 use simpleharness_link::project::FolderKind;
 use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::runner::RunnerError;
+use simpleharness_link::scripts::{Allows, FaultKind, NotNamed, ScriptEnded, ScriptNews};
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
@@ -1764,6 +1765,11 @@ async fn practice_has_skills_and_commands_to_pick() {
     ("plan", true, false, false),
     ("commit", true, false, false),
     ("greet", true, false, false),
+    ("build", false, false, false),
+    ("changelog", false, false, false),
+    ("endless", false, false, false),
+    ("standup", false, false, false),
+    ("tally", true, false, false),
   ];
   assert_eq!(shown, expected);
   let skill = |name: &str| {
@@ -2389,4 +2395,63 @@ async fn practice_prepares_a_project() {
   let taken = run(&[&"--project", &project, &data]).await;
   assert_eq!(taken.status.code(), Some(1));
   assert!(!taken.stderr.is_empty());
+}
+
+#[tokio::test]
+async fn practice_has_commands_in_javascript_that_ask_and_tell_the_agent() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Write)).await;
+  let project = chatting.project.display().to_string();
+  let Ok(Reply::Commands(offered)) = chatting.screen.ask(Ask::Commands(project)).await else {
+    panic!("no commands")
+  };
+  let script = |name: &str| {
+    let one = offered.iter().find(|one| one.name == name && one.is_script).unwrap();
+    Slash::Script {
+      name: name.into(),
+      file: one.file.clone(),
+    }
+  };
+  let ends = |chatting: &Chatting| -> Vec<ScriptEnded> {
+    let entries = chatting.open().entries.iter();
+    let ends = entries.filter_map(|entry| match &entry.what {
+      What::OfScript {
+        what: ScriptNews::Ended(ended),
+        ..
+      } => Some(ended.clone()),
+      _ => None,
+    });
+    ends.collect()
+  };
+  let chat = chatting.chat;
+  for (number, name) in ["changelog", "build", "tally"].into_iter().enumerate() {
+    chatting.pick(script(name), &format!("/{name} 0.5.0")).await;
+    let is_question = |entry: &Entry| match &entry.what {
+      What::Asked {
+        question: Question::ToRun(_),
+        ..
+      } => Some(entry.number),
+      _ => None,
+    };
+    let questions =
+      |screen: &Screen| -> Vec<u64> { screen.open[&chat].entries.iter().filter_map(is_question).collect() };
+    chatting.screen.until(|screen| questions(screen).len() > number).await;
+    let question = questions(&chatting.screen)[number];
+    let reply = Answer::ToRun(Allows::Once);
+    chatting.screen.done(Ask::Answer { chat, question, reply }).await;
+    let is_over = |entry: &Entry| match &entry.what {
+      What::OfScript { what, .. } => matches!(what, ScriptNews::Ended(_)),
+      _ => false,
+    };
+    let over = |screen: &Screen| screen.open[&chat].entries.iter().filter(|entry| is_over(entry)).count();
+    chatting.screen.until(|screen| over(screen) > number).await;
+  }
+  let ends = ends(&chatting);
+  assert_eq!((&ends[0], &ends[2]), (&ScriptEnded::Done, &ScriptEnded::Done));
+  let ScriptEnded::Failed(fault) = &ends[1] else {
+    panic!("{ends:?}")
+  };
+  assert_eq!(fault.kind, FaultKind::NotNamed(NotNamed::Run("npm".into())));
+  let changelog = chatting.read("CHANGELOG.md");
+  assert!(changelog.starts_with("## 0.5.0, 20"), "{changelog}");
 }

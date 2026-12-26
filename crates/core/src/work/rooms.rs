@@ -113,7 +113,8 @@ impl Drop for AtDoor {
 
 #[derive(Clone, Copy)]
 enum What {
-  /// Its helpers end with it, those in the background too. What it has in the background itself goes on.
+  /// Its helpers end with it, those in the background too, and so does a command in JavaScript. What it has in the background itself goes
+  /// on.
   Agent,
   Everything,
 }

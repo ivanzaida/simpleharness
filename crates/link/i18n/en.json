@@ -121,6 +121,11 @@
       "one": "{{count}} message waits in this chat already, and there is no room for another. Take it out, or wait until an agent has it",
       "other": "{{count}} messages wait in this chat already, and there is no room for another. Take one out, or wait until an agent has one"
     },
+    "runs": "a command still runs in this chat. Stop it or wait until it is done",
+    "too_many_runs": {
+      "one": "{{count}} command runs in this chat already, or waits for that. Wait until it is done, or stop it",
+      "other": "{{count}} commands run in this chat already, or wait for that. Wait until one is done, or stop them"
+    },
     "alone": {
       "one": "the agents in this chat went on {{count}} time without a word from you, so nothing begins there by itself until you say something",
       "other": "the agents in this chat went on {{count}} times without a word from you, so nothing begins there by itself until you say something"
@@ -186,6 +191,58 @@
     "no_utf_8": "it is not UTF-8 text",
     "holds_keys": "it is called like a file with keys",
     "leads_out": "it is a link that leads out of the project"
+  },
+  "script": {
+    "name": "its name has other signs than small letters, digits and hyphens",
+    "reserved_name": "Windows keeps this name for a device",
+    "manifest": "its manifest cannot be read, line {{line}}: {{why}}",
+    "manifest_elsewhere": "its manifest has to stand at the top, above all other code, beginning with `export const manifest =`",
+    "newer": "made for a newer version",
+    "no_api": "it has to say `api: 1`",
+    "no_plain_value": "only plain values can stand in it, and no code",
+    "open_quotes": "a text in it does not end on its line",
+    "named_twice": "`{{name}}` stands in it twice",
+    "no_object": "`{{name}}` has to be an object",
+    "no_list": "`{{name}}` has to be a list of texts",
+    "no_text": "`{{name}}` has to be a text",
+    "no_such_word": "`{{name}}` can only be {{words}}",
+    "unknown_field": "`{{name}}` is not known in this version",
+    "too_many_entries": {
+      "one": "`{{name}}` has more than {{count}} entry",
+      "other": "`{{name}}` has more than {{count}} entries"
+    },
+    "no_pattern": "`{{pattern}}` is no path in the project, such as `docs/**` or `*.toml`",
+    "no_program": "`{{program}}` is no program with the beginning of its arguments, such as `git log`",
+    "not_named": "it imports `{{name}}` from `app`, which its manifest does not name",
+    "not_named_line": "it imports `{{name}}` from `app` in line {{line}}, which its manifest does not name",
+    "no_such_part": "it imports `{{name}}` from `app` in line {{line}}, which is not there in this version",
+    "no_such_export": "it imports `{{name}}`, and `{{file}}` has nothing of that name",
+    "no_default": "it has no `export default function`",
+    "foreign_import": "`{{file}}` imports `{{name}}`, and a command can import only `app` and files that end with `.js` beside it, `./dates.js`",
+    "import_leads_out": "`{{file}}` imports `{{name}}`, which is not in the folder of the commands",
+    "not_imported_above": "`{{name}}` can only be loaded if it stands in an `import` at the top of a file",
+    "leads_out": "`{{file}}` is not in the folder of the commands",
+    "not_there": "`{{file}}` is not there",
+    "no_utf_8": "`{{file}}` is not UTF-8 text",
+    "not_read": "`{{file}}` cannot be read: {{why}}",
+    "too_large": "it is larger than {{most}} MB, with all that it imports",
+    "too_many_files": {
+      "one": "it has more than {{count}} file",
+      "other": "it has more than {{count}} files"
+    },
+    "wrong_line": "`{{file}}`, line {{line}}: {{why}}",
+    "wrong": "the engine does not take it: {{why}}",
+    "no_engine": "the engine for commands does not start: {{why}}",
+    "changed_meanwhile": "it was changed or removed while it waited: {{why}}",
+    "file_gone": "its file is no longer there",
+    "with_pictures": "A picture cannot go with `/{{name}}`. Take it out, or send it with a message of its own.",
+    "not_later": "`/{{name}}` cannot be sent later, for it can ask you something. Send it when you are here.",
+    "not_instead": "`/{{name}}` cannot take the place of a message. Send it by itself.",
+    "no_new_name": "A command cannot be called `{{name}}`: {{why}}.",
+    "is_there": "There is a command `/{{name}}` already. Take another name.",
+    "no_home": "Your own folder is not known, so there is no place for your own commands.",
+    "folder_is_a_link": "`{{folder}}` is a link to another folder. Commands are only looked for in a folder of the project itself.",
+    "not_written": "The command cannot be written: {{why}}."
   },
   "compact": {
     "nothing": "nothing has been said in this chat yet, so there is nothing to sum up",
@@ -268,6 +325,11 @@
     "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
     "not_summed_up": "{{agent}} could not sum up the chat",
+    "command_of_project": "/{{name}} from {{project}}",
+    "command_of_person": "Your own /{{name}}",
+    "command_first_run": "It wants to run for the first time.",
+    "command_changed": "It has changed since you allowed it.",
+    "from_command": "{{command}}: {{title}}",
     "chat": "{{title}} · {{project}}",
     "chat_without_title": "New chat · {{project}}",
     "at_limit": "{{account}} is at its limit, back at {{time}}.",

@@ -9,7 +9,7 @@ use crate::question::Who;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Became {
-  Task(OfTask),
+  Task(Box<OfTask>),
   Helper(Box<OfHelper>),
 }
 
@@ -38,7 +38,7 @@ impl Became {
 
 impl From<OfTask> for Became {
   fn from(of: OfTask) -> Self {
-    Self::Task(of)
+    Self::Task(of.into())
   }
 }
 

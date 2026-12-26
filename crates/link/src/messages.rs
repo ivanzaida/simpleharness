@@ -15,6 +15,7 @@ use crate::pages::{AllowedPage, Does, PageAnswer};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
+use crate::scripts::{ForWindow, Script, ScriptFolder};
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
 use crate::task::{Printed, Task};
@@ -76,8 +77,21 @@ pub enum Ask {
     /// The answer does not wait for that.
     reads_again: bool,
   },
-  /// Looked for anew each time: those of the project first, then those of the folders above it, then the person's own.
+  /// Looked for anew each time: those of the project first, then those of the folders above it, then the person's own. Behind
+  /// them come those in JavaScript, in the same order.
   Commands(String),
+  /// Those in JavaScript that a project has, or with `None` the person's own, with what of them is allowed.
+  Scripts(Option<String>),
+  /// Writes a small one that works, and the types for an editor beside it. The reply is [`Reply::Changed`] with its file.
+  NewScript {
+    project: Option<String>,
+    name: String,
+  },
+  /// It asks before its next run. One that runs goes on.
+  TakeBackScript {
+    project: Option<String>,
+    name: String,
+  },
 
   /// Takes the place of all that was there.
   Remember(Value),
@@ -149,6 +163,8 @@ pub enum Ask {
   /// Looking at its pictures first can take seconds. Of a message that is refused nothing is in the chat.
   /// While an agent works it waits, and is told as [`Waiting`](crate::chat::Waiting). Too many are refused.
   /// With a [`Command`](crate::commands::Command) it is refused if that is not possible now, such as a skill whose file is gone.
+  /// One in JavaScript never waits as a message: it is answered once its run is in the chat, and `with` is for what it tells an
+  /// agent.
   Say {
     chat: ChatId,
     message: Message,
@@ -255,8 +271,8 @@ pub enum Ask {
     question: u64,
     reply: Answer,
   },
-  /// Also stops what a message that is just being taken would begin, and every helper with the commands that it has started, whether
-  /// it works or waits. What the agent has in the background goes on, and what waits is not sent.
+  /// Also stops what a message that is just being taken would begin, every run of a command in JavaScript, and every helper with the
+  /// commands that it has started, whether it works or waits. What the agent has in the background goes on, and what waits is not sent.
   Stop(ChatId),
   /// With the commands that it has started. Answered when all of it is over.
   StopHelper {
@@ -360,6 +376,7 @@ pub enum Reply {
   File(Page),
   Found(Found),
   Commands(Vec<Offered>),
+  Scripts(ScriptFolder),
   Remembered(Option<Value>),
   Worktrees(Worktrees),
   Worktree(Box<Look>),
@@ -424,6 +441,12 @@ pub enum News {
   },
 
   Show(Url),
+  /// For the one window that shows the chat, and else for the one that the person used last.
+  FromScript {
+    chat: ChatId,
+    script: Script,
+    what: ForWindow,
+  },
 
   /// For the one window that has the page or is to open it. It says whether an agent may be there.
   InPage {

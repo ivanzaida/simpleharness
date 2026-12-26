@@ -8,6 +8,7 @@ use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Repl
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
+use simpleharness_link::scripts::{ForWindow, Script};
 use simpleharness_link::server::ServerStatus;
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Settings};
 use simpleharness_link::task::Task;
@@ -37,6 +38,7 @@ pub struct Screen {
   pub passed_over: usize,
   pub pages: Vec<Url>,
   pub in_page: VecDeque<News>,
+  pub from_scripts: Vec<(ChatId, Script, ForWindow)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -128,6 +130,7 @@ impl Screen {
       passed_over: 0,
       pages: Vec::new(),
       in_page: VecDeque::new(),
+      from_scripts: Vec::new(),
     }
   }
 
@@ -328,6 +331,7 @@ impl Screen {
       }
       News::Show(page) => self.pages.push(page),
       in_page @ (News::InPage { .. } | News::LeavePage(_)) => self.in_page.push_back(in_page),
+      News::FromScript { chat, script, what } => self.from_scripts.push((chat, script, what)),
     }
     Ok(())
   }

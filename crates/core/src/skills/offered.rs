@@ -138,6 +138,8 @@ impl Own {
         file: plain(path),
         has_commands: false,
         why_not: Some(why),
+        is_script: false,
+        input: String::new(),
       },
       skill_folder: None,
       file: None,
@@ -163,6 +165,8 @@ impl Own {
         file: plain(&file.full),
         has_commands,
         why_not,
+        is_script: false,
+        input: String::new(),
       },
       skill_folder: folder.map(Path::to_owned),
       file: Some(file),
@@ -241,7 +245,7 @@ impl About {
   }
 }
 
-pub(super) fn one_line(text: &str, longest: usize) -> String {
+pub(crate) fn one_line(text: &str, longest: usize) -> String {
   let word = |word: &str| -> String { seen(word).take(longest + 1).collect() };
   let words = text.split_whitespace().map(word).filter(|word| !word.is_empty());
   let line = words.take(longest + 1).collect::<Vec<_>>().join(" ");

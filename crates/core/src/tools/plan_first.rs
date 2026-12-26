@@ -29,6 +29,8 @@ pub const REFUSED: &str = "Nothing was done: the user wants to see a plan first,
 
 pub const ONLY_READS: &str = "Nothing was done: you can only read here, files, tasks and the web. This was asked for by the one who gave \
                               you the task, so do not try it in another way. Say in your last message what should be done.";
+pub const REFUSED_FOR_A_SCRIPT: &str =
+  "The chat waits for a plan, and until the person has said yes to one, everything in it can only read.";
 
 pub fn only_reads(call: &ToolCall, needs: &[Need]) -> bool {
   let is_list = match call.tool.as_str() {

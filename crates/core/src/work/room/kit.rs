@@ -31,6 +31,7 @@ use crate::helpers::{Equipment, Grounds, Seat, Staff};
 use crate::instructions::{self, About, Worktree as InWorktree};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
+use crate::scripts::trust::Trust;
 use crate::settings::{Change, Settings, SettingsError};
 use crate::skills;
 use crate::skills::roles::{self, RoleFile, Roles};
@@ -51,6 +52,7 @@ use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, EditFile, ReadFile, Setup};
+use crate::work::pages::Pages;
 use crate::worktrees::git::GitError;
 use crate::worktrees::table::Row;
 use crate::worktrees::{WorktreeError, is_place};
@@ -95,7 +97,7 @@ fn tools(
 pub struct Kit {
   parts: Arc<Parts>,
   chat: ChatId,
-  project: String,
+  pub project: String,
   pub folder: String,
   worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
@@ -192,6 +194,14 @@ impl Kit {
     commands
   }
 
+  pub fn trust(&self) -> &Trust {
+    &self.parts.trust
+  }
+
+  pub fn pages(&self) -> &Pages {
+    &self.parts.pages
+  }
+
   pub fn shelves(&self, not_for_helpers: Arc<dyn Shelf>) -> Vec<Arc<dyn Shelf>> {
     with_finding(vec![self.tools.clone(), not_for_helpers, self.parts.servers.clone()])
   }
@@ -211,20 +221,12 @@ impl Kit {
 
   /// Only between two turns: an agent at work was told of the folders and skills that this replaces.
   pub async fn renew(&self) -> Result<(), Refusal> {
-    let mut saved = self.saved.lock().await;
-    self.save_folders(&mut saved).await;
-    let trusted = trusted(&self.settings(), &self.project);
+    self.renew_folders().await?;
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
     let home = self.parts.home.clone();
-    if let Some(worktree) = &self.worktree {
-      self.parts.worktrees.still_there(worktree.id).await?;
-    }
     let data = self.parts.data.clone();
-    let gone = mem::take(&mut *saved);
     let roles = blocking(move || {
-      desk.workspace().set_trusted(&trusted, &gone);
-      is_there(&folder)?;
       let trusted = desk.workspace().trusted();
       let folder = folder.as_ref();
       skill.offer(skills::find(folder, &trusted, Some(&data), &own));
@@ -232,6 +234,24 @@ impl Kit {
     });
     *self.roles.write().unwrap_or_else(PoisonError::into_inner) = roles.await?;
     Ok(())
+  }
+
+  /// Also in the middle of a turn, for a command in JavaScript: the agent that works then asks about a folder that is no longer
+  /// trusted.
+  pub async fn renew_folders(&self) -> Result<(), Refusal> {
+    let mut saved = self.saved.lock().await;
+    self.save_folders(&mut saved).await;
+    let trusted = trusted(&self.settings(), &self.project);
+    let (desk, folder) = (self.desk.clone(), self.folder.clone());
+    if let Some(worktree) = &self.worktree {
+      self.parts.worktrees.still_there(worktree.id).await?;
+    }
+    let gone = mem::take(&mut *saved);
+    blocking(move || {
+      desk.workspace().set_trusted(&trusted, &gone);
+      is_there(&folder)
+    })
+    .await
   }
 
   pub async fn instructions(&self, agent: Arc<dyn Agent>, tools: Vec<String>) -> Result<String, Refusal> {

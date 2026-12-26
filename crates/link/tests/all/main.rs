@@ -7,5 +7,6 @@ mod helper;
 mod messages;
 mod on_screen;
 mod runner;
+mod scripts;
 mod told;
 mod worktree;

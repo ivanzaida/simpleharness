@@ -31,7 +31,7 @@ pub mod web_fetch;
 pub mod web_search;
 pub mod write_file;
 
-pub use door::{Desk, Door, Setup};
+pub use door::{Aside, Desk, Door, Setup, WhyNot};
 pub use edit_file::EditFile;
 pub use read_file::ReadFile;
 pub use simpleharness_link::turn::{Image, ToolAnswer, ToolCall};

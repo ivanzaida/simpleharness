@@ -121,6 +121,7 @@ fn of_task() -> OfTask {
       agent: "Codex".into(),
       helper_of: Some("Claude Code".into()),
       helper: Some(3),
+      script: None,
     },
     call: "call-8".into(),
     command: "cargo test".into(),
@@ -209,6 +210,7 @@ fn helpers_ask_beside_each_other_and_each_by_its_number() {
       agent: "DeepSeek".into(),
       helper_of: helper.map(|_| "Claude Code".into()),
       helper,
+      script: None,
     };
     let choice = Choice {
       question: "Which one?".into(),
