@@ -74,13 +74,8 @@ impl Reading {
     &self.0.is_away
   }
 
-  pub fn list<'c, T>(&self, ctx: &'c mut Ctx, lines: &Arc<Vec<T>>, new_at_end: f32) -> VirtualizedList<'c, T> {
-    let scrolled = self.scrolled();
-    let list = scrolled.list(ctx, lines);
-    if !self.lock().is_at_end {
-      return list;
-    }
-    list.overscan_px(scrolled.beside_once_at(scrolled.scroll.scroll_y() + new_at_end))
+  pub fn list<'c, T>(&self, ctx: &'c mut Ctx, lines: &Arc<Vec<T>>) -> VirtualizedList<'c, T> {
+    self.scrolled().list(ctx, lines)
   }
 
   pub fn to_the_end(&self) {
@@ -98,7 +93,6 @@ impl Reading {
 
   pub fn comes_back(&self) {
     self.lock().opened = None;
-    self.scrolled().forgets();
     self.scrolled().scroll.set_sticks_to_end(true);
   }
 
@@ -127,7 +121,6 @@ impl Reading {
 
   /// lurq itself does not stay at the end if all has fitted before.
   pub fn settle(&self) {
-    self.scrolled().after_layout();
     let scroll = &self.scrolled().scroll;
     let has_revealed = self.follows_what_was_opened();
     self.keeps_the_end_of_what_was_folded();
