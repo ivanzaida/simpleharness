@@ -89,6 +89,12 @@ impl Need {
     }
   }
 
+  pub(super) fn newly_trusted_is_outside(&mut self, workspace: &Workspace) {
+    if let Self::Read(place) | Self::Change(place) | Self::Program { folder: place, .. } = self {
+      place.outside |= workspace.is_newly_trusted(place);
+    }
+  }
+
   pub(super) fn seen_from(&self, workspace: &Workspace) -> Self {
     match self {
       Self::Read(place) => Self::Read(workspace.sees(place)),
@@ -252,11 +258,11 @@ impl Looked<'_> {
   /// in every mode, for that yes was not about it.
   fn asks_of_script(&self, mode: Mode, uses: &Uses) -> bool {
     match self.need {
-      Need::Read(_) => self.special.is_some(),
-      Need::Change(_) => mode == Mode::Read || self.special.is_some(),
-      Need::Program { words, .. } => {
+      Need::Read(place) => place.outside || self.special.is_some(),
+      Need::Change(place) => mode == Mode::Read || place.outside || self.special.is_some(),
+      Need::Program { words, folder, .. } => {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
-        mode == Mode::Read || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)
+        mode == Mode::Read || folder.outside || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)
       }
       _ => true,
     }

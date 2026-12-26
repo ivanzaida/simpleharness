@@ -59,3 +59,8 @@ pub fn with_our_reload(
     None => reply.refuse(),
   })
 }
+
+pub fn that_write(items: &[MenuItem]) -> Vec<i32> {
+  let writes = |item: &&MenuItem| matches!(&*item.name, "cut" | "paste" | "pasteAndMatchStyle");
+  items.iter().filter(writes).map(|item| item.id).collect()
+}

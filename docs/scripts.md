@@ -103,7 +103,9 @@ uses: {
 - **A pattern** stands in the question as it is, with how many files it is now: `docs/**`, 14 files. One that takes in everything
   says "every file of the project". It counts from the project's folder and is compared with where a file really is: `*` and `?` stay
   within a name, so `*.md` are those at the top, and `**` is any number of folders. There is no `..`, no drive and no `\` in it.
-  Capital and small letters of a to z are the same. Files of a trusted folder are only in a pattern for everything, `**`.
+  Capital and small letters of a to z are the same. Files of a trusted folder are only in a pattern for everything, `**`. A folder that
+  only the agents of this chat were let into is no trusted folder for a command: what it does there asks each time, in every mode, and
+  also with `**`.
 - **Opening a chat gives no orders.** In v1 the text of a new chat waits in its box, for else a command could set an agent to work
   in another chat without having asked for it.
 - **Names** have small letters, digits and hyphens only, so that no two look alike. A name that Windows keeps for itself, such as
@@ -148,7 +150,7 @@ export const you: {
   notify(title: string, text?: string): void;        // a notice of Windows
 };
 
-/** The folder of the project and its trusted folders. */
+/** The folder of the project and its trusted folders. In a worktree `folder` is the one there, and `name` stays that of the project. */
 export const project: {
   name: string; folder: string;
   read(path: string): Promise<string>;
@@ -159,7 +161,7 @@ export const project: {
   run(program: string, args?: string[], options?: { folder?: string; seconds?: number; background?: boolean }): Promise<{ code: number | null; output: string }>;  // null while it goes on in the background
 };
 
-/** Kept between two runs, for this script alone: in this project, or everywhere. */
+/** Kept between two runs, for this script alone: in this project with all its worktrees, or everywhere. */
 export const store: { get(key: string): Promise<any>; set(key: string, value: any): Promise<void>; delete(key: string): Promise<void> };
 
 // From here on v2.
@@ -196,6 +198,9 @@ a limit: `chat.send` says so in `ended`.
 
 ## A run
 
+- **Refused** before it begins, nothing of it is in the chat, and its text stays in the message box with the reason: with a picture, with
+  an account that is gone, if its file is gone or cannot be used, or if the [worktree](worktrees.md) of the chat is gone or would not have
+  it. Once it has its line in the chat, that says what became of it, also that you have not allowed it.
 - **In the chat.** A run has its line in the chat, and below it each of its steps, as an agent's have. No agent is told of them, or of
   what the command shows: else a command could give it orders without having asked for that. What it says with `chat.send` the agent
   gets with a line that names the command and says that you have not written it yourself.
@@ -207,10 +212,12 @@ a limit: `chat.send` says so in `ended`.
 - **Stop** ends the command and the turn. What it has written stays, and a file is written whole or not at all. If the runner ends, the
   chat says that the command was cut off. While one runs, the chat cannot go back.
 - **A plan first.** After `/plan` a command can only read until you have said yes, also after a restart, and what it tells the agent
-  does not lift that.
+  does not lift that. If you close the plan without a yes, that ends with the turn of the agent, also for a command that has run since
+  before.
 - **Each call is a call of the tool**, with its limits: `project.read` reads files with text up to 4 MB, `project.find` and
   `project.search` leave out what `.gitignore` names and what `read` does not name, and a search does not look into files with keys.
-  A search in a file or folder that `read` does not name finds nothing, whether it is there or not.
+  A search in a file or folder that `read` does not name, or behind a link that leads out of the project and its trusted folders, finds
+  nothing, whether it is there or not, and with a wrong pattern it fails without saying which.
   `project.edit` needs the file in `read` and in `write`, for whether it finds a text tells what is in the file. One that is likely to
   hold keys it does not edit at all.
   A pattern for `find` is one of [`list_files`](tools/finding.md#list_files), where `*.md` are those in every folder. So `find` can
@@ -255,19 +262,26 @@ or your project's, and ask.
   manifest asks as well, although it can do no harm: no line of it runs before your yes.
 - **Yours**, in `C:\Users\you\.simpleharness`, asks again only when it wants more. So you can work on it in peace.
 - **A project's**, in `.simpleharness` of the project, asks again after every change of its code, also in a file that it imports,
-  for somebody else may have written it. What you allowed is kept with the app's data, never in the project, so a cloned
-  repository brings nothing in unseen.
+  for somebody else may have written it. `\r\n` in place of `\n` is no change, for git makes that on Windows. What you allowed is
+  kept with the app's data, never in the project, so a cloned repository brings nothing in unseen.
+- **Of each version** of a project's command that you allow the yes stays, so that two branches with two of them do not ask in turn. One
+  that comes back later runs without a question. There are 20 for a command at most, and the one that you gave first goes first. A
+  question about a new version shows what is different from the one that you allowed last.
 - **Written by an agent**: every change in `.simpleharness` asks, also in "Workspace write".
 - **In Autopilot** this one question is asked all the same: it is about the code and not about a step.
 - **"Allow once"** is for this run and kept nowhere. What you allow in one project is for that folder alone, also if another one has the
-  same files in it. One of your own is allowed for all projects.
+  same files in it. Its [worktrees](worktrees.md) belong to it: what you allow in one of them holds for the same code in all, and in the
+  project's own folder. One of your own is allowed for all projects.
 - **What you allow an agent** in a chat is not allowed to a command there, and the other way round.
 - **Only a folder of the project itself**: `.simpleharness` is not looked for further up, and one that is a link to somewhere else is not
   used.
 - **What a command shows says whose it is**: a question, a line, a notice. So none can look like the app.
 - **Files with keys, and files that run by themselves**, ask each time and in every mode, also in Autopilot. So does `.simpleharness`
   itself.
-- **Taken back** in the settings, at any time. A command whose code has changed since stands there as one that asks again.
+- **Taken back** in the settings, at any time, with the project's folder or that of a worktree: all versions of the command then ask again
+  everywhere, and so does every command of a project that you remove. A run that goes on is not ended, and a yes that you give after that,
+  to a question that was open already, is a new one. A command whose code has changed since stands there as one that asks again. What
+  stands there is about the file in the folder that was asked about, for in another worktree it can be another one.
 - **A folder that you trust no longer** is closed to the next run, also in a chat that is open, and to one that still waits for its yes.
 
 ## The engine
@@ -279,10 +293,11 @@ or your project's, and ask.
   calculating with numbers of a hundred thousand digits. The command is over at once there as well, and can do nothing any more. But its
   thread computes on until the next look, after all other programs, and that can take hours if somebody has meant it so. It ends with
   the runner at the latest.
-- **Going through lists** is cut short: one with more places than fit into the 64 MB is refused, and what goes through a whole list, or
-  through many as `concat` does, looks for a stop before each or at each place. Left are lists whose places take long themselves, for the
-  long texts in them or for a long chain of prototypes behind them, and a large object that is copied again and again in one
-  expression, `{ ...a, ...a }`. An object that a `Proxy` makes up has 1,000 names at most, for the engine compares each with all others.
+- **Going through lists**, those of numbers such as `Int32Array` too, is cut short: one with more places than fit into the 64 MB is
+  refused, and what goes through a whole list, or through many as `concat` does, looks for a stop before each or at each place. Left are
+  lists whose places take long themselves, for the long texts in them or for a long chain of prototypes behind them, a large object that
+  is copied again and again, `{ ...a }`, and a long list whose names are gone through again and again, `for (const name in list)`.
+  An object that a `Proxy` makes up has 1,000 names at most, for the engine compares each with all others.
 - `import` of other files in the same folder and below it, `./lib/dates.js`. No npm, no Node, no `require`.
 - No `eval`, no `new Function`, no timers and no `console`. A command that waits for something that never comes ends with an error.
 - Plain JavaScript at first, with types for the editor from an `app.d.ts` that the app writes beside your scripts when you press "New command". TypeScript

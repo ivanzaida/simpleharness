@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use futures_util::future::join_all;
-use simpleharness_link::chat::ChatId;
+use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
 use simpleharness_link::told;
@@ -18,6 +18,7 @@ use tokio_util::task::AbortOnDropHandle;
 use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
+use super::worktrees::will_have;
 use crate::conversation::{Chat, stopped, title};
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
@@ -101,7 +102,7 @@ pub struct AtDoor {
   rooms: Arc<Rooms>,
   chat: ChatId,
   place: Arc<Place>,
-  given_up: CancellationToken,
+  pub given_up: CancellationToken,
   /// For the worktree, if neither the chat nor what waits in it has a name for that.
   pub called: String,
   _begins: OwnedRwLockReadGuard<()>,
@@ -272,7 +273,17 @@ impl Rooms {
       return Ok(());
     };
     let chat = chats.chat(id).await?;
-    let first = chat.next_to_send().map(|(_, _, message)| title(&message));
+    let next = chat.next_to_send();
+    // With `called` it is made for something else, and this may wait.
+    if let Some((_, by, Message { command, .. })) = next.as_ref().filter(|_| called.is_empty()) {
+      if self.parts.settings.now().account(&by.account).is_none() {
+        return Err(refused(told!("account.gone_take_another")));
+      }
+      if let Some(command) = command {
+        will_have(&self.parts, &listed, command, given_up).await?;
+      }
+    }
+    let first = next.map(|(_, _, message)| title(&message));
     let name = Some(listed.title).filter(|title| !title.is_empty()).or(first);
     let made = worktrees
       .make(worktree.id, name.as_deref().unwrap_or(called), id, given_up)

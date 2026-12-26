@@ -1,24 +1,29 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use lurq::app::component::Component;
-use lurq::app::ctx::Ctx;
+use futures_util::future::BoxFuture;
 use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
-use lurq::ui::Dialog;
 use simpleharness::web::rules::Whose;
-use simpleharness::web::{Missing, OnWindow, Page, Stands, Web};
-use simpleharness_ui::controls::input;
+use simpleharness::web::{Asked, Missing, OnWindow, Opened, Page, Saved, Stands, Web};
+use simpleharness_link::settings::Theme;
+use simpleharness_ui::browser::{Chosen, Given, Opens, PlaceInPage, Question};
 use simpleharness_ui::signals::set;
 use url::Url;
 
 use super::stage::lock;
 
 const ALL: Dimension = Dimension::Pct(100.0);
+pub const STOPS: usize = 2;
+
+fn next_number() -> u64 {
+  static NEXT: AtomicU64 = AtomicU64::new(1);
+  NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Default)]
 pub struct Played {
@@ -26,6 +31,7 @@ pub struct Played {
   cannot_start: AtomicBool,
   is_not_installed: AtomicBool,
   ends: AtomicUsize,
+  theme: Mutex<Option<Theme>>,
 }
 
 pub struct PlayedPage {
@@ -39,8 +45,12 @@ pub struct PlayedPage {
   stands: Signal<Stands>,
   wants_to_close: Signal<bool>,
   is_full: AtomicBool,
-  is_covered: Signal<bool>,
-  is_stuck: AtomicBool,
+  asks: Signal<Option<Asked>>,
+  opens: Signal<Option<Opened>>,
+  saves: Signal<Option<Saved>>,
+  has_the_keyboard: AtomicBool,
+  is_written_in: AtomicBool,
+  stop: AtomicUsize,
   asked: Arc<Mutex<Vec<String>>>,
 }
 
@@ -62,6 +72,10 @@ impl Played {
 
   pub fn is_removed(&self, is_removed: bool) {
     self.is_not_installed.store(is_removed, Ordering::Relaxed);
+  }
+
+  pub fn theme(&self) -> Option<Theme> {
+    *lock(&self.theme)
   }
 
   pub fn ends(&self) -> usize {
@@ -86,8 +100,12 @@ impl Played {
       stands: Signal::new(Stands::Shown),
       wants_to_close: Signal::new(false),
       is_full: AtomicBool::new(false),
-      is_covered: Signal::new(false),
-      is_stuck: AtomicBool::new(false),
+      asks: Signal::new(None),
+      opens: Signal::new(None),
+      saves: Signal::new(None),
+      has_the_keyboard: AtomicBool::new(false),
+      is_written_in: AtomicBool::new(false),
+      stop: AtomicUsize::new(0),
       asked: Arc::default(),
     });
     lock(&self.pages).push(Arc::downgrade(&page));
@@ -125,13 +143,62 @@ impl PlayedPage {
     self.is_full.store(true, Ordering::Relaxed);
   }
 
-  pub fn has_asked(&self) {
-    set(&self.is_covered, true);
+  pub fn has_asked(&self, asks: Question) {
+    let asked = Asked {
+      number: next_number(),
+      site: "localhost:8080".into(),
+      asks,
+      can_be_hushed: false,
+    };
+    set(&self.asks, Some(asked));
   }
 
-  pub fn has_got_stuck(&self) {
-    self.is_stuck.store(true, Ordering::Relaxed);
-    set(&self.is_covered, true);
+  pub fn is_asking(&self) -> bool {
+    self.asks.with_untracked(Option::is_some)
+  }
+
+  pub fn has_opened(&self, opens: Opens) {
+    let opened = Opened {
+      number: next_number(),
+      at: PlaceInPage {
+        x: 40.0,
+        y: 60.0,
+        width: 160.0,
+        height: 32.0,
+      },
+      opens,
+    };
+    set(&self.opens, Some(opened));
+  }
+
+  pub fn has_something_open(&self) -> bool {
+    self.opens.with_untracked(Option::is_some)
+  }
+
+  pub fn has_a_file(&self, file: &str) {
+    let saved = Saved {
+      number: next_number(),
+      site: "localhost:8080".into(),
+      file: file.into(),
+      bytes: Some(2_100_000),
+    };
+    set(&self.saves, Some(saved));
+  }
+
+  pub fn is_stuck(&self, is_stuck: bool) {
+    set(&self.stands, if is_stuck { Stands::Stuck } else { Stands::Shown });
+  }
+
+  pub fn is_written_in(&self, is_written_in: bool) {
+    self.is_written_in.store(is_written_in, Ordering::Relaxed);
+  }
+
+  pub fn is_with_the_keyboard(&self) -> bool {
+    self.has_the_keyboard.load(Ordering::Relaxed)
+  }
+
+  pub fn stop_of_tab(&self) -> usize {
+    self.stop.load(Ordering::Relaxed)
   }
 
   pub fn closes_by_itself(&self) {
@@ -157,6 +224,10 @@ impl Web for Played {
       return None;
     }
     Some(self.page(address.as_str(), whose, on_window))
+  }
+
+  fn tells_the_theme(&self, theme: Theme) {
+    *lock(&self.theme) = Some(theme);
   }
 
   fn ends(&self) {
@@ -193,12 +264,72 @@ impl Page for PlayedPage {
     &self.wants_to_close
   }
 
-  fn asks(&self) -> bool {
-    self.is_covered.get_untracked() && !self.is_stuck()
+  fn asks(&self) -> &Signal<Option<Asked>> {
+    &self.asks
   }
 
-  fn is_stuck(&self) -> bool {
-    self.is_stuck.load(Ordering::Relaxed)
+  fn answers(&self, number: u64, given: Given, lasts: bool) {
+    let is_it = |asked: &Option<Asked>| asked.as_ref().is_some_and(|asked| asked.number == number);
+    if self.asks.with_untracked(is_it) {
+      let given = match given {
+        Given::Text(text) => format!("text {text}"),
+        Given::SignIn { name, password } => format!("sign in {name} {password}"),
+        given => format!("{given:?}").to_lowercase(),
+      };
+      self.is_asked(format!("answer {given}{}", if lasts { ", for good" } else { "" }));
+      set(&self.asks, None);
+    }
+  }
+
+  fn opens(&self) -> &Signal<Option<Opened>> {
+    &self.opens
+  }
+
+  fn chooses(&self, number: u64, chosen: Option<Chosen>) {
+    let is_it = |opened: &Option<Opened>| opened.as_ref().is_some_and(|opened| opened.number == number);
+    if self.opens.with_untracked(is_it) {
+      let chosen = chosen.map_or("nothing".to_owned(), |chosen| format!("{chosen:?}"));
+      self.is_asked(format!("choose {chosen}"));
+      set(&self.opens, None);
+    }
+  }
+
+  fn saves(&self) -> &Signal<Option<Saved>> {
+    &self.saves
+  }
+
+  fn allows_to_save(&self, _: u64, may: bool) {
+    self.is_asked(if may { "save" } else { "do not save" });
+    set(&self.saves, None);
+  }
+
+  fn has_the_keyboard(&self, has: bool) {
+    self.has_the_keyboard.store(has, Ordering::Relaxed);
+  }
+
+  fn tab(&self, is_back: bool, leaves: Box<dyn FnOnce() + Send>) {
+    let stop = self.stop.load(Ordering::Relaxed);
+    let next = if is_back { stop.checked_sub(1) } else { Some(stop + 1) };
+    match next.filter(|stop| (1..=STOPS).contains(stop)) {
+      Some(next) => self.stop.store(next, Ordering::Relaxed),
+      None => {
+        self.stop.store(0, Ordering::Relaxed);
+        leaves();
+      }
+    }
+  }
+
+  fn is_come_to_by_tab(&self, is_back: bool) {
+    self.stop.store(if is_back { STOPS } else { 1 }, Ordering::Relaxed);
+  }
+
+  fn hears_typing(&self) {
+    self.is_written_in(true);
+  }
+
+  fn is_written_in(&self) -> BoxFuture<'static, bool> {
+    let is_written_in = self.is_written_in.load(Ordering::Relaxed);
+    Box::pin(async move { is_written_in })
   }
 
   fn go(&self, address: &Url) {
@@ -243,7 +374,7 @@ impl Page for PlayedPage {
       .size(ALL, ALL)
       .padding(16.0)
       .background(Color::new(252, 252, 250, 255))
-      .tab_index(0)
+      .focusable(true)
       .on_key_down(move |event: KeyboardEvent| {
         if event.focus_within {
           event.prevent_default();
@@ -251,39 +382,6 @@ impl Page for PlayedPage {
         }
       })
       .child(Text::new(&says).color(Color::new(28, 28, 26, 255)))
-      .child(Element::component_keyed::<Asks>("asks", Open(self.is_covered.clone())))
       .into()
-  }
-}
-
-#[derive(Clone)]
-struct Open(Signal<bool>);
-
-impl PartialEq for Open {
-  fn eq(&self, other: &Self) -> bool {
-    self.0.id() == other.0.id()
-  }
-}
-
-/// As lurq_browser does it: in a dialog of lurq's, which hangs over the window.
-struct Asks {
-  typed: Signal<String>,
-}
-
-impl Component for Asks {
-  type Props = Open;
-
-  fn create(_: &mut Ctx) -> Self {
-    Self {
-      typed: Signal::new(String::new()),
-    }
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let open = ctx.props::<Open>().0.clone();
-    open.get().then_some(()).map_or_else(Column::new, |()| {
-      let asks = Dialog::new(open.clone()).title("Press Ctrl+Enter to go on");
-      Column::new().child(asks.child(input("Name", &self.typed).id("page-asks")))
-    })
   }
 }
