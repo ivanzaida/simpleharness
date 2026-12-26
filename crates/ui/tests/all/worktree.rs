@@ -6,7 +6,7 @@ use lurq::core::Signal;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::pane::Room;
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::worktree::{Branch, LostFiles, Pick, Picks, Stands, branch_menu};
 
 use crate::support::Screen;
@@ -30,6 +30,7 @@ fn branch(name: &str, stands: Stands, room: Room) -> Branch {
     from: Some("main".into()),
     from_with_commit: Some("main at 326f4f7".into()),
     stands,
+    files_not_committed: 0,
     lines: None,
     room,
     menu: None,
@@ -68,8 +69,8 @@ fn worktree_branch_says_what_is_on_it() {
     (Stands::Commits(1200), "1,200 commits"),
     (Stands::Merged, "merged"),
     (Stands::NotMerged, "not merged"),
-    (Stands::NotCommitted(3), "3 files not committed"),
     (Stands::BeingMade, "being made"),
+    (Stands::Removed, "removed"),
   ] {
     let read_out = format!("Branch last-csv-row, from main, {note}");
     shown(stands.clone(), Room::Card, &format!("last-csv-row {note}"), &read_out);
@@ -95,6 +96,56 @@ fn worktree_branch_says_what_is_on_it() {
     "last-csv-row · can’t be looked into",
     "Branch last-csv-row, from main, can’t be looked into",
   );
+}
+
+#[test]
+fn worktree_branch_names_what_would_be_lost_before_its_commits() {
+  let shown = |name: &str, stands, files_not_committed, lines, (room, width)| {
+    let branch = Branch {
+      files_not_committed,
+      lines,
+      ..branch(name, stands, room)
+    };
+    let mut screen = alone(branch, width);
+    screen.wait(TO_SEE_IT);
+    screen
+  };
+  let lines = Some(Lines {
+    added: 212,
+    removed: 40,
+  });
+  for (stands, note) in [
+    (Stands::Commits(2), "2 commits, 7 files not committed"),
+    (Stands::Merged, "merged, 7 files not committed"),
+    (Stands::NotMerged, "not merged, 7 files not committed"),
+    (Stands::Unchanged, "7 files not committed"),
+  ] {
+    let mut pane = shown("winter", stands.clone(), 7, lines, (Room::Pane, PANE));
+    assert_eq!(says(&pane, "branch"), format!("winter · from main +212 −40 {note}"));
+    assert_eq!(pane.label("branch"), format!("Branch winter, from main, {note}"));
+    let mut card = shown("last-csv-row", stands, 7, None, (Room::Card, CARD));
+    assert_eq!(says(&card, "branch"), "last-csv-row 7 files not committed");
+    assert_eq!(card.label("branch"), format!("Branch last-csv-row, from main, {note}"));
+    card.hover("branch");
+    card.wait(REST);
+    assert!(card.shows(note));
+    assert_eq!(card.sticks_out_of("all"), [""; 0]);
+  }
+  let short = shown("fix", Stands::Merged, 1, None, (Room::Card, 288));
+  assert_eq!(
+    says(&short, "branch"),
+    "fix merged, 1 file not committed",
+    "it has room beside a short name"
+  );
+  let mut long = shown(
+    &"winter-".repeat(9),
+    Stands::Commits(1200),
+    1300,
+    lines,
+    (Room::Pane, PANE),
+  );
+  assert!(says(&long, "branch").ends_with("+212 −40 1,300 files not committed"));
+  assert_eq!(long.sticks_out_of("all"), [""; 0]);
 }
 
 #[test]
@@ -172,6 +223,7 @@ fn worktree_menu_offers_what_can_be_done() {
       });
       Column::new().width(480.0).child(own).child(menu).into()
     });
+    screen.wait(TO_SEE_IT);
     screen.click("branch");
     screen.settle();
     screen
@@ -193,6 +245,7 @@ fn worktree_menu_offers_what_can_be_done() {
     assert!(!screen.is_there(line), "it is closed");
   }
   let mut screen = shown(Picks {
+    is_removed: false,
     has_changes: Some(false),
     why_unseen: Some("Git knows a file “aux.c” in this repository.".into()),
     why_not_removed: Some("still working".into()),
@@ -206,6 +259,13 @@ fn worktree_menu_offers_what_can_be_done() {
     !shown(Picks::default()).is_there("branch-changes"),
     "those of a chat have a card"
   );
+  let mut screen = shown(Picks {
+    is_removed: true,
+    ..Picks::default()
+  });
+  assert_eq!(says(&screen, "branch-menu"), "Restore");
+  screen.click("branch-restore");
+  assert_eq!(*picked.lock().unwrap(), [Pick::Restore]);
 }
 
 #[test]
@@ -227,6 +287,7 @@ fn worktree_menu_is_walked_with_the_arrows() {
   });
   screen.key("Tab");
   assert_eq!(screen.focus().as_deref(), Some("branch"));
+  screen.wait(TO_SEE_IT);
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("branch-changes"));

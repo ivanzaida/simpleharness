@@ -74,6 +74,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     command: "cargo test".into(),
     shell: "PowerShell".into(),
     folder: r"C:\code\app".into(),
+    is_own_folder: true,
     background: false,
   };
   let approval = Approval {

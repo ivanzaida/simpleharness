@@ -87,6 +87,8 @@ its place, that stays and the new one lies beside it. If only git has forgotten 
 same disk, it is connected again with all that is in it. Until then it is not removed, for nobody can say what in it is not committed. If
 it cannot be connected either, because the repository of the project was deleted or made anew, it goes unseen once you say so.
 
+One that you have removed yourself is nothing wrong: its row says "removed", and "Restore" is in its menu.
+
 After a crash the next start takes back what was only half made, and finishes what was being removed.
 
 ## What a repository cannot do

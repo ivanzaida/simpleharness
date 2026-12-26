@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
 use lurq::components::Column;
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRef, RectObserver, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::Styled;
@@ -11,13 +11,16 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::accounts::Becomes;
+use crate::clock::Clock;
 use crate::details::helps;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::menu::{Handle, Menu, item, menu, note};
 use crate::pane::{Room, in_one_line};
 use crate::rows::{card, folding_away, row};
-use crate::theme::{Shade, Space};
+use crate::sight::InPlace;
+use crate::signals::set;
+use crate::theme::{Shade, Space, Type};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const MENU: f32 = 240.0;
@@ -31,8 +34,12 @@ pub enum Stands {
   Commits(usize),
   Merged,
   NotMerged,
-  NotCommitted(usize),
-  Lost { why: Arc<str>, can_be_restored: bool },
+  /// By the person. Its menu restores it.
+  Removed,
+  Lost {
+    why: Arc<str>,
+    can_be_restored: bool,
+  },
 }
 
 #[derive(Clone)]
@@ -42,6 +49,7 @@ pub struct Branch {
   pub from: Option<Arc<str>>,
   pub from_with_commit: Option<Arc<str>>,
   pub stands: Stands,
+  pub files_not_committed: usize,
   pub lines: Option<Lines>,
   pub room: Room,
   /// The menu stands beside the row, with whoever shows it.
@@ -57,6 +65,7 @@ impl PartialEq for Branch {
       && (&self.from, &self.from_with_commit) == (&other.from, &other.from_with_commit)
       && (&self.stands, self.lines, self.room) == (&other.stands, other.lines, other.room)
       && (&self.menu, self.is_restoring) == (&other.menu, other.is_restoring)
+      && self.files_not_committed == other.files_not_committed
       && Arc::ptr_eq(&self.on_restore, &other.on_restore)
   }
 }
@@ -75,7 +84,7 @@ impl Stands {
       Self::Commits(many) => words.t_count("worktree.commits", *many),
       Self::Merged => words.t("worktree.merged"),
       Self::NotMerged => words.t("worktree.not_merged"),
-      Self::NotCommitted(many) => words.t_count("worktree.not_committed", *many),
+      Self::Removed => words.t("worktree.removed"),
     })
   }
 }
@@ -88,16 +97,43 @@ fn lines(says: [Option<&str>; 3]) -> String {
 struct Line {
   keys: Keys,
   row: ElementRef,
+  in_place: InPlace,
+  wide: Signal<f32>,
+  _watching: RectObserver,
   restore: Becomes<()>,
+}
+
+impl Line {
+  /// The name goes before the number of commits, and what would be lost with the folder before both.
+  fn has_room_for(&self, ctx: &mut Ctx, name: &str, lines: Option<Lines>, note: &str) -> bool {
+    let words = Words::of(ctx);
+    let label = ctx.theme().typography_style(Type::Label);
+    let wide = |text: &str| ctx.app_ref().measure_text(text, &label).width + Space::Sm.px();
+    let lines = lines.map_or(0.0, |lines| {
+      let many = |many| words.number(usize::try_from(many).unwrap_or(usize::MAX));
+      wide(&format!("+{}", many(lines.added))) + wide(&format!("−{}", many(lines.removed)))
+    });
+    let symbols = 2.0 * (Space::Lg.px() + Space::Sm.px());
+    2.0 * Space::Sm.px() + symbols + wide(name) + lines + wide(note) <= self.wide.get()
+  }
 }
 
 impl Component for Line {
   type Props = Branch;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let (row, in_place, wide) = (ElementRef::new(), InPlace::new(Clock::of(ctx)), Signal::new(0.0));
+    InPlace::follow(ctx, &row, [&in_place]);
+    let watching = {
+      let wide = wide.clone();
+      row.add_rect_observer_before_paint(move |row| set(&wide, row.width))
+    };
     Self {
       keys: Keys::of(ctx),
-      row: ElementRef::new(),
+      row,
+      in_place,
+      wide,
+      _watching: watching,
       restore: Becomes::new(),
     }
   }
@@ -108,7 +144,16 @@ impl Component for Line {
     let name = in_one_line(&branch.name);
     let from = branch.from.as_deref().map(written_out);
     let from = from.map(|from| words.t_args("under_box.from", [("branch", from)]));
-    let says = branch.stands.says(&words);
+    let files = branch.files_not_committed;
+    let files = (files > 0).then(|| words.t_count("worktree.not_committed", files));
+    let shown_lines = branch.lines.filter(|lines| lines.added + lines.removed > 0);
+    let both = match (branch.stands.says(&words), &files) {
+      (Some(says), Some(files)) => {
+        Some(words.t_args("worktree.and_not_committed", [("stands", &*says), ("files", files)]))
+      }
+      _ => None,
+    };
+    let says = both.clone().or(files.clone()).or_else(|| branch.stands.says(&words));
     let lost = match &branch.stands {
       Stands::Lost { why, .. } => Some(why.clone()),
       _ => None,
@@ -123,8 +168,8 @@ impl Component for Line {
       .id(branch.id.clone())
       .symbol("git-branch")
       .read_as(read_as)
-      .running(branch.stands == Stands::BeingMade)
-      .lines(branch.lines.filter(|lines| lines.added + lines.removed > 0));
+      .running(branch.stands == Stands::BeingMade || branch.stands == Stands::Removed && branch.is_restoring)
+      .lines(shown_lines);
     if let Some(detail) = detail {
       shown = shown.detail(in_one_line(&detail));
     }
@@ -132,10 +177,11 @@ impl Component for Line {
       // It says why nobody can go on there, so the name gives way for it.
       shown = shown.with_one_gap_before_its_note();
       shown = shown.whole(lines([Some(&name), in_full.as_deref(), Some(lost)]));
-    } else if in_full.is_some() {
-      shown = shown.whole(lines([Some(&name), in_full.as_deref(), None]));
+    } else if in_full.is_some() || both.is_some() {
+      shown = shown.whole(lines([Some(&name), in_full.as_deref(), both.as_deref()]));
     }
-    if let Some(says) = says {
+    let is_too_long = both.is_some_and(|both| !self.has_room_for(ctx, &name, shown_lines, &both));
+    if let Some(says) = if is_too_long { files } else { says } {
       shown = shown.note(&*says);
     }
     let can_be_restored = matches!(
@@ -155,7 +201,7 @@ impl Component for Line {
         .on_click(self.keys.presses().once(&own, move || on_restore()));
       shown.help(restore).into()
     } else if let Some(menu) = &branch.menu {
-      menu.on_row(&branch.id, shown.opens()).into()
+      menu.on_row(&branch.id, shown.opens(), &self.in_place).into()
     } else {
       Element::from(shown)
     };
@@ -172,10 +218,13 @@ pub enum Pick {
   OpenFolder,
   CopyPath,
   Remove,
+  Restore,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picks {
+  /// Then there is nothing else to be done with it than to restore it.
+  pub is_removed: bool,
   /// `None` for the worktree of a chat, whose changes have a card of their own.
   pub has_changes: Option<bool>,
   pub why_unseen: Option<Arc<str>>,
@@ -202,6 +251,9 @@ pub fn branch_menu(
       .id(format!("{id}-{name}"))
       .on_select(move || on_select(pick))
   };
+  if picks.is_removed {
+    return menu.item(line("restore", "worktree.restore", Pick::Restore));
+  }
   let changes = picks.has_changes.map(|has_changes| {
     let line = line("changes", "worktree.show_changes", Pick::ShowChanges);
     match has_changes {

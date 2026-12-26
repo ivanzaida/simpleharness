@@ -11,7 +11,7 @@ use simpleharness_ui::details::{
   Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, column,
 };
 use simpleharness_ui::pane::{GoesOn, Helper, Stands, Task};
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
 
@@ -179,6 +179,7 @@ fn details_say_what_was_pressed() {
       servers(cards, &[("Figma", ServerState::NeedsSignIn { why: None })]).into(),
     ])
   });
+  screen.wait(TO_SEE_IT);
   for (id, press) in [
     ("project-folder", Press::Project),
     ("trusted-folders", Press::Project),

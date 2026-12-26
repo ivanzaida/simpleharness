@@ -22,6 +22,7 @@ use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;
 use crate::keys::{Covering, Keys, SignalId};
 use crate::rows::{Entry, cut, meant};
+use crate::sight::InPlace;
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type, height};
 
@@ -122,8 +123,19 @@ impl Handle {
   }
 
   /// It hangs from what is around the row: on an element with the open card of a long name lurq gives no menu the focus.
-  pub(crate) fn on_row(&self, name: &str, row: Entry) -> Column {
-    let row = row.on_click(self.turns(name));
+  pub(crate) fn on_row(&self, name: &str, row: Entry, place: &InPlace) -> Column {
+    let (open, own, turns) = (self.open.clone(), place.clone(), self.turns(name));
+    let presses = self.keys.presses().clone();
+    let row = row.in_place(place).on_click(move |event: MouseEvent| {
+      // One that is open closes with any press beside it, so also with this one.
+      match own.hears(&event) || open.get_untracked() {
+        true => turns(event),
+        false => {
+          event.prevent_default();
+          presses.was_not_meant();
+        }
+      }
+    });
     Column::new().ref_element(self.button.clone()).child(row)
   }
 

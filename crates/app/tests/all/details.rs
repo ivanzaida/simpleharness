@@ -1,4 +1,4 @@
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -239,6 +239,7 @@ fn details_open_what_stands_in_them() {
     ("tasks", Pane::Tasks { task: None }),
     ("task-2", Pane::Tasks { task: Some(2) }),
   ] {
+    screen.wait(TO_SEE_IT);
     screen.click(id);
     let panes = screen.desk.side.panes().get_untracked();
     assert!(panes.len() == 1 && panes[0].pane == pane, "{id}");

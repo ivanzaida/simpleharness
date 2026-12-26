@@ -23,6 +23,7 @@ const STEP: f32 = 20.0;
 pub(crate) struct Beside {
   window: WindowHandle,
   frame: ElementRef,
+  content: ElementRef,
   room: Signal<Room>,
 }
 
@@ -50,7 +51,12 @@ impl Beside {
       let (window, room) = (window.clone(), room.clone());
       move |frame| set(&room, Room::of(frame, window.info().logical_width()))
     });
-    let beside = Self { window, frame, room };
+    let beside = Self {
+      window,
+      frame,
+      content: ElementRef::new(),
+      room,
+    };
     ctx.provide(beside.clone());
     beside
   }
@@ -61,6 +67,11 @@ impl Beside {
 
   pub fn frame(&self) -> ElementRef {
     self.frame.clone()
+  }
+
+  /// What scrolls in the frame. Without it the rows count as not scrolled.
+  pub fn content(&self) -> &ElementRef {
+    &self.content
   }
 
   pub fn room(&self) -> Room {

@@ -1,4 +1,5 @@
 {
+  "and_not_committed": "{{stands}}, {{files}}",
   "being_made": "being made",
   "commits": {
     "one": "{{count}} commit",
@@ -19,6 +20,7 @@
   "open_folder": "Open folder",
   "read_as": "Branch {{branch}}",
   "remove": "Remove worktree",
+  "removed": "removed",
   "restore": "Restore",
   "restore_it": "Restore the worktree {{branch}}",
   "show_changes": "Show changes",

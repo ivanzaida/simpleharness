@@ -47,6 +47,9 @@ pub enum Need {
     /// Empty if a program is started without one, as a command in JavaScript does it.
     shell: String,
     folder: String,
+    /// The one in which whoever asks works, which for a helper can be a worktree of its own.
+    #[serde(default)]
+    is_own_folder: bool,
     background: bool,
   },
   Input {
