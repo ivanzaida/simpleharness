@@ -1,9 +1,13 @@
+use std::sync::Arc;
+
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{Effect, Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::Now;
+use simpleharness_link::commands::Command;
 use simpleharness_link::server::ServerState;
 use simpleharness_link::settings::Account;
 use simpleharness_link::tools::BUILT_IN;
@@ -19,8 +23,10 @@ use crate::chat::mode_menu::{ModeMenu, ModeMenuProps};
 use crate::chat::models::instead::{how_much, trouble_of};
 use crate::chat::project_menu::{ProjectMenu, ProjectMenuProps};
 use crate::chat::servers_menu::{ServersMenu, ServersMenuProps};
+use crate::chat::slash;
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat, Opening, Room};
+use crate::story::{Became, Key, Line, Says};
 
 #[derive(Clone, PartialEq)]
 pub struct UnderBoxProps {
@@ -43,8 +49,29 @@ impl Component for UnderBox {
   }
 }
 
+#[derive(Clone, Default)]
+struct Menus {
+  accounts: Option<Handle>,
+  modes: Option<Handle>,
+}
+
+fn menus(chat: &OpenChat) -> Signal<Menus> {
+  chat.own(Key::Entry(0))
+}
+
+pub fn open_modes(chat: &OpenChat) {
+  let modes = menus(chat).with_untracked(|menus| menus.modes.clone());
+  modes.iter().for_each(Handle::open);
+}
+
+pub fn open_accounts(chat: &OpenChat) {
+  let accounts = menus(chat).with_untracked(|menus| menus.accounts.clone());
+  accounts.iter().for_each(Handle::open);
+}
+
 struct OfChat {
   desk: Desk,
+  chat: OpenChat,
   project_menu: Handle,
   account_menu: Handle,
   mode_menu: Handle,
@@ -54,6 +81,7 @@ struct OfChat {
   mode: Memo<Mode>,
   tools_on: Memo<usize>,
   short: Signal<Option<Room>>,
+  plans_first: Signal<bool>,
   _closes: Effect,
   _asks: Effect,
 }
@@ -87,6 +115,12 @@ impl Component for OfChat {
       let (desk, chat, short) = (desk.clone(), chat.clone(), short.clone());
       move || set(&short, gets_short(&desk, &chat))
     });
+    // No memo either: what stands in the box is another draft while a message is edited.
+    let plans_first = ctx.signal(false);
+    ctx.on_effect({
+      let (chat, plans_first) = (chat.clone(), plans_first.clone());
+      move || set(&plans_first, slash::plans_first(&chat) || waits_for_a_plan(&chat))
+    });
     let project = {
       let (settings, project) = (desk.known.settings().clone(), chat.project.clone());
       ctx.memo(move || {
@@ -105,7 +139,7 @@ impl Component for OfChat {
       })
     };
     let mode = {
-      let known = desk.known.clone();
+      let (known, chat) = (desk.known.clone(), chat.clone());
       ctx.memo(move || {
         follow(&known, &chat);
         chat.mode()
@@ -116,8 +150,13 @@ impl Component for OfChat {
       ctx.memo(move || tools_on(&known))
     };
     let [project_menu, account_menu, mode_menu, servers_menu] = menus;
+    self::menus(&chat).set(Menus {
+      accounts: Some(account_menu.clone()),
+      modes: Some(mode_menu.clone()),
+    });
     Self {
       desk,
+      chat,
       project_menu,
       account_menu,
       mode_menu,
@@ -127,13 +166,21 @@ impl Component for OfChat {
       mode,
       tools_on,
       short,
+      plans_first,
       _closes: closes,
       _asks: asks,
     }
   }
 
+  fn on_unmounted(&self) {
+    let menus = menus(&self.chat);
+    if menus.with_untracked(|menus| menus.modes.as_ref() == Some(&self.mode_menu)) {
+      menus.set(Menus::default());
+    }
+  }
+
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let chat = ctx.props::<UnderBoxProps>().chat.clone();
+    let chat = self.chat.clone();
     let is_new = chat.number.get().is_none();
     let project = match self.project.get() {
       Some(name) => name,
@@ -158,6 +205,7 @@ impl Component for OfChat {
       }),
       account: account.map(|account| account.name),
       mode: self.mode.get(),
+      plans_first: self.plans_first.get(),
       mode_menu: Some(self.mode_menu.clone()),
       tools_on: self.tools_on.get(),
       tools_menu: Some(self.servers_menu.clone()),
@@ -189,6 +237,42 @@ impl Component for OfChat {
       .child(ctx.mount_keyed::<ModeMenu>("mode-menu", mode_menu))
       .child(ctx.mount_keyed::<ServersMenu>("servers-menu", servers_menu))
   }
+}
+
+fn waits_for_a_plan(chat: &OpenChat) -> bool {
+  let works = chat.listed.with(|listed| {
+    let now = listed.as_ref().map(|listed| listed.chat.now);
+    now.is_some_and(|now| now != Now::Idle)
+  });
+  works && chat.lines.with(|lines| wants_a_plan(lines))
+}
+
+/// As the runner decides it. A turn can also begin without a message of yours, when one is tried again or an agent is woken.
+fn wants_a_plan(lines: &[Arc<Line>]) -> bool {
+  let mut is_an_earlier_turn = false;
+  for line in lines.iter().rev() {
+    match (&line.says, line.key) {
+      (Says::Agent { .. }, Key::Entry(_)) => is_an_earlier_turn = true,
+      (Says::ProposedPlan(plan), _) => match plan.became {
+        Became::Approved => return false,
+        // For the rest of that turn it still holds.
+        Became::Dropped if is_an_earlier_turn => return false,
+        _ => {}
+      },
+      // That is no turn, and no tool runs in it.
+      (Says::Compacts(compacts), _) if compacts.became.is_none() => return false,
+      (
+        Says::You {
+          is_meanwhile: false,
+          command,
+          ..
+        },
+        _,
+      ) => return *command == Some(Command::Plan),
+      _ => {}
+    }
+  }
+  false
 }
 
 /// A memo follows only what its first run has read, and `goes_with` and `mode` stop reading at the first that decides.

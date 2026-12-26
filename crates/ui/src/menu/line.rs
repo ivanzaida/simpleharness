@@ -31,12 +31,16 @@ pub(crate) const HELPS: &str = "helps";
 pub(crate) const STILL: &str = "still";
 pub(crate) const TYPED: &str = "typed";
 pub(crate) const BEGINS: &str = "begins";
+pub(crate) const STARTS: &str = "starts";
+pub(crate) const NOT_DIMMED: &str = "not-dimmed";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
 const WHY: &str = "why";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 10] = [CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, HELPS, STILL, TYPED, BEGINS];
+pub(crate) const TOLD: [&str; 11] = [
+  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, HELPS, STILL, TYPED, BEGINS, STARTS,
+];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
 pub trait Line {
@@ -44,7 +48,10 @@ pub trait Line {
   fn named(self, detail: &str) -> Self;
   /// Said right after the name.
   fn beside(self, detail: &str) -> Self;
+  /// As [`Self::beside`], for what is long: it is cut before the name is.
+  fn says(self, words: &str) -> Self;
   fn trouble(self, detail: &str) -> Self;
+  fn not_now(self, why: &str) -> Self;
   /// For what can be chosen but will not do now, such as an account at its limit.
   fn quiet(self) -> Self;
   /// The whole line turns it. It leaves the menu open.
@@ -73,8 +80,29 @@ impl Line for MenuItem {
     )
   }
 
+  fn says(self, words: &str) -> Self {
+    if words.is_empty() {
+      return self;
+    }
+    let says = Row::new()
+      .min_width(0.0)
+      .flex_shrink(1.0)
+      // Before the name, which is cut in the order 0.
+      .shrink_order(-1)
+      .shrink_limit(ShrinkLimit::MinSize)
+      .padding_right(Space::Xl)
+      .describe("a11y_role", "note")
+      .describe("a11y_name", words)
+      .child(cut(words, Type::Label).color(Shade::Soft).tip(Tip::Never));
+    self.content(says)
+  }
+
   fn trouble(self, detail: &str) -> Self {
     self.detail(detail).state(TROUBLE, true)
+  }
+
+  fn not_now(self, why: &str) -> Self {
+    self.unavailable(why).quiet().state(NOT_DIMMED, true)
   }
 
   fn quiet(self) -> Self {
@@ -110,7 +138,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   }
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(OPENS));
-  let (is_still, is_typed, begins) = (is(STILL), is(TYPED), is(BEGINS));
+  let (is_still, is_typed, begins, starts) = (is(STILL), is(TYPED), is(BEGINS), is(STARTS));
   let typed = if is_typed { line.detail.take() } else { None };
   let helps = (is(HELPS) && !line.disabled).then(Given::default);
   if let Some(helps) = &helps {
@@ -234,6 +262,9 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   if let Some(detail) = &line.detail {
     root = root.describe("a11y_description", detail.clone());
   }
+  if line.disabled {
+    root = root.describe("a11y_disabled", "true");
+  }
   let root = match (is_still, is_typed) {
     // It can still be given the focus, but the pointer finds only the field in it.
     (true, true) => root.hit_test(HitTestBehavior::ContentOnly),
@@ -244,7 +275,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     Some(helps) => helped(root, parts, helps).with_children(turns),
     None => root.with_children(parts),
   };
-  let root = root.autofocus(is_chosen);
+  let root = root.autofocus(starts || is_chosen && !line.disabled);
   let whole = Column::new()
     .align_items(Alignment::Stretch)
     .with_children(hears)

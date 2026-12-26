@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter::once;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use simpleharness_ui::signals::set;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
+use crate::known::changing::Changing;
 use crate::known::chats::Unsent;
 use crate::known::connection::{No, asking};
 use crate::known::{Inner, Known, Seen, WindowPlace, accounts, chats, lock};
@@ -22,6 +24,7 @@ const PAUSE: Duration = Duration::from_secs(1);
 /// The runner takes no more than this.
 const ROOM: usize = 64 * 1024;
 const USED: usize = 50;
+const USED_SKILLS: usize = 20;
 
 #[derive(Default)]
 pub struct Saver {
@@ -53,6 +56,8 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   used: Vec<With>,
   #[serde(deserialize_with = "or_none")]
+  skills_used: Vec<String>,
+  #[serde(deserialize_with = "or_none")]
   typed: BTreeMap<String, Vec<String>>,
   #[serde(deserialize_with = "or_none")]
   unsent: BTreeMap<ChatId, String>,
@@ -61,9 +66,17 @@ pub struct Kept {
   #[serde(deserialize_with = "or_none")]
   unsent_new_in: Option<String>,
   #[serde(deserialize_with = "or_none")]
+  changing: BTreeMap<ChatId, Vec<Changing>>,
+  #[serde(deserialize_with = "or_none")]
   tried: BTreeSet<String>,
   #[serde(deserialize_with = "or_none")]
   taken_back: BTreeSet<ChatId>,
+}
+
+enum Written {
+  InChat(ChatId),
+  Changed(ChatId),
+  New,
 }
 
 fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(from: D) -> Result<T, D::Error> {
@@ -103,10 +116,12 @@ impl Kept {
       seen: Some(seen),
       folded: BTreeSet::clone(&remembered.folded.get_untracked()),
       used: remembered.used.get_untracked().to_vec(),
+      skills_used: remembered.files_of_skills_used.get_untracked().to_vec(),
       typed: BTreeMap::clone(&remembered.typed.get_untracked()),
       unsent: unsent.in_begun,
       unsent_new: unsent.in_new,
       unsent_new_in: unsent.project_of_new,
+      changing: unsent.changing,
       tried: accounts::tried(known),
       taken_back: chats::taken_back(known),
     }
@@ -122,18 +137,20 @@ impl Kept {
   }
 
   fn leave_out(&mut self) -> bool {
-    let longest = self.unsent.iter().max_by_key(|(_, text)| text.len());
-    let longest = longest.map(|(id, text)| (*id, text.len()));
-    match longest {
-      Some((id, length)) if length > self.unsent_new.len() => {
-        self.unsent.remove(&id);
-        return true;
+    let unsent = self.unsent.iter().map(|(id, text)| (text.len(), Written::InChat(*id)));
+    let changing = self.changing.iter().map(|(id, all)| {
+      let length = all.iter().map(Changing::length).sum();
+      (length, Written::Changed(*id))
+    });
+    let new = once((self.unsent_new.len(), Written::New));
+    let longest = unsent.chain(changing).chain(new).max_by_key(|(length, _)| *length);
+    if let Some((_, longest)) = longest.filter(|(length, _)| *length > 0) {
+      match longest {
+        Written::InChat(id) => drop(self.unsent.remove(&id)),
+        Written::Changed(id) => drop(self.changing.remove(&id)),
+        Written::New => self.unsent_new.clear(),
       }
-      _ if !self.unsent_new.is_empty() => {
-        self.unsent_new.clear();
-        return true;
-      }
-      _ => {}
+      return true;
     }
     if let Some(seen) = &mut self.seen
       && !seen.chats.is_empty()
@@ -145,7 +162,10 @@ impl Kept {
       seen.chats.retain(|_, seen| *seen > all_before);
       return true;
     }
-    self.used.pop().is_some() || self.typed.pop_first().is_some() || self.folded.pop_first().is_some()
+    self.used.pop().is_some()
+      || self.skills_used.pop().is_some()
+      || self.typed.pop_first().is_some()
+      || self.folded.pop_first().is_some()
   }
 }
 
@@ -170,11 +190,13 @@ pub fn begin(known: &Known, kept: Kept) {
   set(&remembered.seen, Arc::new(seen));
   set(&remembered.folded, Arc::new(kept.folded));
   set(&remembered.used, kept.used.into());
+  set(&remembered.files_of_skills_used, kept.skills_used.into());
   set(&remembered.typed, Arc::new(kept.typed));
   let unsent = Unsent {
     in_new: kept.unsent_new,
     project_of_new: kept.unsent_new_in,
     in_begun: kept.unsent,
+    changing: kept.changing,
   };
   chats::write_unsent(known, unsent);
 
@@ -239,6 +261,7 @@ fn watch(known: &Known) -> Effect {
     remembered.seen.with(|_| ());
     remembered.folded.with(|_| ());
     remembered.used.with(|_| ());
+    remembered.files_of_skills_used.with(|_| ());
     remembered.typed.with(|_| ());
     let shown = inner.shown.get();
     shown.draft.text.with(|_| ());
@@ -316,5 +339,12 @@ pub fn uses(known: &Known, with: With) {
     let is_other = |other: &&With| (&other.account, &other.model) != (&with.account, &with.model);
     let others = used.iter().filter(is_other).cloned();
     *used = [with.clone()].into_iter().chain(others).take(USED).collect();
+  });
+}
+
+pub fn uses_skill(known: &Known, file: String) {
+  known.0.remembered.files_of_skills_used.update(|used| {
+    let others = used.iter().filter(|other| **other != file).cloned();
+    *used = [file.clone()].into_iter().chain(others).take(USED_SKILLS).collect();
   });
 }

@@ -1,0 +1,117 @@
+use std::sync::Arc;
+
+use lurq::core::Signal;
+use simpleharness_link::commands::{Command, Offered};
+use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_ui::signals::until;
+
+use super::picked;
+use crate::desk::Desk;
+use crate::known::OpenChat;
+use crate::story::Key;
+
+#[derive(Default)]
+pub struct Skills {
+  project: Option<String>,
+  all: Arc<[Skill]>,
+  /// The runner looks for them anew each time. One that is new is missing here until it has answered.
+  is_asked: bool,
+  has_changed_the_project: bool,
+}
+
+/// In small letters beforehand, for all are looked through with each letter that is typed.
+pub struct Skill {
+  pub offered: Offered,
+  pub name_in_small: String,
+  pub says_in_small: String,
+}
+
+impl Skill {
+  fn new(offered: Offered) -> Self {
+    Self {
+      name_in_small: offered.name.to_lowercase(),
+      says_in_small: offered.description.to_lowercase(),
+      offered,
+    }
+  }
+
+  pub fn can_be_used(&self) -> bool {
+    self.offered.why_not.is_none()
+  }
+
+  pub fn command(&self) -> Command {
+    Command::Skill {
+      name: self.offered.name.clone(),
+      file: self.offered.file.clone(),
+    }
+  }
+}
+
+impl Skills {
+  pub fn with(chat: &OpenChat) -> Signal<Self> {
+    chat.own(Key::Entry(0))
+  }
+
+  pub fn all(&self) -> &Arc<[Skill]> {
+    &self.all
+  }
+
+  pub fn is_asked(&self) -> bool {
+    self.is_asked
+  }
+}
+
+pub fn ask(desk: &Desk, chat: &OpenChat, only_if_unknown: bool) {
+  let Some(project) = chat.project.get_untracked() else {
+    return;
+  };
+  let skills = Skills::with(chat);
+  let (is_new, is_asked) = skills.with_untracked(|skills| (skills.project.as_ref() != Some(&project), skills.is_asked));
+  if !is_new && (only_if_unknown || is_asked) {
+    return;
+  }
+  skills.update(|skills| {
+    if is_new {
+      skills.all = Arc::default();
+      skills.has_changed_the_project |= skills.project.replace(project.clone()).is_some();
+    }
+    skills.is_asked = true;
+  });
+  let (known, chat) = (desk.known.clone(), chat.clone());
+  desk.runtime().spawn(async move {
+    let all: Option<Arc<[Skill]>> = match known.ask(Ask::Commands(project.clone())).await {
+      Ok(Reply::Commands(mut all)) => {
+        // Nobody could answer the question before the first run of one. Task 110 takes this line out.
+        all.retain(|one| !one.is_script);
+        Some(all.into_iter().map(Skill::new).collect())
+      }
+      _ => None,
+    };
+    // The new chat can have gone into another project meanwhile.
+    let is_still_in_it = |skills: &Skills| skills.project.as_ref() == Some(&project);
+    if skills.with_untracked(|skills| is_still_in_it(skills) && skills.has_changed_the_project) {
+      // Before the list is there, for a message can wait for that.
+      picked::forgets_all_but(&chat, all.as_deref().unwrap_or_default());
+    }
+    skills.update(|skills| {
+      if is_still_in_it(skills) {
+        (skills.is_asked, skills.has_changed_the_project) = (false, false);
+        skills.all = all.unwrap_or_else(|| skills.all.clone());
+      }
+    });
+  });
+}
+
+/// Until the list of the new project is there, nobody knows whether what was picked is in it as well.
+pub fn may_be_of_another_project(chat: &OpenChat) -> bool {
+  let project = chat.project.get_untracked();
+  Skills::with(chat).with_untracked(|skills| {
+    let is_of_another = skills.project.is_some() && skills.project != project;
+    is_of_another || skills.has_changed_the_project
+  })
+}
+
+pub fn once_told(chat: &OpenChat) -> impl Future<Output = ()> + Send + use<> {
+  let skills = Skills::with(chat);
+  async move { until(&skills, |skills| !skills.is_asked).await }
+}

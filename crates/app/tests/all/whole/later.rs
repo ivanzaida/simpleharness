@@ -30,6 +30,14 @@ fn the_clocks_of_both_go_on(computer: &Computer, window: &mut Window, before: &m
   window.wait(Duration::from_secs(minutes * 60));
 }
 
+fn changes(window: &mut Window, planned: &str) {
+  window.press(&format!("{planned}-change"));
+  window.awaits_id("message-editing");
+  window.awaits_that_it_is_gone(planned);
+  window.wait(DOUBLE);
+  window.types("message-text", CHANGED);
+}
+
 #[test]
 fn whole_message_is_planned_changed_sent_at_its_time_and_missed_without_a_runner() {
   with_both_hands(|hands| {
@@ -84,6 +92,44 @@ fn whole_message_is_planned_changed_sent_at_its_time_and_missed_without_a_runner
     window.awaits_the_end();
     window.press(&format!("{series}-remove"));
     window.awaits_that_it_is_gone(&series);
+  });
+}
+
+#[test]
+fn whole_message_is_still_being_changed_when_the_window_is_opened_again() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    opens_the_menu(&mut window, FIRST);
+    window.picks_in_it("message-later-hour");
+    let first = row(&mut window, FIRST);
+    changes(&mut window, &first);
+    window.closes_without_a_question();
+
+    let mut window = Window::open(&computer, hands);
+    window.until("it is in the box again", |own| own.value("message-text") == CHANGED);
+    window.until("it can be sent", |own| own.desk.known.is_there());
+    window.key("Enter");
+    row(&mut window, CHANGED);
+    window.awaits_that_it_is_gone("message-editing");
+
+    window.wait(DOUBLE);
+    window.says(TO_ITSELF);
+    for _ in 0..2 {
+      window.allows();
+    }
+    window.awaits_the_end();
+    let of_the_agent = row(&mut window, "whether the timetable is still the same");
+    changes(&mut window, &of_the_agent);
+    window.closes(|window| window.press("closing-stop"));
+
+    let mut window = Window::open(&computer, hands);
+    window.until("it is in the box again", |own| own.value("message-text") == CHANGED);
+    assert!(window.is_there("message-editing"));
+    window.press("message-stop-editing");
+    row(&mut window, "whether the timetable is still the same");
+    window.awaits_that_it_is_gone("message-editing");
+    window.closes(|window| window.press("closing-stop"));
   });
 }
 
