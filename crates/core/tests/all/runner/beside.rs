@@ -39,6 +39,7 @@ fn page() -> PageNow {
     address: Url::parse(HOME).unwrap(),
     title: "Ferry times".into(),
     let_in: false,
+    by_way_of: Vec::new(),
     problems: Vec::new(),
     happened: Vec::new(),
   }

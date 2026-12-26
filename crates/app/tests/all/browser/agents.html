@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Import</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; background: #fcfcfa; color: #1c1c1a; height: 2000px }
+  body > * { position: absolute; left: 24px; width: 220px; height: 32px; box-sizing: border-box }
+</style>
+<input style="top: 20px" id="who" aria-label="Name" placeholder="Name">
+<input style="top: 70px" id="word" type="password" aria-label="Password">
+<button style="top: 70px; left: 260px" onclick="word.type = 'text'">Show it</button>
+<input style="top: 120px" id="code" autocomplete="one-time-code" aria-label="Code">
+<input style="top: 170px" id="twin" aria-label="Twin">
+<select style="top: 220px" id="port" aria-label="Port"><option>Harbour<option value="s">Skerry</select>
+<input style="top: 270px" id="day" type="date" aria-label="Day">
+<button style="top: 320px" onclick="saved.textContent = `Saved ${who.value} ${port.value} ${day.value}`">Save</button>
+<div style="top: 370px" id="saved"></div>
+<a style="top: 420px" href="/fares">Fares</a>
+<button style="top: 470px" onclick="told.textContent = confirm('Import 128 rows?') ? 'yes' : 'no'">Confirm</button>
+<div style="top: 470px; left: 260px" id="told"></div>
+<button style="top: 520px" onclick="window.open('/opened')">Window</button>
+<a style="top: 570px" href="/file">The timetable</a>
+<input style="top: 620px" type="file" aria-label="File">
+<button style="top: 720px" onclick="navigator.geolocation.getCurrentPosition(() => {})">Where am I</button>
+<label style="top: 770px">Choose a file<input type="file" hidden></label>
+<a style="top: 670px" href="mailto:kim@ferries.example">Mail</a>
+<div style="top: 1500px">Far below</div>
+<script>
+  word.oninput = () => { twin.value = word.value; saved.textContent = `You typed ${word.value}`; console.error(`typed ${word.value}`) };
+</script>

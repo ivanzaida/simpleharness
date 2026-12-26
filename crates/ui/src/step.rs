@@ -102,6 +102,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       lines: None,
       result: None,
       opens: Opens::Nothing,
+      is_untimed: false,
       link_in_pane: false,
       on_press: None,
       on_link: None,
@@ -136,6 +137,12 @@ impl Step {
   pub fn opens(mut self, opens: Opens, on_press: Arc<dyn Fn() + Send + Sync>) -> Self {
     self.line.opens = opens;
     self.line.on_press = (opens != Opens::Nothing).then_some(on_press);
+    self
+  }
+
+  /// While it runs. What the person takes for something is not counted.
+  pub fn untimed(mut self) -> Self {
+    self.line.is_untimed = true;
     self
   }
 
@@ -179,6 +186,7 @@ struct Line {
   lines: Option<Lines>,
   result: Option<String>,
   opens: Opens,
+  is_untimed: bool,
   link_in_pane: bool,
   on_press: Option<Arc<dyn Fn() + Send + Sync>>,
   on_link: Option<Arc<dyn Fn(usize) + Send + Sync>>,
@@ -188,7 +196,7 @@ impl PartialEq for Line {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
       && (self.lines, &self.result) == (other.lines, &other.result)
-      && (self.opens, self.link_in_pane) == (other.opens, other.link_in_pane)
+      && (self.opens, self.is_untimed, self.link_in_pane) == (other.opens, other.is_untimed, other.link_in_pane)
       && is_same(self.on_press.as_ref(), other.on_press.as_ref())
       && is_same(self.on_link.as_ref(), other.on_link.as_ref())
   }
@@ -218,6 +226,7 @@ impl Line {
 
   fn note(&self, ctx: &mut Ctx) -> Option<Element> {
     let (after, shade) = match self.state {
+      State::Running { .. } if self.is_untimed => (None, Shade::Soft),
       State::Running { since } => {
         let counts = Counts::Up {
           since,

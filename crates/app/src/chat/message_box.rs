@@ -194,19 +194,16 @@ impl MessageBox {
     }
     let waits = match chat.asked.get().first().map(|asked| &asked.question) {
       Some(Question::Choices(_)) => return words.t("message_box.answer_above"),
-      Some(Question::Approval(_) | Question::Plan(_) | Question::InPage(_)) => true,
-      None => false,
+      Some(Question::Approval(_) | Question::Plan(_)) => "message_box.waits",
+      Some(Question::InPage(_)) => "message_box.waits_in_browser",
+      None => "message_box.works",
     };
     let answers = || chat.answers.with(|by| by.as_ref().map(|by| by.agent.clone()));
     // Unknown only until the chat has been read.
     let Some(agent) = self.agent_that_sums_up.get().or_else(answers) else {
       return Arc::default();
     };
-    let agent = [("agent", agent)];
-    match waits {
-      true => words.t_args("message_box.waits", agent),
-      false => words.t_args("message_box.works", agent),
-    }
+    words.t_args(waits, [("agent", agent)])
   }
 
   fn sees_no_pictures(&self) -> bool {

@@ -439,6 +439,7 @@ fn message_from_a_page_arrives_whole() {
     address: there.clone(),
     title: "Harbour office".into(),
     let_in: true,
+    by_way_of: vec!["https://login.example".into()],
     problems: vec![Problem {
       number: 9,
       site: "https://harbour-office.example".into(),
@@ -450,6 +451,7 @@ fn message_from_a_page_arrives_whole() {
       happened(Refused::Window(there.clone())),
       happened(Refused::Download(there.clone())),
       happened(Refused::Program(address("mailto:a@b.example"))),
+      happened(Refused::Site("https://login.example".into())),
     ],
   };
   let answers = [
@@ -472,7 +474,11 @@ fn message_from_a_page_arrives_whole() {
     Err(WhyNot::Closed),
     Err(WhyNot::OnlyTheirs),
     Err(WhyNot::OnlyTheyClose),
-    Err(WhyNot::Elsewhere(there)),
+    Err(WhyNot::Elsewhere {
+      address: there,
+      by_way_of: vec!["https://login.example".into()],
+    }),
+    Err(WhyNot::Unclear),
     Err(WhyNot::TooLate),
     Err(WhyNot::Failed("There is no \"Save\".".into())),
   ];

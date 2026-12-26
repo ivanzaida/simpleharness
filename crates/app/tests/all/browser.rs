@@ -1,5 +1,6 @@
-mod real;
-mod site;
+pub mod agents;
+pub mod real;
+pub mod site;
 
 use std::sync::Arc;
 use std::time::Duration;

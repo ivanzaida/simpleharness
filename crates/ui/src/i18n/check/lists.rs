@@ -1,3 +1,6 @@
+/// What a model reads, which is English whatever language the window has, and what is called in a page.
+pub(super) const FOR_NO_PERSON: &[&str] = &["app/src/web/agent/words.rs", "app/src/web/system/inside.rs"];
+
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/approval.rs", &["approval"]),
   ("app/src/chat/approval/words.rs", &["PowerShell"]),
@@ -37,7 +40,12 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/story/steps/words.rs",
     &["*** Delete File: ", "*** Update File: ", "*** Add File: "],
   ),
+  ("app/src/web/agent/secrets.rs", &["Secrets"]),
   ("app/src/web/rules.rs", &["yours"]),
+  (
+    "app/src/web/system/complaints.rs",
+    &["Uncaught in a promise", "Uncaught"],
+  ),
   (
     "app/src/web/system/installed.rs",
     &[

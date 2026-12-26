@@ -1,3 +1,5 @@
+mod agent;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -10,6 +12,7 @@ use lurq::core::{ElementRef, Ref};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::{Covering, Keys};
 use simpleharness_ui::pane::{Heading, pane};
@@ -17,11 +20,12 @@ use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
 use url::Url;
 
+use self::agent::{AsksToClose, OfAgent, OverPage};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::panes::{OnePaneProps, Top};
-use crate::web::pages::{OfChat, Tab};
+use crate::web::pages::{SignInLasts, OfChat, Tab};
 use crate::web::{Missing, Page, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -35,9 +39,20 @@ pub fn name_of(title: &str, whole_address: &str) -> Option<Arc<str>> {
   (!address.is_empty()).then(|| address.into())
 }
 
+/// Whoever calls this in `render` renders again when it changes.
+pub fn who_is_in(page: &dyn Page) -> Who {
+  let shown = page.hands().shown();
+  match (shown.agent.get(), shown.is_shared.get()) {
+    (Some(agent), _) => Who::Agent(agent),
+    (None, true) => Who::YouAndAgents,
+    (None, false) => Who::You,
+  }
+}
+
 pub struct Browser {
   top: Top,
   of: Arc<OfChat>,
+  clock: Clock,
   asked: Ref<Asked>,
   opens: Arc<dyn Fn(Arc<str>) + Send + Sync>,
 }
@@ -60,6 +75,7 @@ impl Component for Browser {
     };
     Self {
       top: Top::new(&desk, &Pane::Browser),
+      clock: desk.clock.clone(),
       of,
       asked: ctx.create_ref(Asked::default()),
       opens: Arc::new(opens),
@@ -90,6 +106,7 @@ impl Component for Browser {
       number: front,
       is_refused: tab.as_ref().is_some_and(|tab| tab.is_refused),
       is_only_one: tabs.len() == 1,
+      lasts: tab.as_ref().map(Tab::lasts).unwrap_or_default(),
       asks_for_focus: if asked.tab == front { asked.number } else { 0 },
       page: page.clone(),
       of_chat,
@@ -107,15 +124,35 @@ impl Component for Browser {
       (None, None) => Element::from(NewPage {
         running: Arc::default(),
         before: Arc::default(),
-        has_agents: false,
+        has_agents: true,
         on_press: self.opens.clone(),
       }),
     };
-    let row = ctx.mount_keyed::<Address>(&format!("address-{front}"), row);
+    let of_agent = page
+      .as_ref()
+      .map(|_| ctx.mount_keyed::<OfAgent>(&format!("agent-{page_number}"), row.clone()));
+    let address = ctx.mount_keyed::<Address>(&format!("address-{front}"), row);
+    let types = {
+      let (of, clock) = (self.of.clone(), self.clock.clone());
+      move |event: KeyboardEvent| {
+        // Not the keys that lead through the row, such as Tab.
+        let writes = event.key.chars().count() == 1 || matches!(&*event.key, "Backspace" | "Delete" | "Process");
+        if event.focus_within && writes {
+          of.is_typed_in(clock.passed());
+        }
+      }
+    };
     let holds = Column::new()
       .size(ALL, ALL)
       .with_children(strip)
-      .child(row)
+      .child(
+        Column::new()
+          .width(ALL)
+          .flex_shrink(0.0)
+          .on_key_down(types)
+          .child(address),
+      )
+      .with_children(of_agent)
       .child(Column::new().width(ALL).flex(1.0).min_height(0.0).child(below));
     pane(heading).below(holds)
   }
@@ -145,7 +182,7 @@ impl Component for Strip {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<OfChatProps>().chat.clone());
     let on_press = move |press| match press {
       OnTab::Front(number) => desk.pages.bring_to_front(&chat, number),
-      OnTab::Close(number) => desk.pages.close(&chat, number),
+      OnTab::Close(number) => _ = desk.pages.close(&chat, number, false),
     };
     Self {
       on_press: Arc::new(on_press),
@@ -160,7 +197,7 @@ impl Component for Strip {
       name: page
         .as_ref()
         .and_then(|page| name_of(&page.title().get(), &page.address().get())),
-      who: Who::You,
+      who: page.as_ref().map_or(Who::You, |page| who_is_in(&**page)),
     });
     Tabs {
       tabs: shown.collect(),
@@ -174,6 +211,7 @@ impl Component for Strip {
 struct OnePage {
   number: u64,
   page: Option<Arc<dyn Page>>,
+  lasts: SignInLasts,
   is_refused: bool,
   is_only_one: bool,
   asks_for_focus: u64,
@@ -189,7 +227,7 @@ impl PartialEq for OnePage {
     };
     is_same
       && (self.number, self.is_refused, self.is_only_one) == (other.number, other.is_refused, other.is_only_one)
-      && (self.asks_for_focus, &self.of_chat) == (other.asks_for_focus, &other.of_chat)
+      && (self.asks_for_focus, self.lasts, &self.of_chat) == (other.asks_for_focus, other.lasts, &other.of_chat)
   }
 }
 
@@ -217,19 +255,26 @@ impl Component for Address {
         }
         (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
         (Press::Close, _) => {
-          desk.pages.close(&of_chat.chat, number);
           let is_pinned = desk.side.pinned().iter().any(|open| open.pane == Pane::Browser);
-          if !is_pinned {
+          let is_closed = desk.pages.close(&of_chat.chat, number, !is_pinned);
+          if is_closed && !is_pinned {
             desk.side.close(&Pane::Browser);
             desk.places.to_message_box();
           }
         }
         (_, None) => {}
-        (Press::Back, Some(page)) => page.back(),
-        (Press::Forward, Some(page)) => page.forward(),
-        (Press::Reload, Some(page)) => page.load_again(),
-        (Press::StopLoading, Some(page)) => page.stop(),
-        (Press::SignOut, Some(page)) => page.sign_out(),
+        (Press::Shares(shares), Some(_)) => desk.pages.shares(&of_chat.chat, number, shares),
+        (press @ (Press::Back | Press::Forward | Press::Reload | Press::StopLoading | Press::SignOut), Some(page)) => {
+          // It is the person who leads the page then, as with a press in it.
+          page.hands().is_touched();
+          match press {
+            Press::Back => page.back(),
+            Press::Forward => page.forward(),
+            Press::Reload => page.load_again(),
+            Press::StopLoading => page.stop(),
+            _ => page.sign_out(),
+          }
+        }
         (Press::OpenOutside, Some(page)) => {
           if let Ok(address) = Url::parse(&page.address().get_untracked()) {
             desk.show(&address);
@@ -238,7 +283,7 @@ impl Component for Address {
         (Press::CopyAddress, Some(page)) => {
           desk.window.copy_to_clipboard(page.address().get_untracked());
         }
-        (Press::Shares(_) | Press::ZoomIn | Press::ZoomOut, Some(_)) => {}
+        (Press::ZoomIn | Press::ZoomOut, Some(_)) => {}
       }
     };
     Self {
@@ -261,7 +306,7 @@ impl Component for Address {
       can_go_forward: page.is_some_and(|page| page.can_go_forward().get()),
       loads: page.is_some_and(|page| page.loads().get()),
       is_refused,
-      is_shared: None,
+      is_shared: page.map(|page| page.hands().shown().is_shared.get()),
       zoom_percent: None,
       can_be_closed: is_only_one && page.is_some(),
       asks_for_focus,
@@ -301,7 +346,7 @@ impl Component for Shown {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let OnePage { page, of_chat, .. } = ctx.props::<OnePage>().clone();
-    let Some(page) = page else { return Column::new() };
+    let Some(page) = page else { return Stack::new() };
     let begins = {
       let (page, is_in, of) = (page.clone(), self.is_in.clone(), of_chat.of.clone());
       move |event: KeyboardEvent| {
@@ -347,8 +392,19 @@ impl Component for Shown {
         false => event.pass_on(),
       }
     };
-    Column::new()
+    let touched = || {
+      let hands = page.hands().clone();
+      move || hands.is_touched()
+    };
+    let (presses, turns, begins_to_touch, touches, drops) = (touched(), touched(), touched(), touched(), touched());
+    let (types, lets_go) = (touched(), touched());
+    let over = ctx.mount_keyed::<OverPage>("over", PageProps(page.clone()));
+    let asks_to_close = ctx.mount_keyed::<AsksToClose>("closing", of_chat.clone());
+    // The next Tab would lead into the page below the question, which keeps all keys.
+    let is_asked_about = !of_chat.of.are_to_be_closed().is_empty();
+    let page = Column::new()
       .id("browser-page")
+      .inert(is_asked_about)
       .size(ALL, ALL)
       .on_history_back(steps(|page| page.back()))
       .on_history_forward(steps(|page| page.forward()))
@@ -358,14 +414,33 @@ impl Component for Shown {
         Stack::new()
           .size(ALL, ALL)
           .child(
+            // lurq_browser knows by itself when somebody does something in the page, but tells nobody.
             Row::new()
               .size(ALL, ALL)
               .ref_element(self.view.clone())
+              .on_mouse_down(move |_| presses())
+              .on_wheel(move |_| turns())
+              .on_touch_start(move |_| begins_to_touch())
+              .on_touch_move(move |_| touches())
+              .on_file_drop(move |_| drops())
+              .on_key_down(move |event: KeyboardEvent| {
+                if event.focus_within {
+                  types();
+                }
+              })
+              .on_key_up(move |event: KeyboardEvent| {
+                if event.focus_within {
+                  lets_go();
+                }
+              })
               .child(page.view()),
           )
-          .child(missing),
+          .child(missing)
+          .child(over),
       )
-      .child(ends)
+      .child(ends);
+    // Beside the page and not in it: a key for the question is none for the page.
+    Stack::new().size(ALL, ALL).child(page).child(asks_to_close)
   }
 
   fn on_unmounted(&self) {

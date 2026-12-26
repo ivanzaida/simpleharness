@@ -1,6 +1,9 @@
 // A form or a document can have fields with the names of properties, so these are read through their prototypes, and
 // elements of a frame are of other classes than ours, so they are known by their names.
-(() => {
+//
+// `pane` is for a page beside the chat. Its `isSecret` knows of a field what was so before this has come, and its `adds` gives
+// what only such a page can do.
+((pane = null) => {
   const MOST_LETTERS = 2_000_000;
   const MOST_NODES = 300_000;
   const MOST_MILLISECONDS = 4_000;
@@ -206,7 +209,7 @@
   const secrets = new WeakSet();
   const isSecret = (element) => {
     if (localName(element) !== "input") return false;
-    const known = element.type === "password" || /password|one-time-code/.test(attribute(element, "autocomplete") ?? "");
+    const known = element.type === "password" || pane?.isSecret(element) || /password|one-time-code/.test(attribute(element, "autocomplete") ?? "");
     if (known) secrets.add(element);
     return known || secrets.has(element);
   };
@@ -657,6 +660,7 @@
     return `${how}:\n${lines.join("\n")}`;
   };
 
+  const call = (name) => `\`${pane ? "" : "page."}${name}\``;
   const SELECTORS =
     "Take the number from `page.look()`, a selector of CSS such as `#save`, or words that stand there, as in `text=Save`.";
   const resolve = (target, was) => {
@@ -669,7 +673,7 @@
       if (one && !isGone(one)) return { element: one.element.deref() };
       const then = one ?? was;
       if (!then) {
-        return fault(`No control had the number ${target} the last time you looked. Call \`page.look()\` and take one from there.`);
+        return fault(`No control had the number ${target} the last time you looked. Call ${call("look()")} and take one from there.`);
       }
       const like = whole().controls.filter((now) => signature(now.kind, now.name) === signature(then.kind, then.name));
       const what = `${target} was ${then.kind}${then.name ? ` ${quoted(then.name, LONGEST_NAME)}` : ""}.`;
@@ -709,7 +713,7 @@
   };
   const isHidden = (element) => {
     const list = localName(element) === "option" ? closest(element, "select") : null;
-    if (list) return fault("It is an option of a list, and is chosen with `page.selectOption`.", describe(about(list)));
+    if (list) return fault(`It is an option of a list, and is chosen with ${call("selectOption")}.`, describe(about(list)));
     return fault("It is there but hidden, so nobody can press it. Do first what makes it appear.", describe(about(element)), true);
   };
 
@@ -772,11 +776,15 @@
     const element = labelOf(found)?.control ?? found;
     const tag = localName(element);
     const kinds = {
-      checkbox: "It is ticked with `page.click`.", radio: "It is chosen with `page.click`.",
-      file: "Files go into it with `page.setInputFiles`.",
-      color: "Set it with `page.evaluate`: give its `value`, and dispatch an `input` and a `change` event.",
+      checkbox: `It is ticked with ${call("click")}.`, radio: `It is chosen with ${call("click")}.`,
+      file: pane
+        ? "In a page beside the chat only the user gives a file: ask them with `ask`."
+        : "Files go into it with `page.setInputFiles`.",
+      color: pane
+        ? "In a page beside the chat only the user sets it: ask them with `ask`."
+        : "Set it with `page.evaluate`: give its `value`, and dispatch an `input` and a `change` event.",
     };
-    const how = tag === "select" ? "An option is chosen with `page.selectOption`." : (tag === "input" && kinds[element.type]) || "";
+    const how = tag === "select" ? `An option is chosen with ${call("selectOption")}.` : (tag === "input" && kinds[element.type]) || "";
     return fault(`That is no field to write into. ${how}`.trim(), describe(about(element)));
   };
 
@@ -854,7 +862,16 @@
     !(FRAMES.has(localName(element)) && documentIn(element));
 
   const meant = (target, was) => resolve(target, was);
+  const elementOf = (number) => {
+    const element = byNumber.get(number)?.element.deref();
+    return element && isInPage(element) ? element : null;
+  };
+  const added = pane?.adds({
+    about, allIn, bodyOf, cut, describe, documentIn, elementOf, fault, fieldOf, flat, isClosedFrame, isSecret, isVisible, localName,
+    look, matches, offsetOf, optionsOf, rectOf, roots, setValue,
+  });
   return {
+    ...added,
     begin(first) {
       keepSecrets();
       next = Math.max(next, first);
@@ -1053,4 +1070,4 @@
       }),
     now: () => ({ title: read(Document, "title")(document), address: location.href }),
   };
-})()
+})
