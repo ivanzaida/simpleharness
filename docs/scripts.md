@@ -295,8 +295,8 @@ or your project's, and ask.
 - **Going through lists**, those of numbers such as `Int32Array` too, is cut short: one with more places than fit into the 64 MB is
   refused, and what goes through a whole list, or through many as `concat` does, looks for a stop before each or at each place. Left are
   lists whose places take long themselves, for the long texts in them or for a long chain of prototypes behind them, a large object that
-  is copied again and again in one expression, `{ ...a, ...a }`, and a long list whose names are gone through again and again,
-  `for (const name in list)`. An object that a `Proxy` makes up has 1,000 names at most, for the engine compares each with all others.
+  is copied again and again, `{ ...a }`, and a long list whose names are gone through again and again, `for (const name in list)`.
+  An object that a `Proxy` makes up has 1,000 names at most, for the engine compares each with all others.
 - `import` of other files in the same folder and below it, `./lib/dates.js`. No npm, no Node, no `require`.
 - No `eval`, no `new Function`, no timers and no `console`. A command that waits for something that never comes ends with an error.
 - Plain JavaScript at first, with types for the editor from an `app.d.ts` that the app writes beside your scripts when you press "New command". TypeScript
