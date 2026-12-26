@@ -60,7 +60,7 @@ of_each_page! {
   dialogs settings accounts servers name_value
   code
   replies chat questions proposed_plan pictures message_box send_later waiting woken file_menu command_menu under_box approval
-  details pane helper_task marks
+  details pane browser helper_task marks
   title_bar sidebar settings_sidebar search
 }
 

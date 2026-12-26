@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod agent_menu;
 pub mod approval;
+pub mod browser;
 pub mod chat;
 pub mod code;
 pub mod colours;
@@ -77,7 +78,7 @@ pub static PAGES: [(&str, &[Page]); 8] = [
   ),
   (
     "Details and panes",
-    &[details::PAGE, pane::PAGE, helper_task::PAGE, marks::PAGE],
+    &[details::PAGE, pane::PAGE, browser::PAGE, helper_task::PAGE, marks::PAGE],
   ),
   (
     "Window",

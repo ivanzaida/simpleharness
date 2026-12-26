@@ -188,7 +188,7 @@ fn details_have_a_card_only_for_what_there_is() {
 
   stage.change(|world| world.servers = scene::world().servers);
   screen.awaits_id("servers");
-  let environment = screen.bounds("instructions");
+  let environment = screen.bounds("open-browser");
   let gap = screen.bounds("servers").y - environment.y - environment.height;
 
   stage.chat(CSV, |chat| chat.files.push(edited("src/main.rs", None)));

@@ -59,6 +59,7 @@ fn heading(id: &str, title: &str) -> Heading {
     title: title.to_owned(),
     note: None,
     lines: None,
+    adds: None,
     pin: Pin::Off,
     is_large: false,
     on_press: Arc::new(|_| {}),
@@ -100,6 +101,14 @@ fn headings() -> Shown {
         note: Some("not applied yet".to_owned()),
         pin: Pin::NotNow,
         ..changes
+      },
+    )
+    .within(
+      PANE,
+      "With something to add",
+      Heading {
+        adds: Some("New page".into()),
+        ..heading("browser", "Browser")
       },
     )
     .within(

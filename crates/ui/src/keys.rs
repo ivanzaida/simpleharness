@@ -70,6 +70,7 @@ impl Stroke {
 }
 
 type Handler = Arc<dyn Fn() -> bool + Send + Sync>;
+type HasKeys = Arc<dyn Fn(bool) -> bool + Send + Sync>;
 
 pub(crate) type SignalId = usize;
 
@@ -81,6 +82,7 @@ struct Inner {
   in_front: Signal<bool>,
   listeners: Mutex<Vec<(u64, Stroke, Handler)>>,
   menus: Mutex<Vec<(u64, Signal<bool>)>>,
+  others: Mutex<Vec<(u64, HasKeys)>>,
   next: AtomicU64,
   way: Mutex<Way>,
   presses: Presses,
@@ -93,6 +95,7 @@ struct Way {
   is_held: bool,
   were_last: bool,
   has_menu: bool,
+  is_for_another: bool,
   dialog: Option<u64>,
 }
 
@@ -103,6 +106,7 @@ impl Keys {
       in_front,
       listeners: Mutex::default(),
       menus: Mutex::default(),
+      others: Mutex::default(),
       next: AtomicU64::new(0),
       way: Mutex::default(),
       presses: Presses::default(),
@@ -159,6 +163,21 @@ impl Keys {
     }
   }
 
+  /// `has_keys` is told whether the focus is in something of ours.
+  pub fn yields_while(&self, has_keys: impl Fn(bool) -> bool + Send + Sync + 'static) -> Covering {
+    let number = self.0.next.fetch_add(1, Ordering::Relaxed);
+    lock(&self.0.others).push((number, Arc::new(has_keys)));
+    Covering {
+      number,
+      keys: self.clone(),
+    }
+  }
+
+  fn are_for_another(&self, has_ours_the_focus: bool) -> bool {
+    let others: Vec<HasKeys> = lock(&self.0.others).iter().map(|(_, has)| has.clone()).collect();
+    others.iter().any(|has_keys| has_keys(has_ours_the_focus))
+  }
+
   pub fn first(&self, window: Column) -> Column {
     let (pressed, released, own) = (self.clone(), self.clone(), self.clone());
     window
@@ -184,12 +203,14 @@ impl Keys {
     let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
     // For each key that is down when the window comes to the front winit makes up a press, and says only then that it is there.
     let is_made_up = !self.0.in_front.get_untracked();
+    let is_for_another = self.are_for_another(event.focus_within || dialog.is_some());
     let is_held = {
       let mut way = lock(&self.0.way);
       let was_down = !way.down.insert(place(event));
       way.is_held = was_down || is_made_up;
       way.were_last = true;
       way.has_menu = has_menu;
+      way.is_for_another = is_for_another;
       way.dialog = dialog.as_ref().map(Entered::number);
       way.is_held
     };
@@ -220,7 +241,7 @@ impl Keys {
     let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
     let is_for_what_is_there = {
       let way = lock(&self.0.way);
-      !way.is_held && !way.has_menu && way.dialog == dialog.as_ref().map(Entered::number)
+      !(way.is_held || way.has_menu || way.is_for_another) && way.dialog == dialog.as_ref().map(Entered::number)
     };
     if !is_for_what_is_there || has_menu || event.composing || event.default_prevented() {
       return;
@@ -282,6 +303,7 @@ pub struct Covering {
 impl Drop for Covering {
   fn drop(&mut self) {
     lock(&self.keys.0.menus).retain(|(number, _)| *number != self.number);
+    lock(&self.keys.0.others).retain(|(number, _)| *number != self.number);
   }
 }
 

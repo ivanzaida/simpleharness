@@ -39,6 +39,7 @@ pub fn watch(desk: &Desk) {
 }
 
 fn close(desk: &Desk) {
+  desk.pages.end();
   // The handler holds the desk, and the desk the window with its handler: nobody would ever free them.
   desk.window.clear_close_requested_handler();
   desk.window.close();

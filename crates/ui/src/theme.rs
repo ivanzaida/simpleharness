@@ -460,7 +460,9 @@ const SYMBOL: &[(&str, char)] = &[
   ("circle-user", '\u{e461}'),
   ("clock", '\u{e087}'),
   ("copy", '\u{e09e}'),
+  ("download", '\u{e0b2}'),
   ("ellipsis", '\u{e0b6}'),
+  ("external-link", '\u{e0b9}'),
   ("eye", '\u{e0ba}'),
   ("eye-off", '\u{e0bb}'),
   ("file", '\u{e0c0}'),
@@ -481,6 +483,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("loader-circle", '\u{e10a}'),
   ("lock", '\u{e10b}'),
   ("lock-open", '\u{e10c}'),
+  ("log-out", '\u{e10e}'),
   ("maximize-2", '\u{e113}'),
   ("minimize-2", '\u{e11b}'),
   ("minus", '\u{e11c}'),
@@ -495,6 +498,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("plus", '\u{e13d}'),
   ("refresh-cw", '\u{e145}'),
   ("rotate-ccw", '\u{e148}'),
+  ("rotate-cw", '\u{e149}'),
   ("scan-search", '\u{e537}'),
   ("search", '\u{e151}'),
   ("settings", '\u{e154}'),
@@ -509,15 +513,22 @@ const SYMBOL: &[(&str, char)] = &[
   ("sticky-note", '\u{e303}'),
   ("trash-2", '\u{e18e}'),
   ("triangle-alert", '\u{e193}'),
+  ("user", '\u{e19f}'),
+  ("users", '\u{e1a4}'),
   ("wrench", '\u{e1b1}'),
   ("x", '\u{e1b2}'),
+  ("zoom-in", '\u{e1b6}'),
 ];
 
 /// The names by which lurq's own controls ask for some of them.
 const SAME_SYMBOL: &[(&str, char)] = &[
   ("alert-circle", '\u{e077}'),
   ("close", '\u{e1b2}'),
+  ("eyedropper", '\u{e13b}'),
+  ("help-circle", '\u{e082}'),
+  ("info", '\u{e0f9}'),
   ("more-horizontal", '\u{e0b6}'),
+  ("refresh", '\u{e145}'),
   ("spinner", '\u{e10a}'),
   ("warning", '\u{e193}'),
 ];
@@ -534,6 +545,11 @@ fn codex(theme: Theme) -> IconSvg {
     Theme::Dark => include_str!("../logos/codex-white.svg"),
     Theme::Light => include_str!("../logos/codex-black.svg"),
   })
+}
+
+pub(crate) fn letter(symbol: &str) -> char {
+  let known = SYMBOL.iter().find(|(name, _)| *name == symbol);
+  known.map(|(_, letter)| *letter).expect("it is a symbol of ours")
 }
 
 pub fn symbols() -> impl Iterator<Item = &'static str> {
