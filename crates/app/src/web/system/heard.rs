@@ -51,6 +51,22 @@ impl Heard {
     self.covers();
   }
 
+  /// Somebody has said that it is not to be left after all.
+  pub fn stays(&self) {
+    self.has_not_begun.store(false, Ordering::Relaxed);
+    self.is_where_it_was();
+  }
+
+  /// lurq_browser draws nothing of its own over a page that it does not draw.
+  pub fn is_stuck(&self, is_stuck: bool) {
+    let now = self.stands.get_untracked();
+    match (is_stuck, now) {
+      (true, Stands::Shown) => set(&self.stands, Stands::Stuck),
+      (false, Stands::Stuck) => set(&self.stands, Stands::Shown),
+      _ => {}
+    }
+  }
+
   fn covers(&self) {
     if let Stands::Missing(missing) = self.stands.get_untracked() {
       set(&self.stands, Stands::Covered(missing));
@@ -101,8 +117,9 @@ impl Heard {
   }
 
   pub fn missing_address(&self) -> Option<String> {
-    let is_shown = self.stands.with_untracked(|stands| *stands == Stands::Shown);
-    (!is_shown).then(|| self.address.get_untracked())
+    let is_there = |stands: &Stands| matches!(stands, Stands::Shown | Stands::Stuck);
+    let is_there = self.stands.with_untracked(is_there);
+    (!is_there).then(|| self.address.get_untracked())
   }
 
   pub fn is_at(&self, address: &str) {
@@ -124,18 +141,21 @@ impl Heard {
     }
   }
 
-  pub fn loads_now(&self, loads: bool) {
+  /// Says whether it has come to where it was sent, or stays where it is.
+  pub fn loads_now(&self, loads: bool) -> bool {
     if loads {
       // Where nobody has sent it, the browser or we look by ourselves whether it comes.
       set(&self.loads, !self.is_missing());
-      return;
+      return false;
     }
     self.is_quiet.store(false, Ordering::Relaxed);
     set(&self.loads, false);
     // What ended just before somebody has sent it on says nothing of where it goes now.
-    if !self.has_not_begun.load(Ordering::Relaxed) && !self.asks_who_it_is.load(Ordering::Relaxed) {
+    let has_ended = !self.has_not_begun.load(Ordering::Relaxed) && !self.asks_who_it_is.load(Ordering::Relaxed);
+    if has_ended {
       self.is_where_it_was();
     }
+    has_ended
   }
 
   pub fn has_failed(&self, what: &What) {
@@ -155,10 +175,11 @@ impl Heard {
     }
   }
 
-  pub fn arrives(&self, said: &Value) {
+  /// Says whether it is another page, and not a frame in it.
+  pub fn arrives(&self, said: &Value) -> bool {
     let frame = &said["frame"];
     if frame["parentId"].is_string() {
-      return;
+      return false;
     }
     match frame["unreachableUrl"].as_str() {
       // Such as an answer without a page, which is no failure of the way there.
@@ -173,6 +194,7 @@ impl Heard {
         set(&self.stands, Stands::Shown);
       }
     }
+    true
   }
 }
 

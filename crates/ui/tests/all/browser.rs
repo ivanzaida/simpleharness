@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use lurq::components::{Column, Stack};
-use lurq::core::Signal;
-use lurq::node::Element;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::dimension::Dimension;
+use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::browser::{
-  AddressRow, AgentRow, Answer, At, Does, Fault, InUse, Instead, OnTab, Press, Tab, Tabs, Uses, Who, Why,
+  AddressRow, AgentRow, Answer, At, Choice, Chosen, Command, Does, Fault, Given, InUse, Instead, LeftBehind, OnTab,
+  Opened, Opens, PageAsks, Picker, Picks, Place, Press, Question, Tab, Tabs, Uses, Who, Why, Wish,
 };
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
@@ -24,6 +26,13 @@ fn hears<T: Send + 'static>() -> (Heard<T>, Arc<dyn Fn(T) + Send + Sync>) {
   let heard: Heard<T> = Arc::default();
   let adds = heard.clone();
   (heard, Arc::new(move |what| adds.lock().unwrap().push(what)))
+}
+
+type Answers = Arc<dyn Fn(u64, Given, bool) + Send + Sync>;
+
+fn hears_answers() -> (Heard<(Given, bool)>, Answers) {
+  let (heard, tells) = hears();
+  (heard, Arc::new(move |_, given, lasts| tells((given, lasts))))
 }
 
 fn take<T>(heard: &Heard<T>) -> Vec<T> {
@@ -53,6 +62,7 @@ fn row(address: &str, on_press: &Arc<dyn Fn(Press) + Send + Sync>) -> AddressRow
     zoom_percent: None,
     can_be_closed: false,
     asks_for_focus: 0,
+    end: ElementRef::new(),
     on_press: on_press.clone(),
   }
 }
@@ -147,7 +157,7 @@ fn browser_shows_the_whole_address_to_whoever_is_in_it() {
   assert_eq!(value(&mut screen), "https://elsewhere.example/");
   screen.write("  localhost:3000 ");
   screen.key("Enter");
-  assert_eq!(take(&heard), [Press::Go("localhost:3000".to_owned())]);
+  assert_eq!(take(&heard), [Press::IsIn, Press::Go("localhost:3000".to_owned())]);
   now.set(row("http://localhost:3000/", &on_press));
   screen.click("elsewhere");
   screen.settle();
@@ -157,7 +167,11 @@ fn browser_shows_the_whole_address_to_whoever_is_in_it() {
   screen.key("Ctrl+A");
   screen.key("Backspace");
   screen.key("Enter");
-  assert!(take(&heard).is_empty(), "nothing leads nowhere");
+  assert_eq!(take(&heard), [Press::IsIn], "nothing leads nowhere");
+  for key in ["Ctrl+Enter", "Shift+Enter"] {
+    screen.key(key);
+    assert_eq!(screen.focus().as_deref(), Some("browser-address"), "{key}");
+  }
 }
 
 #[test]
@@ -172,7 +186,10 @@ fn browser_tells_when_what_was_refused_is_given_up() {
     screen.click("browser-address");
     screen.write("ferries of the north");
     screen.key("Enter");
-    assert_eq!(take(&heard), [Press::Go("ferries of the north".to_owned())]);
+    assert_eq!(
+      take(&heard),
+      [Press::IsIn, Press::Go("ferries of the north".to_owned())]
+    );
     match leaves {
       "Esc" => screen.key(leaves),
       _ => screen.click("elsewhere"),
@@ -487,6 +504,360 @@ fn browser_keeps_a_page_in_use_open_unless_somebody_says_so() {
   is_there.set(false);
   screen.settle();
   assert!(!screen.is_there("browser-in-use"));
+}
+
+fn asks(asks: Question, on_press: &Answers) -> PageAsks {
+  PageAsks {
+    number: 1,
+    site: "localhost:8080".into(),
+    asks,
+    can_be_hushed: false,
+    asks_for_focus: 0,
+    on_press: on_press.clone(),
+  }
+}
+
+/// Beside something else, for what it does not take the focus from.
+fn asks_over_a_page(size: (u32, u32), now: &Signal<PageAsks>) -> Screen {
+  let now = now.clone();
+  Screen::of(size, move |_| {
+    let page = Column::new().size(ALL, ALL).child(quiet("Import").id("page"));
+    let below = Stack::new()
+      .width(ALL)
+      .flex(1.0)
+      .min_height(0.0)
+      .child(page)
+      .child(Element::from(now.get()));
+    Column::new()
+      .size(ALL, ALL)
+      .child(quiet("Beside it").id("beside"))
+      .child(below)
+      .into()
+  })
+}
+
+#[test]
+fn browser_says_first_who_asks_and_in_our_words() {
+  let (_, on_press) = hears_answers();
+  let text = || "localhost:3000 says: Press OK".into();
+  let says = Question::Says { text: text() };
+  let certificate = Question::Certificate {
+    fault: Fault::Expired,
+    to: "a\u{202e}b".into(),
+    by: "x".repeat(5_000).into(),
+  };
+  for (what, title, of_no_site) in [
+    (says, "localhost:8080 says", "This page says"),
+    (
+      Question::Confirm { text: text() },
+      "localhost:8080 asks",
+      "This page asks",
+    ),
+    (
+      Question::Prompt {
+        text: text(),
+        suggested: "".into(),
+      },
+      "localhost:8080 asks",
+      "This page asks",
+    ),
+    (
+      Question::SignIn,
+      "localhost:8080 wants a name and a password",
+      "This page wants a name and a password",
+    ),
+    (Question::Leave, "localhost:8080", "This page asks"),
+    (certificate, "localhost:8080", "This page asks"),
+    (Question::Wishes(Wish::Camera), "localhost:8080", "This page asks"),
+  ] {
+    for (site, title) in [("localhost:8080", title), ("", of_no_site)] {
+      let asks = PageAsks {
+        site: site.into(),
+        ..asks(what.clone(), &on_press)
+      };
+      let mut screen = asks_over_a_page(PANE, &Signal::new(asks));
+      screen.settle();
+      assert!(screen.text("browser-asks").starts_with(title), "{what:?}");
+      assert_eq!(screen.label("browser-asks"), title);
+      assert_eq!(screen.focus(), None, "it takes no focus by itself");
+      assert!(!screen.texts().contains('\u{202e}'));
+      assert!(screen.in_view("browser-asks-main"), "{what:?}");
+    }
+  }
+}
+
+#[test]
+fn browser_asks_whatever_a_page_says() {
+  let (heard, on_press) = hears_answers();
+  for text in [
+    "a ".repeat(100_000),
+    "x".repeat(10_000),
+    "line\r\n".repeat(500),
+    "\u{5de}\u{5e2}\u{5d1}\u{5d5}\u{5e8}\u{5ea} \u{5dc}\u{5d0}\u{5d9} ".repeat(50),
+    String::new(),
+  ] {
+    for size in [PANE, (480, 260), (480, 120)] {
+      let what = Question::Prompt {
+        text: text.as_str().into(),
+        suggested: text.as_str().into(),
+      };
+      let asks = PageAsks {
+        can_be_hushed: true,
+        ..asks(what, &on_press)
+      };
+      let mut screen = asks_over_a_page(size, &Signal::new(asks));
+      screen.settle();
+      let name = format!("{:?} in {size:?}", text.chars().take(9).collect::<String>());
+      assert!(screen.sticks_out_of("browser-asks").is_empty(), "{name}");
+      if size == PANE {
+        let (all, main) = (screen.bounds("browser-asks"), screen.bounds("browser-asks-main"));
+        assert!(
+          all.height <= size.1 as f32 && main.y + main.height <= size.1 as f32,
+          "{name}: {all:?}"
+        );
+      }
+      screen.click("browser-asks-lasts");
+      // Two presses near each other are a double click.
+      screen.wait(Duration::from_secs(1));
+      screen.click("browser-asks-main");
+      assert_eq!(take(&heard), [(Given::Text(text.clone()), true)], "{name}");
+    }
+  }
+}
+
+#[test]
+fn browser_leads_the_keyboard_into_what_a_page_asks_only_when_it_is_told() {
+  let (heard, on_press) = hears_answers();
+  let first = asks(Question::SignIn, &on_press);
+  let now = Signal::new(first.clone());
+  let mut screen = asks_over_a_page(PANE, &now);
+  screen.click("beside");
+  screen.key("Enter");
+  screen.key("Esc");
+  assert!(take(&heard).is_empty());
+  for number in [1, 2] {
+    now.set(PageAsks {
+      asks_for_focus: number,
+      ..first.clone()
+    });
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"), "{number}");
+    screen.click("beside");
+  }
+  assert_eq!(
+    screen.focus().as_deref(),
+    Some("beside"),
+    "the rest of the window works on"
+  );
+
+  let at = screen.bounds("browser-asks");
+  for (x, y) in [(at.x + 20.0, at.y + 20.0), (4.0, 60.0)] {
+    screen.click("beside");
+    screen.click_at(x, y, lurq::app::events::MouseButton::Left, 1);
+    screen.key("Esc");
+    assert_eq!(take(&heard), [(Given::No, false)], "a press anywhere in it leads there");
+  }
+  screen.click("browser-asks-password");
+  screen.write("ferry");
+  for key in ["Ctrl+Enter", "Shift+Enter"] {
+    screen.key(key);
+    assert_eq!(screen.focus().as_deref(), Some("browser-asks-password"), "{key}");
+  }
+  assert!(take(&heard).is_empty());
+  screen.hold("Enter", 5);
+  let [(given, false)] = &take(&heard)[..] else {
+    panic!("a key that is held answers once")
+  };
+  assert!(matches!(given, Given::SignIn { name, password } if name.is_empty() && password == "ferry"));
+  assert_eq!(format!("{given:?}"), "SignIn", "no log gets the password");
+}
+
+fn opened(opens: Opens, on_choose: &Arc<dyn Fn(u64, Option<Chosen>) + Send + Sync>) -> Opened {
+  Opened {
+    number: 1,
+    at: Place {
+      x: 20.0,
+      y: 40.0,
+      width: 160.0,
+      height: 32.0,
+    },
+    opens,
+    on_choose: on_choose.clone(),
+  }
+}
+
+fn picker(picks: Picks, value: &str) -> Opens {
+  Opens::Picker(Picker {
+    picks,
+    value: value.to_owned(),
+    min: None,
+    max: None,
+    step: None,
+    suggested: [].into(),
+    can_be_empty: true,
+  })
+}
+
+#[test]
+fn browser_opens_beside_a_field_what_the_page_has() {
+  let harbours = |many: usize| {
+    let choice = |number| Choice {
+      number,
+      label: format!("Harbour {number}").into(),
+      group: None,
+      can_be: number != 1,
+    };
+    (0..many).map(choice).collect()
+  };
+  let menu = Opens::Menu(Arc::new([
+    Command::Does {
+      number: 7,
+      label: "Copy".into(),
+      shortcut: "Ctrl C".into(),
+      can_be: true,
+    },
+    Command::Line,
+    Command::Does {
+      number: 8,
+      label: "Paste".into(),
+      shortcut: "".into(),
+      can_be: false,
+    },
+  ]));
+  let list = |many| Opens::List {
+    choices: harbours(many),
+    chosen: Some(2),
+  };
+  let value = |value: &str| Some(Chosen::Value(value.to_owned()));
+  type Does = fn(&mut Screen);
+  let cases: [(&str, Opens, Does, Option<Chosen>); 11] = [
+    (
+      "a menu",
+      menu.clone(),
+      |screen| screen.click_text("Copy"),
+      Some(Chosen::Command(7)),
+    ),
+    ("by keys", menu, |screen| screen.key("Enter"), Some(Chosen::Command(7))),
+    (
+      "a list",
+      list(4),
+      |screen| screen.click_text("Harbour 3"),
+      Some(Chosen::Choice(3)),
+    ),
+    (
+      "a long list",
+      list(500),
+      |screen| {
+        screen.key("Down");
+        screen.key("Enter");
+      },
+      Some(Chosen::Choice(3)),
+    ),
+    (
+      "a day",
+      picker(Picks::Date, "2026-12-25"),
+      |screen| screen.click_text("17"),
+      value("2026-12-17"),
+    ),
+    (
+      "a week",
+      picker(Picks::Week, "2026-W52"),
+      |screen| screen.click_text("17"),
+      value("2026-W51"),
+    ),
+    (
+      "a month",
+      picker(Picks::Month, "2026-12"),
+      |screen| screen.click("browser-picker-clear"),
+      value(""),
+    ),
+    (
+      "a day with a time",
+      picker(Picks::DateTime, "2026-12-24T13:30"),
+      |screen| screen.click("browser-picker-done"),
+      value("2026-12-24T13:30"),
+    ),
+    (
+      "no time",
+      picker(Picks::Time, "13:30"),
+      |screen| screen.key("Esc"),
+      None,
+    ),
+    (
+      "a time",
+      picker(Picks::Time, "13:30"),
+      |screen| screen.click("browser-picker-done"),
+      value("13:30"),
+    ),
+    (
+      "a color",
+      picker(Picks::Color, "#4d6bfe"),
+      |screen| screen.key("Esc"),
+      value("#4d6bfe"),
+    ),
+  ];
+  for (name, opens, does, chosen) in cases {
+    let (heard, tells) = hears();
+    let on_choose: Arc<dyn Fn(u64, Option<Chosen>) + Send + Sync> = Arc::new(move |_, chosen| tells(chosen));
+    let opened = opened(opens, &on_choose);
+    let mut screen = Screen::of((900, 700), move |_| Element::from(opened.clone()));
+    screen.settle();
+    does(&mut screen);
+    screen.settle();
+    assert_eq!(take(&heard).first(), Some(&chosen), "{name}: {}", screen.outline());
+  }
+}
+
+#[test]
+fn browser_lets_a_press_go_by_what_a_page_has_open() {
+  for opens in [
+    Opens::Menu(Arc::new([Command::Does {
+      number: 7,
+      label: "Copy".into(),
+      shortcut: "".into(),
+      can_be: true,
+    }])),
+    picker(Picks::Date, "2026-12-25"),
+  ] {
+    let (heard, tells) = hears();
+    let on_choose: Arc<dyn Fn(u64, Option<Chosen>) + Send + Sync> = Arc::new(move |_, chosen| tells(chosen));
+    let opened = opened(opens, &on_choose);
+    let mut screen = Screen::of((900, 700), move |_| {
+      let beside = Column::new()
+        .absolute_position(600.0, 600.0)
+        .child(quiet("Beside it").id("beside"));
+      let below = Column::new()
+        .absolute(0.0, 0.0, ALL, ALL)
+        .hit_test(HitTestBehavior::ContentOnly)
+        .child(Element::from(opened.clone()));
+      Stack::new().size(ALL, ALL).child(beside).child(below).into()
+    });
+    screen.settle();
+    assert_ne!(screen.focus().as_deref(), Some("beside"));
+    screen.click("beside");
+    assert_eq!(screen.focus().as_deref(), Some("beside"), "one press is enough");
+    screen.settle();
+    assert_eq!(take(&heard).first(), Some(&None));
+  }
+}
+
+#[test]
+fn browser_asks_what_becomes_of_a_page_that_is_left_behind() {
+  let (heard, on_press) = hears();
+  let left = LeftBehind {
+    project: "ferry-times\u{202e}".into(),
+    on_press,
+  };
+  let mut screen = Screen::of(PANE, move |_| {
+    Stack::new().size(ALL, ALL).child(Element::from(left.clone())).into()
+  });
+  screen.settle();
+  assert_eq!(screen.focus(), None);
+  assert!(screen.shows(r"This page still belongs to ferry-times\u{202E}."));
+  screen.click("browser-close-left-behind");
+  screen.click("browser-keep-left-behind");
+  screen.key("Esc");
+  assert_eq!(take(&heard), [Answer::Close, Answer::Keep, Answer::Keep]);
 }
 
 #[test]

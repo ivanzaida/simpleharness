@@ -27,6 +27,18 @@ pub enum Fault {
   Other,
 }
 
+impl Fault {
+  pub(super) fn says(self, words: &Words) -> Arc<str> {
+    words.t(match self {
+      Self::Expired => "browser.instead.certificate.expired",
+      Self::OtherSite => "browser.instead.certificate.other_site",
+      Self::Unknown => "browser.instead.certificate.unknown",
+      Self::TakenBack => "browser.instead.certificate.back",
+      Self::Other => "browser.instead.certificate.other",
+    })
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
   NoInternet,
@@ -194,16 +206,7 @@ impl Why {
         words.t("browser.instead.crashed_says"),
       ),
       Self::Stuck => (words.t("browser.instead.stuck"), words.t("browser.instead.stuck_says")),
-      Self::Certificate(fault) => (
-        words.t("browser.instead.certificate.title"),
-        words.t(match fault {
-          Fault::Expired => "browser.instead.certificate.expired",
-          Fault::OtherSite => "browser.instead.certificate.other_site",
-          Fault::Unknown => "browser.instead.certificate.unknown",
-          Fault::TakenBack => "browser.instead.certificate.back",
-          Fault::Other => "browser.instead.certificate.other",
-        }),
-      ),
+      Self::Certificate(fault) => (words.t("browser.instead.certificate.title"), fault.says(words)),
     };
     (title, Some(says))
   }

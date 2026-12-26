@@ -44,6 +44,26 @@ const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='wi
   onclick=()=>{const w=open(`http://${to}`);\
   if(!back)fill(w);else setTimeout(()=>{w.location='about:blank';fill(w)},1500)}</script>";
 
+/// The query says what it does by itself, and after how many milliseconds. Its title is all that was typed in it.
+const LATER: &str = "<title>Later</title><body style='margin:0'>\
+  <input id=field oninput='document.title=`Later ${value}`' style='position:absolute;left:0;top:0;width:200px;height:40px'>\
+  <input id=day type=date style='position:absolute;left:0;top:60px;width:200px;height:40px'>\
+  <button id=later style='position:absolute;left:0;top:120px;width:200px;height:40px'>Later</button><script>\
+  const [what,after]=location.search.slice(1).split(',');\
+  const does={alert:()=>alert('Again?'),confirm:()=>confirm('Again?'),prompt:()=>prompt('Again?'),\
+  place:()=>navigator.geolocation.getCurrentPosition(()=>{},()=>{}),staff:()=>location='/staff',\
+  loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker()};\
+  if(what==='picker')later.onclick=()=>setTimeout(does.picker,after);else if(what)setTimeout(does[what],after);\
+  addEventListener('keydown',e=>{if(e.key==='Enter')document.title+=' Enter'})</script>";
+const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
+  <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault()</script>";
+const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(prefers-color-scheme: dark)');\
+  const says=()=>document.title=dark.matches?'Dark':'Light';says();dark.onchange=says</script>";
+const LINKS: &str = "<title>Links</title><body style='margin:0'>\
+  <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>";
+const STOPS: &str = "<title>Stops</title><body><button>one</button><input><button>three</button><script>\
+  addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
+
 /// It ends when it is let go of.
 pub struct Site {
   at: SocketAddr,
@@ -157,6 +177,11 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/windows" => ("200 OK", WINDOWS.to_owned()),
     "/opened" | "/by-itself" => ("200 OK", OPENED.to_owned()),
     "/full" => ("200 OK", FULL.to_owned()),
+    "/later" => ("200 OK", LATER.to_owned()),
+    "/leaves" => ("200 OK", LEAVES.to_owned()),
+    "/looks" => ("200 OK", LOOKS.to_owned()),
+    "/links" => ("200 OK", LINKS.to_owned()),
+    "/stops" => ("200 OK", STOPS.to_owned()),
     "/asks" => ("200 OK", include_str!("asks.html").to_owned()),
     _ => ("200 OK", HOME.to_owned()),
   };
