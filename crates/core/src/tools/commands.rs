@@ -271,7 +271,7 @@ impl Tool for RunProgram {
     let background = run_in_background.unwrap_or(false);
     let need = Need::Program {
       words: words.clone(),
-      command: command.clone(),
+      shown: command.clone(),
       folder: place.clone(),
       background,
     };

@@ -137,19 +137,21 @@ fn script_is_started_with_a_message_and_managed_in_the_settings() {
   let old: Offered = serde_json::from_value(old).unwrap();
   assert!(!old.is_script && old.input.is_empty());
 
-  let in_folder = |why_not, allowed| InFolder {
+  let in_folder = |why_not, allowed, asks_again| InFolder {
     name: "changelog".into(),
     description: String::new(),
     file: FILE.into(),
     why_not,
     wants: wants(),
     allowed,
+    asks_again,
   };
   arrives(&Reply::Scripts(ScriptFolder {
     folder: r"C:\code\ferry-times\.simpleharness\commands".into(),
     scripts: vec![
-      in_folder(None, Some(wants())),
-      in_folder(Some(told!("window.too_much_to_remember")), None),
+      in_folder(None, Some(wants()), false),
+      in_folder(None, Some(wants()), true),
+      in_folder(Some(told!("window.too_much_to_remember")), None, false),
     ],
   }));
 }

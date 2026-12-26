@@ -9,8 +9,8 @@ use super::uses::Pattern;
 use crate::tools::list_files::walk::Start;
 use crate::tools::path::Workspace;
 
-/// Of files in the project, whether a pattern takes them in or not. Somebody waits for the question.
-const MOST_LOOKED_AT: u64 = 100_000;
+/// Somebody waits for the question.
+const MOST_FILES_LOOKED_AT: u64 = 100_000;
 const LONGEST: Duration = Duration::from_secs(2);
 
 struct Counted {
@@ -19,7 +19,6 @@ struct Counted {
 }
 
 impl Counted {
-  /// `None` for what is not about files.
   fn of(want: &Want) -> Option<Self> {
     let (Want::Read(files) | Want::Change(files)) = want else {
       return None;
@@ -58,13 +57,13 @@ impl Counted {
   }
 }
 
-/// How many files each pattern takes in now, also of those that `.gitignore` names. It blocks.
+/// Also of files that `.gitignore` names. It blocks.
 pub fn count(workspace: &Workspace, wants: &mut [Want]) {
   let counted: Vec<_> = wants.iter().map(Counted::of).collect();
   if counted.iter().all(Option::is_none) {
     return;
   }
-  let or_more = !look_through(workspace, |path| {
+  let or_more = !has_looked_at_all(workspace, |path| {
     counted.iter().flatten().for_each(|counted| counted.hear(path))
   });
   for (want, counted) in wants.iter_mut().zip(counted) {
@@ -74,15 +73,14 @@ pub fn count(workspace: &Workspace, wants: &mut [Want]) {
   }
 }
 
-/// `false` if there are more than were looked at.
-fn look_through(workspace: &Workspace, hear: impl Fn(&str) + Sync) -> bool {
+fn has_looked_at_all(workspace: &Workspace, hear: impl Fn(&str) + Sync) -> bool {
   let Ok(start) = Start::of(workspace, ".", Vec::new(), true) else {
     return false;
   };
   let (stop, looked_at, begun) = (CancellationToken::new(), AtomicU64::new(0), Instant::now());
   let walked = start.walk(None, &stop, || {
     |entry: DirEntry| {
-      if looked_at.fetch_add(1, Ordering::Relaxed) >= MOST_LOOKED_AT || begun.elapsed() > LONGEST {
+      if looked_at.fetch_add(1, Ordering::Relaxed) >= MOST_FILES_LOOKED_AT || begun.elapsed() > LONGEST {
         stop.cancel();
       } else if entry.file_type().is_some_and(|kind| kind.is_file()) {
         hear(&start.below(entry.into_path()).shown);

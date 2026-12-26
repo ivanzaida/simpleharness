@@ -1,5 +1,3 @@
-//! What a manifest names, and whether something is in there. The person has said yes to this and to nothing else.
-
 use serde::{Deserialize, Serialize};
 use simpleharness_link::scripts as shown;
 use simpleharness_link::scripts::{Only, Want};
@@ -8,11 +6,9 @@ use simpleharness_link::told::Told;
 use simpleharness_link::visible::written_out;
 
 pub const MOST: usize = 12;
-/// In characters.
 const LONGEST: usize = 200;
 
-/// All of the module `"app"` in this version. The last two are only there for a manifest that names them, for of the others none
-/// can do harm by itself.
+/// The last two are only there for a manifest that names them, for of the others none can do harm by itself.
 pub const PARTS: [&str; 8] = ["args", "you", "chat", "store", "show", "AppError", "chats", "project"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,9 +51,11 @@ impl Pattern {
     }
   }
 
+  /// Also one that leaves out the shortest names, `**/??*`: that is as good as every file, and the person has to know.
   pub fn is_every(&self) -> bool {
+    let is_any = |name: &str| name.contains('*') && name.chars().all(|sign| matches!(sign, '*' | '?'));
     let mut names = self.0.split('/');
-    names.clone().all(|name| matches!(name, "*" | "**")) && names.any(|name| name == "**")
+    names.clone().all(is_any) && names.any(|name| name == "**")
   }
 
   /// `path` counts from the project, and is as the disk spells it.
@@ -273,8 +271,51 @@ const BRANCH: &[&str] = &[
   "--list",
 ];
 
-/// What a program can do no more than, with exactly these arguments. It holds only if git is told to run nothing by itself,
-/// see [`QUIET_GIT`]. What prints the text of a file is not in here, for that can be one with keys.
+/// With others, such as `signature`, git starts a program.
+const FIELDS: &[&str] = &[
+  "refname",
+  "objecttype",
+  "objectname",
+  "upstream",
+  "HEAD",
+  "author",
+  "authorname",
+  "authoremail",
+  "authordate",
+  "committer",
+  "committername",
+  "committeremail",
+  "committerdate",
+  "tagger",
+  "taggername",
+  "taggeremail",
+  "taggerdate",
+  "creator",
+  "creatordate",
+  "subject",
+  "body",
+  "contents",
+];
+
+/// `*` in front of it means what the tag points to.
+fn is_field(text: &str) -> bool {
+  let text = text.strip_prefix('*').unwrap_or(text);
+  FIELDS.contains(&text.split(':').next().unwrap_or_default())
+}
+
+fn has_only_fields(format: &str) -> bool {
+  let mut rest = format.split("%(").skip(1);
+  rest.all(|rest| rest.split_once(')').is_some_and(|(field, _)| is_field(field)))
+}
+
+fn sorts_by_a_field(key: &str) -> bool {
+  let key = key.strip_prefix('-').unwrap_or(key);
+  let is_version = ["version:", "v:"].iter().find_map(|begins| key.strip_prefix(begins));
+  is_field(is_version.unwrap_or(key))
+}
+
+/// It holds only if git is told to run nothing by itself, see [`QUIET_GIT`]. What prints the text of a file is not in here, for that
+/// can be one with keys.
 pub fn known(words: &[&str]) -> Option<Only> {
   let ["git", command, given @ ..] = words else {
     return None;
@@ -303,13 +344,18 @@ pub fn known(words: &[&str]) -> Option<Only> {
       Some((option, value)) => (format!("{option}="), value),
       None => (String::from(*word), ""),
     };
-    // `%G` has git start `gpg`.
-    is_number && *command == "log" || all.contains(&&*option) && !value.contains("%G")
+    let is_good = match (*command, &*option) {
+      ("tag" | "branch", "--format=") => has_only_fields(value),
+      ("tag" | "branch", "--sort=") => sorts_by_a_field(value),
+      // `%G` has git start `gpg`.
+      _ => !value.contains("%G"),
+    };
+    is_number && *command == "log" || all.contains(&&*option) && is_good
   };
   given.iter().all(is_known).then_some(only)
 }
 
-/// A commit, a branch, several of them or a path. `:` would name what is in a file.
+/// `:` would name what is in a file.
 fn is_a_name(word: &str) -> bool {
   !word.is_empty()
     && word
@@ -317,9 +363,10 @@ fn is_a_name(word: &str) -> bool {
       .all(|letter| letter.is_alphanumeric() || "._/~^@{}-+*?".contains(letter))
 }
 
-/// A folder of a project can look like a repository, and its `config` can name programs that git starts for these commands.
-pub const QUIET_GIT: [(&str, &str); 14] = [
-  ("GIT_CONFIG_COUNT", "6"),
+/// A folder of a project can look like a repository, and its `config` can name programs that git starts for these commands. It can
+/// also have a format or an order for them that needs `gpg`, so there is none.
+pub const QUIET_GIT: [(&str, &str); 23] = [
+  ("GIT_CONFIG_COUNT", "10"),
   ("GIT_CONFIG_KEY_0", "safe.bareRepository"),
   ("GIT_CONFIG_VALUE_0", "explicit"),
   ("GIT_CONFIG_KEY_1", "core.fsmonitor"),
@@ -332,13 +379,22 @@ pub const QUIET_GIT: [(&str, &str); 14] = [
   ("GIT_CONFIG_VALUE_4", "false"),
   ("GIT_CONFIG_KEY_5", "tag.forceSignAnnotated"),
   ("GIT_CONFIG_VALUE_5", "false"),
+  ("GIT_CONFIG_KEY_6", "gpg.program"),
+  ("GIT_CONFIG_VALUE_6", "/dev/null"),
+  ("GIT_CONFIG_KEY_7", "gpg.openpgp.program"),
+  ("GIT_CONFIG_VALUE_7", "/dev/null"),
+  ("GIT_CONFIG_KEY_8", "gpg.x509.program"),
+  ("GIT_CONFIG_VALUE_8", "/dev/null"),
+  ("GIT_CONFIG_KEY_9", "gpg.ssh.program"),
+  ("GIT_CONFIG_VALUE_9", "/dev/null"),
   ("GIT_OPTIONAL_LOCKS", "0"),
+  // What is missing in a repository git would get from where that says, and by a program that it names.
+  ("GIT_NO_LAZY_FETCH", "1"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Named {
   Not,
-  /// The person was told that it can do anything.
   ForAnything,
   Only(Only),
   /// The person was told what little it does, and with these arguments that is not known.
@@ -346,7 +402,6 @@ pub enum Named {
 }
 
 impl Uses {
-  /// What a file of it can import from `"app"`.
   pub fn parts(&self) -> Vec<&'static str> {
     let is_here = |part: &&str| match *part {
       "chats" => self.opens_chats,
@@ -376,7 +431,6 @@ impl Uses {
     known(words).map_or(Named::ButNotSo, Named::Only)
   }
 
-  /// By this the person is told of `npm` alone if nothing of it is named, and else of `git push`.
   pub fn names_program(&self, program: &str) -> bool {
     let mut programs = self.project.iter().flat_map(|project| &project.run);
     programs.any(|named| named.words()[0] == program)
@@ -522,8 +576,17 @@ mod tests {
       }
       assert!(!pattern(text).is_every());
     }
-    for text in ["**", "**/*", "*/**", "**/**"] {
-      assert!(pattern(text).is_every(), "{text}");
+    for text in [
+      "**", "**/*", "*/**", "**/**", "**/?*", "**/*?", "**/**/?*", "?*/**", "**/??*", "**/*?*",
+    ] {
+      let pattern = pattern(text);
+      assert!(pattern.is_every(), "{text}");
+      let uses = uses(&[], &[text], &[]);
+      let wants = uses.wants();
+      assert!(wants[0].can_do_harm(Default::default()), "{text}: {wants:?}");
+    }
+    for text in ["*", "?", "**/?", "*/*", "**/a*", "**/*.md"] {
+      assert!(!pattern(text).is_every(), "{text}");
     }
     // It would take years with each star tried in every place.
     let many = pattern(&"*a".repeat(90));
@@ -650,6 +713,26 @@ mod tests {
       ("git branch --list release/*", Some(Only::ListBranches)),
       ("git branch next", None),
       ("git branch -D main", None),
+      ("git tag --sort=-version:refname", Some(Only::AddTags)),
+      ("git tag --sort=*committerdate", Some(Only::AddTags)),
+      (
+        "git tag --format=%(refname:short)%(*objectname)%(contents:subject)",
+        Some(Only::AddTags),
+      ),
+      (
+        "git branch --format=%(refname:short)%09%(HEAD)",
+        Some(Only::ListBranches),
+      ),
+      ("git tag --format=%(signature)", None),
+      ("git tag --format=%(refname)%(*signature:grade)", None),
+      ("git tag --format=%(refname)%%(signature)", None),
+      ("git tag --format=%(refname", None),
+      ("git tag --sort=signature", None),
+      ("git tag --sort=-*signature:key", None),
+      ("git tag --sort=v:signature", None),
+      ("git branch --format=%(signature:signer)", None),
+      ("git branch --sort=-signature", None),
+      ("git branch --sort=", None),
       ("git describe --tags --abbrev=0", Some(Only::ReadHistory)),
       ("git describe --dirty", None),
       ("git diff", None),

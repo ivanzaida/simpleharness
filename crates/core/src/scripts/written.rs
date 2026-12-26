@@ -23,9 +23,11 @@ arguments begin. Leave out `uses` if it needs none of this.
 - `await store.get(key)` and `store.set(key, value)` keep something until the next run.
 - What fails throws an error with a `code`, such as `denied` or `not-found`.";
 
-/// `is_first` if this agent has not been told how a command is made.
-pub fn told(files: &[&Path], is_first: impl FnOnce() -> bool) -> Option<String> {
-  let commands: Vec<_> = files.iter().filter_map(|file| command_in(file)).collect();
+pub fn told(files: &[&Path], is_told_for_the_first_time: impl FnOnce() -> bool) -> Option<String> {
+  let commands: Vec<_> = files
+    .iter()
+    .filter_map(|file| folder_and_name_of_command(file))
+    .collect();
   if commands.is_empty() {
     return None;
   }
@@ -34,14 +36,13 @@ pub fn told(files: &[&Path], is_first: impl FnOnce() -> bool) -> Option<String> 
     .filter_map(|(folder, name)| state(folder, name))
     .collect();
   told.dedup();
-  if is_first() {
+  if is_told_for_the_first_time() {
     told.push(HOW.into());
   }
   (!told.is_empty()).then(|| told.join("\n\n"))
 }
 
-/// The folder of the commands, and the name of the file directly in it if it is one.
-fn command_in(file: &Path) -> Option<(PathBuf, Option<String>)> {
+fn folder_and_name_of_command(file: &Path) -> Option<(PathBuf, Option<String>)> {
   let is_code = file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("js"));
   let is = |folder: &Path, name: &str| folder.file_name().is_some_and(|own| own.eq_ignore_ascii_case(name));
   let mut above = file.ancestors().skip(1);

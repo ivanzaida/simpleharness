@@ -97,7 +97,8 @@ uses: {
 - **A program is a big permission.** Even `git log` can write a file, with the right option, and `node` or `npx` can do anything.
   So the question shows every program in orange, "It can do anything that you can", but for a few that we know to be harmless, and
   of those only with arguments that we know: `git log`, `git describe`, `git tag`, `git status` and `git branch`. With any other
-  argument one of these asks each time, in every mode, for you have been told that it can do no harm.
+  argument one of these asks each time, in every mode, for you have been told that it can do no harm. Git then starts no program that
+  the settings of the repository name, but for one: a filter for the files, as Git LFS has it, that `git status` needs.
 - **At most 12 entries of a kind.** Else a bad one could hide in a long list.
 - **A pattern** stands in the question as it is, with how many files it is now: `docs/**`, 14 files. One that takes in everything
   says "every file of the project". It counts from the project's folder and is compared with where a file really is: `*` and `?` stay
@@ -205,9 +206,11 @@ a limit: `chat.send` says so in `ended`.
 - **What runs is what you saw.** The files are read once, before the question. Whoever changes one after that changes the next run.
 - **Stop** ends the command and the turn. What it has written stays, and a file is written whole or not at all. If the runner ends, the
   chat says that the command was cut off. While one runs, the chat cannot go back.
-- **A plan first.** After `/plan` a command can only read until you have said yes, and what it tells the agent does not lift that.
+- **A plan first.** After `/plan` a command can only read until you have said yes, also after a restart, and what it tells the agent
+  does not lift that.
 - **Each call is a call of the tool**, with its limits: `project.read` reads files with text up to 4 MB, `project.find` and
   `project.search` leave out what `.gitignore` names and what `read` does not name, and a search does not look into files with keys.
+  A search in a file or folder that `read` does not name finds nothing, whether it is there or not.
   `project.edit` needs the file in `read` and in `write`, for whether it finds a text tells what is in the file. One that is likely to
   hold keys it does not edit at all.
   A pattern for `find` is one of [`list_files`](tools/finding.md#list_files), where `*.md` are those in every folder. So `find` can
@@ -218,7 +221,7 @@ a limit: `chat.send` says so in `ended`.
 | | At most |
 |---|---|
 | its files | 1 MB, 50 of them |
-| memory | 64 MB |
+| memory | 64 MB, and with that 4,194,304 places in a list |
 | uses of the parts of `app` in one run | 5,000; of those of `project` 8 work at a time |
 | lines of `show` and `you.tell` | 1,000, and 256 KB in all |
 | `you.notify`, `chats.open` | 20, and 10 |
@@ -264,12 +267,18 @@ or your project's, and ask.
 - **What a command shows says whose it is**: a question, a line, a notice. So none can look like the app.
 - **Files with keys, and files that run by themselves**, ask each time and in every mode, also in Autopilot. So does `.simpleharness`
   itself.
-- **Taken back** in the settings, at any time.
+- **Taken back** in the settings, at any time. A command whose code has changed since stands there as one that asks again.
+- **A folder that you trust no longer** is closed to the next run, also in a chat that is open, and to one that still waits for its yes.
 
 ## The engine
 
 - QuickJS in the runner, one for each run: 64 MB, ended by Stop at once, and no files, network or programs but through `"app"`. It
   is the engine that computer use has already.
+- **What Stop cannot cut short** is one step of the engine itself, and for it some functions of the language are one: a search for a
+  long text in another of many MB, sorting long texts, calculating with numbers of a hundred thousand digits. The command is over at
+  once there as well, and can do nothing any more. But its thread computes on until that step is done, after all other programs, and
+  that can take hours if somebody has meant it so. It ends with the runner at the latest. To go through a list is none of these: one
+  with more places than fit into the 64 MB is refused.
 - `import` of other files in the same folder and below it, `./lib/dates.js`. No npm, no Node, no `require`.
 - No `eval`, no `new Function`, no timers and no `console`. A command that waits for something that never comes ends with an error.
 - Plain JavaScript at first, with types for the editor from an `app.d.ts` that the app writes beside your scripts when you press "New command". TypeScript

@@ -23,7 +23,6 @@ pub(super) type Runs = BTreeSet<u64>;
 
 pub enum Sent {
   Began(u64),
-  /// Until the agent that works is done.
   Waits(u64),
 }
 
@@ -153,7 +152,6 @@ impl Chat {
 }
 
 impl Shared {
-  /// Of the turn that began there, or of the last one that is over.
   async fn reply(&self, begun: Option<u64>) -> Result<Option<TurnReply>, ChatError> {
     let chat = self.chat;
     let read = self.store.read(move |look| {

@@ -1,5 +1,3 @@
-//! The plain values of a manifest, read without the engine: nothing of the file runs, whatever stands in it.
-
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
@@ -33,7 +31,7 @@ pub struct Reader<'a> {
   line: u32,
 }
 
-/// What ends a line for JavaScript, and with it a comment. An editor can show the last two as nothing.
+/// The last two end a line, and with it a comment, for JavaScript as well, and an editor can show them as nothing.
 pub fn ends_a_line(letter: char) -> bool {
   matches!(letter, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
@@ -117,7 +115,7 @@ impl<'a> Reader<'a> {
     Some(word)
   }
 
-  /// Whether an expression that stands before this goes on here, after the end of a line or without one.
+  /// For JavaScript an expression can go on after the end of a line as well.
   pub fn goes_on(&mut self) -> bool {
     let has_line_end = self.skip();
     let mut ahead = self.clone();

@@ -93,8 +93,7 @@ struct Inner {
   script: Option<(Script, Arc<Uses>)>,
   /// By agent and [`Place::full`], the hash of the file as the agent last saw it.
   known: Mutex<HashMap<String, HashMap<PathBuf, String>>>,
-  /// The agents that know how a command in JavaScript is made.
-  know_commands: Mutex<HashSet<String>>,
+  know_how_commands_are_made: Mutex<HashSet<String>>,
 }
 
 struct Helper {
@@ -129,7 +128,7 @@ impl Door {
         helper,
         script,
         known: Mutex::default(),
-        know_commands: Mutex::default(),
+        know_how_commands_are_made: Mutex::default(),
       }),
       account: None,
     }
@@ -144,12 +143,12 @@ impl Door {
 
   pub(crate) fn forget_what_was_read(&self) {
     self.inner.known().clear();
-    self.inner.know_commands().clear();
+    self.inner.know_how_commands_are_made().clear();
   }
 
   pub(crate) fn forget_what_was_read_by(&self, agent: &str) {
     self.inner.known().remove(agent);
-    self.inner.know_commands().remove(agent);
+    self.inner.know_how_commands_are_made().remove(agent);
   }
 }
 
@@ -165,7 +164,6 @@ impl Toolbox for Door {
   }
 }
 
-/// What a command in JavaScript is told beside the answer.
 #[derive(Debug, Default)]
 pub struct Aside {
   pub value: Option<Value>,
@@ -175,7 +173,7 @@ pub struct Aside {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WhyNot {
   NotNamed(NotNamed),
-  /// By the person, or because they wait for a plan. The text is for whoever writes the command.
+  /// By the person, or because they wait for a plan.
   Denied(String),
 }
 
@@ -245,8 +243,11 @@ impl Inner {
     self.known.lock().unwrap_or_else(PoisonError::into_inner)
   }
 
-  fn know_commands(&self) -> MutexGuard<'_, HashSet<String>> {
-    self.know_commands.lock().unwrap_or_else(PoisonError::into_inner)
+  fn know_how_commands_are_made(&self) -> MutexGuard<'_, HashSet<String>> {
+    self
+      .know_how_commands_are_made
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
   }
 }
 
@@ -439,7 +440,9 @@ impl Visit {
     }
     let files = changes.iter().filter(|change| change.after.is_some());
     let files: Vec<_> = files.map(|change| change.place.full.as_path()).collect();
-    let told = written::told(&files, || self.door.know_commands().insert(self.who.agent.clone()));
+    let told = written::told(&files, || {
+      self.door.know_how_commands_are_made().insert(self.who.agent.clone())
+    });
     told.map(|told| format!("\n\n{told}")).unwrap_or_default()
   }
 

@@ -181,16 +181,11 @@ impl Kit {
 
   /// Only between two turns: an agent at work was told of the folders and skills that this replaces.
   pub async fn renew(&self) -> Result<(), Refusal> {
-    let mut saved = self.saved.lock().await;
-    self.save_folders(&mut saved).await;
-    let trusted = trusted(&self.settings(), &self.project);
+    self.renew_folders().await?;
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, project) = (self.desk.clone(), self.skill.clone(), self.project.clone());
     let data = self.parts.data.clone();
-    let gone = mem::take(&mut *saved);
     blocking(move || {
-      desk.workspace().set_trusted(&trusted, &gone);
-      is_there(&project)?;
       skill.offer(skills::find(
         project.as_ref(),
         &desk.workspace().trusted(),
@@ -198,6 +193,21 @@ impl Kit {
         &own,
       ));
       Ok(())
+    })
+    .await
+  }
+
+  /// Also in the middle of a turn, for a command in JavaScript: the agent that works then asks about a folder that is no longer
+  /// trusted.
+  pub async fn renew_folders(&self) -> Result<(), Refusal> {
+    let mut saved = self.saved.lock().await;
+    self.save_folders(&mut saved).await;
+    let trusted = trusted(&self.settings(), &self.project);
+    let (desk, project) = (self.desk.clone(), self.project.clone());
+    let gone = mem::take(&mut *saved);
+    blocking(move || {
+      desk.workspace().set_trusted(&trusted, &gone);
+      is_there(&project)
     })
     .await
   }

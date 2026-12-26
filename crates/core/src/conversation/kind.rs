@@ -14,8 +14,7 @@ pub(super) enum Kind {
   Compacted,
   GoesOnFrom,
   Runs,
-  /// And whether it ends.
-  OfScript(u64, bool),
+  OfScript { run: u64, ends: bool },
   Helped(u32, Helped),
   Other,
 }
@@ -80,7 +79,10 @@ fn of_script(news: &str) -> Option<Kind> {
     return None;
   };
   let (run, what) = rest.split_once(r#","what":"#)?;
-  Some(Kind::OfScript(run.parse().ok()?, name_and_rest(what).0 == "ended"))
+  Some(Kind::OfScript {
+    run: run.parse().ok()?,
+    ends: name_and_rest(what).0 == "ended",
+  })
 }
 
 fn is_session(step: &str) -> bool {
@@ -185,15 +187,15 @@ mod tests {
       (runs, Kind::Runs),
       (
         of_script(ScriptNews::Shows(r#"{"ended":1}"#.into())),
-        Kind::OfScript(12, false),
+        Kind::OfScript { run: 12, ends: false },
       ),
       (
         of_script(ScriptNews::Step(call_that_looks_like_all_others())),
-        Kind::OfScript(12, false),
+        Kind::OfScript { run: 12, ends: false },
       ),
       (
         of_script(ScriptNews::Ended(ScriptEnded::Stopped)),
-        Kind::OfScript(12, true),
+        Kind::OfScript { run: 12, ends: true },
       ),
       (helped(begun), Kind::Helped(12, Helped::Begun)),
       (helped(HelperNews::Step(session())), Kind::Helped(12, Helped::Session)),

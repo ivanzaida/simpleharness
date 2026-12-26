@@ -36,8 +36,7 @@ pub enum Need {
   /// Without a shell, and only of a command in JavaScript.
   Program {
     words: Vec<String>,
-    /// As in a command line, for the person.
-    command: String,
+    shown: String,
     folder: Place,
     background: bool,
   },
@@ -101,7 +100,8 @@ impl Need {
     match self {
       Self::Read(place) | Self::Change(place) => place.shown.clone(),
       Self::Page { url } | Self::Open { url, .. } => url.origin().ascii_serialization(),
-      Self::Command { command, .. } | Self::Program { command, .. } | Self::Input { command, .. } => command.clone(),
+      Self::Command { command, .. } | Self::Input { command, .. } => command.clone(),
+      Self::Program { shown, .. } => shown.clone(),
       Self::Search { query, .. } => query.clone(),
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
       Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
@@ -171,12 +171,12 @@ impl Need {
         background: *background,
       },
       Self::Program {
-        command,
+        shown,
         folder,
         background,
         ..
       } => shown::Need::Command {
-        command: visible(command),
+        command: visible(shown),
         shell: String::new(),
         folder: name_written_out(&plain(&folder.full)),
         background: *background,
