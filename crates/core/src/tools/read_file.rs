@@ -23,6 +23,7 @@ use parts::Pages;
 const NAME: &str = "read_file";
 const MOST_LINES: usize = 2000;
 const MOST_BYTES: usize = 256 * 1024;
+const MOST_FOR_A_SCRIPT: u64 = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,7 +76,10 @@ impl Tool for ReadFile {
     }
     Ok(Plan {
       needs: vec![Need::Read(place.clone())],
-      act: Act::look(move |stop| read(place, &asked, stop)),
+      act: match call.script {
+        Some(_) => Act::look(move |_| read_whole(&place)),
+        None => Act::look(move |stop| read(place, &asked, stop)),
+      },
     })
   }
 }
@@ -141,6 +145,34 @@ fn read(place: Place, asked: &Arguments, stop: &CancellationToken) -> Result<Ans
       })
     }
   }
+}
+
+/// Of a PDF or a notebook it is what the file itself has in it.
+fn read_whole(place: &Place) -> Result<Answer, String> {
+  let bytes = path::open(place)
+    .and_then(|file| file.metadata())
+    .map_or(0, |file| file.len());
+  if bytes > MOST_FOR_A_SCRIPT {
+    return Ok(Answer::too_much_for_a_script(format!(
+      "`{}` has {} MB, and a command can read {} MB at most.",
+      shortened(&place.shown),
+      bytes.div_ceil(1 << 20),
+      MOST_FOR_A_SCRIPT >> 20
+    )));
+  }
+  let body = match other(place) {
+    Some(Other::Wide(body)) => body,
+    _ => Text::open(place)?.body().to_owned(),
+  };
+  Ok(Answer {
+    text: format!(
+      "`{}` was read, all {} bytes of it.",
+      shortened(&place.shown),
+      body.len()
+    ),
+    value: Some(body.into()),
+    ..Answer::default()
+  })
 }
 
 /// `None` also for what cannot be read: [`Text::open`] then says why.

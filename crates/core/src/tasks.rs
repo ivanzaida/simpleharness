@@ -375,6 +375,16 @@ impl Tasks {
     Ok(told)
   }
 
+  pub(crate) async fn read_for_script(&self, id: u32) -> io::Result<String> {
+    let output = self.known().entries.get(&id).map(|entry| entry.output.clone());
+    match output {
+      Some(output) => tokio::task::spawn_blocking(move || output.told_to_a_script())
+        .await
+        .map_err(io::Error::other)?,
+      None => Ok(String::new()),
+    }
+  }
+
   fn heard(&self, id: u32, who: &Who, from_start: bool) -> Option<(Arc<Output>, Heard)> {
     let known = self.known();
     let entry = known.entries.get(&id)?;
@@ -546,6 +556,7 @@ mod tests {
         agent: "tester".into(),
         helper_of: None,
         helper: None,
+        script: None,
       },
       call: "1".into(),
       command: script.into(),

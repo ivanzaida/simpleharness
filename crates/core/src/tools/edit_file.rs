@@ -52,8 +52,14 @@ impl Tool for EditFile {
       replace_all,
     } = arguments(call.arguments)?;
     let place = call.workspace.find(&path)?;
-    let before = Text::open_known(call, &place)?;
     let shown = &shortened(&place.shown);
+    // An edit that fails says something of the text, and nobody would be asked about that.
+    if call.script.is_some() && place.holds_keys() {
+      return Err(format!(
+        "`{shown}` is likely to hold keys, so a command cannot edit it. Read it, and write it whole."
+      ));
+    }
+    let before = Text::open_known(call, &place)?;
 
     let edited = replace(before.body(), &old_string, &new_string, replace_all.unwrap_or(false))
       .map_err(|why| format!("Nothing was changed in `{shown}`: {why}"))?;

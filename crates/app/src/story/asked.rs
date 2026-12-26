@@ -80,7 +80,7 @@ impl Asking {
     match &self.asked.question {
       Question::Choices(_) => call.is("ask_user"),
       Question::Plan(_) => call.is("present_plan"),
-      Question::Approval(_) | Question::InPage(_) => false,
+      _ => false,
     }
   }
 
@@ -95,7 +95,7 @@ impl Asking {
   pub fn many(&self) -> usize {
     match &self.asked.question {
       Question::Choices(choices) => choices.len(),
-      Question::Approval(_) | Question::Plan(_) | Question::InPage(_) => 0,
+      _ => 0,
     }
   }
 
