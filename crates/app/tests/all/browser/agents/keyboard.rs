@@ -228,6 +228,8 @@ fn browser_agent_box_lies_over_that_of_the_page() {
   page.has_asked(Asks::Confirm { text: "Again?".into() });
   let call = window.asks(&who("Codex"), Some((number, IMPORT)), look());
   window.waits_for_the_person(call);
+  window.screen.settle();
+  window.screen.picture("browser-agent-waits-for-an-answer");
   window.screen.click("close-browser");
   window.screen.settle();
   assert_eq!(window.screen.focus().as_deref(), Some("browser-keep-open"));
