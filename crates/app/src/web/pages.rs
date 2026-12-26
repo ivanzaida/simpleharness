@@ -897,7 +897,7 @@ fn finds_uses(pages: Weak<Inner>) -> impl Fn(&()) -> Arc<[Use]> + Send + Sync {
               who,
               is_at_it,
               is_named_at_the_page: at == last,
-              waits_for_you: is_at_it && hands.waits_for_the_person(),
+              waits_for_you: hands.waits_for_the_person(),
               is_out: hands.is_taken_over(),
             }),
         );
@@ -967,7 +967,7 @@ async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, page_number: u64) {
       if !tab
         .page
         .as_ref()
-        .is_some_and(|page| page.wants_to_close().get_untracked())
+        .is_some_and(|page| page.wants_to_close().get_untracked() || true)
       {
         return;
       }

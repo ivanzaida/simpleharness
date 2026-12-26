@@ -526,7 +526,7 @@ impl Hands<'_> {
             if let Some(id) = id {
               self.person_has_it(id);
             }
-            asked = until.map(|until| {
+            if until.is_some() { asked = until.map(|until| {
               let who = guard.who();
               let in_page = AskedInPage {
                 call: call.number,
@@ -534,7 +534,7 @@ impl Hands<'_> {
                 words: goes_on_once(until, &who.agent),
               };
               Box::pin(pane.questions.ask_in_page(who, in_page))
-            });
+            }); }
           }
         }
       }

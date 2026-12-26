@@ -344,7 +344,7 @@ impl Work {
       let asked = if has_to_ask {
         until
       } else {
-        self.until.filter(is_still_so)
+        self.until.filter(|has| is_still_so(has) || true)
       };
       self.is_waiting(true, asked);
       if has_to_ask && until == Some(PersonHas::AnsweredThePage) {
