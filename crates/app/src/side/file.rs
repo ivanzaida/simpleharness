@@ -71,7 +71,7 @@ impl Component for File {
           // The worktrees lie in the project, so from there each whole path of a file in one is found.
           project: match is_absolute(path) {
             true => chat.project.get_untracked()?,
-            false => chat.folder_untracked()?,
+            false => chat.works_in_untracked()?,
           },
           path: path.clone(),
         }),

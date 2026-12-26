@@ -87,6 +87,7 @@ impl Stands {
 }
 
 struct Line {
+  keys: Keys,
   row: ElementRef,
   restore: Becomes<()>,
 }
@@ -94,8 +95,9 @@ struct Line {
 impl Component for Line {
   type Props = Branch;
 
-  fn create(_: &mut Ctx) -> Self {
+  fn create(ctx: &mut Ctx) -> Self {
     Self {
+      keys: Keys::of(ctx),
       row: ElementRef::new(),
       restore: Becomes::new(),
     }
@@ -103,7 +105,7 @@ impl Component for Line {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let branch = ctx.props::<Branch>().clone();
-    let (words, keys) = (Words::of(ctx), Keys::of(ctx));
+    let words = Words::of(ctx);
     let name = in_one_line(&branch.name);
     let from = branch.from.as_deref().map(written_out);
     let from = from.map(|from| words.t_args("under_box.from", [("branch", from)]));
@@ -140,18 +142,20 @@ impl Component for Line {
         ..
       }
     );
-    if can_be_restored {
+    let shown = if can_be_restored {
       let (own, on_restore) = (format!("restore-{}", branch.id), branch.on_restore.clone());
       let restore = helps(&words.t("worktree.restore"), Shade::Attention)
         .id(&*own)
         .ref_element(self.restore.at.clone())
         .describe("a11y_name", words.t_args("worktree.restore_it", [("branch", &*name)]))
         .loading(branch.is_restoring)
-        .on_click(keys.presses().once(&own, move || on_restore()));
-      shown = shown.help(restore);
+        .on_click(self.keys.presses().once(&own, move || on_restore()));
+      shown.help(restore).into()
     } else if let Some(menu) = &branch.menu {
-      shown = menu.on_row(&branch.id, shown.opens());
-    }
+      menu.on_row(&branch.id, shown.opens()).into()
+    } else {
+      Element::from(shown)
+    };
     self
       .restore
       .hands_on_the_focus(ctx, can_be_restored.then_some(()), &self.row);

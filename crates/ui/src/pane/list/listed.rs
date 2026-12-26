@@ -56,7 +56,8 @@ impl<T: Item> From<Listed<T>> for Element {
 struct Line<T> {
   keys: Keys,
   row: ElementRef,
-  button: Becomes<Button>,
+  stop: Becomes<()>,
+  go_on: Becomes<()>,
   of: PhantomData<fn() -> T>,
 }
 
@@ -67,7 +68,8 @@ impl<T: Item> Component for Line<T> {
     Self {
       keys: Keys::of(ctx),
       row: ElementRef::new(),
-      button: Becomes::new(),
+      stop: Becomes::new(),
+      go_on: Becomes::new(),
       of: PhantomData,
     }
   }
@@ -136,21 +138,32 @@ impl<T: Item> Component for Line<T> {
         let shown = quiet(&label)
           .size(ButtonSize::Sm)
           .id(&*own)
-          .ref_element(self.button.at.clone())
+          .ref_element(match button {
+            Button::Stop => self.stop.at.clone(),
+            Button::GoOn => self.go_on.at.clone(),
+          })
           .describe("a11y_name", read_as)
           .style(ButtonPart::Root, |root| root.max_width(WIDEST_BUTTON))
           .tooltip_when_cut(true)
           .disabled(!is_free);
         let on_press = listed.on_press.clone();
         let presses = self.keys.presses().once(&own, move || on_press(picked.clone()));
-        entry = entry.control(match is_awaited {
+        let shown = match is_awaited {
           true => shown.loading(true),
           false => shown.on_click(presses),
-        });
+        };
+        entry = match account {
+          Some(_) => entry.control_to_cut(shown),
+          None => entry.control(shown),
+        };
         can_be_pressed = is_free.then_some(button);
       }
     }
-    self.button.hands_on_the_focus(ctx, can_be_pressed, &self.row);
+    // Not from one to the other: a second Enter would undo the first.
+    for (own, button) in [(&self.stop, Button::Stop), (&self.go_on, Button::GoOn)] {
+      let is_there = can_be_pressed == Some(button);
+      own.hands_on_the_focus(ctx, is_there.then_some(()), &self.row);
+    }
     if let Some(all) = says.whole {
       entry = entry.whole(all).said(says.said);
     }

@@ -12,6 +12,7 @@ use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
 use simpleharness_link::told::Told;
+use simpleharness_link::worktree::WorktreeId;
 use simpleharness_ui::approval::{self, OnPress, Press, When};
 use simpleharness_ui::i18n::Words;
 
@@ -98,14 +99,9 @@ impl Component for ApprovalRow {
       // Until then the row names the folder of the helper as if it were another one.
       move || {
         let helper = first(&chat.asked.get()).and_then(|asked| asked.who.helper);
-        let worktree = chat.helpers.with(|helpers| {
-          let own = helpers.iter().find(|own| Some(own.number) == helper)?;
-          own.worktree
-        });
-        if let Some(worktree) =
-          worktree.filter(|worktree| desk.known.worktree(*worktree).with_untracked(Option::is_none))
-        {
-          desk.known.looks_at_worktree(worktree, Again::AfterARest);
+        let is_not_known = |id: &WorktreeId| desk.known.worktree(*id).with_untracked(Option::is_none);
+        if let Some(worktree) = chat.worktree_of(helper).filter(is_not_known) {
+          desk.known.looks_at_worktree(worktree, Again::AtOnce);
         }
       }
     });

@@ -210,7 +210,7 @@ fn look(known: &Known, chat: &OpenChat, id: ChatId) {
 }
 
 fn ask_around(known: &Known, chat: &OpenChat) {
-  let (Some(folder), Some(connection)) = (chat.folder_untracked(), connection::number(known)) else {
+  let (Some(folder), Some(connection)) = (chat.works_in_untracked(), connection::number(known)) else {
     return;
   };
   let number = stand(chat).change(|stand| stand.ask_around(&folder, connection));
@@ -307,7 +307,7 @@ pub fn rules(known: &Known) -> Vec<Effect> {
       };
       let chat = known.0.shown.get();
       // Its worktree is there now.
-      if let Some(folder) = chat.folder()
+      if let Some(folder) = chat.works_in.get()
         && stand(&chat).change(|stand| stand.has_asked_elsewhere(&folder))
       {
         ask_around(&known, &chat);

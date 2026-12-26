@@ -33,10 +33,19 @@ fn says(screen: &Screen<'_>, id: &str) -> String {
 
 fn is_dimmed(screen: &mut Screen<'_>, id: &str) -> bool {
   let own = screen.controls().into_iter().find(|control| control.id == id);
-  let pointed = own.map(|own| screen.points_at(&own)).unwrap_or_default();
-  screen.leave();
-  assert!(!pointed.is_empty(), "nobody can point at {id}");
-  pointed.iter().all(|at| at.is_disabled)
+  let own = own.unwrap_or_else(|| panic!("nobody can press {id}"));
+  own.is_unavailable || screen.points_at(&own).iter().all(|at| at.is_disabled)
+}
+
+#[track_caller]
+fn goes_to(screen: &mut Screen<'_>, id: &str, key: &str) {
+  for _ in 0..200 {
+    if screen.focus().as_deref() == Some(id) {
+      return;
+    }
+    screen.key(key);
+  }
+  panic!("{key} does not lead to {id}, only to {:?}", screen.focus());
 }
 
 fn shown(screen: &Screen<'_>) -> OpenChat {
@@ -198,15 +207,11 @@ fn worktrees_a_place_is_chosen_with_the_keyboard() {
   let stage = Stage::drawn();
   let mut screen = in_a_new_chat(&stage, FERRY_TIMES);
   screen.click("message-text");
-  while screen.focus().as_deref() != Some("under-box-works") {
-    screen.key("Tab");
-  }
+  goes_to(&mut screen, "under-box-works", "Tab");
   screen.key("Enter");
   screen.awaits_id("places-menu");
   screen.settle();
-  while screen.focus().as_deref() != Some("in-worktree") {
-    screen.key("Down");
-  }
+  goes_to(&mut screen, "in-worktree", "Down");
   screen.key("Enter");
   screen.settle();
   assert_eq!(says(&screen, "under-box-works"), "New worktree");
@@ -413,6 +418,7 @@ fn worktrees_the_card_says_what_is_on_the_branch() {
 #[test]
 fn worktrees_the_menu_of_the_branch_opens_copies_and_removes() {
   let stage = Stage::with(in_a_worktree());
+  stage.chat(CSV, |chat| chat.tasks.clear());
   let mut screen = opened(&stage);
   let folder = folder_of("last-csv-row");
   let picks = |screen: &mut Screen<'_>, line: &str| {
@@ -427,16 +433,12 @@ fn worktrees_the_menu_of_the_branch_opens_copies_and_removes() {
   assert_eq!(stage.opened_folders().last(), Some(&folder));
   picks(&mut screen, "branch-copy");
   assert_eq!(screen.copied(), Some(folder));
-  while screen.focus().as_deref() != Some("branch") {
-    screen.key("Tab");
-  }
+  goes_to(&mut screen, "branch", "Tab");
   screen.key("Enter");
   screen.awaits_id("branch-menu");
   assert!(!screen.is_there("branch-changes"), "those have a card of their own");
   screen.settle();
-  while screen.focus().as_deref() != Some("branch-remove") {
-    screen.key("Down");
-  }
+  goes_to(&mut screen, "branch-remove", "Down");
   assert!(
     !is_dimmed(&mut screen, "branch-remove"),
     "{}",
@@ -505,9 +507,7 @@ fn worktrees_the_chat_says_why_a_folder_was_not_restored() {
   );
   let why = "The branch last-csv-row is gone.";
   stage.refuses(|ask| matches!(ask, Ask::RestoreWorktree(_)), why);
-  while screen.focus().as_deref() != Some("restore-branch") {
-    screen.key("Tab");
-  }
+  goes_to(&mut screen, "restore-branch", "Tab");
   screen.key("Enter");
   screen.awaits(why);
   assert!(screen.is_there("restore-branch"));

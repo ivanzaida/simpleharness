@@ -344,11 +344,11 @@ fn details_say_that_nothing_goes_on_without_a_runner() {
   });
   screen.settle();
   for (row, name) in [
-    ("helper-1", "review · DeepSeek"),
-    ("task-2", "cargo run -- serve"),
-    ("task-3", "npm run dev &"),
+    ("helper-1", "review · DeepSeek broke off"),
+    ("task-2", "cargo run -- serve Stopped"),
+    ("task-3", "npm run dev & Stopped"),
   ] {
-    assert_eq!(says(&screen, row), format!("{name} Stopped"));
+    assert_eq!(says(&screen, row), name);
   }
 }
 

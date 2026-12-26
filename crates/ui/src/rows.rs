@@ -27,6 +27,8 @@ use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
 const WIDTH_OF_DOT_AND_ELLIPSIS: f32 = 24.0;
+const LEAST_CONTROL: f32 = 72.0;
+const LEAST_BESIDE_A_CONTROL: f32 = 96.0;
 
 /// The order counts: the more urgent come first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -124,6 +126,7 @@ pub struct Entry {
   note: Option<Note>,
   mark: Option<Mark>,
   controls: Vec<Element>,
+  has_a_control_to_cut: bool,
   reaches_into_padding: f32,
   opens: bool,
   is_selected: bool,
@@ -204,6 +207,16 @@ impl Entry {
   pub fn control(mut self, control: impl Into<Element>) -> Self {
     self.controls.push(control.into());
     self
+  }
+
+  /// One with a name in it, which gives way once little is left of the name of the row.
+  pub(crate) fn control_to_cut(mut self, control: impl Into<Element>) -> Self {
+    self.has_a_control_to_cut = true;
+    let control = components::Row::new()
+      .min_width(LEAST_CONTROL)
+      .flex_shrink(1.0)
+      .child(control.into());
+    self.control(control)
   }
 
   pub fn cross(mut self, ctx: &mut Ctx, cross: Button) -> Self {
@@ -291,7 +304,13 @@ impl From<Entry> for Element {
       (_, true) => Type::Body,
       _ => Type::Label,
     };
-    let named = named(&entry, name);
+    let has_a_control_to_cut = entry.has_a_control_to_cut;
+    let named = match has_a_control_to_cut {
+      true => named(&entry, name)
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_BESIDE_A_CONTROL))
+        .shrink_then(2, ShrinkLimit::MinSize),
+      false => named(&entry, name),
+    };
     let whole = entry.whole.map(|says| Whole {
       id: entry.id.clone().unwrap_or_default(),
       says,
@@ -334,7 +353,10 @@ impl From<Entry> for Element {
         .cursor(CursorIcon::Default)
         .on_click(|event: MouseEvent| event.stop_propagation())
         .with_children(entry.controls);
-      values.push(controls.into());
+      values.push(match has_a_control_to_cut {
+        true => controls.min_width(LEAST_CONTROL).flex_shrink(1.0).into(),
+        false => controls.into(),
+      });
     }
     if entry.opens && !entry.is_heading {
       values.push(arrow("chevron-right"));
@@ -343,9 +365,15 @@ impl From<Entry> for Element {
       let values = components::Row::new()
         .spacing(Space::Sm)
         .align_items(Alignment::Center)
-        .flex_shrink(0.0)
         .with_children(values);
-      inside.push(values.into());
+      inside.push(match has_a_control_to_cut {
+        true => values
+          .flex_shrink(1.0)
+          .shrink_order(1)
+          .shrink_limit(ShrinkLimit::Content)
+          .into(),
+        false => values.flex_shrink(0.0).into(),
+      });
     }
     let high = match (entry.is_in_sidebar, entry.is_tall) {
       (true, _) => height::LINE,
@@ -468,7 +496,8 @@ fn behind(detail: &str, tip: Tip) -> components::Row {
     .min_width(0.0)
     .flex_shrink(1.0)
     .shrink_order(1)
-    .child(middle_dot())
+    // Where there is no room for the detail, there is none for its dot.
+    .child(middle_dot().min_width(0.0).flex_shrink(1.0).shrink_order(3))
     .child(cut(detail, Type::Label).detail().tip(tip))
 }
 

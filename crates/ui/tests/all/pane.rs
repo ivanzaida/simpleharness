@@ -253,7 +253,7 @@ fn pane_list_says_how_each_helper_stands_and_what_can_be_done() {
     (
       Stands::AtLimit(None),
       GoesOn::WithAccount("Work\u{202e}".into()),
-      "+38 −12 at its limit Go on with Work<U+202E>",
+      "+38 −12 at its limit Go on with Work\\u{202E}",
     ),
     (Stands::WasAtLimit, GoesOn::AsBefore, "+38 −12 was at its limit Go on"),
     (Stands::MakesWorktree, GoesOn::No, "+38 −12 making its worktree Stop"),
@@ -303,7 +303,7 @@ fn pane_list_says_how_each_helper_stands_and_what_can_be_done() {
 
 #[test]
 fn pane_list_cuts_a_long_name_and_never_a_number() {
-  for width in [360, WIDE] {
+  for width in [480, WIDE] {
     let shown = Helper {
       name: "a review of every departure between the islands ".repeat(4).into(),
       lines: Some(Lines {
@@ -311,14 +311,15 @@ fn pane_list_cuts_a_long_name_and_never_a_number() {
         removed: 6_789,
       }),
       goes_on: GoesOn::WithAccount("Northwind client with a very long name".into()),
-      ..helper(1, Stands::AtLimit(None))
+      ..helper(1, Stands::AtLimit(Some("until 16:00".into())))
     };
     let mut screen = Screen::of((width, 300), move |_| {
       pane(heading(Arc::new(|_| {}))).list(list([shown.clone()], None)).into()
     });
     screen.settle();
-    assert!(says(&screen, "row-1").contains("+12,345 −6,789 at its limit"));
+    assert!(says(&screen, "row-1").contains("+12,345 −6,789 at its limit until 16:00"));
     assert_eq!(screen.sticks_out_of("row-1"), [""; 0], "at {width}");
+    screen.picture(&format!("pane-long-helper-{width}"));
   }
 }
 

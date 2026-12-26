@@ -1158,12 +1158,14 @@ fn parts_a_question_is_as_high_as_drawn() {
   let mut helper = ask((688, 900), |question| {
     question.choices = Arc::default();
     question.asked_by = Some("tests · DeepSeek".to_owned());
-    question.more = 2;
     question.place = Some((3, 3));
   });
   let height = helper.screen.bounds("question").height;
   assert_eq!(height, 89.0);
   assert!(says(&helper.screen, "question").contains("tests · DeepSeek Which cases"));
+  helper.shown.update(|question| question.more = 2);
+  helper.screen.settle();
+  assert_eq!(says(&helper.screen, "more-wait"), "2 more wait");
 }
 
 #[test]
