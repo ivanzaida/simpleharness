@@ -79,7 +79,7 @@ the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `
   key that was down before the window came to the front lurq tells nobody. `keys.listen(..)` is the same as `on_page` without a component, for tests.
 - `signals.rs`, finished: `set` writes a signal only if that changes it, `until` waits for a value. News of the runner come on another thread than what the person does. What both change is a `Truth`:
   it is changed under a lock, and the signals that show it are written afterwards and end with what was changed last, also after a reader has panicked. An effect of lurq runs on the thread that has
-  written the signal, so it never touches what the window draws with; only `Look` in `window.rs` changes the look.
+  written the signal. One in `Around::provide` changes the look that way, on whichever thread writes the theme.
 - `window.rs` and `dialogs.rs`, finished: what the app and the handbook have in common. `Around` provides the clock, the keys and the dialogs and puts the page, the open dialogs and the title bar
   together; `Dialogs` is the stack of what is open, whatever an app calls its dialogs.
 - `words.rs`, finished: times ("now", "4m", "2h", "1w", "4mo" and "48 s", "1 min 14 s", "3 min", "back at 16:00", "back tomorrow at 09:00", "back on Monday at 09:00"), counts ("1 file", "14 files",
@@ -296,8 +296,7 @@ how they are used in `examples/` and `tests/`.
 - A text is cut with `TextOverflow::{Elipsis, ElipsisStart, ElipsisMiddle}`, spelled so. `ui::rows::cut` does it, with the whole text while the pointer rests on it.
 - A signal tells its readers of every write, also of one that changes nothing. News of the runner come from another thread, so a picture can be drawn between two writes: what must never be seen apart
   is one signal.
-- A field that a task empties or fills is locked meanwhile, so that nobody can write in it. lurq works out a range of the text and then cuts it out of whatever is there by then, and the program ends
-  if that is shorter.
+- A field that a task empties or fills is locked meanwhile, so that nobody can write in it: what they wrote would go with what was there.
 - `Desk::of(ctx)` belongs into `create`. So does everything that `ctx` makes: a `Handle`, an `Errand`, an effect, a timer.
 - `expect` is allowed where something cannot be otherwise and says why; `unwrap`, `todo!` and `dbg!` do not pass `check`, except `unwrap` in tests.
 
