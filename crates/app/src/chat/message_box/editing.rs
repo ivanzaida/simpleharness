@@ -5,7 +5,7 @@ use crate::chat::attached::Attaching;
 use crate::chat::attached::queue::{Queue, change};
 use crate::chat::refused::forget_all_refused;
 use crate::desk::Desk;
-use crate::known::{Draft, Editing, Edits, OpenChat, Opening};
+use crate::known::{Draft, Editing, Edits, Is, OpenChat, Opening};
 use crate::story::{Key, Says};
 
 pub fn begins_or_ends(desk: &Desk, chat: &OpenChat, message: u64) {
@@ -71,25 +71,38 @@ pub fn leaves(chat: &OpenChat) {
     match &editing.what {
       Edits::Earlier { .. } => {}
       Edits::Waiting { row, taken, .. } => chat.put_back(row.clone(), (**taken).clone()),
-      Edits::Planned { number, .. } => chat.let_go_planned(*number),
+      Edits::Planned { number, held, .. } => match held.get_untracked().is {
+        Is::There { .. } | Is::LeftByTheWindowBefore { .. } => chat.let_go_planned(*number),
+        // Another window can have it by now.
+        Is::GoneOrChanged { .. } => {}
+      },
     }
   }
   // A refused picture stays marked: it can be one of the draft that comes back.
   forget_all_refused(chat);
 }
 
-/// Another window can go back behind the message that is edited here, and what was written here is not to go with it.
+/// Another window can go back behind the message that is edited here, and what was written here is not to go with it. A planned one
+/// can go or be changed while nobody holds it for this window.
 pub fn outlives_its_message(chat: &OpenChat) -> impl Fn() + Send + Sync + use<> {
   let chat = chat.clone();
   move || {
     let (editing, lines) = (chat.editing.get(), chat.lines.get());
     let (is_sending, opening) = (chat.sending.get(), chat.opening.get());
-    let Some(editing) = editing.filter(|_| !is_sending && opening == Opening::There) else {
+    let Some(editing) = editing.filter(|_| !is_sending) else {
       return;
     };
-    let is_gone = |message| !lines.iter().any(|line| line.key == Key::Entry(message));
-    if editing.earlier().is_some_and(is_gone) {
-      goes_into_the_draft(&chat, &editing);
+    let is_there = |message| lines.iter().any(|line| line.key == Key::Entry(message));
+    match &editing.what {
+      Edits::Earlier { entry } if opening == Opening::There && !is_there(*entry) => {
+        goes_into_the_draft(&chat, &editing);
+      }
+      Edits::Planned { held, .. } => match held.get().is {
+        Is::GoneOrChanged { has_own_words: true } => goes_into_the_draft(&chat, &editing),
+        Is::GoneOrChanged { has_own_words: false } => leaves(&chat),
+        Is::There { .. } | Is::LeftByTheWindowBefore { .. } => {}
+      },
+      Edits::Earlier { .. } | Edits::Waiting { .. } => {}
     }
   }
 }
