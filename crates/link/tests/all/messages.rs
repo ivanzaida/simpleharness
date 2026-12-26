@@ -410,6 +410,7 @@ fn message_to_a_page_arrives_whole() {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
     helper: Some(1),
+    script: None,
   };
   let mut all = vec![News::LeavePage(u64::MAX)];
   for does in all_that_is_done_in_a_page() {

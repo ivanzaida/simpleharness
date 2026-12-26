@@ -503,6 +503,7 @@ mod tests {
           agent: "tester".into(),
           helper_of: None,
           helper: None,
+          script: None,
         },
         arguments: &json!({"url": " https://EXAMPLE.com/a?b=c#d", "part": part}),
         workspace: &Workspace::open(folder.path(), &[], None).unwrap(),
@@ -510,6 +511,7 @@ mod tests {
         account: None,
         given_up: &CancellationToken::new(),
         asked_at: &std::sync::OnceLock::new(),
+        script: None,
       });
       let plan = plan.unwrap();
       assert_eq!(plan.needs, [Need::Page { url: url.clone() }]);

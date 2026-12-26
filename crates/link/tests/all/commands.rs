@@ -70,6 +70,8 @@ fn commands_are_asked_for_and_come_back_whole() {
     file: r"C:\code\app\.claude\commands\deploy\site.md".into(),
     has_commands: true,
     why_not,
+    is_script: false,
+    input: String::new(),
   };
   arrives(&Reply::Commands(vec![
     offered(Whose::Project, None),
@@ -118,6 +120,7 @@ fn commands_go_with_a_message_on_each_of_its_ways() {
       was_for: None,
       is_missed: false,
       command: Some(command.clone()),
+      script: None,
     });
     arrives(&Planned {
       number: 9,

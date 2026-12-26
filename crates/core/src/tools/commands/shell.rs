@@ -121,7 +121,7 @@ impl Shells {
   }
 
   pub fn launch(&self, shell: Shell, command: &str, folder: &Path, typing: bool) -> Option<Launch> {
-    let mut launch = match shell {
+    let launch = match shell {
       Shell::PowerShell => {
         let mut launch = Launch::new(self.powershell.clone(), folder)
           .arg("-NoLogo")
@@ -147,14 +147,18 @@ impl Shells {
         }
       }
     };
-    for (name, value) in ENVIRONMENT {
-      launch = launch.env(name, value);
-    }
-    // `ssh` would ask at the console, which nobody sees. So it asks a program, and there is none called `false`.
-    if std::env::var_os("SSH_ASKPASS").is_none() {
-      launch = launch.env("SSH_ASKPASS", "false").env("SSH_ASKPASS_REQUIRE", "force");
-    }
-    Some(launch)
+    Some(where_nobody_answers(launch))
+  }
+}
+
+pub fn where_nobody_answers(mut launch: Launch) -> Launch {
+  for (name, value) in ENVIRONMENT {
+    launch = launch.env(name, value);
+  }
+  // `ssh` would ask at the console, which nobody sees. So it asks a program, and there is none called `false`.
+  match std::env::var_os("SSH_ASKPASS") {
+    Some(_) => launch,
+    None => launch.env("SSH_ASKPASS", "false").env("SSH_ASKPASS_REQUIRE", "force"),
   }
 }
 

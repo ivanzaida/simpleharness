@@ -593,6 +593,7 @@ mod tests {
       agent: agent.into(),
       helper_of: None,
       helper: None,
+      script: None,
     }
   }
 

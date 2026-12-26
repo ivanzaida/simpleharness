@@ -1,0 +1,298 @@
+//! Nothing of a command runs in here.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use simpleharness_link::commands::{Offered, Whose};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
+
+use super::engine::{Source, look};
+use super::manifest::{Manifest, Top};
+use super::uses::{PARTS, Uses};
+use crate::instructions::project::beginning;
+use crate::skills::one_line;
+use crate::tools::log::hash;
+use crate::tools::path::{Place, Workspace, holds_keys, plain};
+
+const FOLDER: &str = ".simpleharness/commands";
+const ENDING: &str = ".js";
+const MOST_FILES: usize = 500;
+/// Of one command with all that it imports.
+const MOST_IMPORTED: usize = 50;
+const MOST_BYTES: usize = 1024 * 1024;
+const LONGEST_NAME: usize = 64;
+const LONGEST_DESCRIPTION: usize = 1000;
+
+#[derive(Clone)]
+pub struct Folder {
+  pub whose: Whose,
+  /// It ends at the folder itself: a link in it leads nowhere else.
+  inside: Arc<Workspace>,
+  shown: String,
+}
+
+/// All of it as it was read at one moment. What is asked about, kept and run is this and not the file.
+#[derive(Clone, Debug)]
+pub struct Loaded {
+  pub name: String,
+  pub whose: Whose,
+  /// As people write it.
+  pub file: String,
+  pub code: Vec<Source>,
+  /// `None` for a command that wants nothing and says nothing of itself.
+  pub manifest: Option<Manifest>,
+}
+
+impl Loaded {
+  /// Of all its files, for a change in one that it imports is a change of the command.
+  pub fn hash(&self) -> String {
+    let mut files: Vec<_> = self.code.iter().collect();
+    files.sort_by(|one, other| one.name.cmp(&other.name));
+    let all: String = files
+      .iter()
+      .map(|file| format!("{}\n{}\n{}\n", file.name, file.text.len(), file.text))
+      .collect();
+    hash(all.as_bytes())
+  }
+
+  pub fn uses(&self) -> Uses {
+    let manifest = self.manifest.as_ref();
+    manifest.map(|manifest| manifest.uses.clone()).unwrap_or_default()
+  }
+}
+
+/// One that is in the folder, also if it cannot be used.
+pub struct Found {
+  pub name: String,
+  pub file: String,
+  pub loaded: Result<Loaded, Told>,
+}
+
+impl Found {
+  pub fn description(&self) -> String {
+    self.said(|manifest| &manifest.description)
+  }
+
+  fn said(&self, what: fn(&Manifest) -> &str) -> String {
+    let manifest = self.loaded.as_ref().ok().and_then(|loaded| loaded.manifest.as_ref());
+    manifest
+      .map(|manifest| one_line(what(manifest), LONGEST_DESCRIPTION))
+      .unwrap_or_default()
+  }
+
+  fn offered(self, whose: &Whose) -> Offered {
+    Offered {
+      description: self.description(),
+      input: self.said(|manifest| &manifest.input),
+      name: self.name,
+      whose: whose.clone(),
+      file: self.file,
+      has_commands: false,
+      is_script: true,
+      why_not: self.loaded.err(),
+    }
+  }
+}
+
+/// It blocks, like all in here.
+pub fn offered(project: &Path, data: Option<&Path>, home: Option<&Path>) -> Vec<Offered> {
+  let folders = [Folder::of_project(project, data), home.and_then(Folder::of_person)];
+  let mut files = HashSet::new();
+  let mut all = Vec::new();
+  for folder in folders.into_iter().flatten() {
+    let found = folder.all().into_iter();
+    // Somebody can have their own folder as a project.
+    let new = found.filter(|found| files.insert(found.file.clone()));
+    all.extend(new.map(|found| found.offered(&folder.whose)));
+  }
+  all
+}
+
+impl Folder {
+  /// `None` if there is none. One that is a link is none either: agents could change what is behind it without a question.
+  pub fn of_project(project: &Path, data: Option<&Path>) -> Option<Self> {
+    let project = Workspace::open(project, &[], data).ok()?;
+    let folder = project.find(FOLDER).ok()?;
+    Self::is_itself(&project)
+      .then(|| Self::at(&folder.full, Whose::Project))
+      .flatten()
+  }
+
+  /// Whether the folder is no link, or is not there yet.
+  pub fn is_itself(project: &Workspace) -> bool {
+    let place = project.find(FOLDER);
+    place.is_ok_and(|place| !place.outside && place.shown.eq_ignore_ascii_case(FOLDER))
+  }
+
+  /// What the person has put there is meant to be there, so this one can be a link.
+  pub fn of_person(home: &Path) -> Option<Self> {
+    Self::at(&home.join(FOLDER), Whose::Person)
+  }
+
+  pub(super) fn at(folder: &Path, whose: Whose) -> Option<Self> {
+    let inside = Workspace::open(folder, &[], None).ok()?;
+    let shown = plain(&inside.find(".").ok()?.full);
+    let inside = Arc::new(inside);
+    Some(Self { whose, inside, shown })
+  }
+
+  /// It need not be there.
+  pub fn path(above: &Path) -> PathBuf {
+    above.join(FOLDER.replace('/', "\\"))
+  }
+
+  /// Those that others in the folder import and that are no commands themselves are left out.
+  pub fn all(&self) -> Vec<Found> {
+    let mut names: Vec<_> = fs::read_dir(&self.shown)
+      .into_iter()
+      .flatten()
+      .flatten()
+      .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
+      .filter_map(|entry| entry.file_name().into_string().ok())
+      .filter(|name| name.to_ascii_lowercase().ends_with(ENDING))
+      .collect();
+    names.sort();
+    if names.len() > MOST_FILES {
+      tracing::warn!(
+        folder = self.shown,
+        "not all files were looked at for commands: there are too many"
+      );
+      names.truncate(MOST_FILES);
+    }
+    let mut imported = HashSet::new();
+    let mut all = Vec::new();
+    for file in names {
+      let name = &file[..file.len() - ENDING.len()];
+      let loaded = self.load_file(name, &file);
+      if let Ok((Loaded { code, .. }, _)) = &loaded {
+        imported.extend(code.iter().skip(1).map(|file| file.name.to_lowercase()));
+      }
+      all.push((file, loaded));
+    }
+    let found = all.into_iter().filter_map(|(file, loaded)| {
+      let (loaded, is_command) = match loaded {
+        Ok((loaded, true)) => (Ok(loaded), true),
+        Ok((_, false)) => (Err(told!("script.no_default")), false),
+        Err(why) => (Err(why), false),
+      };
+      let is_left_out = !is_command && imported.contains(&file.to_lowercase());
+      (!is_left_out).then(|| Found {
+        name: one_line(&file[..file.len() - ENDING.len()], LONGEST_NAME),
+        file: self.shown(&file),
+        loaded,
+      })
+    });
+    found.collect()
+  }
+
+  pub fn load(&self, name: &str) -> Result<Loaded, Told> {
+    let file = format!("{name}{ENDING}");
+    match self.load_file(name, &file)? {
+      (loaded, true) => Ok(loaded),
+      (_, false) => Err(told!("script.no_default")),
+    }
+  }
+
+  pub fn shown(&self, file: &str) -> String {
+    format!("{}\\{file}", self.shown)
+  }
+
+  /// And whether it is a command.
+  fn load_file(&self, name: &str, file: &str) -> Result<(Loaded, bool), Told> {
+    can_be_a_name(name)?;
+    if !file.ends_with(ENDING) {
+      return Err(told!("script.name"));
+    }
+    let mut bytes = 0;
+    let mut files = 0;
+    let folder = self.clone();
+    let mut read = move |file: &str| -> Result<String, Told> {
+      files += 1;
+      if files > MOST_IMPORTED {
+        return Err(told!("script.too_many_files", count = MOST_IMPORTED));
+      }
+      let text = folder.read(file)?;
+      bytes += text.len();
+      match bytes > MOST_BYTES {
+        true => Err(too_large()),
+        false => Ok(text),
+      }
+    };
+    let text = read(file)?;
+    let top = Top::read(&text)?;
+    let uses = top.manifest.as_ref().map(|manifest| manifest.uses.clone());
+    let parts = uses.unwrap_or_default().parts();
+    if let Some((part, line)) = top.parts.iter().find(|(part, _)| !parts.contains(&&**part)) {
+      return Err(match PARTS.contains(&&**part) {
+        true => told!("script.not_named_line", name = part, line = u64::from(*line)),
+        false => told!(
+          "script.no_such_part",
+          name = one_line(part, LONGEST_NAME),
+          line = u64::from(*line)
+        ),
+      });
+    }
+    let main = Source {
+      name: file.into(),
+      text,
+    };
+    let looked = look(main, &parts, read)?;
+    if looked.has_manifest && top.manifest.is_none() {
+      return Err(told!("script.manifest_elsewhere"));
+    }
+    let loaded = Loaded {
+      name: name.into(),
+      whose: self.whose.clone(),
+      file: self.shown(file),
+      code: looked.files,
+      manifest: top.manifest,
+    };
+    Ok((loaded, looked.has_default))
+  }
+
+  fn read(&self, file: &str) -> Result<String, Told> {
+    let leads_out = || told!("script.leads_out", file);
+    let place = self.inside.find(file).map_err(|_| leads_out())?;
+    if place.outside {
+      return Err(leads_out());
+    }
+    if holds_keys(&place.full) {
+      return Err(told!("skill.holds_keys"));
+    }
+    text_of(&place, file)
+  }
+}
+
+fn text_of(place: &Place, file: &str) -> Result<String, Told> {
+  match beginning(place, MOST_BYTES) {
+    Ok((text, 0)) => Ok(text),
+    Ok(_) => Err(too_large()),
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(told!("script.not_there", file)),
+    Err(error) if error.raw_os_error().is_none() => Err(told!("script.no_utf_8", file)),
+    Err(error) => Err(told!("script.not_read", file, why = &error)),
+  }
+}
+
+fn too_large() -> Told {
+  told!("script.too_large", most = MOST_BYTES >> 20)
+}
+
+/// So that no two look alike.
+pub fn can_be_a_name(name: &str) -> Result<(), Told> {
+  let is_in = |letter: char| letter.is_ascii_lowercase() || letter.is_ascii_digit() || letter == '-';
+  if name.is_empty() || name.len() > LONGEST_NAME || !name.chars().all(is_in) || name.starts_with('-') {
+    return Err(told!("script.name"));
+  }
+  // On older versions of Windows no file can be called so, whatever its ending.
+  let is_port = |port: &str| {
+    let number = name.strip_prefix(port);
+    number.is_some_and(|number| number.len() == 1 && number.bytes().all(|digit| digit.is_ascii_digit()))
+  };
+  if matches!(name, "con" | "prn" | "aux" | "nul") || is_port("com") || is_port("lpt") {
+    return Err(told!("script.reserved_name"));
+  }
+  Ok(())
+}

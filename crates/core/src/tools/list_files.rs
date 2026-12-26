@@ -11,6 +11,7 @@ use super::approval::Need;
 use super::path::shortened;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
+use crate::scripts::uses::Uses;
 use answer::{Kept, many};
 use walk::{Files, Start};
 
@@ -19,6 +20,8 @@ mod ignored;
 pub(crate) mod walk;
 
 const NAME: &str = "list_files";
+/// Files, or lines of a search.
+pub const MOST_FOR_A_SCRIPT: usize = 10_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,10 +75,11 @@ impl Tool for ListFiles {
     } = arguments(call.arguments)?;
     let start = Start::find(call, path.as_deref(), include_ignored == Some(true))?;
     let files = pattern.as_deref().map(Files::matching).transpose()?;
+    let script = call.script.cloned();
     Ok(Plan {
       needs: vec![Need::Read(start.place.clone())],
       act: Act::look(move |stop| match files {
-        Some(files) => find(&start, &files, stop),
+        Some(files) => find(&start, &files, script.as_deref(), stop),
         None => list(&start, stop),
       }),
     })
@@ -117,10 +121,11 @@ fn list(start: &Start, stop: &CancellationToken) -> Result<Answer, String> {
   Ok(answer::with_notes(text, &notes).into())
 }
 
-fn find(start: &Start, files: &Files, stop: &CancellationToken) -> Result<Answer, String> {
+fn find(start: &Start, files: &Files, script: Option<&Uses>, stop: &CancellationToken) -> Result<Answer, String> {
   let shown = &start.place.shown;
   is_folder(start)?;
   let found = Mutex::new(Kept::default());
+  let paths = Mutex::new(Vec::new());
   let missed = start.walk(None, stop, || {
     |entry: DirEntry| {
       if !entry.file_type().is_some_and(|kind| kind.is_file()) || !files.contain(start, entry.path()) {
@@ -128,6 +133,13 @@ fn find(start: &Start, files: &Files, stop: &CancellationToken) -> Result<Answer
       }
       let changed = entry.metadata().ok().and_then(|data| data.modified().ok());
       let path = start.below(entry.into_path()).shown;
+      if let Some(uses) = script {
+        let mut paths = paths.lock().unwrap_or_else(PoisonError::into_inner);
+        if !uses.may_read(&path) || paths.len() > MOST_FOR_A_SCRIPT {
+          return;
+        }
+        paths.push(path.clone());
+      }
       let line = format!("{path}\n");
       let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
       found.add((Reverse(changed), path), line);
@@ -151,7 +163,17 @@ fn find(start: &Start, files: &Files, stop: &CancellationToken) -> Result<Answer
     );
   }
   notes += &missed.notes();
-  Ok(answer::with_notes(text, &notes).into())
+  let mut paths = paths.into_inner().unwrap_or_else(PoisonError::into_inner);
+  if paths.len() > MOST_FOR_A_SCRIPT {
+    return Ok(Answer::too_much_for_a_script(format!(
+      "More than {MOST_FOR_A_SCRIPT} files match. Take a pattern for fewer."
+    )));
+  }
+  paths.sort();
+  Ok(Answer {
+    value: script.map(|_| paths.into()),
+    ..answer::with_notes(text, &notes).into()
+  })
 }
 
 fn is_folder(start: &Start) -> Result<(), String> {

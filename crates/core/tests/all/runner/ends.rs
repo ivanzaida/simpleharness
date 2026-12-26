@@ -10,6 +10,7 @@ use simpleharness_core::browser::Browser;
 use simpleharness_core::conversation::Chats;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::Servers;
+use simpleharness_core::scripts::trust::Trust;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::SettingsStore;
 use simpleharness_core::store::Store;
@@ -295,7 +296,8 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
   let parts = Arc::new(Parts {
     limits,
     usage: Arc::new(usage.await.unwrap()),
-    chats: Arc::new(Chats::open(store).await.unwrap()),
+    chats: Arc::new(Chats::open(store.clone()).await.unwrap()),
+    trust: Arc::new(Trust::new(store)),
     settings,
     agents,
     servers: Arc::new(Servers::new(keys)),

@@ -1,11 +1,12 @@
 use std::path::Path;
 use std::{fs, io};
 
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
   (".claude/skills/commit/SKILL.md", COMMIT),
   // Called as a command of ours, and both can be picked.
   (".agents/skills/plan/SKILL.md", PLAN),
   (".claude/commands/greet.md", "Greet $1 and $2 in one sentence.\n"),
+  (".simpleharness/commands/tally.js", include_str!("scripts/tally.js")),
 ];
 
 const COMMIT: &str = "---

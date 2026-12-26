@@ -8,6 +8,7 @@ const NEW: [&str; 2] = [
   "This is the new message to you:\n\n",
 ];
 const PLANNED: (&str, &str) = ("[`", " not be here.]\n\n");
+const BY_SCRIPT: (&str, &str) = ("[This message comes from `/", " not written it themselves.]\n\n");
 const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 3] = [
   "Go on where you stopped.",
@@ -64,9 +65,8 @@ impl<'a> Told<'a> {
     let (rest, begun) = rest.split_once(BEGUN).map_or((rest, false), |(rest, _)| (rest, true));
     let rest = rest.trim_start_matches('\n');
     let message = NEW.iter().find_map(|new| rest.strip_prefix(new)).unwrap_or(rest);
-    let planned = message.strip_prefix(PLANNED.0);
-    let planned = planned.and_then(|planned| planned.split_once(PLANNED.1));
-    let message = planned.map_or(message, |(_, message)| message);
+    let behind = |(begins, ends): (&str, &str)| Some(message.strip_prefix(begins)?.split_once(ends)?.1);
+    let message = behind(PLANNED).or_else(|| behind(BY_SCRIPT)).unwrap_or(message);
     let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
     let is_message = !is_again && (by_app.is_none() || !message.is_empty());
     Self {
@@ -163,7 +163,9 @@ mod tests {
     let note = "[`Codex` has planned this message with the tool `schedule`, to come now. The user has not written it, and may \
                 not be here.]\n\nread";
     let behind = format!("<chat>\n[User]\nedit\n</chat>\n\nThis is the new message to you:\n\n{note}");
-    for (told, before) in [(note, None), (&behind, Some("[User]\nedit"))] {
+    let script = "[This message comes from `/ask`, a command of this project that the user has started. They have not written \
+                  it themselves.]\n\nread";
+    for (told, before) in [(note, None), (&behind, Some("[User]\nedit")), (script, None)] {
       let planned = Told::of(told);
       assert_eq!((planned.before, planned.message), (before, Some("read")));
     }
