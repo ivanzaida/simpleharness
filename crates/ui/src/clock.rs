@@ -144,14 +144,17 @@ impl Clock {
     }
   }
 
-  pub async fn after(&self, time: Duration) {
-    match &self.0.time {
-      Time::Real { .. } => tokio::time::sleep(time).await,
-      Time::Standing { moment, .. } => {
-        let mut moved = moment.subscribe();
-        let until = self.now() + millis(time);
-        // It ends only with its clock, which is borrowed here.
-        let _ = moved.wait_for(|moment| moment.now >= until).await;
+  /// The time counts from this call on, and not from when a busy thread comes to wait for its end.
+  pub fn after(&self, time: Duration) -> impl Future<Output = ()> + Send + use<> {
+    let (clock, until, now) = (self.clone(), tokio::time::Instant::now() + time, self.now());
+    async move {
+      match &clock.0.time {
+        Time::Real { .. } => tokio::time::sleep_until(until).await,
+        Time::Standing { moment, .. } => {
+          let until = now + millis(time);
+          // It ends only with its clock, which is held here.
+          let _ = moment.subscribe().wait_for(|moment| moment.now >= until).await;
+        }
       }
     }
   }
