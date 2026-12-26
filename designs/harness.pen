@@ -28932,7 +28932,58 @@
                                   "width": "fill_container",
                                   "descendants": {
                                     "ceqmV": {
-                                      "content": "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings\n&& cargo test --workspace"
+                                      "type": "frame",
+                                      "id": "rpOXW",
+                                      "name": "Command Summary",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-xs",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "g3bNpw",
+                                          "name": "Command Start",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "cargo fmt --check\n&& cargo clippy --all-targets --all-features -- -D warnings",
+                                          "textGrowth": "fixed-width"
+                                        },
+                                        {
+                                          "id": "wqpue",
+                                          "type": "ref",
+                                          "ref": "mXujx",
+                                          "variant": {
+                                            "state": "more"
+                                          },
+                                          "name": "More Command Lines",
+                                          "width": "fill_container",
+                                          "descendants": {
+                                            "oQ29c": {
+                                              "content": "Show 9 more lines"
+                                            },
+                                            "N7qzm": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "XRRI5",
+                                          "name": "Command End",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "&& cargo test --workspace",
+                                          "textGrowth": "fixed-width"
+                                        }
+                                      ]
                                     }
                                   }
                                 },
@@ -29000,7 +29051,7 @@
               "y": 0,
               "name": "Allow Menu Layer",
               "width": 260,
-              "height": 676,
+              "height": 640,
               "layout": "vertical",
               "justifyContent": "end",
               "children": [
@@ -107267,6 +107318,626 @@
                           "content": "Show in folder"
                         }
                       }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "BAbEl",
+              "name": "What a page asks Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "mmnIZ",
+                  "name": "What a page asks Title",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-medium",
+                  "content": "What a page asks"
+                },
+                {
+                  "type": "text",
+                  "id": "Z13pF6",
+                  "name": "What a page asks Words",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "In a small box over the page, and only the page is dimmed: the chat and all else go on. The box takes no key before you click into it, unless you were in the page already, so what you write elsewhere stays there. The first line always says who asks, in our words.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "PMJOA",
+                  "name": "Side by Side",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "bK2zG",
+                      "name": "Page Says",
+                      "width": 300,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$shadow",
+                        "offset": {
+                          "x": 0,
+                          "y": 8
+                        },
+                        "blur": 24
+                      },
+                      "stroke": "$edge",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "padding": "$space-lg",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "RjxPu",
+                          "name": "Page Words",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "luWzu",
+                              "name": "Page Asks",
+                              "width": "fill_container",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "localhost:8080 says",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "CuIPJ",
+                              "name": "Page Text",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Row 17 is blank. Nothing was imported.",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "SimXx",
+                          "name": "Page Buttons",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "justifyContent": "end",
+                          "children": [
+                            {
+                              "id": "aPFK6",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "OK Button",
+                              "variant": {
+                                "kind": "main",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "ZjhCg": {
+                                  "content": "OK"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "T8oIsW",
+                      "name": "Page Asks Yes or No",
+                      "width": 300,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$shadow",
+                        "offset": {
+                          "x": 0,
+                          "y": 8
+                        },
+                        "blur": 24
+                      },
+                      "stroke": "$edge",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "padding": "$space-lg",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "WF3bW",
+                          "name": "Page Words",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "TTdww",
+                              "name": "Page Asks",
+                              "width": "fill_container",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "localhost:8080 asks",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "FPf3F",
+                              "name": "Page Text",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Import all 128 rows?",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "gxVXE",
+                          "name": "Page Buttons",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "justifyContent": "end",
+                          "children": [
+                            {
+                              "id": "v3NpG",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "Cancel Button",
+                              "variant": {
+                                "kind": "quiet",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "Lfd5y": {
+                                  "content": "Cancel"
+                                }
+                              }
+                            },
+                            {
+                              "id": "ELLRT",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "OK Button",
+                              "variant": {
+                                "kind": "main",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "ZjhCg": {
+                                  "content": "OK"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "rSR8k",
+                  "name": "Side by Side",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "sCuiN",
+                      "name": "Page Asks for Words",
+                      "width": 300,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$shadow",
+                        "offset": {
+                          "x": 0,
+                          "y": 8
+                        },
+                        "blur": 24
+                      },
+                      "stroke": "$edge",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "padding": "$space-lg",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "RcjWx",
+                          "name": "Page Words",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ieUCX",
+                              "name": "Page Asks",
+                              "width": "fill_container",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "localhost:8080 asks",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "r4GVP",
+                              "name": "Page Text",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Name of the timetable",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "V9RMi",
+                          "type": "ref",
+                          "ref": "qXTn6",
+                          "name": "Page Field",
+                          "width": "fill_container",
+                          "variant": {
+                            "state": "typing"
+                          },
+                          "descendants": {
+                            "VuSxw": {
+                              "content": "Winter 2027"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Zy1dQ",
+                          "name": "Page Buttons",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "justifyContent": "end",
+                          "children": [
+                            {
+                              "id": "nqi9f",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "Cancel Button",
+                              "variant": {
+                                "kind": "quiet",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "Lfd5y": {
+                                  "content": "Cancel"
+                                }
+                              }
+                            },
+                            {
+                              "id": "k7j6LS",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "OK Button",
+                              "variant": {
+                                "kind": "main",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "ZjhCg": {
+                                  "content": "OK"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "dWOXV",
+                      "name": "Page Wants a Sign-in",
+                      "width": 300,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$shadow",
+                        "offset": {
+                          "x": 0,
+                          "y": 8
+                        },
+                        "blur": 24
+                      },
+                      "stroke": "$edge",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "padding": "$space-lg",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "u9EwrG",
+                          "name": "Page Words",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "M5gsz",
+                              "name": "Page Asks",
+                              "width": "fill_container",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "harbour-office.example wants a name and a password",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "QxIa3",
+                          "type": "ref",
+                          "ref": "qXTn6",
+                          "name": "Page Field",
+                          "width": "fill_container",
+                          "variant": {
+                            "state": "empty"
+                          },
+                          "descendants": {
+                            "qkfcJ": {
+                              "content": "Name"
+                            }
+                          }
+                        },
+                        {
+                          "id": "vBRI6",
+                          "type": "ref",
+                          "ref": "qXTn6",
+                          "name": "Page Field",
+                          "width": "fill_container",
+                          "variant": {
+                            "state": "empty"
+                          },
+                          "descendants": {
+                            "qkfcJ": {
+                              "content": "Password"
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "P56Yru",
+                          "name": "Page Buttons",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "justifyContent": "end",
+                          "children": [
+                            {
+                              "id": "mxvHl",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "Cancel Button",
+                              "variant": {
+                                "kind": "quiet",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "Lfd5y": {
+                                  "content": "Cancel"
+                                }
+                              }
+                            },
+                            {
+                              "id": "B2Rnt",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "Sign in Button",
+                              "variant": {
+                                "kind": "main",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "ZjhCg": {
+                                  "content": "Sign in"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "fy8cT",
+                  "name": "Side by Side",
+                  "gap": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "ztwNZ",
+                      "name": "Page Wants a Permission",
+                      "width": 300,
+                      "effect": {
+                        "type": "shadow",
+                        "shadowType": "outer",
+                        "color": "$shadow",
+                        "offset": {
+                          "x": 0,
+                          "y": 8
+                        },
+                        "blur": 24
+                      },
+                      "stroke": "$edge",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "fill": "$raised",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "padding": "$space-lg",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "S4kn7o",
+                          "name": "Page Words",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-2xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "iuspT",
+                              "name": "Page Asks",
+                              "width": "fill_container",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-caption",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "harbour-office.example",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "text",
+                              "id": "n0x3g",
+                              "name": "Page Text",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "This page wants to know where you are.",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "hjWxz",
+                          "name": "Remember",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "S7PPp",
+                              "name": "Remember Words",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "Remember this for the site"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Tcpzo",
+                              "name": "Spacer",
+                              "width": "fill_container",
+                              "height": 1
+                            },
+                            {
+                              "id": "CrrSK",
+                              "type": "ref",
+                              "ref": "WGncF",
+                              "name": "Remember Switch",
+                              "variant": {
+                                "state": "off"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Mnaa9",
+                          "name": "Page Buttons",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "justifyContent": "end",
+                          "children": [
+                            {
+                              "id": "yh219",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "Allow Button",
+                              "variant": {
+                                "kind": "quiet",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "Lfd5y": {
+                                  "content": "Allow"
+                                }
+                              }
+                            },
+                            {
+                              "id": "jEPOl",
+                              "type": "ref",
+                              "ref": "CBoVA",
+                              "name": "Deny Button",
+                              "variant": {
+                                "kind": "main",
+                                "size": "sm"
+                              },
+                              "descendants": {
+                                "ZjhCg": {
+                                  "content": "Deny"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
                 }

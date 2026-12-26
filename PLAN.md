@@ -530,10 +530,12 @@ What the screens share:
   line of its own, such as "Add project", "Manage accounts" or "Effort", stay in view.
 - Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once; Enter always belongs
   to the message box.
-  - You always see all of it before you allow it: the row grows for a long command and for what is sent to a server's
-    tool, and an edit opens in the changes pane, its file marked "not applied yet". The row takes at most half the
-    window; then its text scrolls, while Deny and Allow stay in view. Only of texts of more than 16 MB together the row
-    says how much is left out, and they can be allowed all the same.
+  - You always see all of it before you allow it: the row grows for what is sent to a server's tool, and an edit opens
+    in the changes pane, its file marked "not applied yet". A long command stands folded to its first two lines and its
+    last line, with a quiet "Show 9 more lines" control between them, so what it does at the end is seen without
+    scrolling. The control opens the lines between; the row takes at most half the window, then its text scrolls while
+    Deny and Allow stay in view. Only of texts of more than 16 MB together the row says how much is left out, and they
+    can be allowed all the same.
   - When a helper asks, the row names it as its list does: "routes · DeepSeek". Questions of several come one at a time, with how many
     wait behind: "2 more wait".
   - The arrow beside Allow names what else you can allow in this chat: exactly this command, this file, this tool, or all
