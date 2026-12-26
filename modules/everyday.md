@@ -77,7 +77,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 118 | 8 | What the trial of the menu of `/` has found | slash-tried | merged |
 | 119 | 8 | What the trial of the browser has found | browser-tried | merged |
 | 120 | 9 | Commands in worktrees, put right | commands-in-worktrees | merged |
-| 121 | 9 | lurq 0.89.0 | lurq-0-89 | planned |
+| 121 | 9 | lurq 0.89.0 | lurq-0-89 | merged |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
