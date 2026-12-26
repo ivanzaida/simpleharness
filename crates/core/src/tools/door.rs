@@ -502,10 +502,10 @@ impl Visit {
     }
   }
 
-  /// `None` for a search in what the manifest does not name: that finds nothing, whatever is there.
+  /// `None` for a search in what the manifest does not name, or in a link that leads out: that finds nothing, whatever is there.
   fn place_told_of(&self, uses: &Uses, call: &ToolCall, changes_files: bool) -> Option<Place> {
     let place = self.door.desk.workspace.find(call.arguments["path"].as_str()?).ok()?;
-    (changes_files || uses.may_read(&place.shown)).then_some(place)
+    (!place.outside && (changes_files || uses.may_read(&place.shown))).then_some(place)
   }
 
   fn of_commands(&self, changes: &[FileChange]) -> String {

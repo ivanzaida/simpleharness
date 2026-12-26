@@ -887,15 +887,16 @@ impl Host {
     }
   }
 
-  /// Of what the manifest does not name it is never said, for that is more than the command may know.
+  /// Of what the manifest does not name it is never said, for that is more than the command may know. A search gets this far also
+  /// with a file that is only named for changing, or with one outside, behind a link.
   async fn is_missing(&self, call: ToolCall) -> bool {
     let (desk, uses) = (self.begins.kit.desk.clone(), self.uses.clone());
     let looks = spawn_blocking(
       move || match (call.arguments["program"].as_str(), call.arguments["path"].as_str()) {
         (Some(program), _) => process::find(program).is_err(),
         (None, Some(path)) => desk.workspace().find(path).is_ok_and(|place| {
-          let is_named = uses.may_read(&place.shown) || uses.may_change(&place.shown);
-          is_named && matches!(place.full.try_exists(), Ok(false))
+          let is_named = uses.may_read(&place.shown) || call.tool != "search" && uses.may_change(&place.shown);
+          !place.outside && is_named && matches!(place.full.try_exists(), Ok(false))
         }),
         (None, None) => false,
       },

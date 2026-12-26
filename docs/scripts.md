@@ -216,7 +216,8 @@ a limit: `chat.send` says so in `ended`.
   before.
 - **Each call is a call of the tool**, with its limits: `project.read` reads files with text up to 4 MB, `project.find` and
   `project.search` leave out what `.gitignore` names and what `read` does not name, and a search does not look into files with keys.
-  A search in a file or folder that `read` does not name finds nothing, whether it is there or not.
+  A search in a file or folder that `read` does not name, or behind a link that leads out of the project and its trusted folders, finds
+  nothing, whether it is there or not, and with a wrong pattern it fails without saying which.
   `project.edit` needs the file in `read` and in `write`, for whether it finds a text tells what is in the file. One that is likely to
   hold keys it does not edit at all.
   A pattern for `find` is one of [`list_files`](tools/finding.md#list_files), where `*.md` are those in every folder. So `find` can
