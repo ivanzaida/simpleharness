@@ -6,7 +6,7 @@ export const meta = {
     { title: 'Read', detail: 'the module file, and whether its tasks can start' },
     { title: 'Build', detail: 'one implementer for each task, in a worktree of its own' },
     { title: 'Review', detail: 'a fresh reviewer for each branch; what it finds is fixed and looked at again, three times at most' },
-    { title: 'Merge', detail: 'the approved branches into the one of the module, then all checks and tests' },
+    { title: 'Merge', detail: 'the approved branches into the one of the module, then check and the tests of what changed' },
     { title: 'Test', detail: 'the whole: tried as a person would, read for its seams and for its safety' },
   ],
 }
@@ -62,7 +62,7 @@ const MERGED = object({
   stopped: about(text, 'why nothing could be merged, else empty'),
   merged: about({ type: 'array', items: number }, 'the numbers of those that are in now'),
   commit: about(text, 'the last one now'),
-  passed: about(text, 'what check and test said at the end'),
+  passed: about(text, 'what check and the targeted tests said at the end'),
   solved: about(texts, 'each conflict in which you had to decide what the code does, and how'),
   trouble: about(list(FINDING), 'what fails now'),
 })
@@ -128,13 +128,13 @@ const toMerge = ready => `Put together what was built for the module in \`${plan
 ${ready.map(job => `   - ${job.number}: \`${job.branch}\`, "Merge ${job.mark.toLowerCase()}: ${job.title}"`).join('\n')}
    A conflict is solved from what both sides are for: read their sections, and leave in what each of them wants. If you cannot, leave that branch out with \`git merge --abort\` and name it in \`trouble\` as a must, with its name and what does not fit: whoever mends that begins with merging it.
 2. Set the state of the tasks that are in to \`merged\` in the table of the file and commit that.
-3. \`python scripts/dev.py check\`, then \`python scripts/dev.py test\`, all of it. A build may have to wait for others: give it ten minutes. What fails belongs in \`trouble\` as a must, with the task it comes from. Mend only what the merge itself has broken, such as an import that is there twice. A test that fails once and then passes has failed.`
+3. \`python scripts/dev.py check\`, then \`python scripts/dev.py test <filter>\` for only the tests that cover what the merged tasks changed or created. Do not run the whole suite unless the user asks. A build may have to wait for others: give it ten minutes. What fails belongs in \`trouble\` as a must, with the task it comes from. Mend only what the merge itself has broken, such as an import that is there twice. A test that fails once and then passes has failed.`
 
 const LOOKS = [
   {
     name: 'try',
     agentType: 'tester',
-    ask: () => `Try the module in \`${plan.file}\`, which is merged in this checkout. \`check\` and all tests have just passed, so leave those out and begin with the lines:
+    ask: () => `Try the module in \`${plan.file}\`, which is merged in this checkout. \`check\` and the targeted tests have just passed, so leave those out and begin with the lines:
 ${plan.doneWhen.map(line => `- ${line}`).join('\n')}
 ${plan.frames.length ? `The window has to look like these frames: ${plan.frames.join(', ')}.` : 'It changes nothing in the window.'}
 
