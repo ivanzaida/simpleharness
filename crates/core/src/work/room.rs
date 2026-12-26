@@ -11,7 +11,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
-use simpleharness_link::question::PlanReply;
+use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::spawn_blocking;
@@ -145,13 +145,14 @@ impl Room {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
-    let answering = Arc::downgrade(&chat);
+    let (answering, in_turn) = (Arc::downgrade(&chat), Arc::downgrade(&chat));
     let works = move || {
       answering
         .upgrade()
         .is_some_and(|chat| chat.is_answering() || chat.has_helpers_at_work())
     };
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
+    let turn_of = move |who: &Who| in_turn.upgrade()?.turn_of(who);
+    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works, turn_of).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;

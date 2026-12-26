@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, Compacted, Question, Reply};
+use simpleharness_link::question::AskedInPage;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, take_back};
 
@@ -59,6 +60,7 @@ struct Planned {
 struct Ahead {
   permits: HashMap<String, Permit>,
   asking: VecDeque<Asking>,
+  in_page: Option<(u64, AskedInPage)>,
   changes: HashMap<String, Vec<usize>>,
   handed: HashMap<String, Handed>,
 }
@@ -290,6 +292,12 @@ impl Lane {
       self.asked.insert(asking.asked.number, place);
       call.asking = Some(asking);
     }
+    if call.is("browser")
+      && let Some((question, asked)) = self.ahead.in_page.take()
+    {
+      self.asked.insert(question, place);
+      call.in_page = Some((question, asked));
+    }
     if call.is("delegate") {
       call.handed = self.ahead.handed.remove(&called.id);
     }
@@ -407,7 +415,18 @@ impl Lane {
         }
         self.notes_question(asked.number, own);
       }
-      Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => {}
+      Question::InPage(in_page) => {
+        let asks = (asked.number, in_page.clone());
+        let is_open = |call: &Call| call.is("browser") && call.back.is_none();
+        let mut open = self.unsettled.iter().rev().copied();
+        let own = open.find(|place| self.call(*place).is_some_and(is_open));
+        match own.and_then(|place| self.call_mut(place)) {
+          Some(call) => call.in_page = Some(asks),
+          None => self.ahead.in_page = Some(asks),
+        }
+        self.notes_question(asked.number, own);
+      }
+      Question::ToRun(_) | Question::OfScript(_) => {}
     }
   }
 
@@ -434,6 +453,14 @@ impl Lane {
   pub fn answered(&mut self, question: u64, at: u64, reply: Option<&Arc<Reply>>) {
     let own = self.asked.remove(&question);
     self.touched.extend(own);
+    let is_it = |(number, _): &mut (u64, AskedInPage)| *number == question;
+    let in_page = match own.and_then(|place| self.call_mut(place)) {
+      Some(call) => &mut call.in_page,
+      None => &mut self.ahead.in_page,
+    };
+    if in_page.take_if(is_it).is_some() {
+      return;
+    }
     let (permit, asking) = match own.and_then(|place| self.call_mut(place)) {
       Some(call) => (Some(&mut call.permit), call.asking.as_mut()),
       None => {
