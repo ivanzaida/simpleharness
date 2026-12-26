@@ -6,6 +6,7 @@
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
   python scripts/dev.py prove <agent>   let claude, codex or deepseek work through the real runner; `prove` alone tells more
+  python scripts/dev.py prove computer <agent>  let it do ten tasks in real apps and write a table; it takes the mouse and the keyboard
   python scripts/dev.py run [fresh]     build the app and open its window, ready to be driven, with agents that only practise and a
                                         small project; everything is kept in target/practice, and `fresh` begins without all of it,
                                         with the project on the disk but not in the list
