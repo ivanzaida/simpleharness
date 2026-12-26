@@ -506,8 +506,10 @@ async fn compact_forgets_the_conversation_that_nobody_goes_on_with() {
     rows.collect::<Result<_, _>>().unwrap()
   };
   window.ask("Fix the login.", deep_seek()).await;
+  in_time(window.chat.all_saved()).await;
   assert_eq!(kept().len(), 2);
   assert_eq!(window.compact("", deep_seek()).await, done());
+  in_time(window.chat.all_saved()).await;
   assert_eq!(kept(), Vec::<String>::new());
   let request = model.asked()[1].body["messages"].to_string();
   assert!(
@@ -517,6 +519,7 @@ async fn compact_forgets_the_conversation_that_nobody_goes_on_with() {
   let failed = window.compact("", deep_seek()).await;
   assert!(matches!(failed, Compacted::Failed(_)), "{failed:?}");
   window.ask("And now?", deep_seek()).await;
+  in_time(window.chat.all_saved()).await;
   let anew = model.asked()[3].body["messages"].to_string();
   assert!(
     anew.contains("The user wants the login fixed.") && !anew.contains("Fix the login."),
