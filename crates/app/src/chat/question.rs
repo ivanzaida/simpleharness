@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::KeyboardEvent;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
@@ -77,7 +76,7 @@ struct Answering {
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   card: ElementRef,
   begins: ElementRef,
-  is_in_card: Arc<AtomicBool>,
+  has_focus: Arc<AtomicBool>,
   was_busy: AtomicBool,
   _answers: Listening,
 }
@@ -96,7 +95,7 @@ impl Component for Answering {
     {
       round.set(Some(Round::new(choices)));
     }
-    let press: Arc<dyn Fn(Press) + Send + Sync> = {
+    let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
       let (desk, round, sending) = (desk.clone(), round.clone(), sending.clone());
       Arc::new(move |press| {
         if sending.with_untracked(Sending::is_on_its_way) || desk.known.is_away() {
@@ -116,18 +115,10 @@ impl Component for Answering {
       })
     };
     let answers = {
-      let press = press.clone();
+      let answer = on_press.clone();
       keys::on_page(ctx, "Ctrl+Enter", move || {
-        press(Press::Answer);
+        answer(Press::Answer);
         true
-      })
-    };
-    let is_in_card = Arc::new(AtomicBool::new(false));
-    let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
-      let is_in_card = is_in_card.clone();
-      Arc::new(move |pressed| {
-        is_in_card.store(true, Ordering::Relaxed);
-        press(pressed);
       })
     };
     Self {
@@ -137,7 +128,7 @@ impl Component for Answering {
       on_press,
       card: ElementRef::new(),
       begins: ElementRef::new(),
-      is_in_card,
+      has_focus: Arc::default(),
       was_busy: AtomicBool::new(false),
       _answers: answers,
     }
@@ -168,14 +159,15 @@ impl Component for Answering {
       begins: Some(self.begins.clone()),
       ..question
     });
-    let is_in_card = self.is_in_card.clone();
+    let [comes, goes] = [(); 2].map(|()| self.has_focus.clone());
     Column::new()
       .ref_element(self.card.clone())
       .width(ALL)
       .rounded(Radius::Xl)
       .focusable(is_busy)
       .focus_visible(|style| style.outline(focus()))
-      .on_key_down(move |event: KeyboardEvent| is_in_card.store(event.focus_within, Ordering::Relaxed))
+      .on_focus(move || comes.store(true, Ordering::Relaxed))
+      .on_blur(move || goes.store(false, Ordering::Relaxed))
       .inert(is_away)
       .opacity(if is_away { NOT_NOW } else { 1.0 })
       .with_children(question)
@@ -183,7 +175,7 @@ impl Component for Answering {
 
   fn on_unmounted(&self) {
     // If the question went without an answer of theirs, somebody may be writing here, and their Enter would send the rest.
-    if self.sending.with_untracked(Sending::is_on_its_way) && self.has_focus() {
+    if self.sending.with_untracked(Sending::is_on_its_way) && self.has_focus.load(Ordering::Relaxed) {
       self.desk.places.to_message_box();
     }
   }
@@ -192,18 +184,9 @@ impl Component for Answering {
 impl Answering {
   /// lurq takes the focus from what is disabled, and that is all in the card while the answer is on its way.
   fn keeps_the_focus(&self, ctx: &Ctx, is_busy: bool) {
-    if self.was_busy.load(Ordering::Relaxed) != is_busy && self.has_focus() {
+    let was_busy = self.was_busy.swap(is_busy, Ordering::Relaxed);
+    if was_busy != is_busy && self.has_focus.load(Ordering::Relaxed) {
       ctx.focus(if is_busy { &self.card } else { &self.begins });
-    }
-    self.was_busy.store(is_busy, Ordering::Relaxed);
-  }
-
-  /// An `on_focus` around the card keeps `focus_visible_within` false for all in it: the next question would get no focus and its
-  /// buttons no tooltip. The last key or press tells as well, for nothing else sends an answer.
-  fn has_focus(&self) -> bool {
-    match self.was_busy.load(Ordering::Relaxed) {
-      true => self.card.focus_signal().get_untracked(),
-      false => self.is_in_card.load(Ordering::Relaxed),
     }
   }
 }
