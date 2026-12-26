@@ -206,13 +206,10 @@ impl Keys {
   fn begins(&self, event: &KeyboardEvent) {
     self.0.presses.key_goes_down();
     let (has_menu, dialog) = (self.has_menu(), (self.0.topmost)());
-    // For each key that is down when the window comes to the front winit makes up a press, and says only then that it is there.
-    let is_made_up = !self.0.in_front.get_untracked();
     let now = self.0.presses.passed();
     let is_held = {
       let mut way = lock(&self.0.way);
-      let was_down = !way.down.insert(place(event));
-      way.is_held = was_down || is_made_up;
+      way.is_held = !way.down.insert(place(event));
       way.were_last = true;
       way.has_menu = has_menu;
       way.last = Some(now);
@@ -220,7 +217,7 @@ impl Keys {
       way.dialog = dialog.as_ref().map(Entered::number);
       way.is_held
     };
-    if is_made_up || (is_held && acts(event)) {
+    if is_held && acts(event) {
       event.prevent_default();
     }
   }

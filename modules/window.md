@@ -75,8 +75,8 @@ the window around it, it takes from the context in `create`: `Clock::of(ctx)`, `
 - `keys.rs`, finished: `keys::on_page(ctx, "Ctrl+Enter", ..)` in `create` listens to a key wherever the focus is, for as long as what it gives back is kept. It hears nothing while a dialog, the
   search, a picture or a menu is open over the page, and nothing that somebody has taken already. Who came last is asked first and says whether the key was for them. The tests press Ctrl+Enter, Ctrl+N
   and Esc in each of these while an approval and a pane are open behind it, and again once it is closed, when they must act. **A key that is held acts once**, for what comes up meanwhile has not been
-  read: `on_page` hears it once, and lurq's buttons, menus, dialogs and fields of one line do nothing with the rest. Only a handler of one's own is told of each repeat, and asks `keys.is_held()`. A
-  key that was down before the window came to the front counts as held and does nothing. `keys.listen(..)` is the same as `on_page` without a component, for tests.
+  read: `on_page` hears it once, and lurq's buttons, menus, dialogs and fields of one line do nothing with the rest. Only a handler of one's own is told of each repeat, and asks `keys.is_held()`. Of a
+  key that was down before the window came to the front lurq tells nobody. `keys.listen(..)` is the same as `on_page` without a component, for tests.
 - `signals.rs`, finished: `set` writes a signal only if that changes it, `until` waits for a value. News of the runner come on another thread than what the person does. What both change is a `Truth`:
   it is changed under a lock, and the signals that show it are written afterwards and end with what was changed last, also after a reader has panicked. An effect of lurq runs on the thread that has
   written the signal, so it never touches what the window draws with; only `Look` in `window.rs` changes the look.
