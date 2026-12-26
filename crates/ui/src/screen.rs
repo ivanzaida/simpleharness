@@ -82,6 +82,7 @@ impl Screen {
     i18n::install(&app, &[]);
     let mut tree = Tree::new();
     tree.resize(size.0, size.1);
+    tree.window().handle().set_rounded_corners(true);
     let clipboard = Arc::new(Clipboard::default());
     tree.set_clipboard_reader(Some(clipboard.clone()));
     tree.set_clipboard_writer(Some(clipboard.clone()));
@@ -982,7 +983,7 @@ impl<D: Dialog> Component for Part<D> {
       .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
       .border(ChromeBorderPolicy::Hidden)
       .resize_handles(ResizeHandlePolicy::Disabled);
-    self.around.layers(ctx, chrome, false, |ctx| {
+    self.around.window(ctx, chrome, |ctx| {
       Column::new()
         .size(ALL, ALL)
         .background(Shade::Panel)
