@@ -28,6 +28,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `web_search` | searches the web | 2 |
 | `web_fetch` | reads one page as text | 2 |
 | `browser` | opens a page, clicks, types and takes screenshots | 4 |
+| `computer` | works in an app on your PC with a script: looks at its window, clicks, types | 4 |
 | `generate_image` | makes or changes an image | later |
 | **You** | | |
 | `ask_user` | asks you a question, with answers to choose from | 2 |
@@ -97,6 +98,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Listing and searching files](tools/finding.md): `list_files`, `search`
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
+- [Using the apps on your computer](tools/computer.md): `computer`, not built yet
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`, `helpers`
 - [Skills, and what every agent is told](tools/skills.md): `skill`
@@ -121,6 +123,7 @@ leads to that of Grok Build, which describes tools without naming them; each kin
 | `run_command` and the four for tasks | Claude Code `Bash`, `Monitor`, `TaskStop`; Codex `exec_command`, `write_stdin`; Copilot `read_powershell` |
 | `web_search`, `web_fetch` | Claude Code `WebSearch`, `WebFetch`; Codex `web_search`; Gemini `google_web_search` |
 | `browser`, `generate_image` | OpenCode has both; VS Code has a browser, Grok Build both |
+| `computer` | DeepSeek Harness `cua_run_code`; the desktop apps of Codex and Claude have it as well |
 | `ask_user`, `update_plan`, `present_plan` | Codex `request_user_input`; Gemini `write_todos`, `exit_plan_mode`; Claude Code `TaskCreate` |
 | `delegate`, `helpers`, `send_to_task` | Claude Code `Agent`, `SendMessage`; Codex `spawn_agent`, `send_message`, `wait_agent` |
 | `worktree` | Claude Code `EnterWorktree`; OpenCode `worktree_create` |
@@ -137,7 +140,6 @@ Theirs that get no tool here:
   like.
 - **Parts of a maker's own service or editor:** publishing to claude.ai, its connectors and cloud schedules, the extensions and
   commands of VS Code. Searching GitHub comes with GitHub's own MCP server.
-- **Control of the whole desktop:** VS Code has it as an experiment, off by default. An MCP server can add it.
 
 ## Adding or changing a tool
 

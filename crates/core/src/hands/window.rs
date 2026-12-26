@@ -1,0 +1,150 @@
+use std::iter;
+
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows::Win32::UI::WindowsAndMessaging::{
+  GA_ROOT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
+  GetGUIThreadInfo, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
+  IsWindowVisible, WINDOW_EX_STYLE,
+};
+
+use super::{Area, Handle};
+
+pub const MOST_OWNERS: usize = 16;
+
+pub fn known(window: HWND) -> Option<Handle> {
+  (!window.is_invalid()).then(|| window.into())
+}
+
+pub fn front() -> Option<Handle> {
+  // SAFETY: it only asks.
+  known(unsafe { GetForegroundWindow() })
+}
+
+/// Also while it is hidden.
+pub fn exists(window: Handle) -> bool {
+  // SAFETY: any number may be asked about.
+  unsafe { IsWindow(Some(window.into())) }.as_bool()
+}
+
+/// Also while it is minimized, or on another desktop.
+pub fn is_visible(window: Handle) -> bool {
+  // SAFETY: a window that is gone is not visible.
+  unsafe { IsWindowVisible(window.into()) }.as_bool()
+}
+
+pub fn is_minimized(window: Handle) -> bool {
+  // SAFETY: a window that is gone is not minimized.
+  unsafe { IsIconic(window.into()) }.as_bool()
+}
+
+/// It counts as visible and is not shown: on another desktop, or the frame of a packaged app that sleeps.
+pub fn is_cloaked(window: Handle) -> bool {
+  let mut cloaked = 0u32;
+  // SAFETY: the value is as large as is said.
+  let asked = unsafe {
+    let size = size_of_val(&cloaked) as u32;
+    DwmGetWindowAttribute(window.into(), DWMWA_CLOAKED, (&raw mut cloaked).cast(), size)
+  };
+  asked.is_ok() && cloaked != 0
+}
+
+pub fn area(place: RECT) -> Area {
+  Area {
+    x: place.left,
+    y: place.top,
+    width: place.right - place.left,
+    height: place.bottom - place.top,
+  }
+}
+
+/// Without the edges that Windows adds to it, by which it can be made larger and which nobody sees.
+pub fn place_in_sight(window: Handle) -> Area {
+  let mut place = RECT::default();
+  // SAFETY: the value is as large as is said.
+  let frame = unsafe {
+    let size = size_of_val(&place) as u32;
+    DwmGetWindowAttribute(
+      window.into(),
+      DWMWA_EXTENDED_FRAME_BOUNDS,
+      (&raw mut place).cast(),
+      size,
+    )
+  };
+  match frame.is_ok() && place.right > place.left {
+    true => area(place),
+    false => place_with_edges(window),
+  }
+}
+
+pub fn place_with_edges(window: Handle) -> Area {
+  let mut place = RECT::default();
+  // SAFETY: `place` outlives the call. It stays empty for a window that is gone.
+  let _ = unsafe { GetWindowRect(window.into(), &mut place) };
+  area(place)
+}
+
+/// In lower case, for Windows does not tell them apart by it.
+pub fn class(window: Handle) -> String {
+  let mut name = [0; 256];
+  // SAFETY: a window that is gone has none.
+  let length = unsafe { GetClassNameW(window.into(), &mut name) };
+  String::from_utf16_lossy(&name[..length as usize]).to_lowercase()
+}
+
+pub fn style(window: Handle) -> u32 {
+  // SAFETY: a window that is gone has none.
+  unsafe { GetWindowLongPtrW(window.into(), GWL_STYLE) as u32 }
+}
+
+pub fn extended_style(window: Handle) -> WINDOW_EX_STYLE {
+  // SAFETY: a window that is gone has none.
+  WINDOW_EX_STYLE(unsafe { GetWindowLongPtrW(window.into(), GWL_EXSTYLE) } as u32)
+}
+
+pub fn root(window: Handle) -> Option<Handle> {
+  // SAFETY: a window that is gone has none.
+  known(unsafe { GetAncestor(window.into(), GA_ROOT) })
+}
+
+pub fn owners_from_the_nearest(window: Handle) -> Vec<Handle> {
+  // SAFETY: a window that is gone has none.
+  let owner = |window: &Handle| unsafe { GetWindow((*window).into(), GW_OWNER) }.ok().map(Handle::from);
+  // Nothing keeps a program from making two windows the owners of each other.
+  iter::successors(owner(&window), owner).take(MOST_OWNERS).collect()
+}
+
+/// `0` if the window is gone.
+pub fn thread_of(window: Handle) -> u32 {
+  // SAFETY: a window that is gone has none.
+  unsafe { GetWindowThreadProcessId(window.into(), None) }
+}
+
+/// `0` if the window is gone.
+pub fn process_of(window: Handle) -> u32 {
+  let mut process = 0;
+  // SAFETY: `process` outlives the call.
+  unsafe { GetWindowThreadProcessId(window.into(), Some(&mut process)) };
+  process
+}
+
+pub struct Keyboard {
+  pub menu: Option<Handle>,
+  pub focus: Option<Handle>,
+  pub active: Option<Handle>,
+}
+
+/// `0` stands for the thread of the window in front.
+pub fn keyboard_in(thread: u32) -> Option<Keyboard> {
+  let mut about = GUITHREADINFO {
+    cbSize: size_of::<GUITHREADINFO>() as u32,
+    ..Default::default()
+  };
+  // SAFETY: `about` outlives the call and says how large it is.
+  unsafe { GetGUIThreadInfo(thread, &mut about) }.ok()?;
+  Some(Keyboard {
+    menu: known(about.hwndMenuOwner),
+    focus: known(about.hwndFocus),
+    active: known(about.hwndActive),
+  })
+}

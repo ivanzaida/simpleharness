@@ -7,7 +7,7 @@ use reqwest::{Method, Response};
 use serde_json::{Value, json};
 use simpleharness_core::agent::ToolAccess;
 use simpleharness_core::server::ToolServer;
-use simpleharness_core::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
+use simpleharness_core::tools::{Image, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
 
@@ -51,6 +51,13 @@ impl Toolbox for Tools {
           ToolAnswer::ok("still here")
         }
         "panic" => panic!("on purpose"),
+        "picture" => ToolAnswer {
+          images: vec![Image {
+            media_type: "image/png".into(),
+            bytes: Arc::from(*b"seen"),
+          }],
+          ..ToolAnswer::failed("It failed after this.")
+        },
         other => ToolAnswer::failed(format!("There is no `{other}`; take `echo`.")),
       }
     })
@@ -484,6 +491,19 @@ async fn server_answers_other_calls_while_one_waits_and_after_a_panic() {
     "on"
   );
   assert!(news.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn server_does_not_lose_the_pictures_of_what_failed() {
+  let (server, ..) = start().await;
+  let client = Client::connect(server.access(), "2025-11-25").await;
+  let failed = client.call(7, "picture", json!({})).await;
+  let expected = json!([
+    {"type": "text", "text": "It failed after this."},
+    {"type": "image", "data": "c2Vlbg==", "mimeType": "image/png"},
+  ]);
+  assert_eq!(failed["result"]["content"], expected, "{failed}");
+  assert_eq!(failed["result"]["isError"], true, "{failed}");
 }
 
 #[tokio::test]
