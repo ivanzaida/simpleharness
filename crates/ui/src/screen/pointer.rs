@@ -80,19 +80,37 @@ impl Screen {
 
   fn points_at_place(&mut self, control: &Control, x: f32, y: f32) -> Option<Pointed> {
     self.hover_at(x, y);
+    let [is_hovered, is_around_hovered] = self.are_hovered([control.element, control.around], (x, y));
+    // What is disabled leaves the pointer to what it stands in.
+    (is_hovered || is_around_hovered).then(|| Pointed {
+      cursor: self.cursor(),
+      is_disabled: !is_hovered,
+    })
+  }
+
+  fn are_hovered<const N: usize>(&mut self, elements: [NodeId; N], (x, y): (f32, f32)) -> [bool; N] {
     // Only what somebody has asked for hears that it is hovered, and forgets it when it is rendered again.
-    for element in [control.element, control.around] {
+    for element in elements {
       self.part(element);
     }
     self.tree.mouse_leave_window();
     self.tree.mouse_move(x, y);
-    let mut is_hovered = |element| self.part(element).is_some_and(|element| element.hovered());
-    // What is disabled leaves the pointer to what it stands in.
-    let is_disabled = !is_hovered(control.element);
-    (!is_disabled || is_hovered(control.around)).then(|| Pointed {
-      cursor: self.cursor(),
-      is_disabled,
-    })
+    elements.map(|element| self.part(element).is_some_and(|element| element.hovered()))
+  }
+
+  /// Not while it is dimmed, or while something lies over it.
+  #[track_caller]
+  pub fn takes_a_press(&mut self, id: &str) -> bool {
+    if !self.is_there(id) {
+      return false;
+    }
+    self.hover(id);
+    let at = self.bounds(id).center();
+    let Some(element) = self.found(id).map(|element| element.node_id()) else {
+      return false;
+    };
+    let [is_hovered] = self.are_hovered([element], at);
+    is_hovered
   }
 
   fn part(&mut self, element: NodeId) -> Option<Element> {
