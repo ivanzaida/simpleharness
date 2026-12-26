@@ -5,6 +5,11 @@
   "changed_files": "Changed files",
   "changes": "Changes",
   "comparing": "Comparing the files",
+  "counts": "{{before}}, {{after}}",
+  "done": {
+    "one": "{{count}} done",
+    "other": "{{count}} done"
+  },
   "files": {
     "one": "{{count}} file",
     "other": "{{count}} files"
@@ -15,9 +20,21 @@
   },
   "helpers": "Helpers",
   "no_changes": "No changes yet",
+  "not_started": {
+    "one": "{{count}} not started",
+    "other": "{{count}} not started"
+  },
   "proposed_files": "Files that would change",
   "running": {
     "one": "{{count}} running",
     "other": "{{count}} running"
+  },
+  "stopped": {
+    "one": "{{count}} stopped",
+    "other": "{{count}} stopped"
+  },
+  "wait_for_you": {
+    "one": "{{count}} waits for you",
+    "other": "{{count}} wait for you"
   }
 }

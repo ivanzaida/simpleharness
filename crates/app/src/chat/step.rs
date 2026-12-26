@@ -31,6 +31,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 #[derive(Clone, PartialEq)]
 pub struct StepLineProps {
   pub chat: OpenChat,
+  pub helper: Option<u32>,
   pub line: Arc<Line>,
 }
 
@@ -76,10 +77,10 @@ impl Component for StepLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let StepLineProps { chat, line } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
     let (key, fold) = (line.key, chat.fold(line.key));
     let line = Arc::new(Mutex::new(line));
-    let element = ElementRef::new();
+    let (element, of_link) = (ElementRef::new(), chat.clone());
     let on_press = {
       let (desk, line, fold, element) = (desk.clone(), line.clone(), fold.clone(), element.clone());
       let reading = ctx.use_context::<Reading>();
@@ -87,7 +88,7 @@ impl Component for StepLine {
         let line = now(&line);
         let Says::Step(step) = &line.says else { return };
         if let Opens::Pane(pane) = &step.opens {
-          desk.side.open(pane.clone());
+          desk.side.open(chat.pane_of(&desk.known, helper, pane));
           return;
         }
         let was_open = is_open(fold.get_untracked(), step);
@@ -100,13 +101,13 @@ impl Component for StepLine {
       })
     };
     let on_link = {
-      let (desk, line) = (desk.clone(), line.clone());
+      let (desk, line, chat) = (desk.clone(), line.clone(), of_link);
       Arc::new(move |_| {
         let line = now(&line);
         if let Says::Step(step) = &line.says
           && let Some(opens) = step.did.link()
         {
-          desk.side.open(opens.clone());
+          desk.side.open(chat.pane_of(&desk.known, helper, opens));
         }
       })
     };
@@ -123,23 +124,27 @@ impl Component for StepLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let StepLineProps { chat, line } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
     *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
     let Says::Step(said) = &line.says else {
       return Column::new();
     };
     let id = format!("step-{}", line.key);
     let is_open = is_open(self.fold.get(), said);
+    let shown_as = |pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
-      Opens::Pane(pane) => match (pane, self.pane.get(&self.desk.side, pane)) {
+      Opens::Pane(pane) => match (pane, self.pane.get(&self.desk.side, &shown_as(pane))) {
         // The name of the file leads there.
         (Pane::File { .. }, false) => drawn::Opens::Nothing,
         (_, is_open) => drawn::Opens::Pane { is_open },
       },
       _ => drawn::Opens::Below { is_open },
     };
-    let link_in_pane = said.did.link().is_some_and(|pane| self.link.get(&self.desk.side, pane));
+    let link_in_pane = said
+      .did
+      .link()
+      .is_some_and(|pane| self.link.get(&self.desk.side, &shown_as(pane)));
     let words = Words::of(ctx);
     let (did, about) = said.did.says(&words, &self.desk.clock);
     let named = name(&about);
@@ -152,13 +157,13 @@ impl Component for StepLine {
       .on_link(self.on_link.clone());
     let below = match &said.opens {
       Opens::Used { .. } => used(&chat, said, &id, is_open),
-      _ if is_open => below(ctx, &chat, &line, said, (&id, &named)),
+      _ if is_open => below(ctx, (&chat, helper), &line, said, (&id, &named)),
       _ => None,
     };
     if let Some(below) = below {
       shown = shown.below(below);
     }
-    let helper = match (&said.opens, said.state) {
+    let helped = match (&said.opens, said.state) {
       (Opens::Pane(Pane::Helpers { helper: Some(helper) }), State::Running { .. }) => {
         let props = HelperIsAtProps {
           chat,
@@ -174,7 +179,7 @@ impl Component for StepLine {
       .overflow_visible()
       .ref_element(self.element.clone())
       .child(shown)
-      .with_children(helper)
+      .with_children(helped)
   }
 }
 
@@ -209,7 +214,13 @@ fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element
   })
 }
 
-fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (&str, &str)) -> Option<Element> {
+fn below(
+  ctx: &mut Ctx,
+  (chat, helper): (&OpenChat, Option<u32>),
+  line: &Line,
+  step: &Step,
+  (id, name): (&str, &str),
+) -> Option<Element> {
   match &step.opens {
     Opens::Nothing | Opens::Pane(_) | Opens::Used { .. } => None,
     Opens::Output { task, answer } => {
@@ -241,6 +252,7 @@ fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (
       let lines = lines.iter().map(|line| {
         let props = StepLineProps {
           chat: chat.clone(),
+          helper,
           line: line.clone(),
         };
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)

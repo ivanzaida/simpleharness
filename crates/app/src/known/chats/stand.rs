@@ -12,7 +12,7 @@ use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews};
 use simpleharness_ui::signals::set;
 
 use crate::known::connection::No;
-use crate::known::{OpenChat, Opening};
+use crate::known::{OpenChat, Opening, WhoHelps};
 use crate::story::{Story, Told};
 
 pub enum OfLook {
@@ -110,6 +110,7 @@ impl View {
     let told = self.told;
     set(&chat.lines, told.lines);
     set(&chat.asked, told.asked);
+    set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);
     set(&chat.context, told.context);
     set(&chat.answers, told.answers);
@@ -286,6 +287,14 @@ impl Stand {
 
   pub fn has_asked_around(&self, project: Option<String>, connection: Option<u64>) -> bool {
     self.asked_around.of == project.zip(connection)
+  }
+
+  pub fn has_asked_elsewhere(&self, folder: &str) -> bool {
+    self
+      .asked_around
+      .of
+      .as_ref()
+      .is_some_and(|(before, _)| before != folder)
   }
 
   pub fn ask_around(&mut self, project: &str, connection: u64) -> u64 {

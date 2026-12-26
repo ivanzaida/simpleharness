@@ -7,11 +7,14 @@ use lurq::node::Element;
 use simpleharness_link::changes::{Edited, Lines};
 use simpleharness_link::task::{self, TaskState};
 use simpleharness_ui::details::{Changes, Helpers, Tasks};
-use simpleharness_ui::pane::{Helper, Task};
+use simpleharness_ui::i18n::Words;
+use simpleharness_ui::pane::Task;
 use simpleharness_ui::step::State;
 
 use super::{CardProps, Kept, card_if_any};
-use crate::story;
+use crate::desk::Desk;
+use crate::side::helpers::row::{Row, followed};
+use crate::side::stops::Rows;
 
 pub struct ChangesOfChat {
   lines: Memo<Option<Lines>>,
@@ -44,7 +47,8 @@ fn lines_of(files: &[Arc<Edited>]) -> Option<Lines> {
 
 /// While a helper works its lines change all the time, and hardly ever what is said of it here.
 pub struct HelpersOfChat {
-  helpers: Memo<Arc<[Helper]>>,
+  desk: Desk,
+  rows: Signal<Rows<Row>>,
   is_open: Signal<bool>,
 }
 
@@ -52,24 +56,23 @@ impl Component for HelpersOfChat {
   type Props = CardProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let chat = ctx.props::<CardProps>().chat.clone();
-    let kept = Kept::with(&chat);
-    let helpers = chat.helpers.clone();
-    let shown = move || {
-      let mut helpers: Vec<Helper> = helpers.with(|helpers| helpers.iter().map(|helper| of_helper(helper)).collect());
-      helpers.sort_by_key(|helper| place(helper.state));
-      helpers.into()
-    };
+    let (desk, chat) = (Desk::of(ctx), ctx.props::<CardProps>().chat.clone());
+    let shown = followed(ctx, &desk, &chat);
     Self {
-      helpers: ctx.memo(shown),
-      is_open: kept.shows_all_helpers,
+      desk,
+      rows: shown,
+      is_open: Kept::with(&chat).shows_all_helpers,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let helpers = self.helpers.get();
-    let card = (!helpers.is_empty()).then(|| Helpers {
-      helpers,
+    let (rows, words) = (self.rows.get(), Words::of(ctx));
+    let card = (!rows.shown.is_empty()).then(|| Helpers {
+      helpers: rows
+        .shown
+        .iter()
+        .map(|row| row.says(&words, &self.desk.clock))
+        .collect(),
       is_open: self.is_open.clone(),
       on_press: ctx.props::<CardProps>().on_press.clone(),
     });
@@ -119,17 +122,6 @@ pub(in crate::side) fn place(state: State) -> u8 {
     State::Running { .. } => 0,
     State::Failed { .. } => 1,
     State::Done { .. } | State::Stopped { .. } => 2,
-  }
-}
-
-pub(in crate::side) fn of_helper(helper: &story::Helper) -> Helper {
-  Helper {
-    number: helper.number,
-    name: helper.name.as_str().into(),
-    agent: helper.by.agent.as_str().into(),
-    works_for: helper.works_for.as_str().into(),
-    state: helper.state,
-    is_stopping: false,
   }
 }
 

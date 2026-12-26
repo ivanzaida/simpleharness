@@ -10,7 +10,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_ui::details::{
   Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, column,
 };
-use simpleharness_ui::pane::{Helper, Task};
+use simpleharness_ui::pane::{GoesOn, Helper, Stands, Task};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
@@ -47,6 +47,7 @@ fn environment(pressed: &Pressed) -> Environment {
     folder: r"E:\code\ferry-times".into(),
     trusted: 2,
     branch: Some("main".into()),
+    worktree: None,
     instructions: Some(Arc::new(["AGENTS.md".to_owned()])),
     on_press: pressed.on_press.clone(),
   }
@@ -70,15 +71,29 @@ fn context(is_open: &Signal<bool>) -> Context {
   }
 }
 
-fn helper(number: u32, name: &str, state: State) -> Helper {
+fn helper(number: u32, name: &str, stands: Stands) -> Helper {
   Helper {
     number,
     name: name.into(),
     agent: "DeepSeek".into(),
-    works_for: "Claude Code".into(),
-    state,
-    is_stopping: false,
+    lines: None,
+    stands,
+    goes_on: GoesOn::No,
+    awaits_answer: false,
   }
+}
+
+fn stands(state: State) -> Stands {
+  match state {
+    State::Running { since } => Stands::Works { since },
+    State::Done { after } => Stands::Done { after },
+    State::Failed { .. } => Stands::Failed,
+    State::Stopped { .. } => Stands::StoppedByYou,
+  }
+}
+
+fn is_done(after: u64) -> Stands {
+  Stands::Done { after: Some(after) }
 }
 
 fn helpers(pressed: &Pressed, helpers: Vec<Helper>, is_open: &Signal<bool>) -> Helpers {
@@ -159,7 +174,7 @@ fn details_say_what_was_pressed() {
       }
       .into(),
       context(&is_open).into(),
-      helpers(cards, vec![helper(12, "tests", done(74_000))], &is_open).into(),
+      helpers(cards, vec![helper(12, "tests", is_done(74_000))], &is_open).into(),
       tasks(cards, vec![task(3, "cargo run -- serve", done(1000))]).into(),
       servers(cards, &[("Figma", ServerState::NeedsSignIn { why: None })]).into(),
     ])
@@ -245,7 +260,9 @@ fn details_move_no_row_while_somebody_is_in_the_card() {
     let (shown, pressed) = (shown.clone(), pressed.clone());
     Screen::of((WIDE, 600), move |_| {
       let all = shown.get().into_iter();
-      let helping = all.clone().map(|(number, state)| helper(number, "a part", state));
+      let helping = all
+        .clone()
+        .map(|(number, state)| helper(number, "a part", stands(state)));
       let running = all.map(|(number, state)| task(number, "npm run dev", state));
       Column::new()
         .child(helpers(&pressed, helping.collect(), &is_open))
@@ -394,7 +411,7 @@ fn details_open_the_numbers_of_each_agent() {
 #[test]
 fn details_show_three_of_a_hundred_and_then_all() {
   let (pressed, is_open) = (Pressed::new(), Signal::new(false));
-  let hundred = (1..=100).map(|number| helper(number, &format!("route {number}"), done(1000)));
+  let hundred = (1..=100).map(|number| helper(number, &format!("route {number}"), is_done(1000)));
   let card = helpers(&pressed, hundred.collect(), &is_open);
   let mut screen = Screen::of((WIDE, 600), move |_| column([card.clone()]));
   let rows = |screen: &Screen| screen.ids("helper-").len();
@@ -417,7 +434,7 @@ fn details_show_three_of_a_hundred_and_then_all() {
 fn details_hear_a_press_on_the_whole_of_each_row_beside_the_bar() {
   let pressed = Pressed::new();
   let all: Vec<_> = (1..=100)
-    .map(|number| helper(number, &format!("route {number}"), done(1000)))
+    .map(|number| helper(number, &format!("route {number}"), is_done(1000)))
     .collect();
   let card = helpers(&pressed, all, &Signal::new(true));
   let first = servers(&pressed, &[("Figma", ServerState::NeedsSignIn { why: None })]);
@@ -455,7 +472,7 @@ fn details_hear_a_press_on_the_whole_of_each_row_beside_the_bar() {
 #[test]
 fn details_scroll_with_the_wheel_held_down_and_open_nothing() {
   let pressed = Pressed::new();
-  let hundred = (1..=100).map(|number| helper(number, &format!("route {number}"), done(1000)));
+  let hundred = (1..=100).map(|number| helper(number, &format!("route {number}"), is_done(1000)));
   let card = helpers(&pressed, hundred.collect(), &Signal::new(true));
   let mut screen = Screen::of((WIDE, 600), move |_| column([card.clone()]));
   screen.drag_wheel("helper-3", (0.0, 60.0));
@@ -469,9 +486,9 @@ fn details_scroll_with_the_wheel_held_down_and_open_nothing() {
 fn details_say_how_long_and_how_it_ended() {
   let (pressed, begun) = (Pressed::new(), now());
   let states = vec![
-    helper(1, "tests", State::Failed { after: Some(3000) }),
-    helper(2, "review", State::Stopped { after: Some(3000) }),
-    helper(3, "docs", done(125_000)),
+    helper(1, "tests", Stands::Failed),
+    helper(2, "review", Stands::StoppedByYou),
+    helper(3, "docs", is_done(125_000)),
   ];
   let mut screen = {
     let pressed = pressed.clone();
@@ -492,8 +509,8 @@ fn details_say_how_long_and_how_it_ended() {
         .into()
     })
   };
-  assert_eq!(says(&screen, "helper-1"), "tests · DeepSeek Failed");
-  assert_eq!(says(&screen, "helper-2"), "review · DeepSeek Stopped");
+  assert_eq!(says(&screen, "helper-1"), "tests · DeepSeek failed");
+  assert_eq!(says(&screen, "helper-2"), "review · DeepSeek stopped by you");
   assert_eq!(says(&screen, "helper-3"), "docs · DeepSeek 2 min 5 s");
   assert_eq!(says(&screen, "task-1"), "cargo run -- serve 3 min");
   assert_eq!(says(&screen, "task-2"), "cargo test 58 s");
@@ -609,7 +626,7 @@ fn details_render_only_the_card_that_changed() {
     let begun = now();
     Screen::of((WIDE, 600), move |_| {
       let pressed = &pressed;
-      let runs = State::Running { since: begun };
+      let works = Stands::Works { since: begun };
       column([
         Element::from(environment(pressed)),
         Changes {
@@ -623,7 +640,7 @@ fn details_render_only_the_card_that_changed() {
         context(&is_open).into(),
         helpers(
           pressed,
-          vec![helper(1, "tests", runs), helper(2, "docs", done(1))],
+          vec![helper(1, "tests", works), helper(2, "docs", is_done(1))],
           &is_open,
         )
         .into(),
@@ -666,8 +683,8 @@ fn details_keep_their_measures_with_names_of_any_length() {
         helpers(
           pressed,
           vec![
-            helper(1, &"route ".repeat(40), State::Running { since }),
-            helper(2, hebrew, done(1000)),
+            helper(1, &"route ".repeat(40), Stands::Works { since }),
+            helper(2, hebrew, is_done(1000)),
           ],
           &Signal::new(false),
         )
@@ -728,7 +745,7 @@ fn details_write_out_what_hides() {
           instructions: Some(Arc::new([hides.to_owned()])),
           ..environment(pressed)
         }),
-        helpers(pressed, vec![helper(1, hides, done(1))], &Signal::new(false)).into(),
+        helpers(pressed, vec![helper(1, hides, is_done(1))], &Signal::new(false)).into(),
         tasks(pressed, vec![task(1, hides, done(1))]).into(),
         servers(pressed, &[(hides, state)]).into(),
       ])

@@ -1,3 +1,4 @@
+use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use simpleharness_ui::controls::scroll;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::helper_task::HelperTask;
 use simpleharness_ui::output::{Output, Printed};
-use simpleharness_ui::pane::{Helper, Item, List, Picked, Pin, Task, halves};
+use simpleharness_ui::pane::{GoesOn, Helper, Item, List, Picked, Pin, Stands as HelperStands, Task, halves};
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{State, Word, step};
 use simpleharness_ui::theme::Space;
@@ -138,16 +139,24 @@ struct Works<T> {
 
 trait CanStop: Item<Key = u32> {
   fn runs(&self) -> bool;
-  fn state(&mut self) -> (&mut State, &mut bool);
+  fn awaits_answer(&mut self) -> &mut bool;
+  fn stops_or_goes_on(&mut self, now: u64);
 }
 
 impl CanStop for Helper {
   fn runs(&self) -> bool {
-    matches!(self.state, State::Running { .. })
+    !self.stands.is_over()
   }
 
-  fn state(&mut self) -> (&mut State, &mut bool) {
-    (&mut self.state, &mut self.is_stopping)
+  fn awaits_answer(&mut self) -> &mut bool {
+    &mut self.awaits_answer
+  }
+
+  fn stops_or_goes_on(&mut self, now: u64) {
+    (self.stands, self.goes_on) = match self.runs() {
+      true => (HelperStands::StoppedByYou, GoesOn::AsBefore),
+      false => (HelperStands::Works { since: now }, GoesOn::No),
+    };
   }
 }
 
@@ -156,23 +165,25 @@ impl CanStop for Task {
     matches!(self.state, State::Running { .. })
   }
 
-  fn state(&mut self) -> (&mut State, &mut bool) {
-    (&mut self.state, &mut self.is_stopping)
+  fn awaits_answer(&mut self) -> &mut bool {
+    &mut self.is_stopping
+  }
+
+  fn stops_or_goes_on(&mut self, _: u64) {
+    self.state = State::Stopped { after: None };
   }
 }
 
 impl<T: CanStop> Works<T> {
   fn new(ctx: &mut Ctx, items: Vec<T>) -> Self {
-    let (items, chosen) = (ctx.signal(items), ctx.signal(1));
+    let (items, chosen, clock) = (ctx.signal(items), ctx.signal(1), Clock::of(ctx));
     let stops = ctx.create_timeout(STOPS, {
       let items = items.clone();
       move || {
         items.update(|items| {
           for item in items {
-            let (state, is_stopping) = item.state();
-            if *is_stopping {
-              *is_stopping = false;
-              *state = State::Stopped { after: None };
+            if mem::take(item.awaits_answer()) {
+              item.stops_or_goes_on(clock.now());
             }
           }
         });
@@ -182,10 +193,10 @@ impl<T: CanStop> Works<T> {
       let (items, chosen, stops) = (items.clone(), chosen.clone(), stops.clone());
       Arc::new(move |picked| match picked {
         Picked::Chosen(number) => chosen.set(number),
-        Picked::Stop(number) => {
+        Picked::Stop(number) | Picked::GoOn(number) => {
           items.update(|items| {
             for item in items.iter_mut().filter(|item| item.key() == number) {
-              *item.state().1 = true;
+              *item.awaits_answer() = true;
             }
           });
           stops.restart();
@@ -244,21 +255,22 @@ impl Component for HelpersPane {
 
   fn create(ctx: &mut Ctx) -> Self {
     let now = Clock::of(ctx).now();
-    let helper = |number, name: &str, agent: &str, works_for: &str, state| Helper {
+    let helper = |number, name: &str, agent: &str, stands| Helper {
       number,
       name: name.into(),
       agent: agent.into(),
-      works_for: works_for.into(),
-      state,
-      is_stopping: false,
+      lines: None,
+      stands,
+      goes_on: if number == 3 { GoesOn::AsBefore } else { GoesOn::No },
+      awaits_answer: false,
     };
-    let runs = |seconds| State::Running {
+    let works = |seconds| HelperStands::Works {
       since: now - seconds * SECOND,
     };
     let helpers = vec![
-      helper(1, "tests", "DeepSeek", "Claude Code", runs(48)),
-      helper(2, "review", "Codex", "Claude Code", runs(4)),
-      helper(3, "docs", "OpenRouter", "Codex", State::Failed { after: None }),
+      helper(1, "tests", "DeepSeek", works(48)),
+      helper(2, "review", "Codex", works(4)),
+      helper(3, "docs", "OpenRouter", HelperStands::Failed),
     ];
     Self {
       works: Works::new(ctx, helpers),
@@ -284,7 +296,7 @@ impl Component for HelpersPane {
         .padding(Space::Md)
         .spacing(Space::Md)
         .child(HelperTask {
-          from: helper.works_for.clone(),
+          from: "Claude Code".into(),
           text: TESTS.into(),
         })
         .child(byline(&helper.agent, ""))

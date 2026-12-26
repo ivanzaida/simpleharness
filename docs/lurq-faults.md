@@ -8,6 +8,39 @@ they use are under [The window of the examples](#the-window-of-the-examples).
 
 ## What a person sees or loses
 
+### A menu gets no focus while a hover card shows on the same element
+
+A `Popup` with `takes_focus(true)`, and so `ui::Menu`, leaves the focus where it is if the `HoverCard` of its anchor is
+open as it opens. With the keyboard that is always so, for the focus on the element opens the card at once: Enter shows the
+menu, and the arrows do nothing in it. Without the card the same example passes.
+
+Where: a `HoverCard` is an overlay with `tab_after_anchor(true)` (`src/ui/hover_card.rs:859`), and that one is counted
+among `overlay_focus_movers` by its anchor alone. `opened_overlay_focus` (`src/app/runtime/overlay_layers.rs:278`) passes
+over each overlay whose anchor was there in the last layout, so the menu is taken for one that was open before.
+`focused_overlay_closed` (`:181`) compares by the anchor as well.
+
+```rust
+let (open, row) = (Signal::new(false), ElementRef::new());
+let is_open = open.clone();
+let mut window = Window::of(400, 400, move |ctx| {
+  let own = Button::new("Row").id("row").tab_index(0).ref_element(row.clone());
+  let own = ui::HoverCard::new().description("All of a long name").mount(ctx, own);
+  let go = Button::new("Go").id("go").tab_index(0);
+  let menu = Popup::new(row.clone(), go).takes_focus(true).open_when(is_open.get());
+  Column::new().child(own).child(menu).into()
+});
+window.key("Tab"); // the card opens with the focus
+open.set(true);
+window.turn();
+assert_eq!(window.focus().as_deref(), Some("go")); // today Some("row")
+```
+
+Mend: compare the overlays that take the focus with those of the last layout that took it, and not with all that Tab
+reaches; or tell them apart by the node that declares them, as `anchor_before` does.
+
+In simpleharness the menu of a branch hangs from a column around its row for this (`Handle::on_row` in
+`crates/ui/src/menu.rs`), and can hang from the row again once this is mended.
+
 ### Enter with Ctrl or Shift takes the focus out of a field of one line
 
 Where Enter alone means something, such as "open" in an address, the handler of the field takes it. Ctrl+Enter it leaves to the
@@ -244,9 +277,10 @@ use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
 use lurq::app::runtime::ClipboardWriter;
 use lurq::app::{App, Tree};
-use lurq::components::{ChromeTitleBar, Column, Row, TextInput, WindowChrome};
-use lurq::core::Signal;
+use lurq::components::{Button, ChromeTitleBar, Column, Popup, Row, TextInput, WindowChrome};
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
+use lurq::ui;
 
 #[derive(Clone)]
 struct Draws(Arc<dyn Fn(&mut Ctx) -> Element + Send + Sync>);
@@ -308,6 +342,16 @@ impl Window {
     self.turn();
     self.tree.mouse_up(x, y, MouseButton::Left);
     self.turn();
+  }
+
+  fn key(&mut self, key: &str) {
+    self.tree.key_down(key.into(), key.into(), false, false, false);
+    self.tree.key_up(key.into(), key.into(), false, false, false);
+    self.turn();
+  }
+
+  fn focus(&self) -> Option<String> {
+    self.tree.focused_element()?.id().map(str::to_owned)
   }
 }
 ```

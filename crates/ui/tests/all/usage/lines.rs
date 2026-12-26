@@ -70,6 +70,8 @@ fn under_the_box(ctx: &mut Ctx, project: &str, name: &str, says: &str) -> Elemen
     id: "row".into(),
     project: project.into(),
     project_menu: None,
+    works: None,
+    places_menu: None,
     account: Some(name.into()),
     account_trouble: Some(says.into()),
     account_menu: Some(Handle::new(ctx)),

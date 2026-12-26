@@ -110,6 +110,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
     number: 1,
     agent: "Codex".to_owned(),
     asked_by: None,
+    waiting_behind: 0,
     wants: wants.into(),
     offers: [offer("Allow this command in this chat")].into(),
     can_be_allowed: When::Now,
@@ -197,18 +198,28 @@ fn approval_says_who_asks_and_what_for() {
   assert_eq!(shown.screen.label("asks"), "Codex asks you to allow this");
   shown.change(|asks| {
     asks.agent = "DeepSeek".to_owned();
-    asks.asked_by = Some("DeepSeek, for Claude Code".to_owned());
+    asks.asked_by = Some("routes · DeepSeek".to_owned());
   });
   assert!(
     shown
       .screen
       .text("asks-body")
-      .starts_with("DeepSeek, for Claude Code Run git pull")
+      .starts_with("routes · DeepSeek Run git pull")
   );
-  assert_eq!(
-    shown.screen.label("asks"),
-    "DeepSeek, for Claude Code asks you to allow this"
-  );
+  assert_eq!(shown.screen.label("asks"), "routes · DeepSeek asks you to allow this");
+}
+
+#[test]
+fn approval_says_how_many_more_wait() {
+  let mut shown = row((760, 300), [code("Run", "cargo bench")]);
+  assert!(!shown.screen.is_there("more-wait"));
+  for (more, says) in [(1, "1 more waits"), (12, "12 more wait")] {
+    shown.change(|asks| asks.waiting_behind = more);
+    assert_eq!(shown.screen.text("more-wait"), says);
+  }
+  let (more, deny) = (shown.screen.bounds("more-wait"), shown.screen.bounds("asks-deny"));
+  assert!(more.x + more.width <= deny.x, "it is left of what is pressed");
+  assert_eq!(shown.screen.sticks_out_of("asks"), [""; 0]);
 }
 
 #[test]
@@ -631,7 +642,7 @@ fn approval_fits_into_a_narrow_window() {
   wants.extend((0..100).map(|at| want("Read", About::Link(format!("{at}.csv")))));
   let mut shown = row((420, 480), wants);
   shown.change(|asks| {
-    asks.asked_by = Some(format!("{}, for Claude Code", "Name".repeat(40)));
+    asks.asked_by = Some(format!("{} · DeepSeek", "Name".repeat(40)));
     asks.refused = Some("The runner, which does the work, has stopped. ".repeat(3));
     asks.offers = [Offer {
       detail: Some("folder".repeat(40)),
@@ -916,7 +927,7 @@ fn approval_takes_nothing_for_half_a_second() {
     |_| {},
     |shown| shown.comes(2, [code("Run", "ls")]),
     |shown| shown.comes(1, [code("Run", "rm -rf ~")]),
-    |shown| shown.change(|asks| asks.asked_by = Some("DeepSeek, for Codex".to_owned())),
+    |shown| shown.change(|asks| asks.asked_by = Some("tests · DeepSeek".to_owned())),
   ];
   for (at, comes) in comes.into_iter().enumerate() {
     let mut shown = row((760, 900), [code("Run", "ls")]);
@@ -982,6 +993,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
         number: number.get(),
         agent: "Codex".to_owned(),
         asked_by: None,
+        waiting_behind: 0,
         wants: [code("Run", "ls")].into(),
         offers: Arc::new([]),
         can_be_allowed: When::Now,
