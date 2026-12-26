@@ -1,3 +1,4 @@
+use std::slice;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -8,11 +9,19 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::color::Color;
 use lurq::node::dimension::Dimension;
+use simpleharness::web::agent::hands::Hands;
 use simpleharness::web::rules::Whose;
-use simpleharness::web::{Asked, Missing, OnWindow, Opened, Page, Saved, Stands, Web};
+use simpleharness::web::{
+  Act, Aim, Asked, Missing, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, What, Working,
+};
+use simpleharness_link::pages::On;
 use simpleharness_link::settings::Theme;
+use simpleharness_link::turn::Image;
 use simpleharness_ui::browser::{Chosen, Given, Opens, PlaceInPage, Question};
+use simpleharness_ui::clock::Clock;
 use simpleharness_ui::signals::set;
+use tokio::runtime::Handle;
+use tokio::sync::watch;
 use url::Url;
 
 use super::stage::lock;
@@ -25,11 +34,14 @@ fn next_number() -> u64 {
   NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-#[derive(Default)]
 pub struct Played {
+  clock: Clock,
+  runtime: Handle,
   pages: Mutex<Vec<Weak<PlayedPage>>>,
   cannot_start: AtomicBool,
   is_not_installed: AtomicBool,
+  new_ones_pause: AtomicBool,
+  new_ones_stir: AtomicBool,
   ends: AtomicUsize,
   theme: Mutex<Option<Theme>>,
 }
@@ -52,9 +64,48 @@ pub struct PlayedPage {
   is_written_in: AtomicBool,
   stop: AtomicUsize,
   asked: Arc<Mutex<Vec<String>>>,
+  hands: Arc<Hands>,
+  text: Mutex<String>,
+  done: Arc<Mutex<Vec<Act>>>,
+  reads: Arc<AtomicUsize>,
+  /// What an agent is about to do or to read waits until it is let go.
+  pauses: watch::Sender<bool>,
+  stirs: watch::Sender<bool>,
+  finds: Mutex<Option<NotDone>>,
+}
+
+/// `None` for one with the number 0, which no page has.
+fn number(on: &On) -> Option<u64> {
+  match on {
+    On::Number(0) => None,
+    On::Number(number) => Some(*number),
+    On::Text(_) => Some(50),
+  }
 }
 
 impl Played {
+  pub fn new(clock: Clock, runtime: Handle) -> Self {
+    Self {
+      clock,
+      runtime,
+      pages: Mutex::default(),
+      cannot_start: AtomicBool::new(false),
+      is_not_installed: AtomicBool::new(false),
+      new_ones_pause: AtomicBool::new(false),
+      new_ones_stir: AtomicBool::new(false),
+      ends: AtomicUsize::new(0),
+      theme: Mutex::default(),
+    }
+  }
+
+  pub fn new_pages_pause(&self, pause: bool) {
+    self.new_ones_pause.store(pause, Ordering::Relaxed);
+  }
+
+  pub fn new_pages_stir(&self, stir: bool) {
+    self.new_ones_stir.store(stir, Ordering::Relaxed);
+  }
+
   pub fn pages(&self) -> Vec<Arc<PlayedPage>> {
     let mut pages = lock(&self.pages);
     pages.retain(|page| page.strong_count() > 0);
@@ -107,7 +158,15 @@ impl Played {
       is_written_in: AtomicBool::new(false),
       stop: AtomicUsize::new(0),
       asked: Arc::default(),
+      hands: Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins()),
+      text: Mutex::default(),
+      done: Arc::default(),
+      reads: Arc::default(),
+      pauses: watch::Sender::new(self.new_ones_pause.load(Ordering::Relaxed)),
+      stirs: watch::Sender::new(self.new_ones_stir.load(Ordering::Relaxed)),
+      finds: Mutex::default(),
     });
+    page.hands.is_at(address);
     lock(&self.pages).push(Arc::downgrade(&page));
     page
   }
@@ -136,7 +195,43 @@ impl PlayedPage {
   }
 
   pub fn goes_by_itself_to(&self, address: &str) {
+    if self.hands.may_go_to(address) {
+      set(&self.address, address.to_owned());
+    }
+  }
+
+  /// The page is still there where it was.
+  pub fn is_on_its_way_to(&self, address: &str) {
     set(&self.address, address.to_owned());
+  }
+
+  pub fn says(&self, text: &str) {
+    text.clone_into(&mut lock(&self.text));
+  }
+
+  pub fn take_done(&self) -> Vec<Act> {
+    std::mem::take(&mut lock(&self.done))
+  }
+
+  pub fn reads_so_far(&self) -> usize {
+    self.reads.load(Ordering::Relaxed)
+  }
+
+  pub fn pauses(&self, pauses: bool) {
+    self.pauses.send_replace(pauses);
+  }
+
+  pub fn stirs(&self, stirs: bool) {
+    self.stirs.send_replace(stirs);
+  }
+
+  pub fn finds_nothing(&self, why: Option<NotDone>) {
+    *lock(&self.finds) = why;
+  }
+
+  /// As a press in the page of a real browser does, whoever has heard of it.
+  pub fn is_pressed_by_the_person(&self) {
+    self.hands.is_touched();
   }
 
   pub fn fills_all(&self) {
@@ -151,6 +246,10 @@ impl PlayedPage {
       can_be_hushed: false,
     };
     set(&self.asks, Some(asked));
+  }
+
+  pub fn asks_no_more(&self) {
+    set(&self.asks, None);
   }
 
   pub fn is_asking(&self) -> bool {
@@ -334,7 +433,7 @@ impl Page for PlayedPage {
 
   fn go(&self, address: &Url) {
     self.is_asked(format!("go {address}"));
-    set(&self.address, address.to_string());
+    self.goes_by_itself_to(address.as_str());
   }
 
   fn back(&self) {
@@ -383,5 +482,79 @@ impl Page for PlayedPage {
       })
       .child(Text::new(&says).color(Color::new(28, 28, 26, 255)))
       .into()
+  }
+
+  fn hands(&self) -> &Arc<Hands> {
+    &self.hands
+  }
+
+  /// Each number is a place of its own, 10 to the right and 5 below the one before.
+  fn finds(&self, aim: Aim) -> Working<Spot> {
+    let why_not = lock(&self.finds).clone();
+    let number = match &aim {
+      Aim::Press(on) | Aim::Field(on) | Aim::Focus(on) | Aim::List(on) => number(on),
+      Aim::Middle => Some(20),
+    };
+    Box::pin(async move {
+      if let Some(why) = why_not {
+        return Err(why);
+      }
+      let number = number.ok_or_else(|| NotDone::Never("No control had the number 0.".into()))?;
+      let far = number as f32;
+      Ok(Spot {
+        number,
+        at: (10.0 * far, 5.0 * far),
+        is_pressed_before: matches!(aim, Aim::Field(_)),
+      })
+    })
+  }
+
+  fn does(&self, act: Act) -> Working<()> {
+    let (done, hands, mut pauses) = (self.done.clone(), self.hands.clone(), self.pauses.subscribe());
+    let own = tokio::spawn(async move {
+      let _ = pauses.wait_for(|pauses| !*pauses).await;
+      if !hands.is_acting() {
+        return Err(NotDone::ByPerson);
+      }
+      lock(&done).push(act);
+      Ok(())
+    });
+    Box::pin(async move { own.await.expect("it does not break") })
+  }
+
+  fn reads(&self, what: Reading) -> Working<Read> {
+    let (address, title) = (self.address.clone(), self.title.clone());
+    let text = lock(&self.text).clone();
+    let (reads, mut pauses) = (self.reads.clone(), self.pauses.subscribe());
+    Box::pin(async move {
+      if what != Reading::WhereItIs {
+        let _ = pauses.wait_for(|pauses| !*pauses).await;
+        reads.fetch_add(1, Ordering::Relaxed);
+      }
+      Ok(Read {
+        address: address.get_untracked(),
+        title: title.get_untracked(),
+        what: match what {
+          Reading::WhereItIs => What::Nothing,
+          Reading::Look(_) => What::Text(text),
+          Reading::Is { text: wanted, there } => What::Is(text.contains(&wanted) == there),
+          Reading::Picture(_) => What::Picture {
+            picture: Image {
+              media_type: "image/png".into(),
+              bytes: slice::from_ref(&1).into(),
+            },
+            is_cut: false,
+          },
+        },
+      })
+    })
+  }
+
+  fn comes_to_rest(&self) -> Working<()> {
+    let mut stirs = self.stirs.subscribe();
+    Box::pin(async move {
+      let _ = stirs.wait_for(|stirs| !*stirs).await;
+      Ok(())
+    })
   }
 }

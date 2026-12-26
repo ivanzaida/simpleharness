@@ -303,6 +303,7 @@ fn agents() -> Shown {
   let of = |agent: &str, at| AgentRow {
     agent: agent.into(),
     at,
+    end: ElementRef::new(),
     on_press: Arc::new(|| {}),
   };
   component("browser::AgentRow")
@@ -323,6 +324,7 @@ fn asks() -> Shown {
       note: "harbour-office.example. Codex sees this page once you are signed in. The sign-in is forgotten when you \
              close the page."
         .into(),
+      end: ElementRef::new(),
       on_press: Arc::new(|_| {}),
     },
   )
@@ -688,6 +690,7 @@ impl Component for InUseToTry {
       .on_click(move |_| comes.set(true));
     let box_over = self.is_there.get().then(|| InUse {
       uses,
+      asks_for_focus: 0,
       on_press: self.on_press.clone(),
     });
     Stack::new()

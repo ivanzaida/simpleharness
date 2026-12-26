@@ -317,8 +317,8 @@ impl LineRow {
       }
       .into(),
       Says::Step(_) => {
-        let line = line.clone();
-        ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, line })
+        let (helper, line) = (props.of.helper, line.clone());
+        ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, helper, line })
       }
       Says::Plan(plan) => {
         let plan = plan.clone();

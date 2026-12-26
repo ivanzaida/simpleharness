@@ -18,5 +18,6 @@
   },
   "picture": "{{number}} of {{all}}",
   "waits": "{{agent}} waits for your answer",
+  "waits_in_browser": "{{agent}} waits for you in the browser",
   "works": "{{agent}} is working"
 }

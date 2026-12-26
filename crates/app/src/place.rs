@@ -345,10 +345,12 @@ struct SideInner {
   lines: ElementRef,
   led: Signal<Option<Led>>,
   way_in: ElementRef,
+  has_room_beside: Signal<bool>,
 }
 
 #[derive(Default)]
 struct Stand {
+  chat_in_this_window: u64,
   own: Vec<OpenPane>,
   proposed: Option<u64>,
   is_large: bool,
@@ -411,6 +413,7 @@ impl Default for Side {
       lines: ElementRef::new(),
       led,
       way_in: ElementRef::new(),
+      has_room_beside: Signal::new(true),
     }))
   }
 }
@@ -461,6 +464,17 @@ impl Side {
   pub fn open(&self, pane: Pane) {
     self.0.stand.change(|stand| stand.open(pane));
     self.0.asks.update(|asks| *asks += 1);
+  }
+
+  pub(crate) fn has_room_beside(&self) -> &Signal<bool> {
+    &self.0.has_room_beside
+  }
+
+  /// Without the person having asked for it, so it lies over nothing that they read or write. In a chat that is not shown it
+  /// is there when they come.
+  pub(crate) fn opens_by_itself(&self, chat: u64, pane: Pane) {
+    let has_room = self.0.has_room_beside.get_untracked();
+    self.0.stand.change(|stand| stand.opens_by_itself(chat, pane, has_room));
   }
 
   /// `from` may go while the pane is open, and come again.
@@ -516,6 +530,7 @@ impl Side {
   /// By the window's own numbers, for a new chat has none of the runner. A new chat can also go into another project.
   pub(crate) fn turn(&self, from: u64, to: u64, project: Option<String>) {
     self.0.stand.change(|stand| {
+      stand.chat_in_this_window = to;
       if from != to || stand.project != project {
         stand.turn(from, to, project);
       }
@@ -600,6 +615,20 @@ impl Stand {
     if !self.panes().iter().any(|open| open.pane == pane) {
       self.proposed = None;
     }
+  }
+
+  fn opens_by_itself(&mut self, chat: u64, pane: Pane, has_room: bool) {
+    let is_shown = chat == self.chat_in_this_window;
+    let own = match is_shown {
+      true => &mut self.own,
+      false => self.of_chats.entry(chat).or_default(),
+    };
+    if own.iter().any(|open| open.pane.is_like(&pane)) || (is_shown && (!has_room || self.is_large)) {
+      return;
+    }
+    own.retain(|open| open.pinned);
+    own.truncate(PANES - 1);
+    own.push(OpenPane { pane, pinned: false });
   }
 
   fn panes(&self) -> Vec<OpenPane> {

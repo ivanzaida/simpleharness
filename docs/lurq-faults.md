@@ -1196,6 +1196,27 @@ assert!(window.tree.focused_element().is_some()); // today None
 
 Mend: the focus for each button, as with the left one.
 
+### A reference never says that its element is gone
+
+`ElementRef::is_attached` stays `true` once the element was laid out, also after it has left the tree, and `bounds` say where it was.
+Whoever asks it whether a row is still there, to lead the focus into it, leads it nowhere.
+
+Where: `attached` in `src/core/element_ref.rs` is set to `false` only by `detach_canvas` (line 246), so only for a canvas.
+
+```rust
+let (is_there, row) = (Signal::new(true), ElementRef::new());
+let (shown, own) = (is_there.clone(), row.clone());
+let mut window = Window::of(200, 30, move |_| {
+  let row = shown.get().then(|| Row::new().size(10.0, 10.0).ref_element(own.clone()));
+  Column::new().with_children(row).into()
+});
+is_there.set(false);
+window.turn();
+assert!(!row.is_attached()); // today true
+```
+
+Mend: `attached` to `false` as the element is taken out of the tree.
+
 ### Two descriptions stand at the wrong functions
 
 What `with_start_without_focus` does is written over `with_orientations` (`src/app/winit_shell.rs:291-296`), and what
@@ -1320,6 +1341,94 @@ assert_eq!(dark_in_the_frame(&page), false); // today true, where Windows is dar
 ```
 
 Mend: the scheme as a value of `Profile` or `EngineOptions` that can be changed while pages are open.
+
+## What `lurq_browser` 0.87.0 is missing
+
+Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried
+with WebView2, in a page with one password field in which a person has typed `Skerry-7731`; `desk` is a `Desk` with that page.
+
+### An agent reads in a page while the person has it
+
+Only acts wait for the person. `page_read`, `page_look`, `page_wait`, `page_log` and `page_list` answer at any time, also between two
+letters and after `take_over`.
+
+```rust
+page.take_over();
+assert!(desk.call("page_read", json!({})).await.is_err()); // answers with the page
+```
+
+Mend: hold the reads back like the acts, or say so by an option. Until then the app reads by itself, with `page.cdp`.
+
+### An agent gets the password that somebody has typed
+
+`page_read` shows dots for a password field, but the clear text once the page has made it an ordinary field, once somebody has pressed
+the eye that Edge puts into it, for a one-time code, and where the page writes it elsewhere. `page_look` shows all of these too. Edge's
+eye leaves no trace in the document: `type` stays `password` and `-webkit-text-security` stays `disc`. `page_wait` tells whether a
+password is right, and `page_log` and every address hand on what the page puts there.
+
+```rust
+page.eval("document.querySelector('input').type = 'text'").await?;
+let read = desk.call("page_read", json!({})).await?;
+assert!(!format!("{read:?}").contains("Skerry-7731")); // it is in there
+```
+
+Mend: keep what was typed into such a field, from the first script of a document on, and leave it out of every answer.
+
+### Nobody can tell that a person is in a page
+
+The crate knows it from presses, keys, the wheel, fingers and an input method (`src/hands.rs`), and says it to nobody. Handlers around
+the `WebView` hear most of it, but nothing of an input method or of a drag that has begun.
+
+```rust
+let element = Row::new().on_key_down(|_| touched()).child(WebView::new(&page));
+tree.ime(ImeEvent::Commit("Ä".into())); // the page has it, and `touched` is not called
+```
+
+Mend: `page.touched() -> &Signal<u64>`, or `page.is_persons(rest)`.
+
+### A navigation does not say whether somebody has pressed for it
+
+`Request::Window` has `by_person`, `Request::Navigate` has not, although WebView2 says `IsUserInitiated` of both. So where a page goes
+by itself just after a person has scrolled in it cannot be told from a link that they have pressed. By reading alone.
+
+```rust
+let on_request: OnRequest = Arc::new(|request| match request {
+  Request::Navigate { address, reply } => decides(&address, reply), // by the person or by the page?
+  other => Some(other),
+});
+```
+
+Mend: `by_person` for `Request::Navigate` as well.
+
+### An act does not say why it was not done, nor where it will press
+
+Whether the person was in the way can be told only from the words of the error, "a person is working in this page". And whoever shows a
+cursor of their own has to find the point before the press by themselves.
+
+```rust
+let failed = desk.call("page_click", json!({"x": 10, "y": 10})).await.unwrap_err();
+assert!(failed.starts_with("a person is working")); // there is nothing else to compare
+```
+
+Mend: an error with a variant for it, and a call that gives the point of an element without pressing.
+
+### Loading a page again can send its form a second time
+
+`page_go` with `reload` calls `page.reload()` (`src/agent/acts.rs:74`), and a page that has crashed is loaded again by itself. After a
+form that was sent with POST both send it once more, and nobody is asked. By reading alone for the crash.
+
+```rust
+desk.call("page_go", json!({"address": "reload"})).await?; // the server hears the POST twice
+```
+
+Mend: ask with a `Request` of its own, or load the address with GET.
+
+### A temporary profile leaves an empty page behind
+
+For each profile the engine keeps a page of its own, so that its data can be reached, until the browser ends. An app that gives each page
+of an agent a profile of its own gathers one for every page that was ever open. The app uses their names again for that reason.
+
+Mend: let go of it with the last page of a temporary profile.
 
 ## Meant so, or no fault
 

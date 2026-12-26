@@ -4,6 +4,7 @@ use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
+use lurq::core::ElementRef;
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
@@ -29,6 +30,8 @@ pub enum At {
 pub struct AgentRow {
   pub agent: Arc<str>,
   pub at: At,
+  /// Around the last stop of Tab in it.
+  pub end: ElementRef,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
 }
@@ -55,7 +58,12 @@ impl Component for InPage {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let AgentRow { agent, at, on_press } = ctx.props::<AgentRow>().clone();
+    let AgentRow {
+      agent,
+      at,
+      end,
+      on_press,
+    } = ctx.props::<AgentRow>().clone();
     let words = Words::of(ctx);
     let (sign, says, does) = match at {
       At::Works => (agent_symbol(&agent), "browser.agent.uses", "browser.agent.take_over"),
@@ -80,7 +88,7 @@ impl Component for InPage {
       .describe("a11y_role", "status")
       .child(symbol(sign).size(IconSize::Sm))
       .child(says)
-      .child(Row::new().flex_shrink(0.0).child(button))
+      .child(Row::new().flex_shrink(0.0).ref_element(end).child(button))
   }
 }
 
@@ -95,6 +103,8 @@ pub struct AgentAsks {
   pub agent: Arc<str>,
   pub words: Arc<str>,
   pub note: Arc<str>,
+  /// Around the last stop of Tab in it.
+  pub end: ElementRef,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(Reply) + Send + Sync>,
 }
@@ -175,7 +185,7 @@ impl Component for Asks {
           .spacing(Space::Sm)
           .justify(Justify::End)
           .child(not_now)
-          .child(done),
+          .child(Row::new().ref_element(asks.end.clone()).child(done)),
       )
   }
 }

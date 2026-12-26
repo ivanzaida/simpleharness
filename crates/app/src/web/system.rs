@@ -1,6 +1,8 @@
 pub mod asks;
 pub mod commands;
+mod complaints;
 mod heard;
+mod inside;
 mod installed;
 
 use std::collections::HashMap;
@@ -13,10 +15,12 @@ use futures_util::future::BoxFuture;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
-  Area, Browser as Engine, Cookie, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest, PageOptions, Part,
-  Pending, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView, What,
+  Area, Browser as Engine, Cookie, Data, Dialog, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest,
+  PageOptions, Part, Pending, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView,
+  What as Happens,
 };
 use serde_json::{Value, json};
+use simpleharness_link::pages::Refused;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Chosen, Given};
 use simpleharness_ui::clock::Clock;
@@ -28,9 +32,12 @@ use url::Url;
 
 use self::asks::Asking;
 use self::heard::{Heard, Way, without_place};
+use self::inside::{Inside, hears_what_is_typed};
 use crate::known::lock;
+use crate::web::agent::hands::Hands;
+use crate::web::agent::words;
 use crate::web::rules::{Whose, may_go_to, may_open};
-use crate::web::{Asked, OnWindow, Opened, Page, Saved, Stands, Web};
+use crate::web::{Act, Aim, Asked, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working};
 
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
@@ -64,6 +71,50 @@ struct Running {
   pages: usize,
   opened: u64,
   is_over: bool,
+  of_agents: OfAgents,
+}
+
+/// With the last page of a profile the browser keeps an empty one for it until it ends itself. So a name is taken again once
+/// nothing is left of what was there.
+#[derive(Default)]
+struct OfAgents {
+  names: HashMap<Whose, Named>,
+  free: Vec<String>,
+}
+
+struct Named {
+  name: String,
+  pages: usize,
+  /// Who a site of HTTP knows by it the browser keeps until it ends, whatever else is cleared.
+  has_signed_in_by_http: bool,
+}
+
+impl OfAgents {
+  fn opens(&mut self, whose: &Whose) -> String {
+    let free = &mut self.free;
+    let named = self.names.entry(whose.clone()).or_insert_with(|| Named {
+      name: free.pop().unwrap_or_else(|| whose.profile()),
+      pages: 0,
+      has_signed_in_by_http: false,
+    });
+    named.pages += 1;
+    named.name.clone()
+  }
+
+  fn signs_in_by_http(&mut self, whose: &Whose) {
+    if let Some(named) = self.names.get_mut(whose) {
+      named.has_signed_in_by_http = true;
+    }
+  }
+
+  fn closes_the_last(&mut self, whose: &Whose) -> Option<Named> {
+    let named = self.names.get_mut(whose)?;
+    named.pages -= 1;
+    match named.pages {
+      0 => self.names.remove(whose),
+      _ => None,
+    }
+  }
 }
 
 impl Browser {
@@ -126,10 +177,15 @@ impl Inner {
     whose: &Whose,
     on_window: &OnWindow,
   ) -> Shown {
-    let heard = Arc::new(Heard::going_to(address));
+    let hands = Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins());
+    let heard = Arc::new(Heard::going_to(address, &hands));
     let asks = Arc::new(Asking::new(self.rules(whose)));
+    let profile = match whose.is_kept() {
+      true => Profile::kept(whose.profile()),
+      false => Profile::temporary(lock(&self.running).of_agents.opens(whose)),
+    };
     let options = PageOptions {
-      profile: Profile::kept(whose.profile()),
+      profile: profile.clone(),
       on_request: self.answers(own, &heard, &asks, whose, on_window),
       journal: JournalOptions {
         network: true,
@@ -140,30 +196,50 @@ impl Inner {
       ..PageOptions::default()
     };
     let page = engine.blank(options);
+    let inside = Inside::new(&page, &hands, self.runtime.clone());
     let listening = page.journal().listen({
-      let (heard, asks) = (heard.clone(), asks.clone());
-      move |entry| match &entry.what {
-        // Of a page that it loads again by itself after a fall, lurq_browser says it nowhere else.
-        What::Crashed(crash) if crash.of != Part::Frame => asks.is_over(),
-        what => heard.has_failed(what),
-      }
-    });
-    page.on_cdp("Page.frameNavigated", {
       let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
-      move |said| {
-        if heard.arrives(&said) {
-          asks.is_another_page();
-          // The browser can have fallen, and then the page is made anew and knows none of it.
-          if let Some(page) = own.upgrade() {
-            page.is_typed_in.store(false, Ordering::Relaxed);
-            tell_the_theme(&page.led.page, page.theme.get_untracked());
-            page.tells_of_the_keyboard();
+      move |entry| {
+        let Happens::Crashed(crash) = &entry.what else {
+          heard.has_failed(&entry.what);
+          return;
+        };
+        // Of a page that it loads again by itself after a fall, lurq_browser says it nowhere else.
+        if crash.of != Part::Frame {
+          asks.is_over();
+        }
+        if crash.of == Part::Browser
+          && let Some(own) = own.upgrade()
+        {
+          own.inside.watches_from_the_start();
+          if own.hands().is_shared() {
+            complaints::begins(&own.led.page);
           }
-        } else if heard.has_moved_there(&said) {
-          asks.has_come_or_stays();
         }
       }
     });
+    for event in ["Page.frameNavigated", "Page.frameAttached"] {
+      let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
+      page.on_cdp(event, move |said| {
+        if said["frame"].is_object() {
+          if heard.arrives(&said) {
+            asks.is_another_page();
+            // The browser can have fallen, and then the page is made anew and knows none of it.
+            if let Some(page) = own.upgrade() {
+              page.is_typed_in.store(false, Ordering::Relaxed);
+              tell_the_theme(&page.led.page, page.theme.get_untracked());
+              page.tells_of_the_keyboard();
+            }
+          } else if heard.has_moved_there(&said) {
+            asks.has_come_or_stays();
+          }
+        }
+        let frame = said["frame"]["id"].as_str().or(said["frameId"].as_str());
+        if let (Some(frame), Some(own)) = (frame, own.upgrade()) {
+          hears_what_is_typed(&own.led.page, frame);
+        }
+      });
+    }
     page.on_cdp("Page.navigatedWithinDocument", {
       let (heard, asks) = (heard.clone(), asks.clone());
       move |said| {
@@ -177,10 +253,12 @@ impl Inner {
       follows_loading(&page, &heard, &asks),
       follows_life(&page, &heard, &asks),
       follows_theme(&page, &self.theme),
+      complaints::are_heard(&page, &hands),
     ];
     // lurq_browser tells each page that the keyboard is with it.
     tell_of_the_keyboard(&page, false);
     Shown {
+      inside,
       led: Led { page, heard, asks },
       own: own.clone(),
       theme: self.theme.clone(),
@@ -190,7 +268,11 @@ impl Inner {
       runtime: self.runtime.clone(),
       _listening: listening,
       _follows: follows,
-      _counted: Counted(Arc::downgrade(self)),
+      _counted: Counted {
+        inner: Arc::downgrade(self),
+        whose: whose.clone(),
+        data: engine.data(&profile),
+      },
     }
   }
 
@@ -229,87 +311,145 @@ impl Inner {
   ) -> OnRequest {
     let (inner, page, heard, asks) = (Arc::downgrade(self), page.clone(), heard.clone(), asks.clone());
     let (whose, on_window) = (whose.clone(), on_window.clone());
-    let answer = move |request| match request {
-      Request::Navigate { address, reply } => {
-        if may_go_to(&address) {
-          heard.goes_to(&address);
-          reply.allow();
+    let hands = heard.hands().clone();
+    let answer = move |request| {
+      let request = match request {
+        // With a program it asks this first, and never for the program itself.
+        Request::Navigate { address, .. } if !may_go_to(&address) => {
+          if hands.is_acting() {
+            goes_nowhere(&hands, &address);
+          }
+          return None;
         }
-        None
-      }
-      Request::Window {
-        address,
-        by_person,
-        reply,
-        ..
-      } => {
-        let inner = inner.upgrade().filter(|_| by_person && may_open(&address))?;
-        // Until it is there, the page that opens it can write in it, so nothing says where it goes.
-        let page = inner.page("", &whose, &on_window)?;
-        if on_window(page.clone()) {
-          reply.give((&page.led.page).into());
+        Request::Navigate { address, reply } => {
+          if hands.may_go_to(&address) {
+            heard.goes_to(&address);
+            reply.allow();
+          }
+          return None;
         }
-        None
+        Request::SignIn { address, realm, reply } => {
+          heard.asks_who_it_is();
+          let (heard, inner, whose) = (heard.clone(), inner.clone(), whose.clone());
+          let reply = Reply::new(move |given: Option<SignIn>| {
+            heard.is_told_who_it_is();
+            match given {
+              Some(given) => {
+                if let Some(inner) = inner.upgrade() {
+                  lock(&inner.running).of_agents.signs_in_by_http(&whose);
+                }
+                reply.give(given);
+              }
+              None => reply.refuse(),
+            }
+          });
+          Request::SignIn { address, realm, reply }
+        }
+        other => other,
+      };
+      if is_set_off_by_an_agent(&hands, &request) {
+        if matches!(
+          request,
+          Request::Dialog {
+            kind: Dialog::Leave,
+            ..
+          }
+        ) {
+          heard.stays_after_all();
+          asks.has_come_or_stays();
+        }
+        refused(&hands, &request);
+        return None;
       }
-      Request::OutsideApp { .. } => None,
-      Request::SignIn { address, realm, reply } => {
-        heard.asks_who_it_is();
-        let heard = heard.clone();
-        let reply = Reply::new(move |given: Option<SignIn>| {
-          heard.is_told_who_it_is();
-          match given {
-            Some(given) => reply.give(given),
-            None => reply.refuse(),
+      let shown = page.upgrade();
+      let of_page = shown.as_ref().map(|page| &page.led.page);
+      match request {
+        Request::Window {
+          address,
+          by_person,
+          reply,
+          ..
+        } => {
+          let inner = inner.upgrade().filter(|_| by_person && may_open(&address))?;
+          // Until it is there, the page that opens it can write in it, so nothing says where it goes.
+          let page = inner.page("", &whose, &on_window)?;
+          if on_window(page.clone()) {
+            reply.give((&page.led.page).into());
           }
-        });
-        asks.takes(Request::SignIn { address, realm, reply }, None)
-      }
-      Request::Menu { of, items, reply } => {
-        let items = commands::ours(&inner.upgrade()?.words, items);
-        let shown = page.upgrade()?;
-        let (page, own) = (page.clone(), page.clone());
-        let reply = commands::with_our_reload(&items, reply, move || {
-          if let Some(page) = page.upgrade() {
-            page.load_again();
-          }
-        });
-        let that_write = commands::that_write(&items);
-        let reply = once_given(reply, move |command| {
-          if let Some(page) = own.upgrade().filter(|_| that_write.contains(command)) {
-            page.hears_typing();
-          }
-        });
-        asks.takes(Request::Menu { of, items, reply }, Some(&shown.led.page))
-      }
-      Request::Files {
-        address,
-        accepts,
-        many,
-        folder,
-        reply,
-      } => {
-        let own = page.clone();
-        let reply = once_given(reply, move |_| {
-          if let Some(page) = own.upgrade() {
-            page.hears_typing();
-          }
-        });
-        let page = page.upgrade();
-        let files = Request::Files {
+          None
+        }
+        Request::OutsideApp { .. } => None,
+        Request::Menu { of, items, reply } => {
+          let items = commands::ours(&inner.upgrade()?.words, items);
+          let own = page.clone();
+          let reply = commands::with_our_reload(&items, reply, move || {
+            if let Some(page) = own.upgrade() {
+              page.load_again();
+            }
+          });
+          let (that_write, own) = (commands::that_write(&items), page.clone());
+          let reply = once_given(reply, move |command| {
+            if let Some(page) = own.upgrade().filter(|_| that_write.contains(command)) {
+              page.hears_typing();
+            }
+          });
+          asks.takes(Request::Menu { of, items, reply }, of_page)
+        }
+        Request::Files {
           address,
           accepts,
           many,
           folder,
           reply,
-        };
-        asks.takes(files, page.as_ref().map(|page| &page.led.page))
-      }
-      other => {
-        let page = page.upgrade();
-        asks.takes(other, page.as_ref().map(|page| &page.led.page))
+        } => {
+          let (own, is_asked) = (page.clone(), hands.is_asked_by_the_page());
+          let reply = Reply::new(move |given: Option<Vec<PathBuf>>| {
+            drop(is_asked);
+            if let Some(page) = own.upgrade().filter(|_| given.is_some()) {
+              page.hands().is_touched();
+              page.hears_typing();
+            }
+            match given {
+              Some(files) => reply.give(files),
+              None => reply.refuse(),
+            }
+          });
+          let files = Request::Files {
+            address,
+            accepts,
+            many,
+            folder,
+            reply,
+          };
+          asks.takes(files, of_page)
+        }
+        other => asks.takes(other, of_page),
       }
     };
     Arc::new(answer)
+  }
+
+  /// Of an agent's page nothing is to be left, and its name is for another one only then.
+  fn ends_with_its_page(self: &Arc<Self>, whose: &Whose, data: &ProfileData) {
+    let last = lock(&self.running).of_agents.closes_the_last(whose);
+    let Some(Named {
+      name,
+      has_signed_in_by_http,
+      ..
+    }) = last
+    else {
+      return;
+    };
+    lock(&self.allowed).remove(&whose.profile());
+    let own = Arc::downgrade(self);
+    data.clear(&[Data::All], None).then(move |cleared| {
+      if cleared.is_ok()
+        && !has_signed_in_by_http
+        && let Some(own) = own.upgrade()
+      {
+        lock(&own.running).of_agents.free.push(name);
+      }
+    });
   }
 
   fn rules(&self, whose: &Whose) -> Rules {
@@ -351,14 +491,60 @@ fn once_given<T: Send + 'static>(reply: Reply<T>, tells: impl FnOnce(&T) + Send 
   })
 }
 
-struct Counted(Weak<Inner>);
+struct Counted {
+  inner: Weak<Inner>,
+  whose: Whose,
+  data: ProfileData,
+}
 
 impl Drop for Counted {
   fn drop(&mut self) {
-    if let Some(inner) = self.0.upgrade() {
+    if let Some(inner) = self.inner.upgrade() {
+      if !self.whose.is_kept() {
+        inner.ends_with_its_page(&self.whose, &self.data);
+      }
       inner.has_one_page_less();
     }
   }
+}
+
+/// For some seconds after a press a page may open something, and it is not for the person if an agent has pressed.
+fn is_set_off_by_an_agent(hands: &Hands, request: &Request) -> bool {
+  let opens_something = matches!(
+    request,
+    Request::Window { .. }
+      | Request::Menu { .. }
+      | Request::List { .. }
+      | Request::Picker { .. }
+      | Request::Files { .. }
+  );
+  hands.is_acting() || (opens_something && hands.were_an_agents_last())
+}
+
+fn goes_nowhere(hands: &Hands, address: &str) {
+  const OF_THE_BROWSER: [&str; 6] = ["about", "blob", "data", "file", "javascript", "view-source"];
+  match Url::parse(address) {
+    Ok(url) if !OF_THE_BROWSER.contains(&url.scheme()) => hands.refuses(Refused::Program(url)),
+    _ => hands.complains(words::GOES_NOWHERE),
+  }
+}
+
+/// What an agent has set off is not for the person to answer, who did not ask for it.
+fn refused(hands: &Hands, request: &Request) {
+  let url = |address: &str| Url::parse(address).unwrap_or_else(|_| Url::parse("about:blank").expect("it is one"));
+  hands.refuses(match request {
+    Request::Dialog {
+      kind: Dialog::Leave, ..
+    } => return hands.complains(words::ASKS_BEFORE_IT_IS_LEFT),
+    Request::Dialog { text, .. } => Refused::Dialog(text.clone()),
+    Request::Files { .. } => Refused::File,
+    Request::Window { address, .. } => Refused::Window(url(address)),
+    Request::Download { address, .. } => Refused::Download(url(address)),
+    Request::OutsideApp { address, .. } => Refused::Program(url(address)),
+    Request::Permission { .. } => return hands.complains(words::ONLY_THE_USER_ALLOWS),
+    Request::SignIn { .. } => return hands.complains(words::ASKS_WHO_IT_IS),
+    _ => return,
+  });
 }
 
 fn follows_address(page: &WebPage, heard: &Arc<Heard>) -> Effect {
@@ -482,6 +668,7 @@ fn where_a_form_led(history: &Value) -> Option<&str> {
 }
 
 struct Shown {
+  inside: Inside,
   led: Led,
   own: Weak<Shown>,
   theme: Signal<Theme>,
@@ -490,7 +677,7 @@ struct Shown {
   leaves: Mutex<Option<Leaves>>,
   runtime: Handle,
   _listening: Listening,
-  _follows: [Effect; 4],
+  _follows: [Effect; 5],
   _counted: Counted,
 }
 
@@ -735,6 +922,49 @@ impl Page for Shown {
     let view = WebView::new(&self.led.page).captures_keys(false).shows_agent(false);
     lurq::components::Row::new().size(ALL, ALL).child(view).into()
   }
+
+  fn hands(&self) -> &Arc<Hands> {
+    self.led.heard.hands()
+  }
+
+  fn finds(&self, aim: Aim) -> Working<Spot> {
+    Box::pin(self.inside.clone().finds(aim))
+  }
+
+  fn does(&self, act: Act) -> Working<()> {
+    match act {
+      Act::Key { keys, .. } if loads_again(&keys) => {
+        let (inside, led) = (self.inside.clone(), self.led.clone());
+        Box::pin(async move {
+          if !led.heard.hands().is_acting() {
+            return Err(NotDone::ByPerson);
+          }
+          inside.begins();
+          led.loads_again();
+          // It goes only once the browser has said how it came here. This is answered after that.
+          let _ = led.page.cdp("Page.getNavigationHistory", json!({})).await;
+          Ok(())
+        })
+      }
+      act => Box::pin(self.inside.clone().does(act)),
+    }
+  }
+
+  fn reads(&self, what: Reading) -> Working<Read> {
+    Box::pin(self.inside.clone().reads(what))
+  }
+
+  fn comes_to_rest(&self) -> Working<()> {
+    Box::pin(self.inside.clone().comes_to_rest())
+  }
+}
+
+/// The browser is told of keys only what a page may know, and would send a form once more.
+fn loads_again(keys: &str) -> bool {
+  matches!(
+    &*keys.to_ascii_lowercase(),
+    "f5" | "control+f5" | "shift+f5" | "control+r" | "controlormeta+r" | "control+shift+r" | "shift+control+r"
+  )
 }
 
 const ALL: lurq::node::dimension::Dimension = lurq::node::dimension::Dimension::Pct(100.0);
@@ -751,5 +981,25 @@ fn is_sent_to(domain: &str, host: &str) -> bool {
   match domain.strip_prefix('.') {
     Some(domain) => host == domain || host.strip_suffix(domain).is_some_and(|under| under.ends_with('.')),
     None => host == domain,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn browser_profile_of_an_agent_with_a_sign_in_of_http_is_for_nobody_else() {
+    let mut of_agents = OfAgents::default();
+    let (one, other) = (Whose::an_agents(), Whose::an_agents());
+    let name = of_agents.opens(&one);
+    assert_eq!(of_agents.opens(&one), name, "a tab that this page has opened");
+    of_agents.signs_in_by_http(&one);
+    // The tab in which they have signed in is closed first.
+    assert!(of_agents.closes_the_last(&one).is_none());
+    let last = of_agents.closes_the_last(&one).unwrap();
+    assert!(last.has_signed_in_by_http);
+    assert_ne!(of_agents.opens(&other), name);
+    assert!(!of_agents.closes_the_last(&other).unwrap().has_signed_in_by_http);
   }
 }

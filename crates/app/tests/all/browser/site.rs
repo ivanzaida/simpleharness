@@ -37,6 +37,13 @@ const WELCOME: &str = "<title>Welcome, Kim</title><body>\
   <a href=#there style='position:absolute;left:0;top:120px;width:200px;height:50px'>There</a>";
 const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
   <script>onclick=()=>{while(true);}</script>";
+const LEAKY: &str = "<title>Leaky</title><body style='margin:0'><form action=/leaky>\
+  <input name=word type=password aria-label=Password style='position:absolute;left:0;top:20px;width:200px;height:40px'></form>";
+const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box style='width:200px;height:60px'></div><script>\
+  box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"width:200px;height:60px\">'</script>";
+const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button style='width:200px;height:60px' \
+  onclick='told.textContent=`Pressed ${++this.value}`' value=0>Press</button><div id=told></div>\
+  <button style='margin-top:200px'>Far from it</button>";
 /// The query says where the window goes, and whether it comes back to where this page can write in it.
 const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div><script>\
   const [to,back]=location.search.slice(1).split(',');\
@@ -51,8 +58,10 @@ const LATER: &str = "<title>Later</title><body style='margin:0'>\
   const [what,after]=location.search.slice(1).split(',');\
   const does={alert:()=>alert('Again?'),confirm:()=>confirm('Again?'),prompt:()=>prompt('Again?'),\
   place:()=>navigator.geolocation.getCurrentPosition(()=>{},()=>{}),staff:()=>location='/staff',\
-  loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker()};\
-  if(what==='picker')later.onclick=()=>setTimeout(does.picker,after);else if(what)setTimeout(does[what],after);\
+  loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker(),window:()=>open('/opened'),\
+  choose:()=>Object.assign(document.createElement('input'),{type:'file'}).click()};\
+  if(['picker','window','choose'].includes(what))later.onclick=()=>setTimeout(does[what],after);\
+  else if(what)setTimeout(does[what],after);\
   addEventListener('keydown',e=>{if(e.key==='Enter')document.title+=' Enter'})</script>";
 const MOVES: &str = "<title>Moves</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}</style>\
   <button style='top:0' onclick=\"history.pushState({},'','?pushed')\">Push</button>\
@@ -69,7 +78,8 @@ const OFFERS: &str = "<title>Offers</title><script>location='/file';\
 const SLOW: &str = "<title>Slow</title><body><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{})</script>\
   <img src=/late>";
 const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
-  <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault()</script>";
+  <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault();\
+  onkeydown=e=>{if(e.key==='Enter')alert('Again?')}</script>";
 const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(prefers-color-scheme: dark)');\
   const says=()=>document.title=dark.matches?'Dark':'Light';says();dark.onchange=says</script>";
 const LINKS: &str = "<title>Links</title><body style='margin:0'>\
@@ -205,6 +215,20 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/links" => ("200 OK", LINKS.to_owned()),
     "/stops" => ("200 OK", STOPS.to_owned()),
     "/asks" => ("200 OK", include_str!("asks.html").to_owned()),
+    "/import" => ("200 OK", include_str!("agents.html").to_owned()),
+    "/leaky" => ("200 OK", LEAKY.to_owned()),
+    "/closed" => ("200 OK", CLOSED.to_owned()),
+    "/presses" => ("200 OK", PRESSES.to_owned()),
+    "/way" | "/around" => {
+      let to = path.split_once('?').map_or("", |(_, to)| to);
+      let body = match page {
+        "/way" => format!("<title>Way</title><a href=http://{to}>Go</a>"),
+        _ => {
+          format!("<title>Around</title><body style='margin:0'><iframe src=http://{to} width=400 height=300></iframe>")
+        }
+      };
+      return says(&mut stream, "200 OK", &body);
+    }
     _ => ("200 OK", HOME.to_owned()),
   };
   says(&mut stream, head, &body);

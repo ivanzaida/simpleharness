@@ -30,6 +30,7 @@ pub struct Asked {
   pub call: u64,
   pub chat: ChatId,
   pub who: Who,
+  pub turn: Option<u64>,
   pub page: Option<AllowedPage>,
   pub does: Does,
 }
@@ -83,6 +84,7 @@ pub fn there(number: u64, address: &str) -> PageNow {
     address: Url::parse(address).unwrap(),
     title: "Ferry times".into(),
     let_in: false,
+    by_way_of: Vec::new(),
     problems: Vec::new(),
     happened: Vec::new(),
   }
@@ -110,12 +112,14 @@ impl Played {
         call,
         chat,
         who,
+        turn,
         page,
         does,
       } => Asked {
         call,
         chat,
         who,
+        turn,
         page,
         does,
       },

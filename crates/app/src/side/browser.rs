@@ -1,3 +1,4 @@
+mod agent;
 mod over;
 
 use std::collections::HashSet;
@@ -20,13 +21,14 @@ use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
 use url::Url;
 
+use self::agent::{AsksToClose, OfAgent, OverPage};
 use self::over::{Beside, Downloads, Over};
 use crate::desk::Desk;
 use crate::known::{OpenChat, lock};
 use crate::place::Pane;
 use crate::side::panes::{OnePaneProps, Top};
 use crate::web::keyboard::Part;
-use crate::web::pages::{OfChat, Tab};
+use crate::web::pages::{OfChat, SignInLasts, Tab};
 use crate::web::{Missing, Page, Stands};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -38,6 +40,16 @@ pub fn name_of(title: &str, whole_address: &str) -> Option<Arc<str>> {
   }
   let address = Url::parse(whole_address).map(|page| address(&page)).ok()?;
   (!address.is_empty()).then(|| address.into())
+}
+
+/// Whoever calls this in `render` renders again when it changes.
+pub fn who_is_in(page: &dyn Page) -> Who {
+  let shown = page.hands().shown();
+  match (shown.agent.get(), shown.is_shared.get()) {
+    (Some(agent), _) => Who::Agent(agent),
+    (None, true) => Who::YouAndAgents,
+    (None, false) => Who::You,
+  }
 }
 
 pub struct Browser {
@@ -106,6 +118,7 @@ impl Component for Browser {
       number: front,
       is_refused: tab.as_ref().is_some_and(|tab| tab.is_refused),
       is_only_one: tabs.len() == 1,
+      lasts: tab.as_ref().map(Tab::lasts).unwrap_or_default(),
       asks_for_focus: 0,
       left_behind: tab.as_ref().and_then(Tab::left_behind),
       page: page.clone(),
@@ -124,15 +137,29 @@ impl Component for Browser {
       (None, None) => Element::from(NewPage {
         running: Arc::default(),
         before: Arc::default(),
-        has_agents: false,
+        has_agents: true,
         on_press: self.opens.clone(),
       }),
     };
-    let row = ctx.mount_keyed::<Address>(&format!("address-{front}"), OnePage { asks_for_focus, ..row });
+    let of_agent = page
+      .as_ref()
+      .map(|_| ctx.mount_keyed::<OfAgent>(&format!("agent-{page_number}"), row.clone()));
+    let address = ctx.mount_keyed::<Address>(&format!("address-{front}"), OnePage { asks_for_focus, ..row });
+    let leaves_address = {
+      let of = self.of.clone();
+      move || of.keyboard().leaves(Part::Address)
+    };
     let holds = Column::new()
       .size(ALL, ALL)
       .with_children(strip)
-      .child(row)
+      .child(
+        Column::new()
+          .width(ALL)
+          .flex_shrink(0.0)
+          .on_blur(leaves_address)
+          .child(address),
+      )
+      .with_children(of_agent)
       .child(Column::new().width(ALL).flex(1.0).min_height(0.0).child(below));
     let (hears, is_in) = (self.of.clone(), self.is_in.clone());
     let (places, keys) = (self.desk.places.clone(), self.desk.keys.clone());
@@ -212,7 +239,7 @@ impl Component for Strip {
         desk.pages.bring_to_front(&chat, number);
         desk.pages.of(&chat).leads_the_keyboard_back();
       }
-      OnTab::Close(number) => desk.pages.close(&chat, number),
+      OnTab::Close(number) => _ = desk.pages.closes_unless_it_is_used(&chat, number, false),
     };
     Self {
       on_press: Arc::new(on_press),
@@ -227,7 +254,7 @@ impl Component for Strip {
       name: page
         .as_ref()
         .and_then(|page| name_of(&page.title().get(), &page.address().get())),
-      who: Who::You,
+      who: page.as_ref().map_or(Who::You, |page| who_is_in(&**page)),
     });
     Tabs {
       tabs: shown.collect(),
@@ -241,6 +268,7 @@ impl Component for Strip {
 struct OnePage {
   number: u64,
   page: Option<Arc<dyn Page>>,
+  lasts: SignInLasts,
   is_refused: bool,
   is_only_one: bool,
   asks_for_focus: u64,
@@ -257,7 +285,7 @@ impl PartialEq for OnePage {
     };
     is_same
       && (self.number, self.is_refused, self.is_only_one) == (other.number, other.is_refused, other.is_only_one)
-      && (self.asks_for_focus, &self.left_behind) == (other.asks_for_focus, &other.left_behind)
+      && (self.asks_for_focus, self.lasts, &self.left_behind) == (other.asks_for_focus, other.lasts, &other.left_behind)
       && self.of_chat == other.of_chat
   }
 }
@@ -279,7 +307,11 @@ impl Component for Address {
         tabs.iter().find(|tab| tab.number == number)?.page.clone()
       };
       match (press, page()) {
-        (Press::IsIn, _) => of_chat.of.keyboard().is_in_the_address_of(number, true),
+        (Press::IsIn, _) => {
+          let keyboard = of_chat.of.keyboard();
+          keyboard.comes_into(Part::Address);
+          keyboard.is_in_the_address_of(number, true);
+        }
         (Press::Go(text), _) => {
           if desk.pages.go(&of_chat.chat, number, &text) {
             of_chat.of.leads_the_keyboard_to_the_page();
@@ -287,19 +319,26 @@ impl Component for Address {
         }
         (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
         (Press::Close, _) => {
-          desk.pages.close(&of_chat.chat, number);
           let is_pinned = desk.side.pinned().iter().any(|open| open.pane == Pane::Browser);
-          if !is_pinned {
+          let is_closed = desk.pages.closes_unless_it_is_used(&of_chat.chat, number, !is_pinned);
+          if is_closed && !is_pinned {
             desk.side.close(&Pane::Browser);
             desk.places.to_message_box();
           }
         }
         (_, None) => {}
-        (Press::Back, Some(page)) => page.back(),
-        (Press::Forward, Some(page)) => page.forward(),
-        (Press::Reload, Some(page)) => page.load_again(),
-        (Press::StopLoading, Some(page)) => page.stop(),
-        (Press::SignOut, Some(page)) => page.sign_out(),
+        (Press::Shares(shares), Some(_)) => desk.pages.shares(&of_chat.chat, number, shares),
+        (press @ (Press::Back | Press::Forward | Press::Reload | Press::StopLoading | Press::SignOut), Some(page)) => {
+          // It is the person who leads the page then, as with a press in it.
+          page.hands().is_touched();
+          match press {
+            Press::Back => page.back(),
+            Press::Forward => page.forward(),
+            Press::Reload => page.load_again(),
+            Press::StopLoading => page.stop(),
+            _ => page.sign_out(),
+          }
+        }
         (Press::OpenOutside, Some(page)) => {
           if let Ok(address) = Url::parse(&page.address().get_untracked()) {
             desk.show(&address);
@@ -308,7 +347,7 @@ impl Component for Address {
         (Press::CopyAddress, Some(page)) => {
           desk.window.copy_to_clipboard(page.address().get_untracked());
         }
-        (Press::Shares(_) | Press::ZoomIn | Press::ZoomOut, Some(_)) => {}
+        (Press::ZoomIn | Press::ZoomOut, Some(_)) => {}
       }
     };
     Self {
@@ -332,7 +371,7 @@ impl Component for Address {
       can_go_forward: page.is_some_and(|page| page.can_go_forward().get()),
       loads: page.is_some_and(|page| page.loads().get()),
       is_refused,
-      is_shared: None,
+      is_shared: page.map(|page| page.hands().shown().is_shared.get()),
       zoom_percent: None,
       can_be_closed: is_only_one && page.is_some(),
       asks_for_focus,
@@ -368,7 +407,7 @@ impl Component for Shown {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<OnePage>().clone();
     let Some(page) = props.page.clone() else {
-      return Column::new();
+      return Stack::new();
     };
     let is_in = self.is_in.clone();
     let ends = Row::new()
@@ -383,7 +422,10 @@ impl Component for Shown {
     let steps = |goes: fn(&dyn Page)| {
       let (page, is_in) = (page.clone(), self.is_in.clone());
       move |event: HistoryEvent| match event.source() != NavigationSource::Key || is_in.load(Ordering::Relaxed) {
-        true => goes(&*page),
+        true => {
+          page.hands().is_touched();
+          goes(&*page);
+        }
         false => event.pass_on(),
       }
     };
@@ -393,18 +435,26 @@ impl Component for Shown {
       .min_height(0.0)
       .child(ctx.mount_keyed::<Sight>("sight", props.clone()))
       .child(ctx.mount_keyed::<InPlaceOfPage>("instead", PageProps(page.clone())))
+      .child(ctx.mount_keyed::<OverPage>("agent", PageProps(page.clone())))
       .child(ctx.mount_keyed::<Beside>("beside", props.clone()))
       .child(ctx.mount_keyed::<Over>("over", props.clone()));
-    Column::new()
+    let of = &props.of_chat.of;
+    let is_asked_about = of.are_to_be_closed().iter().any(|tab| tab.number == props.number);
+    let asks_to_close = is_asked_about.then(|| ctx.mount_keyed::<AsksToClose>("closing", props.of_chat.clone()));
+    let page = Column::new()
       .id("browser-page")
+      // The next Tab would lead into the page below the question, which keeps all keys.
+      .inert(is_asked_about)
       .size(ALL, ALL)
       .on_history_back(steps(|page| page.back()))
       .on_history_forward(steps(|page| page.forward()))
-      .on_key_down(self.hears(&page, &props.of_chat.of))
-      .on_key_up(self.lets_go(&page, &props.of_chat.of))
+      .on_key_down(self.hears(&page, of))
+      .on_key_up(self.lets_go(&page, of))
       .child(ctx.mount_keyed::<Downloads>("downloads", props))
       .child(over)
-      .child(ends)
+      .child(ends);
+    // Beside the page and not in it: a key for the question is none for the page.
+    Stack::new().size(ALL, ALL).child(page).with_children(asks_to_close)
   }
 
   fn on_unmounted(&self) {
@@ -432,8 +482,10 @@ impl Shown {
         _ if began_elsewhere => {}
         "Tab" if is_in_view && !(event.ctrl || event.alt || event.meta) => {
           let (of, focus, is_back) = (of.clone(), focus.clone(), event.shift);
+          let hands = page.hands().shown().clone();
           let leaves = move || {
             let keyboard = of.keyboard();
+            let has_a_row = hands.agent.with_untracked(Option::is_some) || hands.asks.with_untracked(Option::is_some);
             // The person can have led it elsewhere by now.
             if !keyboard.is_in(Part::View) {
               return;
@@ -441,10 +493,10 @@ impl Shown {
             if !is_back {
               keyboard.is_led_out(true);
             }
-            focus.focus(if is_back {
-              keyboard.end_of_address()
-            } else {
-              keyboard.way_out()
+            focus.focus(match (is_back, has_a_row) {
+              (true, true) => keyboard.end_of_agent(),
+              (true, false) => keyboard.end_of_address(),
+              (false, _) => keyboard.way_out(),
             });
           };
           page.tab(is_back, Box::new(leaves));
@@ -545,15 +597,41 @@ impl Component for Sight {
         focus.focus(&view);
       }
     };
-    let is_touched = is_pressed.clone();
+    let is_pressed_by_a_finger = is_pressed.clone();
+    let touched = || {
+      let hands = page.hands().clone();
+      move || hands.is_touched()
+    };
+    let (presses, turns, begins_to_touch, touches, drops) = (touched(), touched(), touched(), touched(), touched());
+    let (types, lets_go) = (touched(), touched());
+    // lurq_browser knows by itself when somebody does something in the page, but tells nobody.
     Row::new()
       .size(ALL, ALL)
       .focusable(is_stuck)
       .ref_element(keyboard.view())
       .on_focus(comes)
       .on_blur(leaves)
-      .on_mouse_down(move |_: MouseEvent| is_pressed())
-      .on_touch_start(move |_: TouchEvent| is_touched())
+      .on_mouse_down(move |_: MouseEvent| {
+        presses();
+        is_pressed();
+      })
+      .on_wheel(move |_| turns())
+      .on_touch_start(move |_: TouchEvent| {
+        begins_to_touch();
+        is_pressed_by_a_finger();
+      })
+      .on_touch_move(move |_| touches())
+      .on_file_drop(move |_| drops())
+      .on_key_down(move |event: KeyboardEvent| {
+        if event.focus_within {
+          types();
+        }
+      })
+      .on_key_up(move |event: KeyboardEvent| {
+        if event.focus_within {
+          lets_go();
+        }
+      })
       .with_children((!is_stuck).then(|| page.view()))
   }
 }
@@ -576,9 +654,12 @@ impl Component for InPlaceOfPage {
 
   fn create(ctx: &mut Ctx) -> Self {
     let PageProps(page) = ctx.props::<PageProps>().clone();
-    let on_press = move |does| match does {
-      Does::Stop => page.stop(),
-      _ => page.load_again(),
+    let on_press = move |does| {
+      page.hands().is_touched();
+      match does {
+        Does::Stop => page.stop(),
+        _ => page.load_again(),
+      }
     };
     Self {
       on_press: Arc::new(on_press),
