@@ -169,8 +169,38 @@ fn worktrees_a_message_that_is_being_changed_keeps_its_chat() {
   assert_eq!(screen.value("message-text"), SECOND_WORDS);
   screen.click("message-text");
   screen.key("Esc");
-  screen.until("both are back", |screen| {
-    let words = screen.value("message-text");
-    words.starts_with(TEXT) && words.ends_with(SECOND_WORDS) && shown(screen).number.get_untracked().is_none()
+  screen.until("it is in its row again", |screen| {
+    screen.value("message-text").is_empty() && screen.ids("waiting-").contains(&second)
   });
+  screen.wait(SECOND);
+  row(&mut screen, TEXT);
+  assert!(says(&screen, &second).ends_with("not sent"));
+  assert_eq!(shown(&screen).number.get_untracked(), Some(chat));
+  let gone = stage.asked(|ask| matches!(ask, Ask::Delete(_)).then_some(()));
+  assert!(gone.is_empty(), "the message was on its way back into its row");
+}
+
+#[test]
+fn worktrees_the_only_message_can_be_changed_while_its_worktree_fails() {
+  let stage = Stage::drawn();
+  let mut screen = in_a_new_chat(&stage, FERRY_TIMES);
+  chooses(&mut screen, "in-worktree");
+  sends(&mut screen, TEXT);
+  let chat = is_being_made(&mut screen);
+  let own = row(&mut screen, TEXT);
+  screen.wait(DOUBLE);
+  screen.click(&format!("{own}-change"));
+  screen.awaits_id("message-editing");
+  fails(&stage, &mut screen, chat);
+  screen.wait(SECOND);
+  screen.click("message-text");
+  screen.key("Ctrl+A");
+  screen.write(SECOND_WORDS);
+  screen.key("Enter");
+  is_being_made(&mut screen);
+  fails(&stage, &mut screen, chat);
+  screen.until("the words are back", |screen| {
+    screen.value("message-text") == SECOND_WORDS && shown(screen).number.get_untracked().is_none()
+  });
+  assert_eq!(says(&screen, "under-box-works"), "New worktree");
 }

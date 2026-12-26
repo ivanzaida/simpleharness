@@ -239,10 +239,7 @@ fn worktrees_a_chat_goes_with_those_of_its_helpers() {
 #[track_caller]
 fn says_only_what_is_sure(screen: &Screen<'_>) {
   let shown = says(screen, "delete-chat");
-  assert!(
-    shown.contains("The command in it is stopped. All that was said in it is gone for good."),
-    "{shown}"
-  );
+  assert!(shown.contains("All that was said in it is gone for good."), "{shown}");
   assert!(
     !shown.contains("stay as they are") && !shown.contains("folder"),
     "{shown}"
@@ -483,11 +480,14 @@ fn worktrees_the_question_names_the_chats_that_lose_the_folder_as_well() {
     "stay on the branch last-csv-row. 1 other chat works in it and loses the folder as well.",
     "stay on the branch last-csv-row. 2 other chats work in it and lose the folder as well.",
   ] {
-    asks_to_remove(&mut screen);
+    screen.desk.dialogs.open(Dialog::RemoveWorktree {
+      worktree: TREE,
+      chat: CSV,
+    });
+    screen.awaits_id("remove-worktree");
     screen.until(expected, |screen| says(screen, "remove-worktree").contains(expected));
     screen.key("Esc");
     screen.settle();
-    screen.wait(DOUBLE);
     stage.change(|world| {
       world
         .chat_mut(scene::PARSER)

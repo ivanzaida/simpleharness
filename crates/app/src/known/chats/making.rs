@@ -22,10 +22,18 @@ pub fn brings_back_what_waited(known: &Known) -> Effect {
       return;
     };
     let chat = known.0.shown.get();
-    let Some((id, waited)) = has_come_to_nothing(&chat) else {
-      return;
-    };
-    if !mem::replace(&mut lock(&chat.keeping).comes_back, true) {
+    let nothing = has_come_to_nothing(&chat);
+    {
+      let mut keeping = lock(&chat.keeping);
+      // The runner can tell later that a message is in its row again, and by then the chat would be deleted.
+      keeping.stays_begun = nothing.is_some() && (keeping.stays_begun || is_changed(&chat));
+      if keeping.stays_begun {
+        return;
+      }
+    }
+    if let Some((id, waited)) = nothing.filter(|(_, waited)| !waited.numbers.is_empty())
+      && !mem::replace(&mut lock(&chat.keeping).comes_back, true)
+    {
       comes_back(&known, &chat, id, waited);
     }
   })
@@ -40,9 +48,8 @@ fn has_come_to_nothing(chat: &OpenChat) -> Option<(ChatId, Waited)> {
   let (id, listed, waiting) = (chat.number.get(), chat.listed.get(), chat.waiting.get());
   let is_read = chat.opening.get() == Opening::There;
   let says_nothing = chat.lines.with(|lines| lines.is_empty());
-  let (is_sending, is_editing) = (chat.sending.get(), chat.editing.with(Option::is_some));
-  let has_planned = has_planned(chat, &waiting);
-  let listed = listed.filter(|_| is_read && says_nothing && !is_sending && !is_editing && !has_planned)?;
+  let (is_sending, has_planned) = (chat.sending.get(), has_planned(chat, &waiting));
+  let listed = listed.filter(|_| is_read && says_nothing && !is_sending && !has_planned)?;
   let is_wanted = listed
     .chat
     .worktree
@@ -59,7 +66,11 @@ fn has_come_to_nothing(chat: &OpenChat) -> Option<(ChatId, Waited)> {
     }
   }
   let numbers: Vec<_> = waiting.iter().map(|row| row.number).collect();
-  Some((id?, Waited { numbers, why })).filter(|(_, waited)| !waited.numbers.is_empty())
+  Some((id?, Waited { numbers, why }))
+}
+
+fn is_changed(chat: &OpenChat) -> bool {
+  chat.editing.with_untracked(Option::is_some) || chat.is_kept_open()
 }
 
 fn has_planned(chat: &OpenChat, waiting: &[Arc<Waiting>]) -> bool {
@@ -103,9 +114,9 @@ fn comes_back(known: &Known, chat: &OpenChat, id: ChatId, waited: Waited) {
   });
 }
 
-/// Meanwhile another window can have sent or planned something in it.
+/// Something can have been sent or planned in it meanwhile, also in another window.
 fn has_nothing_but(chat: &OpenChat, taken: &[u64]) -> bool {
   let waiting = chat.waiting.get_untracked();
-  let is_idle = !chat.is_at_work();
-  is_idle && !has_planned(chat, &waiting) && waiting.iter().all(|row| taken.contains(&row.number))
+  let goes_on = chat.is_at_work() || is_changed(chat) || has_planned(chat, &waiting);
+  !goes_on && waiting.iter().all(|row| taken.contains(&row.number))
 }

@@ -56,6 +56,7 @@ pub struct Keeping {
   pub goes_at: Option<When>,
   is_tried_again: bool,
   comes_back: bool,
+  stays_begun: bool,
 }
 
 struct OnItsWay {

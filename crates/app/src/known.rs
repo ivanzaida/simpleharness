@@ -1098,6 +1098,10 @@ impl OpenChat {
     self.kept_open.clone()
   }
 
+  fn is_kept_open(&self) -> bool {
+    Arc::strong_count(&self.kept_open) > 1
+  }
+
   pub fn try_again(&self) {
     chats::try_again(self);
   }
