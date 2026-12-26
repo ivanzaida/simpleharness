@@ -64,6 +64,8 @@ pub struct Means {
   pub hands: Start,
   pub screen: Start,
   pub pace: Pace,
+  /// An agent waits so long for the mouse of another one, or for another one of its chat.
+  pub patience: Duration,
   pub proof: Option<Proof>,
 }
 
@@ -76,6 +78,7 @@ impl Default for Means {
         ..Start::beside_this_one("simpleharness.exe")
       },
       pace: Pace::default(),
+      patience: Duration::from_secs(30),
       proof: None,
     }
   }
@@ -135,6 +138,7 @@ pub struct Computer {
   hands: Start,
   on_screen: Arc<OnScreen>,
   mouse: Arc<Mouse>,
+  patience: Duration,
   settings: Arc<SettingsStore>,
   proof: Option<Proof>,
 }
@@ -150,6 +154,7 @@ impl Computer {
       hands,
       screen,
       pace,
+      patience,
       proof,
     } = means;
     let (on_screen, stopped) = OnScreen::begin(chats, settings.clone(), screen, pace);
@@ -157,6 +162,7 @@ impl Computer {
       hands,
       on_screen,
       mouse: Arc::default(),
+      patience,
       settings,
       proof,
     };

@@ -32,7 +32,6 @@ const GRACE: Duration = Duration::from_secs(10);
 /// To hear what was still done. Until then the log of the chat stays open, and whoever opens the chat anew gives up on that
 /// after 10 seconds. So nothing else is waited for after a stop while there are [`Notes`].
 const LAST_WORDS: Duration = Duration::from_secs(4);
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// The person has stopped the agent, and its turn ends with that. If it heard an answer before, it would go on until then.
 const TURN_ENDS: Duration = Duration::from_secs(10);
 const MOST_TOLD: usize = 20;
@@ -129,9 +128,12 @@ impl Chat {
     if !self.computer.is_on() {
       return Played::from(Err(SWITCHED_OFF.into()));
     }
-    let mut place = match stop.run_until_cancelled(timeout(LONGEST_WAIT, self.hands.lock())).await {
+    let mut place = match stop
+      .run_until_cancelled(timeout(self.computer.patience, self.hands.lock()))
+      .await
+    {
       None => return given_up(),
-      Some(Err(_)) => return Played::from(Err(in_use())),
+      Some(Err(_)) => return Played::from(Err(in_use(self.computer.patience))),
       Some(Ok(place)) => place,
     };
     let Who { agent, helper, .. } = asks.who();
@@ -375,8 +377,8 @@ fn not_started(error: impl Display) -> String {
   format!("The apps on this PC cannot be used: {error}. Tell the user, and go on without them.")
 }
 
-fn in_use() -> String {
-  let seconds = LONGEST_WAIT.as_secs();
+fn in_use(patience: Duration) -> String {
+  let seconds = patience.as_secs();
   format!(
     "Another agent of this chat works in the programs of this PC, and only one of them can at a time. This has waited for \
      {seconds} seconds, and nothing was done. Go on with something else, or try it again later."

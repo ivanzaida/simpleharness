@@ -4,8 +4,6 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
-const LONGEST_WAIT: Duration = Duration::from_secs(30);
-
 /// One for all chats, for the person has only one. With it goes the keyboard.
 #[derive(Default)]
 pub struct Mouse {
@@ -21,16 +19,7 @@ impl Drop for Held {
 }
 
 impl Mouse {
-  pub async fn take(self: &Arc<Self>, agent: &str, waits_for: impl Fn(&str)) -> Result<Held, String> {
-    self.take_within(LONGEST_WAIT, agent, waits_for).await
-  }
-
-  async fn take_within(
-    self: &Arc<Self>,
-    limit: Duration,
-    agent: &str,
-    waits_for: impl Fn(&str),
-  ) -> Result<Held, String> {
+  pub async fn take(self: &Arc<Self>, limit: Duration, agent: &str, waits_for: impl Fn(&str)) -> Result<Held, String> {
     let mut has = self.agent.subscribe();
     let taking = async {
       loop {
@@ -84,20 +73,20 @@ mod tests {
   async fn computer_gives_the_mouse_to_one_agent_at_a_time() {
     let mouse = Arc::<Mouse>::default();
     let nobody = |other: &str| panic!("{other} has it");
-    let first = mouse.take("Codex", nobody).await.unwrap();
+    let first = mouse.take(LONG, "Codex", nobody).await.unwrap();
 
     let waits_for = Mutex::new(Vec::new());
     let tells = |other: &str| waits_for.lock().unwrap().push(other.to_owned());
-    let mut second = Box::pin(mouse.take_within(LONG, "DeepSeek", tells));
+    let mut second = Box::pin(mouse.take(LONG, "DeepSeek", tells));
     assert!(second.as_mut().now_or_never().is_none());
     drop(first);
     let second = second.await.unwrap();
     assert_eq!(*waits_for.lock().unwrap(), ["Codex"]);
 
-    let refused = mouse.take_within(SHORT, "Codex", |_| ()).await.err().unwrap();
+    let refused = mouse.take(SHORT, "Codex", |_| ()).await.err().unwrap();
     assert!(refused.starts_with("DeepSeek has the mouse"), "{refused}");
     drop(second);
-    drop(mouse.take("Codex", nobody).await.unwrap());
+    drop(mouse.take(LONG, "Codex", nobody).await.unwrap());
   }
 
   #[tokio::test]
@@ -108,7 +97,7 @@ mod tests {
       let (mouse, has_it) = (mouse.clone(), has_it.clone());
       tokio::spawn(async move {
         for _ in 0..20 {
-          let held = mouse.take_within(LONG, &number.to_string(), |_| ()).await.unwrap();
+          let held = mouse.take(LONG, &number.to_string(), |_| ()).await.unwrap();
           let alone = has_it.try_lock().unwrap();
           sleep(Duration::from_micros(100)).await;
           drop(alone);

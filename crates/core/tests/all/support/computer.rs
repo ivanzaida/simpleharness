@@ -227,6 +227,7 @@ impl Bench {
       screen: drawn.start(),
       pace,
       proof: Some(proof),
+      ..Means::default()
     };
     let chat = chats.begin("app", Mode::Write).await.unwrap();
     let (computer, stopped) = Computer::new(means, chats, settings.clone());

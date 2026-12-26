@@ -15,7 +15,8 @@ use super::*;
 use crate::support::computer::{Drawn, inside};
 
 const LOOKS: &str = "show(computer.open('Notes').window().look());";
-const SETS: &str = "const win = computer.open('Notes').window(); win.set(win.waitFor({ control: 'Name' }, 5), 'typed');";
+const SETS: &str =
+  "const win = computer.open('Notes').window(); win.set(win.waitFor({ control: 'Name' }, 5), 'typed');";
 const PAINTS: &str = "show(computer.open('Paint').window().look());";
 const TERMINAL: &str = "computer.open('Notes too')";
 

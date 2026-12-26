@@ -109,7 +109,7 @@ impl Permit {
     }
     let agent = &self.asks.who().agent;
     let waits_for = |other: &str| self.showing.waits_for_the_mouse(other);
-    match self.computer.mouse.take(agent, waits_for).await {
+    match self.computer.mouse.take(self.computer.patience, agent, waits_for).await {
       Ok(held) => {
         *locked(&self.mouse) = Some(held);
         // The hands say it only once in a call.

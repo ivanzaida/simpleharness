@@ -27,6 +27,7 @@ pub const SCRIPTS: &str = "scene:scripts";
 const SCRIPTS_THAT_NAME_THEIR_PROCESS: &str = "scene:scripts-that-name-their-process";
 const NAMES_ITS_PROCESS: &str = "scene:names-its-process";
 const ACTS_AFTER_A_STOP: &str = "scene:acts-after-a-stop";
+pub const ENDS_BY_ESC: &str = "scene:ends-by-esc";
 /// It hears nothing, not even that its input is closed.
 const DEAF: &str = "scene:deaf";
 const SLOW_TO_LET_GO: Duration = Duration::from_millis(500);
@@ -79,6 +80,18 @@ fn computer_helper_that_serves() {
         thread::sleep(SLOW_TO_LET_GO);
         call.did(&did("press 3"));
         End::failed(stopped.unwrap_err())
+      })
+    }),
+    Some(ENDS_BY_ESC) => serve_with(|| {
+      Box::new(|_, call| {
+        let went = call
+          .app(MadeUp::new().app("Notes"))
+          .and_then(|_| call.stop.wait(MINUTE / 60));
+        went.unwrap();
+        End {
+          by_esc: true,
+          ..End::failed(Why::Esc)
+        }
       })
     }),
     Some(DEAF) => {
