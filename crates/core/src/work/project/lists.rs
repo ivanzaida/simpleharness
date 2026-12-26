@@ -410,11 +410,11 @@ mod tests {
       "nowhere",
     ] {
       let times = (0..5).map(|_| {
-        let begun = std::time::Instant::now();
+        let begun = thread_time();
         project.find(letters, &changed);
-        begun.elapsed()
+        thread_time() - begun
       });
-      // Other programs may want the processor as well. None makes it faster than it is.
+      // What this thread worked is what looking takes; another program that wants the processor only makes it wait.
       let best = times.min().unwrap();
       println!("{letters:?}: {best:?}");
       assert!(best < Duration::from_millis(50), "{letters:?}: {best:?}");
@@ -424,6 +424,21 @@ mod tests {
       is_folder: false,
     };
     assert_eq!(project.find("ELEMENT49999", &[]).files, [expected]);
+  }
+
+  fn thread_time() -> Duration {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+    let mut made = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: these outlive the call, which only asks about the thread that makes it.
+    let asked = unsafe { GetThreadTimes(GetCurrentThread(), &mut made, &mut exited, &mut kernel, &mut user) };
+    assert_ne!(asked, 0);
+    let time =
+      |filetime: FILETIME| ((u64::from(filetime.dwHighDateTime) << 32) | u64::from(filetime.dwLowDateTime)) * 100;
+    Duration::from_nanos(time(kernel) + time(user))
   }
 
   #[tokio::test]

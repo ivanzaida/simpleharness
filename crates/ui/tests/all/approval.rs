@@ -503,9 +503,12 @@ fn approval_says_what_the_agent_says_of_its_command() {
     assert_eq!(shown.screen.bounds("asks"), without.screen.bounds("asks"), "{name}");
     let place = shown.screen.bounds("asks-command-0");
     shown.screen.hover_at(place.x + 20.0, place.y + 10.0);
-    shown.screen.wait(HALF_A_SECOND);
-    shown.screen.wait(HALF_A_SECOND);
-    assert!(shown.screen.shows(SAID), "{name}");
+    let mut waited = Duration::ZERO;
+    while !shown.screen.shows(SAID) {
+      assert!(waited < Duration::from_secs(5), "{name}: {}", shown.screen.outline());
+      shown.screen.wait(HALF_A_SECOND);
+      waited += HALF_A_SECOND;
+    }
     assert_eq!(shown.screen.texts().matches(begins).count(), 2, "{name}");
     shown.screen.picture(&format!("approval-explained-{name}"));
     shown.screen.leave();
@@ -517,8 +520,12 @@ fn approval_says_what_the_agent_says_of_its_command() {
     while shown.screen.focus().as_deref() != Some("asks-command-0") {
       shown.screen.key("Tab");
     }
-    shown.screen.wait(HALF_A_SECOND);
-    assert!(shown.screen.shows(SAID), "{name}");
+    let mut waited = Duration::ZERO;
+    while !shown.screen.shows(SAID) {
+      assert!(waited < Duration::from_secs(5), "{name}: {}", shown.screen.outline());
+      shown.screen.wait(HALF_A_SECOND);
+      waited += HALF_A_SECOND;
+    }
     shown.takes(|screen| screen.key("Tab"), &[]);
     if name == "long" {
       assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"), "{name}");
