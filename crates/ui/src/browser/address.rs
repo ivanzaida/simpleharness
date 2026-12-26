@@ -31,6 +31,8 @@ pub enum Press {
   Forward,
   Reload,
   StopLoading,
+  /// The keyboard has come into the field.
+  IsIn,
   Go(String),
   GiveUp,
   Shares(bool),
@@ -56,6 +58,8 @@ pub struct AddressRow {
   pub can_be_closed: bool,
   /// The field takes the focus when this is another number than before, also as it comes, unless that is 0.
   pub asks_for_focus: u64,
+  /// The last button is in it. It leads there from behind.
+  pub end: ElementRef,
   /// Made once, in `create`: a new one in each `render` would render the row each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -193,7 +197,7 @@ impl Component for Drawn {
       .child(reload)
       .child(field)
       .with_children(who)
-      .child(more)
+      .child(Row::new().flex_shrink(0.0).ref_element(props.end.clone()).child(more))
       .child(menu)
   }
 }
@@ -219,7 +223,7 @@ struct Field {
   field: TextInputController,
   now: Ref<Arc<str>>,
   asked: Ref<u64>,
-  is_in: Arc<AtomicBool>,
+  is_in: Signal<bool>,
   comes_by_press: Arc<AtomicBool>,
   focus: FocusHandle,
 }
@@ -230,7 +234,7 @@ fn at_rest(whole: &str) -> String {
 
 impl Field {
   fn is_typed_in(&self, whole: &str) -> bool {
-    self.is_in.load(Ordering::Relaxed) && self.text.with_untracked(|text| text != whole)
+    self.is_in.get_untracked() && self.text.with_untracked(|text| text != whole)
   }
 }
 
@@ -244,7 +248,7 @@ impl Component for Field {
       field: TextInputController::new(),
       now: ctx.create_ref(address),
       asked: ctx.create_ref(0),
-      is_in: Arc::default(),
+      is_in: ctx.signal(false),
       comes_by_press: Arc::default(),
       focus: ctx.focus_handle(),
     }
@@ -261,7 +265,7 @@ impl Component for Field {
     if before != address {
       // What somebody types meanwhile stays, wherever the page goes.
       if !self.is_typed_in(&before) {
-        let shown = match self.is_in.load(Ordering::Relaxed) {
+        let shown = match self.is_in.get_untracked() {
           true => address.to_string(),
           false => at_rest(&address),
         };
@@ -287,9 +291,10 @@ impl Component for Field {
     };
     let comes = {
       let (text, field, now) = (self.text.clone(), self.field.clone(), self.now.clone());
-      let is_in = self.is_in.clone();
+      let (is_in, on_press) = (self.is_in.clone(), on_press.clone());
       move || {
-        is_in.store(true, Ordering::Relaxed);
+        on_press(Press::IsIn);
+        set(&is_in, true);
         let whole = now.get();
         set(&text, whole.to_string());
         let _ = field.select(0, whole.len());
@@ -307,7 +312,7 @@ impl Component for Field {
       let (text, now, is_in) = (self.text.clone(), self.now.clone(), self.is_in.clone());
       let gives_up = gives_up.clone();
       move || {
-        is_in.store(false, Ordering::Relaxed);
+        set(&is_in, false);
         set(&text, at_rest(&now.get()));
         gives_up();
       }
@@ -317,8 +322,8 @@ impl Component for Field {
       let (is_in, focus, field) = (self.is_in.clone(), self.focus.clone(), self.field.clone());
       let comes = self.comes_by_press.clone();
       move |event: MouseEvent| {
-        let is_first = event.button == MouseButton::Left && !is_in.load(Ordering::Relaxed);
-        comes.store(is_first, Ordering::Relaxed);
+        let is_first = !is_in.get_untracked();
+        comes.store(is_first && event.button == MouseButton::Left, Ordering::Relaxed);
         if is_first {
           event.prevent_default();
           focus.focus(&field.element_ref());
@@ -341,9 +346,10 @@ impl Component for Field {
         }
         let is_plain = !(event.ctrl || event.alt || event.meta);
         match event.key.as_str() {
-          "Enter" if is_plain => {
+          // With any other Enter lurq takes the focus out of the field, and the next key would be for the window.
+          "Enter" => {
             let typed = text.get_untracked();
-            if !typed.trim().is_empty() {
+            if is_plain && !typed.trim().is_empty() {
               on_press(Press::Go(typed.trim().to_owned()));
             }
           }
@@ -388,6 +394,8 @@ impl Component for Field {
     if let Some(why) = &why {
       field = field.describe("a11y_description", why.clone());
     }
+    let tip = tip(&words.t("browser.address.tip")).disabled(self.is_in.get() || is_refused);
+    let field = tip.mount(ctx, field);
     Column::new()
       .width(ALL)
       .child(field)

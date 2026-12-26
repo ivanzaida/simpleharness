@@ -5,30 +5,45 @@ mod installed;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
   Area, Browser as Engine, Cookie, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest, PageOptions,
-  Profile, ProfileData, Reply, Request, Right, Rules, SignIn, Site, Sites, WebPage, WebView,
+  Pending, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView,
 };
 use serde_json::{Value, json};
+use simpleharness_link::settings::Theme;
+use simpleharness_ui::browser::{Chosen, Given};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::signals::set;
 use tokio::runtime::Handle;
+use tokio::time::timeout;
 use url::Url;
 
-use self::asks::Asks;
+use self::asks::Asking;
 use self::heard::{Heard, without_place};
 use crate::known::lock;
 use crate::web::rules::{Whose, may_go_to, may_open};
-use crate::web::{OnWindow, Page, Stands, Web};
+use crate::web::{Asked, OnWindow, Opened, Page, Saved, Stands, Web};
 
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
 const LONGEST_ADDRESS: usize = 4096;
+/// A page that says nothing for so long can have something in it that nobody wants to lose.
+const PATIENCE: Duration = Duration::from_secs(1);
+
+const HAS_FOCUS: &str = "document.hasFocus()";
+/// Said once Tab has led out of it at one of its ends. A moment later WebView2 has led the focus to the other one.
+const IS_LEFT: &str = include_str!("system/scripts/is_left.js");
+const HAS_NO_STOP: &str = include_str!("system/scripts/has_no_stop.js");
+const IS_SEEN: &str = include_str!("system/scripts/is_seen.js");
+const IS_WRITTEN_IN: &str = include_str!("system/scripts/is_written_in.js");
 
 pub struct Browser(Arc<Inner>);
 
@@ -40,6 +55,7 @@ struct Inner {
   running: Mutex<Running>,
   /// By the profile. It ends with the window.
   allowed: Mutex<HashMap<String, Rules>>,
+  theme: Signal<Theme>,
 }
 
 #[derive(Default)]
@@ -59,6 +75,7 @@ impl Browser {
       runtime,
       running: Mutex::default(),
       allowed: Mutex::default(),
+      theme: Signal::new(Theme::default()),
     }))
   }
 
@@ -76,6 +93,10 @@ impl Web for Browser {
     let page = self.0.page(address.as_str(), whose, on_window)?;
     page.led.page.go(address.as_str());
     Some(page)
+  }
+
+  fn tells_the_theme(&self, theme: Theme) {
+    set(&self.0.theme, theme);
   }
 
   fn ends(&self) {
@@ -105,7 +126,8 @@ impl Inner {
     whose: &Whose,
     on_window: &OnWindow,
   ) -> Shown {
-    let (heard, asks) = (Arc::new(Heard::going_to(address)), Arc::default());
+    let heard = Arc::new(Heard::going_to(address));
+    let asks = Arc::new(Asking::new(self.rules(whose)));
     let options = PageOptions {
       profile: Profile::kept(whose.profile()),
       on_request: self.answers(own, &heard, &asks, whose, on_window),
@@ -123,19 +145,35 @@ impl Inner {
       move |entry| heard.has_failed(&entry.what)
     });
     page.on_cdp("Page.frameNavigated", {
-      let heard = heard.clone();
-      move |said| heard.arrives(&said)
+      let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
+      move |said| {
+        if heard.arrives(&said) {
+          asks.is_another_page();
+          // The browser can have fallen, and then the page is made anew and knows none of it.
+          if let Some(page) = own.upgrade() {
+            page.is_typed_in.store(false, Ordering::Relaxed);
+            tell_the_theme(&page.led.page, page.theme.get_untracked());
+            page.tells_of_the_keyboard();
+          }
+        }
+      }
     });
     let follows = [
       follows_address(&page, &heard),
-      follows_loading(&page, &heard),
-      follows_life(&page, &heard),
+      follows_loading(&page, &heard, &asks),
+      follows_life(&page, &heard, &asks),
+      follows_theme(&page, &self.theme),
     ];
+    // lurq_browser tells each page that the keyboard is with it.
+    tell_of_the_keyboard(&page, false);
     Shown {
-      led: Led { page, heard },
-      asks,
+      led: Led { page, heard, asks },
+      own: own.clone(),
+      theme: self.theme.clone(),
+      is_typed_in: AtomicBool::new(false),
+      is_watched: AtomicBool::new(false),
+      leaves: Mutex::default(),
       runtime: self.runtime.clone(),
-      rules: self.rules(whose),
       _listening: listening,
       _follows: follows,
       _counted: Counted(Arc::downgrade(self)),
@@ -171,13 +209,12 @@ impl Inner {
     self: &Arc<Self>,
     page: &Weak<Shown>,
     heard: &Arc<Heard>,
-    asks: &Arc<Asks>,
+    asks: &Arc<Asking>,
     whose: &Whose,
     on_window: &OnWindow,
   ) -> OnRequest {
     let (inner, page, heard, asks) = (Arc::downgrade(self), page.clone(), heard.clone(), asks.clone());
-    let (whose, on_window, rules) = (whose.clone(), on_window.clone(), self.rules(whose));
-    let own = asks.clone();
+    let (whose, on_window) = (whose.clone(), on_window.clone());
     let answer = move |request| match request {
       Request::Navigate { address, reply } => {
         if may_go_to(&address) {
@@ -211,27 +248,25 @@ impl Inner {
             None => reply.refuse(),
           }
         });
-        Some(Request::SignIn { address, realm, reply })
+        asks.takes(Request::SignIn { address, realm, reply }, None)
       }
-      // A page can ask again as soon as it is refused. With these there is a box by which it is asked no more.
-      Request::Permission { site, what, reply } => rules
-        .settle(&site, Right::Permission(what), own.until_answered(reply))
-        .map(Request::Question),
       Request::Menu { of, items, reply } => {
         let items = commands::ours(&inner.upgrade()?.words, items);
+        let shown = page.upgrade()?;
         let page = page.clone();
         let reply = commands::with_our_reload(&items, reply, move || {
           if let Some(page) = page.upgrade() {
             page.load_again();
           }
         });
-        // lurq_browser makes a question without words of a menu or a list in which nothing is.
-        (!items.is_empty()).then(|| Request::Menu { of, items, reply })
+        asks.takes(Request::Menu { of, items, reply }, Some(&shown.led.page))
       }
-      Request::List { items, .. } if items.is_empty() => None,
-      other => Some(other),
+      other => {
+        let page = page.upgrade();
+        asks.takes(other, page.as_ref().map(|page| &page.led.page))
+      }
     };
-    Arc::new(move |request| answer(request).map(|left| asks.count(left)))
+    Arc::new(answer)
   }
 
   fn rules(&self, whose: &Whose) -> Rules {
@@ -278,24 +313,67 @@ fn follows_address(page: &WebPage, heard: &Arc<Heard>) -> Effect {
   Effect::new(move || heard.is_at(&address.get()))
 }
 
-fn follows_loading(page: &WebPage, heard: &Arc<Heard>) -> Effect {
-  let (loading, heard) = (page.loading().clone(), heard.clone());
-  Effect::new(move || heard.loads_now(loading.get()))
-}
-
-fn follows_life(page: &WebPage, heard: &Arc<Heard>) -> Effect {
-  let (life, heard) = (page.life().clone(), heard.clone());
+fn follows_loading(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>) -> Effect {
+  let (loading, heard, asks) = (page.loading().clone(), heard.clone(), asks.clone());
   Effect::new(move || {
-    if matches!(life.get(), Life::Failed(_)) {
-      heard.has_no_browser();
+    // Only now: one that asks again and again does so until the next page has come.
+    if heard.loads_now(loading.get()) {
+      asks.goes_on();
     }
   })
 }
+
+fn follows_life(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>) -> Effect {
+  let (life, heard, asks) = (page.life().clone(), heard.clone(), asks.clone());
+  Effect::new(move || {
+    let life = life.get();
+    heard.is_stuck(life == Life::Stuck);
+    match life {
+      Life::Failed(_) => {
+        asks.goes_on();
+        heard.has_no_browser();
+      }
+      Life::Crashed(_) => asks.goes_on(),
+      _ => {}
+    }
+  })
+}
+
+fn follows_theme(page: &WebPage, theme: &Signal<Theme>) -> Effect {
+  let (page, theme) = (page.clone(), theme.clone());
+  Effect::new(move || tell_the_theme(&page, theme.get()))
+}
+
+fn tell_the_theme(page: &WebPage, theme: Theme) {
+  let value = match theme {
+    Theme::Dark => "dark",
+    Theme::Light => "light",
+  };
+  let features = json!([{ "name": "prefers-color-scheme", "value": value }]);
+  drop(page.cdp("Emulation.setEmulatedMedia", json!({ "features": features })));
+}
+
+fn tell_of_the_keyboard(page: &WebPage, has: bool) {
+  drop(page.cdp("Emulation.setFocusEmulationEnabled", json!({ "enabled": has })));
+}
+
+/// Unlike with `WebPage::eval` this is not as good as a press to the page.
+fn asked(page: &WebPage, script: &str) -> Pending<Value> {
+  let script = json!({ "expression": script, "returnByValue": true, "awaitPromise": true });
+  page.cdp("Runtime.evaluate", script)
+}
+
+fn is_so(said: &Result<Value, Error>) -> Option<bool> {
+  said.as_ref().ok()?["result"]["value"].as_bool()
+}
+
+type Leaves = Box<dyn FnOnce() + Send>;
 
 #[derive(Clone)]
 struct Led {
   page: WebPage,
   heard: Arc<Heard>,
+  asks: Arc<Asking>,
 }
 
 impl Led {
@@ -322,6 +400,7 @@ impl Led {
 
   fn goes(&self, to: Option<&str>, goes: impl FnOnce(&WebPage)) {
     self.heard.is_sent(to);
+    self.asks.is_left();
     goes(&self.page);
     // A browser that does not start for the same reason as before is still in the life that it was in.
     let heard = self.heard.clone();
@@ -355,12 +434,65 @@ fn where_a_form_led(history: &Value) -> Option<&str> {
 
 struct Shown {
   led: Led,
-  asks: Arc<Asks>,
+  own: Weak<Shown>,
+  theme: Signal<Theme>,
+  is_typed_in: AtomicBool,
+  is_watched: AtomicBool,
+  leaves: Mutex<Option<Leaves>>,
   runtime: Handle,
-  rules: Rules,
   _listening: Listening,
-  _follows: [Effect; 3],
+  _follows: [Effect; 4],
   _counted: Counted,
+}
+
+impl Shown {
+  fn tells_of_the_keyboard(&self) {
+    let has = self.led.asks.keyboard();
+    tell_of_the_keyboard(&self.led.page, has);
+    if has {
+      self.is_watched_at_its_ends();
+    }
+  }
+
+  fn is_watched_at_its_ends(&self) {
+    if self.is_watched.swap(true, Ordering::Relaxed) {
+      return;
+    }
+    let own = self.own.clone();
+    asked(&self.led.page, IS_LEFT).then(move |said| {
+      let Some(page) = own.upgrade() else { return };
+      page.is_watched.store(false, Ordering::Relaxed);
+      // Of another page nobody has asked it yet.
+      if said.is_ok() {
+        page.is_left_by_tab();
+        page.tells_of_the_keyboard();
+      }
+    });
+  }
+
+  fn is_left_by_tab(&self) {
+    let leaves = lock(&self.leaves).take();
+    if let Some(leaves) = leaves {
+      leaves();
+    }
+  }
+
+  fn presses_tab(&self, is_back: bool) -> Pending<Value> {
+    let shift = if is_back { 8 } else { 0 };
+    let key =
+      json!({ "type": "rawKeyDown", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9, "modifiers": shift });
+    self.led.page.cdp("Input.dispatchKeyEvent", key)
+  }
+
+  /// lurq_browser tells a page that is seen again that the keyboard is with it.
+  fn is_seen_again(&self) {
+    let own = self.own.clone();
+    asked(&self.led.page, IS_SEEN).then(move |_| {
+      if let Some(page) = own.upgrade() {
+        page.tells_of_the_keyboard();
+      }
+    });
+  }
 }
 
 impl Page for Shown {
@@ -392,16 +524,80 @@ impl Page for Shown {
     self.led.page.close_wanted()
   }
 
-  fn asks(&self) -> bool {
-    self.asks.are_open()
+  fn asks(&self) -> &Signal<Option<Asked>> {
+    self.led.asks.asks()
   }
 
-  fn is_stuck(&self) -> bool {
-    self.led.page.life().with_untracked(|life| *life == Life::Stuck)
+  fn answers(&self, number: u64, given: Given, lasts: bool) {
+    if self.led.asks.answers(number, given, lasts) {
+      self.led.heard.stays();
+    }
+  }
+
+  fn opens(&self) -> &Signal<Option<Opened>> {
+    self.led.asks.opens()
+  }
+
+  fn chooses(&self, number: u64, chosen: Option<Chosen>) {
+    self.led.asks.chooses(number, chosen);
+  }
+
+  fn saves(&self) -> &Signal<Option<Saved>> {
+    self.led.asks.saves()
+  }
+
+  fn allows_to_save(&self, number: u64, may: bool) {
+    self.led.asks.allows_to_save(number, may);
+  }
+
+  fn has_the_keyboard(&self, has: bool) {
+    if self.led.asks.has_the_keyboard(has) {
+      self.tells_of_the_keyboard();
+    }
+  }
+
+  fn tab(&self, is_back: bool, leaves: Leaves) {
+    *lock(&self.leaves) = Some(leaves);
+    let own = self.own.clone();
+    self.presses_tab(is_back).then(move |_| {
+      let Some(page) = own.upgrade() else { return };
+      // Out of a frame at its end the page itself is not told that it is left.
+      asked(&page.led.page, HAS_FOCUS).then(move |said| {
+        let Some(page) = own.upgrade() else { return };
+        match is_so(&said) {
+          Some(false) => page.is_left_by_tab(),
+          _ => drop(lock(&page.leaves).take()),
+        }
+      });
+    });
+  }
+
+  fn is_come_to_by_tab(&self, is_back: bool) {
+    // Without it the key would do nothing there.
+    self.has_the_keyboard(true);
+    let own = self.own.clone();
+    asked(&self.led.page, HAS_NO_STOP).then(move |said| {
+      if let Some(page) = own.upgrade().filter(|_| is_so(&said) == Some(true)) {
+        drop(page.presses_tab(is_back));
+      }
+    });
+  }
+
+  fn hears_typing(&self) {
+    self.is_typed_in.store(true, Ordering::Relaxed);
+  }
+
+  fn is_written_in(&self) -> BoxFuture<'static, bool> {
+    let is_typed_in = self.is_typed_in.load(Ordering::Relaxed);
+    let said = asked(&self.led.page, IS_WRITTEN_IN);
+    Box::pin(async move {
+      let said = timeout(PATIENCE, said).await;
+      is_typed_in || !said.is_ok_and(|said| is_so(&said) == Some(false))
+    })
   }
 
   fn go(&self, address: &Url) {
-    let Led { page, heard } = &self.led;
+    let Led { page, heard, .. } = &self.led;
     let is_at = page.address().with_untracked(|own| Url::parse(own));
     let is_there = heard.missing_address().is_none() && is_at.is_ok_and(|own| own == *address);
     // Without a place in the address the browser loads again by itself what is there already.
@@ -436,7 +632,7 @@ impl Page for Shown {
   }
 
   fn tries_again(&self) {
-    let Led { page, heard } = &self.led;
+    let Led { page, heard, .. } = &self.led;
     if let Some(address) = heard.missing_address()
       && heard.is_sent_quietly()
     {
@@ -460,8 +656,9 @@ impl Page for Shown {
     let address = self.led.heard.address.get_untracked();
     let Ok(site) = Site::of(&address) else { return };
     let here = Sites::Site(site.clone());
-    for rule in self.rules.list().iter().filter(|rule| rule.sites == here) {
-      self.rules.forget(&rule.sites, &rule.right);
+    let rules = self.led.asks.rules();
+    for rule in rules.list().iter().filter(|rule| rule.sites == here) {
+      rules.forget(&rule.sites, &rule.right);
     }
     let led = self.led.clone();
     self.runtime.spawn(async move {
@@ -480,6 +677,7 @@ impl Page for Shown {
   }
 
   fn view(&self) -> Element {
+    self.is_seen_again();
     let view = WebView::new(&self.led.page).captures_keys(false).shows_agent(false);
     lurq::components::Row::new().size(ALL, ALL).child(view).into()
   }

@@ -753,6 +753,11 @@ is drawn on the page `Side Pane`.
 - Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
   Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
+- A page has the keyboard only once you have pressed or led it there. What it asks stands in a small box over it, and only the page is
+  dimmed; what it opens later by itself, such as a list, it opens only while you are in it. One press anywhere else, and you write there.
+  F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
+- An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
+  tab of its own beside it. A page of a new chat goes with it into another project, with the sign-ins of that one.
 - An agent in a page waits while you click, type or scroll there. "Take over" puts it out until you give the page back.
 - Closing the pane or a tab while an agent is using a page asks first, in the pane. If it is closed anyway, the agent is told and goes on
   without the page. Where no agent is using one, closing the pane only puts it away, and its pages stay on the card `Browser`.

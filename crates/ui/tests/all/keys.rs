@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -221,30 +221,34 @@ fn keys_that_were_for_something_over_the_page_are_not_heard() {
 }
 
 #[test]
-fn keys_are_not_heard_while_another_has_them() {
-  let heard = Heard::new();
-  let mut screen = listens(&heard);
-  let has = Arc::new(AtomicBool::new(true));
-  let yields = screen.keys.yields_while({
-    let has = has.clone();
-    move |_| has.load(Ordering::Relaxed)
-  });
-  screen.key("Ctrl+N");
-  assert_eq!(heard.take(), [""; 0]);
-  has.store(false, Ordering::Relaxed);
-  screen.key("Ctrl+N");
-  assert_eq!(heard.take(), ["Ctrl+N"]);
-  has.store(true, Ordering::Relaxed);
-  drop(yields);
-  screen.key("Ctrl+N");
-  assert_eq!(heard.take(), ["Ctrl+N"]);
+fn keys_are_at_rest_once_nobody_writes_any_more() {
+  const A_MOMENT: Duration = Duration::from_millis(500);
+  let mut screen = listens(&Heard::new());
+  screen.wait(A_MOMENT);
+  assert!(screen.keys.are_at_rest());
+  screen.key("a");
+  assert!(!screen.keys.are_at_rest());
+  screen.wait(A_MOMENT / 2);
+  screen.key("b");
+  screen.wait(A_MOMENT / 2);
+  assert!(!screen.keys.are_at_rest(), "the last one counts");
+  screen.wait(A_MOMENT / 2);
+  assert!(screen.keys.are_at_rest());
 
-  let _yields = screen.keys.yields_while(|has_ours_the_focus| !has_ours_the_focus);
-  screen.key("Ctrl+N");
-  assert_eq!(heard.take(), [""; 0]);
+  screen.hold_key("a");
+  screen.wait(A_MOMENT * 4);
+  assert!(!screen.keys.are_at_rest(), "it is held");
+  screen.let_go_of("a");
+  screen.wait(A_MOMENT);
+  assert!(screen.keys.are_at_rest());
+
   screen.click("message");
-  screen.key("Ctrl+N");
-  assert_eq!(heard.take(), ["Ctrl+N"]);
+  screen.let_go_of("Process");
+  screen.wait(A_MOMENT * 4);
+  assert!(!screen.keys.are_at_rest(), "a word of an input method is not done yet");
+  screen.key("a");
+  screen.wait(A_MOMENT);
+  assert!(screen.keys.are_at_rest());
 }
 
 #[test]

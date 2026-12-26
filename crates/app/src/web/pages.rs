@@ -1,14 +1,15 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use lurq::core::{Effect, ElementRef, Signal};
+use lurq::core::{Effect, Signal};
 use simpleharness_link::chat::ChatId;
 use simpleharness_ui::signals::{Truth, set};
 use tokio::runtime::Handle;
 use url::Url;
 
 use crate::known::{Known, OpenChat, lock};
+use crate::web::keyboard::{Keyboard, Part};
 use crate::web::rules::{Whose, is_same_page, reachable, typed};
 use crate::web::{OnWindow, Page, Stands, Web};
 
@@ -28,13 +29,12 @@ pub struct OfChat {
   project: Signal<Option<String>>,
   tabs: Signal<Arc<[Tab]>>,
   front: Signal<u64>,
-  asks: Signal<u64>,
-  asks_seen: AtomicU64,
-  before_the_page: ElementRef,
+  keyboard: Keyboard,
   open: Truth<Open, (Vec<Tab>, u64)>,
   /// Until the runner has listed a new chat, one that it does not list is not gone.
   was_listed: AtomicBool,
   keeps_chat: Mutex<Option<Arc<()>>>,
+  goes_with_its_chat: OnceLock<Effect>,
 }
 
 struct Open {
@@ -64,6 +64,8 @@ pub struct Tab {
   pub page_number: u64,
   pub is_refused: bool,
   pub not_started: Option<Url>,
+  /// Its chat has gone into another project, and nobody has said yet what becomes of what is written in it.
+  is_left_behind: bool,
   whose: Whose,
   _closes: Option<Arc<Effect>>,
 }
@@ -75,7 +77,9 @@ impl PartialEq for Tab {
       (None, None) => true,
       _ => false,
     };
-    is_same && (self.number, self.is_refused, &self.not_started) == (other.number, other.is_refused, &other.not_started)
+    is_same
+      && (self.number, self.is_refused, &self.not_started) == (other.number, other.is_refused, &other.not_started)
+      && self.is_left_behind == other.is_left_behind
   }
 }
 
@@ -87,9 +91,22 @@ impl Tab {
       page_number: next_number(),
       is_refused: false,
       not_started: None,
+      is_left_behind: false,
       whose: Whose::Yours,
       _closes: None,
     }
+  }
+
+  /// The project that it was left behind in.
+  pub fn left_behind(&self) -> Option<String> {
+    match &self.whose {
+      Whose::OfProject(own) if self.is_left_behind => Some(own.clone()),
+      _ => None,
+    }
+  }
+
+  fn is_of_another_than(&self, project: &str) -> bool {
+    self.page.is_some() && matches!(&self.whose, Whose::OfProject(own) if own != project)
   }
 
   fn is_at(&self, address: &Url) -> bool {
@@ -99,11 +116,14 @@ impl Tab {
 }
 
 impl Open {
-  fn put(&mut self, tab: Tab) {
-    match self.tabs.iter_mut().find(|own| own.number == tab.number) {
-      Some(own) => *own = tab,
-      None => self.tabs.push(tab),
+  fn put(&mut self, tab: Tab, behind: Option<u64>) {
+    if let Some(own) = self.tabs.iter_mut().find(|own| own.number == tab.number) {
+      *own = tab;
+      return;
     }
+    let behind = self.tabs.iter().position(|own| Some(own.number) == behind);
+    let at = behind.map_or(self.tabs.len(), |behind| behind + 1);
+    self.tabs.insert(at, tab);
   }
 
   fn take(&mut self, number: u64) -> Option<Tab> {
@@ -136,12 +156,11 @@ impl OfChat {
       project: chat.project.clone(),
       tabs,
       front,
-      asks: Signal::new(0),
-      asks_seen: AtomicU64::new(0),
-      before_the_page: ElementRef::new(),
+      keyboard: Keyboard::default(),
       open: Truth::new(open, |open| (open.tabs.clone(), open.front), show),
-      was_listed: AtomicBool::new(false),
+      was_listed: AtomicBool::new(chat.listed.with_untracked(Option::is_some)),
       keeps_chat: Mutex::default(),
+      goes_with_its_chat: OnceLock::new(),
     }
   }
 
@@ -154,22 +173,24 @@ impl OfChat {
     &self.front
   }
 
-  pub fn asks_for_address(&self) -> &Signal<u64> {
-    &self.asks
+  pub fn keyboard(&self) -> &Keyboard {
+    &self.keyboard
   }
 
-  /// A pane that is drawn anew must not take the focus for what was asked before it.
-  pub fn is_asked_anew(&self) -> bool {
-    let asks = self.asks.get_untracked();
-    self.asks_seen.swap(asks, Ordering::Relaxed) != asks
+  /// To the address where there is no page.
+  pub fn leads_the_keyboard_to_the_page(&self) {
+    let front = self.tab(self.front.get_untracked());
+    match front.is_some_and(|tab| tab.page.is_some()) {
+      true => self.keyboard.leads_to_the_page(),
+      false => self.keyboard.leads_to_the_address(),
+    }
   }
 
-  pub fn before_the_page(&self) -> &ElementRef {
-    &self.before_the_page
-  }
-
-  pub fn to_address(&self) {
-    self.asks.update(|asks| *asks += 1);
+  pub fn leads_the_keyboard_back(&self) {
+    match self.keyboard.was_in_the_address_of(self.front.get_untracked()) {
+      true => self.keyboard.leads_to_the_address(),
+      false => self.leads_the_keyboard_to_the_page(),
+    }
   }
 
   fn tab(&self, number: u64) -> Option<Tab> {
@@ -208,7 +229,11 @@ impl Pages {
         pages.close_those_of_chats_that_are_gone(|id| chats.iter().any(|shown| shown.chat.id == id));
       })
     };
-    lock(&pages.0.rules).push(go_with_their_chat);
+    let look_like_the_window = {
+      let (web, settings) = (pages.0.web.clone(), known.settings().clone());
+      Effect::new(move || web.tells_the_theme(settings.with(|settings| settings.general.theme)))
+    };
+    lock(&pages.0.rules).extend([go_with_their_chat, look_like_the_window]);
     pages
   }
 
@@ -220,7 +245,29 @@ impl Pages {
     of_chats.retain(|_, own| Arc::strong_count(own) > 1 || own.tabs.with_untracked(|tabs| !tabs.is_empty()));
     let own = Arc::new(OfChat::new(chat));
     of_chats.insert(chat.identity, own.clone());
+    drop(of_chats);
+    own.goes_with_its_chat.get_or_init(|| self.go_into_the_project_of(&own));
     own
+  }
+
+  fn go_into_the_project_of(&self, own: &Arc<OfChat>) -> Effect {
+    let (pages, project, own) = (Arc::downgrade(&self.0), own.project.clone(), Arc::downgrade(own));
+    Effect::new(move || {
+      // It is known only once the runner has told of the chat.
+      let Some(project) = project.get() else { return };
+      let (Some(pages), Some(own)) = (pages.upgrade(), own.upgrade()) else {
+        return;
+      };
+      let of_another = own.open.change(|open| {
+        open.tabs.iter_mut().for_each(|tab| tab.is_left_behind = false);
+        let of_another = open.tabs.iter().filter(|tab| tab.is_of_another_than(&project));
+        of_another.map(|tab| tab.number).collect::<Vec<_>>()
+      });
+      for number in of_another {
+        let goes = goes_into_the_project(Arc::downgrade(&pages), Arc::downgrade(&own), number);
+        pages.runtime.spawn(goes);
+      }
+    })
   }
 
   pub fn can_be_shown(&self) -> bool {
@@ -246,7 +293,7 @@ impl Pages {
   pub fn show(&self, chat: &OpenChat) {
     let own = self.of(chat);
     if !own.has_page() {
-      own.to_address();
+      own.keyboard.leads_to_the_address();
     }
   }
 
@@ -262,7 +309,7 @@ impl Pages {
         });
       });
     }
-    own.to_address();
+    own.keyboard.leads_to_the_address();
   }
 
   pub fn bring_to_front(&self, chat: &OpenChat, number: u64) {
@@ -294,7 +341,8 @@ impl Pages {
     let front = own.front.get_untracked();
     let is_used = own.tab(front).is_some_and(|tab| tab.page.is_some());
     let number = if is_used { next_number() } else { front };
-    self.go_anew(chat, &own, number, &address);
+    self.go_anew(&own, number, &address, None);
+    keeps(&own, chat);
   }
 
   /// Says whether it goes anywhere.
@@ -306,7 +354,7 @@ impl Pages {
       tab.is_refused = true;
       own.open.change(|open| {
         open.front = tab.number;
-        open.put(tab);
+        open.put(tab, None);
       });
       return false;
     };
@@ -320,7 +368,42 @@ impl Pages {
         self.gives_up_what_was_refused(chat, number);
         page.go(&address);
       }
-      _ => self.go_anew(chat, &own, number, &address),
+      // The page stays as it is, with its way back and all that is written in it.
+      Some(Tab { page: Some(_), .. }) => {
+        self.gives_up_what_was_refused(chat, number);
+        self.go_anew(&own, next_number(), &address, Some(number));
+      }
+      _ => self.go_anew(&own, number, &address, None),
+    }
+    keeps(&own, chat);
+    true
+  }
+
+  /// One that was left behind is closed, or it stays with the sign-ins that it has.
+  pub fn decides_what_becomes_of(&self, chat: &OpenChat, number: u64, is_closed: bool) {
+    if is_closed {
+      self.close(chat, number);
+      return;
+    }
+    self.of(chat).open.change(|open| {
+      for tab in open.tabs.iter_mut().filter(|tab| tab.number == number) {
+        tab.is_left_behind = false;
+      }
+    });
+  }
+
+  /// Says whether they had it. What a page has open is closed with the press, and the next must not take the keyboard back.
+  pub fn lose_the_keyboard_to_a_press(&self, chat: &OpenChat, at: (f32, f32)) -> bool {
+    let own = lock(&self.0.of_chats).get(&chat.identity).cloned();
+    let Some(own) = own.filter(|own| own.keyboard.goes_with_a_press_at(at)) else {
+      return false;
+    };
+    own.keyboard.leaves(Part::Opened);
+    if let Some(page) = own.tab(own.front.get_untracked()).and_then(|tab| tab.page) {
+      page.has_the_keyboard(own.keyboard.is_with_the_page());
+      if let Some(opened) = page.opens().get_untracked() {
+        page.chooses(opened.number, None);
+      }
     }
     true
   }
@@ -333,12 +416,34 @@ impl Pages {
     });
   }
 
-  fn go_anew(&self, chat: &OpenChat, own: &Arc<OfChat>, number: u64, address: &Url) {
+  fn go_anew(&self, own: &Arc<OfChat>, number: u64, address: &Url, behind: Option<u64>) {
     let whose = Whose::of(address, own.project.get_untracked());
+    let tab = self.tab_at(own, number, address, whose);
+    let before = own.open.change(|open| {
+      let before = open.tabs.iter().find(|tab| tab.number == number).cloned();
+      open.front = number;
+      open.put(tab, behind);
+      before
+    });
+    drop(before);
+  }
+
+  /// Also one at a site that a link has led to stays a page of the project.
+  fn go_into_the_project(&self, own: &Arc<OfChat>, number: u64, address: &Url) {
+    let whose = Whose::OfProject(own.project.get_untracked().unwrap_or_default());
+    let tab = self.tab_at(own, number, address, whose);
+    let before = own.open.change(|open| {
+      let before = open.tabs.iter_mut().find(|own| own.number == number)?;
+      Some(std::mem::replace(before, tab))
+    });
+    drop(before);
+  }
+
+  fn tab_at(&self, own: &Arc<OfChat>, number: u64, address: &Url, whose: Whose) -> Tab {
     let on_window = self.takes_windows(own, &whose);
     let page = self.0.web.open(address, &whose, &on_window);
     let empty = Tab::new(number);
-    let tab = Tab {
+    Tab {
       not_started: page.is_none().then(|| address.clone()),
       _closes: page
         .as_ref()
@@ -346,15 +451,7 @@ impl Pages {
       page,
       whose,
       ..empty
-    };
-    lock(&own.keeps_chat).get_or_insert_with(|| chat.keep_open());
-    let before = own.open.change(|open| {
-      let before = open.tabs.iter().find(|tab| tab.number == number).cloned();
-      open.front = number;
-      open.put(tab);
-      before
-    });
-    drop(before);
+    }
   }
 
   fn takes_windows(&self, own: &Arc<OfChat>, whose: &Whose) -> OnWindow {
@@ -421,6 +518,35 @@ impl Pages {
   /// After [`Self::end`], and once nothing draws a page any more.
   pub fn end_the_browser(&self) {
     self.0.web.ends();
+  }
+}
+
+fn keeps(own: &OfChat, chat: &OpenChat) {
+  lock(&own.keeps_chat).get_or_insert_with(|| chat.keep_open());
+}
+
+async fn goes_into_the_project(pages: Weak<Inner>, own: Weak<OfChat>, number: u64) {
+  let page = own.upgrade().and_then(|own| own.tab(number)?.page);
+  let Some(page) = page else { return };
+  let is_written_in = page.is_written_in().await;
+  let (Some(pages), Some(own)) = (pages.upgrade().map(Pages), own.upgrade()) else {
+    return;
+  };
+  let project = own.project.get_untracked().unwrap_or_default();
+  // It can have gone meanwhile, or the chat is back in its project.
+  let Some(tab) = own.tab(number).filter(|tab| tab.is_of_another_than(&project)) else {
+    return;
+  };
+  let is_it = |own: &Arc<dyn Page>| Arc::ptr_eq(own, &page);
+  let address = Url::parse(&page.address().get_untracked()).ok();
+  match address {
+    _ if !tab.page.as_ref().is_some_and(is_it) => {}
+    Some(address) if !is_written_in => pages.go_into_the_project(&own, number, &address),
+    _ => own.open.change(|open| {
+      for tab in open.tabs.iter_mut().filter(|tab| tab.number == number) {
+        tab.is_left_behind = true;
+      }
+    }),
   }
 }
 

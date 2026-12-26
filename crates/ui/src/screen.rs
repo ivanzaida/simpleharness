@@ -717,6 +717,30 @@ impl Screen {
     self.turn();
   }
 
+  pub fn hold_key(&mut self, key: &str) {
+    let Stroke {
+      key,
+      code,
+      ctrl,
+      shift,
+      alt,
+    } = Stroke::from(key);
+    self.tree.key_down(key, code, shift, ctrl, alt);
+    self.turn();
+  }
+
+  pub fn let_go_of(&mut self, key: &str) {
+    let Stroke {
+      key,
+      code,
+      ctrl,
+      shift,
+      alt,
+    } = Stroke::from(key);
+    self.tree.key_up(key, code, shift, ctrl, alt);
+    self.turn();
+  }
+
   pub fn copied(&self) -> Option<String> {
     self.clipboard.read_text()
   }
