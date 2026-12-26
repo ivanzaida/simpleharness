@@ -89,7 +89,6 @@ pub struct Means {
   pub usage_not_twice_within: Duration,
   pub notifier: Arc<dyn Notifier>,
   pub clock: Arc<dyn Clock>,
-  /// `None` for the one in the PATH.
   pub git: Option<PathBuf>,
 }
 
@@ -120,7 +119,6 @@ pub struct Work {
   notices: Arc<Notices>,
   sign_ins: SignIns,
   telling: Mutex<()>,
-  /// What the runner before this one has left half done.
   _finishes: AbortOnDropHandle<()>,
 }
 
@@ -629,7 +627,8 @@ impl Work {
 
   async fn reach(&self, chat: ChatId) -> Result<Option<Reach>, Refusal> {
     let listed = self.parts.chats.listed(chat).await?;
-    Ok(kit::reach(&self.parts, &listed.project, kit::folder_of(&listed)))
+    let worktree = listed.worktree.as_deref();
+    Ok(kit::reach(&self.parts, &listed.project, kit::folder_of(&listed), worktree).await)
   }
 
   async fn change(&self, change: Change) -> Result<Option<String>, Refusal> {

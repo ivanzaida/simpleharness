@@ -78,7 +78,7 @@ impl GitError {
       let folder = said.lines().find_map(quoted).unwrap_or_default();
       return Self::OfSomebodyElse { folder };
     }
-    if has("not a git repository") {
+    if has("not a git repository") || has("gitfile does not point to a valid repository") {
       return Self::NoRepository;
     }
     if has("must be run in a work tree") {
@@ -148,7 +148,6 @@ impl From<GitError> for Obstacle {
 
 #[derive(Clone)]
 pub struct Git {
-  /// `None` for the one in the PATH.
   program: Option<PathBuf>,
   /// The runner's own folder, in which there is no repository.
   data: PathBuf,
@@ -164,7 +163,6 @@ impl Git {
     }
   }
 
-  /// Wherever git is by then, it is ended.
   pub fn until(&self, given_up: &CancellationToken) -> Self {
     Self {
       given_up: given_up.clone(),
@@ -214,7 +212,6 @@ impl Git {
     Ok(lines.into_iter().next().unwrap_or_default())
   }
 
-  /// `None` if git has nothing to say and no fault either.
   pub async fn found(&self, repository: &Repository, arguments: &[&str]) -> Result<Option<String>, GitError> {
     match self.line(repository, arguments).await {
       Ok(line) => Ok(Some(line)),
@@ -268,6 +265,8 @@ impl Git {
       ("core.pager", "cat"),
       ("credential.helper", ""),
       ("diff.external", ""),
+      // With an empty name git says that this file is not there, and ends.
+      ("diff.orderFile", "/dev/null"),
       ("gc.auto", "0"),
       ("log.showSignature", "false"),
       ("maintenance.auto", "false"),
@@ -334,6 +333,8 @@ mod tests {
     assert!(matches!(of(dubious), GitError::OfSomebodyElse { folder } if folder == "E:/code/app"));
     let none = "fatal: not a git repository (or any of the parent directories): .git";
     assert!(matches!(of(none), GitError::NoRepository));
+    let damaged = "fatal: gitfile does not point to a valid repository: E:/code/app/.git";
+    assert!(matches!(of(damaged), GitError::NoRepository));
     let full = "error: unable to write file a.rs\nfatal: sha1 file 'index.lock' write error: No space left on device";
     assert!(matches!(of(full), GitError::DiskFull));
     let long = "error: unable to create file a/b/c.rs: Filename too long\nfatal: Could not reset index file";

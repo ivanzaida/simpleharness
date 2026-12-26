@@ -19,7 +19,7 @@ use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 use super::refusal::{fault, of_settings, refused};
 use super::{Parts, system};
 use crate::agent::{Agent, Browser};
-use crate::commands::OfProject;
+use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Reach};
 use crate::helpers::{Equipment, Staff};
 use crate::instructions::{self, About, Worktree as InWorktree};
@@ -84,9 +84,7 @@ fn tools(
 /// It must not hold the helpers, for they hold it: neither would ever go.
 pub struct Kit {
   parts: Arc<Parts>,
-  /// By which the settings know it.
   project: String,
-  /// Where the chat works: the folder of the project, or that in its worktree.
   pub folder: String,
   worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
@@ -109,9 +107,10 @@ impl Kit {
   ) -> Result<Arc<Self>, Refusal> {
     let worktree = chat.worktree.as_deref().cloned();
     let folder = folder_of(&chat).to_owned();
-    if let Some(worktree) = &worktree {
-      parts.worktrees.is_there(worktree.id).await?;
-    }
+    let made = match &worktree {
+      Some(worktree) => Some(parts.worktrees.still_there(worktree.id).await?),
+      None => None,
+    };
     blocking(move || {
       is_there(&folder)?;
       let log = open_log(&parts.logs, chat.id)?;
@@ -125,8 +124,8 @@ impl Kit {
         changes,
       };
       let desk = Desk::open(setup).map_err(|error| cannot_be_opened(&folder, &error))?;
-      if let Some(worktree) = &worktree {
-        desk.works_in_worktree(top_of(worktree));
+      if let Some(made) = made {
+        desk.works_in_worktree(made.top.into(), made.mark);
       }
       let tasks = Tasks::keeping_in(&parts.outputs);
       let shells = Shells::find();
@@ -160,8 +159,8 @@ impl Kit {
     self.parts.limits.met_by(&by.account, by.model.as_deref())
   }
 
-  pub fn reach(&self) -> Option<Reach> {
-    reach(&self.parts, &self.project, &self.folder)
+  pub async fn reach(&self) -> Option<Reach> {
+    reach(&self.parts, &self.project, &self.folder, self.worktree.as_ref()).await
   }
 
   pub fn chats(&self) -> Arc<Chats> {
@@ -171,10 +170,10 @@ impl Kit {
   pub fn commands(&self) -> OfProject {
     let trusted = self.desk.workspace().trusted();
     let mut commands = commands(&self.parts, &self.folder, trusted);
-    commands.worktree = self
-      .worktree
-      .as_ref()
-      .map(|worktree| (repository_of(&self.project, worktree), top_of(worktree)));
+    commands.worktree = self.worktree.as_ref().map(|worktree| commands::InWorktree {
+      repository: repository_of(&self.project, worktree),
+      top: top_of(worktree),
+    });
     commands
   }
 
@@ -199,7 +198,7 @@ impl Kit {
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
     if let Some(worktree) = &self.worktree {
-      self.parts.worktrees.is_there(worktree.id).await?;
+      self.parts.worktrees.still_there(worktree.id).await?;
     }
     let data = self.parts.data.clone();
     let gone = mem::take(&mut *saved);
@@ -353,8 +352,12 @@ pub fn trusted(settings: &Settings, project: &str) -> Vec<PathBuf> {
   folders.map(PathBuf::from).collect()
 }
 
-/// `None` once the project has left the settings, and with it the folders that the person trusts there.
-pub fn reach(parts: &Parts, project: &str, folder: &str) -> Option<Reach> {
+/// `None` once the project has left the settings, and with it the folders that the person trusts there. Also if the worktree is
+/// gone: the one of another chat can lie in its folder since.
+pub async fn reach(parts: &Parts, project: &str, folder: &str, worktree: Option<&Worktree>) -> Option<Reach> {
+  if let Some(worktree) = worktree {
+    parts.worktrees.still_there(worktree.id).await.ok()?;
+  }
   let settings = parts.settings.now();
   settings.project(project).map(|_| Reach {
     project: folder.into(),

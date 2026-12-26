@@ -1,10 +1,10 @@
-//! A worktree is a folder of git with a branch of its own, in `.simpleharness/worktrees` of the project. What is made or
-//! removed goes through a few steps, and the row in the database says beforehand which one is next. So the next runner can
-//! finish what a crash has cut off.
+//! What is made or removed goes through a few steps, and the row in the database says beforehand which one is next. So the next
+//! runner can finish what a crash has cut off.
 
 use std::collections::HashMap;
 use std::fs;
 use std::hash::Hash;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -22,7 +22,7 @@ use crate::store::{Store, StoreError};
 use crate::tools::path::{Workspace, plain};
 pub use folder::is_place;
 use git::{Git, GitError};
-use look::Status;
+use look::{Index, Status};
 use name::{Taken, numbered};
 use repository::{Repository, blocking};
 use table::{Row, Stage};
@@ -95,6 +95,8 @@ pub struct Worktrees {
 }
 
 struct Start {
+  repository: Repository,
+  below: String,
   commit: String,
   branch: Option<String>,
 }
@@ -110,30 +112,23 @@ impl Worktrees {
     }
   }
 
-  /// Hears of each chat whose worktree has changed, once that is saved. Only the first one hears of anything.
+  /// Only the first one hears of anything.
   pub fn tell(&self, listener: Listener) {
     let _ = self.listener.set(listener);
   }
 
   pub async fn possible(&self, project: &str) -> Possible {
     match self.start(project, None).await {
-      Ok((repository, below, start)) => {
-        let only = match &*below {
-          "" => ":/".to_owned(),
-          below => format!(":(literal){below}"),
-        };
-        let arguments = ["--ignored=no", "--", &only];
-        match Status::read(&self.git, &repository, &arguments).await {
-          Ok(status) => Possible::Possible {
-            from: Beginning {
-              branch: start.branch,
-              commit: start.commit,
-            },
-            uncommitted: status.uncommitted.len() as u64,
+      Ok(start) => match self.uncommitted(&start).await {
+        Ok(uncommitted) => Possible::Possible {
+          from: Beginning {
+            branch: start.branch,
+            commit: start.commit,
           },
-          Err(error) => Possible::Impossible(error.into()),
-        }
-      }
+          uncommitted,
+        },
+        Err(error) => Possible::Impossible(error.into()),
+      },
       Err(Refused::NoCommit(branch)) => Possible::Impossible(Obstacle::NoCommit { branch }),
       Err(Refused::Other(WorktreeError::Git(error))) => Possible::Impossible(error.into()),
       Err(Refused::Other(error)) => Possible::Impossible(Obstacle::Fault {
@@ -142,13 +137,19 @@ impl Worktrees {
     }
   }
 
+  async fn uncommitted(&self, start: &Start) -> Result<u64, GitError> {
+    let index = Index::read(&self.git, &start.repository).await?;
+    let status = Status::read(&self.git, &start.repository, &index, Some(&start.below)).await?;
+    Ok(status.uncommitted.len() as u64)
+  }
+
   /// Refused at once if none can be made for this project. It is made with the first message, for its name comes from that.
   pub async fn wanted(&self, project: &str, from: Option<&str>) -> Result<Row, WorktreeError> {
-    let (_, below, start) = self.start(project, from).await?;
+    let start = self.start(project, from).await?;
     Ok(Row {
       project: project.into(),
       stage: Stage::Wanted,
-      below,
+      below: start.below,
       from_branch: start.branch,
       began: from.map(|_| start.commit).unwrap_or_default(),
       ..Row::default()
@@ -181,13 +182,19 @@ impl Worktrees {
     through(&self.doors, repository.common.clone()).await
   }
 
+  async fn door_if(&self, repository: Option<&Repository>) -> Option<OwnedMutexGuard<()>> {
+    match repository {
+      Some(repository) => Some(self.door(repository).await),
+      None => None,
+    }
+  }
+
   async fn alone(&self, id: WorktreeId) -> Result<(Row, OwnedMutexGuard<()>), WorktreeError> {
     let alone = through(&self.alone, id).await;
     Ok((self.row(id).await?, alone))
   }
 
-  /// With where the project lies in its repository.
-  async fn start(&self, project: &str, from: Option<&str>) -> Result<(Repository, String, Start), Refused> {
+  async fn start(&self, project: &str, from: Option<&str>) -> Result<Start, Refused> {
     let repository = Repository::around(&self.git, project.as_ref()).await?;
     let (top, folder) = (repository.top.clone(), PathBuf::from(project));
     let below = blocking(move || {
@@ -225,7 +232,12 @@ impl Worktrees {
         return Err(Refused::NoCommit(branch));
       }
     }
-    Ok((repository, below, Start { commit, branch }))
+    Ok(Start {
+      repository,
+      below,
+      commit,
+      branch,
+    })
   }
 
   async fn commit(&self, repository: &Repository, of: &str) -> Result<Option<String>, GitError> {
@@ -238,8 +250,7 @@ impl Worktrees {
     self.commit(repository, &format!("refs/heads/{branch}")).await
   }
 
-  /// From the title of the chat, or the beginning of what is said first in it. If it fails or is given up, nothing of it is
-  /// left, and it can be tried again.
+  /// If it fails or is given up, nothing of it is left, and it can be tried again.
   pub async fn make(
     &self,
     id: WorktreeId,
@@ -251,18 +262,23 @@ impl Worktrees {
     if row.stage == Stage::Made {
       return Ok(row);
     }
-    if row.stage != Stage::Wanted {
-      row = self.take_back(row).await?;
+    match row.stage {
+      Stage::Wanted => {}
+      Stage::Making => {
+        let repository = Repository::around(&self.git, row.project.as_ref()).await?;
+        row = self.take_back(Some(&repository), row).await?;
+      }
+      _ => return Err(WorktreeError::Gone),
     }
     let asked_for = Some(row.began.clone()).filter(|commit| !commit.is_empty());
-    let (repository, below, start) = self.start(&row.project, asked_for.as_deref()).await?;
+    let start = self.start(&row.project, asked_for.as_deref()).await?;
     let wanted = Wanted {
       name: name::of(title, chat),
       commit: start.commit.clone(),
-      branch: None,
+      existing_branch: None,
     };
     let new = Row {
-      below,
+      below: start.below,
       began: start.commit,
       from_branch: match asked_for {
         Some(_) => row.from_branch.clone(),
@@ -270,7 +286,7 @@ impl Worktrees {
       },
       ..row.clone()
     };
-    self.build(&repository, new, row, wanted, given_up).await
+    self.build(&start.repository, new, row, wanted, given_up).await
   }
 
   async fn build(
@@ -286,7 +302,7 @@ impl Worktrees {
     let Err(error) = self.steps(&git, repository, &mut row, wanted).await else {
       return Ok(row);
     };
-    if let Err(error) = self.undo(repository, &row).await {
+    if let Err(error) = self.undo(Some(repository), &row).await {
       tracing::warn!(%error, worktree = row.id, "a worktree that was not made has left something");
       self.leave(&row).await?;
     }
@@ -313,17 +329,25 @@ impl Worktrees {
     let references = git.lines(repository, &["for-each-ref", "--format=%(refname)"]).await?;
     let taken = Taken::by(references.iter().map(String::as_str));
     for name in numbered(&wanted.name) {
-      let is_free = wanted.branch.is_some() || !taken.has(&name);
+      let is_free = wanted.existing_branch.is_some() || !taken.has(&name);
       let (place, free) = (place.clone(), name.clone());
       let reserved = async || blocking(move || folder::reserve(&place, &free)).await;
       let Some(top) = (if is_free { reserved().await? } else { None }) else {
         continue;
       };
       (row.stage, row.top) = (Stage::Making, top.to_string_lossy().into_owned());
-      row.branch = wanted.branch.clone().unwrap_or(name);
       row.mark = unique().map_err(GitError::from)?;
+      match &wanted.existing_branch {
+        Some(branch) => row.branch.clone_from(branch),
+        None => (row.branch, row.branch_mark) = (name, row.mark.clone()),
+      }
       self.save(row).await?;
-      if wanted.branch.is_none() && !self.new_branch(git, repository, &row.branch, &wanted.commit).await? {
+      let made = async || {
+        self
+          .make_branch_if_free(git, repository, &row.branch, &wanted.commit, &row.mark)
+          .await
+      };
+      if wanted.existing_branch.is_none() && !made().await? {
         // Somebody else has just made it, through another folder of the repository or without us.
         blocking(move || Ok(fs::remove_dir(&top)?)).await?;
         continue;
@@ -340,7 +364,7 @@ impl Worktrees {
     });
     let (top, own) = own.await?;
     drop(door);
-    let mut worktree = repository.in_worktree(&top, &own);
+    let mut worktree = repository.in_new_worktree(&top, &own);
     if has_link_to_a_share(git, repository, &wanted.commit).await? {
       // Then each link is a small file with its target in it, as where nobody has the right to make one.
       worktree
@@ -354,13 +378,19 @@ impl Worktrees {
     self.save(row).await
   }
 
-  /// `false` if there is one of this name by now.
-  async fn new_branch(&self, git: &Git, repository: &Repository, name: &str, commit: &str) -> Result<bool, GitError> {
-    let branch = format!("refs/heads/{name}");
+  async fn make_branch_if_free(
+    &self,
+    git: &Git,
+    repository: &Repository,
+    name: &str,
+    commit: &str,
+    mark: &str,
+  ) -> Result<bool, GitError> {
+    let (branch, why) = (format!("refs/heads/{name}"), format!("simpleharness: worktree {mark}"));
     // It may not be there, and git looks at that and makes it in one go.
     let nothing = "0".repeat(commit.len());
-    let made = git.lines(repository, &["update-ref", &branch, commit, &nothing]).await;
-    match made {
+    let make = ["update-ref", "--create-reflog", "-m", &why, &branch, commit, &nothing];
+    match git.lines(repository, &make).await {
       Ok(_) => Ok(true),
       Err(GitError::Stopped) => Err(GitError::Stopped),
       Err(error) => match self.tip(repository, name).await? {
@@ -370,44 +400,89 @@ impl Worktrees {
     }
   }
 
-  async fn take_back(&self, row: Row) -> Result<Row, WorktreeError> {
-    let repository = Repository::around(&self.git, row.project.as_ref()).await?;
-    match row.stage {
-      Stage::Making => {
-        self.undo(&repository, &row).await?;
-        let mut before = Row {
-          stage: if row.last.is_empty() {
-            Stage::Wanted
-          } else {
-            Stage::Removed
-          },
-          ..row
-        };
-        if before.stage == Stage::Wanted {
-          (before.top, before.branch, before.mark) = Default::default();
-        }
-        self.save(&before).await?;
-        Ok(before)
-      }
-      _ => Err(WorktreeError::Gone),
+  /// The log of a branch goes with it when it is renamed, and is gone with it.
+  async fn has_mark(&self, repository: &Repository, branch: &str, mark: &str) -> Result<bool, GitError> {
+    if mark.is_empty() {
+      return Ok(false);
     }
+    let branch = format!("refs/heads/{branch}");
+    let arguments = [
+      "log",
+      "-g",
+      "--no-decorate",
+      "--no-mailmap",
+      "--format=%gs",
+      &branch,
+      "--",
+    ];
+    let log = self.git.lines(repository, &arguments).await?;
+    Ok(log.iter().any(|line| line.ends_with(mark)))
   }
 
-  /// Nobody has worked in it yet, so all that is in it came from the branch.
-  async fn undo(&self, repository: &Repository, row: &Row) -> Result<(), WorktreeError> {
+  /// `None` also if somebody has made another branch of this name since.
+  async fn own_tip(&self, repository: &Repository, row: &Row) -> Result<Option<String>, GitError> {
+    let Some(tip) = self.tip(repository, &row.branch).await? else {
+      return Ok(None);
+    };
+    let is_its = row.branch_mark.is_empty() || self.has_mark(repository, &row.branch, &row.branch_mark).await?;
+    Ok(is_its.then_some(tip))
+  }
+
+  async fn is_in_use(&self, repository: &Repository, branch: &str) -> Result<bool, GitError> {
+    let branch = format!("branch refs/heads/{branch}");
+    let worktrees = self.git.lines(repository, &["worktree", "list", "--porcelain"]).await?;
+    Ok(worktrees.contains(&branch))
+  }
+
+  async fn goes_on_at(&self, repository: &Repository, row: &Row) -> Result<Option<Onward>, GitError> {
+    if let Some(commit) = self.own_tip(repository, row).await? {
+      return Ok(Some(Onward {
+        commit,
+        on_branch: true,
+      }));
+    }
+    let last = self.commit(repository, &row.last).await?;
+    Ok(last.map(|commit| Onward {
+      commit,
+      on_branch: false,
+    }))
+  }
+
+  async fn take_back(&self, repository: Option<&Repository>, row: Row) -> Result<Row, WorktreeError> {
+    self.undo(repository, &row).await?;
+    let mut before = Row {
+      stage: if row.last.is_empty() {
+        Stage::Wanted
+      } else {
+        Stage::Removed
+      },
+      ..row
+    };
+    if before.stage == Stage::Wanted {
+      (before.top, before.branch, before.branch_mark, before.mark) = Default::default();
+    }
+    self.save(&before).await?;
+    Ok(before)
+  }
+
+  /// Nobody has worked in it yet, so all that is in it came from the branch. Without a repository nobody can tell whether it still
+  /// is ours, and what is in it stays.
+  async fn undo(&self, repository: Option<&Repository>, row: &Row) -> Result<(), WorktreeError> {
     if row.stage != Stage::Making {
       return Ok(());
     }
-    let _door = self.door(repository).await;
-    let (top, common) = (PathBuf::from(&row.top), repository.common.clone());
+    let _door = self.door_if(repository).await;
+    let (top, common) = (PathBuf::from(&row.top), repository.map(|its| its.common.clone()));
     blocking(move || {
-      let own = own_that_names(&common, &top);
+      let own = common.as_ref().and_then(|common| own_that_names(common, &top));
       let is_empty = || fs::read_dir(&top).is_ok_and(|mut inside| inside.next().is_none());
       if own.is_some() || is_empty() {
         folder::clear(&top)?;
       }
       // Git had only begun with it if it does not say yet to which folder it belongs.
-      let begun = top.file_name().map(|name| common.join("worktrees").join(name));
+      let begun = common
+        .zip(top.file_name())
+        .map(|(common, name)| common.join("worktrees").join(name));
       let begun = begun.filter(|begun| folder::is_folder(begun) && !begun.join("gitdir").exists());
       for own in own.into_iter().chain(begun) {
         folder::clear(&own)?;
@@ -415,8 +490,17 @@ impl Worktrees {
       Ok(())
     })
     .await?;
-    if self.tip(repository, &row.branch).await?.as_ref() == Some(&row.began) {
-      self.remove_branch(repository, &row.branch).await?;
+    let Some(repository) = repository else { return Ok(()) };
+    let made_at = if row.last.is_empty() { &row.began } else { &row.last };
+    if self.tip(repository, &row.branch).await?.as_ref() == Some(made_at)
+      && self.has_mark(repository, &row.branch, &row.mark).await?
+      && !self.is_in_use(repository, &row.branch).await?
+    {
+      let branch = format!("refs/heads/{}", row.branch);
+      self
+        .git
+        .lines(repository, &["update-ref", "-d", &branch, made_at])
+        .await?;
     }
     Ok(())
   }
@@ -432,19 +516,13 @@ impl Worktrees {
     Ok(())
   }
 
-  /// Only if another branch has all of it, and nobody works on it somewhere else. `true` if it is gone.
-  async fn remove_branch(&self, repository: &Repository, name: &str) -> Result<bool, WorktreeError> {
-    let (git, branch) = (&self.git, format!("refs/heads/{name}"));
-    let Some(tip) = self.tip(repository, name).await? else {
-      return Ok(true);
+  /// It stays if we have not made it, and as long as somebody else works on it.
+  async fn remove_branch(&self, repository: &Repository, row: &Row) -> Result<Commits, WorktreeError> {
+    let (git, name) = (&self.git, &row.branch);
+    let Some(tip) = self.own_tip(repository, row).await? else {
+      return Ok(Commits::Elsewhere);
     };
-    let worktrees = git.lines(repository, &["worktree", "list", "--porcelain"]).await?;
-    if worktrees
-      .iter()
-      .any(|line| line.strip_prefix("branch ") == Some(&*branch))
-    {
-      return Ok(false);
-    }
+    let branch = format!("refs/heads/{name}");
     let arguments = [
       "for-each-ref",
       "--format=%(symref) %(refname) %(objectname)",
@@ -458,15 +536,22 @@ impl Worktrees {
       .iter()
       .filter_map(|line| line.strip_prefix(' ')?.split_once(' '));
     let Some((other, at)) = holding.find(|(other, _)| *other != branch) else {
-      return Ok(false);
+      return Ok(Commits::OnlyThere);
     };
+    if row.branch_mark.is_empty() || self.is_in_use(repository, name).await? {
+      return Ok(Commits::Elsewhere);
+    }
     // In one go: otherwise two branches that hold the same could each go because of the other.
     let all = format!("start\nverify {other} {at}\ndelete {branch} {tip}\nprepare\ncommit\n");
     let removed = git
       .each(repository, &["update-ref", "--stdin"], &all, |_| ())
       .await
       .inspect_err(|error| tracing::warn!(%error, name, "a branch stays although it is merged"));
-    Ok(removed.is_ok())
+    Ok(match removed {
+      Ok(()) => Commits::Elsewhere,
+      // The other one may have gone at this moment.
+      Err(_) => Commits::OnlyThere,
+    })
   }
 
   pub async fn stand(&self, row: &Row) -> Result<Stand, WorktreeError> {
@@ -485,35 +570,63 @@ impl Worktrees {
       },
       Found::Gone => Stand::Gone,
       Found::Replaced => Stand::Replaced,
-      Found::Forgotten => Stand::Forgotten,
+      Found::Forgotten => match self.unseen(row).await {
+        Ok(unseen) => Stand::Forgotten { unseen },
+        Err(error) => Stand::Unknown(error.into()),
+      },
       Found::Unknown(error) => Stand::Unknown(error.into()),
     })
   }
 
-  /// If the branch is deleted later, its work can still be found by this. An agent can also have given it another name.
-  async fn remember(&self, repository: &Repository, row: &Row, contents: &Contents) -> Result<(), WorktreeError> {
-    let Some(branch) = contents.branch.clone() else {
-      return Ok(());
+  /// `None` if it can be restored: then nobody has to lose what is not committed in it.
+  async fn unseen(&self, row: &Row) -> Result<Option<String>, GitError> {
+    let can_go_on = match self.repository_of(row).await? {
+      Some(repository) => self.goes_on_at(&repository, row).await?.is_some(),
+      None => false,
     };
-    let is_renamed = branch != row.branch;
-    if is_renamed && self.tip(repository, &row.branch).await?.is_some() || !is_renamed && contents.commit == row.last {
-      return Ok(());
-    }
-    let (id, last) = (row.id, contents.commit.clone());
-    let remember = move |change: &Transaction| table::remember(change, id, &branch, &last);
-    self.store.write(remember).await?;
-    match is_renamed {
-      true => self.tells(id).await,
-      false => Ok(()),
+    Ok((!can_go_on).then(|| format!("unseen-{}", row.mark)))
+  }
+
+  async fn repository_of(&self, row: &Row) -> Result<Option<Repository>, GitError> {
+    match Repository::around(&self.git, row.project.as_ref()).await {
+      Err(GitError::NoRepository | GitError::Bare) => Ok(None),
+      repository => repository.map(Some),
     }
   }
 
-  /// For whoever is about to work in it. Git is not asked, for this comes before each turn.
-  pub async fn is_there(&self, id: WorktreeId) -> Result<(), WorktreeError> {
+  /// If its branch is deleted later, its work can still be found by this. An agent can also have given it another name, or gone on
+  /// with a branch that somebody else has made.
+  async fn remember(&self, repository: &Repository, row: &Row, contents: &Contents) -> Result<Row, WorktreeError> {
+    let mut new = row.clone();
+    let Some(branch) = contents.branch.clone() else {
+      return Ok(new);
+    };
+    let is_other = branch != row.branch;
+    if is_other && self.tip(repository, &row.branch).await?.is_some() {
+      return Ok(new);
+    }
+    if !self.has_mark(repository, &branch, &row.branch_mark).await? {
+      new.branch_mark = String::new();
+    }
+    (new.branch, new.last) = (branch, contents.commit.clone());
+    if new == *row {
+      return Ok(new);
+    }
+    let remembered = new.clone();
+    let remember = move |change: &Transaction| table::remember(change, &remembered);
+    self.store.write(remember).await?;
+    if is_other {
+      self.tells(row.id).await?;
+    }
+    Ok(new)
+  }
+
+  /// Git is not asked, for this comes before each turn.
+  pub async fn still_there(&self, id: WorktreeId) -> Result<Row, WorktreeError> {
     let row = self.row(id).await?;
     let is_made = row.stage == Stage::Made;
     match self.other_than_ours(&row).await {
-      Ok(None) if is_made => Ok(()),
+      Ok(None) if is_made => Ok(row),
       Err(error) if is_made => Err(error.into()),
       _ => Err(WorktreeError::NotThere {
         folder: row.shown().folder,
@@ -529,47 +642,66 @@ impl Worktrees {
     }
     Ok(match Repository::at(&self.git, row.top.as_ref()).await {
       Ok(repository) => Found::Here(repository),
+      // Something is missing in the one of the project.
+      Err(GitError::NoRepository) => Found::Forgotten,
       Err(error) => Found::Unknown(error),
     })
   }
 
   async fn other_than_ours(&self, row: &Row) -> Result<Option<Found>, GitError> {
     let (top, mark) = (PathBuf::from(&row.top), row.mark.clone());
-    let look = move || {
-      if top.symlink_metadata().is_err() {
-        return Ok(Some(Found::Gone));
-      }
-      if !folder::is_itself(&top) || !top.join(".git").symlink_metadata().is_ok_and(|git| git.is_file()) {
-        return Ok(Some(Found::Replaced));
-      }
-      let Some(own) = own_of(&top)? else {
-        return Ok(Some(Found::Forgotten));
-      };
-      let is_ours = fs::read_to_string(own.join(MARK)).is_ok_and(|there| there == mark);
-      Ok((!is_ours).then_some(Found::Replaced))
-    };
-    blocking(look).await
+    blocking(move || other_than(&top, &mark)).await
   }
 
-  /// Nobody may work in it any more. `seen` is what the person was told of it. Gives the branches on which something is that is
-  /// nowhere else.
+  /// Nobody may work in it any more.
   pub async fn remove(&self, id: WorktreeId, seen: &str) -> Result<Vec<String>, WorktreeError> {
     let (row, _alone) = self.alone(id).await?;
     let found = match row.stage {
       Stage::Made => self.found(&row).await?,
-      Stage::Making => return self.take_back(row).await.map(|_| Vec::new()),
+      Stage::Making => return self.give_up_making(row).await.map(|()| Vec::new()),
       Stage::Wanted | Stage::Removing | Stage::Removed | Stage::Left => return Ok(Vec::new()),
     };
     match found {
-      Found::Here(repository) => self.remove_folder(&repository, row, seen).await,
-      Found::Forgotten => Err(WorktreeError::Forgotten { folder: row.top }),
+      Found::Here(worktree) => {
+        // Once the folder of this one is gone, it is the project that git is asked in. That one can be damaged and this one not.
+        let project = self.repository_of(&row).await?;
+        let _door = self.door_if(project.as_ref()).await;
+        let contents = look::contents(&self.git, &worktree, &row).await?;
+        if contents.seen != seen {
+          return Err(WorktreeError::ChangedSince);
+        }
+        self.holds_no_other(&worktree, &row).await?;
+        let mut row = self.remember(&worktree, &row, &contents).await?;
+        if let Some(tip) = self.own_tip(&worktree, &row).await? {
+          row.last = tip;
+        }
+        let is_not_looked_at = |now: &String| *now != row.branch || project.is_none();
+        let stays = contents
+          .branch
+          .filter(|now| contents.unmerged > 0 && is_not_looked_at(now));
+        let mut branches = self.remove_folder(project.as_ref(), row).await?;
+        branches.extend(stays);
+        Ok(branches)
+      }
+      Found::Forgotten => match self.unseen(&row).await? {
+        None => Err(WorktreeError::Forgotten { folder: row.top }),
+        Some(unseen) if unseen != seen => Err(WorktreeError::ChangedSince),
+        Some(_) => {
+          let project = self.repository_of(&row).await?;
+          let _door = self.door_if(project.as_ref()).await;
+          if let Some(project) = &project {
+            self.holds_no_other(project, &row).await?;
+          }
+          self.remove_folder(project.as_ref(), row).await
+        }
+      },
       Found::Unknown(error) => Err(error.into()),
       Found::Gone | Found::Replaced => {
         // What lies there now is somebody else's.
         let branches = match Repository::around(&self.git, row.project.as_ref()).await {
           Ok(repository) => {
             let _door = self.door(&repository).await;
-            self.forget_own(&repository, &row).await?
+            self.forget(&repository, &row).await?
           }
           Err(_) => Vec::new(),
         };
@@ -583,27 +715,26 @@ impl Worktrees {
     }
   }
 
-  async fn remove_folder(
-    &self,
-    repository: &Repository,
-    mut row: Row,
-    seen: &str,
-  ) -> Result<Vec<String>, WorktreeError> {
-    let _door = self.door(repository).await;
-    let contents = look::contents(&self.git, repository, &row).await?;
-    if contents.seen != seen {
-      return Err(WorktreeError::ChangedSince);
-    }
-    self.holds_no_other(repository).await?;
+  /// All of it lies in the project or in its repository. If those are gone, there is nothing to be taken back.
+  async fn give_up_making(&self, row: Row) -> Result<(), WorktreeError> {
+    let project = PathBuf::from(&row.project);
+    let is_gone = blocking(move || {
+      let looked = fs::metadata(project);
+      Ok(looked.is_err_and(|error| error.kind() == io::ErrorKind::NotFound))
+    });
+    let repository = match is_gone.await? {
+      true => None,
+      false => self.repository_of(&row).await?,
+    };
+    self.take_back(repository.as_ref(), row).await.map(drop)
+  }
+
+  async fn remove_folder(&self, project: Option<&Repository>, mut row: Row) -> Result<Vec<String>, WorktreeError> {
     let top = PathBuf::from(&row.top);
     let aside = top.with_file_name(format!(".gone-{}", row.mark));
     (row.stage, row.aside) = (Stage::Removing, aside.to_string_lossy().into_owned());
-    if let Some(tip) = self.tip(repository, &row.branch).await? {
-      row.last = tip;
-    }
     self.save(&row).await?;
-    let (from, to) = (top.clone(), aside.clone());
-    let set_aside = blocking(move || Ok(folder::set_aside(&from, &to).map_err(|error| error.to_string())));
+    let set_aside = blocking(move || Ok(folder::set_aside(&top, &aside).map_err(|error| error.to_string())));
     if let Err(why) = set_aside.await? {
       (row.stage, row.aside) = (Stage::Made, String::new());
       self.save(&row).await?;
@@ -612,21 +743,14 @@ impl Worktrees {
         why: told::without_number(&why),
       });
     }
-    // From here on it is the repository of the project that is asked: the folder of this one is gone.
-    let project = Repository::around(&self.git, row.project.as_ref()).await?;
-    let mut branches = self.finish_removing(&project, &row).await?;
-    let elsewhere = contents
-      .branch
-      .filter(|now| *now != row.branch && contents.unmerged > 0);
-    branches.extend(elsewhere);
-    Ok(branches)
+    self.finish_removing(project, &row).await
   }
 
   /// Another one in it would go with it, and nobody has said what is in that.
-  async fn holds_no_other(&self, repository: &Repository) -> Result<(), WorktreeError> {
-    let (top, common) = (repository.top.clone(), repository.common.clone());
+  async fn holds_no_other(&self, repository: &Repository, row: &Row) -> Result<(), WorktreeError> {
+    let (top, common) = (PathBuf::from(&row.top), repository.common.clone());
     let inner = blocking(move || {
-      let inner = tops(&common).into_iter().map(|(_, other)| other);
+      let inner = parts(&common).into_iter().map(|part| part.top);
       let is_in_it = |other: &PathBuf| !is_same(other, &top) && small(other).starts_with(small(&top)) && other.exists();
       Ok(inner.filter(is_in_it).min())
     });
@@ -642,14 +766,19 @@ impl Worktrees {
   async fn keep_commits(
     &self,
     repository: &Repository,
-    name: &str,
-    commit: &str,
+    row: &Row,
+    own: &Path,
   ) -> Result<Option<String>, WorktreeError> {
+    // Not from the file `HEAD`: where the references are in a table it always says the same.
+    let head = own.file_name().unwrap_or_default().to_string_lossy();
+    let Some(commit) = self.commit(repository, &format!("worktrees/{head}/HEAD")).await? else {
+      return Ok(None);
+    };
     let arguments = [
       "for-each-ref",
       "--format=%(refname)",
       "--contains",
-      commit,
+      &commit,
       "refs/heads",
       "refs/remotes",
     ];
@@ -661,8 +790,11 @@ impl Worktrees {
       .lines(repository, &["for-each-ref", "--format=%(refname)"])
       .await?;
     let taken = Taken::by(references.iter().map(String::as_str));
-    for name in numbered(name).filter(|name| !taken.has(name)) {
-      if self.new_branch(&self.git, repository, &name, commit).await? {
+    for name in numbered(&row.branch).filter(|name| !taken.has(name)) {
+      if self
+        .make_branch_if_free(&self.git, repository, &name, &commit, &row.mark)
+        .await?
+      {
         return Ok(Some(name));
       }
     }
@@ -670,8 +802,11 @@ impl Worktrees {
   }
 
   /// The folder is aside already.
-  async fn finish_removing(&self, repository: &Repository, row: &Row) -> Result<Vec<String>, WorktreeError> {
-    let branches = self.forget_own(repository, row).await?;
+  async fn finish_removing(&self, repository: Option<&Repository>, row: &Row) -> Result<Vec<String>, WorktreeError> {
+    let branches = match repository {
+      Some(repository) => self.forget(repository, row).await?,
+      None => Vec::new(),
+    };
     let removed = Row {
       stage: Stage::Removed,
       aside: String::new(),
@@ -692,49 +827,36 @@ impl Worktrees {
     Ok(branches)
   }
 
-  /// Its part of `.git`, which nobody but us removes: `git worktree prune` would also take those of a disk that is not there today.
-  /// Its branch goes with it if another one has all of it. Gives those that stay.
-  async fn forget_own(&self, repository: &Repository, row: &Row) -> Result<Vec<String>, WorktreeError> {
-    let mut branches = Vec::new();
-    if let Some((own, commit)) = self.own_part(repository, row).await? {
-      if let Some(commit) = commit {
-        branches.extend(self.keep_commits(repository, &row.branch, &commit).await?);
-      }
-      blocking(move || Ok(folder::clear(&own)?)).await?;
-    }
-    if !self.remove_branch(repository, &row.branch).await? {
+  async fn forget(&self, repository: &Repository, row: &Row) -> Result<Vec<String>, WorktreeError> {
+    let mut branches: Vec<_> = self.forget_own_part(repository, row).await?.into_iter().collect();
+    if self.remove_branch(repository, row).await? == Commits::OnlyThere {
       branches.push(row.branch.clone());
     }
     Ok(branches)
   }
 
-  /// With the commit that it is at if it is at no branch.
-  async fn own_part(
-    &self,
-    repository: &Repository,
-    row: &Row,
-  ) -> Result<Option<(PathBuf, Option<String>)>, WorktreeError> {
+  /// Nobody but us removes it: `git worktree prune` would also take those of a disk that is not there today.
+  async fn forget_own_part(&self, repository: &Repository, row: &Row) -> Result<Option<String>, WorktreeError> {
     let (common, mark, top) = (repository.common.clone(), row.mark.clone(), PathBuf::from(&row.top));
     let find = blocking(move || {
-      let is_ours = |own: &Path| fs::read_to_string(own.join(MARK)).is_ok_and(|there| there == mark);
-      let ours = tops(&common).into_iter().find(|(own, _)| is_ours(own));
+      let is_ours = |part: &Part| fs::read_to_string(part.own.join(MARK)).is_ok_and(|there| there == mark);
+      let ours = parts(&common).into_iter().find(is_ours);
       // Somebody can have moved it, and works on there.
-      let ours = ours.filter(|(_, there)| is_same(there, &top) || !there.exists());
-      Ok(ours.map(|(own, _)| {
-        let head = fs::read_to_string(own.join("HEAD")).unwrap_or_default();
-        let commit = head.trim_end().to_owned();
-        let is_one = commit.len() >= 40 && commit.bytes().all(|letter| letter.is_ascii_hexdigit());
-        (own, is_one.then_some(commit))
-      }))
+      Ok(ours.filter(|part| is_same(&part.top, &top) || !part.top.exists()))
     });
-    Ok(find.await?)
+    let Some(Part { own, .. }) = find.await? else {
+      return Ok(None);
+    };
+    let kept = self.keep_commits(repository, row, &own).await?;
+    blocking(move || Ok(folder::clear(&own)?)).await?;
+    Ok(kept)
   }
 
-  /// Nothing happens if it is there.
   pub async fn restore(&self, id: WorktreeId, given_up: &CancellationToken) -> Result<Row, WorktreeError> {
     let (mut row, _alone) = self.alone(id).await?;
     if row.stage == Stage::Making {
-      row = self.take_back(row).await?;
+      let repository = Repository::around(&self.git, row.project.as_ref()).await?;
+      row = self.take_back(Some(&repository), row).await?;
     }
     match row.stage {
       Stage::Wanted | Stage::Left | Stage::Making => return Err(WorktreeError::Gone),
@@ -747,39 +869,24 @@ impl Worktrees {
       },
     }
     let repository = Repository::around(&self.git, row.project.as_ref()).await?;
-    if let Some((own, commit)) = self.own_part(&repository, &row).await? {
-      let _door = self.door(&repository).await;
-      if let Some(commit) = commit {
-        self.keep_commits(&repository, &row.branch, &commit).await?;
-      }
-      blocking(move || Ok(folder::clear(&own)?)).await?;
-    }
-    let branch = format!("branch refs/heads/{}", row.branch);
-    let worktrees = self
-      .git
-      .lines(&repository, &["worktree", "list", "--porcelain"])
-      .await?;
-    let is_in_use = worktrees.contains(&branch);
-    let tip = self.tip(&repository, &row.branch).await?;
-    let is_there = tip.is_some();
-    let commit = match tip {
-      Some(tip) => tip,
-      None => {
-        let last = self.commit(&repository, &row.last).await?;
-        last.ok_or_else(|| WorktreeError::BranchGone {
-          branch: row.branch.clone(),
-        })?
-      }
+    let door = self.door(&repository).await;
+    self.forget_own_part(&repository, &row).await?;
+    drop(door);
+    let Some(Onward { commit, on_branch }) = self.goes_on_at(&repository, &row).await? else {
+      return Err(WorktreeError::BranchGone { branch: row.branch });
     };
+    let is_free = on_branch && !self.is_in_use(&repository, &row.branch).await?;
     let wanted = Wanted {
-      name: row.branch.clone(),
-      commit,
-      branch: (is_there && !is_in_use).then(|| row.branch.clone()),
+      // An agent can have given it one with a slash, and that is no folder.
+      name: name::of(&row.branch, id),
+      commit: commit.clone(),
+      existing_branch: is_free.then(|| row.branch.clone()),
     };
     let before = Row {
       stage: Stage::Removed,
       ..row.clone()
     };
+    row.last = commit;
     self.build(&repository, row, before, wanted, given_up).await
   }
 
@@ -787,17 +894,17 @@ impl Worktrees {
   async fn connect(&self, mut row: Row) -> Result<Row, WorktreeError> {
     let repository = Repository::around(&self.git, row.project.as_ref()).await?;
     let _door = self.door(&repository).await;
-    let commit = match self.tip(&repository, &row.branch).await? {
-      Some(tip) => tip,
-      None => {
-        let last = self.commit(&repository, &row.last).await?;
-        let last = last.ok_or_else(|| WorktreeError::BranchGone {
-          branch: row.branch.clone(),
-        })?;
-        self.new_branch(&self.git, &repository, &row.branch, &last).await?;
-        last
-      }
+    let Some(Onward { commit, on_branch }) = self.goes_on_at(&repository, &row).await? else {
+      return Err(WorktreeError::BranchGone { branch: row.branch });
     };
+    let git = &self.git;
+    let has_branch = on_branch
+      || self
+        .make_branch_if_free(git, &repository, &row.branch, &commit, &row.mark)
+        .await?;
+    if has_branch && !on_branch {
+      row.branch_mark.clone_from(&row.mark);
+    }
     let top = PathBuf::from(&row.top);
     let beside = top.with_file_name(format!(".new-{}", row.mark));
     let new = beside.to_string_lossy().into_owned();
@@ -811,14 +918,12 @@ impl Worktrees {
       left.into_iter().try_for_each(|own| Ok(folder::clear(&own)?))
     });
     clear.await?;
-    let git = &self.git;
-    let arguments = ["worktree", "add", "--quiet", "--no-checkout", &new, &row.branch];
-    if let Err(error) = git.lines(&repository, &arguments).await {
-      // The branch is in use somewhere else, so this one goes on from the same commit without a branch.
-      tracing::info!(%error, worktree = row.id, "a worktree is connected without its branch");
-      let arguments = ["worktree", "add", "--quiet", "--no-checkout", "--detach", &new, &commit];
-      git.lines(&repository, &arguments).await?;
-    }
+    // If the branch is in use somewhere else, or another one by now, it goes on from the same commit without one.
+    let arguments = match has_branch && !self.is_in_use(&repository, &row.branch).await? {
+      true => vec!["worktree", "add", "--quiet", "--no-checkout", &new, &row.branch],
+      false => vec!["worktree", "add", "--quiet", "--no-checkout", "--detach", &new, &commit],
+    };
+    git.lines(&repository, &arguments).await?;
     let (there, mark) = (top.clone(), row.mark.clone());
     let own = blocking(move || {
       let own = own_of(&beside)?.ok_or_else(|| GitError::fault("the new worktree is not there"))?;
@@ -829,8 +934,13 @@ impl Worktrees {
       folder::clear(&beside)?;
       Ok(own)
     });
-    let worktree = repository.in_worktree(&top, &own.await?);
-    git.lines(&worktree, &["reset", "--quiet"]).await?;
+    let worktree = repository.in_new_worktree(&top, &own.await?);
+    // Not in one go: `reset` would follow the `.git` of each submodule.
+    git.lines(&worktree, &["reset", "--quiet", "--no-refresh"]).await?;
+    let refresh = ["update-index", "-q", "--ignore-submodules", "--refresh"];
+    if let Err(error) = git.lines(&worktree, &refresh).await {
+      tracing::debug!(%error, worktree = row.id, "some files of a worktree are changed");
+    }
     row.last = commit;
     self.save(&row).await?;
     Ok(row)
@@ -853,11 +963,14 @@ impl Worktrees {
     // Somebody may have been quicker, for the chats can be used already.
     let (mut row, _alone) = self.alone(id).await?;
     match row.stage {
-      Stage::Making => self.take_back(row).await.map(drop),
+      Stage::Making => {
+        let repository = Repository::around(&self.git, row.project.as_ref()).await?;
+        self.take_back(Some(&repository), row).await.map(drop)
+      }
       Stage::Left if row.top == row.aside => {
         let repository = Repository::around(&self.git, row.project.as_ref()).await?;
         row.stage = Stage::Making;
-        self.undo(&repository, &row).await?;
+        self.undo(Some(&repository), &row).await?;
         Ok(self.store.write(move |change| table::forget(change, id)).await?)
       }
       Stage::Left => {
@@ -869,9 +982,9 @@ impl Worktrees {
         self.save(&row).await
       }
       Stage::Removing => {
-        let repository = Repository::around(&self.git, row.project.as_ref()).await?;
-        let _door = self.door(&repository).await;
-        self.finish_removing(&repository, &row).await.map(drop)
+        let repository = self.repository_of(&row).await?;
+        let _door = self.door_if(repository.as_ref()).await;
+        self.finish_removing(repository.as_ref(), &row).await.map(drop)
       }
       Stage::Wanted | Stage::Made | Stage::Removed => Ok(()),
     }
@@ -939,8 +1052,24 @@ async fn clear_left(store: Arc<Store>, id: WorktreeId, aside: String) {
 struct Wanted {
   name: String,
   commit: String,
-  /// One that is there already.
-  branch: Option<String>,
+  existing_branch: Option<String>,
+}
+
+struct Onward {
+  commit: String,
+  on_branch: bool,
+}
+
+#[derive(PartialEq, Eq)]
+enum Commits {
+  Elsewhere,
+  OnlyThere,
+}
+
+struct Part {
+  own: PathBuf,
+  /// It need not be there.
+  top: PathBuf,
 }
 
 enum Found {
@@ -971,7 +1100,27 @@ impl From<Refused> for WorktreeError {
   }
 }
 
-/// Its own part of `.git`. `None` if that is gone, or belongs to another folder: whoever copies a worktree has two that name it.
+/// A folder is another worktree if it has another mark, whatever its name.
+fn other_than(top: &Path, mark: &str) -> Result<Option<Found>, GitError> {
+  if top.symlink_metadata().is_err() {
+    return Ok(Some(Found::Gone));
+  }
+  if !folder::is_itself(top) || !top.join(".git").symlink_metadata().is_ok_and(|git| git.is_file()) {
+    return Ok(Some(Found::Replaced));
+  }
+  let Some(own) = own_of(top)? else {
+    return Ok(Some(Found::Forgotten));
+  };
+  let is_ours = fs::read_to_string(own.join(MARK)).is_ok_and(|there| there == mark);
+  Ok((!is_ours).then_some(Found::Replaced))
+}
+
+/// It blocks.
+pub fn is_still(top: &Path, mark: &str) -> bool {
+  matches!(other_than(top, mark), Ok(None))
+}
+
+/// `None` also if that belongs to another folder: whoever copies a worktree has two that name it.
 fn own_of(top: &Path) -> Result<Option<PathBuf>, GitError> {
   let workspace = Workspace::open(top, &[], None)?;
   let own = git_folder(top, |path| workspace.find(&path.to_string_lossy()).ok());
@@ -984,8 +1133,8 @@ fn own_of(top: &Path) -> Result<Option<PathBuf>, GitError> {
 }
 
 fn own_that_names(common: &Path, top: &Path) -> Option<PathBuf> {
-  let mut all = tops(common).into_iter();
-  all.find(|(_, named)| is_same(named, top)).map(|(own, _)| own)
+  let mut all = parts(common).into_iter();
+  all.find(|part| is_same(&part.top, top)).map(|part| part.own)
 }
 
 fn is_same(one: &Path, other: &Path) -> bool {
@@ -996,11 +1145,15 @@ fn small(path: &Path) -> PathBuf {
   path.to_string_lossy().to_lowercase().into()
 }
 
-/// Each worktree of the repository but the first: its own part of `.git`, and its folder, which need not be there.
-fn tops(common: &Path) -> Vec<(PathBuf, PathBuf)> {
+fn parts(common: &Path) -> Vec<Part> {
   let all = fs::read_dir(common.join("worktrees")).into_iter().flatten();
   let all = all.filter_map(|own| Some(own.ok()?.path()));
-  all.filter_map(|own| Some((own.clone(), named_by(&own)?))).collect()
+  all
+    .filter_map(|own| {
+      let top = named_by(&own)?;
+      Some(Part { own, top })
+    })
+    .collect()
 }
 
 fn named_by(own: &Path) -> Option<PathBuf> {

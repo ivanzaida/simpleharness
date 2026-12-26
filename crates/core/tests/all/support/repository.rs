@@ -52,7 +52,6 @@ pub fn commit(folder: &Path, files: &[(&str, &str)]) -> String {
   git(folder, &["rev-parse", "HEAD"])
 }
 
-/// As the runner has it: with a database, and in the project a repository with one commit.
 pub struct Desk {
   pub folder: TempDir,
   pub project: PathBuf,
@@ -67,8 +66,13 @@ impl Desk {
   }
 
   pub async fn at(project: &str) -> Self {
+    Self::with_references(project, "files").await
+  }
+
+  pub async fn with_references(project: &str, kept_as: &str) -> Self {
     let desk = Self::empty(project).await;
-    git(&desk.project, &["init", "--quiet", "--initial-branch=main"]);
+    let kept_as = format!("--ref-format={kept_as}");
+    git(&desk.project, &["init", "--quiet", "--initial-branch=main", &kept_as]);
     commit(
       &desk.project,
       &[
@@ -106,7 +110,7 @@ impl Desk {
     (store, chats, worktrees)
   }
 
-  /// What is left of the runner before it goes away first.
+  /// The database of the one before has to be closed first.
   pub async fn again(&mut self, program: Option<PathBuf>) {
     let (store, chats, worktrees) = Self::runner(self.folder.path(), "other", None).await;
     (self.chats, self.worktrees) = (chats, worktrees);
@@ -176,7 +180,6 @@ impl Desk {
     all.lines().map(str::to_owned).collect()
   }
 
-  /// In `.simpleharness/worktrees`, and what git has for them.
   pub fn left(&self) -> Vec<String> {
     let names = |folder: PathBuf| {
       let all = fs::read_dir(folder).into_iter().flatten();
@@ -200,7 +203,7 @@ pub fn top(row: &Row) -> &Path {
   row.top.as_ref()
 }
 
-/// Stands before the real one. At the first call with `word` in it, it does `then`, and with `is_after` first what git does.
+/// Only the first call with this word is another one.
 pub fn stand_in(folder: &Path, word: &str, then: &str, is_after: bool) -> PathBuf {
   let file = folder.join(format!("git-{word}-{is_after}.cmd"));
   let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())

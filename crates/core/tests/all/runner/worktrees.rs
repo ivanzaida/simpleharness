@@ -21,7 +21,7 @@ use url::Url;
 
 use super::back::{is_quiet, said};
 use super::means;
-use super::near::{Near, near, near_in, until};
+use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, soon, with};
 use super::waiting::{NOT_SENT, number, until_rows};
 use super::{waits_for, writes};
@@ -314,7 +314,6 @@ fn runner_asks_before_a_chat_in_a_worktree_changes_the_project() {
   });
 }
 
-/// The command in one of two folders goes on until the file `go` is there.
 #[test]
 fn runner_lets_changes_wait_by_folder_and_not_by_chat() {
   near(Arc::new(OfSettings), async |near| {
@@ -749,5 +748,126 @@ fn runner_finishes_what_the_one_before_it_was_removing() {
     let removed = |one: &Screen| one.shown(chat).chat.worktree.as_ref().unwrap().stage == Stage::Removed;
     one.until(removed).await;
     assert!(!top.exists());
+  });
+}
+
+#[test]
+fn runner_lets_a_message_wait_until_its_worktree_is_restored() {
+  let folder = tempfile::tempdir().unwrap();
+  let (reached, go) = (folder.path().join("reached"), folder.path().join("go"));
+  let then = format!(
+    "echo 1 > \"{}\"\r\n:wait\r\nif exist \"{}\" goto other\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait",
+    reached.display(),
+    go.display()
+  );
+  let program = stand_in(folder.path(), "reset", &then, false);
+  // It is made without waiting.
+  let once = program.with_extension("once");
+  fs::write(&once, "").unwrap();
+  near_in(folder.path(), with_git(program), async |near| {
+    let mut set = set(near, [Say::text("Here."), Say::text("There.")]).await;
+    let chat = set.begin(Mode::Write).await;
+    set.says(chat, "One").await;
+    let made = set.worktree(chat, Stage::Made).await;
+    set.remove(made.id).await.unwrap();
+    fs::remove_file(&once).unwrap();
+    let restores = asks(&set.one, Ask::RestoreWorktree(made.id));
+    is_there(&reached).await;
+    let says = asks(&set.one, super::screen::say(chat, &set.account, "Two"));
+    assert_eq!(set.look(made.id).await.busy, Some(Busy::Making));
+    fs::write(&go, "").unwrap();
+    assert_eq!(restores.reply().await, Ok(Reply::Done));
+    assert_eq!(says.reply().await, Ok(Reply::Done));
+    set.one.until_ended(chat, 2).await;
+    assert_eq!(set.one.open[&chat].ends(), [Ended::Done, Ended::Done]);
+    assert!(Path::new(&made.folder).join("a.txt").exists());
+  });
+}
+
+#[test]
+fn runner_goes_back_in_no_worktree_of_another_chat() {
+  for by_hand in [false, true] {
+    near(Arc::new(OfSettings), async |near| {
+      let script = [writes("new.txt", "First."), Say::text("Written."), Say::text("Here.")];
+      let mut set = set(near, script).await;
+      let first = set.begin(Mode::Autopilot).await;
+      set.says(first, "Fix tests").await;
+      let made = set.worktree(first, Stage::Made).await;
+      commit(Path::new(&made.folder), &[]);
+      git(&set.folder, &["merge", "--quiet", "--ff-only", "fix-tests"]);
+      if by_hand {
+        git(&set.folder, &["worktree", "remove", &made.folder]);
+        git(&set.folder, &["branch", "--quiet", "--delete", "fix-tests"]);
+      } else {
+        assert_eq!(set.remove(made.id).await, Ok(Reply::WorktreeRemoved(Vec::new())));
+      }
+
+      let second = set.begin(Mode::Autopilot).await;
+      set.says(second, "Fix tests").await;
+      let theirs = set.worktree(second, Stage::Made).await;
+      assert_eq!((&theirs.folder, &theirs.branch), (&made.folder, &made.branch));
+      let theirs = Path::new(&theirs.folder).join("new.txt");
+      assert!(theirs.exists());
+
+      let before = said(&set.one.open[&first])[0];
+      let ask = Ask::FilesOfGoingBack { chat: first, before };
+      let Ok(Reply::FilesOfGoingBack(files)) = set.one.ask(ask).await else {
+        panic!("it is a message")
+      };
+      assert!(files.len() == 1 && files[0].stays(), "{files:?}");
+      let back = Ask::GoBackWithFiles {
+        chat: first,
+        before,
+        files: vec![files[0].path.clone()],
+      };
+      let went = set.one.ask(back).await;
+      assert!(matches!(went, Ok(Reply::WentBackWithFiles { .. })), "{went:?}");
+      assert!(theirs.exists());
+    });
+  }
+}
+
+#[test]
+fn runner_changes_nothing_in_a_folder_that_has_become_another_worktree() {
+  near(Arc::new(OfSettings), async |near| {
+    let script = [
+      waits_for("go", false),
+      writes("lost.txt", "1"),
+      Say::text("It is another one."),
+    ];
+    let mut set = set(near, script).await;
+    let chat = set.begin(Mode::Autopilot).await;
+    set.one.say(chat, &set.account, "One").await;
+    let runs = |one: &Screen| one.open[&chat].tasks.as_ref().is_some_and(|tasks| !tasks.is_empty());
+    set.one.until(runs).await;
+    let made = set.worktree(chat, Stage::Made).await;
+    fs::write(set.folder.join(".git/worktrees/one/simpleharness"), "of another").unwrap();
+    fs::write(Path::new(&made.folder).join("go"), "").unwrap();
+    set.one.until_ended(chat, 1).await;
+    assert!(!Path::new(&made.folder).join("lost.txt").exists());
+  });
+}
+
+#[test]
+fn runner_deletes_a_chat_whose_project_has_lost_its_repository() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, [writes("new.txt", "1"), Say::text("Written.")]).await;
+    let chat = set.begin(Mode::Autopilot).await;
+    set.says(chat, "One").await;
+    let made = set.worktree(chat, Stage::Made).await;
+    fs::remove_dir_all(set.folder.join(".git")).unwrap();
+    let Stand::Forgotten { unseen: Some(unseen) } = set.look(made.id).await.stand else {
+      panic!("nobody can restore it")
+    };
+    let refused = set.one.refused(Ask::Delete(chat)).await;
+    assert_eq!(refused.told.key, "worktree.goes_with_chat");
+    set
+      .one
+      .done(Ask::DeleteWithWorktrees {
+        chat,
+        seen: BTreeMap::from([(made.id, unseen)]),
+      })
+      .await;
+    assert!(!Path::new(&made.folder).exists());
   });
 }

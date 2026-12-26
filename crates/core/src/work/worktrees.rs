@@ -54,8 +54,7 @@ impl Work {
     }
   }
 
-  /// The worktree is made while the message waits in the chat, for that can take minutes. If it cannot be made, the message is
-  /// still there with the reason and can be sent again.
+  /// If the worktree cannot be made, the message is still there with the reason and can be sent again.
   pub(super) async fn say_first(
     &self,
     door: AtDoor,
@@ -121,8 +120,7 @@ impl Work {
     self.rooms.without(&chats, restore).await
   }
 
-  /// The one that goes with the chat, with what the person was shown of it. It is refused if that was nothing. One in which
-  /// another chat works as well stays.
+  /// One in which another chat works as well stays.
   pub(super) async fn goes_with<'a>(
     &self,
     chat: ChatId,

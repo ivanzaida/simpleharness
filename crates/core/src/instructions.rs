@@ -24,7 +24,6 @@ pub struct About<'a> {
   /// The runner's own folder, from which no rules come.
   pub data: Option<&'a Path>,
   pub helper: bool,
-  /// If `folder` is in one.
   pub worktree: Option<Worktree<'a>>,
 }
 

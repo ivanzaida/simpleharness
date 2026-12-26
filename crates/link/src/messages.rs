@@ -120,7 +120,7 @@ pub enum Ask {
     from: Option<String>,
   },
   LookAtWorktree(WorktreeId),
-  /// Its folder goes. Its branch goes too if all of it is on another one.
+  /// Its folder goes. Its branch goes too if the runner has made it and all of it is on another one.
   RemoveWorktree {
     worktree: WorktreeId,
     /// [`Contents::seen`](crate::worktree::Contents::seen).

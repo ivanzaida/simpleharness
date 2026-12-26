@@ -50,14 +50,19 @@ pub struct Rooms {
 
 #[derive(Default)]
 struct Place {
-  /// Of two who want it at the same time, one makes it and the other waits: only one can write its log.
-  room: OnceCell<Arc<Room>>,
+  inside: Mutex<Arc<Inside>>,
   /// Shared by those who begin something in the chat, until it has begun. Whoever ends everything has it alone.
   door: Arc<RwLock<()>>,
   /// Cancelled for all who are at the door when everything is to end. Whoever comes after that gets another one.
   given_up: Mutex<CancellationToken>,
   /// Known before anything can work here, so that it can be stopped without the database.
   project: OnceLock<String>,
+}
+
+#[derive(Default)]
+struct Inside {
+  /// Of two who want it at the same time, one makes it and the other waits: only one can write its log.
+  room: OnceCell<Arc<Room>>,
   going_on: OnceLock<AbortOnDropHandle<()>>,
 }
 
@@ -65,7 +70,7 @@ impl Place {
   /// Also what somebody was just about to begin. Nothing begins for as long as what is given back is held.
   async fn stop(&self, what: What) -> RwLockWriteGuard<'_, ()> {
     std::mem::take(&mut *self.given_up()).cancel();
-    let stop = async || match (self.room.get(), what) {
+    let stop = async || match (self.room(), what) {
       (Some(room), What::Agent) => room.chat().stop().await,
       (Some(room), What::Everything) => room.stop_all().await,
       // Nothing works without a room.
@@ -79,6 +84,14 @@ impl Place {
 
   fn given_up(&self) -> MutexGuard<'_, CancellationToken> {
     locked(&self.given_up)
+  }
+
+  fn inside(&self) -> Arc<Inside> {
+    locked(&self.inside).clone()
+  }
+
+  fn room(&self) -> Option<Arc<Room>> {
+    self.inside().room.get().cloned()
   }
 }
 
@@ -179,10 +192,11 @@ impl Rooms {
       }
       self.make(*chat).await
     };
-    let room = place.room.get_or_try_init(make).await?;
+    let inside = place.inside();
+    let room = inside.room.get_or_try_init(make).await?;
     let going_on = || go_on(room.chat().clone(), Arc::downgrade(place), self.still.clone());
     let going_on = || AbortOnDropHandle::new(tokio::spawn(going_on()));
-    place.going_on.get_or_init(going_on);
+    inside.going_on.get_or_init(going_on);
     work(room, given_up).await
   }
 
@@ -195,7 +209,7 @@ impl Rooms {
   ) -> Result<T, Refusal> {
     let place = self.place(chat);
     let nobody = place.door.write().await;
-    let done = work(place.room.get().map(|room| &**room)).await;
+    let done = work(place.room().as_deref()).await;
     drop(nobody);
     self.clear(chat, &place);
     done
@@ -211,7 +225,7 @@ impl Rooms {
     Ok(())
   }
 
-  /// For a chat whose room takes long, because its worktree has to be made: the message waits in the chat meanwhile.
+  /// The message waits in the chat meanwhile, for a worktree can take minutes.
   pub fn begin_beside(door: AtDoor, chat: Arc<Chat>) {
     tokio::spawn(async move {
       let go_on = async |room: &Room, given_up: &CancellationToken| {
@@ -263,8 +277,7 @@ impl Rooms {
     }
   }
 
-  /// Has the folder that these chats work in for `work` alone. Refused if something goes on in one of them. If it is done, each
-  /// gets a new room, for the folder can be another one then.
+  /// Refused if something goes on in one of them. Each gets a new room after it, for its folder can be another one then.
   pub async fn without<T>(
     &self,
     chats: &[ChatId],
@@ -276,15 +289,17 @@ impl Rooms {
       let mut nobody = Vec::new();
       for (_, place) in &places {
         let door = place.door.try_write().map_err(|_| busy())?;
-        if place.room.get().is_some_and(|room| room.works()) {
+        if place.room().is_some_and(|room| room.works()) {
           return Err(busy());
         }
         *place.given_up() = given_up.clone();
         nobody.push(door);
       }
       let done = work(&given_up).await?;
-      for (chat, _) in &places {
-        self.all().remove(chat);
+      // The place itself stays: somebody may wait at its door already.
+      for (_, place) in &places {
+        let emptied = std::mem::take(&mut *locked(&place.inside));
+        drop(emptied);
       }
       Ok(done)
     };
@@ -335,15 +350,12 @@ impl Rooms {
   }
 
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
-    self.all().get(&chat)?.room.get().cloned()
+    self.all().get(&chat)?.room()
   }
 
   pub fn works(&self) -> bool {
     let places = self.places();
-    places
-      .iter()
-      .filter_map(|place| place.room.get())
-      .any(|room| room.works())
+    places.iter().filter_map(|place| place.room()).any(|room| room.works())
   }
 
   pub async fn stop_all(&self) {
@@ -365,7 +377,7 @@ impl Rooms {
     let mut all = self.all();
     let is_it = all.get(&chat).is_some_and(|there| Arc::ptr_eq(there, place));
     // The list has it, and we do. Nobody else can get it now.
-    if is_it && !place.room.initialized() && Arc::strong_count(place) == 2 {
+    if is_it && place.room().is_none() && Arc::strong_count(place) == 2 {
       all.remove(&chat);
     }
   }
@@ -397,7 +409,7 @@ async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>) {
     if still.while_it_lasts(|| chat.stands_still()) {
       continue;
     }
-    if let Some(room) = place.room.get() {
+    if let Some(room) = place.room() {
       // Why one cannot go is told with it.
       let _ = room.go_on(&given_up).await;
     }

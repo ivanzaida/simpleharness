@@ -18,6 +18,7 @@ use super::path::{Place, Workspace, holds_keys, shortened};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
 use crate::question::{Questions, Who};
+use crate::worktrees;
 
 pub struct Setup {
   pub workspace: PathBuf,
@@ -31,13 +32,17 @@ pub struct Setup {
   pub changes: Changes,
 }
 
+struct Worktree {
+  top: PathBuf,
+  mark: String,
+}
+
 pub struct Desk {
   workspace: Workspace,
   approval: Approval,
   changing: Arc<tokio::sync::Mutex<()>>,
-  /// The same for all chats that work in this folder.
   changing_folder: Arc<tokio::sync::Mutex<()>>,
-  worktree: OnceLock<PathBuf>,
+  worktree: OnceLock<Worktree>,
   log: Mutex<ToolLog>,
   changes: Changes,
 }
@@ -66,13 +71,13 @@ impl Desk {
 
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
   /// and commit it to the branch of the project. So nothing is changed there any more.
-  pub fn works_in_worktree(&self, top: PathBuf) {
-    let _ = self.worktree.set(top);
+  pub fn works_in_worktree(&self, top: PathBuf, mark: String) {
+    let _ = self.worktree.set(Worktree { top, mark });
   }
 
   fn has_its_worktree(&self) -> Result<(), String> {
     match self.worktree.get() {
-      Some(top) if !top.join(".git").is_file() => Err(format!(
+      Some(Worktree { top, mark }) if !worktrees::is_still(top, mark) => Err(format!(
         "The worktree that you work in is gone: `{}`. Somebody has removed or moved it, so nothing was done. Tell the user: \
          they can restore it in the details of this chat.",
         top.display()

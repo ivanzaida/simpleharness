@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::fs::{self, File};
+use std::fs::{File, Metadata};
 use std::io::Read;
 use std::path::Path;
 
@@ -10,6 +10,7 @@ use super::git::{Git, GitError};
 use super::repository::{Repository, blocking};
 use super::table::Row;
 use crate::tools::log::hash;
+use crate::tools::path::Workspace;
 
 const MOST_NAMED: usize = 1000;
 const MOST_COUNTED: usize = 2000;
@@ -18,9 +19,8 @@ const LARGEST_COUNTED: u64 = 1024 * 1024;
 const LETTERS_OF_A_FILTER: &str = "-_";
 
 pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<Contents, GitError> {
-  let mut status = Status::read(git, repository, &[]).await?;
-  let (hidden, unfiltered) = tokio::try_join!(hidden(git, repository), unfiltered(git, repository))?;
-  status.uncommitted.extend(hidden);
+  let index = Index::read(git, repository).await?;
+  let mut status = Status::read(git, repository, &index, None).await?;
   let commits = async {
     let since = format!("{}..HEAD", row.began);
     Ok(
@@ -30,13 +30,15 @@ pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<C
         .unwrap_or(0),
     )
   };
-  let (commits, unmerged, lines) = tokio::try_join!(
+  let (commits, unmerged, lines, unfiltered) = tokio::try_join!(
     commits,
     unmerged(git, repository, &row.branch, status.branch.as_deref()),
-    lines(git, repository, &row.began, &status.new),
+    lines(git, repository, &index, &row.began, &status.new),
+    unfiltered(git, repository),
   )?;
+  status.uncommitted.extend(index.kept_quiet());
   Ok(Contents {
-    seen: seen(&status.uncommitted),
+    seen: seen(&status),
     commit: status.commit.unwrap_or_default(),
     branch: status.branch,
     commits,
@@ -55,18 +57,74 @@ fn names(all: BTreeSet<String>) -> Names {
   }
 }
 
-fn seen(uncommitted: &BTreeSet<String>) -> String {
+fn seen(status: &Status) -> String {
   let mut all = String::new();
-  for name in uncommitted {
-    all.push_str(name);
+  for names in [&status.uncommitted, &status.ignored] {
+    names.iter().for_each(|name| all.extend([name, "\0"]));
     all.push('\0');
   }
   hash(all.as_bytes())
 }
 
+/// `git status` is silent about these. A submodule may have commits that are nowhere else.
+#[derive(Default)]
+pub struct Index {
+  looked_away: Vec<String>,
+  submodules: Vec<String>,
+}
+
+impl Index {
+  pub async fn read(git: &Git, repository: &Repository) -> Result<Self, GitError> {
+    let mut index = Self::default();
+    let add = |line: &str| index.add(line);
+    git.each(repository, &["ls-files", "-v", "--stage"], "", add).await?;
+    index.submodules.dedup();
+    let top = repository.top.clone();
+    blocking(move || {
+      let workspace = Workspace::open(&top, &[], None)?;
+      // Something may be there where nobody looks.
+      let may_be_there = |name: &str| !matches!(look_at(&workspace, name), Ok(None));
+      index.looked_away.retain(|name| may_be_there(name));
+      index.submodules.retain(|name| may_be_there(&format!("{name}/.git")));
+      Ok(index)
+    })
+    .await
+  }
+
+  fn add(&mut self, line: &str) {
+    let Some((about, name)) = line.split_once('\t') else {
+      return;
+    };
+    let (tag, mode) = about.split_once(' ').unwrap_or((about, ""));
+    if mode.starts_with("160000") {
+      self.submodules.push(plain_name(name));
+    } else if tag == "S" || tag.starts_with(|letter: char| letter.is_ascii_lowercase()) {
+      self.looked_away.push(plain_name(name));
+    }
+  }
+
+  /// Even if git is told to ignore them, it asks each what it is at, and so follows its `.git` to wherever that leads.
+  fn without_submodules(&self) -> impl Iterator<Item = String> {
+    self
+      .submodules
+      .iter()
+      .map(|name| format!(":(top,exclude,literal){name}"))
+  }
+
+  fn kept_quiet(self) -> impl Iterator<Item = String> {
+    let submodules = self.submodules.into_iter().map(|name| name + "/");
+    self.looked_away.into_iter().chain(submodules)
+  }
+}
+
+/// No link above it is followed to a share. One in its place is not followed at all.
+fn look_at(workspace: &Workspace, name: &str) -> Result<Option<Metadata>, String> {
+  let (above, last) = name.rsplit_once('/').unwrap_or((".", name));
+  Ok(workspace.find(above)?.full.join(last).symlink_metadata().ok())
+}
+
 #[derive(Debug, Default)]
 pub struct Status {
-  /// `None` before the first one.
   pub commit: Option<String>,
   pub branch: Option<String>,
   pub uncommitted: BTreeSet<String>,
@@ -75,8 +133,10 @@ pub struct Status {
 }
 
 impl Status {
-  /// `only` are paths from the top on, and the word that comes before them.
-  pub async fn read(git: &Git, repository: &Repository, only: &[&str]) -> Result<Self, GitError> {
+  /// What is ignored is only read with all the rest: for a folder nobody wants to know it, and that takes long.
+  pub async fn read(git: &Git, repository: &Repository, index: &Index, only: Option<&str>) -> Result<Self, GitError> {
+    let below = only.map(|only| format!(":(top,literal){only}"));
+    let paths: Vec<_> = below.into_iter().chain(index.without_submodules()).collect();
     let mut arguments = vec![
       "status",
       "--porcelain=v2",
@@ -85,9 +145,15 @@ impl Status {
       "--no-renames",
       "--ignore-submodules=all",
     ];
-    // For a project nobody wants to know what is ignored, and that takes long.
-    arguments.extend(only.is_empty().then_some("--ignored=matching"));
-    arguments.extend(only);
+    arguments.extend([
+      if only.is_some() {
+        "--ignored=no"
+      } else {
+        "--ignored=matching"
+      },
+      "--",
+    ]);
+    arguments.extend(paths.iter().map(String::as_str));
     let mut status = Self::default();
     git.each(repository, &arguments, "", |line| status.add(line)).await?;
     Ok(status)
@@ -124,36 +190,6 @@ fn plain_name(name: &str) -> String {
   quoted.unwrap_or(name).into()
 }
 
-/// What `git status` keeps to itself: files that somebody has told git to look away from, and repositories in this one,
-/// which may have commits that are nowhere else.
-async fn hidden(git: &Git, repository: &Repository) -> Result<Vec<String>, GitError> {
-  let mut looked_away = Vec::new();
-  let mut inner = Vec::new();
-  let mut add = |line: &str| {
-    let Some((about, name)) = line.split_once('\t') else {
-      return;
-    };
-    let (tag, mode) = about.split_once(' ').unwrap_or((about, ""));
-    let name = plain_name(name);
-    if mode.starts_with("160000") {
-      inner.push(name);
-    } else if tag == "S" || tag.starts_with(|letter: char| letter.is_ascii_lowercase()) {
-      looked_away.push(name);
-    }
-  };
-  git
-    .each(repository, &["ls-files", "-v", "--stage"], "", &mut add)
-    .await?;
-  let top = repository.top.clone();
-  blocking(move || {
-    looked_away.retain(|name| top.join(name).symlink_metadata().is_ok());
-    inner.retain(|name| top.join(name).join(".git").symlink_metadata().is_ok());
-    let inner = inner.into_iter().map(|name| name + "/");
-    Ok(looked_away.into_iter().chain(inner).collect())
-  })
-  .await
-}
-
 async fn unmerged(git: &Git, repository: &Repository, own: &str, now: Option<&str>) -> Result<u64, GitError> {
   let branch = format!("refs/heads/{own}");
   let without = [Some(own), now].into_iter().flatten();
@@ -164,9 +200,16 @@ async fn unmerged(git: &Git, repository: &Repository, own: &str, now: Option<&st
   git.count(repository, &arguments).await
 }
 
-async fn lines(git: &Git, repository: &Repository, began: &str, new: &[String]) -> Result<Option<Lines>, GitError> {
+async fn lines(
+  git: &Git,
+  repository: &Repository,
+  index: &Index,
+  began: &str,
+  new: &[String],
+) -> Result<Option<Lines>, GitError> {
   let mut lines = Lines::default();
-  let arguments = [
+  let without: Vec<_> = index.without_submodules().collect();
+  let mut arguments = vec![
     "diff-index",
     "--numstat",
     "--no-ext-diff",
@@ -176,6 +219,7 @@ async fn lines(git: &Git, repository: &Repository, began: &str, new: &[String]) 
     began,
     "--",
   ];
+  arguments.extend(without.iter().map(String::as_str));
   let add = |line: &str| {
     let mut counts = line.splitn(3, '\t');
     // A file that is no text has a dash there.
@@ -235,15 +279,23 @@ async fn unfiltered(git: &Git, repository: &Repository) -> Result<Vec<Unfiltered
     git
       .each(repository, &arguments, &numbers, |line| sizes.push(line.parse().ok()))
       .await?;
-    let top = &repository.top;
-    let is_as_kept = |name: &str, size: Option<u64>| {
-      let there = fs::metadata(top.join(plain_name(name)));
-      size.is_some() && there.map(|there| there.len()).ok() == size
-    };
-    let files = names.iter().zip(sizes).filter(|(name, size)| is_as_kept(name, *size));
+    let (top, names) = (
+      repository.top.clone(),
+      names.into_iter().map(plain_name).collect::<Vec<_>>(),
+    );
+    let as_kept = blocking(move || {
+      let workspace = Workspace::open(&top, &[], None)?;
+      let length = |name: &str| Some(look_at(&workspace, name).ok()??.len());
+      let files = names.iter().zip(sizes);
+      Ok(
+        files
+          .filter(|(name, size)| size.is_some() && length(name) == *size)
+          .count(),
+      )
+    });
     found.push(Unfiltered {
       filter: filter.clone(),
-      files: files.count() as u64,
+      files: as_kept.await? as u64,
     });
   }
   found.retain(|unfiltered| unfiltered.files > 0);

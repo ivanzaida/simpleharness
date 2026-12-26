@@ -33,7 +33,7 @@ pub fn of(title: &str, chat: u64) -> String {
   }
 }
 
-/// A device of Windows, the `HEAD` of git in small letters, or what git could take for the number of a commit.
+/// Four letters are enough for git to take them for the number of a commit.
 fn means_something_else(name: &str) -> bool {
   let is_port = |port: &str| name.strip_prefix(port).is_some_and(|number| number.len() == 1);
   let is_number = name.len() >= 4 && name.bytes().all(|letter| letter.is_ascii_hexdigit());
@@ -43,8 +43,7 @@ fn means_something_else(name: &str) -> bool {
 pub struct Taken(HashSet<String>);
 
 impl Taken {
-  /// By the whole names of the branches and tags, here and on other computers. For Windows, two that differ only in their
-  /// letter case are one file.
+  /// For Windows, two that differ only in their letter case are one file.
   pub fn by<'a>(references: impl IntoIterator<Item = &'a str>) -> Self {
     let names = references.into_iter().filter_map(|reference| {
       let name = reference.strip_prefix("refs/")?;

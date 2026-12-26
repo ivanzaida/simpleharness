@@ -1,5 +1,5 @@
-//! Finds a repository and looks through all by which git could be led to the server of a stranger, or run something of
-//! theirs. Windows sends the sign-in of the person as soon as a path on a share is looked at, so nobody may look first.
+//! Windows sends the sign-in of the person as soon as a path on a share is looked at. So whatever could lead git to one is looked
+//! through before git is asked anything.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -11,23 +11,29 @@ use super::git::{Git, GitError};
 use crate::instructions::project::{beginning, git_folder, git_line, is_repository};
 use crate::tools::path::{Place, Workspace, plain};
 
-/// So deep git follows one from another.
+/// Git follows them no deeper.
 const MOST_ALTERNATES: usize = 6;
 const LONGEST_ALTERNATES: usize = 1024 * 1024;
 /// More than anybody has, and each goes into the environment of git.
 const MOST_TAKEN_AWAY: usize = 1000;
 const MOST_SETTINGS_FILES: usize = 100;
+/// Of all settings of git 2.56 these are the paths that our commands follow, beside each `include`.
+const PLACES: [&str; 4] = [
+  "core.worktree",
+  "core.excludesfile",
+  "core.attributesfile",
+  "diff.orderfile",
+];
+/// Git looks whether such a path is there as soon as it reads the setting, also if a later one takes its place.
+const OPTIONAL: &str = ":(optional)";
+const OF_GIT: &str = "%(prefix)/";
 
 #[derive(Clone, Debug)]
 pub struct Repository {
-  /// As people write it, like all others here. It is a worktree or the project's own folder.
   pub top: PathBuf,
-  /// Its own part of `.git`, and that which it shares with the others.
   pub own: PathBuf,
   pub common: PathBuf,
-  /// By name, the settings that would run a program, each with what turns it off.
   pub taken_away: Vec<(String, String)>,
-  /// Of all that makes other files of those that git keeps, such as `lfs`.
   pub filters: Vec<String>,
 }
 
@@ -78,8 +84,7 @@ impl Repository {
     Ok(repository)
   }
 
-  /// For a worktree of it that we have made just now.
-  pub fn in_worktree(&self, top: &Path, own: &Path) -> Self {
+  pub fn in_new_worktree(&self, top: &Path, own: &Path) -> Self {
     Self {
       top: top.into(),
       own: own.into(),
@@ -106,16 +111,17 @@ impl Repository {
         let is_on = value.as_ref().is_none_or(|value| is_yes(value));
         let value = value.unwrap_or_default();
         let is_include = (name.starts_with("include.") || name.starts_with("includeif.")) && name.ends_with(".path");
-        let is_place = ["core.worktree", "core.excludesfile", "core.attributesfile"].contains(&&*name);
+        let is_place = PLACES.contains(&&*name) || value.starts_with(OPTIONAL);
+        let begins_at = if name == "core.worktree" { &self.own } else { &self.top };
         // A condition can hold for a worktree that does not hold here, so each counts.
-        if is_include && let Some(path) = in_full(&value, folder) {
-          open.push(looked.goes_to(&file, &path)?);
-        } else if is_place && let Some(path) = in_full(&value, &self.own) {
-          looked.goes_to(&file, &path)?;
+        if is_include && let Some(path) = looked.named(&file, &value, folder)? {
+          open.push(path);
+        } else if is_place {
+          looked.named(&file, &value, begins_at)?;
         } else if name == "extensions.refstorage"
           && let Some((_, payload)) = value.split_once("://")
         {
-          looked.goes_to(&file, &self.own.join(payload))?;
+          looked.goes_to(&file, &self.common.join(payload))?;
         } else if name == "core.bare" && file == self.common.join("config") {
           is_bare = is_on;
         }
@@ -125,6 +131,8 @@ impl Repository {
     if is_bare && self.own == self.common {
       return Err(GitError::Bare);
     }
+    // The next one says nothing if this is no whole repository.
+    git.lines(self, &["rev-parse", "--git-dir"]).await?;
     // Also those of the person: theirs need not run without a question either, and some ask a server.
     names.extend(git.lines(self, &["config", "--list", "--name-only"]).await?);
     let (taken_away, filters) = taken_away(&names);
@@ -138,17 +146,6 @@ impl Repository {
 
 fn is_yes(value: &str) -> bool {
   ["true", "yes", "on", "1"].contains(&&*value.to_lowercase())
-}
-
-/// `None` for what is empty or within the folder of git itself.
-fn in_full(value: &str, folder: &Path) -> Option<PathBuf> {
-  if value.is_empty() || value.starts_with("%(prefix)") {
-    return None;
-  }
-  match value.strip_prefix("~/") {
-    Some(own) => Some(std::env::home_dir()?.join(own.trim_start_matches(['/', '\\']))),
-    None => Some(folder.join(value)),
-  }
 }
 
 fn taken_away(names: &BTreeSet<String>) -> (Vec<(String, String)>, Vec<String>) {
@@ -173,9 +170,15 @@ fn taken_away(names: &BTreeSet<String>) -> (Vec<(String, String)>, Vec<String>) 
   (taken_away, filters)
 }
 
+/// For what follows on the folder of git or of the person. An absolute path git would take as it is there, and with `..` one could go
+/// from there to a link of the repository.
+fn stays_below(path: &str) -> bool {
+  let mut names = path.split(['/', '\\']);
+  !path.starts_with(['/', '\\']) && names.all(|name| name != ".." && !name.contains(':'))
+}
+
 struct Looked {
   top: PathBuf,
-  /// Follows a path and says whether it leads to a share that is not the one of the project.
   workspace: Workspace,
 }
 
@@ -192,12 +195,30 @@ impl Looked {
   }
 
   fn goes_to(&self, file: &Path, path: &Path) -> Result<PathBuf, GitError> {
-    match self.find(path) {
-      Ok(place) => Ok(plain(&place.full).into()),
-      Err(_) => Err(GitError::OnTheNetwork {
-        file: file.strip_prefix(&self.top).unwrap_or(file).display().to_string(),
-      }),
+    let place = self.find(path).map_err(|_| self.leads_away(file))?;
+    Ok(plain(&place.full).into())
+  }
+
+  fn leads_away(&self, file: &Path) -> GitError {
+    GitError::OnTheNetwork {
+      file: file.strip_prefix(&self.top).unwrap_or(file).display().to_string(),
     }
+  }
+
+  /// `None` for what is empty or in the folder of git itself.
+  fn named(&self, file: &Path, value: &str, begins_at: &Path) -> Result<Option<PathBuf>, GitError> {
+    let value = value.strip_prefix(OPTIONAL).unwrap_or(value);
+    let path = match (value.strip_prefix(OF_GIT), value.strip_prefix("~/")) {
+      (Some(path), _) if stays_below(path) => return Ok(None),
+      (_, Some(path)) if stays_below(path) => std::env::home_dir().map(|home| home.join(path)),
+      (Some(_), _) | (_, Some(_)) => None,
+      _ if value.is_empty() => return Ok(None),
+      // Git takes one without a drive from the drive that it works on.
+      _ if value.starts_with(['/', '\\']) => Some(self.top.join(value)),
+      _ => Some(begins_at.join(value)),
+    };
+    let path = path.ok_or_else(|| self.leads_away(file))?;
+    self.goes_to(file, &path).map(Some)
   }
 
   fn follow_links(&self, folders: [&PathBuf; 2]) -> Result<(), GitError> {

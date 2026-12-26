@@ -108,7 +108,11 @@ pub enum Stand {
   /// Something else lies there by now, which is left as it is.
   Replaced,
   /// Its files are there, but git has forgotten it.
-  Forgotten,
+  Forgotten {
+    /// `None` if it can be restored, and then it is not removed before that. Otherwise all that is in it goes, and nobody can say
+    /// what of that is not committed. Whoever has it removed all the same gives this back as [`Contents::seen`].
+    unseen: Option<String>,
+  },
   Unknown(Obstacle),
 }
 
@@ -129,8 +133,8 @@ pub struct Contents {
   pub ignored: Names,
   /// These are in it as git keeps them, for a program has to make the real files of them, and none is run without asking.
   pub unfiltered: Vec<Unfiltered>,
-  /// Stands for all that is not committed. Whoever has it removed gives this back, and is refused if something has been added
-  /// that the person was not told of.
+  /// Stands for all that is not committed, with what is ignored. Whoever has it removed gives this back, and is refused if something
+  /// has been added that the person was not told of.
   pub seen: String,
 }
 
