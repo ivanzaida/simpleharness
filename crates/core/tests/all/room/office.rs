@@ -260,6 +260,7 @@ impl Office {
     let folder = tempfile::tempdir().unwrap();
     let path = |path: &str| folder.path().join(path);
     fs::create_dir(path("app")).unwrap();
+    fs::create_dir(path("data")).unwrap();
     for (file, text) in files {
       fs::create_dir_all(path(file).parent().unwrap()).unwrap();
       fs::write(path(file), text).unwrap();

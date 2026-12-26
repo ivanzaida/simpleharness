@@ -2,6 +2,7 @@
 //! has allowed "in this chat" is known nowhere else, nor what a command has printed.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use futures_util::future::join_all;
@@ -71,7 +72,7 @@ impl Place {
   async fn stop(&self, what: What) -> RwLockWriteGuard<'_, ()> {
     std::mem::take(&mut *self.given_up()).cancel();
     let stop = async || match (self.room(), what) {
-      (Some(room), What::Agent) => room.chat().stop().await,
+      (Some(room), What::Agent) => room.stop().await,
       (Some(room), What::Everything) => room.stop_all().await,
       // Nothing works without a room.
       (None, _) => {}
@@ -112,7 +113,7 @@ impl Drop for AtDoor {
 
 #[derive(Clone, Copy)]
 enum What {
-  /// Its helper ends with it. Commands in the background go on.
+  /// Its helpers end with it, those in the background too. What it has in the background itself goes on.
   Agent,
   Everything,
 }
@@ -350,6 +351,15 @@ impl Rooms {
     self.commands.borrow().0.get(&chat).map_or(0, |tasks| running(tasks))
   }
 
+  /// In this folder or below it.
+  pub fn running_in(&self, chat: ChatId, folder: &Path) -> u32 {
+    let small = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let folder = small(folder);
+    let is_there = |task: &&Task| !task.state.is_over() && small(task.folder.as_ref()).starts_with(&folder);
+    let tasks = self.commands.borrow().of(chat);
+    tasks.iter().filter(is_there).count() as u32
+  }
+
   pub fn there(&self, chat: ChatId) -> Option<Arc<Room>> {
     self.all().get(&chat)?.room()
   }
@@ -392,7 +402,7 @@ impl Rooms {
   }
 }
 
-fn busy() -> Refusal {
+pub(super) fn busy() -> Refusal {
   refused(told!("worktree.busy"))
 }
 

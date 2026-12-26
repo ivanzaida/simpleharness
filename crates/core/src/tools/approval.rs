@@ -1,5 +1,5 @@
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -11,6 +11,7 @@ use simpleharness_link::later::Times;
 use simpleharness_link::server::ServerPlace;
 use simpleharness_link::visible::{name_written_out, written_out};
 use simpleharness_link::wire::LONGEST;
+use tokio::sync::watch;
 use url::Url;
 
 use super::ToolCall;
@@ -77,6 +78,14 @@ impl Need {
     match self {
       Self::Read(place) | Self::Change(place) => Some(place),
       _ => None,
+    }
+  }
+
+  pub(super) fn seen_from(&self, workspace: &Workspace) -> Self {
+    match self {
+      Self::Read(place) => Self::Read(workspace.sees(place)),
+      Self::Change(place) => Self::Change(workspace.sees(place)),
+      need => need.clone(),
     }
   }
 
@@ -462,11 +471,32 @@ fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
   offers
 }
 
+/// A folder is not in here but in the [`Workspace`].
+#[derive(Clone)]
+pub struct Kept {
+  grant: Grant,
+  asked_in: PathBuf,
+}
+
+impl Kept {
+  /// A command is allowed in the same folder. For a helper with a worktree that is the same one in there: else the person would be
+  /// asked for each of them.
+  fn covers(&self, called: &str, looked: &Looked, root: &Path) -> bool {
+    let here = |folder: &Path| Some(root.join(folder.strip_prefix(&self.asked_in).ok()?));
+    match &self.grant {
+      Grant::Command { command, shell, folder } if let Some(folder) = here(folder) => {
+        let (command, shell) = (command.clone(), shell.clone());
+        self.grant.covers(called, looked) || Grant::Command { command, shell, folder }.covers(called, looked)
+      }
+      grant => grant.covers(called, looked),
+    }
+  }
+}
+
 pub struct Approval {
   mode: Mutex<Mode>,
   wants_plan: AtomicBool,
-  /// A folder is not in here but in the [`Workspace`].
-  grants: Mutex<Vec<Grant>>,
+  grants: watch::Sender<Vec<Kept>>,
   questions: Questions,
 }
 
@@ -482,7 +512,7 @@ impl Approval {
     Self {
       mode: Mutex::new(mode),
       wants_plan: AtomicBool::new(false),
-      grants: Mutex::default(),
+      grants: watch::Sender::default(),
       questions,
     }
   }
@@ -496,6 +526,10 @@ impl Approval {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
   }
 
+  pub(crate) fn wants_plan(&self) -> bool {
+    self.wants_plan.load(Ordering::SeqCst)
+  }
+
   /// The mode stays as it is, and counts again after that.
   pub fn set_wants_plan(&self, wants: bool) {
     self.wants_plan.store(wants, Ordering::SeqCst);
@@ -503,7 +537,7 @@ impl Approval {
 
   /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
-    if self.wants_plan.load(Ordering::SeqCst) && !plan_first::only_reads(call, needs) {
+    if self.wants_plan() && !plan_first::only_reads(call, needs) {
       return Verdict::Refuses(plan_first::REFUSED);
     }
     let mode = self.mode();
@@ -513,14 +547,24 @@ impl Approval {
     let looked = look_at(needs);
     let asking: Vec<_> = looked.iter().filter(|looked| looked.asks(mode)).collect();
     let mut open = asking.clone();
-    let grants = self.grants.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    open.retain(|looked| !grants.iter().any(|grant| grant.covers(&call.tool, looked)));
+    let grants = self.grants.borrow().clone();
+    let root = workspace.root();
+    open.retain(|looked| !grants.iter().any(|grant| grant.covers(&call.tool, looked, root)));
     if !open.is_empty() {
       return Verdict::Asks(offers(workspace, &call.tool, &open));
     }
     let in_new_folder = |need: &Need| need.place().is_some_and(|place| workspace.is_newly_trusted(place));
     let earlier = !asking.is_empty() || needs.iter().any(in_new_folder);
     Verdict::Runs(if earlier { Decided::Earlier } else { Decided::Mode(mode) })
+  }
+
+  /// A question that is there already stays when somebody changes only the mode.
+  pub(super) fn is_granted(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> bool {
+    self.mode() != Mode::Autopilot && matches!(self.verdict(workspace, call, needs), Verdict::Runs(_))
+  }
+
+  pub(super) fn granting(&self) -> watch::Receiver<Vec<Kept>> {
+    self.grants.subscribe()
   }
 
   /// What else they allow with it comes back, and does not hold before the caller keeps it.
@@ -534,7 +578,8 @@ impl Approval {
     }
   }
 
-  pub(super) fn keep(&self, grant: Grant) {
-    self.grants.lock().unwrap_or_else(PoisonError::into_inner).push(grant);
+  pub(super) fn keep(&self, grant: Grant, workspace: &Workspace) {
+    let asked_in = workspace.root().to_owned();
+    self.grants.send_modify(|grants| grants.push(Kept { grant, asked_in }));
   }
 }

@@ -38,6 +38,7 @@ mod changes;
 mod compacting;
 mod copy;
 mod database;
+mod helpers;
 mod history;
 mod keeper;
 mod kind;
@@ -58,6 +59,7 @@ pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
+pub(crate) use helpers::{Again, MailOfHelpers, Retold};
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
@@ -65,7 +67,6 @@ pub use list::{Happened, ListNews, ListWatch, Listener};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
-pub(crate) use woken::MailOfHelpers;
 pub(crate) use woken::TABLES as UNTOLD;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
@@ -373,6 +374,18 @@ impl Chat {
 
   pub fn works(&self) -> bool {
     self.shared.state().works()
+  }
+
+  pub fn has_helpers_at_work(&self) -> bool {
+    self.shared.state().has_helpers()
+  }
+
+  pub fn is_asking(&self, helper: u32) -> bool {
+    self.shared.state().is_asking(helper)
+  }
+
+  pub fn hears_the_person(&self) {
+    self.shared.change(State::hears_the_person);
   }
 
   /// What is asked while no turn runs is dropped, which means no.

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::pending;
+use std::iter;
 use std::sync::{Arc, Weak};
 
 use futures_util::StreamExt;
@@ -274,7 +275,7 @@ impl Keeper {
         self.next_news = Some(helped);
         return Some(call);
       }
-      self.shared.append(What::Helped(helped));
+      self.shared.append_helped(helped);
     }
     None
   }
@@ -529,13 +530,13 @@ impl Keeper {
     while let Ok(news) = self.changes.try_recv() {
       self.tell_change(news).await;
     }
-    // Whoever asked in this turn no longer has to know. A question that is dropped means no.
-    while self.questions.try_recv().is_ok() {}
+    // Whoever asked in this turn no longer has to know, but a helper can go on. A question that is dropped means no.
+    let asked: Vec<_> = iter::from_fn(|| self.questions.try_recv().ok()).collect();
     self.shared.change(|state| {
       session.into_iter().for_each(|session| state.remember(session));
       state.end(ended);
     });
-    self.waiting.clear();
+    asked.into_iter().for_each(|question| self.ask(question));
   }
 
   fn ask(&mut self, question: Question) {
@@ -570,8 +571,9 @@ impl Keeper {
     let (answer, answered) = oneshot::channel();
     let who = asked.who.clone();
     let number = self.shared.change(|state| {
+      let (is_at_work, helper) = (state.is_at_work(&who), who.helper);
       let new = What::Asked { who, question }.into();
-      state.turn.is_some().then(|| state.ask(new, waiting(answer)))
+      is_at_work.then(|| state.ask(helper, new, waiting(answer)))
     });
     // It is from a turn that was stopped, and dropped here.
     let Some(number) = number else { return };

@@ -325,6 +325,10 @@ impl Work {
         let look = while_there(window, self.look_at_worktree(worktree));
         return look.await.map(|look| Reply::Worktree(Box::new(look)));
       }
+      Ask::WorktreesOfChat(chat) => {
+        let looks = while_there(window, self.worktrees_of_chat(chat));
+        return looks.await.map(Reply::WorktreesOfChat);
+      }
       Ask::RemoveWorktree { worktree, seen } => {
         let branches = self.remove_worktree(worktree, &seen).await?;
         return Ok(Reply::WorktreeRemoved(branches));
@@ -515,8 +519,12 @@ impl Work {
       }
       Ask::StopHelper { chat, helper } => {
         if let Some(room) = self.rooms.there(chat) {
-          room.helpers().stop(helper);
+          room.stop_helper(helper).await;
         }
+      }
+      Ask::GoOnHelper { chat, helper, with } => {
+        let go_on = async |room: &Room, _: &CancellationToken| room.go_on_helper(helper, with.as_ref()).await;
+        self.rooms.begin(chat, go_on).await?;
       }
       Ask::StopTask { chat, task } => {
         if let Some(room) = self.rooms.there(chat) {
@@ -587,8 +595,6 @@ impl Work {
 
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
       Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
-
-      Ask::GoOnHelper { .. } | Ask::WorktreesOfChat(_) => return Err(room::refusal::fault()),
 
       Ask::StopAll => self.stop_everything(window).await,
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
@@ -688,7 +694,11 @@ impl Work {
     self.goes_with(chat, &seen).await?;
     let delete = async || {
       chats.chat(chat).await?.stop().await;
-      if let Some((worktree, seen)) = self.goes_with(chat, &seen).await? {
+      let go = self.goes_with(chat, &seen).await?;
+      for (worktree, seen) in &go {
+        worktrees.can_go(*worktree, seen).await?;
+      }
+      for (worktree, seen) in go {
         worktrees.remove(worktree, seen).await?;
       }
       // First, for once the chat is gone nobody knows any more which ones were its.
@@ -752,6 +762,7 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
       | Ask::SendNow { .. }
       | Ask::TellNow { .. }
       | Ask::TryAgain { .. }
+      | Ask::GoOnHelper { .. }
       | Ask::Plan { .. }
       | Ask::ChangePlanned { .. }
   )

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use futures_util::future::join_all;
 use serde_json::Value;
 use simpleharness_core::agent::{Steps, Turn};
 use simpleharness_core::event::{Step, SumsUp, Usage};
@@ -85,26 +86,41 @@ impl<'a> Scene<'a> {
   }
 
   pub async fn call(&mut self, tool: &str, arguments: Value) -> ToolAnswer {
-    self.calls += 1;
+    let answers = self.call_at_once(tool, vec![arguments]).await;
+    answers.into_iter().next().expect("each call has an answer")
+  }
+
+  pub async fn call_at_once(&mut self, tool: &str, all: Vec<Value>) -> Vec<ToolAnswer> {
     self.spoke = false;
-    let call = ToolCall {
-      id: format!("call-{}", self.calls),
-      tool: tool.into(),
-      arguments,
+    let mut calls = Vec::new();
+    for arguments in all {
+      self.calls += 1;
+      let call = ToolCall {
+        id: format!("call-{}", self.calls),
+        tool: tool.into(),
+        arguments,
+      };
+      let asked = tokens(&call.arguments.to_string());
+      self.used.output += asked;
+      self.tokens += TOKENS_OF_A_CALL + asked;
+      self.steps.send(Step::ToolCall(call.clone())).await;
+      calls.push(call);
+    }
+    let run = async |call: ToolCall| {
+      let id = call.id.clone();
+      let answer = self.tools.call(self.name, call).await;
+      let result = Step::ToolResult {
+        id,
+        answer: answer.clone(),
+      };
+      self.steps.send(result).await;
+      answer
     };
-    let (id, asked) = (call.id.clone(), call.arguments.to_string());
-    self.steps.send(Step::ToolCall(call.clone())).await;
-    let answer = self.tools.call(self.name, call).await;
-    let result = Step::ToolResult {
-      id,
-      answer: answer.clone(),
-    };
-    self.steps.send(result).await;
-    self.used.output += tokens(&asked);
-    self.tokens += TOKENS_OF_A_CALL + tokens(&asked) + tokens(&answer.text);
+    let answers = join_all(calls.into_iter().map(run)).await;
+    self.tokens += answers.iter().map(|answer| tokens(&answer.text)).sum::<u64>();
     self.tell_tokens().await;
     self.hear().await;
-    answer
+    answers
   }
 
   async fn hear(&mut self) {

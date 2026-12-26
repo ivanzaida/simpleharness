@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
+use futures_util::future::join_all;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Listed, Message, Now};
+use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::settings::Change;
 use simpleharness_link::told;
@@ -10,8 +12,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
 use super::room::{begun, kit, pictures};
-use super::rooms::{AtDoor, Rooms};
+use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
+use crate::worktrees::of_helpers::OfHelper;
+use crate::worktrees::table::Row;
 
 pub fn is_to_be_made(chat: &Listed) -> bool {
   let worktree = chat.worktree.as_deref();
@@ -77,26 +81,40 @@ impl Work {
     let worktrees = &self.parts.worktrees;
     let row = worktrees.row(id).await?;
     let stand = worktrees.stand(&row).await?;
-    let chats = worktrees.chats(id).await?;
     Ok(Look {
-      busy: self.busy(row.shown().stage, &chats).await?,
+      busy: self.busy(&row).await?,
       worktree: row.shown(),
       stand,
-      chats,
+      chats: worktrees.chats(id).await?,
     })
   }
 
-  async fn busy(&self, stage: Stage, chats: &[ChatId]) -> Result<Option<Busy>, Refusal> {
+  async fn busy(&self, row: &Row) -> Result<Option<Busy>, Refusal> {
+    let Parts { chats, worktrees, .. } = &*self.parts;
     let (mut works, mut waits, mut commands) = (false, false, 0);
-    for chat in chats {
-      match self.parts.chats.listed(*chat).await?.now {
-        Now::Working => works = true,
-        Now::Waiting => waits = true,
-        Now::Idle => {}
+    let of_helpers = worktrees.helpers_with(row.id).await?;
+    for chat in worktrees.chats(row.id).await? {
+      let listed = chats.listed(chat).await?;
+      if listed.worktree.is_some_and(|own| own.id == row.id) {
+        works |= listed.now == Now::Working;
+        waits |= listed.now == Now::Waiting;
+        commands += self.rooms.running(chat);
+        continue;
       }
-      commands += self.rooms.running(*chat);
+      commands += self.rooms.running_in(chat, row.top.as_ref());
+      let Some(room) = self.rooms.there(chat) else { continue };
+      let own = of_helpers.iter().filter(|own| own.chat == chat);
+      for helper in own
+        .filter_map(|own| own.helper)
+        .filter(|helper| room.helpers().is_at_work(*helper))
+      {
+        match room.chat().is_asking(helper) {
+          true => waits = true,
+          false => works = true,
+        }
+      }
     }
-    Ok(match (stage, works, waits, commands) {
+    Ok(match (row.shown().stage, works, waits, commands) {
       (Stage::Making, ..) => Some(Busy::Making),
       (_, true, ..) => Some(Busy::Working),
       (_, _, true, _) => Some(Busy::WaitsForPerson),
@@ -105,19 +123,62 @@ impl Work {
     })
   }
 
-  pub(super) async fn remove_worktree(&self, id: WorktreeId, seen: &str) -> Result<Vec<String>, Refusal> {
+  /// Refused if somebody works in it. Nobody begins there until `work` is done.
+  async fn with_nobody_in<T>(
+    &self,
+    id: WorktreeId,
+    work: impl AsyncFnOnce(&CancellationToken) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
     let worktrees = &self.parts.worktrees;
-    let chats = worktrees.chats(id).await?;
-    let remove = async |_: &CancellationToken| Ok(worktrees.remove(id, seen).await?);
-    self.rooms.without(&chats, remove).await
+    let of_helpers = worktrees.helpers_with(id).await?;
+    if of_helpers.is_empty() {
+      return self.rooms.without(&worktrees.chats(id).await?, work).await;
+    }
+    let mut held = Vec::new();
+    for OfHelper { chat, helper, .. } in of_helpers {
+      if let (Some(room), Some(helper)) = (self.rooms.there(chat), helper) {
+        held.push(room.helpers().hold(helper).ok_or_else(busy)?);
+      }
+    }
+    match self.busy(&worktrees.row(id).await?).await? {
+      Some(Busy::Making) | None => work(&CancellationToken::new()).await,
+      Some(_) => Err(busy()),
+    }
+  }
+
+  pub(super) async fn remove_worktree(&self, id: WorktreeId, seen: &str) -> Result<Vec<String>, Refusal> {
+    let remove = async |_: &CancellationToken| Ok(self.parts.worktrees.remove(id, seen).await?);
+    self.with_nobody_in(id, remove).await
   }
 
   pub(super) async fn restore_worktree(&self, id: WorktreeId) -> Result<(), Refusal> {
     let worktrees = &self.parts.worktrees;
     kit::is_there(&worktrees.row(id).await?.project)?;
-    let chats = worktrees.chats(id).await?;
     let restore = async |given_up: &CancellationToken| Ok(worktrees.restore(id, given_up).await.map(drop)?);
-    self.rooms.without(&chats, restore).await
+    self.with_nobody_in(id, restore).await
+  }
+
+  pub(super) async fn worktrees_of_chat(&self, chat: ChatId) -> Result<Vec<WorktreeOfChat>, Refusal> {
+    let all = self.all_of_chat(chat).await?.into_iter();
+    let looks = all.map(async |(helper, id)| {
+      let look = self.look_at_worktree(id).await?;
+      Ok(WorktreeOfChat { helper, look })
+    });
+    join_all(looks).await.into_iter().collect()
+  }
+
+  /// Without those that were never made or are gone.
+  async fn all_of_chat(&self, chat: ChatId) -> Result<Vec<(Option<u32>, WorktreeId)>, Refusal> {
+    let Parts { chats, worktrees, .. } = &*self.parts;
+    let own = chats.listed(chat).await?.worktree.map(|own| (None, own.id));
+    let of_helpers = worktrees.of_helpers(chat).await?.into_iter();
+    let mut there = Vec::new();
+    for (helper, id) in own.into_iter().chain(of_helpers.map(|own| (own.helper, own.worktree))) {
+      if matches!(worktrees.row(id).await?.shown().stage, Stage::Making | Stage::Made) {
+        there.push((helper, id));
+      }
+    }
+    Ok(there)
   }
 
   /// One in which another chat works as well stays.
@@ -125,18 +186,14 @@ impl Work {
     &self,
     chat: ChatId,
     seen: &'a BTreeMap<WorktreeId, String>,
-  ) -> Result<Option<(WorktreeId, &'a str)>, Refusal> {
-    let Parts { chats, worktrees, .. } = &*self.parts;
-    let Some(worktree) = chats.listed(chat).await?.worktree else {
-      return Ok(None);
-    };
-    let is_there = matches!(worktree.stage, Stage::Making | Stage::Made);
-    if !is_there || worktrees.chats(worktree.id).await?.len() > 1 {
-      return Ok(None);
+  ) -> Result<Vec<(WorktreeId, &'a str)>, Refusal> {
+    let mut go = Vec::new();
+    for (_, id) in self.all_of_chat(chat).await? {
+      if self.parts.worktrees.chats(id).await?.len() == 1 {
+        let seen = seen.get(&id).ok_or_else(|| refused(told!("worktree.goes_with_chat")))?;
+        go.push((id, seen.as_str()));
+      }
     }
-    match seen.get(&worktree.id) {
-      Some(seen) => Ok(Some((worktree.id, seen))),
-      None => Err(refused(told!("worktree.goes_with_chat"))),
-    }
+    Ok(go)
   }
 }

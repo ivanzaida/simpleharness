@@ -22,6 +22,7 @@ const VERSIONS: &[&[&str]] = &[
   &[conversation::UNTOLD],
   &[conversation::LATER],
   &[worktrees::table::TABLES],
+  &[worktrees::of_helpers::TABLES],
 ];
 /// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);

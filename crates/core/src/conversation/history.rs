@@ -151,6 +151,7 @@ enum Kind {
 
 const PERSON: &str = "User";
 const APP: &str = "App";
+const GIVER: &str = "Whoever gave you the task";
 
 impl History {
   /// `last` is the last turn of its own conversation, and only entries after its beginning are to be added. `lost` is
@@ -307,6 +308,15 @@ impl History {
       helpers: mem::take(&mut self.helpers),
       ..anew
     };
+  }
+
+  /// What it was asked for came from an agent. It has to be known by then.
+  pub fn is_of_a_helper(&mut self) {
+    self.is_planned = true;
+    let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
+    all
+      .filter(|item| item.who == PERSON)
+      .for_each(|item| item.who = GIVER.into());
   }
 
   pub fn asks_for_summary(&mut self, request: String) {

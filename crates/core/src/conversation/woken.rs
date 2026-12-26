@@ -5,6 +5,7 @@ use futures_util::future::BoxFuture;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, What};
+use simpleharness_link::helper::OfHelper;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::{Task, TaskState};
@@ -13,9 +14,10 @@ use simpleharness_link::woken::{Became, Held, OfTask, Untold};
 
 use super::alone::{self, Reason};
 use super::database::{json, sql};
+use super::helpers::MailOfHelpers;
 use super::shared::{Shared, State};
 use super::{Answerer, Chat, ChatError};
-use crate::agent::{Letters, Mail, Meanwhile};
+use crate::agent::{Letters, Meanwhile};
 use crate::tasks::wake::{Listener, MOST_LINES};
 
 pub(super) mod words;
@@ -92,8 +94,13 @@ impl News {
   pub fn new(base: u64, slots: Vec<Slot>) -> Self {
     Self {
       is_quiet: !slots.is_empty(),
+      last: slots
+        .iter()
+        .map(|slot| slot.number)
+        .max()
+        .unwrap_or(0)
+        .max(base + FIRST),
       slots,
-      last: base + FIRST,
       ..Self::default()
     }
   }
@@ -425,6 +432,10 @@ impl State {
     }
     self.news.undone_times.push(undone);
     self.is_stopped();
+    // That does nothing if none is left, and those that are gone are still in the database.
+    if !self.news.is_saved() {
+      self.save_queue();
+    }
   }
 
   pub fn untold(&self) -> Vec<Untold> {
@@ -435,6 +446,17 @@ impl State {
       held: self.held(slot),
     });
     untold.collect()
+  }
+
+  pub fn knows_what_is_left(&mut self, helper: OfHelper) {
+    let is_it = |slot: &Slot| {
+      let of = slot.note.of.helper();
+      of.is_some_and(|of| (of.helper, of.begun) == (helper.helper, helper.begun))
+    };
+    let know = |slot: &mut Slot| Arc::make_mut(&mut slot.note).of = helper.clone().into();
+    if self.news.change(is_it, know) {
+      self.save_queue();
+    }
   }
 
   fn held(&self, slot: &Slot) -> Option<Held> {
@@ -472,10 +494,6 @@ impl Chat {
 
   pub fn bell(&self) -> Arc<dyn Listener> {
     Arc::new(Bell(Arc::downgrade(&self.shared)))
-  }
-
-  pub(crate) fn mail_of_helpers(&self) -> MailOfHelpers {
-    MailOfHelpers(Arc::downgrade(&self.shared))
   }
 
   pub fn next_to_wake(&self) -> Option<Begun> {
@@ -560,21 +578,14 @@ impl Listener for Bell {
   }
 }
 
-pub(crate) struct MailOfHelpers(Weak<Shared>);
-
-struct MailOfHelper {
-  chat: Weak<Shared>,
-  helper: u32,
+pub(super) struct MailOfHelper {
+  pub chat: Weak<Shared>,
+  pub helper: u32,
 }
 
 impl MailOfHelpers {
-  pub fn of(&self, helper: u32) -> Mail {
-    let chat = self.0.clone();
-    Mail::new(MailOfHelper { chat, helper })
-  }
-
   pub fn taken(&self, helper: u32, first: u64) -> Vec<OfTask> {
-    let Some(chat) = self.0.upgrade() else {
+    let Some(chat) = self.chat().upgrade() else {
       return Vec::new();
     };
     let state = chat.state();
@@ -615,6 +626,14 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
     let is_given = slot.given.is_some_and(|given| given.helper.is_none());
     put.execute(params![id, sql(slot.number), json(&*slot.note)?, why, is_given])?;
   }
+  Ok(())
+}
+
+/// For the next runner, which has numbers of its own. It is held until the person says something, as all that it finds.
+pub(super) fn leave(change: &Transaction, chat: ChatId, nth: u64, by: Begun, of: Became) -> rusqlite::Result<()> {
+  let note = json(&Note { by, of })?;
+  let leave = "INSERT INTO chat_untold (chat, number, news, given) VALUES (?, ?, ?, 0)";
+  change.execute(leave, params![sql(chat), sql(FIRST + nth), note])?;
   Ok(())
 }
 

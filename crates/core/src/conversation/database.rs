@@ -13,6 +13,7 @@ use simpleharness_link::worktree::WorktreeId;
 use super::back::forget;
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
+use super::helpers::Open;
 use super::later::{self, Plan};
 use super::pieces;
 use super::turns::{self, Turn};
@@ -632,13 +633,15 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         }
         What::Helped(Helped { helper, what }) => match what {
           HelperNews::Begun { .. } => {
-            helpers.insert(helper, entry.at);
+            helpers.insert(helper, Open::begins(entry.at, helper, what));
           }
           HelperNews::Ended(_) => {
             helpers.remove(&helper);
           }
           HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {
-            helpers.entry(helper).and_modify(|heard| *heard = entry.at);
+            helpers
+              .entry(helper)
+              .and_modify(|open: &mut Open| open.last_heard = entry.at);
           }
         },
         _ => {}
@@ -661,10 +664,14 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     };
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
-    let helpers = helpers.into_iter().map(|(helper, heard)| {
+    let ended = |(helper, open): (&u32, &Open)| {
       let what = HelperNews::Ended(Ended::Interrupted);
-      (heard, What::Helped(Helped { helper, what }))
-    });
+      (open.last_heard, What::Helped(Helped { helper: *helper, what }))
+    };
+    let ended: Vec<_> = helpers.iter().map(ended).collect();
+    for (open, number) in helpers.into_values().zip(first..) {
+      open.leave(change, chat, number)?;
+    }
     let given = given.into_iter().map(|letter| {
       let planned_by = letter.planned_by();
       let what = What::SaidMeanwhile(letter.text);
@@ -673,7 +680,9 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     let alone = |(at, what)| (at, what, Vec::new(), None);
     let with_time = |what| (heard, what, Vec::new(), None);
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
-    let ends = before_helpers.chain(helpers.map(alone)).chain(turn.map(with_time));
+    let ends = before_helpers
+      .chain(ended.into_iter().map(alone))
+      .chain(turn.map(with_time));
     for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
       let entry = Entry {
         number,

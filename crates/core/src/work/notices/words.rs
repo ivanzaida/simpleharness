@@ -33,8 +33,15 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
       told!("notice.not_summed_up", agent),
       self::why(why, account, settings, now).sentence,
     ),
-    Subject::Asks { who, question } => {
-      let agent = &who.agent;
+    Subject::Asks {
+      who,
+      helper_name,
+      question,
+    } => {
+      let agent = &match helper_name {
+        Some(name) => format!("{name} \u{b7} {}", who.agent),
+        None => who.agent.clone(),
+      };
       match question {
         Question::Approval(approval) => (told!("notice.needs_yes", agent), wants(approval).sentence),
         Question::Choices(choices) => {
@@ -225,7 +232,30 @@ mod tests {
       helper_of: None,
       helper: None,
     };
-    of("Last CSV row missing", &Subject::Asks { who, question })
+    let helper_name = None;
+    of(
+      "Last CSV row missing",
+      &Subject::Asks {
+        who,
+        helper_name,
+        question,
+      },
+    )
+  }
+
+  #[test]
+  fn notice_names_the_helper_that_asks() {
+    let about = Subject::Asks {
+      who: Who {
+        agent: "DeepSeek".into(),
+        helper_of: Some("Claude Code".into()),
+        helper: Some(2),
+      },
+      helper_name: Some("routes".into()),
+      question: Question::Choices(Vec::new()),
+    };
+    let [what, ..] = of("Last CSV row missing", &about);
+    assert!(what.starts_with("routes \u{b7} DeepSeek "), "{what}");
   }
 
   fn stopped(kind: FailureKind, told: Told) -> [String; 3] {

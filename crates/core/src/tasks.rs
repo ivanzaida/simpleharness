@@ -139,7 +139,7 @@ struct Entry {
   output: Arc<Output>,
   stop: CancellationToken,
   input: Option<mpsc::Sender<Typed>>,
-  heard: HashMap<(String, Option<String>), Heard>,
+  heard: HashMap<(String, Option<u32>), Heard>,
   waker: Option<AbortOnDropHandle<()>>,
   /// Dropping it ends the program.
   _keeper: AbortOnDropHandle<()>,
@@ -523,8 +523,8 @@ fn change(list: &watch::Sender<Vec<Task>>, id: u32, change: impl FnOnce(&mut Tas
   });
 }
 
-fn reader(who: &Who) -> (String, Option<String>) {
-  (who.agent.clone(), who.helper_of.clone())
+fn reader(who: &Who) -> (String, Option<u32>) {
+  (who.agent.clone(), who.helper)
 }
 
 pub(crate) fn now() -> u64 {

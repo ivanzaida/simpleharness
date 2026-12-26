@@ -1,5 +1,5 @@
-//! `conversation/history.rs`, `conversation/woken/words.rs`, `conversation/compacting.rs`, `commands.rs` and `skills/offered.rs` put
-//! this text together for a model. The sentences and marks here are taken from there.
+//! `conversation/history.rs`, `conversation/woken/words.rs`, `helpers/words.rs`, `conversation/compacting.rs`, `commands.rs` and
+//! `skills/offered.rs` put this text together for a model. The sentences and marks here are taken from there.
 
 const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\n");
 const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
@@ -7,6 +7,7 @@ const NEW: [&str; 2] = [
   "This is the user's new message to you:\n\n",
   "This is the new message to you:\n\n",
 ];
+const BEHIND_ROLE: &str = "This is your task:\n\n";
 const PLANNED: (&str, &str) = ("[`", " not be here.]\n\n");
 const BEGUN: &str = "\n\n<begun>\n";
 const NO_MESSAGE: [&str; 3] = [
@@ -64,6 +65,7 @@ impl<'a> Told<'a> {
     let (rest, begun) = rest.split_once(BEGUN).map_or((rest, false), |(rest, _)| (rest, true));
     let rest = rest.trim_start_matches('\n');
     let message = NEW.iter().find_map(|new| rest.strip_prefix(new)).unwrap_or(rest);
+    let message = message.split_once(BEHIND_ROLE).map_or(message, |(_, task)| task);
     let planned = message.strip_prefix(PLANNED.0);
     let planned = planned.and_then(|planned| planned.split_once(PLANNED.1));
     let message = planned.map_or(message, |(_, message)| message);
@@ -101,7 +103,8 @@ pub fn keep(prompt: &str) -> Option<&str> {
 }
 
 pub fn in_short(by_app: &str) -> String {
-  let lines = by_app.lines().filter(|line| line.starts_with("Background task "));
+  let is_news = |line: &&str| line.starts_with("Background task ") || line.starts_with("Helper ");
+  let lines = by_app.lines().filter(is_news);
   lines.map(|line| format!("> {line}\n")).collect()
 }
 
@@ -154,6 +157,8 @@ mod tests {
       own_summary: None,
     };
     assert_eq!(Told::of(whole), expected);
+    let with_role = Told::of("You review.\n\nThis is your task:\n\nedit: look at it.");
+    assert_eq!(with_role.message, Some("edit: look at it."));
     let cut_off = Told::of("Your last answer was cut off before it was finished. Go on where you stopped.");
     assert_eq!((cut_off.message, cut_off.is_begun), (None, true));
     let new = "Your last answer was cut off before it was finished. Here is the last of it.\n\n<cut-off>\n[User]\nAnd \

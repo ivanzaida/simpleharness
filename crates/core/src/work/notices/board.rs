@@ -4,7 +4,7 @@ use std::mem;
 use simpleharness_link::chat::{ChatId, Compacted, Now, Question, What};
 use simpleharness_link::question::Who;
 use simpleharness_link::settings::Notify;
-use simpleharness_link::turn::{Ended, Failure, Step};
+use simpleharness_link::turn::{Ended, Failure, Helped, HelperNews, Step};
 
 use super::said::Said;
 use crate::conversation::Happened;
@@ -18,6 +18,7 @@ pub enum News {
 pub enum Subject {
   Asks {
     who: Who,
+    helper_name: Option<String>,
     question: Question,
   },
   Done {
@@ -62,6 +63,7 @@ struct Own {
   agent: String,
   account: String,
   said: Said,
+  helpers: HashMap<u32, String>,
   unseen: BTreeMap<u64, Subject>,
   /// Until it is sure that nothing follows at once.
   over: Option<Subject>,
@@ -143,6 +145,7 @@ impl Own {
       What::Asked { who, question } if is_told(About::Needs) => {
         let asks = Subject::Asks {
           who: who.clone(),
+          helper_name: who.helper.and_then(|helper| self.helpers.get(&helper).cloned()),
           question: question.clone(),
         };
         self.unseen.insert(entry.number, asks.clone());
@@ -164,6 +167,12 @@ impl Own {
             None => self.takes_away(chat),
           };
         }
+      }
+      What::Helped(Helped {
+        helper,
+        what: HelperNews::Begun { name, .. },
+      }) => {
+        self.helpers.insert(*helper, name.clone());
       }
       What::Ended(ended) => {
         let said = mem::take(&mut self.said);
@@ -313,7 +322,16 @@ mod tests {
 
   fn shows_question(question: &str) -> Option<Act> {
     let (who, question) = (who(), choices(question));
-    Some(Act::Show(CHAT, Subject::Asks { who, question }.into()))
+    let helper_name = None;
+    Some(Act::Show(
+      CHAT,
+      Subject::Asks {
+        who,
+        helper_name,
+        question,
+      }
+      .into(),
+    ))
   }
 
   fn shows_done(said: &str) -> Option<Act> {

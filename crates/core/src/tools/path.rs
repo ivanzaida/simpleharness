@@ -9,7 +9,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::{ptr, slice};
 
 use simpleharness_link::approval::Special;
@@ -64,8 +64,11 @@ const MOST_LINKS: usize = 63;
 pub struct Workspace {
   root: PathBuf,
   /// As the settings had them the last time somebody told.
-  trusted: RwLock<Vec<PathBuf>>,
+  trusted: Arc<RwLock<Vec<PathBuf>>>,
   added: watch::Sender<Vec<PathBuf>>,
+  /// Of `added`, those that a helper in a folder of its own has asked for.
+  beside: Arc<RwLock<Vec<PathBuf>>>,
+  is_beside: bool,
   /// Nothing in it is in the workspace, even if it is in one of the other folders.
   data: Option<PathBuf>,
 }
@@ -109,12 +112,26 @@ impl Workspace {
   pub fn open(folder: &Path, trusted: &[PathBuf], data: Option<&Path>) -> io::Result<Self> {
     let workspace = Self {
       root: real(folder)?,
-      trusted: RwLock::default(),
+      trusted: Arc::default(),
       added: watch::Sender::default(),
+      beside: Arc::default(),
+      is_beside: false,
       data: data.map(|data| as_on_disk(data, data)),
     };
     workspace.set_trusted(trusted, &[]);
     Ok(workspace)
+  }
+
+  /// Whatever the person trusts from now on, they trust for both.
+  pub(super) fn beside(&self, folder: &Path) -> io::Result<Self> {
+    Ok(Self {
+      root: real(folder)?,
+      trusted: self.trusted.clone(),
+      added: self.added.clone(),
+      beside: self.beside.clone(),
+      is_beside: true,
+      data: self.data.clone(),
+    })
   }
 
   /// Of what the person has trusted since, `saved` is among the settings by now and counts only as long as it is there;
@@ -155,11 +172,28 @@ impl Workspace {
     Ok(Place { full, shown, outside })
   }
 
+  /// A folder can have become a part of it since the place was found.
+  pub(super) fn sees(&self, place: &Place) -> Place {
+    Place {
+      outside: !self.holds(&place.full),
+      ..place.clone()
+    }
+  }
+
   /// The folder has to be as [`Place::full`] spells it.
   pub(super) fn trust(&self, folder: PathBuf) {
     if !self.holds(&folder) {
+      if self.is_beside {
+        let mut beside = self.beside.write().unwrap_or_else(PoisonError::into_inner);
+        beside.push(folder.clone());
+      }
       self.added.send_modify(|added| added.push(folder));
     }
+  }
+
+  pub fn was_trusted_beside(&self, folder: &Path) -> bool {
+    let beside = self.beside.read().unwrap_or_else(PoisonError::into_inner);
+    beside.iter().any(|own| Path::new(&plain(own)) == folder)
   }
 
   /// As people write them. Whoever keeps the project's settings adds them there.
@@ -183,7 +217,7 @@ impl Workspace {
     !place.outside && !from_the_start.any(|folder| place.full.starts_with(folder))
   }
 
-  pub(super) fn root(&self) -> &Path {
+  pub(crate) fn root(&self) -> &Path {
     &self.root
   }
 
@@ -645,8 +679,10 @@ mod tests {
   fn path_on_a_network_share_is_told_by_its_spelling() {
     let open = |root: &str, trusted: &[&str]| Workspace {
       root: root.into(),
-      trusted: RwLock::new(trusted.iter().map(PathBuf::from).collect()),
+      trusted: Arc::new(RwLock::new(trusted.iter().map(PathBuf::from).collect())),
       added: watch::Sender::default(),
+      beside: Arc::default(),
+      is_beside: false,
       data: None,
     };
     let look = |workspace: &Workspace, path: &str| {

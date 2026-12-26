@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
@@ -9,8 +9,10 @@ use simpleharness_link::chat::{
   Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
 };
 use simpleharness_link::commands::Command;
+use simpleharness_link::helper::OfHelper;
 use simpleharness_link::later::{Planned, PlannedBy};
 use simpleharness_link::messages::Until;
+use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use simpleharness_link::woken::Untold;
@@ -73,9 +75,10 @@ pub(super) struct State {
   given_up: bool,
   pub turn: Option<Running>,
   helpers: BTreeMap<u32, u64>,
+  pub left_by_helpers: BTreeMap<u32, (Begun, OfHelper)>,
   ended: u64,
   pub outcome: Option<Outcome>,
-  questions: BTreeMap<u64, Waiting>,
+  questions: BTreeMap<u64, OpenQuestion>,
   pub files: Arc<Files>,
   /// Since the last turn began, for a helper goes on after its end.
   this_turn: Turn,
@@ -175,6 +178,11 @@ pub(super) enum Waiting {
   Choices(Vec<Choice>, oneshot::Sender<Vec<Picked>>),
   Plan(oneshot::Sender<PlanReply>),
   InPage(oneshot::Sender<bool>),
+}
+
+struct OpenQuestion {
+  helper: Option<u32>,
+  waiting: Waiting,
 }
 
 /// If it is dropped, the agent takes that for a no.
@@ -315,6 +323,7 @@ impl Shared {
         given_up: false,
         turn: None,
         helpers: BTreeMap::new(),
+        left_by_helpers: BTreeMap::new(),
         ended: saved,
         outcome,
         questions: BTreeMap::new(),
@@ -366,9 +375,14 @@ impl Shared {
     &self.list.timetable
   }
 
-  pub fn append(&self, what: What) -> u64 {
-    let new = New::from(what);
-    self.change(|state| state.append(new))
+  /// With its end go the questions that it has asked.
+  pub fn append_helped(&self, helped: Helped) {
+    self.change(|state| {
+      if let HelperNews::Ended(_) = helped.what {
+        state.withdraw_all_of(Some(helped.helper));
+      }
+      state.append(What::Helped(helped).into());
+    });
   }
 
   /// Not with the entry of the beginning: a turn that takes the place of another one is written with it in one go.
@@ -507,6 +521,7 @@ impl Shared {
     self.change(|state| {
       for helper in std::mem::take(&mut state.helpers).into_keys() {
         let what = HelperNews::Ended(Ended::Interrupted);
+        state.withdraw_all_of(Some(helper));
         state.append(What::Helped(Helped { helper, what }).into());
       }
     });
@@ -649,6 +664,7 @@ impl Shared {
       state.save_at = None;
       state.questions.clear();
       state.helpers.clear();
+      state.left_by_helpers.clear();
       state.files = Arc::default();
       state.queue.clear();
       state.news.clear();
@@ -897,6 +913,7 @@ impl State {
         HelperNews::Ended(_) => {
           self.helpers.remove(helper);
           self.helper_is_done(*helper);
+          self.hears_what_is_left_by(*helper);
         }
         HelperNews::Step(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       }
@@ -977,8 +994,24 @@ impl State {
     self.helpers.values().copied().chain(turn).min()
   }
 
+  pub fn has_helpers(&self) -> bool {
+    !self.helpers.is_empty()
+  }
+
   pub fn has_helper(&self, helper: u32) -> bool {
     self.helpers.contains_key(&helper)
+  }
+
+  /// A helper can go on after the turn in which it was given its task.
+  pub fn is_at_work(&self, who: &Who) -> bool {
+    match who.helper {
+      Some(helper) => self.has_helper(helper) || self.turn.is_some(),
+      None => self.turn.is_some(),
+    }
+  }
+
+  pub fn is_asking(&self, helper: u32) -> bool {
+    self.questions.values().any(|question| question.helper == Some(helper))
   }
 
   pub fn is_answering(&self) -> bool {
@@ -1087,10 +1120,18 @@ impl State {
     self.session = Some(session);
   }
 
-  pub fn ask(&mut self, new: New, waiting: Waiting) -> u64 {
+  pub fn ask(&mut self, helper: Option<u32>, new: New, waiting: Waiting) -> u64 {
     let question = self.append(new);
-    self.questions.insert(question, waiting);
+    self.questions.insert(question, OpenQuestion { helper, waiting });
     question
+  }
+
+  fn withdraw_all_of(&mut self, helper: Option<u32>) {
+    let open = self.questions.iter().filter(|(_, question)| question.helper == helper);
+    let open: Vec<_> = open.map(|(number, _)| *number).collect();
+    for question in open {
+      self.withdraw(question);
+    }
   }
 
   pub fn withdraw(&mut self, question: u64) {
@@ -1100,8 +1141,8 @@ impl State {
   }
 
   pub fn answer(&mut self, question: u64, reply: Reply) -> Result<TellAgent, ChatError> {
-    let waiting = self.questions.get(&question).ok_or(ChatError::Answered)?;
-    let decision = match (waiting, &reply) {
+    let asked = self.questions.get(&question).ok_or(ChatError::Answered)?;
+    let decision = match (&asked.waiting, &reply) {
       (_, Reply::Dropped) => None,
       (Waiting::Approval(request, _), Reply::Decision(decision)) => {
         Some(request.decided(decision.clone()).ok_or(ChatError::WrongAnswer)?)
@@ -1113,7 +1154,7 @@ impl State {
       (Waiting::Plan(_), Reply::Plan(_)) | (Waiting::InPage(_), Reply::InPage { .. }) => None,
       _ => return Err(ChatError::WrongAnswer),
     };
-    let waiting = self.questions.remove(&question);
+    let waiting = self.questions.remove(&question).map(|asked| asked.waiting);
     self.hears_the_person();
     self.append(
       What::Answered {
@@ -1147,9 +1188,11 @@ impl State {
       }),
       _ => ended,
     };
-    let open: Vec<_> = self.questions.keys().copied().collect();
-    for question in open {
-      self.withdraw(question);
+    self.withdraw_all_of(None);
+    let works = |helper: &Option<u32>| helper.is_some_and(|helper| self.has_helper(helper));
+    let gone: BTreeSet<_> = self.questions.values().map(|question| question.helper).collect();
+    for helper in gone.into_iter().filter(|helper| !works(helper)).collect::<Vec<_>>() {
+      self.withdraw_all_of(helper);
     }
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
@@ -1201,7 +1244,8 @@ mod tests {
     // There is no chat 1 in the database, so it refuses the entries.
     let chat = Shared::new(1, Arc::new(List::new(store)), 0, Found::default());
     let said = || What::Said("Hello.".into());
-    chat.append(said());
+    let append = || chat.change(|state| state.append(said().into()));
+    append();
     chat.save().await;
     assert!(chat.state().trouble.is_some());
     assert!(chat.state().works());
@@ -1212,7 +1256,7 @@ mod tests {
     assert!(chat.state().works());
     chat.save().await;
     assert!(!chat.state().works());
-    chat.append(said());
+    append();
     chat.save().await;
     assert!(chat.state().works());
   }

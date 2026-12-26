@@ -124,7 +124,7 @@ each does, takes and refuses.
 - **Steps 1 and 2, the everyday ones:** `read_file`, `write_file`, `edit_file`, `apply_patch`, `list_files`, `search` (ripgrep),
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
   `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
-  `present_plan` as well, which a helper does not have.
+  `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
   `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
   and calls them through `call_tool`, so that not every request carries thirty descriptions. A helper does not have `schedule` either.
@@ -291,7 +291,7 @@ Each agent can have several accounts, such as personal and work.
   - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
     anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
-- A helper uses the first account of its agent.
+- A helper uses the first account of its agent. If you let one go on, you can choose another one.
 
 Models and effort levels differ per account. Claude Code, Codex and DeepSeek all list them, checked with real accounts on
 2026-12-22. An API that lists none, or without effort levels, gets what you type.
@@ -322,9 +322,11 @@ once that is over. So with your next message it is told the last that it had sai
 
 ### Delegation
 
-`delegate` runs another agent as a child of the current turn and returns its final answer. A delegated agent cannot
-delegate again, and only one runs at a time. Of all agents only one at a time changes files or
-runs a command in a folder, also if they belong to different chats. And no agent changes a file that somebody has changed since it read it.
+`delegate` runs another agent and returns its final answer: as a child of the current turn, or in the background, and then its agent is told
+when it is done as it is of a command. Up to six work at once in a chat, each in the folder of the chat or in a worktree of its own, and the
+others wait. A delegated agent cannot delegate again. A role from `.claude/agents` gives it instructions and takes tools away, never more.
+Of all agents only one at a time changes files or runs a command in a folder, also if they belong to different chats. And no agent changes a
+file that somebody has changed since it read it. Stop ends all helpers with their commands. See [helpers](docs/tools/helpers.md).
 
 ### Window
 

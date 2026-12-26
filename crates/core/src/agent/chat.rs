@@ -1,7 +1,9 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
+use futures_util::stream::FuturesUnordered;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, RETRY_AFTER};
 use reqwest::{Client, RequestBuilder, Response, StatusCode, redirect};
 use serde_json::{Value, json};
@@ -19,6 +21,7 @@ use crate::here::past_proxy;
 use crate::reach;
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
+use crate::tools::delegate::runs_beside_others;
 use crate::tools::{ToolCall, Toolbox};
 use message::{LeaveOut, Message};
 use models::Maker;
@@ -624,7 +627,24 @@ impl ChatApi {
   }
 
   async fn run_calls(&self, session: &mut Session, tools: &dyn Toolbox, steps: &Steps) -> Result<(), AgentError> {
-    for call in self.take_coming(session, steps).await? {
+    let calls = self.take_coming(session, steps).await?;
+    // All others in the order in which the model wants them, for one can need what the one before it has done.
+    let is_beside = |one: &Call, next: &Call| runs_beside_others(&one.tool) && runs_beside_others(&next.tool);
+    for calls in calls.chunk_by(is_beside) {
+      self.run_at_once(calls, session, tools, steps).await?;
+    }
+    Ok(())
+  }
+
+  async fn run_at_once(
+    &self,
+    calls: &[Call],
+    session: &mut Session,
+    tools: &dyn Toolbox,
+    steps: &Steps,
+  ) -> Result<(), AgentError> {
+    let mut running = FuturesUnordered::new();
+    for call in calls.iter().cloned() {
       let (arguments, broken) = match serde_json::from_str(&call.arguments) {
         Ok(arguments) => (arguments, None),
         // The tools refuse a text, and log it like any other call.
@@ -636,12 +656,17 @@ impl ChatApi {
         arguments,
       };
       steps.send(Step::ToolCall(step.clone())).await;
-      let mut answer = tools.call(&self.name, step).await;
-      if let Some(error) = broken {
-        answer.text = format!("The arguments were not valid JSON: {error}. {}", answer.text);
-      }
-      let saved = session.answer(&call.id, &answer).await;
-      steps.send(Step::ToolResult { id: call.id, answer }).await;
+      running.push(async move {
+        let mut answer = tools.call(&self.name, step).await;
+        if let Some(error) = broken {
+          answer.text = format!("The arguments were not valid JSON: {error}. {}", answer.text);
+        }
+        (call.id, answer)
+      });
+    }
+    while let Some((id, answer)) = running.next().await {
+      let saved = session.answer(&id, &answer).await;
+      steps.send(Step::ToolResult { id, answer }).await;
       saved.map_err(|error| self.not_saved(&error))?;
     }
     Ok(())
