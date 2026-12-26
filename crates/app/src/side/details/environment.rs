@@ -2,42 +2,108 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::core::Signal;
+use lurq::components::Column;
+use lurq::core::{Memo, Signal};
 use lurq::node::Element;
-use simpleharness_ui::details::Environment;
+use lurq::node::dimension::Dimension;
+use simpleharness_link::worktree::{Busy, Stage, Worktree};
+use simpleharness_ui::details::{Environment, OwnWorktree};
+use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::until;
 
 use super::{CardProps, card_if_any};
 use crate::desk::Desk;
 use crate::known::OpenChat;
+use crate::side::worktree::{Of, OfWorktree, of_chat};
 
 pub struct EnvironmentOfChat {
   desk: Desk,
+  stands: Memo<Stands>,
+  of: OfWorktree,
+}
+
+#[derive(Clone, PartialEq)]
+struct Stands {
+  worktree: Option<Worktree>,
+  busy: Option<Busy>,
 }
 
 impl Component for EnvironmentOfChat {
   type Props = CardProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self { desk: Desk::of(ctx) }
+    let (desk, chat) = (Desk::of(ctx), ctx.props::<CardProps>().chat.clone());
+    let stands = {
+      let listed = chat.listed.clone();
+      ctx.memo(move || {
+        listed.with(|listed| Stands {
+          worktree: listed
+            .as_ref()
+            .and_then(|listed| listed.chat.worktree.as_deref().cloned()),
+          busy: listed
+            .as_ref()
+            .and_then(|listed| of_chat(listed.chat.now, listed.commands)),
+        })
+      })
+    };
+    let id = {
+      let stands = stands.clone();
+      move || {
+        let worktree = stands.get().worktree?;
+        (worktree.stage != Stage::Wanted).then_some(worktree.id)
+      }
+    };
+    let says_more = {
+      let (stands, lines) = (stands.clone(), chat.lines.clone());
+      move || (stands.get(), lines.with(|lines| lines.len()))
+    };
+    Self {
+      of: OfWorktree::new(ctx, &desk, &chat, id, says_more),
+      desk,
+      stands,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let CardProps { chat, on_press } = ctx.props::<CardProps>().clone();
     let around = chat.surroundings.get();
-    let card = chat.project.get().map(|folder| {
-      let settings = self.desk.known.settings().get();
-      Environment {
-        trusted: settings.project(&folder).map_or(0, |project| project.trusted.len()),
-        folder: folder.into(),
-        branch: around
-          .as_ref()
-          .and_then(|around| around.branch.as_deref().map(Arc::from)),
-        instructions: around.map(|around| around.instructions.as_slice().into()),
-        on_press,
-      }
+    let Some(folder) = chat.project.get() else {
+      return card_if_any(None::<Element>);
+    };
+    let Stands { worktree, busy } = self.stands.get();
+    let settings = self.desk.known.settings().get();
+    let trusted = settings.project(&folder).map_or(0, |project| project.trusted.len());
+    let mut menu = None;
+    let worktree = worktree.map(|worktree| {
+      let words = Words::of(ctx);
+      let path = worktree.folder.as_str().into();
+      let of = Of {
+        id: "branch".into(),
+        name: words.t("worktrees.new"),
+        worktree: Some(worktree),
+        helper: None,
+        is_over: false,
+        busy,
+      };
+      let branch;
+      (branch, menu) = self.of.drawn(&words, &of);
+      OwnWorktree { path, branch }
     });
-    card_if_any(card)
+    let card = Environment {
+      trusted,
+      folder: folder.into(),
+      branch: around
+        .as_ref()
+        .and_then(|around| around.branch.as_deref().map(Arc::from)),
+      worktree,
+      instructions: around.map(|around| around.instructions.as_slice().into()),
+      on_press,
+    };
+    Column::new()
+      .width(Dimension::Pct(100.0))
+      .child(Element::from(card))
+      .with_children(menu)
+      .into()
   }
 }
 

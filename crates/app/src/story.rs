@@ -13,11 +13,13 @@ use std::sync::Arc;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Next, Picture, Question};
 use simpleharness_link::commands::Command;
+use simpleharness_link::helper::Stopper;
 use simpleharness_link::later::{Every, PlannedBy};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
-use simpleharness_link::turn::{Ended, ToolAnswer};
+use simpleharness_link::turn::{Ended, Failure, ToolAnswer};
 use simpleharness_link::woken::Held;
+use simpleharness_link::worktree::WorktreeId;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::plan::PlanStep;
 use simpleharness_ui::question::Answer;
@@ -62,6 +64,15 @@ pub struct Told {
   /// The agent that worked last comes first.
   pub context: Arc<[Context]>,
   pub answers: Option<Arc<Begun>>,
+}
+
+/// Whether the last turn has ended.
+pub fn is_over(lines: &[Arc<Line>]) -> bool {
+  let mut turns = lines.iter().rev().filter_map(|line| match &line.says {
+    Says::Agent { ended, .. } => Some(ended.is_some()),
+    _ => None,
+  });
+  turns.next().unwrap_or(true)
 }
 
 /// It is the same when the chat is read once more: what the person has opened is found again by it.
@@ -190,6 +201,9 @@ pub enum Outcome {
   InBackground,
   GoesOnInBackground,
   LeavesRunning,
+  InWorktree,
+  OnlyReads,
+  WaitsForPlace,
   TestsPassed(usize),
   TestsFailed(usize),
   Exit { code: i32 },
@@ -279,8 +293,35 @@ pub struct Compacts {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Woken {
-  pub tasks: Arc<[OfTask]>,
+  pub by: Arc<[WokenBy]>,
   pub untold: Option<Untold>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WokenBy {
+  Task(OfTask),
+  Helper(OfHelper),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OfHelper {
+  pub helper: u32,
+  /// One that has gone on has begun more than once.
+  pub begun: u64,
+  pub name: Arc<str>,
+  pub agent: Arc<str>,
+  pub how: HelperEnded,
+  pub commits: usize,
+  pub not_committed: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelperEnded {
+  Done { after: u64 },
+  Failed(Failure),
+  StoppedByYou,
+  StoppedWithTheTurn,
+  CutOff,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,9 +368,38 @@ pub struct Helper {
   pub name: String,
   pub by: Begun,
   pub works_for: String,
-  pub state: State,
+  /// In milliseconds since 1970. Another one each time that it goes on.
+  pub begun: u64,
+  pub is_at: HelperIsAt,
+  pub worktree: Option<WorktreeId>,
+  /// One of an older version cannot.
+  pub can_go_on: bool,
   pub changed: Option<Lines>,
   pub lines: Arc<[Arc<Line>]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelperIsAt {
+  Place,
+  Worktree,
+  Work {
+    since: u64,
+  },
+  End {
+    how: Ended,
+    by: Option<Stopper>,
+    after: u64,
+  },
+}
+
+impl Helper {
+  pub fn is_over(&self) -> bool {
+    matches!(self.is_at, HelperIsAt::End { .. })
+  }
+
+  pub fn works(&self) -> bool {
+    !self.is_over()
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

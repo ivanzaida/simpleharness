@@ -75,7 +75,7 @@ impl Worktrees {
     let Found::Here(repository) = self.found(&row).await? else {
       return Ok(None);
     };
-    let contents = look::contents(&self.git, &repository, &row).await?;
+    let (contents, _) = look::contents(&self.git, &repository, &row).await?;
     self.remember(&repository, &row, &contents).await?;
     let first = match contents.commits {
       0 => Vec::new(),
@@ -126,6 +126,7 @@ impl Worktrees {
   pub async fn can_go(&self, id: WorktreeId, seen: &str) -> Result<(), WorktreeError> {
     match self.stand(&self.row(id).await?).await? {
       Stand::There(contents) if contents.seen != seen => Err(WorktreeError::ChangedSince),
+      Stand::Unseen { unseen, .. } if unseen != seen => Err(WorktreeError::ChangedSince),
       _ => Ok(()),
     }
   }

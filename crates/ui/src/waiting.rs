@@ -50,6 +50,7 @@ pub struct Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Goes {
   Now,
+  OnceItHasAWorktree,
   AfterStep,
   AfterTurn {
     agent: String,
@@ -414,6 +415,7 @@ impl Row {
         return ctx.mount_keyed::<AtItsTime>("time", time);
       }
       Goes::Now => words.t("waiting.now"),
+      Goes::OnceItHasAWorktree => words.t("waiting.once_it_has_a_worktree"),
       Goes::AfterStep => words.t("waiting.after_step"),
       Goes::AfterTurn { agent } => words.t_args("waiting.after_turn", [("agent", written_out(agent))]),
       Goes::NotSent { .. } => words.t("waiting.not_sent"),

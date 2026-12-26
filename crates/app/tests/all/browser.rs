@@ -128,7 +128,8 @@ fn browser_opens_from_the_environment_and_asks_where_to_go() {
 fn browser_takes_the_addresses_of_this_pc_and_leaves_the_others_to_the_persons_own() {
   let stage = stage();
   let mut screen = screen_on(&stage);
-  let press = leads_there(screen.desk.clone());
+  let chat = screen.desk.known.shown().get_untracked();
+  let press = leads_there(screen.desk.clone(), chat, None);
   press(Pressed::Page(parsed(OFFICE)));
   screen.settle();
   assert_eq!(stage.shown(), [OFFICE]);

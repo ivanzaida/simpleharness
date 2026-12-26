@@ -288,6 +288,14 @@ impl Stand {
     self.asked_around.of == project.zip(connection)
   }
 
+  pub fn has_asked_elsewhere(&self, folder: &str) -> bool {
+    self
+      .asked_around
+      .of
+      .as_ref()
+      .is_some_and(|(before, _)| before != folder)
+  }
+
   pub fn ask_around(&mut self, project: &str, connection: u64) -> u64 {
     let is_same = |(before, _): &(String, u64)| before == project;
     if !self.asked_around.of.as_ref().is_some_and(is_same) {

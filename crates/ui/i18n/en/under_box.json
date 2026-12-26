@@ -1,4 +1,16 @@
 {
+  "a_copy": {
+    "of_all": "A copy with a branch of its own, so chats don’t write over each other. What git ignores, such as .env, is not in it.",
+    "without": {
+      "one": "A copy with a branch of its own, so chats don’t write over each other. Your {{count}} uncommitted file and what git ignores, such as .env, are not in it.",
+      "other": "A copy with a branch of its own, so chats don’t write over each other. Your {{count}} uncommitted files and what git ignores, such as .env, are not in it."
+    },
+    "without_uncommitted": "A copy with a branch of its own, so chats don’t write over each other. What is not committed and what git ignores, such as .env, are not in it."
+  },
+  "from": "from {{branch}}",
+  "in_new_worktree": "In a new worktree",
+  "in_project": "In the project",
+  "new_worktree": "New worktree",
   "plan_first": "Plan first, then {{mode}}",
   "tools_on": {
     "one": "{{count}} tool on",

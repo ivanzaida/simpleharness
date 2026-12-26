@@ -9,6 +9,7 @@
   "messages": "Messages that wait",
   "not_sent": "not sent",
   "now": "now",
+  "once_it_has_a_worktree": "once its worktree is there",
   "pictures": {
     "one": "{{count}} picture",
     "other": "{{count}} pictures"

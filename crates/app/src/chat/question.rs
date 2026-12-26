@@ -17,6 +17,7 @@ use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::question::{End, Press, Question, Round};
 use simpleharness_ui::theme::{NOT_NOW, Radius};
 
+use crate::chat::asking::asked_by;
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::story::{Asked, Key};
@@ -27,6 +28,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub struct QuestionCardProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
+  pub more: usize,
 }
 
 pub struct QuestionCard;
@@ -85,7 +87,7 @@ impl Component for Answering {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let QuestionCardProps { chat, asked } = ctx.props::<QuestionCardProps>().clone();
+    let QuestionCardProps { chat, asked, .. } = ctx.props::<QuestionCardProps>().clone();
     let key = Key::Entry(asked.number);
     let (round, sending) = (chat.own::<Option<Round>>(key), chat.own::<Sending>(key));
     if let chat::Question::Choices(choices) = &asked.question
@@ -142,7 +144,7 @@ impl Component for Answering {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let asked = ctx.props::<QuestionCardProps>().asked.clone();
+    let QuestionCardProps { chat, asked, more } = ctx.props::<QuestionCardProps>().clone();
     let words = Words::of(ctx);
     let (is_busy, refused) = self.sending.with(|sending| {
       let refused = sending.refused().map(|told| words.told(told).to_string());
@@ -155,7 +157,8 @@ impl Component for Answering {
       Some(round.question("question", &asked.who.agent, self.on_press.clone()))
     });
     let question = question.map(|question| Question {
-      asked_by: words.asked_by(&asked.who).map(|asked_by| asked_by.to_string()),
+      asked_by: asked_by(&words, &chat, &asked.who),
+      more,
       is_busy,
       refused,
       begins: Some(self.begins.clone()),

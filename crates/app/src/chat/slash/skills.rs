@@ -65,7 +65,7 @@ impl Skills {
 }
 
 pub fn ask(desk: &Desk, chat: &OpenChat, only_if_unknown: bool) {
-  let Some(project) = chat.project.get_untracked() else {
+  let Some(project) = chat.folder_untracked() else {
     return;
   };
   let skills = Skills::with(chat);
@@ -117,7 +117,7 @@ pub fn ask(desk: &Desk, chat: &OpenChat, only_if_unknown: bool) {
 
 /// Until the list of the new project is there, nobody knows whether what was picked is in it as well.
 pub fn may_be_of_another_project(chat: &OpenChat) -> bool {
-  let project = chat.project.get_untracked();
+  let project = chat.folder_untracked();
   Skills::with(chat).with_untracked(|skills| {
     let is_of_another = skills.project.is_some() && skills.project != project;
     is_of_another || skills.has_changed_the_project

@@ -11,7 +11,9 @@ use simpleharness_ui::menu::{Handle, Line, Menu, WIDTH, choice, item, menu};
 use simpleharness_ui::rows::{badge, row};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{Shade, Space};
-use simpleharness_ui::under_box::{self, Opens, SettingsRow, mode_menu, project_menu, servers_menu};
+use simpleharness_ui::under_box::{
+  self, CanHaveWorktree, Opens, Places, SettingsRow, Works, mode_menu, places_menu, project_menu, servers_menu,
+};
 use simpleharness_ui::words::mode_symbol;
 
 use crate::pages::Page;
@@ -27,6 +29,8 @@ const PROJECTS: [&str; 3] = ["ferry-times", "photo-sorter", "notes-site"];
 const ACCOUNTS: [&str; 2] = ["Personal", "Work"];
 const MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
 const BUILT_IN: usize = 16;
+const IN_PROJECT: &str = "in the project";
+const IN_WORKTREE: &str = "in a worktree";
 const SERVERS: [(&str, usize); 3] = [("github", 12), ("playwright", 9), ("postgres", 8)];
 const LONG: &str = "harbour-office-winter-timetable-import-and-everything-that-belongs-to-it";
 const DEEP: &str = r"E:\shared\customers\northwind-ferries\timetables\winter-2026\checked-by-hand";
@@ -36,6 +40,7 @@ fn draw(_: &mut Ctx) -> Element {
     id: "row-begun",
     project: PROJECTS[0],
     is_new: false,
+    works: None,
     account: ACCOUNTS[0],
     trouble: None,
     mode: Mode::Write,
@@ -73,7 +78,38 @@ fn draw(_: &mut Ctx) -> Element {
       tried(Begins {
         id: "row-new",
         is_new: true,
+        works: Some(IN_PROJECT),
         mode: Mode::Read,
+        ..begun
+      }),
+    )
+    .within(
+      COLUMN,
+      "It will get a worktree",
+      tried(Begins {
+        id: "row-new-worktree",
+        is_new: true,
+        works: Some(IN_WORKTREE),
+        ..begun
+      }),
+    )
+    .within(
+      COLUMN,
+      "In a worktree",
+      tried(Begins {
+        id: "row-worktree",
+        works: Some("last-csv-row"),
+        ..begun
+      }),
+    )
+    .within(
+      COLUMN,
+      "In a worktree with a long name",
+      tried(Begins {
+        id: "row-worktree-long",
+        works: Some("skip-duplicate-imports-from-two-cameras-and-everything-else"),
+        account: ACCOUNTS[1],
+        trouble: Some("92% used"),
         ..begun
       }),
     )
@@ -105,6 +141,7 @@ fn draw(_: &mut Ctx) -> Element {
       tried(Begins {
         id: "row-narrow",
         is_new: true,
+        works: Some(IN_WORKTREE),
         ..begun
       }),
     )
@@ -114,6 +151,7 @@ fn draw(_: &mut Ctx) -> Element {
       tried(Begins {
         id: "row-narrowest",
         is_new: true,
+        works: Some(IN_PROJECT),
         ..long
       }),
     );
@@ -134,6 +172,12 @@ fn draw(_: &mut Ctx) -> Element {
         "With a long name in a deep folder",
         under_box::project(LONG, DEEP).checked(true),
       ),
+    component("under_box::places_menu")
+      .state("In a new chat", hangs("places", "New worktree", places))
+      .state(
+        "In a project without a commit",
+        hangs("places-without-commit", "In the project", places_without_commit),
+      ),
     component("under_box::mode_menu").state("In a new chat", hangs("modes", "Workspace write", modes)),
     component("under_box::servers_menu").state(
       "With servers that do not work yet",
@@ -151,6 +195,26 @@ fn projects(_: &mut Ctx, handle: &Handle) -> Menu {
     .lines(lines)
     .separator()
     .item(item("Add project").icon("plus"))
+}
+
+fn places(ctx: &mut Ctx, handle: &Handle) -> Menu {
+  let places = Places {
+    at: Some("main".into()),
+    in_worktree: true,
+    can_have_worktree: CanHaveWorktree::Yes { uncommitted: Some(3) },
+  };
+  places_menu(&Words::of(ctx), handle, &places, |_| {})
+}
+
+fn places_without_commit(ctx: &mut Ctx, handle: &Handle) -> Menu {
+  let places = Places {
+    at: Some("main".into()),
+    in_worktree: false,
+    can_have_worktree: CanHaveWorktree::No {
+      why: "A worktree needs a first commit.".into(),
+    },
+  };
+  places_menu(&Words::of(ctx), handle, &places, |_| {})
 }
 
 fn modes(ctx: &mut Ctx, handle: &Handle) -> Menu {
@@ -227,6 +291,7 @@ pub struct Begins {
   pub id: &'static str,
   pub project: &'static str,
   pub is_new: bool,
+  pub works: Option<&'static str>,
   pub account: &'static str,
   pub trouble: Option<&'static str>,
   pub mode: Mode,
@@ -235,10 +300,12 @@ pub struct Begins {
 
 struct Tried {
   project_menu: Handle,
+  places_menu: Handle,
   account_menu: Handle,
   mode_menu: Handle,
   tools_menu: Handle,
   project: Signal<&'static str>,
+  works: Signal<Option<&'static str>>,
   account: Signal<&'static str>,
   mode: Signal<Mode>,
   servers: Signal<Vec<&'static str>>,
@@ -251,10 +318,12 @@ impl Component for Tried {
     let begins = *ctx.props::<Begins>();
     Self {
       project_menu: Handle::new(ctx),
+      places_menu: Handle::new(ctx),
       account_menu: Handle::new(ctx),
       mode_menu: Handle::new(ctx),
       tools_menu: Handle::new(ctx),
       project: ctx.signal(begins.project),
+      works: ctx.signal(begins.works),
       account: ctx.signal(begins.account),
       mode: ctx.signal(begins.mode),
       servers: ctx.signal(SERVERS.iter().map(|(name, _)| *name).collect()),
@@ -277,6 +346,12 @@ impl Component for Tried {
       id: id.into(),
       project: self.project.get().to_owned(),
       project_menu: is_new.then(|| self.project_menu.clone()),
+      works: self.works.get().map(|works| match works {
+        IN_PROJECT => Works::InProject,
+        IN_WORKTREE => Works::InNewWorktree,
+        branch => Works::InWorktree(branch.into()),
+      }),
+      places_menu: is_new.then(|| self.places_menu.clone()),
       account: Some(self.account.get().to_owned()),
       account_trouble: trouble.filter(|_| self.account.get() == account).map(str::to_owned),
       account_menu: Some(self.account_menu.clone()),
@@ -299,8 +374,20 @@ impl Component for Tried {
       mode_menu(&self.mode_menu, Opens::Above),
       servers_menu(&self.tools_menu, Opens::Above),
     );
+    let places = Places {
+      at: Some("main".into()),
+      in_worktree: self.works.get() == Some(IN_WORKTREE),
+      can_have_worktree: CanHaveWorktree::Yes { uncommitted: Some(3) },
+    };
+    let chosen = self.works.clone();
+    let on_select = move |in_worktree| set(&chosen, Some(if in_worktree { IN_WORKTREE } else { IN_PROJECT }));
+    let places = match self.places_menu.is_open() {
+      true => places_menu(&Words::of(ctx), &self.places_menu, &places, on_select),
+      false => menu(&self.places_menu),
+    };
     Column::new()
       .child(row)
+      .with_children(is_new.then_some(places))
       .child(holds(project, &format!("{id}-project"), projects))
       .child(holds(account, &format!("{id}-account"), accounts))
       .child(holds(mode, &format!("{id}-mode"), self.modes(&Words::of(ctx))))
