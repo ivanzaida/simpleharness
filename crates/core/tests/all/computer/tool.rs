@@ -1,12 +1,14 @@
 use std::env;
+use std::fs::OpenOptions;
 use std::io;
+use std::os::windows::fs::OpenOptionsExt;
 use std::process;
 use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
 use futures_util::future::BoxFuture;
-use simpleharness_core::hands::{Did, Done, News, Program, Way, Wish, serve_with};
+use simpleharness_core::hands::{Did, Done, News, Order, Program, Way, Wish, serve_with};
 use simpleharness_core::tools::computer::{Allow, Form, Named, Proof, Start};
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
@@ -29,6 +31,7 @@ const SCRIPTS_THAT_NAME_THEIR_PROCESS: &str = "scene:scripts-that-name-their-pro
 const NAMES_ITS_PROCESS: &str = "scene:names-its-process";
 const ACTS_AFTER_A_STOP: &str = "scene:acts-after-a-stop";
 pub const ENDS_BY_ESC: &str = "scene:ends-by-esc";
+pub const HOLDS_THE_MOUSE: &str = "scene:holds-the-mouse";
 /// It hears nothing, not even that its input is closed.
 const DEAF: &str = "scene:deaf";
 const SLOW_TO_LET_GO: Duration = Duration::from_millis(500);
@@ -95,8 +98,35 @@ fn computer_helper_that_serves() {
         }
       })
     }),
+    Some(HOLDS_THE_MOUSE) => {
+      let code = script_once_it_has_the_mouse();
+      let (does, file) = code.split_once(' ').unwrap();
+      let alone = || {
+        OpenOptions::new()
+          .write(true)
+          .create(true)
+          .truncate(true)
+          .share_mode(0)
+          .open(file)
+      };
+      if does == "holds" {
+        let _held = alone().unwrap();
+        thread::sleep(60 * MINUTE);
+      }
+      // Windows can take a moment to clear up after a program that was ended.
+      let began = Instant::now();
+      while alone().is_err() {
+        assert!(began.elapsed() < MINUTE / 60, "another one still has the mouse");
+        thread::yield_now();
+      }
+      let end = End {
+        failed: false,
+        ..End::failed("")
+      };
+      says(&News::End(end));
+      thread::sleep(MINUTE);
+    }
     Some(DEAF) => {
-      let says = |news: &News| println!("{}", serde_json::to_string(news).unwrap());
       says(&News::Ready);
       io::stdin().read_line(&mut String::new()).unwrap();
       says(&News::Did(did("press 2")));
@@ -105,6 +135,32 @@ fn computer_helper_that_serves() {
     }
     _ => {}
   }
+}
+
+fn says(news: &News) {
+  println!("{}", serde_json::to_string(news).unwrap());
+}
+
+fn script_once_it_has_the_mouse() -> String {
+  let app = MadeUp::new().app("Notes");
+  let mut code = String::new();
+  let mut wishes = vec![Wish::MouseAndKeyboard(app.clone()), Wish::App(app)];
+  says(&News::Ready);
+  for line in io::stdin().lines() {
+    match serde_json::from_str(&line.unwrap()).unwrap() {
+      Order::Watched(_) => continue,
+      Order::Run(run) => match run.work {
+        Work::Script(script) => code = script,
+        Work::List(_) => panic!("it is a script"),
+      },
+      Order::Answer(answer) => answer.unwrap(),
+    }
+    match wishes.pop() {
+      Some(wish) => says(&News::Asks(wish)),
+      None => return code,
+    }
+  }
+  panic!("nobody has given it the mouse")
 }
 
 pub fn did(what: &str) -> Did {

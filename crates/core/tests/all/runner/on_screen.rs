@@ -19,7 +19,7 @@ use super::hands::log;
 use super::near::{Near, near_in, until};
 use super::screen::{Screen, soon};
 use super::{means, project};
-use crate::computer::tool::{ENDS_BY_ESC, SCRIPTS, made_up};
+use crate::computer::tool::{ENDS_BY_ESC, HOLDS_THE_MOUSE, SCRIPTS, made_up};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
 use crate::support::computer::Drawn;
 use crate::support::project::{refused, succeeds};
@@ -43,6 +43,17 @@ impl Set {
 
   async fn runs(&self, chat: ChatId, code: &str) {
     self.cast.plays(CLAUDE, runs(code));
+    self.one.say(chat, CLAUDE, "Go.").await;
+  }
+
+  async fn hands_out(&self, chat: ChatId, code: &str) {
+    self.cast.plays(CODEX, runs(code));
+    let hands_out = async |stage: Stage| {
+      let order = json!({"agent": "Codex", "name": "notes", "task": "Do it.", "background": true});
+      succeeds(stage.uses("delegate", order).await);
+      pending::<()>().await;
+    };
+    self.cast.plays(CLAUDE, scene(hands_out));
     self.one.say(chat, CLAUDE, "Go.").await;
   }
 
@@ -173,7 +184,7 @@ fn runner_stops_the_turn_of_whoever_is_stopped_by_esc() {
     set.runs(chat, "1").await;
     set.one.until_ended(chat, 1).await;
     assert_eq!(set.one.open[&chat].ends(), [Ended::Stopped]);
-    let who = set.drawn.who();
+    let who = set.drawn.who_begins().await;
     set.drawn.hears(&Order::Stopped { who }).await;
   });
 }
@@ -182,14 +193,7 @@ fn runner_stops_the_turn_of_whoever_is_stopped_by_esc() {
 fn runner_stops_only_the_helper_that_is_stopped_on_the_screen() {
   with_programs(made_up(SCRIPTS), async |_, mut set| {
     let chat = set.begin(Mode::Autopilot).await;
-    set.cast.plays(CODEX, runs(&format!("{NOTES} {WAITS}")));
-    let hands_out = async |stage: Stage| {
-      let order = json!({"agent": "Codex", "name": "notes", "task": "Do it.", "background": true});
-      succeeds(stage.uses("delegate", order).await);
-      pending::<()>().await;
-    };
-    set.cast.plays(CLAUDE, scene(hands_out));
-    set.one.say(chat, CLAUDE, "Go.").await;
+    set.hands_out(chat, &format!("{NOTES} {WAITS}")).await;
     let who = set.at_work(chat).await;
     let begun =
       |order: &Order| matches!(order, Order::Begins(at_work) if at_work.who == who && at_work.agent == "Codex");
@@ -200,6 +204,22 @@ fn runner_stops_only_the_helper_that_is_stopped_on_the_screen() {
       .until(|one| ends_of_helpers(&one.open[&chat]) == [Ended::Stopped])
       .await;
     assert!(set.one.open[&chat].ends().is_empty());
+    set.one.done(Ask::Stop(chat)).await;
+  });
+}
+
+#[test]
+fn runner_stops_only_the_helper_that_is_stopped_by_esc() {
+  with_programs(made_up(ENDS_BY_ESC), async |_, mut set| {
+    let chat = set.begin(Mode::Autopilot).await;
+    set.hands_out(chat, "1").await;
+    set
+      .one
+      .until(|one| ends_of_helpers(&one.open[&chat]) == [Ended::Stopped])
+      .await;
+    assert!(set.one.open[&chat].ends().is_empty());
+    let who = set.drawn.who_begins().await;
+    set.drawn.hears(&Order::Stopped { who }).await;
     set.one.done(Ask::Stop(chat)).await;
   });
 }
@@ -254,6 +274,26 @@ fn runner_gives_the_mouse_to_one_chat_after_the_other() {
     set.drawn.until("the other one goes on", goes_on).await;
     set.one.done(Ask::StopAll).await;
     set.one.done(Ask::KeepWorking).await;
+  });
+}
+
+#[test]
+fn runner_gives_the_mouse_to_nobody_before_the_hands_that_had_it_have_ended() {
+  with_programs(made_up(HOLDS_THE_MOUSE), async |near, mut set| {
+    let first = set.begin(Mode::Autopilot).await;
+    let second = set.begin(Mode::Autopilot).await;
+    let held = near.folder.join("held");
+    set.runs(first, &format!("holds {}", held.display())).await;
+    until(|| held.exists()).await;
+    set.runs(second, &format!("looks {}", held.display())).await;
+    let waits = |order: &Order| matches!(order, Order::WaitsForTheMouse { .. });
+    set
+      .drawn
+      .until("the second waits", |drawn| drawn.orders().iter().any(waits))
+      .await;
+    set.one.done(Ask::Stop(first)).await;
+    set.one.until_ended(second, 1).await;
+    assert_eq!(set.one.open[&second].ends(), [Ended::Done]);
   });
 }
 

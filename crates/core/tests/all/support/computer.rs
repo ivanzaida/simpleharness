@@ -128,13 +128,22 @@ impl Drawn {
       .await;
   }
 
-  /// Of the last agent that has begun.
-  pub fn who(&self) -> Who {
-    let begun = self.all_orders().into_iter().rev().find_map(|order| match order {
+  fn begun(&self) -> Option<Who> {
+    self.all_orders().into_iter().rev().find_map(|order| match order {
       Order::Begins(at_work) => Some(at_work.who),
       _ => None,
-    });
-    begun.expect("somebody is at work")
+    })
+  }
+
+  /// Of the last agent that has begun.
+  pub fn who(&self) -> Who {
+    self.begun().expect("somebody is at work")
+  }
+
+  /// It can still be on its way when the window knows of it.
+  pub async fn who_begins(&self) -> Who {
+    self.until("somebody is at work", |drawn| drawn.begun().is_some()).await;
+    self.who()
   }
 }
 

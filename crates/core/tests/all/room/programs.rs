@@ -8,6 +8,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Until;
 use simpleharness_link::on_screen::{Asks, Order};
 use simpleharness_link::question::ProposedPlan;
+use simpleharness_link::settings::{NewAccount, deepseek};
 use simpleharness_link::tools::{Became, OfProgram};
 
 use super::office::BLIND;
@@ -139,10 +140,21 @@ async fn room_asks_once_for_a_program_and_once_for_the_mouse() {
     assert_eq!(programs(&seen), [("call_3", "Notes", None, Became::Used)]);
     using.all_went_well();
 
-    // Another agent of the chat, and a helper.
-    using.begins(CODEX, "Go on.", &[SETS]).await;
-    using.done().await;
-    using.all_went_well();
+    // The other agents of the chat, and a helper.
+    let account = NewAccount {
+      name: "Team".into(),
+      agent: deepseek(),
+      key: None,
+      model: None,
+      effort: None,
+    };
+    let settings = &using.office.parts.settings;
+    let deepseek = settings.change(Change::AddAccount(account)).await.unwrap().unwrap();
+    for account in [CODEX, &deepseek] {
+      using.begins(account, "Go on.", &[SETS]).await;
+      using.done().await;
+      using.all_went_well();
+    }
     using
       .office
       .cast
@@ -393,7 +405,7 @@ async fn room_tells_the_screen_what_the_person_is_asked() {
   let is_asked = |what| {
     let drawn = &drawn;
     async move {
-      let who = drawn.who();
+      let who = drawn.who_begins().await;
       let last = |drawn: &Drawn| {
         let orders = drawn.orders().into_iter().rev();
         orders.into_iter().find(|order| matches!(order, Order::Asks { .. })) == Some(Order::Asks { who, what })
@@ -402,7 +414,6 @@ async fn room_tells_the_screen_what_the_person_is_asked() {
     }
   };
   let (number, _) = using.screen.approval().await;
-  drawn.until("it has begun", |drawn| !drawn.orders().is_empty()).await;
   is_asked(Some(Asks::Yes)).await;
   let allow = Reply::Decision(Decision::Allow { offer: None });
   using.room.answer(number, allow).await.unwrap();
