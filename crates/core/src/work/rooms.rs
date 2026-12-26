@@ -149,11 +149,19 @@ impl Rooms {
     chat: ChatId,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    self.begin_at(self.at_door(chat).await, work).await
+    self.begin_at(self.door_to_begin(chat).await?, work).await
   }
 
-  /// Has to be the first that is waited for, so that whoever stops everything after this knows of it.
-  pub async fn at_door(self: &Arc<Self>, chat: ChatId) -> AtDoor {
+  /// Before anything else is waited for: whoever stops everything after this knows of it, and stops what comes of it.
+  pub async fn door_to_begin(self: &Arc<Self>, chat: ChatId) -> Result<AtDoor, Refusal> {
+    let door = self.at_door(chat).await;
+    match self.still.lasts() {
+      true => Err(stopped()),
+      false => Ok(door),
+    }
+  }
+
+  async fn at_door(self: &Arc<Self>, chat: ChatId) -> AtDoor {
     let place = self.place(chat);
     let given_up = place.given_up().clone();
     AtDoor {
@@ -170,7 +178,7 @@ impl Rooms {
     door: AtDoor,
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
-    let can = async |place: &Place| self.can_begin(door.chat, place).await;
+    let can = async |place: &Place| self.has_project(door.chat, place).await;
     self.enter_at(&door, true, can, work).await
   }
 
@@ -238,13 +246,6 @@ impl Rooms {
         chat.cannot_begin(why);
       }
     });
-  }
-
-  async fn can_begin(&self, chat: ChatId, place: &Place) -> Result<(), Refusal> {
-    match self.still.lasts() {
-      true => Err(stopped()),
-      false => self.has_project(chat, place).await,
-    }
   }
 
   async fn make(&self, chat: ChatId) -> Result<Arc<Room>, Refusal> {
