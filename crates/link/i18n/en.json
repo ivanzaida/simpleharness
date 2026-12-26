@@ -164,7 +164,7 @@
     "name": "its name has other signs than small letters, digits and hyphens",
     "reserved_name": "Windows keeps this name for a device",
     "manifest": "its manifest cannot be read, line {{line}}: {{why}}",
-    "manifest_elsewhere": "its manifest has to stand at the top, above all other code, as `export const manifest = { … }`",
+    "manifest_elsewhere": "its manifest has to stand at the top, above all other code, beginning with `export const manifest =`",
     "newer": "made for a newer version",
     "no_api": "it has to say `api: 1`",
     "no_plain_value": "only plain values can stand in it, and no code",
