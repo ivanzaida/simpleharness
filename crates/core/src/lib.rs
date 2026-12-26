@@ -14,6 +14,7 @@ pub mod mcp;
 pub mod process;
 pub mod question;
 mod reach;
+pub mod scripts;
 pub mod secret;
 pub mod server;
 pub mod settings;
