@@ -108,7 +108,8 @@ fn whole_message_is_still_being_changed_when_the_window_is_opened_again() {
 
     let mut window = Window::open(&computer, hands);
     window.until("it is in the box again", |own| own.value("message-text") == CHANGED);
-    window.until("it can be sent", |own| own.desk.known.is_there());
+    // Not before the runner holds it back for this window as well.
+    window.until("it can be sent", |own| own.takes_a_press("message-send"));
     window.key("Enter");
     row(&mut window, CHANGED);
     window.awaits_that_it_is_gone("message-editing");

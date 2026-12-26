@@ -9,9 +9,13 @@ use super::window::Window;
 const MENU: &str = "message-commands-0";
 const SAID_WITH_IT: &str = "This is what I was told with it:";
 
-fn looks_for(window: &mut Window, name: &str, found: &str) {
+/// Those of the person and of the project come a moment later. They move the line that is there already, and a press at its old
+/// place would be one on a line that nobody has seen yet, which hears nothing.
+fn looks_for(window: &mut Window, name: &str, found: &[&str]) {
   window.types("message-text", &format!("/{name}"));
-  window.awaits_in(MENU, found);
+  for (at, found) in found.iter().enumerate() {
+    window.awaits_in(&format!("message-commands-{at}"), found);
+  }
   window.takes_a_name(MENU);
 }
 
@@ -20,7 +24,7 @@ fn whole_gives_a_skill_that_is_picked_to_the_agent_and_opens_its_file() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
-    looks_for(&mut window, "rel", "Publishes a new version with its notes");
+    looks_for(&mut window, "rel", &["Publishes a new version with its notes"]);
     assert_eq!(window.value("message-text"), "/release ");
     window.write("only a patch");
     window.key("Enter");
@@ -52,7 +56,7 @@ fn whole_leaves_the_words_in_the_box_when_a_skill_is_gone() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
-    looks_for(&mut window, "harb", "Compares our timetable");
+    looks_for(&mut window, "harb", &["Compares our timetable"]);
     window.write("for Sunday");
     fs::remove_dir_all(computer.project().join(".claude/skills/harbour-times")).unwrap();
     window.key("Enter");
@@ -66,7 +70,7 @@ fn whole_only_reads_until_the_yes_to_a_plan() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
-    looks_for(&mut window, "plan", "Shows a plan and changes nothing");
+    looks_for(&mut window, "plan", &["Shows a plan and changes nothing", "yours"]);
     window.awaits_in("under-box-mode", "Plan first, then Workspace write");
     window.write("a bridge to the island");
     window.key("Enter");
@@ -93,9 +97,7 @@ fn whole_sums_up_the_chat_for_its_agent() {
     window.says("read what is there");
     window.awaits("The rest looks alike.");
     window.awaits_the_end();
-    window.types("message-text", "/comp");
-    window.awaits_in(MENU, "Sum up for the agent");
-    window.takes_a_name(MENU);
+    looks_for(&mut window, "comp", &["Sum up for the agent", "Compares our timetable"]);
     assert_eq!(window.value("message-text"), "");
     window.awaits("is summing up this chat for itself");
     window.awaits("has summed up this chat for itself");

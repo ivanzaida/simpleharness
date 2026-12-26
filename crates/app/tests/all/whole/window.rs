@@ -130,12 +130,15 @@ impl Window {
     });
   }
 
-  /// With the keyboard it waits for what is dimmed, for Tab passes that over.
+  /// It waits for what is dimmed, as a person does: a press on that is never heard, and Tab passes it over.
   #[track_caller]
   pub fn press(&mut self, id: &str) {
     self.awaits_id(id);
     match self.hands {
-      Hands::Mouse => self.click(id),
+      Hands::Mouse => {
+        self.until(&format!("`{id}` can be pressed"), |own| own.takes_a_press(id));
+        self.click(id);
+      }
       Hands::Keys => {
         self.goes_to(id);
         self.key("Enter");
@@ -261,17 +264,29 @@ impl Window {
 
   #[track_caller]
   pub fn allows(&mut self) {
-    self.reads("approval");
-    match self.hands {
-      Hands::Mouse => self.click("approval-allow"),
-      Hands::Keys => self.key("Ctrl+Enter"),
-    }
+    self.answers(|own| match own.hands {
+      Hands::Mouse => own.click("approval-allow"),
+      Hands::Keys => own.key("Ctrl+Enter"),
+    });
   }
 
   #[track_caller]
   pub fn denies(&mut self) {
+    self.answers(|own| own.press("approval-deny"));
+  }
+
+  /// The question stays until the runner has said that it is answered, and whoever answers the next one would find it once more.
+  #[track_caller]
+  fn answers(&mut self, answers: impl FnOnce(&mut Self)) {
     self.reads("approval");
-    self.press("approval-deny");
+    let asked = self.asked();
+    answers(self);
+    self.until("the question is answered", |own| own.asked() != asked);
+  }
+
+  fn asked(&self) -> Option<u64> {
+    let shown = self.desk.known.shown().get_untracked();
+    shown.asked.with_untracked(|asked| Some(asked.first()?.number))
   }
 
   #[track_caller]

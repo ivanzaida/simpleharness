@@ -17,7 +17,7 @@ use simpleharness_link::runner::{Runner, RunnerError, Way};
 use tempfile::TempDir;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::Mutex;
-use windows_sys::Win32::Foundation::{ERROR_PIPE_BUSY, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, WAIT_OBJECT_0};
 use windows_sys::Win32::System::JobObjects::{
   AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
   JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
@@ -197,7 +197,9 @@ impl Door {
       }
     };
     let number = who_answers(&self.data).await;
-    if running.last().is_none_or(|last| last.number != number) {
+    if let Some(number) = number
+      && running.last().is_none_or(|last| last.number != number)
+    {
       running.push(Running::of(number));
     }
     if self.dooms.swap(0, Ordering::SeqCst) > 0 {
@@ -207,7 +209,7 @@ impl Door {
   }
 }
 
-async fn who_answers(data: &Path) -> u32 {
+async fn who_answers(data: &Path) -> Option<u32> {
   let address = address(data).unwrap();
   loop {
     match OpenOptions::new().read(true).write(true).open(&address) {
@@ -217,9 +219,11 @@ async fn who_answers(data: &Path) -> u32 {
           unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut number) },
           0
         );
-        return number;
+        return Some(number);
       }
       Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => tokio::time::sleep(BRIEF).await,
+      // It was about to end when it answered. The window notices that, and comes again.
+      Err(error) if error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => return None,
       Err(error) => panic!("the runner has only just answered: {error}"),
     }
   }
