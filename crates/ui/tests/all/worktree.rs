@@ -326,7 +326,10 @@ fn worktree_menu_puts_its_branch_tip_away() {
   screen.click("branch-open");
   screen.settle();
   assert!(!screen.is_there("branch-menu"));
-  assert!(!screen.shows("from main at 326f4f7"), "the tip does not come back after the menu");
+  assert!(
+    !screen.shows("from main at 326f4f7"),
+    "the tip does not come back after the menu"
+  );
 }
 
 #[test]

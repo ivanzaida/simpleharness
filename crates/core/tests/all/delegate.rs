@@ -882,7 +882,10 @@ async fn delegate_tells_of_making_a_worktree_only_after_grounds_has_made_it() {
   let work = tokio::spawn(async move { door.call("Claude Code", call("delegate", order)).await });
   let (helper, what) = chat.next().await;
   assert_eq!(helper, 1);
-  assert!(matches!(what, HelperNews::Begun { terms, .. } if terms.worktree == Some(7)), "{what:?}");
+  assert!(
+    matches!(what, HelperNews::Begun { ref terms, .. } if terms.worktree == Some(7)),
+    "{what:?}"
+  );
   in_time(made.recv()).await.unwrap();
   let before = chat.told();
   assert!(
@@ -891,7 +894,7 @@ async fn delegate_tells_of_making_a_worktree_only_after_grounds_has_made_it() {
       .any(|helped| matches!(helped.what, HelperNews::Stage(Stage::MakesWorktree))),
     "{before:?}"
   );
-  go.send(()).unwrap();
+  go.send(()).await.unwrap();
   let (helper, what) = chat.next().await;
   assert_eq!((helper, what), (1, HelperNews::Stage(Stage::MakesWorktree)));
   succeeds(in_time(work).await.unwrap());
