@@ -88,8 +88,7 @@ impl Need {
     }
   }
 
-  /// A folder that only an agent was let into is outside for a command.
-  pub(super) fn look_at_for_script(&mut self, workspace: &Workspace) {
+  pub(super) fn newly_trusted_is_outside(&mut self, workspace: &Workspace) {
     if let Self::Read(place) | Self::Change(place) | Self::Program { folder: place, .. } = self {
       place.outside |= workspace.is_newly_trusted(place);
     }

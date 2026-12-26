@@ -46,12 +46,16 @@ pub(crate) const EACH_VERSION: &str = "
     UNIQUE (project, name, hash)
   ) STRICT;
 
-  INSERT INTO script_yeses (project, name, hash, uses, code) SELECT project, name, hash, uses, code FROM script_allowed;
+  -- They have the ends of the lines as they were in the files, and those are made the same now when a command is loaded.
+  INSERT INTO script_yeses (project, name, hash, uses, code)
+  SELECT project, name, hash, uses, (
+    SELECT json_group_array(json_array(value ->> 0, replace(value ->> 1, char(13, 10), char(10)))) FROM json_each(code)
+  )
+  FROM script_allowed WHERE json_valid(code);
   DROP TABLE script_allowed;
 ";
 
-/// Two branches can have two versions of a command, and each keeps its yes.
-const MOST_YESES: usize = 20;
+const MOST_VERSIONS_ALLOWED: usize = 20;
 pub const MOST_BYTES_KEPT: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,16 +128,11 @@ impl Trust {
         let name: String = row.get(0)?;
         let uses = serde_json::from_str(row.get_ref(1)?.as_str()?);
         let code = serde_json::from_str::<Vec<(String, String)>>(row.get_ref(2)?.as_str()?);
-        // The first yeses have the ends of the lines as they were in the file.
-        let source = |(name, text): (String, String)| Source {
-          name,
-          text: text.replace("\r\n", "\n"),
-        };
         match (uses, code) {
           (Ok(uses), Ok(code)) => all.push(Allowed {
             name,
             uses,
-            code: code.into_iter().map(source).collect(),
+            code: code.into_iter().map(|(name, text)| Source { name, text }).collect(),
           }),
           // Then it is asked about again.
           (Err(error), _) | (_, Err(error)) => tracing::error!(%error, "what was allowed of a command cannot be read"),
@@ -149,7 +148,7 @@ impl Trust {
     let code: Vec<_> = loaded.code.iter().map(|file| (&file.name, &file.text)).collect();
     let (code, uses) = (json(&code), json(&loaded.uses()));
     let (Owner { project, name }, hash) = (owner.clone(), loaded.hash());
-    let most = if project.is_empty() { 1 } else { MOST_YESES };
+    let most = if project.is_empty() { 1 } else { MOST_VERSIONS_ALLOWED };
     let keep = "INSERT OR REPLACE INTO script_yeses (project, name, hash, uses, code) VALUES (?, ?, ?, ?, ?)";
     let leave = "DELETE FROM script_yeses WHERE project = ?1 AND name = ?2 AND number NOT IN
                  (SELECT number FROM script_yeses WHERE project = ?1 AND name = ?2 ORDER BY number DESC LIMIT ?3)";
@@ -316,15 +315,18 @@ mod tests {
     let version = |number: usize| loaded(Whose::Project, &number.to_string(), None, &[]);
     let (tidy, other) = (owner("tidy"), owner("other"));
     trust.allow(&other, &version(0)).await.unwrap();
-    for number in 0..=MOST_YESES {
+    for number in 0..=MOST_VERSIONS_ALLOWED {
       trust.allow(&tidy, &version(number)).await.unwrap();
     }
     let holding = async |number: usize| {
       let all = trust.all_of(&tidy).await.unwrap();
-      assert_eq!(all.len(), MOST_YESES);
+      assert_eq!(all.len(), MOST_VERSIONS_ALLOWED);
       all.iter().position(|allowed| allowed.holds_for(&version(number)))
     };
-    assert_eq!((holding(0).await, holding(1).await), (None, Some(MOST_YESES - 1)));
+    assert_eq!(
+      (holding(0).await, holding(1).await),
+      (None, Some(MOST_VERSIONS_ALLOWED - 1))
+    );
     // Said once more it is the last one.
     trust.allow(&tidy, &version(1)).await.unwrap();
     assert_eq!(holding(1).await, Some(0));
@@ -340,16 +342,31 @@ mod tests {
   }
 
   #[tokio::test]
+  async fn script_is_allowed_for_what_was_loaded_whatever_its_lines_end_with() {
+    let (_folder, trust) = trust().await;
+    let owner = Owner::of(&Whose::Project, "app", "tidy");
+    // So `\r\r\n` in a file is loaded.
+    let odd = loaded(Whose::Project, "a\r\nb", None, &[]);
+    trust.allow(&owner, &odd).await.unwrap();
+    let allowed = last(&trust, &owner).await.unwrap();
+    assert!(allowed.holds_for(&odd) && allowed.code == odd.code);
+    assert!(!allowed.holds_for(&loaded(Whose::Project, "a\nb", None, &[])));
+  }
+
+  #[tokio::test]
   async fn script_that_was_allowed_before_there_was_a_yes_for_each_version_is_still_allowed() {
     let (_folder, trust) = trust().await;
-    let first = loaded(Whose::Project, "a\nb", None, &["docs/**"]);
+    let first = loaded(Whose::Project, "a\nb`\\r\n\\r\\n`\r\nc", None, &["docs/**"]);
     let uses = json(&first.uses());
     let as_before = trust.0.write(move |change| {
       change.execute_batch("DROP TABLE script_yeses; DROP TABLE script_kept")?;
       change.execute_batch(TABLES)?;
-      let code = r#"[["tidy.js", "a\r\nb"], ["lib.js", "export const a = 1;"]]"#;
+      let code = [
+        ("tidy.js", "a\r\nb`\\r\n\\r\\n`\r\r\nc"),
+        ("lib.js", "export const a = 1;"),
+      ];
       let old = "INSERT INTO script_allowed VALUES ('app', 'tidy', 'a hash', ?, ?)";
-      change.execute(old, params![uses, code])?;
+      change.execute(old, params![uses, json(&code)])?;
       change.execute_batch(EACH_VERSION)
     });
     as_before.await.unwrap();

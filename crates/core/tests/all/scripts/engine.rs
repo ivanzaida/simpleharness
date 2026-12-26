@@ -220,12 +220,11 @@ async fn script_that_never_ends_is_ended_at_once() {
     "export default () => new Promise(() => {}).finally(() => { while (true); })",
     "export default () => { const all = [1]; return [].flat.call({ length: 2 ** 53 - 1, 0: all }); }",
   ] {
-    is_begun_and_dropped(text).await;
+    still_computed_when_dropped(text).await;
   }
 }
 
-/// Whether it was still computing by then.
-async fn is_begun_and_dropped(text: &str) -> bool {
+async fn still_computed_when_dropped(text: &str) -> bool {
   let text = format!("import {{ show }} from 'app'; show('begun');\n{text}");
   let mut running = begins(&text);
   let News::Asks(asked) = next(&mut running).await else {
@@ -315,7 +314,7 @@ async fn script_has_no_list_so_long_that_the_engine_never_comes_back() {
        const all = new Array(2 ** 32 - 1); all.constructor = {{ [Symbol.species]: function () {{ return {{}}; }} }};"
     );
     for bends in ["", bends] {
-      is_begun_and_dropped(&format!("{before}\nexport default () => {{ {bends}\nreturn {text}; }}")).await;
+      still_computed_when_dropped(&format!("{before}\nexport default () => {{ {bends}\nreturn {text}; }}")).await;
     }
   }
 }
@@ -326,6 +325,11 @@ async fn script_that_goes_on_with_lists_of_numbers_is_ended_at_once() {
   let (bytes, numbers) = ("const all = new Uint8Array(3e7);", "const all = new Int32Array(5e6);");
   let (list, text) = ("const all = new Array(3e6).fill(1);", "const all = 'ab'.repeat(5e6);");
   let few = "const all = new Int32Array(3e5);";
+  let (names, own) = (
+    "const all = new Uint8Array(3e6);",
+    "const all = { ...new Uint8Array(3e5) };",
+  );
+  let set = "const all = new Set(new Uint32Array(2e5).map((_, at) => at)), none = new Set();";
   for (before, step) in [
     (numbers, "all.sort()"),
     (numbers, "all.toSorted()"),
@@ -353,9 +357,18 @@ async fn script_that_goes_on_with_lists_of_numbers_is_ended_at_once() {
     (few, "Object.keys(all)"),
     (few, "Object.values(all)"),
     (few, "Reflect.ownKeys(all)"),
+    (names, "Object.isFrozen(all)"),
+    (names, "Object.isSealed(all)"),
+    (names, "try { Object.freeze(all); } catch {}"),
+    (names, "try { Object.seal(all); } catch {}"),
+    (names, "try { Object.create({}, all); } catch {}"),
+    (names, "try { Object.defineProperties({}, all); } catch {}"),
+    (own, "Object.getOwnPropertySymbols(all)"),
+    (set, "all.union(none)"),
+    (set, "all.symmetricDifference(none)"),
   ] {
     let text = format!("{before}\nexport default () => {{ for (;;) {step}; }}");
-    assert!(is_begun_and_dropped(&text).await, "it is over by itself: {step}");
+    assert!(still_computed_when_dropped(&text).await, "it is over by itself: {step}");
   }
 }
 
@@ -363,7 +376,7 @@ async fn script_that_goes_on_with_lists_of_numbers_is_ended_at_once() {
 async fn script_has_lists_of_numbers_that_do_what_they_do_everywhere() {
   let text = "export default () => {
       const numbers = new Int16Array([3, 1, 2]);
-      const plain = (all) => Array.from(all);
+      const [plain, lists] = [(all) => Array.from(all), Object.create(null)];
       show([numbers instanceof Int16Array, numbers.constructor === Int16Array, Int16Array.name, Int16Array.BYTES_PER_ELEMENT]);
       show([numbers.sort() === numbers, plain(numbers), plain(numbers.toSorted((a, b) => b - a)), plain(numbers.with(0, 9))]);
       show([numbers.includes(2), numbers.indexOf(3), numbers.lastIndexOf(4), [1, NaN].includes(NaN), [1, NaN].indexOf(NaN)]);
@@ -379,12 +392,19 @@ async fn script_has_lists_of_numbers_that_do_what_they_do_everywhere() {
       const own = new Own(2);
       show([own instanceof Own, own.slice() instanceof Own, Own.from([1]) instanceof Own, Object.keys(own), Object.keys(Uint8Array.prototype)]);
       show([Uint8Array.prototype.sort.name, [].includes.name, Object.prototype.toString.call(own), JSON.stringify(own)]);
-      for (const wrong of [() => Int8Array(1), () => new Int8Array(-1), () => numbers.sort(1), () => numbers.sort.call([]), () => [].includes.call(null)]) {
+      const [list, name, plan] = [[1], Symbol('own'), { a: { value: 1, enumerable: true } }];
+      const made = Object.create(lists, plan);
+      show([
+        Object.isFrozen(list), Object.freeze(list) === list, Object.isFrozen(list), Object.isSealed(Object.seal({ a: 1 })), Object.isFrozen(2),
+        Object.getPrototypeOf(made) === lists, made, Object.defineProperties({}, plan), Object.getOwnPropertySymbols({ [name]: 1 }).includes(name),
+        [...new Set([1, 2]).union(new Set([3]))], [...new Set([1, 2]).symmetricDifference(new Set([2, 3]))],
+      ]);
+      for (const wrong of [() => Int8Array(1), () => new Int8Array(-1), () => numbers.sort(1), () => numbers.sort.call([]), () => [].includes.call(null), () => Object.create(1)]) {
         try { wrong(); show('done'); } catch (error) { show(error.name); }
       }
     }";
   let shown = shows(text).await;
-  let read: Vec<Value> = shown[..9]
+  let read: Vec<Value> = shown[..10]
     .iter()
     .map(|text| serde_json::from_str(text).unwrap())
     .collect();
@@ -398,11 +418,19 @@ async fn script_has_lists_of_numbers_that_do_what_they_do_everywhere() {
     json!([6, 4, 1, true]),
     json!([true, true, true, ["0", "1"], []]),
     json!(["sort", "includes", "[object Uint8Array]", "{\"0\":0,\"1\":0}"]),
+    json!([false, true, true, true, true, true, {"a": 1}, {"a": 1}, true, [1, 2, 3], [1, 3]]),
   ];
   assert_eq!(read, expected);
   assert_eq!(
-    shown[9..],
-    ["TypeError", "RangeError", "TypeError", "TypeError", "TypeError"]
+    shown[10..],
+    [
+      "TypeError",
+      "RangeError",
+      "TypeError",
+      "TypeError",
+      "TypeError",
+      "TypeError"
+    ]
   );
 }
 

@@ -192,11 +192,10 @@ impl Folder {
 
   pub fn load(&self, name: &str) -> Result<Loaded, Told> {
     let folder = self.clone();
-    self.load_from(name, move |file| folder.read(file))
+    self.load_as_read_by(name, move |file| folder.read(file))
   }
 
-  /// `read` has the files of another version of this folder.
-  pub fn load_from(
+  pub fn load_as_read_by(
     &self,
     name: &str,
     read: impl FnMut(&str) -> Result<String, Told> + 'static,

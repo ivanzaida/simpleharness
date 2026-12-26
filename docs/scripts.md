@@ -261,7 +261,7 @@ or your project's, and ask.
   manifest asks as well, although it can do no harm: no line of it runs before your yes.
 - **Yours**, in `C:\Users\you\.simpleharness`, asks again only when it wants more. So you can work on it in peace.
 - **A project's**, in `.simpleharness` of the project, asks again after every change of its code, also in a file that it imports,
-  for somebody else may have written it. Other ends of the lines are no change, for git makes them on Windows. What you allowed is
+  for somebody else may have written it. `\r\n` in place of `\n` is no change, for git makes that on Windows. What you allowed is
   kept with the app's data, never in the project, so a cloned repository brings nothing in unseen.
 - **Of each version** of a project's command that you allow the yes stays, so that two branches with two of them do not ask in turn. One
   that comes back later runs without a question. There are 20 for a command at most, and the one that you gave first goes first. A

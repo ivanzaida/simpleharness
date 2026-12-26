@@ -1,3 +1,4 @@
+use simpleharness_link::approval::Special;
 use simpleharness_link::commands::Whose;
 use simpleharness_link::later::{First, When};
 use simpleharness_link::scripts::{InFolder, ScriptAnswer, ToRun, Want};
@@ -13,8 +14,11 @@ const SHOWS_LIB: &str = "import { show } from 'app';\nimport { a } from './lib/a
 const NOTES: (&str, &str) = (".claude/skills/notes/SKILL.md", "Write the notes.");
 
 impl Set {
-  /// The project is a folder of its repository.
-  async fn further_down(near: &Near, files: &[(&str, &str)], script: impl IntoIterator<Item = Say>) -> Self {
+  async fn in_a_folder_of_the_repository(
+    near: &Near,
+    files: &[(&str, &str)],
+    script: impl IntoIterator<Item = Say>,
+  ) -> Self {
     git(&near.folder, &["init", "--quiet", "--initial-branch=main"]);
     commit(&super::super::project(&near.folder), files);
     let (one, model, account, project) = near.set_up(script).await;
@@ -167,10 +171,12 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
       export const manifest = { api: 1, uses: { project: { read: ['**'], write: ['**'], run: ['cmd /c echo'] } } };
       export default async () => {
         const [folder] = args.words;
-        const [file, none] = [`${folder}\\\\a.txt`, `${folder}\\\\none.txt`];
+        const [file, none, keys] = ['a.txt', 'none.txt', '.env'].map((name) => `${folder}\\\\${name}`);
         const codes = [];
         for (const attempt of [
           () => project.read(file), () => project.read(none), () => project.search('one', { in: folder }),
+          () => project.search('(', { in: file }), () => project.search('(', { in: none }), () => project.search('one', { in: keys }),
+          () => project.write(file, 'one\\n'),
           () => project.edit(file, 'not in it', 'two'), () => project.edit(none, 'one', 'two'), () => project.edit(file, 'one', 'two'),
           () => project.write(file, 'three'), () => project.write(folder, 'three'), () => project.run('cmd', ['/c', 'echo', 'a'], { folder }),
         ]) try { await attempt(); codes.push('done'); } catch (error) { codes.push(error.code); }
@@ -204,6 +210,15 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
       read(path("a.txt")),
       read(path("none.txt")),
       read(project.clone()),
+      // What is wrong with a search is said with a word for what is not there, and that a write changes nothing with none.
+      read(path("a.txt")),
+      read(path("none.txt")),
+      Need::Read {
+        path: path(".env"),
+        outside: true,
+        special: Some(Special::Keys),
+      },
+      read(path("a.txt")),
       // Whether an edit fails would tell what is in there, letter by letter.
       read(path("a.txt")),
       read(path("none.txt")),
@@ -219,12 +234,16 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
     ];
     let text = format!("/reach \"{project}\"");
     for (mode, decision, codes) in [
-      (Mode::Write, Decision::Deny { why: None }, ["denied"; 9]),
+      (Mode::Write, Decision::Deny { why: None }, ["denied"; 13]),
       (
         Mode::Autopilot,
         Decision::Allow { offer: None },
         [
           "done",
+          "not-found",
+          "done",
+          "failed",
+          "not-found",
           "not-found",
           "done",
           "failed",
@@ -256,7 +275,7 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
 #[test]
 fn runner_knows_a_yes_to_a_command_whichever_worktree_of_the_project_is_named() {
   near(Arc::new(OfSettings), async |near| {
-    let mut set = Set::further_down(near, &[(TIDY, SHOWS_ONE)], []).await;
+    let mut set = Set::in_a_folder_of_the_repository(near, &[(TIDY, SHOWS_ONE)], []).await;
     let chat = set.begin(Mode::Write).await;
     set.is_asked_and_runs(chat, "/tidy", Allows::UntilItChanges).await;
     let made = set.worktree(chat, Stage::Made).await;
@@ -523,9 +542,10 @@ fn runner_says_to_a_command_that_the_worktree_is_gone() {
         every: None,
       },
     };
-    assert_eq!(set.one.refused(later).await.told.key, "worktree.folder_gone");
+    assert_eq!(set.one.refused(later.clone()).await.told.key, "worktree.folder_gone");
     set.one.done(Ask::RestoreWorktree(made.id)).await;
     set.worktree(chat, Stage::Made).await;
+    set.one.done(later).await;
     assert_eq!(set.runs_unasked(chat, "/tidy").await, "one");
   });
 }
@@ -538,17 +558,19 @@ fn runner_finds_a_command_of_ones_own_in_a_user_folder_that_is_the_repository_ar
     ..means(Arc::new(OfSettings))
   };
   near_in(folder.path(), means, async |near| {
+    let skill = ".claude/skills/own/SKILL.md";
     let mine = [
       (".simpleharness/commands/mine.js", SHOWS_ONE),
-      (".claude/skills/own/SKILL.md", "Do it."),
+      (skill, "Do it with care."),
     ];
     write(&near.folder, &mine);
     let script = [Say::text("Done."), Say::text("Done.")];
-    let mut set = Set::further_down(near, &[("a.txt", "one\n")], script).await;
+    let mut set = Set::in_a_folder_of_the_repository(near, &[("a.txt", "one\n")], script).await;
     for is_committed in [false, true] {
       if is_committed {
         git(&near.folder, &["add", ".simpleharness/commands", ".claude"]);
         git(&near.folder, &["commit", "--quiet", "--message", "mine"]);
+        write(&near.folder, &[(skill, "Do it at once.")]);
       }
       let chat = set.begin(Mode::Write).await;
       let to_run = set.is_asked_and_runs(chat, "/mine", Allows::Once).await;
@@ -570,7 +592,12 @@ fn runner_finds_a_command_of_ones_own_in_a_user_folder_that_is_the_repository_ar
       set.one.done(say).await;
       set.one.until_ended(skill, 1).await;
       let told = serde_json::to_string(&set._model.asked().last().unwrap().body).unwrap();
-      assert!(told.contains("Do it."), "{told}");
+      let (now, before) = ("Do it at once.", "Do it with care.");
+      assert_eq!(
+        (told.contains(now), told.contains(before)),
+        (is_committed, !is_committed),
+        "{told}"
+      );
     }
   });
 }

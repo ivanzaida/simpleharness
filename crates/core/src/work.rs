@@ -627,17 +627,15 @@ impl Work {
       return Err(refused(told!("script.not_later", name)));
     }
     let listed = self.parts.chats.listed(chat).await?;
-    let is_new = is_to_be_made(&listed);
-    if let (Some(Command::Skill { .. }), Some(worktree), false) = (&message.command, &listed.worktree, is_new) {
+    let made = listed.worktree.as_ref().filter(|_| !is_to_be_made(&listed));
+    if let (Some(Command::Skill { .. }), Some(worktree)) = (&message.command, made) {
       self.parts.worktrees.still_there(worktree.id).await?;
     }
-    let folder = if is_new {
-      &listed.project
-    } else {
-      kit::folder_of(&listed)
-    };
+    let folder = made.map_or(&*listed.project, |_| kit::folder_of(&listed));
     let trusted = kit::trusted(&self.parts.settings.now(), &listed.project);
-    can_be_used(kit::commands(&self.parts, folder, trusted), message).await
+    let mut commands = kit::commands(&self.parts, folder, trusted);
+    commands.worktree = made.map(|worktree| kit::in_worktree(&listed.project, worktree));
+    can_be_used(commands, message).await
   }
 
   async fn agent(&self, account: &str, browser: agent::Browser) -> Result<Arc<dyn Agent>, Refusal> {

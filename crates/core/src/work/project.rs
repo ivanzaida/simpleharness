@@ -146,7 +146,6 @@ pub async fn take_back(parts: &Parts, project: Option<String>, name: &str) -> Re
   Ok(parts.trust.take_back(&Owner::new(owner.as_deref(), name)).await?)
 }
 
-/// What is allowed in a worktree is allowed for the project, and for that in all others.
 async fn owner(parts: &Parts, folder: Option<&str>) -> Result<Option<String>, Refusal> {
   Ok(match folder {
     Some(folder) => Some(known(parts, folder).await?.project),
