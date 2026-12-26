@@ -228,6 +228,7 @@ impl Open {
         call,
         begun: at,
         at,
+        worked: None,
         ended: Ended::Interrupted,
         stopped_by: None,
         left: None,

@@ -562,9 +562,15 @@ impl Grounds for Kit {
     worktree: WorktreeId,
     name: &'a str,
     given_up: &'a CancellationToken,
+    on_making: &'a (dyn Fn(&Row) + Send + Sync),
   ) -> BoxFuture<'a, Option<Result<(), Told>>> {
     Box::pin(async move {
-      match self.parts.worktrees.make(worktree, name, self.chat, given_up).await {
+      match self
+        .parts
+        .worktrees
+        .make_and_say(worktree, name, self.chat, given_up, on_making)
+        .await
+      {
         Ok(_) => Some(Ok(())),
         Err(WorktreeError::Git(GitError::Stopped)) => None,
         Err(error) => Some(Err(error.told())),

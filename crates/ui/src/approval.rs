@@ -716,7 +716,6 @@ impl Asking {
       .focusable(false)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
-      .with_children((approval.waiting_behind > 0).then(|| more_wait(&words, approval.waiting_behind)))
       .child(dimmed_if(
         allows || !approval.can_be_answered,
         self.meant(deny, Press::Deny),
@@ -725,6 +724,7 @@ impl Asking {
     let rest = ctx.mount::<Rest>(RestProps {
       id: approval.part("rest").into(),
       unseen: self.unseen.clone(),
+      waiting_behind: approval.waiting_behind,
     });
     let side = Column::new().align_items(Alignment::End);
     let side = match is_line {
@@ -1214,11 +1214,12 @@ impl Unseen {
 struct RestProps {
   id: Arc<str>,
   unseen: Signal<Unseen>,
+  waiting_behind: usize,
 }
 
 impl PartialEq for RestProps {
   fn eq(&self, other: &Self) -> bool {
-    self.id == other.id && self.unseen.id() == other.unseen.id()
+    self.id == other.id && self.unseen.id() == other.unseen.id() && self.waiting_behind == other.waiting_behind
   }
 }
 
@@ -1233,11 +1234,20 @@ impl Component for Rest {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let RestProps { id, unseen } = ctx.props::<RestProps>().clone();
-    let says = unseen.get().says(&Words::of(ctx)).map(|says| {
+    let RestProps {
+      id,
+      unseen,
+      waiting_behind,
+    } = ctx.props::<RestProps>().clone();
+    let words = Words::of(ctx);
+    let says = unseen.get().says(&words).map(|says| {
       let says = Text::new(&says).variant(Type::Caption).color(Shade::Soft).nowrap();
       Element::from(in_line(says)).id(id)
     });
-    Row::new().with_children(says)
+    Row::new()
+      .spacing(Space::Sm)
+      .align_items(Alignment::Center)
+      .with_children((waiting_behind > 0).then(|| more_wait(&words, waiting_behind)))
+      .with_children(says)
   }
 }

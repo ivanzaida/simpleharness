@@ -169,6 +169,7 @@ pub fn became(
     call: format!("d{number}"),
     begun: now() - 252_000,
     at: now(),
+    worked: None,
     ended: how,
     stopped_by: by,
     left: left.map(Box::new),
