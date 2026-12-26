@@ -608,7 +608,6 @@ pub struct OpenParts {
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
-  /// No memos: of a signal that an effect writes, the effect would follow all that such a memo reads.
   pub folder_of_worktree: Signal<Option<String>>,
   /// `None` as well if it was being made before this window has heard of the chat.
   pub worktree_is_made_since: Signal<Option<u64>>,
