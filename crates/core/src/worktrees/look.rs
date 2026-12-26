@@ -35,7 +35,7 @@ pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<(
   };
   let mut status = Status::read(git, repository, &index, None).await?;
   let since = format!("{}..HEAD", row.began);
-  let commits = git.count(repository, &["rev-list", "--count", &since]).await;
+  let commits = git.count(repository, &["rev-list", "--count", &since, "--"]).await;
   contents.commits = commits.unwrap_or(0);
   (contents.lines, contents.unfiltered) = tokio::try_join!(
     lines(git, repository, &index, &row.began, &status.new),
@@ -135,7 +135,7 @@ async fn unmerged(git: &Git, repository: &Repository, own: &str, now: Option<&st
   let without: Vec<_> = without.map(|name| format!("--exclude={name}")).collect();
   let mut arguments = vec!["rev-list", "--count", "--ignore-missing", "HEAD", &branch, "--not"];
   arguments.extend(without.iter().map(String::as_str));
-  arguments.extend(["--branches", "--remotes"]);
+  arguments.extend(["--branches", "--remotes", "--"]);
   git.count(repository, &arguments).await
 }
 
