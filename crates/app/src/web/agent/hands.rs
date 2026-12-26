@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use lurq::core::Signal;
-use simpleharness_link::pages::{Refused, WhyNot};
+use simpleharness_link::pages::{PersonHas, Refused, WhyNot};
 use simpleharness_link::question::Who;
 use simpleharness_ui::browser::At;
 use simpleharness_ui::clock::Clock;
@@ -31,6 +31,7 @@ pub struct Hands {
   last_touch: Mutex<Option<Duration>>,
   is_watched: AtomicBool,
   were_an_agents_last: AtomicBool,
+  has_the_persons_focus: AtomicBool,
   acting: Mutex<Option<u64>>,
   trace: Mutex<Trace>,
   pub secrets: Secrets,
@@ -74,16 +75,24 @@ struct Kept {
   is_taken_over: bool,
   is_touched: bool,
   asks: Option<Asks>,
-  asked_by_the_page: usize,
+  because: Vec<Because>,
   mark: Option<(Does, (f32, f32))>,
   presses: u64,
   is_closed: bool,
 }
 
-/// All that began before an entry, but for the helpers that go on after their turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Because {
+  AsksThePerson,
+  HasSomethingOpen,
+  /// Only what would take it from them waits then, and all else goes on.
+  HasTheirFocus,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Over {
   pub before: u64,
+  /// Helpers go on after their turn.
   pub but_for: Vec<u64>,
 }
 
@@ -120,18 +129,23 @@ impl Kept {
     self.is_taken_over || self.is_touched || self.asks.is_some() || self.shared == Shared::Not
   }
 
+  fn is_kept_out(&self) -> bool {
+    self.because.iter().any(|because| *because != Because::HasTheirFocus)
+  }
+
   fn agent(&self) -> Option<Arc<str>> {
     self.users.last().map(|user| user.who.agent.as_str().into())
   }
 
   fn view(&self) -> View {
     let agent = self.agent();
-    let waits = self.is_touched || self.asked_by_the_page > 0;
-    let at = match (self.is_taken_over, waits) {
-      (true, _) => At::Out,
-      (_, true) => At::Waits,
+    let at = match self {
+      _ if self.is_taken_over => At::Out,
+      _ if self.because.contains(&Because::AsksThePerson) => At::WaitsForAnswer,
+      _ if self.is_touched || !self.because.is_empty() => At::Waits,
       _ => At::Works,
     };
+    let waits = matches!(at, At::Waits | At::WaitsForAnswer);
     let is_marked = !self.is_taken_over && self.asks.is_none();
     let mark = self.mark.filter(|_| is_marked);
     let cursor = agent.clone().zip(mark).map(|(agent, (does, at))| Cursor {
@@ -177,7 +191,7 @@ impl Hands {
       is_taken_over: false,
       is_touched: false,
       asks: None,
-      asked_by_the_page: 0,
+      because: Vec::new(),
       mark: None,
       presses: 0,
       is_closed: false,
@@ -204,6 +218,7 @@ impl Hands {
       last_touch: Mutex::default(),
       is_watched: AtomicBool::new(false),
       were_an_agents_last: AtomicBool::new(false),
+      has_the_persons_focus: AtomicBool::new(false),
       acting: Mutex::default(),
       trace: Mutex::new(trace),
       secrets: Secrets::default(),
@@ -225,11 +240,15 @@ impl Hands {
       self.trace().is_heard(!kept.is_the_persons());
       answer
     });
-    self.changes.send_modify(|changes| *changes += 1);
+    self.wakes_who_waits();
     if let Some(tells) = self.tells.get() {
       tells();
     }
     answer
+  }
+
+  fn wakes_who_waits(&self) {
+    self.changes.send_modify(|changes| *changes += 1);
   }
 
   /// Only the first one that asks for it is told.
@@ -251,18 +270,38 @@ impl Hands {
     self.truth.look(|kept| kept.asks.is_some())
   }
 
+  pub fn waits_for_the_person(&self) -> bool {
+    self.truth.look(|kept| kept.asks.is_some() || !kept.because.is_empty())
+  }
+
   fn trace(&self) -> MutexGuard<'_, Trace> {
     lock(&self.trace)
   }
 
   /// With each press, key and turn of the wheel, on the thread that hands it to the page.
   pub fn is_touched(&self) {
-    let is_watched = {
+    self.is_used(|own| own.were_an_agents_last.store(false, Ordering::Relaxed));
+  }
+
+  pub fn is_pressed_or_written_in(&self) {
+    self.is_used(|own| {
+      own.were_an_agents_last.store(false, Ordering::Relaxed);
+      own.has_the_persons_focus.store(true, Ordering::Relaxed);
+    });
+  }
+
+  /// What a press of an agent opens is still not for the person then. Says whether an agent has moved the focus since they were
+  /// there.
+  pub fn is_come_to_with_the_keyboard(&self) -> bool {
+    self.is_used(|own| !own.has_the_persons_focus.swap(true, Ordering::Relaxed))
+  }
+
+  fn is_used<T>(&self, notes: impl FnOnce(&Self) -> T) -> T {
+    let (is_watched, noted) = {
       let mut last = lock(&self.last_touch);
       *last = Some(self.clock.passed());
       self.touches.fetch_add(1, Ordering::Relaxed);
-      self.were_an_agents_last.store(false, Ordering::Relaxed);
-      self.is_watched.swap(true, Ordering::Relaxed)
+      (self.is_watched.swap(true, Ordering::Relaxed), notes(self))
     };
     if !is_watched {
       self.change(|kept| kept.is_touched = true);
@@ -270,6 +309,25 @@ impl Hands {
         self.runtime.spawn(rests(Arc::downgrade(&own), self.clock.clone()));
       }
     }
+    noted
+  }
+
+  pub fn is_left_by_the_keyboard(&self) {
+    self.wakes_who_waits();
+  }
+
+  pub fn has_the_persons_focus(&self) -> bool {
+    self.has_the_persons_focus.load(Ordering::Relaxed)
+  }
+
+  /// `false` if they have come since. Then it is still where they have left it.
+  pub fn takes_the_focus(&self, free: Free) -> bool {
+    let _no_touch_meanwhile = lock(&self.last_touch);
+    let is_free = self.is_still_free(free);
+    if is_free {
+      self.has_the_persons_focus.store(false, Ordering::Relaxed);
+    }
+    is_free
   }
 
   fn rest_left(&self) -> Option<Duration> {
@@ -289,11 +347,26 @@ impl Hands {
       .look(|kept| kept.is_taken_over || kept.is_touched || kept.asks.is_some())
   }
 
-  /// As long as they are, no agent does or reads anything there. But where the page goes meanwhile the person has not led it.
-  pub fn is_asked_by_the_page(self: &Arc<Self>) -> AskedByPage {
-    self.touches.fetch_add(1, Ordering::Relaxed);
-    self.change(|kept| kept.asked_by_the_page += 1);
-    AskedByPage(self.clone())
+  /// Where the page goes meanwhile the person has not led it.
+  pub fn keeps_agents_out(self: &Arc<Self>, because: Because) -> KeptOut {
+    if because != Because::HasTheirFocus {
+      self.touches.fetch_add(1, Ordering::Relaxed);
+    }
+    self.change(|kept| kept.because.push(because));
+    KeptOut {
+      hands: self.clone(),
+      because,
+    }
+  }
+
+  /// `None` where the person knows of it: they have taken the page over, are at it or are asked in the chat already.
+  pub fn waits_until(&self) -> Option<PersonHas> {
+    self.truth.look(|kept| match kept {
+      _ if kept.is_the_persons() => None,
+      _ if kept.because.contains(&Because::AsksThePerson) => Some(PersonHas::AnsweredThePage),
+      _ if kept.is_kept_out() => Some(PersonHas::LeftThePage),
+      _ => None,
+    })
   }
 
   pub fn takes_over(&self, takes: bool) {
@@ -391,7 +464,7 @@ impl Hands {
     };
     let is_free = self
       .truth
-      .look(|kept| !kept.is_the_persons() && kept.asked_by_the_page == 0 && !kept.is_closed);
+      .look(|kept| !kept.is_the_persons() && !kept.is_kept_out() && !kept.is_closed);
     (is_free && !is_touched).then_some(Free(touches))
   }
 
@@ -574,12 +647,18 @@ impl Drop for Using {
   }
 }
 
-#[must_use = "the page has its answer once this is dropped"]
-pub struct AskedByPage(Arc<Hands>);
+#[must_use = "agents go on once this is dropped"]
+pub struct KeptOut {
+  hands: Arc<Hands>,
+  because: Because,
+}
 
-impl Drop for AskedByPage {
+impl Drop for KeptOut {
   fn drop(&mut self) {
-    self.0.change(|kept| kept.asked_by_the_page -= 1);
+    self.hands.change(|kept| {
+      let own = kept.because.iter().position(|because| *because == self.because);
+      own.map(|own| kept.because.swap_remove(own));
+    });
   }
 }
 

@@ -83,7 +83,7 @@ impl GoesOn {
     let shown = shown.number.get();
     // Of a chat that is not shown the window knows only its own pages.
     let waits_only_in_a_page = |chat: ChatId| {
-      let asks = |used: &Use| used.chat == Some(chat) && used.asks;
+      let asks = |used: &Use| used.chat == Some(chat) && used.waits_for_you;
       used.iter().any(asks) && !(shown == Some(chat) && shown_asks_more)
     };
     // What ran in a runner went with it. What is planned goes with the next one, and that is being started already.

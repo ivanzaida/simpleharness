@@ -171,7 +171,9 @@ impl<'s> Beside<'s> {
 
   pub fn waits(&self, call: u64) -> Vec<bool> {
     self.screen.stage.asked(|ask| match ask {
-      Ask::PageWaits { call: own, for_person } if *own == call => Some(*for_person),
+      Ask::PageWaits {
+        call: own, for_person, ..
+      } if *own == call => Some(*for_person),
       _ => None,
     })
   }
@@ -180,7 +182,9 @@ impl<'s> Beside<'s> {
   pub fn waits_for_the_person(&mut self, call: u64) {
     self.screen.until("it waits for the person", |screen| {
       let waits = screen.stage.asked(|ask| match ask {
-        Ask::PageWaits { call: own, for_person } if *own == call => Some(*for_person),
+        Ask::PageWaits {
+          call: own, for_person, ..
+        } if *own == call => Some(*for_person),
         _ => None,
       });
       waits.last() == Some(&true)

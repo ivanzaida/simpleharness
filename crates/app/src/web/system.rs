@@ -34,7 +34,7 @@ use self::asks::Asking;
 use self::heard::{Heard, Way, without_place};
 use self::inside::{Inside, hears_what_is_typed};
 use crate::known::lock;
-use crate::web::agent::hands::Hands;
+use crate::web::agent::hands::{Because, Hands};
 use crate::web::agent::words;
 use crate::web::rules::{Whose, may_go_to, may_open};
 use crate::web::{Act, Aim, Asked, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working};
@@ -402,7 +402,7 @@ impl Inner {
           folder,
           reply,
         } => {
-          let (own, is_asked) = (page.clone(), hands.is_asked_by_the_page());
+          let (own, is_asked) = (page.clone(), hands.keeps_agents_out(Because::HasSomethingOpen));
           let reply = Reply::new(move |given: Option<Vec<PathBuf>>| {
             drop(is_asked);
             if let Some(page) = own.upgrade().filter(|_| given.is_some()) {
@@ -956,6 +956,18 @@ impl Page for Shown {
 
   fn comes_to_rest(&self) -> Working<()> {
     Box::pin(self.inside.clone().comes_to_rest())
+  }
+
+  fn has_focus_in_a_field(&self) -> Working<bool> {
+    Box::pin(self.inside.clone().has_focus_in_a_field())
+  }
+
+  fn remembers_the_focus(&self) -> Working<()> {
+    Box::pin(self.inside.clone().remembers_the_focus())
+  }
+
+  fn leads_the_focus_back(&self) {
+    self.runtime.spawn(self.inside.clone().leads_the_focus_back());
   }
 }
 

@@ -23,6 +23,7 @@ use crate::words::agent_symbol;
 pub enum At {
   Works,
   Waits,
+  WaitsForAnswer,
   Out,
 }
 
@@ -30,8 +31,7 @@ pub enum At {
 pub struct AgentRow {
   pub agent: Arc<str>,
   pub at: At,
-  /// Around the last stop of Tab in it.
-  pub end: ElementRef,
+  pub around_last_stop: ElementRef,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
 }
@@ -61,13 +61,14 @@ impl Component for InPage {
     let AgentRow {
       agent,
       at,
-      end,
+      around_last_stop,
       on_press,
     } = ctx.props::<AgentRow>().clone();
     let words = Words::of(ctx);
     let (sign, says, does) = match at {
       At::Works => (agent_symbol(&agent), "browser.agent.uses", "browser.agent.take_over"),
       At::Waits => ("pause", "browser.agent.waits", "browser.agent.take_over"),
+      At::WaitsForAnswer => ("pause", "browser.agent.waits_for_answer", "browser.agent.take_over"),
       At::Out => (agent_symbol(&agent), "browser.agent.is_out", "browser.agent.give_back"),
     };
     let presses = Keys::of(ctx).presses().once("browser-take-over", move || on_press());
@@ -88,7 +89,7 @@ impl Component for InPage {
       .describe("a11y_role", "status")
       .child(symbol(sign).size(IconSize::Sm))
       .child(says)
-      .child(Row::new().flex_shrink(0.0).ref_element(end).child(button))
+      .child(Row::new().flex_shrink(0.0).ref_element(around_last_stop).child(button))
   }
 }
 
@@ -103,8 +104,7 @@ pub struct AgentAsks {
   pub agent: Arc<str>,
   pub words: Arc<str>,
   pub note: Arc<str>,
-  /// Around the last stop of Tab in it.
-  pub end: ElementRef,
+  pub around_last_stop: ElementRef,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(Reply) + Send + Sync>,
 }
@@ -185,7 +185,7 @@ impl Component for Asks {
           .spacing(Space::Sm)
           .justify(Justify::End)
           .child(not_now)
-          .child(Row::new().ref_element(asks.end.clone()).child(done)),
+          .child(Row::new().ref_element(asks.around_last_stop.clone()).child(done)),
       )
   }
 }

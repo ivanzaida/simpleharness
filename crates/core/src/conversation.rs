@@ -397,7 +397,7 @@ impl Chat {
     self.shared.change(State::hears_the_person);
   }
 
-  /// The entry with which began what `who` works in. A helper of a turn that was stopped can ask later, and has none.
+  /// `None` for a helper of a turn that was stopped, which can ask later.
   pub fn turn_of(&self, who: &Who) -> Option<u64> {
     self.shared.state().turn_of(who.helper)
   }

@@ -6,8 +6,6 @@ use url::Url;
 
 use crate::turn::Image;
 
-/// The hidden browser of the runner and the pages of a window have the same, so that a page shows an agent the same in both.
-/// Without an argument it is for a hidden page.
 pub const INSIDE: &str = include_str!("pages/inside.js");
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +159,14 @@ pub enum Refused {
   /// As in [`AllowedPage::site`]: to where an agent wanted to take a page of the person, which stays at the site that they have
   /// let agents into.
   Site(String),
+}
+
+/// What only the person can end, and may not know of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonHas {
+  AnsweredThePage,
+  LeftThePage,
 }
 
 /// Then nothing was done. Only of [`WhyNot::Closed`], [`WhyNot::OnlyTheirs`] and [`WhyNot::Unclear`] nobody knows that, for they

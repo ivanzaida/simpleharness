@@ -114,6 +114,14 @@ pub trait Page: Send + Sync {
 
   /// From the last act, or from now on.
   fn comes_to_rest(&self) -> Working<()>;
+
+  /// Also where nobody can tell, such as in a frame of another site.
+  fn has_focus_in_a_field(&self) -> Working<bool>;
+
+  fn remembers_the_focus(&self) -> Working<()>;
+
+  /// To the field that it was in when it was last remembered, and nowhere if it was in none.
+  fn leads_the_focus_back(&self);
 }
 
 pub type Working<T> = BoxFuture<'static, Result<T, NotDone>>;

@@ -303,13 +303,18 @@ fn agents() -> Shown {
   let of = |agent: &str, at| AgentRow {
     agent: agent.into(),
     at,
-    end: ElementRef::new(),
+    around_last_stop: ElementRef::new(),
     on_press: Arc::new(|| {}),
   };
   component("browser::AgentRow")
     .on(Shade::Panel)
     .within(PANE, "It works", of("Codex", At::Works))
     .within(PANE, "It waits while you press, type or scroll", of("Codex", At::Waits))
+    .within(
+      PANE,
+      "The page has asked you something",
+      of("Codex", At::WaitsForAnswer),
+    )
     .within(PANE, "You have taken over", of("Codex", At::Out))
     .within(NARROW, "In a narrow pane", of("Claude Code", At::Waits))
 }
@@ -324,7 +329,7 @@ fn asks() -> Shown {
       note: "harbour-office.example. Codex sees this page once you are signed in. The sign-in is forgotten when you \
              close the page."
         .into(),
-      end: ElementRef::new(),
+      around_last_stop: ElementRef::new(),
       on_press: Arc::new(|_| {}),
     },
   )

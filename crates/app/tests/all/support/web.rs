@@ -68,10 +68,10 @@ pub struct PlayedPage {
   text: Mutex<String>,
   done: Arc<Mutex<Vec<Act>>>,
   reads: Arc<AtomicUsize>,
-  /// What an agent is about to do or to read waits until it is let go.
   pauses: watch::Sender<bool>,
   stirs: watch::Sender<bool>,
   finds: Mutex<Option<NotDone>>,
+  has_focus_in_a_field: Arc<AtomicBool>,
 }
 
 /// `None` for one with the number 0, which no page has.
@@ -165,6 +165,7 @@ impl Played {
       pauses: watch::Sender::new(self.new_ones_pause.load(Ordering::Relaxed)),
       stirs: watch::Sender::new(self.new_ones_stir.load(Ordering::Relaxed)),
       finds: Mutex::default(),
+      has_focus_in_a_field: Arc::default(),
     });
     page.hands.is_at(address);
     lock(&self.pages).push(Arc::downgrade(&page));
@@ -231,7 +232,11 @@ impl PlayedPage {
 
   /// As a press in the page of a real browser does, whoever has heard of it.
   pub fn is_pressed_by_the_person(&self) {
-    self.hands.is_touched();
+    self.hands.is_pressed_or_written_in();
+  }
+
+  pub fn has_the_focus_in_a_field(&self, is_in_a_field: bool) {
+    self.has_focus_in_a_field.store(is_in_a_field, Ordering::Relaxed);
   }
 
   pub fn fills_all(&self) {
@@ -488,7 +493,6 @@ impl Page for PlayedPage {
     &self.hands
   }
 
-  /// Each number is a place of its own, 10 to the right and 5 below the one before.
   fn finds(&self, aim: Aim) -> Working<Spot> {
     let why_not = lock(&self.finds).clone();
     let number = match &aim {
@@ -556,5 +560,19 @@ impl Page for PlayedPage {
       let _ = stirs.wait_for(|stirs| !*stirs).await;
       Ok(())
     })
+  }
+
+  fn has_focus_in_a_field(&self) -> Working<bool> {
+    let is_in_a_field = self.has_focus_in_a_field.clone();
+    Box::pin(async move { Ok(is_in_a_field.load(Ordering::Relaxed)) })
+  }
+
+  fn remembers_the_focus(&self) -> Working<()> {
+    self.is_asked("remember the focus");
+    Box::pin(async { Ok(()) })
+  }
+
+  fn leads_the_focus_back(&self) {
+    self.is_asked("lead the focus back");
   }
 }

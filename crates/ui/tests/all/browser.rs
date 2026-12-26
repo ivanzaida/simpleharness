@@ -884,7 +884,7 @@ fn browser_lets_one_take_a_page_over_and_give_it_back() {
   let of = |at| AgentRow {
     agent: "Codex".into(),
     at,
-    end: ElementRef::new(),
+    around_last_stop: ElementRef::new(),
     on_press: on_press.clone(),
   };
   let now = Signal::new(of(At::Works));
@@ -892,6 +892,11 @@ fn browser_lets_one_take_a_page_over_and_give_it_back() {
   for (at, says, button) in [
     (At::Works, "is using this page", "Take over"),
     (At::Waits, "waits while you use this page", "Take over"),
+    (
+      At::WaitsForAnswer,
+      "waits until you have answered the page",
+      "Take over",
+    ),
     (At::Out, "is out of this page", "Give back"),
   ] {
     now.set(of(at));

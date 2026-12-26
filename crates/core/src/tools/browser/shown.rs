@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::pin::pin;
+use std::future::pending;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -7,8 +8,9 @@ use futures_util::future::join_all;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::pages::{AllowedPage, Does, On, PageAnswer, PageNow, Refused, Said, Shot, WhyNot};
+use simpleharness_link::pages::{AllowedPage, Does, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot};
 use simpleharness_link::question::{AskedInPage, Who};
+use simpleharness_link::told;
 use simpleharness_link::visible::written_out;
 use tokio::time::timeout;
 use url::{Origin, Url};
@@ -486,21 +488,52 @@ impl Hands<'_> {
   ) -> Result<PageAnswer, Fault> {
     let (pane, guard) = (self.pane, self.guard);
     let id = page.as_ref().map(|page| self.mine(window, page.number));
+    let site = match (&page, &does) {
+      (Some(page), _) => page.site.clone(),
+      (None, Does::Show(url)) => url.origin().ascii_serialization(),
+      _ => String::new(),
+    };
     self.shown.unanswered = Some(name);
     let mut person_had_it = false;
     let answer = async {
       let call = pane.windows.ask(window, pane.asking(guard.who()), page, does).await;
       let mut call = call.ok_or_else(|| gone_before_it_heard(name))?;
-      let mut stands_still = None;
+      let (mut stands_still, mut asked) = (None, None);
       loop {
-        match call.next().await.ok_or_else(|| gone(name))? {
+        let is_answered = async {
+          match &mut asked {
+            Some(asked) => _ = Pin::as_mut(asked).await,
+            None => pending().await,
+          }
+        };
+        let heard = tokio::select! {
+          heard = call.next() => heard.ok_or_else(|| gone(name))?,
+          // Only what the person does in the page ends it.
+          () = is_answered => {
+            asked = None;
+            continue;
+          }
+        };
+        match heard {
           Heard::Says(answer) => return Ok(*answer),
-          Heard::Waits { for_person: false } => stands_still = None,
-          Heard::Waits { for_person: true } => {
+          Heard::Waits { for_person: false, .. } => (stands_still, asked) = (None, None),
+          Heard::Waits {
+            for_person: true,
+            until,
+          } => {
             stands_still.get_or_insert_with(|| guard.clock().stop());
             person_had_it = true;
             if let Some(id) = id {
               self.person_has_it(id);
+            }
+            if let Some(until) = until {
+              let who = guard.who();
+              let in_page = AskedInPage {
+                call: call.number,
+                site: site.clone(),
+                words: goes_on_once(until, &who.agent),
+              };
+              asked = Some(Box::pin(pane.questions.ask_in_page(who, in_page)));
             }
           }
         }
@@ -886,8 +919,8 @@ impl Hands<'_> {
         let mut call = call.await.ok_or_else(|| gone_before_it_heard(name))?;
         loop {
           match call.next().await.ok_or_else(|| gone(name))? {
-            Heard::Waits { for_person: false } => {}
-            Heard::Waits { for_person: true } => return Ok((call, None)),
+            Heard::Waits { for_person: false, .. } => {}
+            Heard::Waits { for_person: true, .. } => return Ok((call, None)),
             Heard::Says(answer) => return Ok((call, Some(*answer))),
           }
         }
@@ -990,6 +1023,14 @@ impl Hands<'_> {
     }
     all.join("\n\n")
   }
+}
+
+fn goes_on_once(person: PersonHas, agent: &str) -> String {
+  let words = match person {
+    PersonHas::AnsweredThePage => told!("browser.waits_for_answer", agent),
+    PersonHas::LeftThePage => told!("browser.waits_until_left", agent),
+  };
+  words.sentence
 }
 
 fn changes(name: &str) -> bool {

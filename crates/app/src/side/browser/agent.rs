@@ -82,7 +82,7 @@ impl Component for OfAgent {
     let OnePage {
       page, lasts, of_chat, ..
     } = ctx.props::<OnePage>().clone();
-    let end = of_chat.of.keyboard().end_of_agent().clone();
+    let around_last_stop = of_chat.of.keyboard().last_stop_of_agent().clone();
     let place = Column::new().width(ALL).ref_element(self.place.clone());
     let Some(page) = page else { return place };
     let shown = page.hands().shown();
@@ -102,7 +102,7 @@ impl Component for OfAgent {
       };
       let note = Words::of(ctx).t_args(note, [("site", &*site), ("agent", &*asks.agent)]);
       return place.child(Element::from(AgentAsks {
-        end,
+        around_last_stop,
         agent: asks.agent,
         words: asks.words,
         note,
@@ -110,7 +110,7 @@ impl Component for OfAgent {
       }));
     }
     let row = agent.map(|agent| AgentRow {
-      end,
+      around_last_stop,
       agent,
       at: shown.at.get(),
       on_press: self.on_press.clone(),
@@ -175,7 +175,7 @@ impl Component for OverPage {
       agent,
       corners: Corners::Pane,
       line: Line::Thin,
-      is_faint: at == At::Waits,
+      is_faint: at != At::Works,
     };
     let points = ctx.mount_keyed::<Points>("points", PageProps(page));
     over.child(Element::from(frame)).child(points)

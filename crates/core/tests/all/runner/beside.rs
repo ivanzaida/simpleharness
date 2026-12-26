@@ -7,7 +7,7 @@ use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::chat::{ChatId, Entry, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News};
-use simpleharness_link::pages::{Does, PageAnswer, PageNow, Said, WhyNot};
+use simpleharness_link::pages::{Does, PageAnswer, PageNow, PersonHas, Said, WhyNot};
 use simpleharness_link::turn::{Ended, Step, ToolAnswer};
 use url::Url;
 
@@ -74,6 +74,17 @@ async fn says(screen: &Screen, call: u64, answer: PageAnswer) {
   screen.done(Ask::PageSays { call, answer }).await;
 }
 
+async fn waits(screen: &Screen, call: u64, until: Option<PersonHas>) {
+  let for_person = true;
+  screen
+    .done(Ask::PageWaits {
+      call,
+      for_person,
+      until,
+    })
+    .await;
+}
+
 async fn opens_page(screen: &mut Screen) {
   let (call, does) = is_asked(screen).await;
   assert_eq!(does, Does::Show(Url::parse(HOME).unwrap()));
@@ -88,8 +99,7 @@ struct InPage {
 async fn asks_the_person(screen: &mut Screen, chat: ChatId) -> InPage {
   let (call, does) = is_asked(screen).await;
   assert_eq!(does, Does::Ask("Please sign in.".into()));
-  let for_person = true;
-  screen.done(Ask::PageWaits { call, for_person }).await;
+  waits(screen, call, None).await;
   let question = question(screen, chat, call).await;
   screen.until(|screen| screen.now(chat) == Some(Now::Waiting)).await;
   InPage { call, question }
@@ -135,8 +145,7 @@ fn runner_takes_an_answer_that_nobody_waits_for() {
     let mut screen = Screen::following(near).await;
     says(&screen, 1, Ok(Said::Done(page()))).await;
     says(&screen, 1, Err(WhyNot::Closed)).await;
-    let for_person = true;
-    screen.done(Ask::PageWaits { call: 1, for_person }).await;
+    waits(&screen, 1, None).await;
     screen.done(Ask::Follow).await;
     screen.until(|screen| screen.chats.is_some()).await;
     assert!(screen.in_page.is_empty());

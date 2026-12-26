@@ -419,6 +419,19 @@ impl Inside {
     Ok(after.read(|_| What::Picture { picture, is_cut }))
   }
 
+  pub async fn has_focus_in_a_field(self) -> Result<bool, NotDone> {
+    Ok(self.run("hasFocusInAField()").await?.what == true)
+  }
+
+  pub async fn remembers_the_focus(self) -> Result<(), NotDone> {
+    self.run("remembersTheFocus()").await.map(drop)
+  }
+
+  pub async fn leads_the_focus_back(self) {
+    // Of another page there is nothing to lead back to.
+    let _ = self.run("leadsTheFocusBack()").await;
+  }
+
   pub async fn comes_to_rest(self) -> Result<(), NotDone> {
     let watch = lock(&self.0.watch).take();
     let watch = watch.unwrap_or_else(|| self.0.page.watch());
@@ -465,7 +478,8 @@ fn listens(page: &WebPage, hands: &Arc<Hands>) {
       match heard.map(serde_json::from_str) {
         Some(Ok(Heard::Holds { field, value })) => hands.secrets.holds(&field, &value),
         // What comes by an input method and what is dragged the window hands over without a word. No agent writes in the first way.
-        Some(Ok(Heard::Touched { surely })) if surely || !hands.is_acting() => hands.is_touched(),
+        Some(Ok(Heard::Touched { surely: true })) => hands.is_pressed_or_written_in(),
+        Some(Ok(Heard::Touched { surely: false })) if !hands.is_acting() => hands.is_touched(),
         _ => {}
       }
     }

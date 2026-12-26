@@ -16,7 +16,7 @@ use url::Url;
 
 use crate::known::{Known, OpenChat, lock};
 use crate::place::{Pane, Places, Side};
-use crate::web::agent::hands::{Hands, Over, Shared, UserNow};
+use crate::web::agent::hands::{Because, Hands, Over, REST, Shared, UserNow};
 use crate::web::agent::trace::site_of;
 use crate::web::keyboard::{Keyboard, Part};
 use crate::web::rules::{Whose, is_same_page, reachable, typed};
@@ -51,7 +51,7 @@ pub struct Use {
   pub who: Who,
   pub is_at_it: bool,
   pub is_named_at_the_page: bool,
-  pub asks: bool,
+  pub waits_for_you: bool,
   pub is_out: bool,
 }
 
@@ -395,6 +395,16 @@ impl OfChat {
     self
       .tabs
       .with_untracked(|tabs| tabs.iter().find(|tab| tab.number == number).cloned())
+  }
+
+  fn tab_of(&self, page_number: u64) -> Option<Tab> {
+    self
+      .tabs
+      .with_untracked(|tabs| tabs.iter().find(|tab| tab.page_number == page_number).cloned())
+  }
+
+  fn is_in_front_with(&self, tab: &Tab, there: fn(&Keyboard) -> bool) -> bool {
+    self.front.get_untracked() == tab.number && there(&self.keyboard)
   }
 
   fn lets_go_of_the_chat(&self) {
@@ -886,7 +896,7 @@ fn finds_uses(pages: Weak<Inner>) -> impl Fn(&()) -> Arc<[Use]> + Send + Sync {
               who,
               is_at_it,
               is_named_at_the_page: at == last,
-              asks: hands.is_asking(),
+              waits_for_you: hands.waits_for_the_person(),
               is_out: hands.is_taken_over(),
             }),
         );
@@ -899,13 +909,19 @@ fn finds_uses(pages: Weak<Inner>) -> impl Fn(&()) -> Arc<[Use]> + Send + Sync {
 
 fn keeps_agents_out_while_it_asks(page: &dyn Page) -> Effect {
   let (asks, opens, saves) = (page.asks().clone(), page.opens().clone(), page.saves().clone());
-  let (hands, asked) = (page.hands().clone(), Mutex::new(None));
+  let (hands, kept_out) = (page.hands().clone(), Mutex::new([None, None]));
   Effect::new(move || {
     // Each of them is read, or the effect would not hear of the others.
-    let is_asking = asks.with(Option::is_some) | opens.with(Option::is_some) | saves.with(Option::is_some);
-    let mut asked = lock(&asked);
-    if is_asking != asked.is_some() {
-      *asked = is_asking.then(|| hands.is_asked_by_the_page());
+    let asks = asks.with(Option::is_some) | saves.with(Option::is_some);
+    let has_something_open = opens.with(Option::is_some);
+    let [asking, open] = &mut *lock(&kept_out);
+    for (is_so, own, because) in [
+      (asks, asking, Because::AsksThePerson),
+      (has_something_open, open, Because::HasSomethingOpen),
+    ] {
+      if is_so != own.is_some() {
+        *own = is_so.then(|| hands.keeps_agents_out(because));
+      }
     }
   })
 }
@@ -940,13 +956,20 @@ async fn goes_into_the_project(pages: Weak<Inner>, own: Weak<OfChat>, number: u6
 }
 
 async fn closes(pages: Weak<Inner>, own: Weak<OfChat>, page_number: u64) {
-  let (Some(pages), Some(own)) = (pages.upgrade(), own.upgrade()) else {
-    return;
-  };
-  let tabs = own.tabs.get_untracked();
-  // Somebody can have sent the tab elsewhere meanwhile.
-  if let Some(tab) = tabs.iter().find(|tab| tab.page_number == page_number) {
-    Pages(pages).close_one(&own, tab.number);
+  loop {
+    let writes_on = {
+      let (Some(pages), Some(own)) = (pages.upgrade().map(Pages), own.upgrade()) else {
+        return;
+      };
+      // Somebody can have sent the tab elsewhere meanwhile.
+      let Some(tab) = own.tab_of(page_number) else { return };
+      if !own.is_in_front_with(&tab, |keyboard| keyboard.is_in(Part::Address)) {
+        pages.close_one(&own, tab.number);
+        return;
+      }
+      pages.0.clock.after(REST)
+    };
+    writes_on.await;
   }
 }
 
@@ -964,10 +987,9 @@ impl Pages {
   }
 
   pub(super) fn found(&self, chat: ChatId, page_number: u64) -> Option<Found> {
-    let tabs = self.of_number(chat)?.tabs.get_untracked();
-    let tab = tabs.iter().find(|tab| tab.page_number == page_number)?;
+    let tab = self.of_number(chat)?.tab_of(page_number)?;
     Some(Found {
-      page: tab.page.clone()?,
+      page: tab.page?,
       is_an_agents: matches!(tab.whose, Whose::AnAgents(_)),
     })
   }
@@ -984,15 +1006,25 @@ impl Pages {
 
   pub(super) fn closes_for_an_agent(&self, chat: ChatId, page_number: u64) {
     let Some(own) = self.of_number(chat) else { return };
-    let tabs = own.tabs.get_untracked();
-    if let Some(tab) = tabs.iter().find(|tab| tab.page_number == page_number) {
-      let had_the_keyboard = tab.number == own.front.get_untracked() && own.keyboard.leaves_the_page();
+    if let Some(tab) = own.tab_of(page_number) {
+      let had_the_keyboard = own.is_in_front_with(&tab, Keyboard::is_in_the_pane);
+      if had_the_keyboard {
+        own.keyboard.leaves_the_pane();
+      }
       self.close_one(&own, tab.number);
       if had_the_keyboard {
         // The page behind it nobody has pressed.
         self.0.places.to_message_box();
       }
     }
+  }
+
+  pub(super) fn has_the_keyboard(&self, chat: ChatId, page_number: u64, there: fn(&Keyboard) -> bool) -> bool {
+    let own = self.of_number(chat);
+    own.is_some_and(|own| {
+      let tab = own.tab_of(page_number);
+      tab.is_some_and(|tab| own.is_in_front_with(&tab, there))
+    })
   }
 
   pub(super) fn opens_for_an_agent(&self, chat: ChatId, address: &Url) -> Option<OfAgent> {
@@ -1036,8 +1068,7 @@ impl Pages {
 
   pub(super) fn may_show_where_it_asks(&self, chat: ChatId, page_number: u64) -> bool {
     let Some(own) = self.of_number(chat) else { return true };
-    let tabs = own.tabs.get_untracked();
-    let Some(tab) = tabs.iter().find(|tab| tab.page_number == page_number) else {
+    let Some(tab) = own.tab_of(page_number) else {
       return true;
     };
     let is_in_front = tab.number == own.front.get_untracked();

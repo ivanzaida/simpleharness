@@ -11,7 +11,7 @@ use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
 use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
-use crate::pages::{AllowedPage, Does, PageAnswer};
+use crate::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
@@ -317,6 +317,9 @@ pub enum Ask {
   PageWaits {
     call: u64,
     for_person: bool,
+    /// With it the chat asks them for that until the call no longer waits, or says something else here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    until: Option<PersonHas>,
   },
 
   /// It lasts until somebody opens a window, begins something in another one or says [`Ask::KeepWorking`].
@@ -455,8 +458,7 @@ pub enum News {
     call: u64,
     chat: ChatId,
     who: Who,
-    /// The number of the entry with which the turn began that asks for it, or the helper. One of a turn that was stopped can
-    /// come later, and has none.
+    /// By its first entry. `None` for a helper of a turn that was stopped, which can ask later.
     turn: Option<u64>,
     /// `None` for [`Does::Show`] and [`Does::List`].
     page: Option<AllowedPage>,

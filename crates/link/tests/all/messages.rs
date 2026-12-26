@@ -7,7 +7,7 @@ use simpleharness_link::chat::{Listed, Message, Now, Question, Reply as Answer, 
 use simpleharness_link::later::{Every, First, Times, When};
 use simpleharness_link::messages::{Ask, News, Reply, TakenOut, Until, With};
 use simpleharness_link::pages::{
-  AllowedPage, Does, Happened, On, PageNow, Problem, Refused, Said as PageSaid, Shot, WhyNot,
+  AllowedPage, Does, Happened, On, PageNow, PersonHas, Problem, Refused, Said as PageSaid, Shot, WhyNot,
 };
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::told::Told;
@@ -491,7 +491,17 @@ fn message_from_a_page_arrives_whole() {
     .into_iter()
     .map(|answer| Ask::PageSays { call: u64::MAX, answer })
     .collect();
-  asks.extend([true, false].map(|for_person| Ask::PageWaits { call: 1, for_person }));
+  let waits = [
+    (false, None),
+    (true, None),
+    (true, Some(PersonHas::AnsweredThePage)),
+    (true, Some(PersonHas::LeftThePage)),
+  ];
+  asks.extend(waits.map(|(for_person, until)| Ask::PageWaits {
+    call: 1,
+    for_person,
+    until,
+  }));
   for ask in asks {
     let sent = serde_json::to_string(&ask).unwrap();
     let heard: Ask = serde_json::from_str(&sent).unwrap();

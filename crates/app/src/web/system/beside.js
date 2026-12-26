@@ -29,7 +29,31 @@
       element.dispatchEvent(new Event("change", init));
     };
     const gone = of.fault("The field went away before anything was done.", "", true);
+    // Of what stands in a frame of another site or in a closed shadow nobody can tell, so it counts as a field.
+    const takesLetters = (element) => {
+      const name = of.localName(element);
+      const isClosed = of.isClosedFrame(element) || secretsOf(element)?.closed().includes(element);
+      if (isClosed || (name.includes("-") && !element.shadowRoot) || name === "canvas") return true;
+      if (of.edits(element) || element.ownerDocument.designMode === "on") return true;
+      return of.isField(of.kindOf(element) ?? "") && element.readOnly !== true;
+    };
+    let leftIn = null;
     return {
+      hasFocusInAField() {
+        const front = of.whatHasFocus();
+        return front !== null && takesLetters(front);
+      },
+      remembersTheFocus() {
+        const front = of.whatHasFocus();
+        leftIn = front && takesLetters(front) ? new WeakRef(front) : null;
+        return { done: true };
+      },
+      leadsTheFocusBack() {
+        const field = leftIn?.deref();
+        leftIn = null;
+        if (field && of.isVisible(field)) field.focus();
+        return { done: true };
+      },
       ratio: () => devicePixelRatio,
       // The eye of the browser itself makes a field readable without a sign of it in the document. So one with something in it
       // counts as read, however it looks.

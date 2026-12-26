@@ -17,7 +17,8 @@
     "not_now": "Not now",
     "take_over": "Take over",
     "uses": "is using this page",
-    "waits": "waits while you use this page"
+    "waits": "waits while you use this page",
+    "waits_for_answer": "waits until you have answered the page"
   },
   "asks": {
     "certificate": "It was given to {{to}} by {{by}}.",

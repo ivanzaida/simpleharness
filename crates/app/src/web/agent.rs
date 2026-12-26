@@ -8,16 +8,17 @@ use std::time::Duration;
 
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::pages::{AllowedPage, Does, Happened, PageAnswer, PageNow, Refused, Said, WhyNot};
+use simpleharness_link::pages::{AllowedPage, Does, Happened, PageAnswer, PageNow, PersonHas, Refused, Said, WhyNot};
 use simpleharness_link::question::Who;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::marks;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
-use self::hands::{Asks, Free, Hands, REST, Using};
+use self::hands::{Asks, Because, Free, Hands, REST, Using};
 use self::trace::site_of;
 use crate::known::{Known, lock};
+use crate::web::keyboard::{Keyboard, Part};
 use crate::web::pages::{Found, Inner, Pages};
 use crate::web::rules::{is_web, reachable};
 use crate::web::{Act, Aim, Missing, NotDone, Page, Read, Reading, Spot, Stands, What};
@@ -86,6 +87,7 @@ async fn answers(pages: Weak<Inner>, wanted: InPage) {
     who,
     turn,
     waits: false,
+    until: None,
     waited_for_person: Duration::ZERO,
     happened: Vec::new(),
   };
@@ -107,8 +109,16 @@ struct Work {
   who: Who,
   turn: Option<u64>,
   waits: bool,
+  until: Option<PersonHas>,
   waited_for_person: Duration,
   happened: Vec<Happened>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Takes {
+  Nothing,
+  TheFocus,
+  ThePage,
 }
 
 struct At {
@@ -121,6 +131,7 @@ struct At {
 struct Plan {
   aim: Option<Aim>,
   marks: fn(&Hands, (f32, f32)),
+  takes: Takes,
   /// One after the other. Before the last there is nothing that counts as done.
   acts: Box<dyn Fn(Option<Spot>) -> Vec<Act> + Send + Sync>,
 }
@@ -132,11 +143,13 @@ impl Plan {
       Does::Click { on, twice } => Self {
         aim: Some(Aim::Press(on)),
         marks: Hands::presses,
+        takes: Takes::TheFocus,
         acts: Box::new(move |spot| spot.map(|spot| Act::Press { spot, twice }).into_iter().collect()),
       },
       Does::Fill { on, text } => Self {
         aim: Some(Aim::Field(on)),
         marks: types,
+        takes: Takes::TheFocus,
         acts: Box::new(move |spot| {
           let Some(spot) = spot else { return Vec::new() };
           let presses = spot.is_pressed_before.then_some(Act::Press { spot, twice: false });
@@ -147,6 +160,7 @@ impl Plan {
       Does::Press { on, keys } => Self {
         aim: on.map(Aim::Focus),
         marks: types,
+        takes: Takes::TheFocus,
         acts: Box::new(move |spot| {
           let on = spot.map(|spot| spot.number);
           vec![Act::Key { on, keys: keys.clone() }]
@@ -155,6 +169,7 @@ impl Plan {
       Does::Choose { on, choice } => Self {
         aim: Some(Aim::List(on)),
         marks: Hands::presses,
+        takes: Takes::TheFocus,
         acts: Box::new(move |spot| {
           let choose = |spot: Spot| Act::Choose {
             number: spot.number,
@@ -166,6 +181,7 @@ impl Plan {
       Does::Scroll { right, down } => Self {
         aim: Some(Aim::Middle),
         marks: |hands, at| hands.does(marks::Does::Scrolls, at),
+        takes: Takes::Nothing,
         acts: Box::new(move |spot| {
           let scroll = |spot| Act::Scroll { spot, right, down };
           spot.map(scroll).into_iter().collect()
@@ -240,11 +256,15 @@ impl Work {
     hands.may_be_used_by(&self.who, self.call, self.turn)
   }
 
-  fn is_waiting(&mut self, waits: bool) {
-    if self.waits != waits {
-      self.waits = waits;
+  fn is_waiting(&mut self, waits: bool, until: Option<PersonHas>) {
+    if (self.waits, self.until) != (waits, until) {
+      (self.waits, self.until) = (waits, until);
       let (call, for_person) = (self.call, waits);
-      self.known.tells(Ask::PageWaits { call, for_person });
+      self.known.tells(Ask::PageWaits {
+        call,
+        for_person,
+        until,
+      });
     }
   }
 
@@ -289,33 +309,76 @@ impl Work {
       }
       Does::Ask(words) => self.asks(at, &words).await,
       Does::Close => {
-        self.has_it_for_itself(at).await;
+        self.has_it_for_itself(at, Takes::ThePage).await;
         Ok(Said::Closed)
       }
       _ => Err(WhyNot::Failed(words::NOT_KNOWN.into())),
     }
   }
 
-  async fn has_it_for_itself(&mut self, at: &At) -> Free {
+  async fn has_it_for_itself(&mut self, at: &At, takes: Takes) -> Free {
     let mut changes = at.hands.changes();
     let began = self.clock.passed();
+    let (mut needs_since, mut is_shown, mut keeps_out) = (None, false, None);
     loop {
       changes.borrow_and_update();
-      if let Some(free) = at.hands.is_free() {
-        self.is_waiting(false);
+      let free = at.hands.is_free();
+      let is_theirs = free.is_some() && self.would_take_it_from_the_person(at, takes).await;
+      if let Some(free) = free.filter(|free| !is_theirs && at.hands.is_still_free(*free)) {
+        self.is_waiting(false, None);
         self.waited_for_person += self.clock.passed().saturating_sub(began);
         return free;
       }
-      self.is_waiting(true);
-      // The sender is in the hands, so it cannot be gone.
-      let _ = changes.changed().await;
+      if is_theirs != keeps_out.is_some() {
+        keeps_out = is_theirs.then(|| at.hands.keeps_agents_out(Because::HasTheirFocus));
+      }
+      self.is_waiting(true, self.until);
+      let until = match is_theirs {
+        true => Some(PersonHas::LeftThePage),
+        false => at.hands.waits_until(),
+      };
+      let now = self.clock.passed();
+      needs_since = until.map(|_| needs_since.unwrap_or(now));
+      let rests = needs_since.map(|since| REST.saturating_sub(now.saturating_sub(since)));
+      if rests == Some(Duration::ZERO) {
+        self.is_waiting(true, until);
+        is_shown = is_shown || until != Some(PersonHas::AnsweredThePage) || self.shows_where_it_asks(at);
+      }
+      let looks_again = self.clock.after(rests.filter(|rests| !rests.is_zero()).unwrap_or(REST));
+      tokio::select! {
+        // The sender is in the hands, so it cannot be gone.
+        _ = changes.changed() => {}
+        // Where the focus stands in the page, the page does not tell by itself.
+        () = looks_again, if until.is_some() => {}
+      }
     }
+  }
+
+  async fn would_take_it_from_the_person(&self, at: &At, takes: Takes) -> bool {
+    let is_in = |there: fn(&Keyboard) -> bool| {
+      let pages = self.pages.upgrade().map(Pages);
+      pages.is_some_and(|pages| pages.has_the_keyboard(self.chat, at.number, there))
+    };
+    match takes {
+      Takes::Nothing => false,
+      Takes::ThePage if is_in(|keyboard| keyboard.is_in(Part::Address)) => true,
+      Takes::TheFocus | Takes::ThePage => {
+        let is_theirs = at.hands.has_the_persons_focus() && is_in(Keyboard::is_with_the_page);
+        // Of one that does not say it nothing else comes either.
+        is_theirs && is_missing(&*at.page).is_none() && at.page.has_focus_in_a_field().await.unwrap_or(false)
+      }
+    }
+  }
+
+  fn shows_where_it_asks(&self, at: &At) -> bool {
+    let pages = self.pages.upgrade().map(Pages);
+    pages.is_none_or(|pages| pages.may_show_where_it_asks(self.chat, at.number))
   }
 
   async fn reads(&mut self, at: &At, what: Reading) -> Result<Read, WhyNot> {
     let mut left = ACTING.as_millis() / AGAIN.as_millis();
     loop {
-      let free = self.has_it_for_itself(at).await;
+      let free = self.has_it_for_itself(at, Takes::Nothing).await;
       let turn = at.hands.one_agent_at_a_time.lock().await;
       if !at.hands.is_still_free(free) {
         continue;
@@ -384,7 +447,7 @@ impl Work {
       }
     }
     // It is done, wherever the page is now. What is there now is for the agent only once the person has left it.
-    self.has_it_for_itself(at).await;
+    self.has_it_for_itself(at, Takes::Nothing).await;
     let mut now = self.now(at, &where_it_is(at).await);
     now.happened = std::mem::take(&mut self.happened);
     Ok(Said::Done(now))
@@ -397,7 +460,7 @@ impl Work {
       allowed_site,
       ..
     } = at;
-    let free = self.has_it_for_itself(at).await;
+    let free = self.has_it_for_itself(at, plan.takes).await;
     let _turn = hands.one_agent_at_a_time.lock().await;
     if !hands.is_still_free(free) {
       return Ok(Tried::PersonCame);
@@ -449,6 +512,20 @@ impl Work {
         () = hands.is_free_no_more(free) => return Ok(Tried::PersonCame),
       }
     }
+    if plan.takes == Takes::TheFocus {
+      // The page can have led it into a field since, such as one of a dialog that the person has opened.
+      if self.would_take_it_from_the_person(at, plan.takes).await {
+        return Ok(Tried::PersonCame);
+      }
+      if hands.has_the_persons_focus()
+        && let Err(why) = page.remembers_the_focus().await
+      {
+        return self.not_done(at, why).await;
+      }
+      if !hands.takes_the_focus(free) {
+        return Ok(Tried::PersonCame);
+      }
+    }
     if let Some(at) = spot.map(|spot| spot.at).or(hands.mark_is_at()) {
       (plan.marks)(hands, at);
     }
@@ -464,7 +541,7 @@ impl Work {
     }
     if !is_still_free() {
       // The runner then does not say that the page is where it was.
-      self.is_waiting(true);
+      self.is_waiting(true, None);
       return Err(WhyNot::Unclear);
     }
     if let Err(NotDone::Never(why)) = page.comes_to_rest().await {
@@ -507,12 +584,8 @@ impl Work {
       // The runner would take it for the words being there if it were told that this waits.
       let _ = changes.changed().await;
     }
-    self.is_waiting(true);
-    let shows = || {
-      let pages = self.pages.upgrade().map(Pages);
-      pages.is_none_or(|pages| pages.may_show_where_it_asks(self.chat, at.number))
-    };
-    while !shows() {
+    self.is_waiting(true, None);
+    while !self.shows_where_it_asks(at) {
       self.clock.after(REST).await;
     }
     std::future::pending().await
@@ -609,7 +682,7 @@ impl Work {
   }
 
   async fn is_there(&mut self, at: &At) -> PageNow {
-    self.has_it_for_itself(at).await;
+    self.has_it_for_itself(at, Takes::Nothing).await;
     self.now(at, &where_it_is(at).await)
   }
 }

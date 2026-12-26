@@ -14,7 +14,7 @@ pub struct Keyboard {
   view: Mutex<ElementRef>,
   end_of_address: ElementRef,
   way_out: ElementRef,
-  end_of_agent: ElementRef,
+  last_stop_of_agent: ElementRef,
   is_led_out: AtomicBool,
   to_page: Asked,
   to_address: Asked,
@@ -126,17 +126,15 @@ impl Keyboard {
     &self.end_of_address
   }
 
-  pub fn end_of_agent(&self) -> &ElementRef {
-    &self.end_of_agent
+  pub fn last_stop_of_agent(&self) -> &ElementRef {
+    &self.last_stop_of_agent
   }
 
-  /// Says whether it was there.
-  pub fn leaves_the_page(&self) -> bool {
-    let was_there = self.is_in_any_part();
-    for part in [Part::View, Part::Opened, Part::Asks] {
-      self.leaves(part);
-    }
-    was_there
+  pub fn leaves_the_pane(&self) {
+    self
+      .is_in
+      .iter()
+      .for_each(|is_in| is_in.store(false, Ordering::Relaxed));
   }
 
   pub fn way_out(&self) -> &ElementRef {

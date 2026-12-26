@@ -27,6 +27,7 @@ use crate::desk::Desk;
 use crate::known::{OpenChat, lock};
 use crate::place::Pane;
 use crate::side::panes::{OnePaneProps, Top};
+use crate::web::agent::hands::Hands;
 use crate::web::keyboard::Part;
 use crate::web::pages::{OfChat, SignInLasts, Tab};
 use crate::web::{Missing, Page, Stands};
@@ -494,7 +495,7 @@ impl Shown {
               keyboard.is_led_out(true);
             }
             focus.focus(match (is_back, has_a_row) {
-              (true, true) => keyboard.end_of_agent(),
+              (true, true) => keyboard.last_stop_of_agent(),
               (true, false) => keyboard.end_of_address(),
               (false, _) => keyboard.way_out(),
             });
@@ -580,6 +581,9 @@ impl Component for Sight {
         of.keyboard().comes_into(Part::View);
         of.keyboard().is_in_the_address_of(number, false);
         page.has_the_keyboard(true);
+        if page.hands().is_come_to_with_the_keyboard() {
+          page.leads_the_focus_back();
+        }
       }
     };
     let leaves = {
@@ -587,6 +591,7 @@ impl Component for Sight {
       move || {
         of.keyboard().leaves(Part::View);
         page.has_the_keyboard(of.keyboard().is_with_the_page());
+        page.hands().is_left_by_the_keyboard();
       }
     };
     // lurq moves the focus only once the left button is let go of, and for no other.
@@ -598,12 +603,23 @@ impl Component for Sight {
       }
     };
     let is_pressed_by_a_finger = is_pressed.clone();
-    let touched = || {
+    let hears = |of_what: fn(&Hands)| {
       let hands = page.hands().clone();
-      move || hands.is_touched()
+      move || of_what(&hands)
     };
-    let (presses, turns, begins_to_touch, touches, drops) = (touched(), touched(), touched(), touched(), touched());
-    let (types, lets_go) = (touched(), touched());
+    let (turns, touches, drops) = (
+      hears(Hands::is_touched),
+      hears(Hands::is_touched),
+      hears(Hands::is_touched),
+    );
+    let (presses, begins_to_touch) = (
+      hears(Hands::is_pressed_or_written_in),
+      hears(Hands::is_pressed_or_written_in),
+    );
+    let (types, lets_go) = (
+      hears(Hands::is_pressed_or_written_in),
+      hears(Hands::is_pressed_or_written_in),
+    );
     // lurq_browser knows by itself when somebody does something in the page, but tells nobody.
     Row::new()
       .size(ALL, ALL)

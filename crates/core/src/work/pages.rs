@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Messages, News};
-use simpleharness_link::pages::{AllowedPage, Does, PageAnswer};
+use simpleharness_link::pages::{AllowedPage, Does, PageAnswer, PersonHas};
 use simpleharness_link::question::Who;
 use simpleharness_link::serve::{Untold, Window};
 use tokio::sync::mpsc;
@@ -40,7 +40,7 @@ pub struct Asking<'a> {
 #[derive(Debug, PartialEq)]
 pub enum Heard {
   Says(Box<PageAnswer>),
-  Waits { for_person: bool },
+  Waits { for_person: bool, until: Option<PersonHas> },
 }
 
 /// Dropped without an answer, it is given up in the window as well.
@@ -117,10 +117,10 @@ impl Pages {
     }
   }
 
-  pub fn waits(&self, window: &Window<Messages>, call: u64, for_person: bool) {
+  pub fn waits(&self, window: &Window<Messages>, call: u64, for_person: bool, until: Option<PersonHas>) {
     let inner = self.inner();
     if inner.is_asked(window, call) {
-      let _ = inner.calls[&call].heard.send(Heard::Waits { for_person });
+      let _ = inner.calls[&call].heard.send(Heard::Waits { for_person, until });
     }
   }
 
@@ -305,7 +305,11 @@ mod tests {
     asked.says(number, Err(WhyNot::Closed)).await;
     asked.says(number, closed()).await;
     asked.waits(number, false).await;
-    assert_eq!(soon(call.next()).await, Some(Heard::Waits { for_person: true }));
+    let waits = Heard::Waits {
+      for_person: true,
+      until: None,
+    };
+    assert_eq!(soon(call.next()).await, Some(waits));
     assert_eq!(soon(call.next()).await, Some(Heard::Says(Err(WhyNot::Closed).into())));
     assert_eq!(soon(call.next()).await, None);
     drop(call);
