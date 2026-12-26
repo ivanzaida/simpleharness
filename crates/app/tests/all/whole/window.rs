@@ -50,7 +50,7 @@ impl Window {
       let log = fs::read_to_string(&log).unwrap_or_default();
       format!("\nThe runner has said:\n{log}")
     };
-    let backstage = Arc::new(Backstage::with(clock.clone(), || 0, says));
+    let backstage = Arc::new(Backstage::with(clock.clone(), says));
     let mut screen = screen::Screen::new(&backstage, SIZE);
     i18n::add(screen.app(), &TEXTS);
     let outside = Arc::new(System::new(&backstage));

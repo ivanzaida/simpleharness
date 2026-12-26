@@ -10,12 +10,6 @@ use crate::clock::Clock;
 
 pub const PATIENCE: Duration = Duration::from_secs(20);
 
-/// `Clock::gather` takes 16 ms, and nothing else in the window takes real time.
-const LONGER_THAN_GATHERING: Duration = Duration::from_millis(18);
-
-/// The thread of the runtime wakes up for a task that waits, for its timer and when that is over, and sleeps again each time.
-const FOR_ONE_WAIT: u64 = 6;
-
 pub fn now() -> u64 {
   time("2026-03-12 14:20")
 }
@@ -35,7 +29,6 @@ pub struct Backstage {
   moment: Mutex<Instant>,
   runtime: Option<Runtime>,
   shown: Arc<Mutex<Vec<String>>>,
-  moves: Box<dyn Fn() -> u64 + Send + Sync>,
   says: Box<dyn Fn() -> String + Send + Sync>,
 }
 
@@ -47,16 +40,11 @@ impl Default for Backstage {
 
 impl Backstage {
   pub fn new() -> Self {
-    Self::with(Clock::standing(now(), zone()), || 0, String::new)
+    Self::with(Clock::standing(now(), zone()), String::new)
   }
 
-  /// `moves` is another number once something has gone on that the tasks alone do not show. `says` is told with whatever has
-  /// not come in time.
-  pub fn with(
-    clock: Clock,
-    moves: impl Fn() -> u64 + Send + Sync + 'static,
-    says: impl Fn() -> String + Send + Sync + 'static,
-  ) -> Self {
+  /// `says` is told with whatever has not come in time.
+  pub fn with(clock: Clock, says: impl Fn() -> String + Send + Sync + 'static) -> Self {
     // With one thread for the tasks it can be seen whether all of them rest, and what one sends another comes in a certain
     // order. With one for what blocks, that comes in order.
     let runtime = Builder::new_multi_thread()
@@ -70,7 +58,6 @@ impl Backstage {
       moment: Mutex::new(Instant::now()),
       runtime: Some(runtime),
       shown: Arc::default(),
-      moves: Box::new(moves),
       says: Box::new(says),
     }
   }
@@ -129,13 +116,13 @@ impl Backstage {
     let began = Instant::now();
     loop {
       let before = self.quiet();
-      // What is being gathered at this moment is shown after this. If it has brought something else, it takes another round.
-      self.passes(async { tokio::time::sleep(LONGER_THAN_GATHERING).await });
-      let after = self.quiet();
-      if after.moves == before.moves && after.pulse - before.pulse <= FOR_ONE_WAIT {
+      // Only this takes real time in the window, and nobody can say how much on a busy computer. Whoever has gathered goes on
+      // before the runtime rests again, and that is another pulse.
+      if !self.clock.is_gathering() && self.quiet() == before {
         return;
       }
       self.is_patient(began, "nothing goes on any more");
+      breathe(began);
     }
   }
 
@@ -180,7 +167,7 @@ impl Backstage {
   }
 
   #[track_caller]
-  fn quiet(&self) -> Quiet {
+  fn quiet(&self) -> u64 {
     let mut pulse = self.rests();
     loop {
       let (done, wait) = mpsc::channel();
@@ -189,20 +176,9 @@ impl Backstage {
       self.comes(&wait);
       let before = std::mem::replace(&mut pulse, self.rests());
       if pulse == before {
-        let moves = (self.moves)();
-        return Quiet { pulse, moves };
+        return pulse;
       }
     }
-  }
-
-  #[track_caller]
-  fn passes(&self, what: impl Future<Output = ()> + Send + 'static) {
-    let (done, wait) = mpsc::channel();
-    self.runtime().spawn(async move {
-      what.await;
-      let _ = done.send(());
-    });
-    self.comes(&wait);
   }
 
   #[track_caller]
@@ -210,11 +186,6 @@ impl Backstage {
     let came = wait.recv_timeout(PATIENCE);
     assert!(came.is_ok(), "the runtime does nothing any more{}", (self.says)());
   }
-}
-
-struct Quiet {
-  pulse: u64,
-  moves: u64,
 }
 
 fn breathe(began: Instant) {
