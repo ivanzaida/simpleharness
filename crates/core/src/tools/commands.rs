@@ -10,14 +10,16 @@ use super::approval::Need;
 use super::path::{Place, plain, shortened};
 use super::search;
 use super::text::arguments;
-use super::tool::{Act, Call, Plan, Tool};
+use super::tool::{Act, Answer, Call, Plan, Tool};
+use crate::process::{Launch, find};
 use crate::question::Who;
+use crate::scripts::uses::{QUIET_GIT, known};
 use crate::tasks::wake::Wake;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
 pub mod shell;
 
-use shell::{Shell, Shells};
+use shell::{Shell, Shells, where_nobody_answers};
 
 /// In milliseconds.
 const WAIT: u64 = 120_000;
@@ -218,6 +220,134 @@ impl Tool for RunCommand {
       }),
     })
   }
+}
+
+/// For a command in JavaScript, which has no shell: whatever stands in an argument is a part of that argument.
+pub struct RunProgram(pub Tasks);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Start {
+  program: String,
+  args: Vec<String>,
+  /// Made of the two, for whoever reads the log.
+  #[serde(rename = "command")]
+  _command: Option<String>,
+  workdir: Option<String>,
+  timeout: Option<u64>,
+  run_in_background: Option<bool>,
+}
+
+impl Tool for RunProgram {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "run_command".into(),
+      description: "Runs a program without a shell, for a command in JavaScript.".into(),
+      parameters: json!({"type": "object"}),
+    }
+  }
+
+  fn changes_files(&self) -> bool {
+    true
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let Start {
+      program,
+      args,
+      workdir,
+      timeout,
+      run_in_background,
+      ..
+    } = arguments(call.arguments)?;
+    let words: Vec<_> = [program].into_iter().chain(args).collect();
+    let command = command_line(&words);
+    if command.encode_utf16().count() > LONGEST_COMMAND {
+      return Err(format!(
+        "This has more than {LONGEST_COMMAND} characters, and Windows starts nothing with so many. Write a part of it into a file."
+      ));
+    }
+    let place = call.workspace.find(workdir.as_deref().unwrap_or("."))?;
+    let background = run_in_background.unwrap_or(false);
+    let need = Need::Program {
+      words: words.clone(),
+      shown: command.clone(),
+      folder: place.clone(),
+      background,
+    };
+    let order = Order {
+      who: call.who.clone(),
+      call: call.id.into(),
+      command,
+      shell: String::new(),
+      folder: plain(&place.full),
+      description: None,
+      background,
+    };
+    let (tasks, at_most) = (self.0.clone(), timeout.map(Duration::from_millis));
+    Ok(Plan {
+      needs: vec![need],
+      act: Act::run(async move {
+        is_folder(&place)?;
+        let launch = without_a_shell(&words, &order.folder)?;
+        let front = tasks
+          .start(launch, order)
+          .map_err(|error| format!("The program could not be started: {error}."))?;
+        let id = front.task.id;
+        if background {
+          return Ok(Answer {
+            value: Some(json!({"code": null, "output": ""})),
+            ..format!("It runs in the background, as task {id}.").into()
+          });
+        }
+        let task = front.wait(at_most.unwrap_or(Duration::MAX)).await;
+        if task.state == TaskState::Running {
+          return Ok(Answer::too_much_for_a_script(format!(
+            "It still runs after {}, and goes on in the background as task {id}.",
+            ran_for(&task)
+          )));
+        }
+        let (code, stopped) = match task.state {
+          TaskState::LeftRunning { code, .. } | TaskState::Ended { code, .. } => (Some(code), false),
+          _ => (None, true),
+        };
+        let output = tasks.read_for_script(id).await.unwrap_or_default();
+        let printed = tasks.read(&task, &task.who, false).await;
+        Ok(Answer {
+          text: with_output(came_back(&task), printed, "It printed nothing."),
+          failed: stopped || code != Some(0),
+          value: Some(json!({"code": code, "output": output})),
+          ..Answer::default()
+        })
+      }),
+    })
+  }
+}
+
+fn without_a_shell(words: &[String], folder: &str) -> Result<Launch, String> {
+  let program = find(&words[0]).map_err(|error| format!("{error}."))?;
+  let launch = Launch::new(program, Path::new(folder)).args(&words[1..]);
+  // What `npm.cmd` starts, for one, `cmd.exe` would look for in this folder first.
+  let launch = where_nobody_answers(launch).env("NoDefaultCurrentDirectoryInExePath", "1");
+  let words: Vec<_> = words.iter().map(String::as_str).collect();
+  Ok(match known(&words) {
+    Some(_) => QUIET_GIT
+      .into_iter()
+      .fold(launch, |launch, (name, value)| launch.env(name, value)),
+    None => launch,
+  })
+}
+
+/// Only to be read: nothing takes it apart again.
+pub(crate) fn command_line<'a>(words: impl IntoIterator<Item = &'a String>) -> String {
+  let quoted = words.into_iter().map(|word| {
+    let is_plain = |letter: char| letter.is_alphanumeric() || "-_./:=@+,~^%".contains(letter);
+    match !word.is_empty() && word.chars().all(is_plain) {
+      true => word.clone(),
+      false => format!("\"{}\"", word.replace('"', "\\\"")),
+    }
+  });
+  quoted.collect::<Vec<_>>().join(" ")
 }
 
 fn wake(asked: Option<&str>) -> Result<Wake, String> {
@@ -625,6 +755,7 @@ mod tests {
       agent: "tester".into(),
       helper_of: None,
       helper: None,
+      script: None,
     };
     let needs = |tool: &dyn Tool, arguments: Value| {
       let call = Call {
@@ -636,6 +767,7 @@ mod tests {
         account: None,
         given_up: &tokio_util::sync::CancellationToken::new(),
         asked_at: &std::sync::OnceLock::new(),
+        script: None,
       };
       tool.plan(&call).map(|plan| plan.needs)
     };

@@ -16,6 +16,12 @@ pub enum Command {
     name: String,
     file: String,
   },
+  /// In JavaScript, and both as in [`Offered`]. No agent gets it: with it the runner begins a
+  /// [run](crate::chat::What::Runs), also while an agent works.
+  Script {
+    name: String,
+    file: String,
+  },
 }
 
 impl Command {
@@ -24,7 +30,7 @@ impl Command {
       Self::Plan => "plan",
       Self::Review => "review",
       Self::Compact => "compact",
-      Self::Skill { name, .. } => name,
+      Self::Skill { name, .. } | Self::Script { name, .. } => name,
     }
   }
 
@@ -39,7 +45,7 @@ impl Command {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offered {
   /// Can have capital letters and spaces, and be that of a command of ours. Two can have the same one, if one of them has a
-  /// `why_not`.
+  /// `why_not` or is a script.
   pub name: String,
   /// The first line of its text if it has none. Can be empty.
   pub description: String,
@@ -49,6 +55,12 @@ pub struct Offered {
   /// They are not run, and the agent is told so.
   #[serde(default)]
   pub has_commands: bool,
+  /// Then it goes with [`Command::Script`] and not with [`Command::Skill`].
+  #[serde(default)]
+  pub is_script: bool,
+  /// What one writes behind the name, as `description` in the words of somebody else. Mostly empty.
+  #[serde(default)]
+  pub input: String,
   /// Then it cannot be picked. It can also stand within another sentence, for it begins small and has no full stop.
   #[serde(default)]
   pub why_not: Option<Told>,

@@ -62,7 +62,7 @@ impl Component for Yours {
     let command = command.map(|command| WithCommand {
       name: command.name().into(),
       file: match &command {
-        Command::Skill { file, .. } => Some(file.as_str().into()),
+        Command::Skill { file, .. } | Command::Script { file, .. } => Some(file.as_str().into()),
         Command::Plan | Command::Review | Command::Compact => None,
       },
     });

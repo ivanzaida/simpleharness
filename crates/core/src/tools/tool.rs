@@ -12,6 +12,7 @@ use super::change::FileChange;
 use super::door::Asks;
 use super::path::{Place, Workspace};
 use crate::question::Who;
+use crate::scripts::uses::Uses;
 
 pub trait Tool: Send + Sync + 'static {
   fn definition(&self) -> ToolDefinition;
@@ -44,6 +45,9 @@ pub struct Call<'a> {
   pub given_up: &'a CancellationToken,
   /// For a plan that depends on the time: the one that is made after the yes finds what the first one has put here.
   pub asked_at: &'a OnceLock<ZonedDateTime>,
+  /// Of a command in JavaScript, which gets [`Answer::value`]. It need not have read a file to change it, for the person has
+  /// allowed it to do that.
+  pub script: Option<&'a Arc<Uses>>,
 }
 
 impl Call<'_> {
@@ -101,9 +105,23 @@ pub struct Answer {
   pub images: Vec<super::Image>,
   /// For work that has more to show than why it failed. All others give the refusal alone.
   pub failed: bool,
+  /// Only for a command in JavaScript, which would have to take the text apart again. `null` if there is too much of it, and then
+  /// the text says so.
+  pub value: Option<Value>,
   /// By [`Place::full`], with the hash of what the agent saw. It may change these from now on. Those in
   /// [`Act::Change`] need not be named.
   pub seen: Vec<(PathBuf, String)>,
+}
+
+impl Answer {
+  pub fn too_much_for_a_script(why: String) -> Self {
+    Self {
+      text: why,
+      failed: true,
+      value: Some(Value::Null),
+      ..Self::default()
+    }
+  }
 }
 
 impl From<String> for Answer {

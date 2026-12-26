@@ -18,7 +18,7 @@ use super::changes::{self, COUNTING};
 use super::compacting::{Compacts, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
-use super::shared::{Instead, New, Shared, Waiting, WithFiles};
+use super::shared::{Asker, Instead, New, Shared, Waiting, WithFiles};
 use super::{Answerer, ChatError, Reason, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
 use crate::commands::SoFar;
@@ -559,6 +559,15 @@ impl Keeper {
         let shown = shown::Question::InPage(asked.what.clone());
         self.wait(asked, shown, Waiting::InPage);
       }
+      Question::ToRun(asked) => {
+        let shown = shown::Question::ToRun(asked.what.clone());
+        self.wait(asked, shown, Waiting::ToRun);
+      }
+      Question::OfScript(asked) => {
+        let asks = asked.what.clone();
+        let shown = shown::Question::OfScript(asks.clone());
+        self.wait(asked, shown, |answer| Waiting::OfScript(asks, answer));
+      }
     }
   }
 
@@ -571,11 +580,11 @@ impl Keeper {
     let (answer, answered) = oneshot::channel();
     let who = asked.who.clone();
     let number = self.shared.change(|state| {
-      let (is_at_work, helper) = (state.is_at_work(&who), who.helper);
+      let asker = Asker::of(&who);
       let new = What::Asked { who, question }.into();
-      is_at_work.then(|| state.ask(helper, new, waiting(answer)))
+      state.is_at_work(asker).then(|| state.ask(asker, new, waiting(answer)))
     });
-    // It is from a turn that was stopped, and dropped here.
+    // It is from a turn or a run that was stopped, and dropped here.
     let Some(number) = number else { return };
     let shared = self.shared.clone();
     self.waiting.push(Box::pin(async move {

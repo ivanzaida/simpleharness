@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -26,6 +26,7 @@ use crate::conversation::{Answerer, Chat, ChatError, Chats, Forgotten};
 use crate::event::{Failure, FailureKind};
 use crate::helpers::{Helpers, Past};
 use crate::mcp::Servers;
+use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
@@ -46,6 +47,7 @@ use refusal::{fault, of_chat, of_settings, refused};
 pub(super) mod kit;
 pub(super) mod pictures;
 pub(super) mod refusal;
+mod scripts;
 mod system;
 mod waking;
 
@@ -92,6 +94,7 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
+  pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
 }
 
@@ -114,6 +117,8 @@ pub struct Room {
   /// Held while a turn is made ready, until the chat has it.
   beginning: Mutex<()>,
   mode: Arc<Mutex<()>>,
+  scripts: scripts::Runs,
+  me: Weak<Self>,
 }
 
 struct NotForHelpers {
@@ -169,13 +174,15 @@ impl Room {
       list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
       delegates: AtomicBool::new(false),
     });
-    Ok(Arc::new(Self {
+    Ok(Arc::new_cyclic(|me| Self {
       chat,
       helpers,
       door: Arc::new(Door::new(kit.desk.clone(), kit.shelves(not_for_helpers.clone()))),
       not_for_helpers,
       beginning: Mutex::default(),
       mode: Arc::default(),
+      scripts: scripts::Runs::default(),
+      me: me.clone(),
       kit,
     }))
   }
@@ -201,6 +208,10 @@ impl Room {
     place: Option<u64>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
+    // No agent gets it, so it waits for none.
+    if let Some(Command::Script { name, file }) = message.command.clone() {
+      return self.runs(name, file, message, with).await;
+    }
     let _one_at_a_time = self.beginning.lock().await;
     message.images = pictures::fit(message.images, given_up).await?;
     can_be_used(self.kit.commands(), &message).await?;
@@ -323,7 +334,7 @@ impl Room {
       let forget = self.forget_what_was_read_by(&by.name);
       return self.chat.send_compact(waiting, by, forget).await;
     }
-    match self.chat.is_planned_by_an_agent(waiting) {
+    match message.command != Some(Command::Plan) && self.chat.is_no_word_of_the_person(waiting) {
       true => self.wants_plan_as_before().await?,
       false => self.wants_plan(&message.command),
     }
@@ -488,8 +499,10 @@ impl Room {
     }
   }
 
-  /// The agent and every helper, with the commands that those have started. What the agent has in the background goes on.
+  /// The commands in JavaScript, first of all these: one of them could begin the next turn. Then the agent and every helper, with the
+  /// commands that those have started. What the agent has in the background goes on.
   pub async fn stop(&self) {
+    self.scripts.stop().await;
     self.helpers.are_about_to_be_stopped();
     // The agent first, or it would hear that its helpers are stopped and could begin others.
     join(self.chat.stop(), self.helpers.stop_all()).await;
@@ -517,6 +530,7 @@ impl Room {
   }
 
   pub async fn stop_all(&self) {
+    self.scripts.stop().await;
     // A message that is just being taken would begin its turn behind our back.
     let _no_other = self.beginning.lock().await;
     self.stop().await;

@@ -81,6 +81,18 @@ The first word of a message says what the agent does, in every chat and with eve
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 
+There are commands in JavaScript as well, in the menu of `/` from task 110 on. Each asks before it runs for the first time:
+
+| Command | What there is to see |
+|---|---|
+| `/changelog 0.5.0` | runs git, gives the agent something to do that begins with `read`, and writes `CHANGELOG.md`. Without a version it asks for one |
+| `/standup` | has no manifest, so it wants nothing: asks for words and for a choice, and fills the message box |
+| `/build` | shows a line, and fails because it wants `npm`, which it has not named |
+| `/endless` | shows a line and goes on until Stop |
+| `/tally` | one of the person's own: reads the code and says how many lines are new since the last time |
+
+They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, and it asks again.
+
 - What was planned for later goes at once with a clock that is ahead: write the minutes, such as `61`, into
   `target/practice/data/practice/clock`. Do that between `stop` and the next `run`, with some hours, and it was missed. The window itself
   goes on by the real time.

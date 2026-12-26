@@ -306,6 +306,7 @@ fn who(agent: &str) -> Who {
     agent: agent.into(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 

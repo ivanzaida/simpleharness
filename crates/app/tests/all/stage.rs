@@ -756,6 +756,7 @@ fn short(note: &Note) -> String {
     News::Show(url) => format!("shows {url}"),
     News::InPage { call, .. } => format!("{call}: in a page"),
     News::LeavePage(call) => format!("{call}: leaves the page"),
+    News::FromScript { chat, .. } => format!("{chat}: from a command"),
   }
 }
 

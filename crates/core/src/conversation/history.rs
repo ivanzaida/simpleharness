@@ -4,8 +4,9 @@ use std::{iter, mem};
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
-use simpleharness_link::commands::Command;
+use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 use simpleharness_link::woken::Became;
@@ -90,6 +91,8 @@ struct Item {
   refused: u32,
   retold: Option<String>,
   command: Option<Command>,
+  /// Apart, for the text of a command begins with its name.
+  said_first: Option<String>,
 }
 
 impl Item {
@@ -103,6 +106,7 @@ impl Item {
       refused: 0,
       retold: None,
       command: None,
+      said_first: None,
     }
   }
 
@@ -153,6 +157,18 @@ const PERSON: &str = "User";
 const APP: &str = "App";
 const GIVER: &str = "Whoever gave you the task";
 
+/// An agent takes what comes as a message for the word of the person.
+fn sent_by(script: &Script) -> String {
+  let whose = match script.whose {
+    Whose::Person => "of their own",
+    Whose::Project | Whose::Above(_) => "of this project",
+  };
+  format!(
+    "[This message comes from `/{}`, a command {whose} that the user has started. They have not written it themselves.]\n\n",
+    script.name
+  )
+}
+
 impl History {
   /// `last` is the last turn of its own conversation, and only entries after its beginning are to be added. `lost` is
   /// the turn in which that conversation turned out to be gone, or 0: since then the agent was told everything.
@@ -187,7 +203,10 @@ impl History {
   }
 
   pub fn add(&mut self, entry: Entry) {
-    self.own &= !matches!(entry.what, What::Said(_) | What::Woken(_) | What::Begun(_));
+    self.own &= !matches!(
+      entry.what,
+      What::Said(_) | What::SentBy { .. } | What::Woken(_) | What::Begun(_)
+    );
     if self.own {
       self.silent &= match &entry.what {
         What::Step(step) => !shows_that_it_was_told(step),
@@ -229,6 +248,15 @@ impl History {
         self.is_planned = entry.planned_by.is_some();
         let text = later::told(entry.planned_by.as_ref(), text);
         self.message = Some(Item::of_person(text, entry.pictures).with(entry.command));
+      }
+      What::SentBy { script, text } => {
+        self.is_all_over();
+        self.app_said = self.app_said_last.take();
+        self.is_planned = true;
+        self.message = Some(Item {
+          said_first: Some(sent_by(&script)),
+          ..Item::of_person(text, entry.pictures).with(entry.command)
+        });
       }
       What::Woken(all) => {
         // Of a chat that begins from another, the message behind it can be missing.
@@ -286,6 +314,8 @@ impl History {
       What::Compacts { by, .. } => self.is_summing_up = by.agent == self.name && by.account == self.account,
       What::Compacted(Compacted::Done { summary }) if self.is_summing_up => self.begins_with(summary),
       What::Compacted(_) | What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
+      // What a command shows and asks is for the person. If an agent were told, one that may not tell it anything could.
+      What::Runs { .. } | What::OfScript { .. } => {}
       What::Ended(ended) => {
         if self.is_own_turn {
           self.count(&ended);
@@ -385,6 +415,11 @@ impl History {
     for item in self.before.iter_mut().chain(&mut self.since) {
       if let Some(retold) = item.retold.take() {
         item.text = retold;
+      }
+    }
+    for item in self.before.iter_mut().chain(&mut self.message) {
+      if let Some(first) = item.said_first.take() {
+        item.text.insert_str(0, &first);
       }
     }
     let mut room = Room {
@@ -889,6 +924,7 @@ mod tests {
         agent: "Codex".into(),
         helper_of: None,
         helper: None,
+        script: None,
       },
       question: Question::Choices(Vec::new()),
     };
@@ -923,6 +959,7 @@ mod tests {
           agent: "Codex".into(),
           helper_of: None,
           helper: None,
+          script: None,
         },
         call: "1".into(),
         command: format!("test {task}"),

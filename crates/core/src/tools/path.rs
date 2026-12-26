@@ -180,6 +180,11 @@ impl Workspace {
     }
   }
 
+  /// Before any link is followed, and whether anything is there or not.
+  pub(crate) fn is_written_as_inside(&self, path: &str) -> bool {
+    spelled(path, &self.root).is_ok_and(|path| path.starts_with(&self.root))
+  }
+
   /// The folder has to be as [`Place::full`] spells it.
   pub(super) fn trust(&self, folder: PathBuf) {
     if !self.holds(&folder) {

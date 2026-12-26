@@ -158,7 +158,7 @@ impl News {
       (Some(at), Became::Task(then)) => {
         let slot = &mut self.slots[at];
         if let Became::Task(before) = &mut Arc::make_mut(&mut slot.note).of {
-          go_on_with(before, then);
+          go_on_with(before, *then);
         }
         (slot.why, slot.changed) = (why, self.version);
       }
@@ -242,6 +242,7 @@ pub(crate) fn main_agent(name: &str) -> Who {
     agent: name.into(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 
@@ -329,7 +330,7 @@ impl State {
     match reason {
       Reason::Person | Reason::TryAgain => self.hears_the_person(),
       // After a stop only the person ends the quiet, so a message that an agent has planned leaves it.
-      Reason::Task | Reason::Plan => self.alone.goes_on(),
+      Reason::Task | Reason::Plan | Reason::Script => self.alone.goes_on(),
     }
     self.follows = false;
   }

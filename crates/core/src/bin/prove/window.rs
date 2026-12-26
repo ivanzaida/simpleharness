@@ -249,7 +249,7 @@ impl Window {
         let answer = Err(WhyNot::NoPages);
         self.ask(Ask::PageSays { call, answer }).await?;
       }
-      News::LeavePage(_) => {}
+      News::LeavePage(_) | News::FromScript { .. } => {}
       News::Show(page) => return Err(format!("Somebody was to sign in at {page}, and nobody is here.").into()),
       News::Next { chat, look, next } if self.shows(chat, look) => self.take(next)?,
       News::Tasks { chat, look, tasks } if self.shows(chat, look) => self.view.tasks = tasks,

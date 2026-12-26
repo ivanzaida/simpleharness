@@ -18,6 +18,7 @@ pub mod pages;
 pub mod project;
 pub mod question;
 pub mod runner;
+pub mod scripts;
 pub mod serve;
 pub mod server;
 pub mod settings;

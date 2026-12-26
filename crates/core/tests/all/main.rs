@@ -26,6 +26,7 @@ mod prove;
 mod read_file;
 mod room;
 mod runner;
+mod scripts;
 mod search;
 mod searching;
 mod server;

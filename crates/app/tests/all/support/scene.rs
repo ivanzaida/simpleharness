@@ -163,6 +163,8 @@ pub fn skill(name: &str, description: &str, whose: Whose) -> Offered {
     file: format!(r"{folder}\.claude\skills\{name}\SKILL.md"),
     whose,
     has_commands: false,
+    is_script: false,
+    input: String::new(),
     why_not: None,
   }
 }

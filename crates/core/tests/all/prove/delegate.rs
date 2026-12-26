@@ -657,6 +657,7 @@ fn prove_does_not_mind_what_else_a_chat_tells() {
         agent: AGENT.into(),
         helper_of: None,
         helper: None,
+        script: None,
       },
     }],
   };
