@@ -8,6 +8,7 @@ use std::time::Instant;
 use futures_util::future::BoxFuture;
 use simpleharness_core::hands::{Did, Done, News, Program, Way, Wish, serve_with};
 use simpleharness_core::tools::computer::{Allow, Form, Named, Proof, Start};
+use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::timeout;
@@ -375,6 +376,13 @@ async fn computer_does_not_hold_the_log_for_a_program_that_does_not_end() {
   wait_for_records(&chat.project, 2).await;
   assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
   assert_eq!(chat.project.log()[1].actions, [did("press 2")]);
+  // Another room can have it as soon as this one is gone.
+  let Project { tools, folder } = chat.project;
+  drop(tools);
+  while ToolLog::open(&folder.path().join("log.jsonl")).is_err() {
+    assert!(began.elapsed() < Duration::from_secs(6), "{:?}", began.elapsed());
+    tokio::task::yield_now().await;
+  }
 }
 
 async fn stop_at_the_question(chat: &mut Chat) {

@@ -28,7 +28,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `web_search` | searches the web | 2 |
 | `web_fetch` | reads one page as text | 2 |
 | `browser` | opens a page, clicks, types and takes screenshots | 4 |
-| `computer` | works in an app on your PC with a script: looks at its window, clicks, types | 4 |
+| `computer` | works in an app on your PC with a script: looks at its window, clicks, types. Off until you switch it on | 4 |
 | `generate_image` | makes or changes an image | later |
 | **You** | | |
 | `ask_user` | asks you a question, with answers to choose from | 2 |
@@ -53,7 +53,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 The tools of your own MCP servers come on top. They pass the same door, but are not described here.
 
 Some thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
-step 4, are always offered, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
+step 4, are always offered, `computer` while it is switched on, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
 very many, and called through `call_tool`. If nothing is left out, neither of the two is offered. That is so for a helper, which has no
 `schedule`.
 
@@ -98,7 +98,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Listing and searching files](tools/finding.md): `list_files`, `search`
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
-- [Using the apps on your computer](tools/computer.md): `computer`, not built yet
+- [Using the apps on your computer](tools/computer.md): `computer`
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`, `helpers`
 - [Skills, and what every agent is told](tools/skills.md): `skill`

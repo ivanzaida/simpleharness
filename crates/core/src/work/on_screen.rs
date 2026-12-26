@@ -25,6 +25,8 @@ mod stand_in;
 pub use stand_in::stand_in;
 
 const MOST_FAILURES: usize = 3;
+/// It ends by itself two seconds after its input at the latest, and whoever closes the runner waits for it.
+const FAREWELL: Duration = Duration::from_secs(3);
 /// Those that an agent has used last. The program itself forgets each that is closed.
 const MOST_WINDOWS: usize = 16;
 
@@ -631,7 +633,7 @@ impl Director {
   }
 
   fn starts(&mut self) {
-    match self.program.launch().keep_input_open().start() {
+    match self.program.launch().keep_input_open().linger(FAREWELL).start() {
       Ok(running) => {
         self.drawing = Some(Drawing {
           running,

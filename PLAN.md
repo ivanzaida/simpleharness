@@ -663,6 +663,8 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
   nothing of its controls with the picture.
 - The script and all that touches other windows run in a program of its own, `simpleharness-hands.exe`, beside the runner. An app that hangs
   then does not hold up the runner, and Stop ends it at once. The runner decides what is allowed.
+- What shows you where an agent works is drawn by the app, which the runner starts for that once more, as `simpleharness.exe --on-screen`. So it
+  is there without a window too, and while it is not, the hands do nothing.
 - Whether it is good enough is measured, not claimed: about ten real tasks, each with the same model in its maker's app and in ours. It is
   done when no model does worse with us.
 

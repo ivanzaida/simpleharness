@@ -67,6 +67,11 @@ impl Permit {
     Ok(())
   }
 
+  /// Nobody else may have it before the hands have ended.
+  pub fn into_mouse(self) -> Option<Held> {
+    self.mouse.into_inner().unwrap_or_else(PoisonError::into_inner)
+  }
+
   /// What the person has said meanwhile, for no program can say that in their place.
   pub fn refusals(&self) -> Vec<String> {
     let answers = locked(&self.answers);

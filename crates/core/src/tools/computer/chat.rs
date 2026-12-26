@@ -30,7 +30,7 @@ const STARTING: Duration = Duration::from_secs(60);
 /// it. Not every function of the engine can be stopped, so what takes longer than this ends together with its program.
 const GRACE: Duration = Duration::from_secs(10);
 /// To hear what was still done. Until then the log of the chat stays open, and whoever opens the chat anew gives up on that
-/// after 10 seconds. So nothing else is waited for after a stop while there are [`Notes`].
+/// after 10 seconds. So nothing else is waited for after a stop while there are [`Notes`] and a [`Permit`].
 const LAST_WORDS: Duration = Duration::from_secs(4);
 /// The person has stopped the agent, and its turn ends with that. If it heard an answer before, it would go on until then.
 const TURN_ENDS: Duration = Duration::from_secs(10);
@@ -153,14 +153,25 @@ impl Chat {
     loop {
       let (mut hands, was_kept) = match place.take() {
         Some(hands) => (hands, true),
-        None => match stop.run_until_cancelled(self.start()).await {
-          None => return given_up(),
-          Some(Err(why)) => return Played::from(Err(why)),
-          Some(Ok(hands)) => {
-            self.programs_started.fetch_add(1, Ordering::Relaxed);
-            (hands, false)
+        None => {
+          let started = tokio::select! {
+            () = stop.cancelled() => return given_up(),
+            over = permit.showing.over() => {
+              return Played {
+                answer: Err(ended(over.told(), &notes.did)),
+                was_stopped_by_the_person: over == Watched::Stopped,
+              };
+            }
+            started = self.start() => started,
+          };
+          match started {
+            Err(why) => return Played::from(Err(why)),
+            Ok(hands) => {
+              self.programs_started.fetch_add(1, Ordering::Relaxed);
+              (hands, false)
+            }
           }
-        },
+        }
       };
       run.last_number = (self.programs_started.load(Ordering::Relaxed) - 1) * NUMBERS_OF_ONE;
       let over = stop
@@ -188,13 +199,13 @@ impl Chat {
           continue;
         }
         None => {
-          part(hands, notes).await;
+          part(hands, notes, permit).await;
           GIVEN_UP.into()
         }
-        Some(Over::Unheard | Over::Gone) => gone(&part(hands, notes).await),
-        Some(Over::Late) => late(&run, &part(hands, notes).await),
-        Some(Over::SwitchedOff) => ended(SWITCHED_OFF, &part(hands, notes).await),
-        Some(Over::Unwanted(over)) => ended(over.told(), &part(hands, notes).await),
+        Some(Over::Unheard | Over::Gone) => gone(&part(hands, notes, permit).await),
+        Some(Over::Late) => late(&run, &part(hands, notes, permit).await),
+        Some(Over::SwitchedOff) => ended(SWITCHED_OFF, &part(hands, notes, permit).await),
+        Some(Over::Unwanted(over)) => ended(over.told(), &part(hands, notes, permit).await),
       };
       return Played {
         answer: Err(why),
@@ -351,7 +362,7 @@ impl Notes {
   }
 }
 
-async fn part(Hands(mut running): Hands, mut notes: Notes) -> Vec<Did> {
+async fn part(Hands(mut running): Hands, mut notes: Notes, permit: Permit) -> Vec<Did> {
   running.close_input();
   let last_words = async {
     while let Ok(Some(line)) = running.next_line().await {
@@ -363,7 +374,10 @@ async fn part(Hands(mut running): Hands, mut notes: Notes) -> Vec<Did> {
   let _ = timeout(LAST_WORDS, last_words).await;
   let Notes { actions, did } = notes;
   drop(actions);
+  // Like the notes it keeps the log open.
+  let mouse = permit.into_mouse();
   tell_why(&running.finish().await);
+  drop(mouse);
   did
 }
 
