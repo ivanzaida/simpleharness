@@ -93,7 +93,14 @@ impl Played {
   }
 
   pub async fn has_answer(&mut self, call: &str) {
-    let block = json!({"type": "tool_result", "tool_use_id": call, "content": [{"type": "text", "text": "held"}]});
+    self.has_answer_marked(call, false).await;
+  }
+
+  pub async fn has_answer_marked(&mut self, call: &str, is_error: bool) {
+    let mut block = json!({"type": "tool_result", "tool_use_id": call, "content": [{"type": "text", "text": "held"}]});
+    if is_error {
+      block["is_error"] = true.into();
+    }
     let line = json!({"type": "user", "message": {"role": "user", "content": [block]}});
     self.says(line).await;
   }
