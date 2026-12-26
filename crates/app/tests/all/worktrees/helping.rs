@@ -13,13 +13,14 @@ use super::{SECOND, goes_to, is_dimmed, looks, opened, restored, says};
 use crate::support::conversation::{Conversation, helper};
 use crate::support::helping::{
   LAST_ROW, Order, REVIEW, ROUTES, WINTER, asks_to_run, at_its_limit, became, changes, delegates, ended, folder_of,
-  has_failed, side_by_side, went_on,
+  has_failed, side_by_side, went_on, with_lines,
 };
 use crate::support::scene::{
   self, CODEX, CSV, FERRY_TIMES, NORTHWIND, claude, codex, deepseek_flash, time, world_with,
 };
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
+use crate::support::worktrees::contents;
 use crate::support::world::World;
 
 const GROUPS: &str = "1 waits for you, 2 running, 1 done";
@@ -106,6 +107,29 @@ fn helping_side_by_side_is_seen_in_one_look() {
     "and nothing of another folder"
   );
   assert_eq!(looks(&stage), 1, "only at the one that is shown");
+}
+
+#[test]
+fn helping_lines_of_a_helper_and_its_branch_agree() {
+  let order = Order::of("winter", claude()).in_worktree(12);
+  let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
+  chat.said("Let a helper do it.");
+  scene::begins(&mut chat, &claude());
+  delegates(&mut chat, WINTER, &order);
+  changes(&mut chat, WINTER, "src/time.rs", 4, 1);
+  changes(&mut chat, WINTER, "src/time.rs", 2, 1);
+  chat.ends_at(scene::now());
+  let mut world = world_with(chat);
+  world.has_worktree(12, CSV, Some(WINTER), with_lines(contents("winter", 0, 0, &[]), 5, 1));
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  helpers(&mut screen, Some(WINTER));
+  screen.until("somebody has looked", |screen| {
+    says(screen, "branch-of-2").contains("+5 −1")
+  });
+  let helper = says(&screen, &row(WINTER));
+  assert!(helper.contains("+5 −1") && !helper.contains("+6 −2"), "{helper}");
+  assert!(says(&screen, "branch-of-2").contains("+5 −1"));
 }
 
 #[test]

@@ -65,9 +65,11 @@ pub(crate) struct InPlace(Arc<Mutex<Stood>>);
 struct Stood {
   sight: Sight,
   at: Option<f32>,
+  on_screen: f32,
+  content_height: f32,
+  view_height: f32,
   shows: Arc<str>,
   went_down: bool,
-  came_up: bool,
 }
 
 impl InPlace {
@@ -75,9 +77,11 @@ impl InPlace {
     Self(Arc::new(Mutex::new(Stood {
       sight: Sight::new(clock),
       at: None,
+      on_screen: 0.0,
+      content_height: 0.0,
+      view_height: 0.0,
       shows: Arc::default(),
       went_down: false,
-      came_up: false,
     })))
   }
 
@@ -85,15 +89,29 @@ impl InPlace {
   pub fn follow<const N: usize>(ctx: &mut Ctx, row: &ElementRef, all: [&Self; N]) {
     let (beside, all) = (Beside::of(ctx), all.map(Clone::clone));
     row.observe_rect_before_paint(move |row| {
-      let top = beside.as_ref().map_or(0.0, |beside| beside.content().bounds().y);
-      all.iter().for_each(|own| own.stands_at(row.y - top));
+      let content = beside.as_ref().map(|beside| beside.content().bounds());
+      let view = beside.as_ref().map(|beside| beside.frame().bounds());
+      let (top, content_height, view_height) = content.map_or((0.0, 0.0, 0.0), |content| {
+        (content.y, content.height, view.map_or(0.0, |view| view.height))
+      });
+      all
+        .iter()
+        .for_each(|own| own.stands_at(row.y - top, row.y, content_height, view_height));
     });
   }
 
-  fn stands_at(&self, y: f32) {
+  fn stands_at(&self, y: f32, on_screen: f32, content_height: f32, view_height: f32) {
     let mut stood = self.stood();
-    if stood.at.is_none_or(|at| (at - y).abs() >= 1.0) {
-      stood.at = Some(y);
+    let is_first = stood.at.is_none();
+    let has_another_place = stood.at.is_none_or(|at| (at - y).abs() >= 1.0);
+    let has_another_height = !is_first
+      && ((stood.content_height - content_height).abs() >= 1.0 || (stood.view_height - view_height).abs() >= 1.0);
+    let has_another_screen_place = !is_first && (stood.on_screen - on_screen).abs() >= 1.0;
+    stood.at = Some(y);
+    stood.on_screen = on_screen;
+    stood.content_height = content_height;
+    stood.view_height = view_height;
+    if has_another_place || has_another_height && has_another_screen_place {
       stood.sight.is_another();
     }
   }
@@ -108,18 +126,17 @@ impl InPlace {
 
   pub fn goes_down(&self) {
     let mut stood = self.stood();
-    (stood.went_down, stood.came_up) = (true, false);
+    stood.went_down = true;
     stood.sight.goes_down();
   }
 
-  /// If rows have moved meanwhile, lurq gives the click to the one in which the pointer comes up.
-  pub fn comes_up(&self) {
-    self.stood().came_up = true;
+  pub fn forget_goes_down(&self) {
+    self.stood().went_down = false;
   }
 
   pub fn hears(&self, click: &MouseEvent) -> bool {
     let mut stood = self.stood();
-    let has_pointer = mem::take(&mut stood.went_down) | mem::take(&mut stood.came_up);
+    let has_pointer = mem::take(&mut stood.went_down);
     // A reader of the screen presses without one.
     let is_meant = stood.sight.is_meant(click) || !has_pointer;
     is_meant && stood.sight.is_seen()

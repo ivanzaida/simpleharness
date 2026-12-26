@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use futures_util::future::join_all;
 use serde_json::json;
@@ -23,6 +23,26 @@ mod removed;
 
 async fn possible(desk: &Desk, project: &Path) -> Possible {
   desk.worktrees.possible(project.to_str().unwrap()).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_has_its_branch_number_when_it_says_it_is_being_made() {
+  let desk = Desk::new().await;
+  desk.make("winter").await;
+  let (id, chat) = desk.wanted().await.unwrap();
+  let seen = Mutex::new(None);
+  desk
+    .worktrees
+    .make_and_say(
+      id,
+      "winter",
+      chat,
+      &tokio_util::sync::CancellationToken::new(),
+      &|row| *seen.lock().unwrap() = Some((row.stage, row.branch.clone())),
+    )
+    .await
+    .unwrap();
+  assert_eq!(seen.into_inner().unwrap(), Some((Stage::Making, "winter-2".to_owned())));
 }
 
 #[tokio::test(flavor = "multi_thread")]
