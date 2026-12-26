@@ -1,4 +1,5 @@
 use std::future::pending;
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -573,6 +574,23 @@ fn waiting_message_that_nobody_is_sure_of_stays_when_the_window_closes() {
   drop(screen);
   let mut screen = opened(&stage);
   waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+  held.go();
+}
+
+#[test]
+fn waiting_message_is_waited_for_from_the_press_on() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  let row = row(&mut screen, KEEP);
+  screen.wait(DOUBLE);
+  let held = stage.holds(is_take_out);
+  let (goes_on, is_busy) = mpsc::channel::<()>();
+  stage.runtime().spawn(async move { is_busy.recv() });
+  screen.click(&format!("{row}-change"));
+  stage.wait(PATIENCE);
+  drop(goes_on);
+  waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
   held.go();
 }
 

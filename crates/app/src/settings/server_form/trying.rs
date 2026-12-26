@@ -168,8 +168,7 @@ impl Trying {
       Err(no @ No::Refused(_)) => self.is_refused(sent, no.refusal().told),
       Err(no @ No::Lost(_)) => self.finds_out(sent, no.refusal().told, another),
       Err(no @ No::Unclear(_)) => {
-        let clock = self.desk.clock.clone();
-        let told = Box::pin(async move { clock.after(UNTIL_TOLD).await });
+        let told = Box::pin(self.desk.clock.after(UNTIL_TOLD));
         self.finds_out(sent, no.refusal().told, told);
       }
     }
