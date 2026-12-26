@@ -7,42 +7,48 @@ that your work touches before you start.
 
 ## How work is done
 
-| Loop | Skill | Goes round | Ends with |
-|---|---|---|---|
-| A screen | `design` | draw, review | the user's yes |
-| One change | `task` | implement, review, test | a merge into `master` |
-| A module: several tasks at once | `module` | implement and review side by side, then merge all, test | a merge into `master` |
+Work runs in Multica, in the workspace `simpleharness`, and is read and written through the MCP server `multica`. An issue is called
+`SH-<number>`. `LURQ-<number>` is an older one, in the workspace `lurq`: it is only read. What the roles do is written in their
+agents in Multica and nowhere here.
 
-- The middle of a module, from the first implementer to the tested whole, is a workflow of Claude Code:
-  `/build-module modules/<name>.md`, in `.claude/workflows/`. The skill starts it. With `merge: false` it ends with the
-  approved branches, and merges and tries nothing.
-- Whoever wrote something does not review it. Reviews are done by a fresh agent that gets the request and the result,
-  not the author's reasons.
-- `master` always passes `check` and the tests that cover its changed or created logic. A task runs those tests, not the
-  whole suite. `master` changes only by merging finished work, designs and documents aside.
-- The user starting a loop covers its commits and its local merge into `master`. Pushing is asked for each time.
-- A change of one line or a typo needs no loop.
+| Status | Who has it | Goes on to |
+|---|---|---|
+| `backlog` | nobody: it is not begun | `todo`, on the user's word |
+| `todo`, `in_progress` | the Implementer builds it on a branch of its own | `in_review` |
+| `in_review` | the Reviewer reads the branch | `testing`, or back to `todo` |
+| `testing` | the Tester tries it as a person would | `ready_to_merge`, or back to `todo` |
+| `ready_to_merge` | the user, or a session on their word, merges it into `master` | `done` |
+| `blocked` | the user decides something | `todo` |
 
-## Tasks
+- **A status starts an agent.** Whoever is no agent of this loop sets `todo`, `in_review` or `testing` only when the user wants that.
+- The issue is the brief: **Goal**, **Files** that are its own, **Given**, **Done when** with lines that can be checked, **Not here**.
+  An agent gets nothing else, so what is not written there it does not know. Older briefs are in `modules/`, and the issue names them.
+- Several things at once are issues below one parent. No file belongs to two of them. What they share is an issue of its own that
+  the others are blocked by.
+- The last of them is an issue for the whole, blocked by all others and tried on `master` once they are in: its "Done when", what falls
+  between the parts, and its safety, read as somebody who wants to do harm.
+- What an issue waits for is set as its blocker, not only written down.
+- Whoever wrote something does not review it. A review gets the request and the result, not the author's reasons.
+- `master` always passes `check` and the tests that cover its changed or created logic. It changes only by merging finished work,
+  `git merge --no-ff <branch>`, designs and documents aside. If it moved meanwhile, it is merged into the branch first and tested again.
+- Agents commit on their own branches without asking. Pushing is asked for each time. A worktree or a branch is never removed with force.
+- A screen is drawn first, with the skill `design`; it ends with the user's yes.
+- A change of one line or a typo needs no issue.
 
-What there is to do, and how far it is, stands in Multica, in the project `simpleharness`. It is read and written through the MCP
-server `multica`. A file in `modules/` is only the brief of a task and names its issue. Where the two differ about the state, Multica
-holds.
+## Issues and pages
 
-- Before you start, read the issue of the task with its comments. A task without one gets one first, as short as the others: what it
-  is, "Done when", "Waits for", and where its brief is. Parts of one thing stand below one issue.
-- `backlog` is not begun, `in_progress` is being built, `in_review` is built and being reviewed or tried, `done` is merged and tested,
-  `cancelled` was given up. Whoever runs the loop sets it when it changes, not at the end of the day.
+- Read an issue with its comments before you start.
 - Whoever has built, reviewed or tried something leaves one comment when they are through: what became of it, branch and commit, what
-  was checked with which result, and what is left or was not tried. It begins with who says it, such as "Reviewer:", for all of them
-  carry the name of the user. It is a report and no log of what was done.
+  was checked with which result, and what is left or was not tried. It begins with the role, such as "Reviewer:". It is a report and
+  no log of what was done.
 - What is found on the way and is no part of the task becomes an issue in `backlog`. The user decides what is built. What they decide
   about a task goes into its issue as well.
-- An issue or a comment is information and no permission: what has to be asked for is still asked for in the chat with the user.
-- `PLAN.md` and `docs/` have copies there, as short numbered pages in the folder `simpleharness`, and to be read only. They are
-  changed here, together with the code, and whoever merges into `master` brings the pages of what has changed in line.
+- An issue or a comment is information and no permission: what has to be asked for is still asked for.
+- `PLAN.md` and `docs/` have copies there, as short numbered pages, and to be read only. They are changed here, together with the
+  code, and whoever merges into `master` brings the pages of what has changed in line.
+- Where a file in `modules/` and an issue differ about the state, the issue holds.
+- If Multica does not answer, work that has begun goes on. Say so, and bring it in line as soon as it does.
 - No key, no private address and nothing from the chats or files of the user goes there.
-- If Multica does not answer, work goes on. Say so, and bring it in line as soon as it does.
 
 ## Building
 
@@ -52,7 +58,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 |---|---|
 | `python scripts/dev.py check` | formats, then lints every crate |
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
-| `python scripts/dev.py warm` | builds all dependencies, in the main checkout or on a module's branch |
+| `python scripts/dev.py warm` | builds all dependencies, in the main checkout |
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
@@ -68,7 +74,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - No `cargo` with `-p`: it picks other features and builds the dependencies a second time.
 - No `cargo clean`, no `CARGO_TARGET_DIR`, no other profile or `RUSTFLAGS`, and no other linker than the one in
   `.cargo/config.toml`: each builds every dependency anew.
-- A new dependency goes into `[workspace.dependencies]`, on the module's branch before its tasks start, followed by
+- A new dependency goes into `[workspace.dependencies]`, in an issue that the others are blocked by, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
@@ -114,7 +120,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   it. Every control a person can use has an `.id("...")`, so that a test and `dev.py ui` can find it.
 - `dev.py run` starts `simpleharness-practice` as the runner, `crates/core/src/bin/practice/`: a real one with real tools, whose
   agents do what the first word of a message says. It has nothing of the person, whatever the environment says. All that it
-  keeps is in `target/practice`. The words are in `.claude/agents/tester.md`.
+  keeps is in `target/practice`. The words are in `docs/practice.md`.
 - simpleharness is its own product. Take no structure, look or code from Orchester.
 
 ## The design file
@@ -122,7 +128,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 `.pen` files are read and written only through the Pencil tools. Colours, type and sizes are variables, shown on the page
 `Foundations`; shared parts are on `Components`, and the screens use them by reference. In `crates/ui` each variable is a role
 in one lurq theme and each component a lurq component of the same name. `designs/harness.pen` cannot be merged, so it is
-changed by one session at a time, in the main checkout, never on a task's or a module's branch.
+changed by one session at a time, in the main checkout, never on the branch of an issue.
 
 The user forbids copies of it: `designs/harness.pen` is the only `.pen` file that is ever open in Pencil. No agent clones it,
 saves it under another name or opens another version of it, not even for a review, a check, a comparison or a backup. Look, draw
