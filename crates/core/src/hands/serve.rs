@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use simpleharness_link::on_screen;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::Win32::UI::HiDpi::{
   AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetThreadDpiAwarenessContext,
@@ -71,6 +72,7 @@ pub fn serve_with(begin: impl FnOnce() -> Play + Send + 'static) -> ! {
     match serde_json::from_str(&line) {
       Ok(Order::Run(run)) => drop(runs.send(*run)),
       Ok(Order::Answer(answer)) => talk.answer(answer),
+      Ok(Order::Watched(is_watched)) => talk.state().is_watched = is_watched,
       Err(error) => end_with(&format!("It got an order that it does not know: {error}.")),
     }
   }
@@ -134,6 +136,14 @@ impl Runner for Line {
   fn did(&self, did: &Did) {
     self.0.say(&News::Did(did.clone()));
   }
+
+  fn does(&self, act: &on_screen::Act) {
+    self.0.say(&News::Does(act.clone()));
+  }
+
+  fn is_watched(&self) -> bool {
+    self.0.state().is_watched
+  }
 }
 
 #[derive(Default)]
@@ -142,6 +152,7 @@ struct Talk(Mutex<State>);
 #[derive(Default)]
 struct State {
   hung_up: bool,
+  is_watched: bool,
   stop: Option<Stop>,
   /// Only while somebody waits for an answer. So one that nobody has asked for is not taken for that to the next question.
   waits: Option<Sender<Result<(), String>>>,

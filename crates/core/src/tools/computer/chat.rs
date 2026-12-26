@@ -167,7 +167,7 @@ impl Chat {
       };
       match News::read(&line) {
         None => tracing::warn!("the hands said something unknown"),
-        Some(News::Ready) => {}
+        Some(News::Ready | News::Does(_)) => {}
         Some(News::Did(did)) => notes.note(did),
         Some(News::End(end)) => return Over::Ended(end),
         Some(News::Asks(wish)) => {

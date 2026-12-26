@@ -6,6 +6,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
+use simpleharness_link::on_screen;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 
@@ -277,6 +278,9 @@ pub trait Look {
   /// If just that stands there now, the numbers near it stay.
   fn has_written(&mut self, window: &Window, field: u32, text: &str, replaces_all: bool) -> Result<(), Trouble>;
 
+  /// No app is asked for it. `None` if nobody knows, or if it was out of sight when the window was last read.
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)>;
+
   /// A control is aimed at where it is by now, and only while the same stands near it: else [`Trouble::Renumbered`], or
   /// [`Trouble::LooksDifferent`] if all of it is still there and only more has come. A point is refused with
   /// [`Trouble::Changed`] if there is something else in its place than at the mark, and with [`Trouble::LooksDifferent`] if only
@@ -391,6 +395,10 @@ pub trait Runner {
   fn may(&self, wish: &Wish) -> Result<(), Trouble>;
 
   fn did(&self, did: &Did);
+
+  fn does(&self, act: &on_screen::Act);
+
+  fn is_watched(&self) -> bool;
 }
 
 fn has(text: &str, part: &str) -> bool {

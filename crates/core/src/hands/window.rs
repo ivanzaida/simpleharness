@@ -1,12 +1,14 @@
 use std::iter;
 
+use simpleharness_link::on_screen::WINDOW_PROPERTY;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
   GA_ROOT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
-  GetGUIThreadInfo, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
-  IsWindowVisible, WINDOW_EX_STYLE,
+  GetGUIThreadInfo, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+  IsWindow, IsWindowVisible, WINDOW_EX_STYLE,
 };
+use windows::core::HSTRING;
 
 use super::{Area, Handle};
 
@@ -105,6 +107,12 @@ pub fn extended_style(window: Handle) -> WINDOW_EX_STYLE {
 pub fn root(window: Handle) -> Option<Handle> {
   // SAFETY: a window that is gone has none.
   known(unsafe { GetAncestor(window.into(), GA_ROOT) })
+}
+
+pub fn shows_an_agent(window: Handle) -> bool {
+  let window = root(window).unwrap_or(window);
+  // SAFETY: the name ends with a zero, and a window that is gone has no properties.
+  !unsafe { GetPropW(window.into(), &HSTRING::from(WINDOW_PROPERTY)) }.is_invalid()
 }
 
 pub fn owners_from_the_nearest(window: Handle) -> Vec<Handle> {

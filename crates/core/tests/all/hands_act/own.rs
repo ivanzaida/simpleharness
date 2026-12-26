@@ -333,6 +333,13 @@ pub fn moves(window: Handle) {
   unsafe { SetWindowPos(window.into(), None, place.x - 50, place.y, 0, 0, how) }.unwrap();
 }
 
+pub fn comes_before_all(window: Handle) {
+  use windows::Win32::UI::WindowsAndMessaging::{HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+  let how = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+  // SAFETY: the window is of this test.
+  unsafe { SetWindowPos(window.into(), Some(HWND_TOPMOST), 0, 0, 0, 0, how) }.unwrap();
+}
+
 pub fn hides(window: Handle) {
   use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
   // SAFETY: the window is of this test.

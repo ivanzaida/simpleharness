@@ -3,6 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use simpleharness_link::on_screen;
+
 use super::answer::{Failure, Shown, Taken, title};
 use super::heard::Heard;
 use super::known::{Framed, Kept, Known, Last};
@@ -305,13 +307,22 @@ impl Session {
         Some(title) => format!("{name} has no window with {title:?} in its title."),
       }));
     };
-    self.windows[at].is_used = true;
+    self.uses(at);
     Ok(at)
+  }
+
+  fn uses(&mut self, at: usize) {
+    let opened = &mut self.windows[at];
+    opened.is_used = true;
+    self.call.does(&on_screen::Act::Uses {
+      window: opened.window.handle.0 as i64,
+      app: opened.window.app.name.clone(),
+    });
   }
 
   pub fn does(&mut self, at: Option<u32>, window: usize, step: Step) -> Result<Gave, Trouble> {
     self.call.stop.check()?;
-    self.windows[window].is_used = true;
+    self.uses(window);
     match step {
       Step::Look { inside, picture } => self.looks(at, window, inside, picture),
       Step::WaitFor { what, limit } => self.waits(at, window, &what, limit),

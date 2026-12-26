@@ -1,6 +1,8 @@
 use std::ops::Deref;
 use std::rc::Rc;
 
+use simpleharness_link::on_screen;
+
 use super::{App, Did, Runner, Stop, Trouble, Wish};
 
 /// Only [`Call::app`] makes one, once the runner has said yes.
@@ -45,5 +47,13 @@ impl Call {
 
   pub fn did(&self, did: &Did) {
     self.runner.did(did);
+  }
+
+  pub fn does(&self, act: &on_screen::Act) {
+    self.runner.does(act);
+  }
+
+  pub fn is_watched(&self) -> bool {
+    self.runner.is_watched()
   }
 }

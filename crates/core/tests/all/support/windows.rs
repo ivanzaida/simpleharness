@@ -1,9 +1,9 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::iter;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+use std::{iter, ptr};
 
 use simpleharness_core::hands::look::cards::Numbers;
 use simpleharness_core::hands::look::{Node, Tree, text};
@@ -13,7 +13,10 @@ use simpleharness_core::hands::{
 };
 use simpleharness_core::question::Who;
 use simpleharness_core::tools::Image;
-use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
+use simpleharness_link::on_screen;
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, SetPropW};
+use windows::core::HSTRING;
 
 pub const HEIGHT: i32 = 20;
 pub const WIDTH: i32 = 100;
@@ -672,6 +675,24 @@ impl Look for MadeUp {
     Ok(())
   }
 
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)> {
+    let Target::Control(number) = target else { return None };
+    if let Some(aim) = self.0.borrow().aims.get(&number) {
+      return aim.is_in_sight.then_some((aim.handle, aim.point));
+    }
+    let known = self.numbers(|numbers, who| numbers.find(who, window.handle, number).cloned());
+    let which = known.ok()?.control;
+    let scene = self.0.borrow();
+    let mut read = scene.marks.iter().rev();
+    let (_, last) = read.find(|(_, then)| then.window == window.handle)?;
+    let Area { x, y, width, height } = last.controls.iter().find(|control| control.number == which)?.place;
+    let at = Point {
+      x: window.place.x + x + width / 2,
+      y: window.place.y + y + height / 2,
+    };
+    Some((window.handle, at))
+  }
+
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     let Target::Control(number) = target else {
       return self.aim_in(window, target);
@@ -895,6 +916,18 @@ pub struct Listening {
   pub asked: RefCell<Vec<Wish>>,
   pub did: RefCell<Vec<Did>>,
   pub refuses: RefCell<Vec<Wish>>,
+  pub told: RefCell<Vec<on_screen::Act>>,
+  pub is_watched: Cell<bool>,
+  pub when_told: RefCell<Option<Told>>,
+  pub once_it_would_wait: RefCell<Option<Box<dyn FnOnce()>>>,
+}
+
+type Told = Rc<dyn Fn(&on_screen::Act)>;
+
+pub fn marks_as_showing_an_agent(window: Handle) {
+  let is_so = HANDLE(ptr::without_provenance_mut(1));
+  // SAFETY: the window is of the test, and the name lives until it returns.
+  unsafe { SetPropW(window.into(), &HSTRING::from(on_screen::WINDOW_PROPERTY), Some(is_so)) }.unwrap();
 }
 
 impl Listening {
@@ -914,5 +947,23 @@ impl Runner for Listening {
 
   fn did(&self, did: &Did) {
     self.did.borrow_mut().push(did.clone());
+  }
+
+  fn does(&self, act: &on_screen::Act) {
+    self.told.borrow_mut().push(act.clone());
+    let happens = self.when_told.borrow().clone();
+    if let Some(happens) = happens {
+      happens(act);
+    }
+  }
+
+  /// It is asked for right before a wait for the cursor.
+  fn is_watched(&self) -> bool {
+    if self.is_watched.get()
+      && let Some(happens) = self.once_it_would_wait.take()
+    {
+      happens();
+    }
+    self.is_watched.get()
   }
 }

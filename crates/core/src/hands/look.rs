@@ -312,6 +312,30 @@ impl Look for Eyes {
     Ok(())
   }
 
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)> {
+    let (handle, place) = match target {
+      Target::Control(number) => {
+        let known = self.numbers.find(&self.who, window.handle, number).ok()?;
+        let tree = &self.read.get(&window.handle)?.tree;
+        let node = &tree.nodes[known.find_in(tree)?];
+        (node.handle, middle(node.seen?))
+      }
+      Target::Point { at, seen } => {
+        let is_it = |(mark, then): &&(Mark, Moment)| *mark == seen && then.window == window.handle;
+        let (_, then) = self.marks.iter().find(is_it)?;
+        (window.handle, then.place(at)?)
+      }
+      // It moves with each key and each click, so where it was says little.
+      Target::Focus => return None,
+    };
+    let Area { x, y, .. } = place_in_sight(window.handle);
+    let at = Point {
+      x: x + place.x,
+      y: y + place.y,
+    };
+    Some((handle, at))
+  }
+
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     let depth = Depth::AndAllLookedInside;
     let aim = match target {
