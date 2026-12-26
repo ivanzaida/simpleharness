@@ -4,9 +4,10 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Question, What};
 use simpleharness_link::helper::{Left, OfHelper, Stopper, Terms};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::project::Surroundings;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, Failure, FailureKind, HelperNews, ToolCall};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, ToolCall};
 use simpleharness_link::worktree::{Contents, WorktreeId};
 
 use super::conversation::{Conversation, helper};
@@ -88,15 +89,37 @@ pub fn delegates(chat: &mut Conversation, number: u32, order: &Order<'_>) {
   }
 }
 
+/// As the runner names it: from another folder than that of the chat it is the whole path.
+fn path_of(chat: &Conversation, number: u32, path: &str) -> (String, String) {
+  let begun = chat.entries.iter().rev().find_map(|entry| match &entry.what {
+    What::Helped(Helped {
+      helper,
+      what: HelperNews::Begun { by, name, terms, .. },
+    }) if *helper == number => Some((by.agent.clone(), name, terms.worktree.is_some())),
+    _ => None,
+  });
+  let (agent, name, has_worktree) = begun.expect("the helper has begun");
+  let path = match has_worktree {
+    true => format!(r"{}\{}", folder_of(name), path.replace('/', r"\")),
+    false => path.to_owned(),
+  };
+  (agent, path)
+}
+
 pub fn changes(chat: &mut Conversation, number: u32, path: &str, added: u64, removed: u64) {
+  edits(chat, number, "elsewhere", path, Lines { added, removed });
+}
+
+fn edits(chat: &mut Conversation, number: u32, call: &str, path: &str, lines: Lines) {
+  let (agent, path) = path_of(chat, number, path);
   chat.edits(
-    "elsewhere",
+    call,
     Edited {
-      path: path.to_owned(),
+      path,
       from: None,
       how: How::Changed,
-      lines: Some(Lines { added, removed }),
-      who: helper("DeepSeek", "Claude Code", number),
+      lines: Some(lines),
+      who: helper(&agent, "Claude Code", number),
     },
   );
 }
@@ -134,6 +157,7 @@ pub fn became(
     worktree,
     folder: String::new(),
     branch: Some(order.name.to_owned()),
+    is_unknown: false,
     commits: names(commits),
     unmerged: commits.len() as u64,
     lines: None,
@@ -263,16 +287,8 @@ fn works_on_the_winter(chat: &mut Conversation) {
       "The parser takes the second line of headings for a ferry. I’ll skip it by its first column, which is empty there.",
     );
     chat.calls("w-edit", "edit_file", json!({"path": "src/import/winter.rs"}));
-    chat.edits(
-      "w-edit",
-      Edited {
-        path: "src/import/winter.rs".to_owned(),
-        from: None,
-        how: How::Changed,
-        lines: Some(Lines { added: 64, removed: 9 }),
-        who: helper("Claude Code", "Claude Code", WINTER),
-      },
-    );
+    let lines = Lines { added: 64, removed: 9 };
+    edits(chat, WINTER, "w-edit", "src/import/winter.rs", lines);
     chat.gives("w-edit", "Changed `src/import/winter.rs`.");
     let command = "cargo test winter";
     chat.calls("w-test", "run_command", json!({"command": command}));
@@ -301,6 +317,11 @@ fn works_on_the_winter(chat: &mut Conversation) {
 pub fn in_a_worktree() -> World {
   let mut world = world_with(csv_server_runs());
   world.has_worktree(1, CSV, None, contents("last-csv-row", 2, 2, &[]));
+  let around = Surroundings {
+    branch: Some("last-csv-row".to_owned()),
+    instructions: vec!["AGENTS.md".to_owned()],
+  };
+  world.surroundings.insert(folder_of("last-csv-row"), around);
   world
 }
 

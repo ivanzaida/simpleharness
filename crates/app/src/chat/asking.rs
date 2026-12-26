@@ -72,13 +72,12 @@ pub fn first(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {
 /// `None` for the agent of the chat itself.
 pub fn name_of(chat: &OpenChat, who: &Who) -> Option<Arc<str>> {
   let number = who.helper?;
-  chat.helpers.with(|helpers| {
-    let own = helpers.iter().find(|helper| helper.number == number)?;
-    Some(own.name.as_str().into())
+  chat.who_helps.with(|who| {
+    let own = who.iter().find(|helper| helper.number == number)?;
+    Some(own.name.clone())
   })
 }
 
-/// As the list of helpers names it.
 pub fn asked_by(words: &Words, chat: &OpenChat, who: &Who) -> Option<String> {
   let name = name_of(chat, who).map(|name| words.helper(&in_one_line(&name), &who.agent));
   let asked_by = name.or_else(|| words.asked_by(who))?;

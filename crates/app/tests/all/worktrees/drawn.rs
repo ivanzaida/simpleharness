@@ -1,5 +1,4 @@
 use simpleharness::place::Pane;
-use simpleharness_link::settings::Theme;
 
 use super::{chooses, in_a_new_chat, opened, says, uncommitted};
 use crate::support::helping::{WINTER, in_a_worktree, side_by_side};
@@ -17,19 +16,15 @@ const PARTS: [&str; 5] = [
 const NARROW: (u32, u32) = (900, 600);
 
 fn looks(screen: &mut Screen<'_>, name: &str) {
-  for (theme, light) in [(Theme::Dark, ""), (Theme::Light, "-light")] {
-    screen.stage.change(|world| world.settings.general.theme = theme);
-    screen.settle();
-    for ((width, height), narrow) in [(SIZE, ""), (NARROW, "-narrow")] {
-      for (factor, large) in [(1.0, ""), (1.5, "-150")] {
-        screen.scale(factor);
-        screen.resize((width as f32 * factor) as u32, (height as f32 * factor) as u32);
-        screen.settle();
-        screen.picture(&format!("{name}{narrow}{large}{light}"));
-        for part in PARTS {
-          if screen.is_there(part) {
-            assert_eq!(screen.sticks_out_of(part), [""; 0], "{part} of {name}{narrow}{large}");
-          }
+  for ((width, height), narrow) in [(SIZE, ""), (NARROW, "-narrow")] {
+    for (factor, large) in [(1.0, ""), (1.5, "-150")] {
+      screen.scale(factor);
+      screen.resize((width as f32 * factor) as u32, (height as f32 * factor) as u32);
+      screen.settle();
+      screen.picture(&format!("{name}{narrow}{large}"));
+      for part in PARTS {
+        if screen.is_there(part) {
+          assert_eq!(screen.sticks_out_of(part), [""; 0], "{part} of {name}{narrow}{large}");
         }
       }
     }

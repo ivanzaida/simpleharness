@@ -235,16 +235,7 @@ fn lists(now: u64) -> Shown {
       "The chosen one is among the others",
       high(300.0, list("later", "Changed files", files(), 11)),
     )
-    .within(
-      PANE,
-      "Helpers side by side",
-      list("a-helper", "Helpers", helpers.clone(), 2),
-    )
-    .within(
-      PANE,
-      "The four behind them",
-      list("behind", "Helpers", helpers[6..].to_vec(), 2),
-    )
+    .within(PANE, "Helpers side by side", list("a-helper", "Helpers", helpers, 2))
     .within(PANE, "In other states", list("other", "Helpers", over, 0))
     .within(
       PANE,

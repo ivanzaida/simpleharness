@@ -107,11 +107,80 @@ fn whole_helpers_work_side_by_side() {
     window.awaits("1 commit");
     assert_eq!(worktrees(&computer), 3);
 
+    window.press("pane-helper-2");
+    window.awaits_in("branch-of-2", "routes · from main");
+    window.awaits_in("branch-of-2", "not merged");
+    window.wait(DOUBLE);
+    window.picks("branch-of-2", "branch-of-2-changes");
+    window.awaits_id("close-changes");
+    window.until("the change is that of this helper", |own| {
+      let files = own.ids("changed-file-");
+      let mut chosen = files
+        .iter()
+        .filter(|id| own.said(id, "a11y_selected").as_deref() == Some("true"));
+      chosen.next().is_some_and(|id| id.contains("routes"))
+    });
+
     window.picks("title-bar-name", "chat-delete");
     window.awaits_in("delete-chat", "The folders of these 3 worktrees are deleted");
     window.wait(DOUBLE);
     window.press("delete");
     window.awaits_that_it_is_gone("delete-chat");
     window.until("their folders are gone", |_| worktrees(&computer) == 0);
+  });
+}
+
+#[test]
+fn whole_message_waits_in_the_box_until_a_folder_is_restored() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.picks("under-box-works", "in-worktree");
+    window.awaits_in("under-box-works", "New worktree");
+    window.says("read what is there");
+    window.awaits_the_end();
+    window.awaits_id("branch");
+    assert_eq!(worktrees(&computer), 1);
+    fs::remove_dir_all(computer.project().join(".simpleharness/worktrees")).unwrap();
+    let message = "read it once more";
+    window.types("message-text", message);
+    window.key("Enter");
+    window.awaits("The worktree of this chat is no longer there");
+    window.until("the message is back", |own| own.value("message-text") == message);
+    window.awaits_in("branch", "folder is gone");
+    window.press("restore-branch");
+    window.awaits_that_it_is_gone("restore-branch");
+    assert_eq!(worktrees(&computer), 1);
+    window.press("message-send");
+    window.until("it is sent", |own| own.value("message-text").is_empty());
+    window.awaits_the_end();
+  });
+}
+
+#[test]
+fn whole_window_that_is_opened_again_finds_all_helpers() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("crowd");
+    window.awaits_id("question");
+    window.closes(|window| window.press("closing-keep"));
+
+    let mut window = Window::open(&computer, hands);
+    window.awaits_in("question", "question · ");
+    window.awaits("question waits for your answer");
+    window.press("helpers");
+    window.awaits_id("close-helpers");
+    window.awaits("1 waits for you, 2 stopped");
+    window.awaits_in("pane-helper-4", "waits for you");
+    window.awaits_in("pane-helper-2", "at its limit until");
+    window.press("message-stop");
+    window.awaits_in("pane-helper-4", "stopped by you");
+    window.awaits_that_it_is_gone("question");
+    window.awaits("Ask for a follow-up");
+    window.wait(DOUBLE);
+    window.press("go-on-pane-helper-2");
+    window.awaits_in("pane-helper-2", "done");
+    window.awaits_the_end();
   });
 }

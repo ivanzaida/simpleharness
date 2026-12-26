@@ -392,10 +392,11 @@ impl Conversation {
     self.listed.ended = Some(Outcome::from(&how));
     let is_done = how == Ended::Done;
     self.add(What::Ended(how));
+    let is_stopped = self.listed.ended == Some(Outcome::Stopped);
     for helper in self.open.helpers.clone() {
       match self.open.in_background.contains(&helper) {
-        true if self.listed.ended != Some(Outcome::Stopped) => continue,
-        true => {}
+        _ if is_stopped => {}
+        true => continue,
         false => self.helps(helper, HelperNews::StoppedBy(Stopper::EndOfTurn)),
       }
       self.helps(helper, HelperNews::Ended(Ended::Stopped));

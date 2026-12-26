@@ -379,8 +379,12 @@ fn worktrees_a_choice_stays_when_the_runner_says_that_it_cannot_be() {
 #[test]
 fn worktrees_an_old_chat_looks_as_it_did() {
   let stage = Stage::drawn();
-  let screen = opened(&stage);
-  assert!(!screen.is_there("under-box-works") && !screen.is_there("branch"));
+  let mut screen = opened(&stage);
+  assert!(!screen.is_there("under-box-works"));
+  assert_eq!(says(&screen, "branch"), "main");
+  screen.click("branch");
+  screen.settle();
+  assert!(!screen.is_there("branch-menu"));
   assert_eq!(looks(&stage), 0);
   assert!(says(&screen, "project-folder").starts_with(r"ferry-times · E:\code"));
 }
@@ -460,6 +464,7 @@ fn worktrees_nothing_is_removed_while_somebody_works_in_it() {
   screen.click("branch");
   screen.awaits_id("branch-remove");
   assert!(says(&screen, "branch-remove").ends_with("still working"));
+  screen.picture("worktree-menu");
   stage.chat(CSV, |chat| {
     asks_to_run(chat, 0, "DeepSeek", FERRY_TIMES, "cargo bench");
     chat.listed.now = Now::Waiting;
@@ -481,6 +486,7 @@ fn worktrees_a_folder_that_is_gone_can_be_restored() {
   let mut screen = opened(&stage);
   screen.awaits_id("restore-branch");
   assert_eq!(says(&screen, "branch"), "last-csv-row · folder is gone Restore");
+  screen.picture("worktree-gone");
   let restores = stage.holds(|ask| matches!(ask, Ask::RestoreWorktree(_)));
   screen.double_click("restore-branch");
   screen.until("it is asked", |_| restored(&stage) > 0);
@@ -553,6 +559,16 @@ fn worktrees_an_agent_at_work_does_not_make_git_look_all_the_time() {
     (1..=2).contains(&while_it_works),
     "{while_it_works} looks in five seconds"
   );
+  screen.wait(Duration::from_secs(6));
+  let call = serde_json::json!({"path": "src/import/csv.rs"});
+  stage.chat(CSV, |chat| chat.uses("one-more", "read_file", call.clone(), ""));
+  screen.settle();
+  stage.chat(CSV, |chat| chat.uses("and-another", "read_file", call, ""));
+  screen.settle();
+  let before = looks(&stage);
+  screen.desk.known.looks_at_worktree(TREE, Again::AtOnce);
+  screen.settle();
+  assert_eq!(looks(&stage), before + 1, "somebody waits for it");
 }
 
 #[test]
@@ -570,10 +586,11 @@ fn worktrees_a_window_that_is_back_looks_again() {
     says(screen, "branch").ends_with("3 commits")
   });
 
-  stage.is_in_front(false);
-  screen.wait(SECOND);
+  let in_front = screen.desk.places.in_front().clone();
+  in_front.set(false);
+  screen.settle();
   stage.change(|world| world.holds(TREE, contents("last-csv-row", 4, 4, &[])));
-  stage.is_in_front(true);
+  in_front.set(true);
   screen.until("the window is in front again", |screen| {
     screen.wait(SECOND);
     says(screen, "branch").ends_with("4 commits")

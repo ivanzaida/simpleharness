@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use lurq::app::ctx::Ctx;
+use lurq::core::Signal;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::messages::With;
@@ -7,6 +9,7 @@ use simpleharness_link::turn::{Ended, FailureKind};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{self, GoesOn};
+use simpleharness_ui::signals::set;
 
 use crate::chat::end::again::{free_of_its_agent, is_used_up};
 use crate::desk::Desk;
@@ -176,8 +179,18 @@ impl Row {
   }
 }
 
-/// For an effect: which accounts it looks at depends on how the helpers stand.
-pub fn rows(desk: &Desk, chat: &OpenChat) -> Rows<Row> {
+/// No memo, for which accounts it looks at depends on how the helpers stand. The first rows come from the effect as well: what is
+/// read in `create` is followed by whatever this is shown in.
+pub fn followed(ctx: &mut Ctx, desk: &Desk, chat: &OpenChat) -> Signal<Rows<Row>> {
+  let shown = ctx.signal(Rows::none());
+  ctx.on_effect({
+    let (desk, chat, shown) = (desk.clone(), chat.clone(), shown.clone());
+    move || set(&shown, rows(&desk, &chat))
+  });
+  shown
+}
+
+fn rows(desk: &Desk, chat: &OpenChat) -> Rows<Row> {
   let stops = Stops::of(chat).get();
   let (helpers, asked) = (chat.helpers.get(), chat.asked.get());
   let is_away = desk.known.is_away();

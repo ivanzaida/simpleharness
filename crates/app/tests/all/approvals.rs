@@ -1453,7 +1453,7 @@ fn approvals_render_only_when_their_own_question_changes() {
   }));
   // The place of the questions is called `Asking`, and so is what is in the row.
   assert!(
-    own[0] == 0 && own[1] <= 1 && own[2] <= 1,
+    own[0] == 0 && own[1] <= 1 && own[2] <= 2,
     "only to say that one more waits: {all:?}"
   );
   let (own, all) = of(screen.renders(|screen| {

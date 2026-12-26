@@ -9,12 +9,11 @@ use simpleharness_link::task::{self, TaskState};
 use simpleharness_ui::details::{Changes, Helpers, Tasks};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::Task;
-use simpleharness_ui::signals::set;
 use simpleharness_ui::step::State;
 
 use super::{CardProps, Kept, card_if_any};
 use crate::desk::Desk;
-use crate::side::helpers::row::{Row, rows};
+use crate::side::helpers::row::{Row, followed};
 use crate::side::stops::Rows;
 
 pub struct ChangesOfChat {
@@ -58,11 +57,7 @@ impl Component for HelpersOfChat {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<CardProps>().chat.clone());
-    let shown = ctx.signal(rows(&desk, &chat));
-    ctx.on_effect({
-      let (desk, chat, shown) = (desk.clone(), chat.clone(), shown.clone());
-      move || set(&shown, rows(&desk, &chat))
-    });
+    let shown = followed(ctx, &desk, &chat);
     Self {
       desk,
       rows: shown,

@@ -20,7 +20,6 @@ pub struct PlacesMenuProps {
   pub handle: Handle,
 }
 
-/// Where a new chat works.
 pub struct PlacesMenu {
   desk: Desk,
   after_choice: AfterChoice,

@@ -163,6 +163,7 @@ fn helping_the_menu_of_a_branch_shows_the_changes_of_that_helper() {
   screen.awaits_id("branch-of-3-remove");
   assert!(says(&screen, "branch-of-3-remove").ends_with("waits for you"));
   assert!(is_dimmed(&mut screen, "branch-of-3-remove"));
+  screen.picture("helper-worktree-menu");
   screen.click("branch-of-3-open");
   assert_eq!(stage.opened_folders(), [folder_of("routes")]);
   screen.wait(DOUBLE);
@@ -175,7 +176,12 @@ fn helping_the_menu_of_a_branch_shows_the_changes_of_that_helper() {
     Ask::FileChange { path, .. } => Some(path.clone()),
     _ => None,
   });
-  assert_eq!(asked.last().map(String::as_str), Some("src/routes.rs"));
+  let path = format!(r"{}\src\routes.rs", folder_of("routes"));
+  assert_eq!(asked.last(), Some(&path));
+  assert_eq!(
+    says(&screen, &format!("changed-file-{path}")),
+    "routes.rs · src, by routes · DeepSeek +38 −12"
+  );
 }
 
 #[test]
@@ -233,6 +239,7 @@ fn helping_who_needs_you_comes_first() {
     "{}",
     screen.texts()
   );
+  screen.picture("helpers-ten");
 }
 
 #[test]
@@ -306,6 +313,35 @@ fn helping_a_press_counts_only_for_the_approval_that_was_read() {
   });
   assert_eq!(answers().len(), 1);
   assert!(!screen.is_there("more-wait"));
+}
+
+#[test]
+fn helping_renders_what_one_can_press_for_no_word_of_a_helper() {
+  let stage = Stage::with(side_by_side());
+  let mut screen = opened(&stage);
+  helpers(&mut screen, Some(REVIEW));
+  screen.desk.side.pin(&Pane::Helpers { helper: Some(REVIEW) }, true);
+  screen.desk.side.open(Pane::Changes { file: None });
+  screen.settle();
+  let renders = screen.renders(|screen| {
+    for word in ["It ", "is ", "right."] {
+      screen
+        .stage
+        .chat(CSV, |chat| chat.as_helper(WINTER, |chat| chat.text(word)));
+      screen.settle();
+    }
+  });
+  for own in [
+    "Chat",
+    "Asking",
+    "ApprovalRow",
+    "MessageBox",
+    "Changes",
+    "Works",
+    "Helpers",
+  ] {
+    assert_eq!(renders.get(own), None, "{own}: {renders:?}");
+  }
 }
 
 #[test]
@@ -578,13 +614,18 @@ fn helping_files_are_opened_where_the_helper_works() {
   screen.until("somebody has looked", |screen| {
     says(screen, "branch-of-2").contains("2 commits")
   });
-  screen.click_text("winter.rs");
+  let explored = screen.ids("step-").into_iter();
+  let explored = explored.filter(|id| says(&screen, id).starts_with("Explored 5 files"));
+  let explored = explored.last().expect("the helper has read five files");
+  screen.click(&explored);
+  screen.settle();
+  screen.click_text("3.csv");
   screen.awaits_id("close-file");
   let files = stage.asked(|ask| match ask {
     Ask::File { project, path } => Some((project.clone(), path.clone())),
     _ => None,
   });
-  let path = format!(r"{}\src/import/winter.rs", folder_of("winter"));
+  let path = format!(r"{}\tests/winter/3.csv", folder_of("winter"));
   assert_eq!(files, [(FERRY_TIMES.to_owned(), path)]);
 }
 

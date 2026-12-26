@@ -72,7 +72,9 @@ fn worktrees_what_is_lost_with_one_is_said_before() {
     "Remove this worktree? last-csv-row · from main 2 commits Its folder is deleted, also what git ignores there, such as \
      .env. The chat stays, and the 2 commits stay on the branch last-csv-row. Remove Cancel"
   );
+  screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("cancel"), "Enter loses nothing");
+  screen.picture("remove-worktree");
   screen.key("Esc");
   screen.settle();
 
@@ -108,14 +110,15 @@ fn worktrees_nothing_can_be_removed_before_it_is_looked_at() {
   asks_to_remove(&mut screen);
   screen.awaits("Looking at what would be lost");
   assert!(is_dimmed(&mut screen, "remove"));
-  screen.click("remove");
-  screen.settle();
-  assert_eq!(removed(&stage), []);
+  assert_eq!(screen.focus().as_deref(), Some("cancel"), "from the start");
   looks.go();
   screen.until("the answer is there", |screen| {
     says(screen, "remove-worktree").contains("2 commits")
   });
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("cancel"), "and with the answer");
   assert!(!is_dimmed(&mut screen, "remove"));
+  assert_eq!(removed(&stage), []);
 }
 
 #[test]
@@ -200,6 +203,7 @@ fn worktrees_a_chat_goes_with_its_own() {
     ),
     "{shown}"
   );
+  screen.picture("delete-chat-with-its-worktree");
   screen.click("delete");
   screen.until("it is deleted", |_| stage.world(|world| world.chat(CSV).is_none()));
   let seen = Seen::from([(TREE, "seen []".to_owned())]);
