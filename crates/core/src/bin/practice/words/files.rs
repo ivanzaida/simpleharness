@@ -101,7 +101,12 @@ pub async fn take_notes(scene: &mut Scene<'_>, path: &str) {
       let edit = json!({
         "path": path,
         "old_string": format!("Edited {times} times."),
-        "new_string": format!("- Round {}: looked at it once more\n\nEdited {} times.", times + 1, times + 1),
+        "new_string": format!(
+          "- Round {}: looked at it once more in `{}`\n\nEdited {} times.",
+          times + 1,
+          scene.workspace.display(),
+          times + 1
+        ),
       });
       scene.try_to("edit_file", edit).await
     }
