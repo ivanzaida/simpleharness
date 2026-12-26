@@ -28,7 +28,7 @@ pub enum Say {
   },
   /// Codex only: JavaScript for its `exec`.
   Code(String),
-  /// Codex only.
+  /// Only calls, but for Codex.
   AtOnce(Vec<Say>),
   Raw {
     status: u16,
@@ -305,15 +305,26 @@ fn response_item(name: &str, say: Say) -> Value {
 fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
   let said = |text: &str| json!({"type": "text_delta", "text": text});
   let text = json!({"type": "text", "text": ""});
-  let (block, deltas, reason) = match say {
-    Say::Text(whole) => (text, vec![said(&whole)], "end_turn"),
-    Say::Pieces(whole) => (text, in_pieces(&whole).map(said).to_vec(), "end_turn"),
-    Say::Call { tool, arguments } => (
-      json!({"type": "tool_use", "id": format!("toolu_{number}"), "name": tool, "input": {}}),
+  let called = |id: String, say: Say| {
+    let Say::Call { tool, arguments } = say else {
+      panic!("only calls come at once")
+    };
+    let block = json!({"type": "tool_use", "id": id, "name": tool, "input": {}});
+    (
+      block,
       vec![json!({"type": "input_json_delta", "partial_json": arguments.to_string()})],
-      "tool_use",
-    ),
-    Say::Code(_) | Say::AtOnce(_) => panic!("only for Codex"),
+    )
+  };
+  let (blocks, reason) = match say {
+    Say::Text(whole) => (vec![(text, vec![said(&whole)])], "end_turn"),
+    Say::Pieces(whole) => (vec![(text, in_pieces(&whole).map(said).to_vec())], "end_turn"),
+    call @ Say::Call { .. } => (vec![called(format!("toolu_{number}"), call)], "tool_use"),
+    Say::AtOnce(all) => {
+      let all = all.into_iter().zip(1..);
+      let all = all.map(|(call, place): (Say, u32)| called(format!("toolu_{number}_{place}"), call));
+      (all.collect(), "tool_use")
+    }
+    Say::Code(_) => panic!("only for Codex"),
     Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let message = json!({
@@ -321,35 +332,38 @@ fn messages(number: usize, model: &Value, say: Say) -> Vec<Value> {
     "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 10, "output_tokens": 1},
   });
   let stop = json!({"stop_reason": reason, "stop_sequence": null});
-  let begins = [
-    json!({"type": "message_start", "message": message}),
-    json!({"type": "content_block_start", "index": 0, "content_block": block}),
-  ];
-  let deltas = deltas
-    .into_iter()
-    .map(|delta| json!({"type": "content_block_delta", "index": 0, "delta": delta}));
-  let ends = [
-    json!({"type": "content_block_stop", "index": 0}),
-    json!({"type": "message_delta", "delta": stop, "usage": {"output_tokens": 5}}),
-    json!({"type": "message_stop"}),
-  ];
-  begins.into_iter().chain(deltas).chain(ends).collect()
+  let mut events = vec![json!({"type": "message_start", "message": message})];
+  for (index, (block, deltas)) in blocks.into_iter().enumerate() {
+    events.push(json!({"type": "content_block_start", "index": index, "content_block": block}));
+    let deltas = deltas.into_iter();
+    events.extend(deltas.map(|delta| json!({"type": "content_block_delta", "index": index, "delta": delta})));
+    events.push(json!({"type": "content_block_stop", "index": index}));
+  }
+  events.push(json!({"type": "message_delta", "delta": stop, "usage": {"output_tokens": 5}}));
+  events.push(json!({"type": "message_stop"}));
+  events
 }
 
 fn chat(number: usize, model: &Value, say: Say) -> Vec<Value> {
   let said = |text: &str| json!({"role": "assistant", "content": text});
+  let call = |index: usize, id: String, say: Say| {
+    let Say::Call { tool, arguments } = say else {
+      panic!("only calls come at once")
+    };
+    let function = json!({"name": tool, "arguments": arguments.to_string()});
+    json!({"index": index, "id": id, "type": "function", "function": function})
+  };
+  let calls = |calls: Vec<Value>| vec![json!({"role": "assistant", "content": null, "tool_calls": calls})];
   let (deltas, reason) = match say {
     Say::Text(text) => (vec![said(&text)], "stop"),
     Say::Pieces(text) => (in_pieces(&text).map(said).to_vec(), "stop"),
-    Say::Call { tool, arguments } => {
-      let function = json!({"name": tool, "arguments": arguments.to_string()});
-      let call = json!({"index": 0, "id": format!("call_{number}"), "type": "function", "function": function});
-      (
-        vec![json!({"role": "assistant", "content": null, "tool_calls": [call]})],
-        "tool_calls",
-      )
+    one @ Say::Call { .. } => (calls(vec![call(0, format!("call_{number}"), one)]), "tool_calls"),
+    Say::AtOnce(all) => {
+      let all = all.into_iter().enumerate();
+      let all = all.map(|(index, one)| call(index, format!("call_{number}_{}", index + 1), one));
+      (calls(all.collect()), "tool_calls")
     }
-    Say::Code(_) | Say::AtOnce(_) => panic!("only for Codex"),
+    Say::Code(_) => panic!("only for Codex"),
     Say::Half { .. } | Say::Raw { .. } | Say::After(..) => unreachable!("sent as it is"),
   };
   let chunk = |delta: Value, reason: Value, usage: Value| {

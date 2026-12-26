@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::support::mcp::StandIn;
+use crate::support::meeting::Meeting;
 use crate::support::model::{Asked, Model, Say};
 use crate::support::passes_with;
 use crate::support::share::{LEADS, Share};
@@ -1493,4 +1494,30 @@ fn is_running(process: &str) -> bool {
     .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
     .output();
   String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\""))
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_gives_several_tasks_away_at_the_same_time() {
+  let task = |task: &str| Say::call("mcp__harness__delegate", json!({"task": task}));
+  let script = [Say::AtOnce(vec![task("a"), task("b")]), Say::text("Done.")];
+  let live = Live::new(script, []).await;
+  let meeting = Arc::new(Meeting::new());
+  let turn = Turn {
+    tools: meeting.clone(),
+    ..turn(&live.project())
+  };
+  let agent = Codex::new(Some(live.home()), live.folder.path()).with_endpoint(Endpoint {
+    url: live.model.url.clone(),
+    key: Secret::new("made-up"),
+  });
+  let (steps, end) = run(agent, turn).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let mut first = meeting.calls()[..2].to_vec();
+  first.sort_unstable();
+  assert_eq!(first, ["delegate a begins", "delegate b begins"]);
+  let done = steps
+    .iter()
+    .filter(|step| matches!(step, Step::ToolResult { answer, .. } if !answer.failed));
+  assert_eq!(done.count(), 2, "{steps:?}");
 }

@@ -626,7 +626,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls() -> [(&'static str, Value); 24] {
+fn ordinary_calls() -> [(&'static str, Value); 25] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -658,6 +658,7 @@ fn ordinary_calls() -> [(&'static str, Value); 24] {
     ("list_mcp_resources", json!({})),
     ("read_mcp_resource", json!({"server": "notes", "uri": "notes://a"})),
     ("delegate", json!({"agent": "Scripted", "task": "Say hello."})),
+    ("helpers", json!({})),
     (
       "schedule",
       json!({"action": "plan", "message": "Look again.", "at": "09:00"}),

@@ -163,6 +163,7 @@ fn long() -> World {
       name: name.to_owned(),
       task: "Look at it.".to_owned(),
       call: format!("help-{number}"),
+      terms: Default::default(),
     };
     chat.helps(number, begun);
     chat.wait(seconds);

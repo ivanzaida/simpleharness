@@ -4,6 +4,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::{Value, json};
 use simpleharness_core::conversation::Chats;
 use simpleharness_core::store::Store;
 use simpleharness_core::tools::approval::Mode;
@@ -50,6 +51,13 @@ pub fn commit(folder: &Path, files: &[(&str, &str)]) -> String {
   git(folder, &["add", "--all", "."]);
   git(folder, &["commit", "--quiet", "--allow-empty", "--message", "a commit"]);
   git(folder, &["rev-parse", "HEAD"])
+}
+
+pub fn commits(message: &str) -> Value {
+  let command = format!(
+    "git add --all; git -c user.name=a -c user.email=a@b.c -c commit.gpgSign=false commit --quiet --message '{message}'"
+  );
+  json!({"command": command})
 }
 
 pub struct Desk {

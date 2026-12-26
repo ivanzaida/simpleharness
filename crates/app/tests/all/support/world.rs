@@ -386,7 +386,9 @@ impl World {
       | Ask::LookAtWorktree(_)
       | Ask::RemoveWorktree { .. }
       | Ask::RestoreWorktree(_)
-      | Ask::DeleteWithWorktrees { .. } => unreachable!("no window asks for a worktree"),
+      | Ask::DeleteWithWorktrees { .. }
+      | Ask::WorktreesOfChat(_) => unreachable!("no window asks for a worktree"),
+      Ask::GoOnHelper { .. } => unreachable!("no window lets a helper go on"),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
       Ask::LooksAt(_) | Ask::PageSays { .. } | Ask::PageWaits { .. } => {}

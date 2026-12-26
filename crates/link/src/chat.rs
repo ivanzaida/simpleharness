@@ -8,7 +8,7 @@ use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
 use crate::turn::{Ended, Failure, Helped, Image, Step};
-use crate::woken::{OfTask, Untold};
+use crate::woken::{Became, Untold};
 use crate::worktree::Worktree;
 
 /// The one of a deleted chat is not given to another.
@@ -222,9 +222,9 @@ pub enum What {
   },
   /// A turn begins with it, or with what the person says right behind it. Whoever goes back to before it gets an empty message,
   /// and it is untold again.
-  Woken(Vec<OfTask>),
+  Woken(Vec<Became>),
   /// Nobody can go back to before it, as with [`What::SaidMeanwhile`].
-  WokenMeanwhile(Vec<OfTask>),
+  WokenMeanwhile(Vec<Became>),
   /// Without a message before it, it tries the last one again. Between the two can stand a [`What::Woken`].
   Begun(Begun),
   Step(Step),
@@ -233,6 +233,8 @@ pub enum What {
   /// Comes before the result of the call, but can come before its step, and after the end of a turn that was stopped.
   Changed(Changed),
   /// Can come before the step of the call that it is about. `question` in the next two is the number of this entry.
+  /// Several can be open at once, from the agent and from each of its helpers, and each is answered for itself. One of a helper
+  /// outlives the turn if the helper does.
   Asked {
     who: Who,
     question: Question,

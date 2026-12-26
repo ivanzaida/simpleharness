@@ -108,6 +108,7 @@ fn at_work(entries: usize, helpers: u32) -> Conversation {
       name,
       task: "Look at the parser.".to_owned(),
       call,
+      terms: Default::default(),
     };
     chat.helps(number, begun);
   }

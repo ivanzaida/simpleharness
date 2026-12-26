@@ -636,6 +636,7 @@ fn tools() -> Vec<ToolSays> {
       "Took out a planned message",
     ),
     ("schedule", json!({}), "Using `schedule`", "Used `schedule`"),
+    ("helpers", json!({}), "Using `helpers`", "Used `helpers`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]
 }
@@ -1431,6 +1432,7 @@ fn hands(chat: &mut Conversation, number: u32, call: &str, name: &str) {
       name: name.to_owned(),
       task: "Do it".to_owned(),
       call: call.to_owned(),
+      terms: Default::default(),
     },
   );
 }
@@ -2195,6 +2197,7 @@ fn story_the_context_of_each_agent() {
       name: "n".to_owned(),
       task: "t".to_owned(),
       call: "c".to_owned(),
+      terms: Default::default(),
     },
   );
   chat.as_helper(1, |chat| _ = chat.step(Step::Context(9)));
@@ -2890,7 +2893,7 @@ fn of_task(task: u32, printed: &str) -> OfTask {
 fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
   Untold {
     number,
-    of,
+    of: of.into(),
     by: codex(),
     held,
   }
@@ -2913,7 +2916,7 @@ fn story_tells_what_has_woken_an_agent_where_it_heard_of_it() {
   chat.text("It runs.");
   chat.ends(Ended::Stopped);
   let failed = "test result: FAILED. 60 passed; 1 failed; 0 ignored";
-  chat.add(What::Woken(vec![of_task(1, failed), of_task(2, "")]));
+  chat.add(What::Woken(vec![of_task(1, failed).into(), of_task(2, "").into()]));
   chat.begins(&codex());
   chat.text("One fails.");
   let left_running = OfTask {
@@ -2930,7 +2933,7 @@ fn story_tells_what_has_woken_an_agent_where_it_heard_of_it() {
     more_lines: 3,
     ..of_task(4, "")
   };
-  chat.add(What::WokenMeanwhile(vec![left_running, listens]));
+  chat.add(What::WokenMeanwhile(vec![left_running.into(), listens.into()]));
   chat.text("It listens.");
   assert_eq!(
     lines(&chat),
@@ -2964,6 +2967,7 @@ fn story_tells_a_helper_what_its_tasks_have_done_without_naming_it_again() {
     name: "tests".to_owned(),
     task: "Test it.".to_owned(),
     call: "d1".to_owned(),
+    terms: Default::default(),
   };
   chat.helps(1, handed);
   chat.as_helper(1, |helper| helper.text("It runs."));
@@ -3025,7 +3029,7 @@ fn story_keeps_what_no_agent_has_been_told_behind_all_that_was_said() {
   );
 
   let known = chat.last();
-  chat.add(What::Woken(vec![of_task(1, ""), of_task(2, "")]));
+  chat.add(What::Woken(vec![of_task(1, "").into(), of_task(2, "").into()]));
   chat.begins(&codex());
   story.take(waiting(chat.since(known), Vec::new()));
   let lines = read(&story.told().lines);

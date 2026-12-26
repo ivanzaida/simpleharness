@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::commands::ALL_PASS;
 use super::files::{self, glance};
 use crate::scene::Scene;
 
@@ -128,37 +127,4 @@ fn different(answer: &str) -> Option<&str> {
   let (before, rest) = answer.split_once("\n\n")?;
   let (words, _) = rest.rsplit_once("\n\n")?;
   before.contains("not approved").then_some(words)
-}
-
-pub async fn delegate(scene: &mut Scene<'_>) {
-  let others = scene.choices("delegate", "agent");
-  let mut wanted = ["DeepSeek", "Claude Code"]
-    .into_iter()
-    .filter(|other| *other != scene.name);
-  let other = wanted.find(|other| others.iter().any(|known| known == other));
-  let Some(other) = other else {
-    let why =
-      "There is nobody here whom I could give a task: it is switched off in the settings, or I am a helper myself.";
-    return scene.say(why).await;
-  };
-  scene
-    .say(&format!("{other} can run the tests while I look at the rest."))
-    .await;
-  let task = json!({
-    "agent": other,
-    "name": "tests",
-    "task": "command: run the tests for CSV files in this project, and say which of them fail. Change no file.",
-  });
-  let Some(answer) = scene.try_to("delegate", task).await else {
-    return;
-  };
-  // A helper whose command was denied is done as well, and only its words tell.
-  let said = match answer.contains(ALL_PASS) {
-    true => format!("{other} is done with it: the tests pass."),
-    false => format!(
-      "{other} is done, but I do not know whether the tests pass. It says:\n\n> {}",
-      answer.lines().last().unwrap_or_default()
-    ),
-  };
-  scene.say(&said).await;
 }

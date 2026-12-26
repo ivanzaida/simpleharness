@@ -103,6 +103,7 @@ impl Chat {
         name: "both files".into(),
         task: TASK.into(),
         call: "1".into(),
+        terms: Default::default(),
       },
       HelperNews::Step(call("1", "read_file", read("a.txt"))),
       HelperNews::Step(result("1", "one")),
@@ -451,7 +452,11 @@ fn prove_believes_a_helper_that_ends_without_a_word() {
 
 #[test]
 fn prove_knows_the_words_of_the_runner() {
-  let runner = include_str!("../../../src/helpers.rs");
+  let runner = [
+    include_str!("../../../src/helpers.rs"),
+    include_str!("../../../src/helpers/words.rs"),
+  ]
+  .concat();
   for words in [WITH_WORDS, WITHOUT_A_WORD, WORDS_BEFORE, LEFT_OUT] {
     assert!(runner.contains(words), "{words}");
   }
