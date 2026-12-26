@@ -104,7 +104,7 @@ async fn waking_begins_a_turn_as_the_one_that_started_the_task_was() {
 #[tokio::test]
 async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   let office = Office::new(&[]).await;
-  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let (room, mut screen, goes_on) = allowed(&office).await;
   let go = office.path("go");
   let command = format!(
     "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
@@ -129,11 +129,20 @@ async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   }
   say(&room, "Start them.").await;
   screen.done().await;
+  // The room must not begin to tell of them before they have all ended.
+  drop(goes_on);
   fs::write(&go, "").unwrap();
+  until(|| {
+    let list = room.tasks().watch();
+    let list = list.borrow();
+    list.len() == 10 && list.iter().all(|task| task.state.is_over())
+  })
+  .await;
+  until(|| !room.tasks().are_about_to_wake()).await;
+  let _goes_on = goes_on_as_in_rooms(&room);
   until(|| told.load(Ordering::SeqCst) == 10).await;
   is_quiet(&room).await;
-  // On a computer that is very busy the last of them can come a second later.
-  assert!(office.cast.given().len() <= 3);
+  assert_eq!(office.cast.given().len(), 2, "one turn tells of all ten");
 }
 
 #[tokio::test]

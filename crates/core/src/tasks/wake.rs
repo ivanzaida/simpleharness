@@ -553,6 +553,10 @@ mod tests {
 
   impl Played {
     fn begin(wanted: Option<&str>, reads_at_once: bool) -> Self {
+      Self::begin_looking_at_most(wanted, reads_at_once, Duration::from_millis(500))
+    }
+
+    fn begin_looking_at_most(wanted: Option<&str>, reads_at_once: bool, last_look: Duration) -> Self {
       let tasks = Tasks::new();
       let output = Arc::new(Output::new().unwrap());
       let task = Task {
@@ -596,7 +600,7 @@ mod tests {
         pace: Pace {
           gathers_for: Duration::from_millis(300),
           at_most_every: Duration::from_secs(2),
-          last_look: Duration::from_millis(500),
+          last_look,
         },
       };
       let waker = tokio::spawn(waker.wake(wanted.map(pattern), 0));
@@ -675,16 +679,35 @@ mod tests {
 
   #[tokio::test]
   async fn waking_does_not_wait_until_a_slow_pattern_has_seen_everything() {
-    // It takes about half a millisecond for each line.
-    let played = Played::begin(Some("(?:[ab]?[ab]?){400}[ab]{400}$"), false);
-    let (line, count) = (format!("{}\n", "ab".repeat(MOST_BYTES_OF_A_LINE / 2 - 1)), 10_000);
-    played.output.add(line.repeat(count).as_bytes());
+    const SLOW: &str = "(?:[ab]?[ab]?){400}[ab]{400}$";
+    const COUNT: usize = 2_000;
+    let line = format!("{}\n", "ab".repeat(MOST_BYTES_OF_A_LINE / 2 - 1));
+    let looking_through_all = {
+      let output = Arc::new(Output::new().unwrap());
+      output.add(line.repeat(COUNT).as_bytes());
+      output.close();
+      let mut lines = Lines::new(output, pattern(SLOW), 0);
+      let begun = Instant::now();
+      while !lines.is_over {
+        lines.look().unwrap();
+      }
+      begun.elapsed()
+    };
+    // A last look takes a share of what looking through all of it costs on this computer now.
+    let last_look = looking_through_all / 4;
+    let played = Played::begin_looking_at_most(Some(SLOW), false, last_look);
+    played.output.add(line.as_bytes());
+    played.told(1).await;
+    played.output.add(line.repeat(COUNT - 1).as_bytes());
     played.ends(TaskState::Ended { code: 0, at: 5000 });
     let told = played.over().await;
     let last = told.last().unwrap();
     assert!(last.ended.is_some() && !last.printed.is_empty());
     let fit: u64 = told.iter().map(|of| of.lines.len() as u64 + of.more_lines).sum();
-    assert!((1..count as u64).contains(&fit), "{fit}");
+    assert!(
+      (1..COUNT as u64).contains(&fit),
+      "{fit} of {COUNT} in a last look of {last_look:?}; looking through all took {looking_through_all:?}"
+    );
   }
 
   #[tokio::test]

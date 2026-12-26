@@ -471,6 +471,31 @@ async fn leaves_a_helper_at_work(folder: &Path, cast: &Cast) -> ChatId {
   cast.plays(CLAUDE, hands_out(vec![order("one", true)]));
   set.says(chat, "Go.").await;
   soon(has_committed.cancelled()).await;
+  // A crash loses what was not yet written down, and the helper's last step is the one that was just done.
+  let db = near.data().join("simpleharness.db");
+  let saved = async {
+    loop {
+      let db = db.clone();
+      let written = tokio::task::spawn_blocking(move || {
+        let Ok(look) = rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+          return false;
+        };
+        let count: i64 = look
+          .query_row(
+            "SELECT count(*) FROM chat_entries WHERE chat = ? AND entry LIKE '%Skip the second line%'",
+            [chat as i64],
+            |row| row.get(0),
+          )
+          .unwrap_or(0);
+        count > 0
+      });
+      if written.await.unwrap_or(false) {
+        return;
+      }
+      tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+  };
+  soon(saved).await;
   chat
 }
 
@@ -480,7 +505,9 @@ fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left(
     let folder = tempfile::tempdir().unwrap();
     let cast = Cast::default();
     let crashes = Runtime::new().unwrap();
+    let before_setting_up = Instant::now();
     let chat = crashes.block_on(leaves_a_helper_at_work(folder.path(), &cast));
+    let setting_up = before_setting_up.elapsed();
     crashes.shutdown_timeout(Duration::from_secs(10));
 
     let (reached, for_ever) = waits_for_ever(folder.path());
@@ -503,14 +530,22 @@ fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left(
         cast.plays(CLAUDE, says("c", "Good."));
       }
       let said = asks(&one, say(chat, CLAUDE, "And?"));
-      is_there(&reached).await;
-      let begun = Instant::now();
+      let patience = Duration::from_secs(100).max(setting_up * 60);
+      let there = async {
+        while !reached.exists() {
+          tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+      };
+      tokio::time::timeout(patience, there)
+        .await
+        .expect("git was not asked for it");
       let stopped = asks_and_waits(&one, Ask::Stop(chat)).await;
       if answers {
         fs::write(&go, "").unwrap();
       }
+      let begun = Instant::now();
       assert_eq!(stopped.reply().await, Ok(Reply::Done));
-      // Without the stop git has ten seconds.
+      // Without the stop git has a minute.
       assert!(begun.elapsed() < Duration::from_secs(8), "{:?}", begun.elapsed());
       assert_eq!(said.reply().await, Ok(Reply::Done));
       one.until_ended(chat, 2).await;

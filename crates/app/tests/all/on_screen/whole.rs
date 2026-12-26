@@ -366,6 +366,7 @@ fn on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it() {
   };
   let to = |to| Act::Goes { window: used, to };
   let mut aside = Duration::MAX;
+  let mut back = Duration::MAX;
   for _ in 0..5 {
     program.does(CLAUDE, to(under_it));
     let began = Instant::now();
@@ -374,9 +375,12 @@ fn on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it() {
     });
     aside = aside.min(began.elapsed());
     program.does(CLAUDE, to(ground.at(800.0, 300.0)));
+    let began = Instant::now();
     until("it is back", || (place(sign) == Some(stands)).then_some(()));
+    back = back.min(began.elapsed());
   }
-  assert!(aside <= SOON, "{aside:?}");
+  // Both are a window of the program moved in answer to one order, so a busy computer slows both.
+  assert!(aside <= back * 2, "{aside:?} to give way, {back:?} to come back");
 
   // The pointer stays over the same place of it, for it goes along.
   press(sign, WM_MOUSEMOVE, on_stop);

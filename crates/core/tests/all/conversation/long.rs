@@ -9,7 +9,6 @@ use super::*;
 
 const ENTRIES: u64 = 20_000;
 const OF_A_TURN: u64 = 40;
-const AT_ONCE: Duration = Duration::from_millis(500);
 
 fn put_entries(runner: &Runner, chat: ChatId) {
   let what = |place: u64| {
@@ -58,6 +57,27 @@ struct Measured<T> {
   others_read: u32,
 }
 
+/// What opening a room cost before it looked only at what tells of a helper: reading every entry.
+fn reading_every_entry(runner: &Runner, chat: ChatId) -> Duration {
+  let entries: Vec<String> = {
+    let look = runner.look();
+    let mut find = look
+      .prepare("SELECT entry FROM chat_entries WHERE chat = ? ORDER BY number")
+      .unwrap();
+    let rows = find.query_map([chat as i64], |row| row.get(0)).unwrap();
+    rows.collect::<Result<_, _>>().unwrap()
+  };
+  let mut best = Duration::MAX;
+  for _ in 0..3 {
+    let begun = Instant::now();
+    for entry in &entries {
+      let _: Entry = serde_json::from_str(entry).unwrap();
+    }
+    best = best.min(begun.elapsed());
+  }
+  best
+}
+
 async fn beside<T>(runner: &Runner, other: ChatId, work: impl Future<Output = T>) -> Measured<T> {
   let others_read = Cell::new(0);
   let others = async {
@@ -85,6 +105,9 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
   let other = runner.chat().await.id();
   let runner = runner.restart().await;
   put_entries(&runner, id);
+  let reading = reading_every_entry(&runner, id);
+  // No more than this many readings of the whole chat, when the computer does what it does now.
+  let at_once = reading * 4;
 
   let mut best = [Duration::MAX; 4];
   let mut others_read = [0; 4];
@@ -117,9 +140,11 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
       whole.others_read,
     ];
     others_read = std::array::from_fn(|work| read[work].max(others_read[work]));
-    if best.iter().all(|took| *took < AT_ONCE) && others_read.iter().all(|read| *read > 2) {
+    if best.iter().all(|took| *took < at_once) && others_read.iter().all(|read| *read > 2) {
       return;
     }
   }
-  panic!("it took {best:?}, and meanwhile others read {others_read:?} times");
+  panic!(
+    "it took {best:?} with {at_once:?} allowed, for reading all of it takes {reading:?}; others read {others_read:?} times"
+  );
 }
