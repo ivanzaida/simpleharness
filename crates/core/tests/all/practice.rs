@@ -1326,6 +1326,21 @@ async fn practice_builds_in_worktrees_and_is_told_of_what_was_cut_off() {
     commits.collect::<Vec<_>>(),
     [("importer", 1), ("routes", 1), ("docs", 0)]
   );
+  let notes = |branch: &str| {
+    let of = all
+      .iter()
+      .find(|of| of.look.worktree.branch == branch)
+      .unwrap_or_else(|| panic!("no worktree on {branch}"));
+    let folder = PathBuf::from(&of.look.worktree.folder);
+    let note = git(&folder, &["show", "HEAD:practice.md"]);
+    (folder, note)
+  };
+  let (importer, routes) = (notes("importer"), notes("routes"));
+  for (folder, note) in [&importer, &routes] {
+    let folder = folder.display().to_string();
+    assert!(note.contains(&folder), "{folder}: {note}");
+  }
+  assert_ne!(importer.1, routes.1, "each helper commits its own notes");
 }
 
 #[tokio::test]
