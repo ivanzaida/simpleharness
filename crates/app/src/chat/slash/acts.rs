@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use simpleharness_link::messages::Refusal;
+use simpleharness_link::told;
+use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::until;
 
 use super::ours::Ours;
@@ -9,7 +12,7 @@ use crate::chat::message_box::just_put::is_put;
 use crate::chat::{agent_menu, under_box};
 use crate::desk::Desk;
 use crate::frame::shortcuts;
-use crate::known::{Attached, OpenChat};
+use crate::known::{Attached, Editing, OpenChat};
 use crate::place::{Page, Pane, Place};
 
 pub fn acts(desk: &Desk, chat: &OpenChat, ours: Ours) {
@@ -21,6 +24,14 @@ pub fn acts(desk: &Desk, chat: &OpenChat, ours: Ours) {
   match ours {
     Ours::Plan | Ours::Review | Ours::Init => {}
     Ours::New => goes_into_a_new_chat(desk, chat),
+    // The runner says the same of one that was written.
+    Ours::Compact if edits_an_earlier_one(chat) => {
+      let refusal = Refusal {
+        kind: FailureKind::Other,
+        told: told!("compact.not_instead"),
+      };
+      chat.refused.set(Some(refusal.into()));
+    }
     Ours::Compact => {
       if let Some(with) = chat.goes_with() {
         chat.compact("", with);
@@ -37,6 +48,13 @@ pub fn acts(desk: &Desk, chat: &OpenChat, ours: Ours) {
     Ours::Search => shortcuts::search(desk),
     Ours::Servers => desk.places.go(Place::Settings(Page::Servers)),
   }
+}
+
+fn edits_an_earlier_one(chat: &OpenChat) -> bool {
+  let earlier = |editing: &Arc<Editing>| editing.earlier();
+  chat
+    .editing
+    .with_untracked(|editing| editing.as_ref().and_then(earlier).is_some())
 }
 
 fn goes_into_a_new_chat(desk: &Desk, chat: &OpenChat) {

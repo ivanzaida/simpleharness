@@ -422,6 +422,7 @@ pub fn summed_up_all(words: &Words, agent: &str) -> Element {
 /// Everything is as before, so it is no card as a turn that has failed. Of the button it decides only how it looks.
 pub fn not_summed_up(ctx: &mut Ctx, why: &str, help: Option<Button>) -> Element {
   let help = help.map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm).mount(ctx));
+  let help = help.map(|help| Row::new().flex_shrink(0.0).child(help));
   let says = quiet_line(icon("circle-alert"), &written_out(why), Shade::Attention);
   Row::new()
     .max_width(ALL)
