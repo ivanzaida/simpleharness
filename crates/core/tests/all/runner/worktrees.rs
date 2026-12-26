@@ -523,6 +523,8 @@ fn runner_removes_a_worktree_only_when_nobody_works_in_it() {
     assert!(set.remove(made.id).await.is_err());
     fs::write(folder.join("go-on"), "").unwrap();
     set.one.until(|one| one.commands(chat) == Some(0)).await;
+    // The agent is told of it, in a turn that begins by itself.
+    set.one.until_ended(chat, 4).await;
     is_quiet(&mut set.one, chat).await;
 
     let look = set.look(made.id).await;

@@ -432,8 +432,16 @@ async fn worktree_does_not_go_where_a_link_leads() {
   write(&elsewhere, &[("inner/.git", &leads), ("b.txt", "1\n")]);
   junction(&top(&row).join("link"), &elsewhere);
   junction(&top(&row).join("round"), &top(&row).join("round"));
+  // Into a whole repository git goes no further, and it cannot lead anywhere from there.
+  let clone = top(&row).join("clone");
+  fs::create_dir(&clone).unwrap();
+  git(&clone, &["init", "--quiet"]);
+  write(&clone, &[("inner/.git", &leads)]);
   let contents = desk.contents(row.id).await;
-  assert_eq!(contents.uncommitted.first, ["link/b.txt", "link/inner/", "round/"]);
+  assert_eq!(
+    contents.uncommitted.first,
+    ["clone/", "link/b.txt", "link/inner/", "round/"]
+  );
 
   // Git reads the attributes of a file that it knows also from behind a link.
   let vendor = top(&row).join("vendor");
@@ -477,6 +485,35 @@ async fn worktree_does_not_pass_over_what_it_cannot_read() {
     );
     assert_eq!(share.came(), Vec::<&str>::new(), "{file}");
   }
+}
+
+/// Git writes no such name, but it reads one that somebody has written into the file.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_looks_for_no_file_that_the_index_has_elsewhere() {
+  let mut share = Share::open().await;
+  let there = format!("{}/git/HEAD", share.path.replace('\\', "/"));
+  let desk = Desk::new().await;
+  let blob = git(&desk.project, &["rev-parse", "HEAD:a.txt"]);
+  let row = desk.make("One").await;
+  let known = there.replacen("//", "XX", 1);
+  for (folder, index) in [
+    (&*desk.project, desk.project.join(".git/index")),
+    (top(&row), desk.project.join(".git/worktrees/one/index")),
+  ] {
+    enter(folder, &format!("100644 {blob}\t{known}\n"));
+    let mut bytes = fs::read(&index).unwrap();
+    let at = bytes.windows(known.len()).position(|bytes| bytes == known.as_bytes());
+    bytes[at.unwrap()..][..2].copy_from_slice(b"//");
+    fs::write(&index, bytes).unwrap();
+    let _ = git_says(folder, &["status"]);
+    assert_ne!(share.came(), Vec::<&str>::new());
+  }
+  let found = possible(&desk, &desk.project).await;
+  assert!(matches!(found, Possible::Possible { .. }), "{found:?}");
+  let contents = desk.contents(row.id).await;
+  assert!(contents.uncommitted.first.contains(&there), "{contents:?}");
+  desk.remove(row.id).await.unwrap();
+  assert_eq!(share.came(), Vec::<&str>::new());
 }
 
 /// Git takes a folder in which `.git` is damaged for a repository itself, if it looks like one.

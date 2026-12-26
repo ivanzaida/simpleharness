@@ -220,7 +220,7 @@ impl Looked {
   }
 
   /// `None` if there is no such file. One that cannot be read here can lead git anywhere.
-  fn line(&self, file: &Path) -> Result<Option<String>, GitError> {
+  pub fn line(&self, file: &Path) -> Result<Option<String>, GitError> {
     let place = self.find(file).map_err(|_| self.leads_away(file))?;
     match beginning(&place, LONGEST_LINE) {
       Ok((text, 0)) => Ok(Some(text.lines().next().unwrap_or_default().trim().to_owned())),

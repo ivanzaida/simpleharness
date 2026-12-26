@@ -1,5 +1,4 @@
-//! Git asks each folder with a `.git` in it what it is at, and so goes wherever that leads. This looks through every folder that
-//! git is about to look into, and keeps from it what leads away.
+//! Git asks each folder with a `.git` in it what it is at, and so goes wherever that leads.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -29,7 +28,7 @@ struct Kept {
 }
 
 impl Index {
-  /// Of what is below the folder `only`, or of all if that is empty.
+  /// Of all if `only` is empty.
   pub async fn read(git: &Git, repository: &Repository, only: &str) -> Result<Self, GitError> {
     let below = format!(":(top,literal){only}");
     let arguments = ["-c", "core.quotePath=true", "ls-files", "-v", "--stage", "--", &below];
@@ -44,23 +43,23 @@ impl Index {
     while !open.is_empty() {
       let unknown;
       (walk, unknown) = blocking(move || {
-        let unknown = walk.through(open)?;
+        let unknown = walk.unknown_below(open)?;
         Ok((walk, unknown))
       })
       .await?;
       let ignored = ignored(git, repository, &unknown).await?;
       open = Vec::new();
-      for Unknown { folder, leads_away } in unknown {
-        match (leads_away, ignored.contains(&folder)) {
+      for Unknown { folder, holds } in unknown {
+        match (holds, ignored.contains(&folder)) {
           // Git looks into an ignored one, whatever it was told to leave out.
-          (Some(error), true) => return Err(error),
-          (Some(_), false) => walk.index.kept.push(Kept {
+          (Err(leads_away), true) => return Err(leads_away),
+          (Err(_), false) => walk.index.kept.push(Kept {
             pathspec: format!(":(top,exclude,literal){folder}"),
             name: folder + "/",
             is_changed: true,
           }),
-          (None, true) => {}
-          (None, false) => open.push(folder),
+          (Ok(Holds::More), false) => open.push(folder),
+          _ => {}
         }
       }
     }
@@ -190,7 +189,13 @@ fn shape(name: &[u8]) -> Vec<u8> {
 
 struct Unknown {
   folder: String,
-  leads_away: Option<GitError>,
+  /// The error if it leads away.
+  holds: Result<Holds, GitError>,
+}
+
+enum Holds {
+  ARepository,
+  More,
 }
 
 #[derive(Default)]
@@ -201,7 +206,6 @@ struct Known {
 
 struct Walk {
   looked: Looked,
-  /// By folder, what the index has in it.
   known: HashMap<String, Known>,
   /// A junction can lead back to where one came from.
   seen: HashSet<PathBuf>,
@@ -243,8 +247,7 @@ impl Walk {
     }
   }
 
-  /// Goes through these folders and all below them that the index has. What it does not have comes back.
-  fn through(&mut self, folders: Vec<String>) -> Result<Vec<Unknown>, GitError> {
+  fn unknown_below(&mut self, folders: Vec<String>) -> Result<Vec<Unknown>, GitError> {
     let mut unknown = Vec::new();
     let mut open = Vec::new();
     for folder in folders {
@@ -272,11 +275,8 @@ impl Walk {
         } else if kind.is_dir() && known.folders.remove(&name) {
           open.push((path, entry.path()));
         } else if kind.is_dir() || is_junction(&entry.path()) {
-          let leads_away = self.leads_away(&path, &entry.path(), kind.is_symlink()).err();
-          unknown.push(Unknown {
-            folder: path,
-            leads_away,
-          });
+          let holds = self.holds(&path, &entry.path(), kind.is_symlink());
+          unknown.push(Unknown { folder: path, holds });
         }
       }
       // What is left is not there, is something else by now, or is found by a short name or in other letters.
@@ -313,15 +313,22 @@ impl Walk {
     folders.try_for_each(|folder| self.full(folder).map(drop))
   }
 
-  fn leads_away(&self, folder: &str, there: &Path, is_link: bool) -> Result<(), GitError> {
+  fn holds(&self, folder: &str, there: &Path, is_link: bool) -> Result<Holds, GitError> {
     let path = self.looked.top.join(folder);
     if is_link {
       self.looked.goes_to(&path, &path)?;
     }
-    match there.join(".git").symlink_metadata() {
-      Ok(_) => self.looked.git_of(&path).map(drop),
-      Err(_) => Ok(()),
+    if there.join(".git").symlink_metadata().is_err() {
+      return Ok(Holds::More);
     }
+    let head = self.looked.git_of(&path)?.map(|git| git.join("HEAD"));
+    let head = head.filter(|head| head.symlink_metadata().is_ok_and(|head| head.is_file()));
+    let head = head.and_then(|head| self.looked.line(&head).ok()?);
+    // Where git is not sure to find one it goes on, and so does this.
+    Ok(match head.is_some_and(|head| head.starts_with("ref: refs/")) {
+      true => Holds::ARepository,
+      false => Holds::More,
+    })
   }
 
   fn look_at(&mut self, name: &str, there: &Path, entry: &Entry) {
