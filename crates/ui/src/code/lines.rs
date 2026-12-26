@@ -276,8 +276,7 @@ impl Component for CodeLine {
           Some(place) => self.unfold(place, &words.t_count("code.more_characters", *missing), 0.0),
           None => note(&words.t_count("code.characters_left_out", *missing)).into(),
         });
-        // lurq leaves out of a copy what has no text, and with it the line.
-        let code = painted(ctx, if text.is_empty() { " " } else { text }, runs);
+        let code = painted(ctx, text, runs);
         self.line(*number, *sign, code, rest)
       }
       Drawn::Folded(lines) => {
