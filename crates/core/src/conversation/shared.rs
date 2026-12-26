@@ -387,7 +387,8 @@ impl Shared {
 
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let (save_at, before) = (state.save_at, (state.now(), state.outcome));
+    let what_is_open = |state: &State| (state.now(), state.outcome, state.ended, state.go_on_after_the_turn());
+    let (save_at, before) = (state.save_at, what_is_open(&state));
     let later = state.later.version();
     let known = state.unsaved.len();
     let made = work(&mut state);
@@ -397,8 +398,9 @@ impl Shared {
     if state.save_at != save_at {
       self.to_save.notify_one();
     }
-    if (state.now(), state.outcome) != before {
-      self.list.set_now(self.chat, state.now(), state.outcome);
+    let after = what_is_open(&state);
+    if after != before {
+      self.list.set_now(self.chat, after);
     }
     if state.later.version() != later {
       self.tell_timetable(&state);
@@ -1041,6 +1043,18 @@ impl State {
     let turn = self.turn.as_ref().map(|turn| turn.begun);
     let helpers = self.helpers.values().copied();
     helpers.chain(self.runs.iter().copied()).chain(turn).min()
+  }
+
+  fn go_on_after_the_turn(&self) -> Vec<u64> {
+    let helpers = self.helpers.values().copied();
+    helpers.filter(|begun| *begun < self.ended).collect()
+  }
+
+  pub fn turn_of(&self, helper: Option<u32>) -> Option<u64> {
+    match helper {
+      Some(helper) => self.helpers.get(&helper).copied(),
+      None => self.turn.as_ref().map(|turn| turn.begun),
+    }
   }
 
   pub fn has_helpers(&self) -> bool {
