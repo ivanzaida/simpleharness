@@ -28,6 +28,7 @@ use crate::tools::{ToolDefinition, text};
 /// The model APIs take 64 characters, and the CLIs put something in front.
 const LONGEST_NAME: usize = 64 - ToolAccess::IN_FRONT.len();
 const LENGTH_OF_ENDING: usize = 9;
+const FRONT_IN_ROLES: &str = "mcp__";
 const MOST_TOLD: usize = 40;
 const MOST_TOLD_BYTES: usize = 64 * 1024;
 const LONGEST_DESCRIPTION: usize = 4 * 1024;
@@ -140,23 +141,35 @@ pub fn names_begin_with(server: &str) -> String {
   beginning
 }
 
-/// Of `server`, `server__tool` or `server__*`, before anybody knows whether there is such a server. The ending of a long name is not
-/// known by then: `*` stands for it as well, and others can fit too. Then the second is true.
-pub fn will_be_called(name: &str) -> (String, bool) {
-  let (beginning, is_whole) = match name.strip_suffix('*') {
-    Some(beginning) => (allowed(beginning), false),
-    None if name.contains("__") => (allowed(name), true),
-    None => (allowed(&format!("{name}__")), false),
+/// `mcp__github` is all that this server has, whether there is one or not. `None` if a name can never be that of a tool.
+pub fn meant_in_role(name: &str) -> Option<String> {
+  let own = behind(FRONT_IN_ROLES, name).unwrap_or(name);
+  let own = own.split('*').map(letters).collect::<Vec<_>>().join("*");
+  let all = match own.split_once("__") {
+    Some((_, "")) => return None,
+    None if own.is_empty() => return None,
+    None if !own.contains('*') => "__*",
+    _ => "",
   };
-  if is_whole && beginning.len() <= LONGEST_NAME {
-    return (beginning, false);
-  }
-  let cut = &beginning[..beginning.len().min(LONGEST_NAME - LENGTH_OF_ENDING)];
-  (format!("{cut}*"), cut.len() < beginning.len())
+  Some(format!("{FRONT_IN_ROLES}{own}{all}"))
 }
 
-/// One of the model APIs refuses a name that begins with a digit.
-fn allowed(name: &str) -> String {
+pub fn behind<'a>(front: &str, name: &'a str) -> Option<&'a str> {
+  let (own, rest) = name.split_at_checked(front.len())?;
+  own.eq_ignore_ascii_case(front).then_some(rest)
+}
+
+/// A role cannot know the ending that a name gets here, nor where it is cut.
+fn names_in_roles(name: &str, server: &str, tool: &str) -> Vec<String> {
+  let whole = letters(&format!("{server}__{tool}"));
+  vec![
+    name.to_owned(),
+    format!("{FRONT_IN_ROLES}{name}"),
+    format!("{FRONT_IN_ROLES}{whole}"),
+  ]
+}
+
+fn letters(name: &str) -> String {
   let letter = |c: char| {
     if c.is_ascii_alphanumeric() || "_-".contains(c) {
       c
@@ -164,7 +177,12 @@ fn allowed(name: &str) -> String {
       '_'
     }
   };
-  let mut name: String = name.chars().map(letter).collect();
+  name.chars().map(letter).collect()
+}
+
+/// One of the model APIs refuses a name that begins with a digit.
+fn allowed(name: &str) -> String {
+  let mut name = letters(name);
   if !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
     name.insert(0, '_');
   }
@@ -200,6 +218,10 @@ impl Tool for ServerTool {
       description,
       parameters: (*self.told.input_schema).clone().into(),
     }
+  }
+
+  fn names_in_roles(&self) -> Vec<String> {
+    names_in_roles(&self.name, &self.link.server.name, &self.told.name)
   }
 
   fn on_demand(&self) -> bool {
@@ -439,8 +461,8 @@ mod tests {
 
   use tokio::runtime;
 
-  use super::{LONGEST_ANSWER, LONGEST_NAME, Said, cut, names, will_be_called};
-  use crate::helpers::rights::fits;
+  use super::{LONGEST_ANSWER, LONGEST_NAME, Said, cut, meant_in_role, names, names_in_roles};
+  use crate::helpers::rights::is_meant;
   use crate::tools::picture::all_room;
 
   const GIF: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
@@ -503,24 +525,58 @@ mod tests {
       ("server", long),
       (long, "delete_repo"),
       (&long.repeat(2), "add"),
+      ("git hub", "delete_repo"),
+      ("git_hub", "delete_repo"),
+      ("notes", "to.add"),
+      ("notes", "to_add"),
     ];
-    for ((server, tool), name) in tools.into_iter().zip(named(&tools)) {
+    let given = named(&tools);
+    assert!(
+      given[5] != "git_hub__delete_repo" && given[7] != "notes__to_add",
+      "{given:?}"
+    );
+    for ((server, tool), name) in tools.into_iter().zip(given) {
+      let names = names_in_roles(&name, server, tool);
+      let fits = |wanted: &str| is_meant(&meant_in_role(wanted).unwrap(), &names);
       let whole = format!("{server}__{tool}");
       for wanted in [
         server,
         &whole,
+        "*",
+        &format!("{}*", &server[..2]),
         &format!("{server}__*"),
         &format!("{server}__{}*", &tool[..2]),
+        &format!("*__{tool}"),
+        &format!("{}*{}", &server[..1], &tool[1..]),
       ] {
-        let (pattern, _) = will_be_called(wanted);
-        assert!(fits(&pattern, &name), "{wanted}: {pattern} {name}");
+        assert!(fits(&format!("mcp__{wanted}")), "{wanted}: {names:?}");
       }
-      assert!(!fits(&will_be_called("git").0, &name));
+      assert!(fits(&whole.to_uppercase()), "{names:?}");
+      // Of a server with a long name nothing else is left.
+      assert!(fits(&name) || !name.contains("__"), "{names:?}");
+      for other in [
+        "mcp__git",
+        "mcp__no*",
+        "mcp__*__delete",
+        "mcp__*__add_all",
+        "*__repo",
+        "hub__*",
+      ] {
+        let is_of_notes = server == "notes" && other == "mcp__no*";
+        assert_eq!(fits(other), is_of_notes, "{other}: {names:?}");
+      }
     }
-    let github = ["github__delete_repo", "github", "github__del*"].map(will_be_called);
-    let expected = ["github__delete_repo", "github__*", "github__del*"].map(|pattern| (pattern.to_owned(), false));
-    assert_eq!(github, expected);
-    assert!(will_be_called(&format!("server__{long}")).1 && will_be_called(long).1);
+    for (name, pattern) in [
+      ("mcp__github", Some("mcp__github__*")),
+      ("mcp__*", Some("mcp__*")),
+      ("MCP__My Notes__to.add", Some("mcp__My_Notes__to_add")),
+      ("github__close", Some("mcp__github__close")),
+      ("mcp__git*hub", Some("mcp__git*hub")),
+      ("mcp__", None),
+      ("mcp__github__", None),
+    ] {
+      assert_eq!(meant_in_role(name).as_deref(), pattern, "{name}");
+    }
   }
 
   #[tokio::test]

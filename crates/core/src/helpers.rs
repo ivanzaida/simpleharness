@@ -46,12 +46,12 @@ const LONGEST_LOOK: Duration = Duration::from_secs(60);
 const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
 
 /// Whoever stops the helper waits for the look as well, also if it was done before that.
-async fn looks_too_long(stop: &CancellationToken) {
+pub(crate) async fn looks_too_long(longest: Duration, stop: &CancellationToken) {
   let stopped = async {
     stop.cancelled().await;
     sleep(LONGEST_LOOK_AFTER_STOP).await;
   };
-  let _ = timeout(LONGEST_LOOK, stopped).await;
+  let _ = timeout(longest, stopped).await;
 }
 
 pub trait Staff: Send + Sync + 'static {
@@ -926,7 +926,9 @@ impl Helpers {
 
   async fn left(&self, helper: &Entered, stop: &CancellationToken) -> Option<Left> {
     let (worktree, grounds) = (helper.terms.worktree?, self.staff.grounds()?);
-    grounds.left(worktree, Box::pin(looks_too_long(stop))).await
+    grounds
+      .left(worktree, Box::pin(looks_too_long(LONGEST_LOOK, stop)))
+      .await
   }
 
   /// The chat counts as working from the moment it hears that a helper has begun until it hears the end.

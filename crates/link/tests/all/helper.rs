@@ -33,7 +33,7 @@ fn role() -> Role {
     file: r"E:\code\ferry-times\.claude\agents\reviewer.md".into(),
     only: Some(vec!["read_file".into(), "search".into()]),
     text: "You review what somebody else has built.".into(),
-    without: vec!["run_command".into(), "github__*".into()],
+    without: vec!["run_command".into(), "mcp__github__*".into()],
     not_followed: vec!["model: opus".into()],
     not_here: vec!["disallowedTools: mcp__github".into()],
   }
