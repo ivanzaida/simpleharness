@@ -849,6 +849,28 @@ fn runner_changes_nothing_in_a_folder_that_has_become_another_worktree() {
 }
 
 #[test]
+fn runner_deletes_a_chat_whose_worktree_is_at_a_branch_without_a_commit() {
+  near(Arc::new(OfSettings), async |near| {
+    let mut set = set(near, [writes("new.txt", "1"), Say::text("Written.")]).await;
+    let chat = set.begin(Mode::Autopilot).await;
+    set.says(chat, "One").await;
+    let made = set.worktree(chat, Stage::Made).await;
+    let folder = Path::new(&made.folder);
+    git(folder, &["checkout", "--quiet", "--orphan", "clean"]);
+    git(folder, &["branch", "--quiet", "--delete", "--force", "one"]);
+    let seen = set.contents(made.id).await;
+    set
+      .one
+      .done(Ask::DeleteWithWorktrees {
+        chat,
+        seen: BTreeMap::from([(made.id, seen.seen)]),
+      })
+      .await;
+    assert!(!folder.exists());
+  });
+}
+
+#[test]
 fn runner_deletes_a_chat_whose_project_has_lost_its_repository() {
   near(Arc::new(OfSettings), async |near| {
     let mut set = set(near, [writes("new.txt", "1"), Say::text("Written.")]).await;

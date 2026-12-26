@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use tokio::task::spawn_blocking;
 
 use super::git::{Git, GitError};
-use crate::instructions::project::{beginning, git_folder, git_line, is_repository};
+use crate::instructions::project::{beginning, is_repository};
 use crate::tools::path::{Place, Workspace, plain};
 
 /// Git follows them no deeper.
 const MOST_ALTERNATES: usize = 6;
 const LONGEST_ALTERNATES: usize = 1024 * 1024;
+const LONGEST_LINE: usize = 4 * 1024;
 /// More than anybody has, and each goes into the environment of git.
 const MOST_TAKEN_AWAY: usize = 1000;
 const MOST_SETTINGS_FILES: usize = 100;
@@ -61,9 +62,8 @@ impl Repository {
     let top = top.to_owned();
     let (mut repository, looked) = blocking(move || {
       let looked = Looked::open(&top)?;
-      let own = git_folder(&looked.top, |path| looked.find(path).ok()).ok_or(GitError::NoRepository)?;
-      let own = looked.goes_to(&top.join(".git"), &own)?;
-      let common = match looked.find(&own.join("commondir")).ok().as_ref().and_then(git_line) {
+      let own = looked.git_of(&top)?.ok_or(GitError::NoRepository)?;
+      let common = match looked.line(&own.join("commondir"))? {
         Some(line) => looked.goes_to(&own.join("commondir"), &own.join(line))?,
         None => own.clone(),
       };
@@ -177,13 +177,13 @@ fn stays_below(path: &str) -> bool {
   !path.starts_with(['/', '\\']) && names.all(|name| name != ".." && !name.contains(':'))
 }
 
-struct Looked {
-  top: PathBuf,
+pub(super) struct Looked {
+  pub top: PathBuf,
   workspace: Workspace,
 }
 
 impl Looked {
-  fn open(top: &Path) -> Result<Self, GitError> {
+  pub fn open(top: &Path) -> Result<Self, GitError> {
     Ok(Self {
       top: top.into(),
       workspace: Workspace::open(top, &[], None)?,
@@ -194,9 +194,39 @@ impl Looked {
     self.workspace.find(&path.to_string_lossy())
   }
 
-  fn goes_to(&self, file: &Path, path: &Path) -> Result<PathBuf, GitError> {
-    let place = self.find(path).map_err(|_| self.leads_away(file))?;
+  pub fn goes_to(&self, file: &Path, path: &Path) -> Result<PathBuf, GitError> {
+    // Git reads the bytes, up to a zero, and could find something by them where nothing is found here.
+    let is_told = |path: &Path| !path.to_string_lossy().contains([char::REPLACEMENT_CHARACTER, '\0']);
+    let place = Some(path)
+      .filter(|path| is_told(path))
+      .and_then(|path| self.find(path).ok());
+    let place = place.ok_or_else(|| self.leads_away(file))?;
     Ok(plain(&place.full).into())
+  }
+
+  /// In a worktree and in a submodule `.git` is a file that names the folder. `None` if there is no `.git`.
+  pub fn git_of(&self, folder: &Path) -> Result<Option<PathBuf>, GitError> {
+    let git = folder.join(".git");
+    match self.line(&git)? {
+      Some(line) => {
+        let named = line.strip_prefix("gitdir:").map(|named| folder.join(named.trim()));
+        named.map(|named| self.goes_to(&git, &named)).transpose()
+      }
+      None => {
+        let there = self.goes_to(&git, &git)?;
+        Ok(there.exists().then_some(there))
+      }
+    }
+  }
+
+  /// `None` if there is no such file. One that cannot be read here can lead git anywhere.
+  fn line(&self, file: &Path) -> Result<Option<String>, GitError> {
+    let place = self.find(file).map_err(|_| self.leads_away(file))?;
+    match beginning(&place, LONGEST_LINE) {
+      Ok((text, 0)) => Ok(Some(text.lines().next().unwrap_or_default().trim().to_owned())),
+      Err(_) if !place.full.is_file() => Ok(None),
+      _ => Err(self.leads_away(file)),
+    }
   }
 
   fn leads_away(&self, file: &Path) -> GitError {
@@ -283,7 +313,7 @@ impl Looked {
     for own in all {
       let own = own?.path();
       let file = own.join("gitdir");
-      if let Some(line) = self.find(&file).ok().as_ref().and_then(git_line) {
+      if let Some(line) = self.line(&file)? {
         self.goes_to(&file, &own.join(line))?;
       }
     }

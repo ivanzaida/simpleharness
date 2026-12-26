@@ -145,6 +145,65 @@ async fn leaves_a_branch_for_its_commits(desk: Desk) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn worktree_at_a_branch_without_a_commit_can_be_removed_and_made_again() {
+  for (kept_as, now) in [("files", "clean"), ("reftable", "clean"), ("files", "one")] {
+    let desk = Desk::with_references("app", kept_as).await;
+    let row = desk.make("One").await;
+    let made = commit(top(&row), &[("one.txt", "1\n")]);
+    desk.contents(row.id).await;
+    if now != "one" {
+      git(top(&row), &["checkout", "--quiet", "--orphan", now]);
+    }
+    git(top(&row), &["update-ref", "-d", "refs/heads/one"]);
+    let contents = desk.contents(row.id).await;
+    assert_eq!((contents.branch.as_deref(), &*contents.commit), (Some(now), ""));
+    assert_eq!(desk.row(row.id).await.last, made);
+    assert_eq!(desk.remove(row.id).await.unwrap(), Vec::<String>::new());
+    assert_eq!(desk.branches(), ["main"]);
+    let again = desk.restore(row.id).await.unwrap();
+    assert_eq!(
+      (&*again.branch, git(top(&again), &["rev-parse", "HEAD"])),
+      ("one", made)
+    );
+  }
+}
+
+/// It does so by itself with what is older than 90 days.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_goes_on_with_its_branch_when_git_has_cleared_the_log_of_that() {
+  for kept_as in ["files", "reftable"] {
+    let desk = Desk::with_references("app", kept_as).await;
+    let clear = || _ = git(&desk.project, &["reflog", "expire", "--expire=now", "--all"]);
+    let row = desk.make("One").await;
+    let first = commit(top(&row), &[("one.txt", "1\n")]);
+    desk.contents(row.id).await;
+    clear();
+    let made = commit(top(&row), &[("two.txt", "1\n")]);
+    fs::remove_dir_all(top(&row)).unwrap();
+    assert_eq!(desk.worktrees.remove(row.id, "").await.unwrap(), ["one"]);
+    let again = desk.restore(row.id).await.unwrap();
+    assert_eq!(
+      (&*again.branch, git(top(&again), &["rev-parse", "HEAD"])),
+      ("one", made.clone())
+    );
+
+    // Nobody can say any more who has made it, so it stays.
+    git(&desk.project, &["merge", "--quiet", "--ff-only", "one"]);
+    assert_eq!(desk.remove(row.id).await.unwrap(), Vec::<String>::new());
+    assert_eq!(desk.branches(), ["main", "one"]);
+
+    // Without the last commit it is none to go on with.
+    git(&desk.project, &["branch", "--quiet", "--force", "one", &first]);
+    clear();
+    let again = desk.restore(row.id).await.unwrap();
+    assert_eq!(
+      (&*again.branch, git(top(&again), &["rev-parse", "HEAD"])),
+      ("one-2", made)
+    );
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn worktree_takes_no_branch_of_somebody_else_with_it() {
   for (kept_as, is_older) in [("files", true), ("reftable", true), ("files", false)] {
     let desk = Desk::with_references("app", kept_as).await;

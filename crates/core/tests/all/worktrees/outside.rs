@@ -1,8 +1,9 @@
 //! From the side of somebody whose repository the person has opened, and who wants to run something or to be asked.
 
 use std::fs;
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Obstacle, Stand, Unfiltered, Worktrees as Possible};
@@ -298,47 +299,223 @@ async fn worktree_needs_no_file_that_the_settings_name() {
   assert_eq!(desk.contents(row.id).await.uncommitted.first, ["a.txt"]);
 }
 
-/// Git asks each submodule what it is at, also if it is told to ignore them.
+/// The names are as git quotes them, for an argument cannot hold every byte that a name can.
+fn enter(folder: &Path, entries: &str) {
+  let mut git = Command::new("git")
+    .args(["update-index", "--index-info"])
+    .current_dir(folder)
+    .stdin(Stdio::piped())
+    .spawn()
+    .unwrap();
+  git.stdin.take().unwrap().write_all(entries.as_bytes()).unwrap();
+  assert!(git.wait().unwrap().success());
+  git_says(folder, &["commit", "--quiet", "--message", "entries"]).unwrap();
+}
+
+/// Git asks each folder with a `.git` in it what it is at, whatever it was told to leave out.
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_does_not_go_where_a_submodule_leads() {
   let mut share = Share::open().await;
+  let there = format!("{}/git", share.path.replace('\\', "/"));
+  let a_file = [(".git", format!("gitdir: {there}\n"))];
+  let a_folder = [
+    (".git/HEAD", "ref: refs/heads/main\n".to_owned()),
+    (".git/commondir", format!("{there}\n")),
+  ];
+  for (number, lead) in [&a_file[..], &a_folder].into_iter().enumerate() {
+    let desk = Desk::new().await;
+    write(&desk.project, &[(".gitignore", ".env\ntarget/\n")]);
+    let first = commit(&desk.project, &[("thing", "1\n"), ("other", "1\n")]);
+    enter(
+      &desk.project,
+      &format!("160000 {first}\tvendor/a [b]\n160000 {first}\t\"caf\\351\"\n"),
+    );
+    let row = desk.make("One").await;
+    for folder in [&desk.project, top(&row)] {
+      fs::remove_file(folder.join("thing")).unwrap();
+      for (place, is_known) in [
+        ("vendor/a [b]", true),
+        ("thing", true),
+        ("caf\u{e9}", false),
+        ("new/deep", false),
+      ] {
+        write(folder, &[(&format!("{place}/lib.rs"), "1\n")]);
+        for (file, text) in lead {
+          write(folder, &[(&format!("{place}/{file}"), text)]);
+        }
+        share.came();
+        let _ = git_says(folder, &["status", "--ignore-submodules=all", "--", place]);
+        // For a file git 2.56 has a rule of its own here.
+        assert!(!share.came().is_empty() || !is_known && number == 0, "{place} {lead:?}");
+      }
+      write(folder, &[("a.txt", "changed\n"), ("target/debug/app.exe", "1\n")]);
+    }
+    share.came();
+
+    let contents = desk.contents(row.id).await;
+    let all = [
+      "a.txt",
+      "caf\u{e9}/",
+      "caf\u{fffd}/",
+      "new/deep/",
+      "thing/",
+      "vendor/a [b]/",
+    ];
+    assert_eq!(contents.uncommitted.first, all, "{lead:?}");
+    assert_eq!(contents.ignored.first, ["target/"]);
+    assert_eq!(contents.lines, Some(Lines { added: 1, removed: 1 }));
+    let found = possible(&desk, &desk.project).await;
+    assert!(matches!(found, Possible::Possible { uncommitted: 4, .. }), "{found:?}");
+    fs::remove_dir_all(desk.project.join(".git/worktrees/one")).unwrap();
+    desk.restore(row.id).await.unwrap();
+    assert_eq!(desk.contents(row.id).await.uncommitted.first, all);
+    desk.remove(row.id).await.unwrap();
+    assert_eq!(share.came(), Vec::<&str>::new(), "{lead:?}");
+  }
+}
+
+/// Git looks into these whatever it was told to leave out, so nobody asks it.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_does_not_go_where_an_ignored_folder_leads() {
+  let mut share = Share::open().await;
+  let there = format!("{}/git", share.path.replace('\\', "/"));
   let desk = Desk::new().await;
-  write(&desk.project, &[(".gitignore", ".env\ntarget/\n")]);
-  let commit_of_it = commit(&desk.project, &[]);
-  let about = format!("160000,{commit_of_it},vendor/a [b]");
-  git(&desk.project, &["update-index", "--add", "--cacheinfo", &about]);
-  git(&desk.project, &["commit", "--quiet", "--message", "a submodule"]);
+  commit(&desk.project, &[(".gitignore", "deps/\n")]);
   let row = desk.make("One").await;
   for folder in [&desk.project, top(&row)] {
-    let leads = format!("gitdir: {}/git\n", share.path.replace('\\', "/"));
+    write(folder, &[("deps/.git", &format!("gitdir: {there}\n"))]);
+  }
+  share.came();
+  let is_named = |obstacle: &Obstacle| matches!(obstacle, Obstacle::OnTheNetwork { file } if file == r"deps\.git");
+  let found = possible(&desk, &desk.project).await;
+  assert!(
+    matches!(&found, Possible::Impossible(obstacle) if is_named(obstacle)),
+    "{found:?}"
+  );
+  let stand = desk.stand(row.id).await;
+  assert!(
+    matches!(&stand, Stand::Unknown(obstacle) if is_named(obstacle)),
+    "{stand:?}"
+  );
+  assert!(desk.worktrees.remove(row.id, "").await.is_err());
+
+  for folder in [&desk.project, top(&row)] {
+    fs::remove_file(folder.join("deps/.git")).unwrap();
     write(
       folder,
       &[
-        ("vendor/a [b]/.git", &leads),
-        ("vendor/a [b]/lib.rs", "1\n"),
-        ("a.txt", "changed\n"),
-        ("target/debug/app.exe", "1\n"),
+        ("deps/.git/HEAD", "ref: refs/heads/main\n"),
+        ("deps/.git/commondir", &there),
       ],
     );
   }
-  share.came();
-  let _ = git_says(&desk.project, &["status", "--ignore-submodules=all"]);
+  let _ = git_says(&desk.project, &["status", "--ignored=matching"]);
   assert_ne!(share.came(), Vec::<&str>::new());
-
-  let found = possible(&desk, &desk.project).await;
-  assert!(matches!(found, Possible::Possible { uncommitted: 1, .. }), "{found:?}");
-  let contents = desk.contents(row.id).await;
-  assert_eq!(contents.uncommitted.first, ["a.txt", "vendor/a [b]/"]);
-  assert_eq!(contents.ignored.first, ["target/"]);
-  assert_eq!(contents.lines, Some(Lines { added: 1, removed: 1 }));
-  fs::remove_dir_all(desk.project.join(".git/worktrees/one")).unwrap();
-  desk.restore(row.id).await.unwrap();
-  assert_eq!(
-    desk.contents(row.id).await.uncommitted.first,
-    ["a.txt", "vendor/a [b]/"]
-  );
+  assert!(matches!(
+    possible(&desk, &desk.project).await,
+    Possible::Possible { uncommitted: 0, .. }
+  ));
+  assert_eq!(desk.contents(row.id).await.ignored.first, ["deps/"]);
   desk.remove(row.id).await.unwrap();
   assert_eq!(share.came(), Vec::<&str>::new());
+}
+
+/// A junction that goes round stands for a link to a share, as above.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_does_not_go_where_a_link_leads() {
+  let mut share = Share::open().await;
+  let desk = Desk::new().await;
+  commit(&desk.project, &[("vendor/deep/a.txt", "1\n")]);
+  let row = desk.make("One").await;
+  let elsewhere = desk.folder.path().join("elsewhere");
+  let leads = format!("gitdir: {}/git\n", share.path.replace('\\', "/"));
+  write(&elsewhere, &[("inner/.git", &leads), ("b.txt", "1\n")]);
+  junction(&top(&row).join("link"), &elsewhere);
+  junction(&top(&row).join("round"), &top(&row).join("round"));
+  let contents = desk.contents(row.id).await;
+  assert_eq!(contents.uncommitted.first, ["link/b.txt", "link/inner/", "round/"]);
+
+  // Git reads the attributes of a file that it knows also from behind a link.
+  let vendor = top(&row).join("vendor");
+  fs::remove_dir_all(vendor.join("deep")).unwrap();
+  junction(&vendor.join("deep"), &vendor.join("deep"));
+  let stand = desk.stand(row.id).await;
+  assert!(
+    matches!(&stand, Stand::Unknown(Obstacle::OnTheNetwork { file }) if file == "vendor/deep"),
+    "{stand:?}"
+  );
+  assert_eq!(share.came(), Vec::<&str>::new());
+}
+
+/// What cannot be read here exactly, git still can.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_does_not_pass_over_what_it_cannot_read() {
+  let mut share = Share::open().await;
+  let there = share.path.replace('\\', "/");
+  let name = there.rsplit('/').next().unwrap();
+  let there = [there.as_bytes(), b"\xe9/../", name.as_bytes(), b"/git"].concat();
+  for (file, begins) in [
+    (".git", &b"gitdir: "[..]),
+    (".git/commondir", b""),
+    (".git/worktrees/other/gitdir", b""),
+    (".git/objects/info/alternates", b""),
+    (".git/config", b"[include]\n\tpath = "),
+  ] {
+    let desk = Desk::empty("app").await;
+    if file != ".git" {
+      git(&desk.project, &["init", "--quiet"]);
+    }
+    write(&desk.project, &[(file, "")]);
+    fs::write(desk.project.join(file), [begins, &there, b"\n"].concat()).unwrap();
+    let found = possible(&desk, &desk.project).await;
+    assert!(
+      matches!(
+        found,
+        Possible::Impossible(Obstacle::OnTheNetwork { .. } | Obstacle::Fault { .. })
+      ),
+      "{file}: {found:?}"
+    );
+    assert_eq!(share.came(), Vec::<&str>::new(), "{file}");
+  }
+}
+
+/// Git takes a folder in which `.git` is damaged for a repository itself, if it looks like one.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_takes_no_repository_that_it_has_not_looked_through() {
+  let mut share = Share::open().await;
+  let leads = format!("[include]\n\tpath = {}/git/config\n", share.path.replace('\\', "/"));
+  for folders in [[".git", "objects", "refs"], [".git", ".git/objects", ".git/refs"]] {
+    let desk = Desk::empty("app").await;
+    for folder in folders {
+      fs::create_dir_all(desk.project.join(folder)).unwrap();
+    }
+    write(
+      &desk.project,
+      &[
+        (".git/config", "[extensions]\n\tworktreeConfig = true\n"),
+        ("HEAD", "ref: refs/heads/main\n"),
+        ("config", &leads),
+        ("config.worktree", &leads),
+      ],
+    );
+    let found = possible(&desk, &desk.project).await;
+    assert_eq!(found, Possible::Impossible(Obstacle::NoRepository), "{folders:?}");
+    assert_eq!(share.came(), Vec::<&str>::new(), "{folders:?}");
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_keeps_its_own_git_whatever_a_commit_holds() {
+  let desk = Desk::new().await;
+  let evil = commit(&desk.project, &[("evil", "gitdir: C:/elsewhere\n")]);
+  let blob = git(&desk.project, &["rev-parse", &format!("{evil}:evil")]);
+  git(&desk.project, &["config", "core.protectNTFS", "false"]);
+  enter(&desk.project, &format!("100644 {blob}\t.git.\n"));
+  assert!(desk.wanted().await.is_ok());
+  let (id, chat) = desk.wanted().await.unwrap();
+  let refused = desk.makes(id, "One", chat).await.unwrap_err();
+  assert!(refused.to_string().contains(".git."), "{refused}");
+  desk.is_as_before();
 }
 
 #[tokio::test(flavor = "multi_thread")]
