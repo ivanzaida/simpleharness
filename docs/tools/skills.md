@@ -14,7 +14,7 @@ With each turn every agent gets the same instructions, whichever one it is. Firs
   that are switched off here. Claude Code gets the names as its model has to call them, `mcp__harness__read_file`;
 - how to work well with these tools, as far as it has them;
 - what asks you first in the mode of the chat;
-- for a helper, that the other agent gets only its last message.
+- for a helper, that the other agent gets only its last message, and whether it can only read.
 
 Then follows [what your MCP servers say about their tools](servers.md#what-a-server-says-about-them), if they say something, and
 then the rules of the project.
@@ -93,6 +93,50 @@ the skill is not in the list, so that an agent loads it only if you name it.
 Loading a skill never asks. Reading another file in its folder does if that folder is outside the workspace, as with the skills in your
 own folder. "Trust this folder" then allows it. A skill in the project that is a link to somewhere outside is left out, unless that
 folder is trusted, and so is one that is called like [a file with keys](approval.md#files-that-are-likely-to-hold-keys).
+
+## Roles
+
+A role says who [a helper](helpers.md) is: instructions that come before its task, and limits. It is a file as Claude Code has it for its
+own agents, and the ones that you have for that work here too. An agent that gives a task away sees the name and the description of each,
+and takes one with `role`.
+
+Roles are found
+
+1. in the project's folder, in `.claude/agents` and `.agents/agents`, also in folders in there,
+2. in the same places of each folder above it, up to the root of the repository,
+3. in the same places of your own folder, `C:\Users\you`.
+
+If two have the same name, the first one counts. They are looked for again at the beginning of each turn, and the file is read when the helper
+begins. So a changed one counts for the next helper, and one that goes on keeps what it began with.
+
+```
+---
+name: reviewer
+description: Reads a change and says what is wrong with it.
+tools: Read, Grep, Glob
+---
+
+You review what somebody else has built. Change nothing.
+```
+
+**A role only takes away.** The file can come from a stranger, together with the project. So a helper never may do more because of it than the
+agent that sent it, and whatever it does goes through [the same check](approval.md).
+
+| In the file | Here |
+|---|---|
+| `name`, `description` | what the agent sees. Without a `name` it is that of the file |
+| `tools` | the helper has only these. `Read` is `read_file`, `Glob` `list_files`, `Grep` `search`, `Edit` `edit_file`, `Write` `write_file`, `Bash` `run_command` and what belongs to it, and so on. Our own names count too, and `mcp__github` is all that this server has. `apply_patch` is there only with both `Edit` and `Write` |
+| `disallowedTools` | the helper does not have these |
+| `permissionMode: plan` | the helper [only reads](helpers.md#only-reading) |
+| `isolation: worktree` | the helper gets [a worktree](helpers.md#in-a-worktree-of-its-own), unless its agent does not want that |
+| `color` | nothing |
+| anything else, such as `model`, `permissionMode: bypassPermissions`, `hooks` or `skills` | is not followed. The helper has the model that you have set for its account, and the mode of the chat |
+
+What is not followed is said, once to the agent and always beside the helper. So is a tool that nobody has here, and one of which the file
+allows or forbids only a part, as in `Bash(git diff:*)`: nobody could keep the helper to that, so it does not have this tool at all.
+
+A role cannot be used, and the agent is told why, if its file has no front matter between two `---`, a name of more than 64 characters or no
+UTF-8, if it is a link out of the project, or if it allows only tools that nobody has here.
 
 ## Picked with `/`
 

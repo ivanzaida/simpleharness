@@ -4,7 +4,7 @@ use simpleharness_link::helper::{Left, OfHelper};
 use simpleharness_link::worktree::Names;
 
 use crate::event::{Ended, Failure, FailureKind};
-use crate::tools::commands::long;
+pub(crate) use crate::tools::commands::long;
 use crate::tools::delegate::NAME;
 
 pub const MOST_OF_BEGINNING: usize = 24 * 1024;
@@ -51,11 +51,26 @@ pub fn became(of: &OfHelper) -> String {
   let time = long(of.at.saturating_sub(of.begun));
   match &of.ended {
     Ended::Done => format!("{who} is done after {time}"),
-    Ended::Stopped if of.stopped_by.is_some() => format!("{who} was stopped after {time}, for nobody waited for it any more"),
+    Ended::Stopped if of.stopped_by.is_some() => {
+      format!("{who} was stopped after {time}, for nobody waited for it any more")
+    }
     Ended::Stopped => format!("{who} was stopped by the user after {time}"),
     Ended::Interrupted => format!("{who} was cut off after {time}, for the app has ended"),
     Ended::Failed(Failure { told, .. }) => {
       format!("{who} has failed after {time}: {}", told.sentence.trim_end_matches('.'))
+    }
+  }
+}
+
+pub fn how(ended: &Ended) -> String {
+  match ended {
+    Ended::Done => "is done".into(),
+    Ended::Stopped => "was stopped".into(),
+    Ended::Interrupted => "was cut off as the app ended".into(),
+    Ended::Failed(failure) => {
+      let why = failure.told.sentence.trim_end_matches('.');
+      let what_now = what_now(failure).map(|what_now| format!(". {}", what_now.trim_end_matches('.')));
+      format!("has failed: {why}{}", what_now.unwrap_or_default())
     }
   }
 }

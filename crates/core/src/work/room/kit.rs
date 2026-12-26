@@ -1,32 +1,39 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, join_all};
 use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{Begun, ChatId, Listed};
-use simpleharness_link::messages::Refusal;
+use simpleharness_link::helper::{Left, OfHelper, Terms};
+use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
-use simpleharness_link::worktree::{Beginning, Worktree};
+use simpleharness_link::told::Told;
+use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
+use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use super::refusal::{fault, of_settings, refused};
-use super::{Parts, system};
+use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Reach};
-use crate::helpers::{Equipment, Staff};
+use crate::helpers::rights::{Allowed, Rights};
+use crate::helpers::{Equipment, Grounds, Seat, Staff};
 use crate::instructions::{self, About, Worktree as InWorktree};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
 use crate::settings::{Change, Settings, SettingsError};
 use crate::skills;
+use crate::skills::roles::{self, RoleFile, Roles};
 use crate::tasks::Tasks;
 use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
@@ -44,12 +51,15 @@ use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, EditFile, ReadFile, Setup};
-use crate::worktrees::is_place;
+use crate::worktrees::git::GitError;
+use crate::worktrees::table::Row;
+use crate::worktrees::{WorktreeError, is_place};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
+const LONGEST_LOOK: Duration = Duration::from_secs(10);
 
-/// Without `delegate`, `present_plan` and `schedule`, for helpers have these too.
+/// Without `delegate`, `helpers`, `present_plan` and `schedule`, for helpers have these too.
 fn tools(
   parts: &Parts,
   questions: Questions,
@@ -84,14 +94,17 @@ fn tools(
 /// It must not hold the helpers, for they hold it: neither would ever go.
 pub struct Kit {
   parts: Arc<Parts>,
+  chat: ChatId,
   project: String,
   pub folder: String,
   worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
-  shells: Vec<String>,
+  shells: Shells,
+  questions: Questions,
   pub browser: Arc<UseBrowser>,
   skill: Arc<Skill>,
+  roles: RwLock<Roles>,
   tools: Arc<dyn Shelf>,
   /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
   saved: Mutex<Vec<PathBuf>>,
@@ -129,20 +142,22 @@ impl Kit {
       }
       let tasks = Tasks::keeping_in(&parts.outputs);
       let shells = Shells::find();
-      let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(skills::Found::default()));
       let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
-      let tools = tools(&parts, questions, &tasks, shells, &browser, &skill);
+      let tools = tools(&parts, questions.clone(), &tasks, shells.clone(), &browser, &skill);
       Ok(Arc::new(Self {
+        chat: chat.id,
         project: chat.project,
         folder,
         worktree,
         desk,
         tasks,
-        shells: names,
+        shells,
+        questions,
         browser,
         skill,
+        roles: RwLock::default(),
         tools: Arc::new(tools),
         saved: Mutex::default(),
         parts,
@@ -177,12 +192,16 @@ impl Kit {
     commands
   }
 
-  pub fn shelves(&self, not_for_helpers: Option<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
-    let mut shelves = vec![self.tools.clone()];
-    shelves.extend(not_for_helpers);
-    shelves.push(self.parts.servers.clone());
-    shelves.push(Arc::new(Finding::new(shelves.clone())));
-    shelves
+  pub fn shelves(&self, not_for_helpers: Arc<dyn Shelf>) -> Vec<Arc<dyn Shelf>> {
+    with_finding(vec![self.tools.clone(), not_for_helpers, self.parts.servers.clone()])
+  }
+
+  fn shelves_of_helper(&self, tools: Arc<dyn Shelf>, rights: &Rights) -> Vec<Arc<dyn Shelf>> {
+    let allowed = |shelf: Arc<dyn Shelf>| -> Arc<dyn Shelf> {
+      let rights = rights.clone();
+      Arc::new(Allowed { shelf, rights })
+    };
+    with_finding(vec![allowed(tools), allowed(self.parts.servers.clone())])
   }
 
   pub async fn agent(&self, account: &str) -> Result<Arc<dyn Agent>, SettingsError> {
@@ -197,34 +216,49 @@ impl Kit {
     let trusted = trusted(&self.settings(), &self.project);
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
+    let home = self.parts.home.clone();
     if let Some(worktree) = &self.worktree {
       self.parts.worktrees.still_there(worktree.id).await?;
     }
     let data = self.parts.data.clone();
     let gone = mem::take(&mut *saved);
-    blocking(move || {
+    let roles = blocking(move || {
       desk.workspace().set_trusted(&trusted, &gone);
       is_there(&folder)?;
-      skill.offer(skills::find(
-        folder.as_ref(),
-        &desk.workspace().trusted(),
-        Some(&data),
-        &own,
-      ));
-      Ok(())
-    })
-    .await
+      let trusted = desk.workspace().trusted();
+      let folder = folder.as_ref();
+      skill.offer(skills::find(folder, &trusted, Some(&data), &own));
+      Ok(roles::find(folder, &trusted, Some(&data), home.as_deref()))
+    });
+    *self.roles.write().unwrap_or_else(PoisonError::into_inner) = roles.await?;
+    Ok(())
   }
 
-  pub async fn instructions(&self, agent: Arc<dyn Agent>, tools: Vec<String>, helper: bool) -> Result<String, Refusal> {
-    let (project, folder, shells) = (self.project.clone(), self.folder.clone(), self.shells.clone());
-    let worktree = self.worktree.clone();
+  pub async fn instructions(&self, agent: Arc<dyn Agent>, tools: Vec<String>) -> Result<String, Refusal> {
+    let worktree = self.worktree.clone().map(|worktree| (self.project.clone(), worktree));
+    let folder = self.folder.clone();
+    self.instructions_at(folder, worktree, agent, tools, None).await
+  }
+
+  /// The worktree comes with the folder that it was made beside.
+  async fn instructions_at(
+    &self,
+    folder: String,
+    worktree: Option<(String, Worktree)>,
+    agent: Arc<dyn Agent>,
+    tools: Vec<String>,
+    helper: Option<&Rights>,
+  ) -> Result<String, Refusal> {
+    let shells = self.shells.names().into_iter().map(|(_, name)| name.to_owned());
+    let shells: Vec<_> = shells.collect();
+    let (is_helper, only_reads) = (helper.is_some(), helper.is_some_and(|rights| rights.read_only));
     let (trusted, mode) = (self.desk.workspace().trusted(), self.desk.approval().mode());
     let (data, servers) = (self.parts.data.clone(), self.parts.servers.words());
     blocking(move || {
-      let from = worktree.as_ref().map(|worktree| from(&worktree.from));
-      let worktree = worktree.as_ref().zip(from.as_ref()).map(|(worktree, from)| InWorktree {
-        project: &project,
+      let from = worktree.as_ref().map(|(_, worktree)| from(&worktree.from));
+      let worktree = worktree.as_ref().zip(from.as_ref());
+      let worktree = worktree.map(|((project, worktree), from)| InWorktree {
+        project,
         branch: &worktree.branch,
         from,
       });
@@ -240,7 +274,8 @@ impl Kit {
         called: &|tool| agent.tool_name(tool),
         servers: &servers,
         data: Some(&data),
-        helper,
+        helper: is_helper,
+        only_reads,
       }))
     })
     .await
@@ -267,7 +302,8 @@ impl Kit {
   async fn save_folders(&self, saved: &mut Vec<PathBuf>) {
     for folder in self.desk.workspace().newly_trusted() {
       let is_in_project = folder.starts_with(&self.project) || Path::new(&self.project).starts_with(&folder);
-      if saved.contains(&folder) || self.worktree.is_some() && is_in_project {
+      let is_from_worktree = self.worktree.is_some() || self.desk.workspace().was_trusted_beside(&folder);
+      if saved.contains(&folder) || is_from_worktree && is_in_project {
         continue;
       }
       let trust = Change::Trust {
@@ -293,30 +329,218 @@ impl Staff for Kit {
     names
   }
 
-  fn equip<'a>(&'a self, agent: &'a str) -> BoxFuture<'a, Result<Equipment, String>> {
+  fn roles(&self) -> Vec<(String, String)> {
+    self.roles.read().unwrap_or_else(PoisonError::into_inner).described()
+  }
+
+  fn role(&self, name: &str) -> Result<RoleFile, String> {
+    let roles = self.roles.read().unwrap_or_else(PoisonError::into_inner).clone();
+    let known = [&self.tools, &(self.parts.servers.clone() as Arc<dyn Shelf>)].map(|shelf| shelf.tools());
+    let known = known.iter().flatten().map(|tool| tool.definition().name);
+    roles.read(name, &known.collect::<Vec<_>>())
+  }
+
+  fn seat<'a>(&'a self, agent: &'a str, with: Option<&'a With>) -> BoxFuture<'a, Result<Seat, String>> {
     Box::pin(async move {
       let settings = self.settings();
-      let mut accounts = settings.accounts.iter();
-      let account = accounts
-        .find(|account| account.agent.name() == agent)
+      let mut own = settings.accounts.iter().filter(|account| account.agent.name() == agent);
+      let wanted = with.and_then(|with| own.clone().find(|account| account.id == with.account));
+      let account = wanted
+        .or_else(|| own.next())
         .ok_or("The user has no account for it any more.")?;
       let agent = self.agent(&account.id).await;
       let agent = agent.map_err(|error| of_settings(error).told.sentence)?;
-      let shelves = self.shelves(None);
-      let offered = shelves.iter().flat_map(|shelf| shelf.tools());
-      let offered = offered.filter(|tool| !tool.on_demand());
-      let names = offered.map(|tool| tool.definition().name).collect();
-      let instructions = self.instructions(agent.clone(), names, true).await;
-      Ok(Equipment {
-        agent,
+      let with = With {
         account: account.id.clone(),
-        shelves,
-        instructions: instructions.map_err(|refusal| refusal.told.sentence)?,
-        model: account.model.clone(),
-        effort: account.effort.clone(),
+        model: with.and_then(|with| with.model.clone()),
+        effort: with.and_then(|with| with.effort.clone()),
+      };
+      let begun = begun(&settings, &with).map_err(|refusal| refusal.told.sentence)?;
+      Ok(Seat {
+        agent,
+        account: begun.account,
+        model: begun.model,
+        effort: begun.effort,
       })
     })
   }
+
+  fn equip<'a>(
+    &'a self,
+    seat: &'a Seat,
+    terms: &'a Terms,
+    before: Option<Arc<Desk>>,
+  ) -> BoxFuture<'a, Result<Equipment, String>> {
+    Box::pin(async move {
+      let rights = Rights::of(terms);
+      let said = |refusal: Refusal| refusal.told.sentence;
+      let (tools, own) = match terms.worktree {
+        Some(worktree) => {
+          let workplace = self.workplace(worktree, before).await.map_err(said)?;
+          let Workplace { desk, worktree, tools } = workplace;
+          (tools, Some((desk, worktree)))
+        }
+        None => (self.tools.clone(), None),
+      };
+      let shelves = self.shelves_of_helper(tools, &rights);
+      let offered = shelves.iter().flat_map(|shelf| shelf.tools());
+      let offered = offered.filter(|tool| !tool.on_demand());
+      let names = offered.map(|tool| tool.definition().name).collect();
+      // What it was made beside is where the one that gave the task works.
+      let worktree = match &own {
+        Some((_, worktree)) => Some((self.folder.clone(), worktree.clone())),
+        None => self.worktree.clone().map(|worktree| (self.project.clone(), worktree)),
+      };
+      let folder = own
+        .as_ref()
+        .map_or(&self.folder, |(_, worktree)| &worktree.folder)
+        .clone();
+      let instructions = self.instructions_at(folder, worktree, seat.agent.clone(), names, Some(&rights));
+      Ok(Equipment {
+        shelves,
+        instructions: instructions.await.map_err(said)?,
+        own: own.map(|(desk, worktree)| (desk, worktree.folder.into())),
+      })
+    })
+  }
+
+  fn grounds(&self) -> Option<&dyn Grounds> {
+    Some(self)
+  }
+
+  fn end_commands_of<'a>(&'a self, helpers: &'a BTreeSet<u32>) -> BoxFuture<'a, ()> {
+    let running = {
+      let list = self.tasks.watch();
+      let list = list.borrow();
+      let of_them = list
+        .iter()
+        .filter(|task| task.who.helper.is_some_and(|helper| helpers.contains(&helper)));
+      let running = of_them.filter(|task| !task.state.is_over());
+      running.map(|task| task.id).collect::<Vec<_>>()
+    };
+    Box::pin(async move {
+      join_all(running.into_iter().map(|task| self.tasks.stop(task))).await;
+    })
+  }
+}
+
+struct Workplace {
+  desk: Arc<Desk>,
+  worktree: Worktree,
+  tools: Arc<dyn Shelf>,
+}
+
+impl Kit {
+  /// The rules and the skills there are those that are committed in it.
+  async fn workplace(&self, worktree: WorktreeId, before: Option<Arc<Desk>>) -> Result<Workplace, Refusal> {
+    let row = self.worktree_of_helper(worktree).await?;
+    let worktree = row.shown();
+    let (chats, folder) = (self.desk.clone(), PathBuf::from(&worktree.folder));
+    let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
+    let data = self.parts.data.clone();
+    let made = blocking(move || {
+      let same = before.filter(|before| before.is_at(&folder));
+      let desk = match same {
+        Some(desk) => desk,
+        None => chats
+          .beside(&folder)
+          .map_err(|error| cannot_be_opened(&folder.to_string_lossy(), &error))?,
+      };
+      desk.works_in_worktree(row.top.into(), row.mark);
+      let found = skills::find(&folder, &desk.workspace().trusted(), Some(&data), &own);
+      Ok((desk, Arc::new(Skill::new(found))))
+    });
+    let (desk, skill) = made.await?;
+    let (questions, shells) = (self.questions.clone(), self.shells.clone());
+    let tools = tools(&self.parts, questions, &self.tasks, shells, &self.browser, &skill);
+    Ok(Workplace {
+      desk,
+      worktree,
+      tools: Arc::new(tools),
+    })
+  }
+
+  async fn worktree_of_helper(&self, worktree: WorktreeId) -> Result<Row, Refusal> {
+    let row = self.parts.worktrees.still_there(worktree).await;
+    row.map_err(|error| match error {
+      WorktreeError::NotThere { folder } => refused(told!("helper.worktree_gone", folder)),
+      error => error.into(),
+    })
+  }
+
+  /// Of those that the last runner has cut off, for the one that is told of them.
+  pub async fn looks_at(&self, helper: OfHelper) -> OfHelper {
+    let worktrees = &self.parts.worktrees;
+    let look = async {
+      let all = worktrees.of_helpers(self.chat).await.ok()?;
+      let own = all.into_iter().find(|own| own.helper == Some(helper.helper))?;
+      worktrees.left(own.worktree).await.ok()?
+    };
+    let left = timeout(LONGEST_LOOK, look).await.ok().flatten().map(Box::new);
+    OfHelper { left, ..helper }
+  }
+}
+
+impl Grounds for Kit {
+  fn wanted(&self) -> BoxFuture<'_, Result<Row, String>> {
+    Box::pin(async {
+      let wanted = self.parts.worktrees.wanted_beside(&self.project, &self.folder);
+      wanted.await.map_err(|error| {
+        let why = error.told().whole().sentence;
+        format!("No worktree can be made here: {why} Leave out `worktree`, or tell the user.")
+      })
+    })
+  }
+
+  fn give(&self, helper: u32, wanted: Row) -> BoxFuture<'_, Result<WorktreeId, String>> {
+    Box::pin(async move {
+      let given = self.parts.worktrees.give_to_helper(self.chat, helper, wanted);
+      given.await.map_err(|error| error.told().whole().sentence)
+    })
+  }
+
+  fn has_to_make(&self, worktree: WorktreeId) -> BoxFuture<'_, bool> {
+    Box::pin(async move { self.parts.worktrees.is_to_be_made(worktree).await.unwrap_or(false) })
+  }
+
+  fn is_usable(&self, worktree: WorktreeId) -> BoxFuture<'_, Result<(), String>> {
+    Box::pin(async move {
+      if !self.has_to_make(worktree).await {
+        let there = self.worktree_of_helper(worktree).await;
+        there.map_err(|refusal| refusal.told.sentence)?;
+      }
+      Ok(())
+    })
+  }
+
+  fn make<'a>(
+    &'a self,
+    worktree: WorktreeId,
+    name: &'a str,
+    given_up: &'a CancellationToken,
+  ) -> BoxFuture<'a, Option<Result<(), Told>>> {
+    Box::pin(async move {
+      match self.parts.worktrees.make(worktree, name, self.chat, given_up).await {
+        Ok(_) => Some(Ok(())),
+        Err(WorktreeError::Git(GitError::Stopped)) => None,
+        Err(error) => Some(Err(error.told())),
+      }
+    })
+  }
+
+  fn left(&self, worktree: WorktreeId) -> BoxFuture<'_, Option<Left>> {
+    Box::pin(async move {
+      let left = self.parts.worktrees.left(worktree).await;
+      left
+        .inspect_err(|error| tracing::warn!(%error, worktree, "nobody knows what a helper has left in its worktree"))
+        .ok()?
+    })
+  }
+}
+
+fn with_finding(mut shelves: Vec<Arc<dyn Shelf>>) -> Vec<Arc<dyn Shelf>> {
+  shelves.push(Arc::new(Finding::new(shelves.clone())));
+  shelves
 }
 
 pub fn folder_of(chat: &Listed) -> &str {

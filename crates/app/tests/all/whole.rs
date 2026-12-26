@@ -52,7 +52,7 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 58),
+    ("messages.rs", "Ask", 60),
     ("messages.rs", "News", 14),
     ("settings.rs", "Change", 24),
   ] {
@@ -60,8 +60,8 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     assert_eq!(all.len(), count, "{all:?}");
     // The page in which an agent waits for the person is task 101, which takes this line out.
     all.retain(|variant| variant != "PageWaits");
-    // The window of worktrees is task 115, which takes this line out.
-    all.retain(|variant| !variant.contains("Worktree"));
+    // The window of worktrees and of several helpers is task 115, which takes this line out.
+    all.retain(|variant| !variant.contains("Worktree") && variant != "GoOnHelper");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
     assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
   }

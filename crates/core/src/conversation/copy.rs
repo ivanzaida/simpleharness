@@ -8,6 +8,7 @@ use simpleharness_link::turn::{Ended, Helped, HelperNews};
 
 use super::back::Said;
 use super::database::{self, LONGEST_TITLE, beginning, files, insert, json, listed, name_of, raw, sql};
+use super::helpers::copy_worktrees;
 use super::kind::{self, Kind, names_pictures};
 use super::{ChatError, pieces, turns};
 
@@ -44,6 +45,7 @@ pub(super) fn begin_from(
   let name = "UPDATE chats SET title = ?, ended = ? WHERE id = ?";
   change.execute(name, params![title, copied.outcome.map(name_of), sql(new)])?;
   copied.put_into(change, old, new)?;
+  copy_worktrees(change, old, new)?;
 
   let stopped = copied.open.iter().map(|helper| {
     What::Helped(Helped {

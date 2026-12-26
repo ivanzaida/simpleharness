@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::event::Step;
-use simpleharness_core::helpers::{Equipment, Helped, Helpers, Past, Staff};
+use simpleharness_core::helpers::{Equipment, Helped, Helpers, Past, Seat, Staff};
 use simpleharness_core::instructions::{self, About};
 use simpleharness_core::question::{Picked, PlanReply, Question, Questions, Who};
 use simpleharness_core::skills;
@@ -32,6 +32,8 @@ use simpleharness_core::tools::update_plan::UpdatePlan;
 use simpleharness_core::tools::write_file::WriteFile;
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolDefinition, Toolbox};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
+use simpleharness_link::helper::Terms;
+use simpleharness_link::messages::With;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -155,6 +157,7 @@ impl Chat {
       servers: &[],
       data: None,
       helper: false,
+      only_reads: false,
       worktree: None,
     })
   }
@@ -289,15 +292,23 @@ impl Staff for Office {
     vec!["Codex".into()]
   }
 
-  fn equip<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Equipment, String>> {
+  fn seat<'a>(&'a self, _: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, String>> {
     Box::pin(async {
-      Ok(Equipment {
+      Ok(Seat {
         agent: self.codex.clone(),
         account: "codex".into(),
-        shelves: vec![Arc::new(self.tools.clone())],
-        instructions: String::new(),
         model: None,
         effort: None,
+      })
+    })
+  }
+
+  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, String>> {
+    Box::pin(async {
+      Ok(Equipment {
+        shelves: vec![Arc::new(self.tools.clone())],
+        instructions: String::new(),
+        own: None,
       })
     })
   }

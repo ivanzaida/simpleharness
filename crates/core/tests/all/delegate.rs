@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, ChatApi, Ran, Steps, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, FailureKind, Step, SumsUp};
-use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Past, Staff};
+use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Past, Seat, Staff};
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::question::{Choice, Picked, Question, Questions};
 use simpleharness_core::secret::Secret;
@@ -21,6 +21,8 @@ use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use simpleharness_link::chat::Begun;
+use simpleharness_link::helper::{MOST_AT_WORK, Stage, Terms};
+use simpleharness_link::messages::With;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
@@ -99,18 +101,26 @@ impl Staff for Office {
     vec!["Codex".into(), "DeepSeek".into()]
   }
 
-  fn equip<'a>(&'a self, agent: &'a str) -> BoxFuture<'a, Result<Equipment, String>> {
+  fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, String>> {
     Box::pin(async move {
       if agent != "Codex" {
         return Err("Its key is missing.".into());
       }
-      Ok(Equipment {
+      Ok(Seat {
         agent: self.codex.clone(),
         account: "codex".into(),
-        shelves: vec![Arc::new(self.tools.clone())],
-        instructions: "You are a helper.".into(),
         model: Some("large".into()),
         effort: Some("low".into()),
+      })
+    })
+  }
+
+  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, String>> {
+    Box::pin(async move {
+      Ok(Equipment {
+        shelves: vec![Arc::new(self.tools.clone())],
+        instructions: "You are a helper.".into(),
+        own: None,
       })
     })
   }
@@ -556,7 +566,7 @@ async fn delegate_tells_a_helper_its_last_words_if_it_does_not_keep_them() {
     let (helper, what) = chat.next().await;
     past.push(Helped { helper, what });
   }
-  chat.helpers.stop(1);
+  in_time(chat.helpers.stop(1)).await;
   let answer = in_time(work).await.unwrap();
   assert!(answer.failed && !answer.text.contains("half"), "{}", answer.text);
   assert!(chat.give(go_on(1, "Go on.")).await.failed);
@@ -606,7 +616,16 @@ async fn delegate_gives_a_helper_a_short_name_for_the_person() {
     name: name.into(),
     task: task.as_str().unwrap().into(),
     call: "the call".into(),
-    terms: Default::default(),
+    terms: Terms {
+      works_for: Some(Begun {
+        agent: "Claude Code".into(),
+        account: String::new(),
+        model: None,
+        effort: None,
+      }),
+      ..Terms::default()
+    }
+    .into(),
   };
   let long = "Read every file in the folder `suppliers` and say which ones have no price list.";
   let word = "ä".repeat(41);
@@ -740,37 +759,47 @@ async fn delegate_gives_a_helper_its_own_door_at_the_same_desk() {
   assert_eq!(tools, ["read_file", "delegate", "delegate"]);
 }
 
-#[tokio::test]
-async fn delegate_lets_one_helper_work_at_a_time() {
+fn once_let_go(text: String) -> (oneshot::Sender<()>, Scene) {
   let (go, wait) = oneshot::channel::<()>();
-  let mut chat = Chat::new([
-    scene(|_, steps| async move {
-      wait.await.unwrap();
-      steps.send(Step::Text("first".into())).await;
-      Ok(())
-    }),
-    says("s2", "second"),
-  ]);
-  let first = chat.begin("One.");
-  assert!(matches!(chat.next().await, (1, HelperNews::Begun { .. })));
-  let second = chat.begin("Two.");
-  in_time(async {
-    while chat.log().len() < 2 {
-      tokio::task::yield_now().await;
+  let play = scene(|_, steps| async move {
+    let _ = wait.await;
+    steps.send(Step::Text(text)).await;
+    Ok(())
+  });
+  (go, play)
+}
+
+#[tokio::test]
+async fn delegate_lets_six_helpers_work_at_a_time() {
+  let (go, scenes): (Vec<_>, Vec<_>) = (1..=8).map(|number| once_let_go(format!("said by {number}"))).unzip();
+  let mut go: VecDeque<_> = go.into();
+  let mut chat = Chat::new(scenes);
+  let mut works = VecDeque::new();
+  for number in 1..=8 {
+    works.push_back(chat.begin("Look."));
+    assert!(matches!(chat.next().await, (helper, HelperNews::Begun { .. }) if helper == number));
+    if number > MOST_AT_WORK as u32 {
+      assert_eq!(chat.next().await, (number, HelperNews::Stage(Stage::WaitsForPlace)));
     }
-  })
-  .await;
-  for _ in 0..100 {
-    tokio::task::yield_now().await;
   }
-  assert!(chat.told().is_empty());
-  go.send(()).unwrap();
-  assert!(succeeds(in_time(first).await.unwrap()).ends_with("first"));
-  assert!(succeeds(in_time(second).await.unwrap()).ends_with("second"));
-  let told = chat.told();
-  let numbers: Vec<_> = told.iter().map(|news| news.helper).collect();
-  assert_eq!(numbers, [1, 1, 2, 2, 2, 2]);
-  assert_eq!(told[1].what, HelperNews::Ended(Ended::Done));
+  assert_eq!(chat.codex.turns.lock().unwrap().len(), MOST_AT_WORK);
+  // The one that waits longest is the next, whoever is done.
+  for number in 7..=8 {
+    go.pop_front().unwrap().send(()).unwrap();
+    let answer = succeeds(in_time(works.pop_front().unwrap()).await.unwrap());
+    assert!(answer.ends_with(&format!("said by {}", number - 6)), "{answer}");
+    assert_eq!(chat.end_of(number - 6).await, Ended::Done);
+    assert_eq!(chat.next().await, (number, HelperNews::Stage(Stage::Works)));
+  }
+  go.into_iter().for_each(|go| go.send(()).unwrap());
+  let mut had_to_wait = 0;
+  for work in works {
+    let answer = succeeds(in_time(work).await.unwrap());
+    had_to_wait += answer
+      .matches(" It had to wait for a place, for 6 others worked.")
+      .count();
+  }
+  assert_eq!(had_to_wait, 2);
 }
 
 fn asks() -> Scene {
@@ -813,30 +842,33 @@ async fn delegate_ends_the_helper_with_the_turn_that_wanted_it() {
 
 #[tokio::test]
 async fn delegate_never_begins_a_helper_nobody_waits_for() {
-  let mut chat = Chat::new([asks()]);
-  let first = chat.begin("One.");
-  let question = in_time(chat.questions.recv()).await;
-  let second = chat.begin("Two.");
-  in_time(async {
-    while chat.log().iter().filter(|record| record.tool == "delegate").count() < 2 {
-      tokio::task::yield_now().await;
-    }
-  })
-  .await;
-  second.abort();
-  assert!(in_time(second).await.unwrap_err().is_cancelled());
-  drop(question);
-  succeeds(in_time(first).await.unwrap());
-  assert!(chat.told().iter().all(|news| news.helper == 1));
+  let mut chat = Chat::new((0..MOST_AT_WORK).map(|_| asks()));
+  let mut works = Vec::new();
+  let mut questions = Vec::new();
+  for _ in 0..MOST_AT_WORK {
+    works.push(chat.begin("Ask."));
+    questions.push(in_time(chat.questions.recv()).await);
+  }
+  let last = MOST_AT_WORK as u32 + 1;
+  let given_up = chat.begin("Too late.");
+  while chat.next().await != (last, HelperNews::Stage(Stage::WaitsForPlace)) {}
+  given_up.abort();
+  assert!(in_time(given_up).await.unwrap_err().is_cancelled());
+  assert_eq!(chat.end_of(last).await, Ended::Stopped);
+  drop(questions);
+  for work in works {
+    succeeds(in_time(work).await.unwrap());
+  }
+  assert_eq!(chat.codex.turns.lock().unwrap().len(), MOST_AT_WORK);
 }
 
 #[tokio::test]
 async fn delegate_says_when_the_person_stopped_the_helper() {
   let mut chat = Chat::new([asks()]);
-  chat.helpers.stop(1);
+  in_time(chat.helpers.stop(1)).await;
   let work = chat.begin("Ask.");
   let _question = in_time(chat.questions.recv()).await;
-  chat.helpers.stop(1);
+  in_time(chat.helpers.stop(1)).await;
   let answer = in_time(work).await.unwrap();
   refused(
     answer.clone(),
@@ -855,7 +887,7 @@ async fn delegate_says_when_a_change_was_under_way_as_the_helper_was_stopped() {
   })]);
   let work = chat.begin("Make it two.");
   in_time(chat.reached.recv()).await.unwrap();
-  chat.helpers.stop(1);
+  in_time(chat.helpers.stop(1)).await;
   refused(
     in_time(work).await.unwrap(),
     "It changed no files. It ended while it was about to change files; look whether that was done.",
@@ -877,7 +909,7 @@ async fn delegate_says_only_that_a_command_ran_as_the_helper_was_stopped() {
   })]);
   let work = chat.begin("Format it.");
   in_time(chat.reached.recv()).await.unwrap();
-  chat.helpers.stop(1);
+  in_time(chat.helpers.stop(1)).await;
   refused(
     in_time(work).await.unwrap(),
     "It changed no files. It also used commands or the user's servers, and those may have changed more. Do not give",
@@ -908,7 +940,7 @@ async fn delegate_says_when_a_helper_may_not_remember_the_task() {
   let door = chat.door.clone();
   let work = tokio::spawn(async move { door.call("Claude Code", call("delegate", go_on(1, "Two."))).await });
   while !matches!(chat.next().await, (1, HelperNews::Step(Step::Session(_)))) {}
-  chat.helpers.stop(1);
+  in_time(chat.helpers.stop(1)).await;
   refused(in_time(work).await.unwrap(), AGAIN);
 
   let answer = chat.give(go_on(1, "Two.")).await;

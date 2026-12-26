@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use futures_util::future::{BoxFuture, join_all};
+use futures_util::future::{BoxFuture, join, join_all};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
@@ -29,6 +29,7 @@ use crate::mcp::Servers;
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::delegate::Delegate;
+use crate::tools::helpers::ListHelpers;
 use crate::tools::present_plan::PresentPlan;
 use crate::tools::schedule::Schedule;
 use crate::tools::tool::{Shelf, Tool};
@@ -119,6 +120,7 @@ struct NotForHelpers {
   present_plan: Arc<dyn Tool>,
   schedule: Arc<dyn Tool>,
   delegate: Arc<dyn Tool>,
+  list_helpers: Arc<dyn Tool>,
   delegates: AtomicBool,
 }
 
@@ -126,7 +128,7 @@ impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
     let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
     if self.delegates.load(Ordering::Relaxed) {
-      tools.push(self.delegate.clone());
+      tools.extend([self.delegate.clone(), self.list_helpers.clone()]);
     }
     tools
   }
@@ -139,7 +141,11 @@ impl Room {
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
     let answering = Arc::downgrade(&chat);
-    let works = move || answering.upgrade().is_some_and(|chat| chat.is_answering());
+    let works = move || {
+      answering
+        .upgrade()
+        .is_some_and(|chat| chat.is_answering() || chat.has_helpers_at_work())
+    };
     let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
@@ -153,16 +159,20 @@ impl Room {
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
     let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
+    let cut_off = chat.cut_off_helpers().into_iter();
+    let looked_at = join_all(cut_off.map(|helper| kit.looks_at(helper))).await;
+    looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
+      list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
       delegates: AtomicBool::new(false),
     });
     Ok(Arc::new(Self {
       chat,
       helpers,
-      door: Arc::new(Door::new(kit.desk.clone(), kit.shelves(Some(not_for_helpers.clone())))),
+      door: Arc::new(Door::new(kit.desk.clone(), kit.shelves(not_for_helpers.clone()))),
       not_for_helpers,
       beginning: Mutex::default(),
       mode: Arc::default(),
@@ -371,6 +381,9 @@ impl Room {
   /// What a stopped helper still says, or a call that was changing files, would otherwise come into the chat behind what
   /// it belongs to.
   async fn settles(&self) -> Result<(), Refusal> {
+    if self.helpers.go_on() {
+      return Err(of_chat(ChatError::Working));
+    }
     let last = async {
       self.helpers.idle().await;
       self.kit.desk.unchanging().await;
@@ -411,7 +424,7 @@ impl Room {
     let delegates = &self.not_for_helpers.delegates;
     delegates.store(settings.general.delegation, Ordering::Relaxed);
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
-    let instructions = self.kit.instructions(agent.clone(), offered, false).await?;
+    let instructions = self.kit.instructions(agent.clone(), offered).await?;
     Ok(Answerer {
       agent,
       name,
@@ -475,10 +488,38 @@ impl Room {
     }
   }
 
+  /// The agent and every helper, with the commands that those have started. What the agent has in the background goes on.
+  pub async fn stop(&self) {
+    self.helpers.are_about_to_be_stopped();
+    // The agent first, or it would hear that its helpers are stopped and could begin others.
+    join(self.chat.stop(), self.helpers.stop_all()).await;
+    // One that was given its task at that moment.
+    self.helpers.stop_all().await;
+  }
+
+  pub async fn stop_helper(&self, helper: u32) {
+    self.helpers.stop(helper).await;
+  }
+
+  pub async fn go_on_helper(&self, helper: u32, with: Option<&With>) -> Result<(), Refusal> {
+    if let Some(with) = with {
+      let by = begun(&self.kit.settings(), with)?;
+      if self.helpers.agent_of(helper).is_some_and(|agent| agent != by.agent) {
+        return Err(refused(told!("helper.of_another_agent", agent = by.agent)));
+      }
+    }
+    if !self.chat.is_answering() {
+      self.kit.renew().await?;
+    }
+    self.helpers.clone().give_again(helper, with.cloned()).await?;
+    self.chat.hears_the_person();
+    Ok(())
+  }
+
   pub async fn stop_all(&self) {
     // A message that is just being taken would begin its turn behind our back.
     let _no_other = self.beginning.lock().await;
-    self.chat.stop().await;
+    self.stop().await;
     self.helpers.idle().await;
     let tasks = self.running();
     join_all(tasks.iter().map(|task| self.tasks().stop(*task))).await;
@@ -490,7 +531,7 @@ impl Room {
   pub fn works(&self) -> bool {
     // The tasks first: what they tell shows in the chat before they are done with it.
     let tasks_work = !self.running().is_empty() || self.tasks().are_about_to_wake();
-    tasks_work || self.beginning.try_lock().is_err() || self.chat.works()
+    tasks_work || self.helpers.work() || self.beginning.try_lock().is_err() || self.chat.works()
   }
 
   fn running(&self) -> Vec<u32> {
@@ -539,8 +580,9 @@ fn is_stricter(mode: Mode, than: Mode) -> bool {
 }
 
 impl Drop for Room {
-  /// The first look at each of these tells it to end already. The helper goes with the call that wanted it.
+  /// The first look at each of these tells it to end already.
   fn drop(&mut self) {
+    self.helpers.end_all();
     let _ = self.chat.stop().now_or_never();
     for task in self.running() {
       let _ = self.tasks().stop(task).now_or_never();

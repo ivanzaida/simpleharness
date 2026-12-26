@@ -1,56 +1,129 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::mem;
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::Begun;
+use simpleharness_link::helper::{Left, MOST_AT_WORK, OfHelper, Stage, Stopper, Terms};
+use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::take_back;
 pub use simpleharness_link::turn::{Helped, HelperNews};
-use tokio::sync::mpsc;
+use simpleharness_link::worktree::WorktreeId;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{self, Agent, Turn};
-use crate::conversation::{CutOff, Forgotten, MailOfHelpers, beginning};
+use crate::agent::{self, Agent, Part, Turn};
+use crate::conversation::{Again, CutOff, Forgotten, MailOfHelpers, Retold, beginning};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
+use crate::skills::roles::RoleFile;
+use crate::tasks::now;
 use crate::tools::delegate::NAME;
+use crate::tools::helpers::NAME as LIST;
+use crate::tools::plan_first;
 use crate::tools::tool::{Answer, Shelf};
 use crate::tools::{Desk, find_tools};
+use crate::worktrees::table::Row;
+use rights::Rights;
 use watched::Watched;
 use words::{MOST_OF_BEGINNING, MOST_OF_END, local_time};
 
+pub(crate) mod rights;
 mod watched;
 pub(crate) mod words;
 
 const LONGEST_NAME: usize = 40;
+const GIVEN_UP: &str = "The call was given up.";
+/// Git can take long in a large worktree, and somebody waits to hear that the helper is done.
+const LONGEST_LOOK: Duration = Duration::from_secs(20);
+const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
 
 pub trait Staff: Send + Sync + 'static {
   /// Asked with every request to a model, so it has to answer at once.
   fn agents(&self) -> Vec<String>;
 
-  /// The error is a whole sentence for the model.
-  fn equip<'a>(&'a self, agent: &'a str) -> BoxFuture<'a, Result<Equipment, String>>;
+  /// Like [`Self::agents`].
+  fn roles(&self) -> Vec<(String, String)> {
+    Vec::new()
+  }
+
+  /// It reads the file of the role, so it may block. The error is for the model, like the others here.
+  fn role(&self, _name: &str) -> Result<RoleFile, String> {
+    Err("There are no roles here. Leave out `role`.".into())
+  }
+
+  /// Without `with` it is the account that is set first for this agent.
+  fn seat<'a>(&'a self, agent: &'a str, with: Option<&'a With>) -> BoxFuture<'a, Result<Seat, String>>;
+
+  /// `before` is the desk that this helper had the last time.
+  fn equip<'a>(
+    &'a self,
+    seat: &'a Seat,
+    terms: &'a Terms,
+    before: Option<Arc<Desk>>,
+  ) -> BoxFuture<'a, Result<Equipment, String>>;
+
+  fn grounds(&self) -> Option<&dyn Grounds> {
+    None
+  }
+
+  /// In the background as well.
+  fn end_commands_of<'a>(&'a self, _helpers: &'a BTreeSet<u32>) -> BoxFuture<'a, ()> {
+    Box::pin(async {})
+  }
+}
+
+pub trait Grounds: Send + Sync {
+  fn wanted(&self) -> BoxFuture<'_, Result<Row, String>>;
+
+  fn give(&self, helper: u32, wanted: Row) -> BoxFuture<'_, Result<WorktreeId, String>>;
+
+  fn has_to_make(&self, worktree: WorktreeId) -> BoxFuture<'_, bool>;
+
+  /// Not if the person has removed it. One that is still to be made is no reason to refuse.
+  fn is_usable(&self, worktree: WorktreeId) -> BoxFuture<'_, Result<(), String>>;
+
+  /// `None` if it was given up. Then nothing of it is left, and it can be made another time.
+  fn make<'a>(
+    &'a self,
+    worktree: WorktreeId,
+    name: &'a str,
+    given_up: &'a CancellationToken,
+  ) -> BoxFuture<'a, Option<Result<(), Told>>>;
+
+  fn left(&self, worktree: WorktreeId) -> BoxFuture<'_, Option<Left>>;
+}
+
+pub struct Seat {
+  pub agent: Arc<dyn Agent>,
+  pub account: String,
+  pub model: Option<String>,
+  pub effort: Option<String>,
 }
 
 pub struct Equipment {
-  pub agent: Arc<dyn Agent>,
-  pub account: String,
   pub shelves: Vec<Arc<dyn Shelf>>,
   pub instructions: String,
-  pub model: Option<String>,
-  pub effort: Option<String>,
+  /// `None` for the desk and the folder of the chat.
+  pub own: Option<(Arc<Desk>, PathBuf)>,
 }
 
 pub struct Helpers {
   desk: Arc<Desk>,
   staff: Arc<dyn Staff>,
   news: mpsc::Sender<Helped>,
-  alone: Arc<tokio::sync::Mutex<()>>,
+  places: Arc<Semaphore>,
   known: Mutex<BTreeMap<u32, Helper>>,
+  at_work: watch::Sender<BTreeSet<u32>>,
   mail: Option<MailOfHelpers>,
+  /// By the hash of the file, for another one has something else to say.
+  told_of_roles: Mutex<HashSet<String>>,
 }
 
 /// It has to hear all that the helpers of a chat have ever sent, or a number would be given twice.
@@ -60,11 +133,32 @@ pub struct Past(BTreeMap<u32, Helper>);
 struct Helper {
   agent: String,
   name: String,
+  terms: Terms,
+  /// The one that the session belongs to.
+  account: String,
   session: Option<String>,
+  /// Only from then on an agent has surely kept its last task: a session alone can be that of an earlier one.
+  has_begun: bool,
   cut_off: CutOff,
   /// `None` also for one that worked before the runner was started.
   tools: Option<Arc<Watched>>,
+  ended: Option<Ended>,
+  works: Option<Works>,
+  /// Somebody removes its worktree or makes it anew.
+  is_held: bool,
+}
+
+struct Works {
   stop: CancellationToken,
+  since: u64,
+  stage: Stage,
+  stopped_by: Option<StoppedBy>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StoppedBy {
+  Person,
+  Agent,
 }
 
 pub(crate) struct Order {
@@ -75,26 +169,84 @@ pub(crate) struct Order {
   pub call: String,
   pub workspace: PathBuf,
   pub helper_of: String,
+  pub from_account: Option<String>,
+  pub in_background: bool,
+  pub wants_worktree: bool,
+  pub read_only: Option<bool>,
+  pub role: Option<RoleFile>,
+  pub from: GivenBy,
+}
+
+pub(crate) enum GivenBy {
+  Agent,
+  /// It goes on with the task that it had.
+  Person {
+    with: Option<With>,
+  },
+}
+
+struct Ready {
+  seat: Seat,
+  wanted: Option<Row>,
+  task: String,
+  prompt: String,
+  parts: Vec<Part>,
+  session: Option<String>,
 }
 
 struct Entered {
   number: u32,
+  is_new: bool,
   name: String,
-  session: Option<String>,
-  cut_off: CutOff,
-  tools: Arc<Watched>,
+  terms: Terms,
+  before: Option<Arc<Desk>>,
+}
+
+/// Until its end is told.
+struct AtWork<'a> {
+  helpers: &'a Helpers,
+  number: u32,
+}
+
+impl Drop for AtWork<'_> {
+  fn drop(&mut self) {
+    if let Some(helper) = self.helpers.known().get_mut(&self.number) {
+      helper.works = None;
+    }
+    self
+      .helpers
+      .at_work
+      .send_modify(|at_work| _ = at_work.remove(&self.number));
+  }
+}
+
+/// Until it is dropped the helper gets no task.
+pub(crate) struct Held {
+  helpers: Arc<Helpers>,
+  number: u32,
+}
+
+impl Drop for Held {
+  fn drop(&mut self) {
+    if let Some(helper) = self.helpers.known().get_mut(&self.number) {
+      helper.is_held = false;
+    }
+  }
 }
 
 impl Helpers {
-  /// `news` has to be received also after the turn: the end of a helper stopped with it can come a moment later.
+  /// `news` has to be received also after the turn: a helper can go on after it, and the end of one that was stopped with it can come
+  /// a moment later.
   pub fn new(desk: Arc<Desk>, staff: Arc<dyn Staff>, news: mpsc::Sender<Helped>, Past(known): Past) -> Self {
     Self {
       desk,
       staff,
       news,
-      alone: Arc::default(),
+      places: Arc::new(Semaphore::new(MOST_AT_WORK)),
       known: Mutex::new(known),
+      at_work: watch::Sender::default(),
       mail: None,
+      told_of_roles: Mutex::default(),
     }
   }
 
@@ -105,14 +257,88 @@ impl Helpers {
     }
   }
 
-  pub fn stop(&self, helper: u32) {
-    if let Some(helper) = self.known().get(&helper) {
-      helper.stop.cancel();
+  /// With all that it has started. Comes back when all of it is over. `false` if it was not at work.
+  pub async fn stop(&self, helper: u32) -> bool {
+    self.stopped(&|number| number == helper, StoppedBy::Person).await
+  }
+
+  /// Whatever they do: also those that wait, and those whose worktree is just being made.
+  pub async fn stop_all(&self) {
+    self.stopped(&|_| true, StoppedBy::Person).await;
+  }
+
+  /// For whoever stops the turn first, with which some of them end by themselves.
+  pub(crate) fn are_about_to_be_stopped(&self) {
+    for works in self.known().values_mut().filter_map(|helper| helper.works.as_mut()) {
+      works.stopped_by.get_or_insert(StoppedBy::Person);
     }
   }
 
+  /// It asks all of them to end before it is first waited for.
+  pub(crate) fn end_all(&self) {
+    self.cancel(&|_| true, StoppedBy::Person);
+  }
+
+  fn cancel(&self, which: &(dyn Fn(u32) -> bool + Sync), by: StoppedBy) -> BTreeSet<u32> {
+    let mut known = self.known();
+    let wanted = known.iter_mut().filter(|(number, _)| which(**number));
+    let wanted = wanted.filter_map(|(number, helper)| Some((*number, helper.works.as_mut()?)));
+    let cancelled = wanted.map(|(number, works)| {
+      works.stopped_by.get_or_insert(by);
+      works.stop.cancel();
+      number
+    });
+    cancelled.collect()
+  }
+
+  async fn stopped(&self, which: &(dyn Fn(u32) -> bool + Sync), by: StoppedBy) -> bool {
+    let stopped = self.cancel(which, by);
+    self.until_over(&stopped).await;
+    // Only now, for until then one of them could have started another.
+    self.staff.end_commands_of(&stopped).await;
+    !stopped.is_empty()
+  }
+
+  async fn until_over(&self, helpers: &BTreeSet<u32>) {
+    let mut at_work = self.at_work.subscribe();
+    // It cannot fail: we hold the sender.
+    let _ = at_work.wait_for(|at_work| at_work.is_disjoint(helpers)).await;
+  }
+
   pub(crate) async fn idle(&self) {
-    drop(self.alone.lock().await);
+    let mut at_work = self.at_work.subscribe();
+    let _ = at_work.wait_for(BTreeSet::is_empty).await;
+  }
+
+  pub(crate) fn work(&self) -> bool {
+    !self.at_work.borrow().is_empty()
+  }
+
+  /// One that was told to end is no reason to refuse something, only to wait for it.
+  pub(crate) fn go_on(&self) -> bool {
+    let known = self.known();
+    let mut works = known.values().filter_map(|helper| helper.works.as_ref());
+    works.any(|works| !works.stop.is_cancelled())
+  }
+
+  pub(crate) fn agent_of(&self, helper: u32) -> Option<String> {
+    self.known().get(&helper).map(|helper| helper.agent.clone())
+  }
+
+  pub(crate) fn is_at_work(&self, helper: u32) -> bool {
+    self.at_work.borrow().contains(&helper)
+  }
+
+  /// `None` while it works.
+  pub(crate) fn hold(self: &Arc<Self>, number: u32) -> Option<Held> {
+    if let Some(helper) = self.known().get_mut(&number) {
+      if helper.works.is_some() || helper.is_held {
+        return None;
+      }
+      helper.is_held = true;
+    }
+    let helpers = self.clone();
+    Some(Held { helpers, number })
   }
 
   pub(crate) fn forget(&self, forgotten: &Forgotten) {
@@ -120,7 +346,13 @@ impl Helpers {
     known.retain(|helper, _| !forgotten.gone.contains(helper));
     for number in &forgotten.still_there {
       if let Some(helper) = known.get_mut(number) {
-        *helper = Helper::new(&helper.agent, &helper.name);
+        // What it has done since is gone, and it is told the rest of its conversation if it goes on.
+        *helper = Helper {
+          terms: helper.terms.clone(),
+          account: helper.account.clone(),
+          ended: Some(Ended::Stopped),
+          ..Helper::new(&helper.agent, &helper.name)
+        };
       }
     }
   }
@@ -129,121 +361,519 @@ impl Helpers {
     self.staff.agents()
   }
 
-  pub(crate) fn check(&self, agent: &str, helper: Option<u32>) -> Result<(), String> {
+  pub(crate) fn roles(&self) -> Vec<(String, String)> {
+    self.staff.roles()
+  }
+
+  pub(crate) fn role(&self, name: &str) -> Result<RoleFile, String> {
+    self.staff.role(name)
+  }
+
+  pub(crate) fn check(&self, order: &Order) -> Result<(), String> {
     let agents = self.agents();
     if agents.is_empty() {
       return Err("No agent can be given work now. Do the task yourself.".into());
     }
-    if !agents.iter().any(|name| name == agent) {
+    if !agents.contains(&order.agent) {
       return Err(format!(
         "There is no such agent. `agent` has to be one of {}.",
         listed(&agents)
       ));
     }
-    if let Some(number) = helper {
-      let known = self.known();
-      let Some(helper) = known.get(&number) else {
-        return Err(format!(
-          "There is no helper {number} in this conversation. Leave out `helper` to give the task to a new one."
-        ));
-      };
-      if helper.agent != agent {
-        return Err(format!(
-          "Helper {number} is `{}`. Give that as `agent`, or leave out `helper` for a new one.",
-          helper.agent
-        ));
-      }
-      if helper.session.is_none() {
-        return Err(format!(
-          "Helper {number} did not come far enough to go on. Leave out `helper`, and give the whole task to a new one."
-        ));
-      }
+    if order.wants_worktree && self.desk.approval().wants_plan() {
+      return Err(plan_first::REFUSED.into());
+    }
+    match order.helper {
+      Some(number) => self.can_go_on(number, order),
+      None => Ok(()),
+    }
+  }
+
+  fn can_go_on(&self, number: u32, order: &Order) -> Result<(), String> {
+    let known = self.known();
+    let Some(helper) = known.get(&number) else {
+      return Err(format!(
+        "There is no helper {number} in this conversation. Leave out `helper` to give the task to a new one."
+      ));
+    };
+    if helper.agent != order.agent {
+      return Err(format!(
+        "Helper {number} is `{}`. Give that as `agent`, or leave out `helper` for a new one.",
+        helper.agent
+      ));
+    }
+    helper.is_free(number)?;
+    if helper.session.is_none() && self.mail.is_none() {
+      return Err(format!(
+        "Helper {number} did not come far enough to go on. Leave out `helper`, and give the whole task to a new one."
+      ));
+    }
+    let terms = &helper.terms;
+    let own_role = terms.role.as_ref().map(|role| &role.name);
+    let keeps = |what: &str| {
+      Err(format!(
+        "Helper {number} keeps {what}. For another one give the task to a new helper."
+      ))
+    };
+    if order
+      .role
+      .as_ref()
+      .is_some_and(|wanted| Some(&wanted.role.name) != own_role)
+    {
+      return keeps(&match own_role {
+        Some(name) => format!("its role, `{name}`"),
+        None => "what it was at first, without a role".into(),
+      });
+    }
+    if order.wants_worktree && terms.worktree.is_none() {
+      return keeps("working in your folder");
+    }
+    if order.read_only == Some(false) && terms.read_only {
+      return keeps("to what it could do at first, which is only to read");
     }
     Ok(())
   }
 
-  /// Dropping the future stops the helper with all it started.
+  /// If it is dropped, the helper is stopped with all that it has started, but for one that works in the background already.
   pub(crate) async fn give(self: Arc<Self>, order: Order) -> Result<Answer, String> {
-    let alone = self.alone.clone().lock_owned().await;
-    let stop = CancellationToken::new();
-    let _stopped_with_this = stop.clone().drop_guard();
-    // On a task of its own, so that its end is told also when nobody waits for its answer any more, and the next one
-    // begins only after that.
-    let work = tokio::spawn(async move {
-      let answer = self.work(order, stop).await;
-      drop(alone);
-      answer
-    });
+    let nobody_waits = CancellationToken::new();
+    let waits = nobody_waits.clone().drop_guard();
+    let (tell, has_begun) = oneshot::channel();
+    let in_background = order.in_background;
+    // On a task of its own, so that its end is told also when nobody waits for its answer any more.
+    let work = tokio::spawn(self.work_on(order, nobody_waits, tell));
+    if in_background && let Ok(begun) = has_begun.await {
+      waits.disarm();
+      return Ok(begun);
+    }
     work.await.unwrap_or_else(|error| {
       tracing::error!(%error, "a helper broke");
       Err("The helper broke because of a fault in simpleharness. Tell the user, and do the task yourself.".into())
     })
   }
 
-  async fn work(&self, order: Order, stop: CancellationToken) -> Result<Answer, String> {
-    let equipment = tokio::select! {
-      biased;
-      () = stop.cancelled() => return Err("The call was given up.".into()),
-      equipment = self.staff.equip(&order.agent) => equipment,
+  /// The person lets it go on with the task that it had, or begin with it. Comes back once it does.
+  pub(crate) async fn give_again(self: Arc<Self>, number: u32, with: Option<With>) -> Result<(), Refusal> {
+    let refused = |told: Told| Refusal {
+      kind: FailureKind::Other,
+      told: told.whole(),
     };
-    let Equipment {
-      agent,
-      account,
-      shelves,
-      instructions,
-      model,
-      effort,
-    } = equipment.map_err(|why| {
-      format!(
-        "`{}` cannot begin: {why} {}",
-        order.agent,
-        self.instead_of(&order.agent)
-      )
-    })?;
-    let Entered {
-      number,
-      name,
-      session,
-      cut_off,
-      tools,
-    } = self.enter(&order, shelves, &account, stop.clone());
-    let begun = HelperNews::Begun {
-      by: Begun {
-        agent: order.agent.clone(),
-        account,
-        model: model.clone(),
-        effort: effort.clone(),
-      },
-      name,
-      task: order.task.clone(),
-      call: order.call,
-      terms: Default::default(),
+    let order = {
+      let known = self.known();
+      let helper = known.get(&number).ok_or_else(|| refused(told!("helper.gone")))?;
+      if helper.is_free(number).is_err() {
+        return Err(refused(told!("helper.works", name = &helper.name)));
+      }
+      if helper.ended == Some(Ended::Done) {
+        return Err(refused(told!("helper.done", name = &helper.name)));
+      }
+      let Some(works_for) = helper.terms.works_for.clone() else {
+        return Err(refused(told!("helper.of_older_version", name = &helper.name)));
+      };
+      Order {
+        agent: helper.agent.clone(),
+        name: None,
+        task: String::new(),
+        helper: Some(number),
+        call: String::new(),
+        workspace: self.desk.folder(),
+        helper_of: works_for.agent,
+        from_account: Some(works_for.account),
+        in_background: true,
+        wants_worktree: false,
+        read_only: None,
+        role: None,
+        from: GivenBy::Person { with },
+      }
     };
-    tell(&self.news, number, begun).await;
+    self.give(order).await.map(drop).map_err(|why| refused(Told::said(why)))
+  }
 
-    let prompt = match agent.keeps_what_was_cut_off() {
-      true => order.task,
-      false => cut_off.told_before(order.task),
+  async fn work_on(
+    self: Arc<Self>,
+    order: Order,
+    nobody_waits: CancellationToken,
+    has_begun: oneshot::Sender<Answer>,
+  ) -> Result<Answer, String> {
+    let Some(ready) = nobody_waits.run_until_cancelled(self.ready(&order)).await else {
+      return Err(GIVEN_UP.into());
     };
+    let mut ready = ready?;
+    let stop = match order.in_background {
+      true => CancellationToken::new(),
+      false => nobody_waits.child_token(),
+    };
+    let mut entered = self.enter(&order, &ready.seat, stop.clone(), &nobody_waits)?;
+    let number = entered.number;
+    let _at_work = AtWork { helpers: &self, number };
+    let place = self.places.clone().try_acquire_owned().ok();
+    if let (Some(wanted), Some(grounds)) = (ready.wanted.take(), self.staff.grounds()) {
+      match grounds.give(number, wanted).await {
+        Ok(worktree) => {
+          entered.terms.worktree = Some(worktree);
+          self.change(number, |helper| helper.terms.worktree = Some(worktree));
+        }
+        Err(why) => {
+          self.known().remove(&number);
+          return Err(why);
+        }
+      }
+    }
+    let begun = now();
+    let by = Begun {
+      agent: order.agent.clone(),
+      account: ready.seat.account.clone(),
+      model: ready.seat.model.clone(),
+      effort: ready.seat.effort.clone(),
+    };
+    let begins = HelperNews::Begun {
+      by: by.clone(),
+      name: entered.name.clone(),
+      task: ready.task.clone(),
+      call: order.call.clone(),
+      terms: entered.terms.clone().into(),
+    };
+    self.tell(number, begins).await;
+    let beside = Beside {
+      had_to_wait: place.is_none(),
+      not_followed: self.not_followed(&order),
+      left: None,
+    };
+    if order.in_background {
+      let _ = has_begun.send(beside.of_one_that_has_begun(&entered).into());
+    }
+
+    let mut said = Said::default();
+    let work = self.run(&entered, &order, ready, place, &stop, &mut said);
+    let ended = unbroken(number, work).await;
+    let left = self.left(&entered, &ended).await;
+    let stopped_by = self
+      .known()
+      .get(&number)
+      .and_then(|helper| helper.works.as_ref()?.stopped_by);
+    let stopper = match (&ended, stopped_by) {
+      (Ended::Stopped, Some(StoppedBy::Agent)) => Some(Stopper::Agent),
+      (Ended::Stopped, None) => self
+        .mail
+        .as_ref()
+        .and_then(|mail| (!mail.is_stopped()).then_some(Stopper::EndOfTurn)),
+      _ => None,
+    };
+    if let Some(stopper) = stopper {
+      self.tell(number, HelperNews::StoppedBy(stopper)).await;
+    }
+    let tools = self.known().get(&number).and_then(|helper| helper.tools.clone());
+    let has_no_answer = order.in_background || nobody_waits.is_cancelled();
+    if has_no_answer
+      && stopper != Some(Stopper::Agent)
+      && let (Some(mail), Some(to)) = (&self.mail, &entered.terms.works_for)
+    {
+      let (changed, may_have_changed_more) = tools.as_ref().map(|tools| tools.changed()).unwrap_or_default();
+      let of = OfHelper {
+        helper: number,
+        name: entered.name.clone(),
+        by,
+        call: order.call.clone(),
+        begun,
+        at: now(),
+        ended: ended.clone(),
+        stopped_by: stopper,
+        left: left.clone().map(Box::new),
+        changed,
+        may_have_changed_more,
+        said: cut(said.last.trim()),
+      };
+      mail.leaves(to.clone(), of);
+    }
+    self.tell(number, HelperNews::Ended(ended.clone())).await;
+    let did = tools.map_or_else(|| "It changed no files.".to_owned(), |tools| tools.did());
+    let beside = Beside { left, ..beside };
+    self.answer(number, &order.agent, ended, stopped_by, &said, &did, &beside)
+  }
+
+  /// All that can be refused before anybody has heard of the helper.
+  async fn ready(&self, order: &Order) -> Result<Ready, String> {
+    let known = order.helper.and_then(|number| {
+      let known = self.known();
+      let helper = known.get(&number)?;
+      Some((
+        number,
+        helper.account.clone(),
+        helper.session.clone(),
+        helper.has_begun,
+        helper.cut_off.clone(),
+        helper.terms.clone(),
+      ))
+    });
+    if let Some((.., terms)) = &known
+      && let (Some(worktree), Some(grounds)) = (terms.worktree, self.staff.grounds())
+    {
+      grounds.is_usable(worktree).await?;
+    }
+    let own_account = known.as_ref().map(|(_, account, ..)| With {
+      account: account.clone(),
+      model: None,
+      effort: None,
+    });
+    let (is_from_person, with) = match &order.from {
+      GivenBy::Agent => (false, own_account),
+      GivenBy::Person { with } => (true, with.clone().or(own_account)),
+    };
+    let seat = self
+      .staff
+      .seat(&order.agent, with.as_ref())
+      .await
+      .map_err(|why| match is_from_person {
+        true => why,
+        false => format!(
+          "`{}` cannot begin: {why} {}",
+          order.agent,
+          self.instead_of(&order.agent)
+        ),
+      })?;
+    let keeps = seat.agent.keeps_what_was_cut_off();
+    let Some((number, account, session, has_begun, cut_off, terms)) = known else {
+      let wanted = match (order.wants_worktree, self.staff.grounds()) {
+        (false, _) => None,
+        (true, Some(grounds)) => Some(grounds.wanted().await?),
+        (true, None) => return Err("There are no worktrees here. Leave out `worktree`.".into()),
+      };
+      let prompt = match &order.role {
+        Some(role) => with_role(&role.text, &order.task),
+        None => order.task.clone(),
+      };
+      return Ok(Ready {
+        seat,
+        wanted,
+        task: order.task.clone(),
+        prompt,
+        parts: Vec::new(),
+        session: None,
+      });
+    };
+    let session = session.filter(|_| account == seat.account);
+    let told = |prompt: String| match keeps {
+      true => prompt,
+      false => cut_off.clone().told_before(prompt),
+    };
+    if session.is_some() && !is_from_person {
+      return Ok(Ready {
+        prompt: told(order.task.clone()),
+        seat,
+        wanted: None,
+        task: order.task.clone(),
+        parts: Vec::new(),
+        session,
+      });
+    }
+    let Some(mail) = &self.mail else {
+      return Err("This conversation is closed.".into());
+    };
+    let again = Again {
+      helper: number,
+      agent: order.agent.clone(),
+      account: seat.account.clone(),
+      has_its_own: session.is_some(),
+      keeps_what_was_cut_off: keeps,
+      message: (!is_from_person).then(|| order.task.clone()),
+    };
+    let Retold { task, mut parts } = mail
+      .retold(again)
+      .await
+      .map_err(|error| error.told().whole().sentence)?;
+    if session.is_some() && !has_begun {
+      return Ok(Ready {
+        prompt: told(task.clone()),
+        seat,
+        wanted: None,
+        task,
+        parts: Vec::new(),
+        session,
+      });
+    }
+    // Its conversation began with the text of its role, and it has none any more.
+    if session.is_none()
+      && let Some(role) = terms.role
+      && let Some(first) = parts.first_mut()
+    {
+      let staff = self.staff.clone();
+      let read = tokio::task::spawn_blocking(move || staff.role(&role.name)).await;
+      let role = read.unwrap_or_else(|error| Err(error.to_string()))?;
+      first.text = match first.text == task {
+        true => with_role(&role.text, &task),
+        false => format!("{}\n\n{}", role.text.trim(), first.text),
+      };
+    }
+    let texts: Vec<_> = parts.iter().map(|part| part.text.as_str()).collect();
+    Ok(Ready {
+      prompt: texts.join("\n\n"),
+      seat,
+      wanted: None,
+      task: match is_from_person {
+        true => task,
+        false => order.task.clone(),
+      },
+      parts,
+      session,
+    })
+  }
+
+  fn enter(
+    &self,
+    order: &Order,
+    seat: &Seat,
+    stop: CancellationToken,
+    nobody_waits: &CancellationToken,
+  ) -> Result<Entered, String> {
+    let works_for = self.mail.as_ref().and_then(|mail| mail.works_for(&order.helper_of));
+    let works_for = works_for.unwrap_or_else(|| Begun {
+      agent: order.helper_of.clone(),
+      account: order.from_account.clone().unwrap_or_default(),
+      model: None,
+      effort: None,
+    });
+    let mut known = self.known();
+    // With the lock, so that whoever stops all of them either finds this one or was here before it.
+    if nobody_waits.is_cancelled() {
+      return Err(GIVEN_UP.into());
+    }
+    let is_new = order.helper.is_none();
+    let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
+    let number = order.helper.unwrap_or(next);
+    if is_new {
+      let short = |text: &str| beginning(text, LONGEST_NAME);
+      let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
+      let name = no_other_has(&known, name.unwrap_or_else(|| order.agent.clone()));
+      known.insert(number, Helper::new(&order.agent, &name));
+    }
+    let Some(helper) = known.get_mut(&number) else {
+      return Err(format!("There is no helper {number} in this conversation any more."));
+    };
+    // Of two calls that let the same one go on, one is too late.
+    helper.is_free(number)?;
+    let terms = &mut helper.terms;
+    terms.in_background = order.in_background;
+    terms.read_only |= order.read_only == Some(true);
+    match order.from {
+      GivenBy::Agent => terms.works_for = Some(works_for),
+      GivenBy::Person { .. } => terms.works_for = terms.works_for.take().or(Some(works_for)),
+    }
+    if let Some(RoleFile { role, read_only, .. }) = &order.role
+      && is_new
+    {
+      terms.read_only |= read_only;
+      terms.role = Some(role.clone());
+    }
+    if helper.account != seat.account {
+      (helper.account, helper.session) = (seat.account.clone(), None);
+    }
+    helper.has_begun = false;
+    if let Some(tools) = &helper.tools {
+      tools.has_done_nothing();
+    }
+    helper.works = Some(Works {
+      stop,
+      since: now(),
+      stage: Stage::Works,
+      stopped_by: None,
+    });
+    let entered = Entered {
+      number,
+      is_new,
+      name: helper.name.clone(),
+      terms: helper.terms.clone(),
+      before: helper.tools.as_ref().map(|tools| tools.desk().clone()),
+    };
+    self.at_work.send_modify(|at_work| _ = at_work.insert(number));
+    Ok(entered)
+  }
+
+  /// It has its place only until its agent has ended.
+  async fn run(
+    &self,
+    helper: &Entered,
+    order: &Order,
+    ready: Ready,
+    place: Option<OwnedSemaphorePermit>,
+    stop: &CancellationToken,
+    said: &mut Said,
+  ) -> Ended {
+    let number = helper.number;
+    let mut is_late = place.is_none();
+    let _place = match place {
+      Some(place) => place,
+      None => {
+        self.tell(number, HelperNews::Stage(Stage::WaitsForPlace)).await;
+        let place = self.places.clone().acquire_owned();
+        match stop.run_until_cancelled(place).await {
+          Some(Ok(place)) => place,
+          _ => return Ended::Stopped,
+        }
+      }
+    };
+    if let (Some(worktree), Some(grounds)) = (helper.terms.worktree, self.staff.grounds())
+      && grounds.has_to_make(worktree).await
+    {
+      is_late = true;
+      self.tell(number, HelperNews::Stage(Stage::MakesWorktree)).await;
+      match grounds.make(worktree, &helper.name, stop).await {
+        Some(Ok(())) => {}
+        Some(Err(told)) => return failed(told),
+        None => return Ended::Stopped,
+      }
+    }
+    if is_late {
+      self.tell(number, HelperNews::Stage(Stage::Works)).await;
+    }
+    let Ready {
+      seat,
+      prompt,
+      parts,
+      session,
+      ..
+    } = ready;
+    let equipment = self.staff.equip(&seat, &helper.terms, helper.before.clone());
+    let equipment = match stop.run_until_cancelled(equipment).await {
+      Some(Ok(equipment)) => equipment,
+      Some(Err(why)) => return failed(Told::said(why)),
+      None => return Ended::Stopped,
+    };
+    let (desk, workspace) = equipment
+      .own
+      .unwrap_or_else(|| (self.desk.clone(), order.workspace.clone()));
+    let tools = self.tools_of(number, &desk, &order.helper_of);
+    let rights = Rights::of(&helper.terms);
+    tools.begin(equipment.shelves, &seat.account, rights.read_only);
     let turn = Turn {
       prompt,
       images: Vec::new(),
-      instructions,
-      workspace: order.workspace,
-      tools: tools.clone(),
-      model,
-      effort,
+      instructions: equipment.instructions,
+      workspace,
+      tools,
+      model: seat.model,
+      effort: seat.effort,
       session,
       leaves_no_trace: false,
       in_words: None,
-      parts: Vec::new(),
+      parts,
     };
-    let mut said = Said::default();
     let mail = self.mail.as_ref().map(|mail| mail.of(number)).unwrap_or_default();
-    let work = self.hear(number, agent::start_with_mail(agent, turn, mail, stop), &mut said);
-    let ended = to_its_end(&self.news, number, work).await;
-    self.remember(number, &HelperNews::Ended(ended.clone()));
-    self.answer(number, &order.agent, ended, &said, &tools.did())
+    let events = agent::start_with_mail(seat.agent, turn, mail, stop.clone());
+    self.hear(number, events, said).await
+  }
+
+  /// The same one knows which files the helper has read, so it may change them. For another agent it has to be a new one: its
+  /// questions name whom the helper works for.
+  fn tools_of(&self, number: u32, desk: &Arc<Desk>, helper_of: &str) -> Arc<Watched> {
+    let new = || Arc::new(Watched::new(desk.clone(), number, helper_of));
+    let mut known = self.known();
+    let Some(helper) = known.get_mut(&number) else {
+      return new();
+    };
+    let same = helper.tools.take().filter(|tools| tools.is_for(desk, helper_of));
+    let tools = same.unwrap_or_else(new);
+    helper.tools = Some(tools.clone());
+    tools
   }
 
   async fn hear(&self, number: u32, mut events: mpsc::Receiver<Event>, said: &mut Said) -> Ended {
@@ -251,13 +881,11 @@ impl Helpers {
       match events.recv().await {
         Some(Event::Step(step)) => {
           said.hear(&step);
-          let news = HelperNews::Step(find_tools::shown(step));
-          self.remember(number, &news);
-          tell(&self.news, number, news).await;
+          self.tell(number, HelperNews::Step(find_tools::shown(step))).await;
         }
         Some(Event::Took(with)) => {
           let all = self.mail.as_ref().map(|mail| mail.taken(number, with));
-          tell(&self.news, number, HelperNews::Woken(all.unwrap_or_default())).await;
+          self.tell(number, HelperNews::Woken(all.unwrap_or_default())).await;
         }
         Some(Event::End(end)) => return Ended::from(&end),
         // A turn always ends, unless the runner itself does.
@@ -266,49 +894,81 @@ impl Helpers {
     }
   }
 
-  fn enter(&self, order: &Order, shelves: Vec<Arc<dyn Shelf>>, account: &str, stop: CancellationToken) -> Entered {
-    let mut known = self.known();
-    let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
-    let number = order.helper.unwrap_or(next);
-    let helper = known.entry(number).or_insert_with(|| {
-      let short = |text: &str| beginning(text, LONGEST_NAME);
-      let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
-      Helper::new(&order.agent, name.as_deref().unwrap_or(&order.agent))
-    });
-    helper.stop = stop;
-    // The same one knows which files the helper has read, so it may change them. For another agent it has to be a new
-    // one: its questions name whom the helper works for.
-    let same = helper.tools.take().filter(|tools| tools.helper_of() == order.helper_of);
-    let tools = same.unwrap_or_else(|| Arc::new(Watched::new(self.desk.clone(), number, &order.helper_of)));
-    tools.begin(shelves, account);
-    helper.tools = Some(tools.clone());
-    Entered {
-      number,
-      name: helper.name.clone(),
-      session: helper.session.clone(),
-      cut_off: helper.cut_off.clone(),
-      tools,
+  async fn left(&self, helper: &Entered, ended: &Ended) -> Option<Left> {
+    let (worktree, grounds) = (helper.terms.worktree?, self.staff.grounds()?);
+    let patience = match ended {
+      Ended::Stopped => LONGEST_LOOK_AFTER_STOP,
+      _ => LONGEST_LOOK,
+    };
+    let left = timeout(patience, AssertUnwindSafe(grounds.left(worktree)).catch_unwind()).await;
+    if left.is_err() {
+      tracing::warn!(
+        helper = helper.number,
+        "nobody knows what a helper has left in its worktree: git takes too long"
+      );
+    }
+    left.ok()?.ok()?
+  }
+
+  /// The chat counts as working from the moment it hears that a helper has begun until it hears the end.
+  async fn tell(&self, helper: u32, what: HelperNews) {
+    let is_end = matches!(what, HelperNews::Ended(_));
+    if !is_end {
+      self.change(helper, |helper| helper.hear(&what));
+    }
+    let news = Helped { helper, what };
+    // Without a receiver the chat is gone, and with it the turn that wanted this.
+    let _ = self.news.send(news.clone()).await;
+    // It can go on as soon as this is known, and has to have ended before that.
+    if is_end {
+      self.change(helper, |helper| helper.hear(&news.what));
     }
   }
 
-  fn remember(&self, number: u32, news: &HelperNews) {
+  fn change(&self, number: u32, change: impl FnOnce(&mut Helper)) {
     if let Some(helper) = self.known().get_mut(&number) {
-      helper.hear(news);
+      change(helper);
     }
   }
 
-  fn answer(&self, number: u32, agent: &str, ended: Ended, said: &Said, did: &str) -> Result<Answer, String> {
+  /// Once for each file and chat: the agent that reads it need not hear it again.
+  fn not_followed(&self, order: &Order) -> Vec<String> {
+    let Some(role) = &order.role else {
+      return Vec::new();
+    };
+    let mut told = self.told_of_roles.lock().unwrap_or_else(PoisonError::into_inner);
+    match told.insert(role.hash.clone()) {
+      true => role.role.not_followed.clone(),
+      false => Vec::new(),
+    }
+  }
+
+  #[expect(clippy::too_many_arguments, reason = "all of it is only said here")]
+  fn answer(
+    &self,
+    number: u32,
+    agent: &str,
+    ended: Ended,
+    stopped_by: Option<StoppedBy>,
+    said: &Said,
+    did: &str,
+    beside: &Beside,
+  ) -> Result<Answer, String> {
     let who = format!("Helper {number} (`{agent}`)");
-    let goes_on = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
+    let has_session = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
     let has_task = said.begun || ended == Ended::Done;
-    let go_on = match (goes_on, has_task) {
+    let go_on = match (has_session, has_task) {
       (true, true) => format!(" To go on with it, call `{NAME}` with `helper` {number}."),
       (true, false) => format!(
         " It had not begun yet, so it may not remember this task. To give it the task again, call `{NAME}` with \
          `helper` {number} and all of the task."
       ),
+      (false, _) if self.mail.is_some() => {
+        format!(" It has no conversation to go on with; with `helper` {number} it is told anew what was said and done.")
+      }
       (false, _) => String::new(),
     };
+    let go_on = format!("{go_on}{}", beside.told());
     match ended {
       Ended::Done if !said.last.trim().is_empty() => {
         Ok(format!("{who} is done.{go_on} It says:\n\n{}", cut(said.last.trim())).into())
@@ -320,16 +980,19 @@ impl Helpers {
         }
         Ok(text.into())
       }
+      Ended::Stopped if stopped_by == Some(StoppedBy::Agent) => {
+        Err(format!("{who} was stopped, as you wanted. {did}{go_on}"))
+      }
       Ended::Stopped | Ended::Interrupted => Err(format!(
-        "The user stopped helper {number} (`{agent}`) before it was done. {did} Do not give the task away again by \
-         yourself; ask the user how to go on.{go_on}"
+        "The user stopped helper {number} (`{agent}`) before it was done. {did} {}{go_on}",
+        words::ASK_THE_USER
       )),
       Ended::Failed(Failure { kind, told }) => {
         let sentence = told.sentence.trim_end_matches('.');
         let instead = self.instead_of(agent);
         let what_now = match kind {
           FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused => {
-            format!("Only the user can put that right. {instead}{go_on}")
+            format!("{} {instead}{go_on}", words::ONLY_THE_USER)
           }
           FailureKind::AtLimit { until } => match until.and_then(local_time) {
             Some(time) => format!("It can be used again at {time}. {instead}{go_on}"),
@@ -355,34 +1018,184 @@ impl Helpers {
     }
   }
 
+  pub(crate) fn told_all(&self) -> String {
+    let known = self.known();
+    if known.is_empty() {
+      return "This chat has no helpers yet.".into();
+    }
+    let line = |(number, helper): (&u32, &Helper)| {
+      let is_asking = || self.mail.as_ref().is_some_and(|mail| mail.is_asking(*number));
+      let stands = match (&helper.works, &helper.ended) {
+        (Some(works), _) => match works.stage {
+          Stage::WaitsForPlace => format!("waits until one of the {MOST_AT_WORK} that work is done"),
+          Stage::MakesWorktree => "is about to begin: its worktree is being made".into(),
+          Stage::Works if is_asking() => "waits for an answer of the user".into(),
+          Stage::Works => format!("works, for {} so far", words::long(now().saturating_sub(works.since))),
+        },
+        (None, Some(ended)) => words::how(ended),
+        (None, None) => "was cut off".into(),
+      };
+      let mut beside = Vec::new();
+      if let Some(role) = &helper.terms.role {
+        beside.push(format!("as `{}`", role.name));
+      }
+      if helper.terms.read_only {
+        beside.push("only reads".into());
+      }
+      if helper.terms.worktree.is_some() {
+        beside.push("in a worktree of its own".into());
+      }
+      let beside = match beside.is_empty() {
+        true => String::new(),
+        false => format!(" ({})", beside.join(", ")),
+      };
+      format!(
+        "- Helper {number}, `{}`, `{}`{beside}: {stands}.",
+        helper.name, helper.agent
+      )
+    };
+    known.iter().map(line).collect::<Vec<_>>().join("\n")
+  }
+
+  pub(crate) async fn stop_for_agent(&self, number: u32) -> Result<String, String> {
+    if !self.known().contains_key(&number) {
+      return Err(format!(
+        "There is no helper {number} in this chat.\n\n{}",
+        self.told_all()
+      ));
+    }
+    let was_at_work = self.stopped(&|helper| helper == number, StoppedBy::Agent).await;
+    if !was_at_work {
+      return Err(format!(
+        "Helper {number} does not work, so there was nothing to stop.\n\n{}",
+        self.told_all()
+      ));
+    }
+    let (did, worktree) = {
+      let known = self.known();
+      let helper = known.get(&number);
+      let did = helper.and_then(|helper| Some(helper.tools.as_ref()?.did()));
+      (did.unwrap_or_default(), helper.and_then(|helper| helper.terms.worktree))
+    };
+    let left = match (worktree, self.staff.grounds()) {
+      (Some(worktree), Some(grounds)) => timeout(LONGEST_LOOK_AFTER_STOP, grounds.left(worktree))
+        .await
+        .ok()
+        .flatten(),
+      _ => None,
+    };
+    let left = left
+      .map(|left| format!(" {}", words::left_in(&left)))
+      .unwrap_or_default();
+    Ok(format!(
+      "Helper {number} is stopped, with the commands that it had started. {did}{left} To go on with it, call `{NAME}` with \
+       `helper` {number}."
+    ))
+  }
+
   fn known(&self) -> MutexGuard<'_, BTreeMap<u32, Helper>> {
     self.known.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
 
-async fn tell(news: &mpsc::Sender<Helped>, helper: u32, what: HelperNews) {
-  // Without a receiver the chat is gone, and with it the turn that wanted this.
-  let _ = news.send(Helped { helper, what }).await;
+struct Beside {
+  had_to_wait: bool,
+  not_followed: Vec<String>,
+  left: Option<Left>,
 }
 
-/// The chat counts as working from the moment it hears that a helper has begun until it hears the end. So that is told also
-/// when `work` panics.
-async fn to_its_end(news: &mpsc::Sender<Helped>, helper: u32, work: impl Future<Output = Ended>) -> Ended {
-  let ended = AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| {
+impl Beside {
+  fn told(&self) -> String {
+    let mut told = String::new();
+    if self.had_to_wait {
+      told += &format!(" It had to wait for a place, for {MOST_AT_WORK} others worked.");
+    }
+    told += &self.of_role();
+    if let Some(left) = &self.left {
+      told += &format!(" {}", words::left_in(left));
+    }
+    told
+  }
+
+  fn of_role(&self) -> String {
+    match self.not_followed.is_empty() {
+      true => String::new(),
+      false => format!(
+        " In the file of its role this does not count here: {}.",
+        listed(&self.not_followed)
+      ),
+    }
+  }
+
+  fn of_one_that_has_begun(&self, helper: &Entered) -> String {
+    let (number, name) = (helper.number, &helper.name);
+    let begins = match self.had_to_wait {
+      true => format!(
+        "Helper {number}, `{name}`, waits: {MOST_AT_WORK} work already, and it begins when one of them is done."
+      ),
+      false => format!("Helper {number}, `{name}`, works in the background."),
+    };
+    let again = if helper.is_new {
+      ""
+    } else {
+      " It remembers what it did before."
+    };
+    let worktree = match helper.terms.worktree {
+      Some(_) => " It has a worktree of its own.",
+      None => "",
+    };
+    format!(
+      "{begins}{again}{worktree}{} You are told when it is done: go on with something else, or end your turn. `{}` lists all of \
+       them and can stop one.",
+      self.of_role(),
+      LIST
+    )
+  }
+}
+
+fn with_role(role: &str, task: &str) -> String {
+  match role.trim() {
+    "" => task.to_owned(),
+    role => format!("{role}\n\nThis is your task:\n\n{task}"),
+  }
+}
+
+fn failed(told: Told) -> Ended {
+  Ended::Failed(Failure {
+    kind: FailureKind::Other,
+    told: told.whole(),
+  })
+}
+
+/// Whatever becomes of it, somebody waits to hear its end.
+async fn unbroken(helper: u32, work: impl Future<Output = Ended>) -> Ended {
+  AssertUnwindSafe(work).catch_unwind().await.unwrap_or_else(|_| {
     tracing::error!(helper, "a helper broke");
-    Ended::Failed(Failure {
-      kind: FailureKind::Other,
-      told: told!("agent.fault"),
-    })
-  });
-  tell(news, helper, HelperNews::Ended(ended.clone())).await;
-  ended
+    failed(told!("agent.fault"))
+  })
+}
+
+/// By its name the person knows a helper everywhere.
+fn no_other_has(known: &BTreeMap<u32, Helper>, name: String) -> String {
+  let is_taken = |name: &str| {
+    let name = name.to_lowercase();
+    known.values().any(|helper| helper.name.to_lowercase() == name)
+  };
+  if !is_taken(&name) {
+    return name;
+  }
+  let mut others = (2..).map(|number: u32| format!("{name} {number}"));
+  others.find(|other| !is_taken(other)).unwrap_or(name)
 }
 
 impl Past {
   pub fn hear(&mut self, Helped { helper, what }: &Helped) {
-    if let HelperNews::Begun { by, name, .. } = what {
-      self.0.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
+    if let HelperNews::Begun { by, name, terms, .. } = what {
+      let known = self.0.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
+      if known.account != by.account {
+        (known.account, known.session) = (by.account.clone(), None);
+      }
+      (known.terms, known.has_begun, known.ended) = ((**terms).clone(), false, None);
     } else if let Some(helper) = self.0.get_mut(helper) {
       helper.hear(what);
     }
@@ -394,21 +1207,66 @@ impl Helper {
     Self {
       agent: agent.into(),
       name: name.into(),
+      terms: Terms::default(),
+      account: String::new(),
       session: None,
+      has_begun: false,
       cut_off: CutOff::default(),
       tools: None,
-      stop: CancellationToken::new(),
+      ended: None,
+      works: None,
+      is_held: false,
+    }
+  }
+
+  fn is_free(&self, number: u32) -> Result<(), String> {
+    if self.works.is_some() {
+      return Err(format!(
+        "Helper {number} still works. You are told when it is done; until then it takes no other task. `{}` can stop it.",
+        LIST
+      ));
+    }
+    match self.is_held {
+      true => Err(format!(
+        "The worktree of helper {number} is just being removed or restored by the user. Try it again later."
+      )),
+      false => Ok(()),
     }
   }
 
   fn hear(&mut self, news: &HelperNews) {
     match news {
       HelperNews::Step(Step::Session(session)) => self.session = Some(session.clone()),
-      HelperNews::Step(step) => self.cut_off.hear(&self.agent, step),
-      HelperNews::Ended(Ended::Done) => self.cut_off = CutOff::default(),
-      _ => {}
+      HelperNews::Step(step) => {
+        self.has_begun |= shows_that_it_has_begun(step);
+        self.cut_off.hear(&self.agent, step);
+      }
+      HelperNews::Ended(ended) => {
+        if *ended == Ended::Done {
+          self.cut_off = CutOff::default();
+        }
+        if let Ended::Failed(failure) = ended
+          && failure.kind == FailureKind::SessionLost
+        {
+          self.session = None;
+        }
+        self.ended = Some(ended.clone());
+      }
+      HelperNews::Stage(stage) => {
+        if let Some(works) = &mut self.works {
+          (works.stage, works.since) = (*stage, now());
+        }
+      }
+      HelperNews::Begun { .. } | HelperNews::Woken(_) | HelperNews::StoppedBy(_) => {}
     }
   }
+}
+
+fn shows_that_it_has_begun(step: &Step) -> bool {
+  !matches!(
+    step,
+    Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } | Step::SumsUp(_)
+  )
 }
 
 #[derive(Default)]
@@ -421,10 +1279,7 @@ struct Said {
 
 impl Said {
   fn hear(&mut self, step: &Step) {
-    self.begun |= !matches!(
-      step,
-      Step::Context(_) | Step::Usage(_) | Step::Session(_) | Step::Retry { .. } | Step::SumsUp(_)
-    );
+    self.begun |= shows_that_it_has_begun(step);
     match step {
       Step::Text(piece) => self.last.push_str(piece),
       Step::TakenBack(bytes) => take_back(&mut self.last, &mut { *bytes }),
@@ -459,10 +1314,16 @@ mod tests {
 
   #[tokio::test]
   async fn delegate_ends_a_helper_whose_task_breaks() {
-    let (news, mut told) = mpsc::channel(1);
-    let ended = to_its_end(&news, 3, async { panic!("on purpose") }).await;
+    let ended = unbroken(3, async { panic!("on purpose") }).await;
     assert!(matches!(ended, Ended::Failed(_)), "{ended:?}");
-    let helped = told.recv().await.unwrap();
-    assert_eq!((helped.helper, helped.what), (3, HelperNews::Ended(ended)));
+  }
+
+  #[test]
+  fn delegate_gives_no_name_twice() {
+    let named = ["tests", "Tests 2", "winter"].map(|name| Helper::new("Codex", name));
+    let known: BTreeMap<_, _> = (1..).zip(named).collect();
+    for (wanted, given) in [("routes", "routes"), ("winter", "winter 2"), ("TESTS", "TESTS 3")] {
+      assert_eq!(no_other_has(&known, wanted.into()), given);
+    }
   }
 }

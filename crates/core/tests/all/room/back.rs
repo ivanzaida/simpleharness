@@ -36,7 +36,14 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
-  for (session, text) in [("h1", "First."), ("h1", "Second."), ("h2", "Third."), ("h3", "Fourth.")] {
+  for (session, text) in [
+    ("h1", "First."),
+    ("h1", "Second."),
+    ("h2", "Third."),
+    ("h4", "Anew."),
+    ("h4", "Anew."),
+    ("h3", "Fourth."),
+  ] {
     office.cast.plays(CODEX, says(session, text));
   }
   let first = async |stage: Stage| {
@@ -54,8 +61,7 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
     refused(stage.uses("edit_file", edit).await, "read");
     let none = "There is no helper 2";
     refused(stage.uses("delegate", gives(Some(2), "Go on.")).await, none);
-    let no_more = "Helper 1 did not come far enough";
-    refused(stage.uses("delegate", gives(Some(1), "Go on.")).await, no_more);
+    succeeds(stage.uses("delegate", gives(Some(1), "Go on.")).await);
   };
   office.cast.plays(CLAUDE, scene(first));
   office.cast.plays(CLAUDE, scene(second));
@@ -73,8 +79,18 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   let mut screen = Screen::of(&room);
   screen.done().await;
   screen.say(&room, "Three.", CLAUDE).await;
-  let given = office.cast.last();
-  assert_eq!((given.account.as_str(), given.session), (CLAUDE, None));
+  let given = office.cast.given();
+  let [.., agent, helper] = &given[..] else {
+    panic!("{given:?}")
+  };
+  assert_eq!((agent.account.as_str(), &agent.session), (CLAUDE, &None));
+  // Its own conversation has what is gone here.
+  assert_eq!((helper.account.as_str(), &helper.session), (CODEX, &None));
+  assert!(
+    helper.prompt.contains("First.") && !helper.prompt.contains("Second."),
+    "{}",
+    helper.prompt
+  );
   until(|| !room.works()).await;
   drop(room);
   let log = office.path(&format!("logs/{chat}.jsonl"));

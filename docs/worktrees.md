@@ -1,8 +1,9 @@
 # Worktrees
 
 A chat works in the project's folder, or in a worktree of its own: a second folder with all that is committed, and with a branch of
-its own. So two chats can change the same project and never write over each other. You choose it for a new chat, and it stays so. Part
-of what the runner does is git's own `git worktree`, with the git that is installed.
+its own. So two chats can change the same project and never write over each other. You choose it for a new chat, and it stays so. An agent
+can also give one to [a helper](tools/helpers.md#in-a-worktree-of-its-own). Part of what the runner does is git's own `git worktree`, with the
+git that is installed.
 
 | Word | Means |
 |---|---|
@@ -60,6 +61,8 @@ Nothing goes by itself, also not when a chat is archived. "Remove worktree", and
   lies in it. Then nothing of it is removed, not a half.
 - What a link or a junction in it leads to stays.
 - If another chat works in it as well, deleting one of them leaves it there.
+- The worktrees of its helpers go with a chat too, each with what is lost in it. If something was added to one of them since you were told, all
+  of them stay. That of one helper can be removed while the agent or other helpers work, but not while that helper does.
 
 If the folder has gone some other way, the chat can still be read, and "Restore" makes it again from its branch, with the commits but
 without what was not committed. If the branch is in use somewhere else by then, because somebody has moved the worktree, the new one gets a

@@ -452,7 +452,11 @@ fn prove_believes_a_helper_that_ends_without_a_word() {
 
 #[test]
 fn prove_knows_the_words_of_the_runner() {
-  let runner = include_str!("../../../src/helpers.rs");
+  let runner = [
+    include_str!("../../../src/helpers.rs"),
+    include_str!("../../../src/helpers/words.rs"),
+  ]
+  .concat();
   for words in [WITH_WORDS, WITHOUT_A_WORD, WORDS_BEFORE, LEFT_OUT] {
     assert!(runner.contains(words), "{words}");
   }

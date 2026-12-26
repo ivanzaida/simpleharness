@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::worktree::Names;
 
 use crate::tools::approval::Need;
 use crate::tools::delegate::NAME;
@@ -9,8 +10,10 @@ use crate::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use crate::tools::{Desk, Door, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
 const MOST_FILES: usize = 50;
+const MOST_NAMED: usize = 20;
 
 pub(super) struct Watched {
+  desk: Arc<Desk>,
   door: Door,
   /// A helper that goes on can do so with another one.
   account: Mutex<String>,
@@ -18,7 +21,7 @@ pub(super) struct Watched {
   helper_of: String,
 }
 
-/// It leaves out `delegate`: a helper that waited for another one would hold the place that this one waits for.
+/// It leaves out `delegate`: helpers that waited for others could hold all places that those wait for.
 #[derive(Default)]
 struct Watching {
   shelves: Mutex<Vec<Arc<dyn Shelf>>>,
@@ -43,25 +46,41 @@ impl Watched {
   pub fn new(desk: Arc<Desk>, number: u32, helper_of: &str) -> Self {
     let shelf = Arc::<Watching>::default();
     Self {
-      door: Door::for_helper(desk, vec![shelf.clone()], number, helper_of),
+      door: Door::for_helper(desk.clone(), vec![shelf.clone()], number, helper_of),
+      desk,
       account: Mutex::default(),
       shelf,
       helper_of: helper_of.into(),
     }
   }
 
-  pub fn helper_of(&self) -> &str {
-    &self.helper_of
+  /// Which files the helper has read is known only for this one.
+  pub fn is_for(&self, desk: &Arc<Desk>, helper_of: &str) -> bool {
+    Arc::ptr_eq(&self.desk, desk) && self.helper_of == helper_of
   }
 
-  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, account: &str) {
+  pub fn desk(&self) -> &Arc<Desk> {
+    &self.desk
+  }
+
+  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, account: &str, only_reads: bool) {
+    self.door.only_reads(only_reads);
     *self.account.lock().unwrap_or_else(PoisonError::into_inner) = account.into();
     *self.shelf.shelves.lock().unwrap_or_else(PoisonError::into_inner) = shelves;
+    self.has_done_nothing();
+  }
+
+  pub fn has_done_nothing(&self) {
     *lock(&self.shelf.did) = Did::default();
   }
 
   pub fn did(&self) -> String {
     lock(&self.shelf.did).told()
+  }
+
+  /// Also whether there may be more that nobody can tell.
+  pub fn changed(&self) -> (Names, bool) {
+    lock(&self.shelf.did).names()
   }
 }
 
@@ -177,9 +196,23 @@ impl Did {
     }
   }
 
+  /// One that was made and deleted again was never there.
+  fn changed(&self) -> Vec<&Touched> {
+    self.changed.iter().filter(|file| file.was || file.is).collect()
+  }
+
+  fn names(&self) -> (Names, bool) {
+    let changed = self.changed();
+    let first = changed.iter().take(MOST_NAMED).map(|file| file.path.clone());
+    let names = Names {
+      count: changed.len() as u64,
+      first: first.collect(),
+    };
+    (names, self.unseen || !self.planned.is_empty())
+  }
+
   fn told(&self) -> String {
-    // One that was made and deleted again was never there.
-    let changed: Vec<_> = self.changed.iter().filter(|file| file.was || file.is).collect();
+    let changed = self.changed();
     let mut told = match changed.is_empty() {
       true => "It changed no files.".into(),
       false => format!("It changed {}.", listed(&changed)),

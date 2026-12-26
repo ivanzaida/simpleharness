@@ -8,10 +8,11 @@ use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use simpleharness_link::woken::Became;
 
 use super::ChatError;
-use super::database::{Ends, ends, insert, name_of, picture, raw, sql};
+use super::database::{Ends, ends, insert, json, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
 use super::turns;
 use super::waiting::remove_pictures_without_a_name;
+use crate::worktrees::of_helpers::forget_helpers;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
@@ -124,7 +125,8 @@ pub(super) fn go_back(
     };
   }
   let (undone_time, untold) = (gone.at..now + 1, gone.told);
-  let (still_there, gone) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
+  let (still_there, gone): (_, Vec<_>) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
+  forget_helpers(change, chat, &json(&gone)?)?;
   Ok(Left {
     helpers: Forgotten { gone, still_there },
     back_to,
