@@ -543,7 +543,13 @@ impl Visit {
       }
     };
     let (act, changes) = match act {
-      Act::Change { changes, answer } => (Err(answer), changes),
+      Act::Change { changes, answer } => {
+        if changes.is_empty() {
+          // A write that changes nothing lists no `Need::Change`, so only its path names the file it was about.
+          about.keys.extend(self.path_with_keys(&call.arguments));
+        }
+        (Err(answer), changes)
+      }
       act => (Ok(act), Vec::new()),
     };
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
@@ -731,12 +737,15 @@ impl Visit {
     self.logged(about, ToolAnswer::failed(refusal))
   }
 
+  fn path_with_keys(&self, arguments: &Value) -> Option<String> {
+    let path = arguments["path"].as_str()?;
+    let place = self.door.desk.workspace.find(path).ok()?;
+    place.holds_keys().then_some(place.shown)
+  }
+
   /// Its tool has not said which files it means, so every word in its texts that could name one counts.
   fn mentioned_with_keys(&self, arguments: &Value) -> BTreeSet<String> {
-    let path = arguments["path"].as_str();
-    let place = path.and_then(|path| self.door.desk.workspace.find(path).ok());
-    let place = place.filter(Place::holds_keys).map(|place| place.shown);
-    let mut found = BTreeSet::from_iter(place);
+    let mut found = BTreeSet::from_iter(self.path_with_keys(arguments));
     let mut values = vec![arguments];
     while let Some(value) = values.pop() {
       match value {
