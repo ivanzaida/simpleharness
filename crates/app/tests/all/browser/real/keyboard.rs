@@ -360,6 +360,62 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
 }
 
 #[test]
+fn browser_real_page_does_not_count_untouched_controls_as_written_in() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut screen = Screen::browsing(&stage, browser.clone());
+  screen.desk.places.go(Place::NewChat {
+    project: Some(FERRY_TIMES.to_owned()),
+  });
+  screen.settle();
+  screen.desk.show_beside(&Url::parse(&site.page("/sign-in")).unwrap());
+  let mut window = Window { screen };
+  window.is_called("Sign in");
+  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+    title(screen) == "Signed in as Kim"
+  });
+  let goes_into = |window: &mut Window<'_>, folder: &str| {
+    window.screen.wait(Duration::from_secs(1));
+    window.screen.click("under-box-project");
+    window.screen.click(&format!("choose-project-{folder}"));
+    window.screen.settle();
+  };
+  let is_left_behind = |screen: &mut Screen<'_>| screen.is_there("browser-left-behind");
+  for control in ["checkbox", "radio", "range", "colour", "text", "select"] {
+    window.goes_to(&format!("{}/fields?{control}", site.address()), "Fields for Kim");
+    window.rests();
+    goes_into(&mut window, PHOTO_SORTER);
+    window.is_called("Fields for nobody");
+    assert!(
+      !is_left_behind(&mut window.screen),
+      "an untouched {control} counts as written in"
+    );
+    goes_into(&mut window, FERRY_TIMES);
+    window.is_called("Fields for Kim");
+  }
+  for (control, (x, y)) in [
+    ("checkbox", (20.0, 20.0)),
+    ("radio", (20.0, 20.0)),
+    ("range", (60.0, 70.0)),
+    ("colour", (60.0, 70.0)),
+  ] {
+    window.goes_to(&format!("{}/fields?{control}", site.address()), "Fields for Kim");
+    window.rests();
+    window.presses_once((x, y), &format!("a {control} is changed"), |screen| {
+      title(screen) == format!("Changed {control}")
+    });
+    goes_into(&mut window, PHOTO_SORTER);
+    window.until(&format!("it asks after a changed {control}"), is_left_behind);
+    assert_eq!(title(&window.screen), format!("Changed {control}"));
+    goes_into(&mut window, FERRY_TIMES);
+    window.screen.click("browser-reload");
+    window.is_called("Fields for Kim");
+  }
+  window.ends();
+}
+
+#[test]
 fn browser_real_page_that_a_link_has_opened_has_the_keyboard() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
