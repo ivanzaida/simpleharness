@@ -8,6 +8,7 @@ pub mod changes;
 pub mod chat;
 pub mod commands;
 pub mod diff;
+pub mod helper;
 pub mod later;
 mod load;
 pub mod local;

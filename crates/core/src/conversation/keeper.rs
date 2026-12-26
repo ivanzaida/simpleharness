@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::pending;
+use std::iter;
 use std::sync::{Arc, Weak};
 
 use futures_util::StreamExt;
@@ -17,7 +18,7 @@ use super::changes::{self, COUNTING};
 use super::compacting::{Compacts, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
-use super::shared::{Instead, New, Shared, Waiting, WithFiles};
+use super::shared::{Asker, Instead, New, Shared, Waiting, WithFiles};
 use super::{Answerer, ChatError, Reason, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
 use crate::commands::SoFar;
@@ -127,8 +128,6 @@ pub(super) struct Keeper {
   changes: mpsc::Receiver<News>,
   turn: Option<Running>,
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
-  /// These go with their run, and not with a turn.
-  waiting_for_runs: FuturesUnordered<BoxFuture<'static, ()>>,
 }
 
 struct Running {
@@ -210,7 +209,6 @@ impl Keeper {
       changes,
       turn: None,
       waiting: FuturesUnordered::new(),
-      waiting_for_runs: FuturesUnordered::new(),
     }
   }
 
@@ -235,7 +233,6 @@ impl Keeper {
           self.tell_change(news).await;
         }
         Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
-        Some(()) = self.waiting_for_runs.next(), if !self.waiting_for_runs.is_empty() => {}
         Some(order) = self.orders.recv() => match order {
           Order::Begin(turn) => self.begin(*turn, false).await,
           Order::GoBack(back) => self.go_back(*back).await,
@@ -278,7 +275,7 @@ impl Keeper {
         self.next_news = Some(helped);
         return Some(call);
       }
-      self.shared.append(What::Helped(helped));
+      self.shared.append_helped(helped);
     }
     None
   }
@@ -533,17 +530,13 @@ impl Keeper {
     while let Ok(news) = self.changes.try_recv() {
       self.tell_change(news).await;
     }
-    // Whoever asked in this turn no longer has to know. A question that is dropped means no.
-    while let Ok(question) = self.questions.try_recv() {
-      if question.who().script.is_some() {
-        self.ask(question);
-      }
-    }
+    // Whoever asked in this turn no longer has to know, but a helper can go on. A question that is dropped means no.
+    let asked: Vec<_> = iter::from_fn(|| self.questions.try_recv().ok()).collect();
     self.shared.change(|state| {
       session.into_iter().for_each(|session| state.remember(session));
       state.end(ended);
     });
-    self.waiting.clear();
+    asked.into_iter().for_each(|question| self.ask(question));
   }
 
   fn ask(&mut self, question: Question) {
@@ -586,23 +579,15 @@ impl Keeper {
   ) {
     let (answer, answered) = oneshot::channel();
     let who = asked.who.clone();
-    let run = who.script.as_ref().map(|script| script.run);
     let number = self.shared.change(|state| {
-      let is_there = match &run {
-        Some(run) => state.runs.contains(run),
-        None => state.turn.is_some(),
-      };
+      let asker = Asker::of(&who);
       let new = What::Asked { who, question }.into();
-      is_there.then(|| state.ask(new, waiting(answer), run))
+      state.is_at_work(asker).then(|| state.ask(asker, new, waiting(answer)))
     });
     // It is from a turn or a run that was stopped, and dropped here.
     let Some(number) = number else { return };
     let shared = self.shared.clone();
-    let all = match run {
-      Some(_) => &self.waiting_for_runs,
-      None => &self.waiting,
-    };
-    all.push(Box::pin(async move {
+    self.waiting.push(Box::pin(async move {
       tokio::select! {
         biased;
         answer = answered => {

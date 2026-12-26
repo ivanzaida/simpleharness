@@ -155,6 +155,7 @@ mod tests {
       name: "tests".into(),
       task: "Test it.".into(),
       call: "a".into(),
+      terms: Default::default(),
     };
     for (what, kind) in [
       (What::Said(r#"{"what":{"begun":1}}"#.into()), Kind::Said),

@@ -11,7 +11,7 @@ use simpleharness_link::turn::{Ended, Step, take_back};
 use super::alone::Reason;
 use super::database::{raw, sql};
 use super::kind::Kind;
-use super::shared::{New, Shared, State};
+use super::shared::{Asker, New, Shared, State};
 use super::waiting::Fate;
 use super::{Answerer, Chat, ChatError};
 
@@ -52,7 +52,7 @@ impl State {
     if !self.runs.contains(&run) {
       return;
     }
-    self.withdraw_all_of(Some(run));
+    self.withdraw_all_of(Asker::Run(run));
     if self.queue.let_go_of_run(run) {
       self.save_queue();
       self.follow();
