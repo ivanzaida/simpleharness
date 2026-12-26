@@ -105,9 +105,12 @@ async fn waking_begins_a_turn_as_the_one_that_started_the_task_was() {
 #[tokio::test]
 async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   let office = Office::new(&[]).await;
-  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let room = office.room(Mode::Autopilot).await;
   let gathering = Gathering::new();
+  gathering.arm();
   room.gathers_through(gathering.clone());
+  let mut screen = Screen::of(&room);
+  let _goes_on = goes_on_as_in_rooms(&room);
   let go = office.path("go");
   let command = format!(
     "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
@@ -132,7 +135,6 @@ async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   }
   say(&room, "Start them.").await;
   screen.done().await;
-  gathering.arm();
   fs::write(&go, "").unwrap();
   gathering.entered().await;
   until(|| {

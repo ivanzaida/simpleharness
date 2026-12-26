@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -50,6 +50,7 @@ pub(super) mod refusal;
 mod scripts;
 mod system;
 mod waking;
+#[cfg(feature = "testing")]
 pub use waking::Gathering;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
@@ -124,7 +125,8 @@ pub struct Room {
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
   me: Weak<Self>,
-  gathering: OnceLock<Arc<Gathering>>,
+  #[cfg(feature = "testing")]
+  gathering: std::sync::OnceLock<Arc<Gathering>>,
 }
 
 struct NotForHelpers {
@@ -189,12 +191,13 @@ impl Room {
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
       me: me.clone(),
-      gathering: OnceLock::new(),
+      #[cfg(feature = "testing")]
+      gathering: std::sync::OnceLock::new(),
       kit,
     }))
   }
 
-  /// In a test: whoever holds this decides when the moment to gather has passed.
+  #[cfg(feature = "testing")]
   pub fn gathers_through(&self, gathering: Arc<Gathering>) {
     let _ = self.gathering.set(gathering);
   }
