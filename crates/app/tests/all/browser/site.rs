@@ -84,6 +84,13 @@ impl Site {
   pub fn asked(&self) -> Vec<String> {
     lock(&self.asked).clone()
   }
+
+  pub fn posts(&self) -> usize {
+    lock(&self.asked)
+      .iter()
+      .filter(|asked| asked.starts_with("POST"))
+      .count()
+  }
 }
 
 impl Drop for Site {
