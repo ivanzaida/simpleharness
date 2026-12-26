@@ -196,7 +196,7 @@ fn the_same([some, many]: [Cost; 2]) -> Cost {
     (some.renders, some.nodes_laid_out),
     (many.renders.clone(), many.nodes_laid_out)
   );
-  // At its edge a list can have one row more, for lurq takes those that it has not laid out yet to be as high as the others.
+  // At the edge of what a list builds one more row can stand in the one than in the other.
   assert!(some.nodes_in_tree.abs_diff(many.nodes_in_tree) < A_ROW, "{many:?}");
   many
 }
@@ -273,9 +273,9 @@ fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   let opens = |_: &Stage, screen: &mut Screen| press_step(screen, "server tool");
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens));
   at_most(&cost, 10, 220);
-  // Its own and those that are built beside the view from then on.
-  assert!(cost.renders["LineRow"] <= 10, "{cost:?}");
-  assert_eq!(cost.renders["Lines"], 1, "{cost:?}");
+  for part in ["LineRow", "Lines"] {
+    assert!(!cost.renders.contains_key(part), "{cost:?}");
+  }
 }
 
 #[test]

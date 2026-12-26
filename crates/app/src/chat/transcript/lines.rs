@@ -274,12 +274,9 @@ impl Component for Lines {
       on_press: self.on_press.clone(),
     };
     let items = self.items.get();
-    let is_new = |item: &&Item| item.key().is_none_or(|key| self.reading.height(key).is_none());
-    let new = items.iter().rev().take_while(is_new);
-    let new_at_end = new.map(|item| item.height(&self.reading)).sum();
     let list = self
       .reading
-      .list(ctx, &items, new_at_end)
+      .list(ctx, &items)
       .estimate_height(move |item| item.height(&estimated))
       .width(ALL)
       .flex(1.0)
