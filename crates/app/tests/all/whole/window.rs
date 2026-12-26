@@ -123,7 +123,7 @@ impl Window {
   }
 
   #[track_caller]
-  fn repeats(&mut self, what: &str, mut holds: impl FnMut(&mut Self) -> bool) {
+  pub fn repeats(&mut self, what: &str, mut holds: impl FnMut(&mut Self) -> bool) {
     screen::until_within(self, PATIENCE, what, |own| {
       own.time_goes_on(what);
       holds(own)

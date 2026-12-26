@@ -10,8 +10,8 @@ use simpleharness::place::{Dialog, Pane, Place};
 use simpleharness_link::chat::{ChatId, Now};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::Change;
-use simpleharness_link::worktree::{Obstacle, Stand, Worktrees};
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_link::worktree::{Obstacle, Stage as At, Stand, Worktrees};
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use crate::support::helping::{asks_to_run, folder_of, in_a_worktree};
 use crate::support::scene::{CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER, ROUTES, attached};
@@ -111,6 +111,7 @@ fn opened(stage: &Stage) -> Screen<'_> {
   let mut screen = Screen::on(stage);
   screen.open(CSV);
   screen.settle();
+  screen.wait(TO_SEE_IT);
   screen
 }
 
@@ -510,6 +511,45 @@ fn worktrees_nothing_is_removed_while_somebody_works_in_it() {
   screen.click("branch-remove");
   screen.settle();
   assert!(!screen.is_there("remove-worktree"));
+}
+
+#[test]
+fn worktrees_the_card_names_what_is_not_committed_beside_commits() {
+  let mut world = in_a_worktree();
+  let files = ["1.rs", "2.rs", "3.rs", "4.rs", "5.rs", "6.rs", "7.rs"];
+  world.holds(TREE, contents("last-csv-row", 2, 2, &files));
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  screen.awaits("7 files not committed");
+  assert_eq!(says(&screen, "branch"), "last-csv-row 7 files not committed");
+  assert_eq!(
+    screen.label("branch"),
+    "Branch last-csv-row, from main, 2 commits, 7 files not committed"
+  );
+  screen.hover("branch");
+  screen.wait(Duration::from_millis(600));
+  screen.awaits("2 commits, 7 files not committed");
+  screen.picture("worktree-commits-and-files");
+}
+
+#[test]
+fn worktrees_one_that_the_person_has_removed_is_nothing_wrong() {
+  let mut world = in_a_worktree();
+  world.tree(TREE).worktree.stage = At::Removed;
+  world.tree(TREE).stand = Stand::Gone;
+  let own = world.chat_mut(CSV).unwrap();
+  own.listed.worktree.as_mut().unwrap().stage = At::Removed;
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  assert_eq!(says(&screen, "branch"), "last-csv-row removed");
+  assert!(!screen.is_there("restore-branch"));
+  screen.picture("worktree-removed");
+  screen.click("branch");
+  screen.awaits_id("branch-menu");
+  assert_eq!(says(&screen, "branch-menu"), "Restore");
+  screen.click("branch-restore");
+  screen.until("it is there again", |screen| says(screen, "branch") == "last-csv-row");
+  assert_eq!(restored(&stage), 1);
 }
 
 #[test]

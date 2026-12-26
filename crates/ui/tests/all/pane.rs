@@ -10,7 +10,7 @@ use simpleharness_ui::code;
 use simpleharness_ui::pane::{
   File, GoesOn, Heading, Helper, Item, List, Pane, Picked, Pin, Press, Stands, Task, halves, nothing, pane,
 };
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::screen::now;
 use simpleharness_ui::step::State;
 
@@ -20,6 +20,7 @@ const REST: Duration = Duration::from_millis(600);
 const WIDE: u32 = 520;
 
 type Taken<T> = Arc<Mutex<Vec<T>>>;
+type Way = fn(&mut Screen);
 
 fn keeps<T: Send + 'static>() -> (Taken<T>, Arc<dyn Fn(T) + Send + Sync>) {
   let all: Taken<T> = Arc::default();
@@ -95,13 +96,16 @@ fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)])
   assert_eq!(renders, expected);
 }
 
+/// So that a press counts from the start.
 fn in_a_pane<T: Item>(height: u32, draws: impl Fn() -> List<T> + Send + Sync + 'static) -> Screen {
-  Screen::of((WIDE, height), move |_| {
+  let mut screen = Screen::of((WIDE, height), move |_| {
     pane(heading(Arc::new(|_| {})))
       .list(draws())
       .below(Row::new().id("below").height(4000.0))
       .into()
-  })
+  });
+  screen.wait(TO_SEE_IT);
+  screen
 }
 
 #[test]
@@ -354,6 +358,7 @@ fn pane_list_hears_no_press_for_an_account_that_nobody_has_read() {
   assert!(says(&screen, "row-1").ends_with("Go on with Personal"));
   screen.pressed_before(DOUBLE, |screen| screen.click("go-on-row-1"));
   assert_eq!(take(&taken), []);
+  screen.wait(TO_SEE_IT);
   screen.click("go-on-row-1");
   assert_eq!(take(&taken), [Picked::GoOn(1)]);
 }
@@ -437,6 +442,7 @@ fn pane_list_keeps_the_focus_when_stop_goes() {
       helpers.stops(can_be_stopped, Arc::default())
     })
   };
+  screen.wait(TO_SEE_IT);
   let comes = |screen: &mut Screen, now: (Stands, bool)| {
     shown.set((works.clone(), true));
     screen.settle();
@@ -483,6 +489,7 @@ fn pane_list_moves_no_row_while_somebody_is_in_it() {
   let presses = |screen: &mut Screen, (x, y)| screen.click_at(x, y, MouseButton::Left, 1);
 
   shows(&mut screen, &[(1, works()), (2, works())]);
+  screen.wait(TO_SEE_IT);
   let at = stop(&mut screen);
   presses(&mut screen, at);
   shows(&mut screen, &[(2, works()), (3, works()), (1, over())]);
@@ -504,6 +511,152 @@ fn pane_list_moves_no_row_while_somebody_is_in_it() {
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
   screen.hover("row-1");
   assert_eq!(screen.ids("row-"), ["row-3", "row-1"]);
+}
+
+/// Three helpers, of whom the first one ends, so that the next one stands in its place.
+struct Moves {
+  screen: Screen,
+  helpers: Signal<Vec<Helper>>,
+  taken: Taken<Picked<u32>>,
+}
+
+impl Moves {
+  fn new(first: Helper) -> Self {
+    let (taken, on_press) = keeps::<Picked<u32>>();
+    let helpers = Signal::new(vec![first, works(2), works(3)]);
+    let screen = {
+      let helpers = helpers.clone();
+      in_a_pane(600, move || List {
+        on_press: on_press.clone(),
+        ..list(helpers.get(), None)
+      })
+    };
+    let mut own = Self { screen, helpers, taken };
+    own.screen.settle();
+    own
+  }
+
+  fn shows(&mut self, helpers: Vec<Helper>) {
+    self.helpers.set(helpers);
+    self.screen.settle();
+  }
+
+  fn first_ends(&mut self) {
+    self.shows(vec![works(2), works(3), helper(1, Stands::Done { after: None })]);
+    assert_eq!(self.screen.ids("row-"), ["row-2", "row-3", "row-1"]);
+  }
+
+  fn takes(&mut self, way: impl FnOnce(&mut Screen), expected: &[Picked<u32>]) {
+    way(&mut self.screen);
+    self.screen.settle();
+    assert_eq!(take(&self.taken), expected);
+    self.screen.leave();
+  }
+}
+
+fn works(number: u32) -> Helper {
+  helper(number, Stands::Works { since: now() })
+}
+
+#[test]
+fn pane_list_takes_no_press_for_a_row_that_has_just_come_to_its_place() {
+  let ways: [(Way, Picked<u32>); 6] = [
+    (|screen| screen.click("stop-row-2"), Picked::Stop(2)),
+    (|screen| screen.press_without_a_pointer("stop-row-2"), Picked::Stop(2)),
+    (|screen| screen.tap_with_finger("stop-row-2"), Picked::Stop(2)),
+    (
+      |screen| {
+        screen.key("Tab");
+        while screen.focus().as_deref() != Some("stop-row-2") {
+          screen.key("Tab");
+        }
+        screen.key("Enter");
+      },
+      Picked::Stop(2),
+    ),
+    (|screen| screen.click("row-2"), Picked::Chosen(2)),
+    (|screen| screen.press_without_a_pointer("row-2"), Picked::Chosen(2)),
+  ];
+  for (way, picked) in ways {
+    let mut moves = Moves::new(works(1));
+    moves.first_ends();
+    moves.takes(way, &[]);
+    moves.screen.wait(TO_SEE_IT - Duration::from_millis(1));
+    moves.takes(way, &[]);
+    assert_eq!(moves.screen.said("stop-row-2", "a11y_busy"), None);
+    moves.screen.wait(Duration::from_millis(1));
+    moves.takes(way, &[picked]);
+  }
+}
+
+#[test]
+fn pane_list_takes_no_press_that_began_before_its_row_came() {
+  for (is_on, at) in [("stop-row-1", "stop-row-2"), ("row-1", "row-2")] {
+    let mut moves = Moves::new(works(1));
+    let (x, y) = moves.screen.bounds(is_on).center();
+    moves.screen.hold_down(is_on);
+    moves.screen.leave();
+    moves.first_ends();
+    moves.screen.wait(TO_SEE_IT);
+    assert_eq!(moves.screen.bounds(at).center().1, y, "{at}");
+    moves.screen.let_go_at(x, y);
+    moves.screen.settle();
+    assert_eq!(take(&moves.taken), [], "{at}");
+  }
+}
+
+#[test]
+fn pane_list_takes_no_press_for_a_button_that_has_just_become_another_one() {
+  let mut moves = Moves::new(works(1));
+  let stopped = Helper {
+    goes_on: GoesOn::AsBefore,
+    ..helper(1, Stands::StoppedByYou)
+  };
+  moves.shows(vec![stopped, works(2), works(3)]);
+  let goes_on = |screen: &mut Screen| screen.click("go-on-row-1");
+  moves.screen.wait(TO_SEE_IT - Duration::from_millis(1));
+  moves.takes(goes_on, &[]);
+  moves.takes(|screen| screen.click("row-1"), &[Picked::Chosen(1)]);
+  moves.screen.wait(DOUBLE);
+  moves.takes(goes_on, &[Picked::GoOn(1)]);
+}
+
+#[test]
+fn pane_list_takes_no_press_for_a_row_below_one_that_has_grown() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let refused = Signal::new(Arc::<[(u32, Arc<str>)]>::default());
+  let mut screen = {
+    let refused = refused.clone();
+    Screen::of((WIDE, 300), move |_| {
+      let helpers = List {
+        on_press: on_press.clone(),
+        ..list([works(1), works(2)], None)
+      };
+      helpers.stops(true, refused.get())
+    })
+  };
+  screen.wait(TO_SEE_IT);
+  refused.set([(1, "It has just ended.".into())].into());
+  screen.settle();
+  screen.click("stop-row-2");
+  assert_eq!(take(&taken), []);
+  screen.click("stop-row-1");
+  assert_eq!(take(&taken), [Picked::Stop(1)], "this one stands where it stood");
+}
+
+#[test]
+fn pane_list_that_somebody_scrolls_is_pressed_at_once() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let mut screen = in_a_pane(400, move || List {
+    on_press: on_press.clone(),
+    is_whole: true,
+    ..list((1..=20).map(works).collect::<Vec<_>>(), None)
+  });
+  screen.wait(TO_SEE_IT);
+  screen.scroll("row-2", 200.0);
+  screen.settle();
+  screen.click("stop-row-8");
+  assert_eq!(take(&taken), [Picked::Stop(8)]);
 }
 
 #[test]

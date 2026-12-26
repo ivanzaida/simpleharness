@@ -362,9 +362,10 @@ What the screens share:
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
 - Sidebar: new chat, search, then projects with their chats, and Settings at the bottom. A mark shows which chat is
   working or has finished. An orange dot shows one that waits for you, until you have answered, and one that broke off, until you
-  have looked at it. Of more than ten chats in a project the older ones are behind "Show more". A chat that began with a picture alone
-  is called "New chat" until you say something in it. A small clock stands beside a chat in which messages are planned, and the tip over
-  it says when the next one goes. A message that was missed gives its chat the orange dot until you have looked at it.
+  have looked at it, also if only its helpers were cut off. Of more than ten chats in a project the older ones are behind "Show
+  more". A chat that began with a picture alone is called "New chat" until you say something in it. A small clock stands beside a chat
+  in which messages are planned, and the tip over it says when the next one goes. A message that was missed gives its chat the orange
+  dot until you have looked at it.
   - A click on a project folds its chats away. Then it shows how many there are and one mark: that a chat needs you, else that one
     is working, else that one has finished. Under the pointer it has a button for a new chat and a menu: new chat, project
     settings, remove from the list.
@@ -598,9 +599,13 @@ What the screens share:
 - Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for one of the six places, and
   what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
   "Stop" in the message box ends all of them, also when their agent has ended its turn: the box then says "3 helpers are working".
-- A worktree: its branch stands in Environment with what is on it and nowhere else, and above the task of a helper in its pane. It opens a
-  menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat can
-  still be read, and "Restore" makes it again from its branch.
+- Presses in rows that move: "Stop", "Go on", the menu of a branch and what opens a helper take no press in the first half second in
+  which their row stands where it does, and none that was begun before. So nobody stops another helper than the one they have read.
+- A worktree: its branch stands in Environment with what is on it and nowhere else, and above the task of a helper in its pane. Files that
+  are not committed stand beside the commits, "2 commits, 7 files not committed", and where only one of the two has room it is the files. It
+  opens a menu with the folder, its path and "Remove worktree", which is grey while somebody works in it. If the folder is gone, the chat
+  can still be read, and "Restore" makes it again from its branch. One that you have removed yourself says "removed", and has "Restore" in
+  its menu.
 - Code wraps instead of scrolling sideways. A diff shows three lines around each change and folds the rest.
 - Code has five quiet colours by its language, in replies, files and changes. What a command prints keeps its own.
 - Panes: only things that need the room open as a full pane, and the pane takes the place of the details. One at a time,

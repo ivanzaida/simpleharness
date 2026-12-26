@@ -403,7 +403,7 @@ async fn approval_shows_all_that_a_call_takes_if_one_part_asks() {
   let asked = serde_json::to_value(asked.unwrap()).unwrap();
   let shown = json!([
     {"read": {"path": "src/a.txt", "outside": false, "special": null}},
-    {"command": {"command": "cargo test", "shell": "Git Bash", "folder": chat.path("app/src"), "background": true}},
+    {"command": {"command": "cargo test", "shell": "Git Bash", "folder": chat.path("app/src"), "is_own_folder": false, "background": true}},
     {"change": {"path": chat.path("other/b.txt"), "outside": true, "special": null}},
   ]);
   assert_eq!(asked["needs"], shown);
@@ -1126,7 +1126,7 @@ async fn approval_shows_what_hides_in_a_question() {
   let (asked, _) = chat.take(needs.clone(), NO).await;
   let asked = asked.unwrap();
   let expected = json!([
-    {"command": {"command": written, "shell": "PowerShell", "folder": chat.path("app/src"), "background": false}},
+    {"command": {"command": written, "shell": "PowerShell", "folder": chat.path("app/src"), "is_own_folder": false, "background": false}},
     {"input": {"command": written, "text": {"whole": "y\\u{1B}[A\n"}, "close": false}},
     {"search": {"query": "a\\u{2066}b", "with": "Codex, Work"}},
     {"read": {"path": chat.path("other") + "\\\\u{202E}txt.exe", "outside": true, "special": null}},

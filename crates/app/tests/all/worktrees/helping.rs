@@ -7,7 +7,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Choice;
 use simpleharness_link::turn::Ended;
 use simpleharness_link::worktree::Stand;
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use super::{SECOND, goes_to, is_dimmed, looks, opened, restored, says};
 use crate::support::conversation::{Conversation, helper};
@@ -28,6 +28,7 @@ fn helpers(screen: &mut Screen<'_>, helper: Option<u32>) {
   screen.desk.side.open(Pane::Helpers { helper });
   screen.awaits_id("close-helpers");
   screen.settle();
+  screen.wait(TO_SEE_IT);
 }
 
 fn rows(screen: &Screen<'_>) -> Vec<String> {
@@ -81,10 +82,13 @@ fn helping_side_by_side_is_seen_in_one_look() {
     winter.starts_with("winter · Claude Code +212 −40") && winter.ends_with("min Stop"),
     "{winter}"
   );
-  assert_eq!(says(&screen, &row(REVIEW)), "review of last-row · DeepSeek 48 s Stop");
+  assert_eq!(says(&screen, &row(REVIEW)), "review of last-row · DeepSeek 49 s Stop");
   assert_eq!(says(&screen, &row(LAST_ROW)), "last-row · Codex +23 −1 done");
   assert!(screen.shows(GROUPS), "{}", screen.texts());
-  assert_eq!(says(&screen, "branch-of-2"), "winter · from main +212 −40 2 commits");
+  assert_eq!(
+    says(&screen, "branch-of-2"),
+    "winter · from main +212 −40 2 commits, 1 file not committed"
+  );
   for line in [
     "Started last-row with Codex in a worktree",
     "Started winter with Claude Code in a worktree",
@@ -101,11 +105,7 @@ fn helping_side_by_side_is_seen_in_one_look() {
     approval, "routes · DeepSeek Run cargo bench",
     "and nothing of another folder"
   );
-  assert_eq!(
-    looks(&stage),
-    2,
-    "only at the one that is shown, and at that of the one that asks"
-  );
+  assert_eq!(looks(&stage), 1, "only at the one that is shown");
 }
 
 #[test]
@@ -120,7 +120,10 @@ fn helping_has_a_name_for_a_screen_reader() {
   screen.until("somebody has looked", |screen| {
     says(screen, "branch-of-2").contains("2 commits")
   });
-  assert_eq!(screen.label("branch-of-2"), "Branch winter, from main, 2 commits");
+  assert_eq!(
+    screen.label("branch-of-2"),
+    "Branch winter, from main, 2 commits, 1 file not committed"
+  );
 }
 
 #[test]
@@ -146,6 +149,7 @@ fn helping_can_be_done_with_the_keyboard() {
   goes_to(&mut screen, &row(WINTER), "Up");
   screen.key("Enter");
   goes_to(&mut screen, "branch-of-2", "Tab");
+  screen.wait(TO_SEE_IT);
   screen.key("Enter");
   screen.awaits_id("branch-of-2-menu");
   screen.settle();
@@ -402,6 +406,80 @@ fn helping_a_row_that_is_pressed_is_the_one_that_was_meant() {
   assert_eq!(rows(&screen)[0], row(REVIEW), "the only one that works");
 }
 
+/// The pointer comes only with the press, as that of somebody who has read the list from afar.
+#[test]
+fn helping_a_press_right_after_the_list_was_sorted_stops_nobody() {
+  let stage = Stage::with(side_by_side());
+  let mut screen = opened(&stage);
+  helpers(&mut screen, Some(WINTER));
+  let stop = |helper| format!("stop-{}", row(helper));
+  screen.leave();
+  let (x, y) = screen.bounds(&stop(ROUTES)).center();
+  stage.chat(CSV, |chat| {
+    for question in chat.open_questions() {
+      chat.answered(question, Reply::Dropped);
+    }
+    ended(chat, ROUTES, Ended::Done, None);
+  });
+  screen.until("the next one stands there", |screen| rows(screen)[0] == row(WINTER));
+  assert_eq!(screen.bounds(&stop(WINTER)).center(), (x, y));
+  let stopped = || {
+    stage.asked(|ask| match ask {
+      Ask::StopHelper { helper, .. } => Some(*helper),
+      _ => None,
+    })
+  };
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.settle();
+  assert_eq!(stopped(), [0; 0]);
+  assert_eq!(screen.said(&stop(WINTER), "a11y_busy"), None);
+  screen.wait(TO_SEE_IT);
+  screen.click_at(x, y, MouseButton::Left, 1);
+  screen.until("it is stopped", |_| !stopped().is_empty());
+  assert_eq!(stopped(), [WINTER]);
+}
+
+#[test]
+fn helping_a_press_right_after_the_branch_has_moved_opens_no_menu() {
+  let stage = Stage::with(side_by_side());
+  let mut screen = opened(&stage);
+  helpers(&mut screen, Some(WINTER));
+  let before = screen.bounds("branch-of-2").y;
+  let more = Order::of("one more", deepseek_flash());
+  stage.chat(CSV, |chat| delegates(chat, 9, &more));
+  screen.until("there is one more", |screen| rows(screen).len() == 5);
+  assert!(screen.bounds("branch-of-2").y > before);
+  screen.press_without_a_pointer("branch-of-2");
+  screen.settle();
+  assert!(!screen.is_there("branch-of-2-menu"));
+  screen.click("branch-of-2");
+  screen.settle();
+  assert!(!screen.is_there("branch-of-2-menu"));
+  screen.wait(TO_SEE_IT);
+  screen.click("branch-of-2");
+  screen.awaits_id("branch-of-2-menu");
+}
+
+/// The first look at a worktree takes git a second or more.
+#[test]
+fn helping_nothing_moves_in_a_question_while_it_is_read() {
+  let stage = Stage::with(side_by_side());
+  let looks = stage.holds_replies(|ask| matches!(ask, Ask::LookAtWorktree(_)));
+  let mut screen = opened(&stage);
+  screen.awaits_id("approval");
+  let shown = |screen: &mut Screen<'_>| (says(screen, "approval-body"), screen.bounds("approval-allow").center());
+  let before = shown(&mut screen);
+  assert_eq!(before.0, "routes · DeepSeek Run cargo bench");
+  helpers(&mut screen, Some(ROUTES));
+  looks.go();
+  screen.until("somebody has looked", |screen| {
+    says(screen, "branch-of-3").contains("not committed")
+  });
+  screen.desk.side.close(&Pane::Helpers { helper: Some(ROUTES) });
+  screen.settle();
+  assert_eq!(shown(&mut screen), before);
+}
+
 #[test]
 fn helping_a_helper_ends_while_its_menu_is_open() {
   let stage = Stage::with(side_by_side());
@@ -417,7 +495,10 @@ fn helping_a_helper_ends_while_its_menu_is_open() {
     says(screen, "branch-of-2-remove") == "Remove worktree"
   });
   assert!(screen.is_there("branch-of-2-menu"));
-  assert_eq!(says(&screen, "branch-of-2"), "winter · from main +212 −40 not merged");
+  assert_eq!(
+    says(&screen, "branch-of-2"),
+    "winter · from main +212 −40 not merged, 1 file not committed"
+  );
 }
 
 #[test]
@@ -602,7 +683,7 @@ fn helping_breaks_off_with_the_runner() {
   });
   assert!(!screen.is_there("approval"));
   screen.until("somebody looks again", |screen| {
-    says(screen, "branch-of-2").ends_with("not merged")
+    says(screen, "branch-of-2").contains("not merged")
   });
 }
 

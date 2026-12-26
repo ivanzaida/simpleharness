@@ -559,6 +559,7 @@ impl Shared {
         let what = HelperNews::Ended(Ended::Interrupted);
         state.withdraw_all_of(Asker::Helper(helper));
         state.append(What::Helped(Helped { helper, what }).into());
+        state.outcome = Some(Outcome::Interrupted);
       }
     });
   }

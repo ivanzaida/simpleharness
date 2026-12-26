@@ -434,6 +434,7 @@ fn command(command: &str, shell: &str, folder: &str, background: bool) -> Need {
     command: command.into(),
     shell: shell.into(),
     folder: folder.into(),
+    is_own_folder: true,
     background,
   }
 }

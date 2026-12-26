@@ -12,13 +12,12 @@ use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
 use simpleharness_link::told::Told;
-use simpleharness_link::worktree::WorktreeId;
 use simpleharness_ui::approval::{self, OnPress, Press, When};
 use simpleharness_ui::i18n::Words;
 
 use crate::chat::asking::{asked_by, first};
 use crate::desk::Desk;
-use crate::known::{Again, OpenChat};
+use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::story::{Asked, Key};
 
@@ -70,7 +69,6 @@ impl Component for ApprovalRow {
       let (desk, chat) = (desk.clone(), chat.clone());
       Arc::new(move |question, press, link: Option<&ElementRef>| pressed(&desk, &chat, question, press, link))
     };
-    let of_asker = chat.clone();
     let of_task = {
       let chat = chat.clone();
       ctx.memo(move || {
@@ -94,17 +92,6 @@ impl Component for ApprovalRow {
         }
       })
     };
-    ctx.on_effect({
-      let (desk, chat) = (desk.clone(), of_asker);
-      // Until then the row names the folder of the helper as if it were another one.
-      move || {
-        let helper = first(&chat.asked.get()).and_then(|asked| asked.who.helper);
-        let is_not_known = |id: &WorktreeId| desk.known.worktree(*id).with_untracked(Option::is_none);
-        if let Some(worktree) = chat.worktree_of(helper).filter(is_not_known) {
-          desk.known.looks_at_worktree(worktree, Again::AtOnce);
-        }
-      }
-    });
     Self {
       desk,
       on_press,
@@ -134,7 +121,6 @@ impl Component for ApprovalRow {
       None if self.desk.side.shows(&pane) => When::NotYet,
       None => When::OnceSeenAgain,
     };
-    let folder = chat.folder_of(&self.desk.known, asked.who.helper);
     let words = Words::of(ctx);
     // The question can come before the command that it is about.
     let of_task = self.of_task.get();
@@ -145,7 +131,7 @@ impl Component for ApprovalRow {
       agent: asked.who.agent.clone(),
       asked_by: asked_by(&words, &chat, &asked.who),
       waiting_behind,
-      wants: words::wants(&words, asks, &said, folder.as_deref(), shown.as_ref(), &self.desk.clock).into(),
+      wants: words::wants(&words, asks, &said, shown.as_ref(), &self.desk.clock).into(),
       offers: words::offers(&words, asks).into(),
       can_be_allowed,
       can_be_answered: !self.desk.known.is_away(),
