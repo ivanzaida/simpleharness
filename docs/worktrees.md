@@ -26,7 +26,8 @@ of what the runner does is git's own `git worktree`, with the git that is instal
 There is none, and the app says why, without git, without a repository, before the first commit, if nothing of the project's folder is
 committed, for a repository without files of its own (bare), and for one that git does not trust because it belongs to another account.
 Neither is there one as long as git knows a name in the repository that no file on Windows can have, such as `a:b.txt` or `aux.c`, that
-is not UTF-8 or that leads out of the folder. A path that gets longer than git allows takes back what was made; `core.longpaths` in the settings of git helps with that.
+is not UTF-8 or that leads out of the folder. A path that gets longer than git allows takes back what was made; `core.longpaths` in the
+settings of git helps with that.
 
 ## Working in one
 
