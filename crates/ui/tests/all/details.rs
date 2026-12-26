@@ -79,7 +79,7 @@ fn helper(number: u32, name: &str, stands: Stands) -> Helper {
     lines: None,
     stands,
     goes_on: GoesOn::No,
-    is_awaited: false,
+    awaits_answer: false,
   }
 }
 

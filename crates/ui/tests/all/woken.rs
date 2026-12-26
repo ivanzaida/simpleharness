@@ -204,7 +204,7 @@ fn woken_line_says_what_became_of_a_helper() {
     (Became::StoppedWithTheTurn, 0, 0, "was stopped with the turn"),
     (Became::CutOff, 0, 0, "was cut off"),
   ] {
-    let happened = Happened::Became {
+    let happened = Happened::HelperEnded {
       how: how.clone(),
       commits,
       not_committed,
@@ -212,7 +212,7 @@ fn woken_line_says_what_became_of_a_helper() {
     let mut screen = of_a_helper("last-row", happened, WIDTH);
     assert_eq!(screen.label("woken-line"), format!("last-row {says}"));
   }
-  let happened = Happened::Became {
+  let happened = Happened::HelperEnded {
     how: why(),
     commits: 1,
     not_committed: 0,

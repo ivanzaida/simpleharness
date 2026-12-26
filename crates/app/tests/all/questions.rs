@@ -183,7 +183,13 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
     let desk = Desk::of(ctx);
     let chat = desk.known.shown().get();
     let asked = chat.asked.get().first().cloned();
-    let card = asked.map(|asked| ctx.mount::<QuestionCard>(QuestionCardProps { chat, asked, more: 0 }));
+    let card = asked.map(|asked| {
+      ctx.mount::<QuestionCard>(QuestionCardProps {
+        chat,
+        asked,
+        waiting_behind: 0,
+      })
+    });
     let message = MessageBox {
       id: "message".into(),
       text: text.clone(),

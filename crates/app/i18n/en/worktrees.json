@@ -63,6 +63,10 @@
       "other": "Its folder is deleted, also what git ignores there, such as .env. The chat stays, and the {{count}} commits stay on the branch {{branch}}."
     },
     "nothing_stays": "Its folder is deleted, also what git ignores there, such as .env. The chat stays.",
+    "others_lose_it": {
+      "one": "{{count}} other chat works in it and loses the folder as well.",
+      "other": "{{count}} other chats work in it and lose the folder as well."
+    },
     "title": "Remove this worktree?"
   },
   "replaced": "something else is in its folder",

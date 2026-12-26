@@ -119,10 +119,9 @@ pub struct Approval {
   pub id: Arc<str>,
   pub number: u64,
   pub agent: String,
-  /// Only of a helper, such as "routes · DeepSeek".
+  /// `None` if the agent of the chat asks itself.
   pub asked_by: Option<String>,
-  /// So many others wait behind it.
-  pub more: usize,
+  pub waiting_behind: usize,
   pub wants: Arc<[Want]>,
   pub offers: Arc<[Offer]>,
   pub can_be_allowed: When,
@@ -140,7 +139,7 @@ impl PartialEq for Approval {
     self.asks_the_same(other)
       && (&self.id, self.can_be_allowed, self.can_be_answered)
         == (&other.id, other.can_be_allowed, other.can_be_answered)
-      && (self.answering, &self.refused, self.more) == (other.answering, &other.refused, other.more)
+      && (self.answering, &self.refused, self.waiting_behind) == (other.answering, &other.refused, other.waiting_behind)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && Arc::ptr_eq(&self.on_lost_focus, &other.on_lost_focus)
   }
@@ -662,7 +661,7 @@ impl Asking {
       .focusable(false)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
-      .with_children((approval.more > 0).then(|| more_wait(&words, approval.more)))
+      .with_children((approval.waiting_behind > 0).then(|| more_wait(&words, approval.waiting_behind)))
       .child(dimmed_if(
         allows || !approval.can_be_answered,
         self.meant(deny, Press::Deny),
@@ -735,8 +734,8 @@ impl Asking {
   }
 }
 
-pub(crate) fn more_wait(words: &Words, more: usize) -> Text {
-  Text::new(&words.t_count("approval.more_wait", more))
+pub(crate) fn more_wait(words: &Words, waiting_behind: usize) -> Text {
+  Text::new(&words.t_count("approval.more_wait", waiting_behind))
     .id("more-wait")
     .variant(Type::Label)
     .color(Shade::Soft)

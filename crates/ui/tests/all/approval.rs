@@ -110,7 +110,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
     number: 1,
     agent: "Codex".to_owned(),
     asked_by: None,
-    more: 0,
+    waiting_behind: 0,
     wants: wants.into(),
     offers: [offer("Allow this command in this chat")].into(),
     can_be_allowed: When::Now,
@@ -214,7 +214,7 @@ fn approval_says_how_many_more_wait() {
   let mut shown = row((760, 300), [code("Run", "cargo bench")]);
   assert!(!shown.screen.is_there("more-wait"));
   for (more, says) in [(1, "1 more waits"), (12, "12 more wait")] {
-    shown.change(|asks| asks.more = more);
+    shown.change(|asks| asks.waiting_behind = more);
     assert_eq!(shown.screen.text("more-wait"), says);
   }
   let (more, deny) = (shown.screen.bounds("more-wait"), shown.screen.bounds("asks-deny"));
@@ -993,7 +993,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
         number: number.get(),
         agent: "Codex".to_owned(),
         asked_by: None,
-        more: 0,
+        waiting_behind: 0,
         wants: [code("Run", "ls")].into(),
         offers: Arc::new([]),
         can_be_allowed: When::Now,

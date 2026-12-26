@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::core::Signal;
+use simpleharness_link::chat::{Listed, Now};
 use simpleharness_link::messages::{Ask, Reply};
-use simpleharness_link::worktree::{Look, Obstacle, WorktreeId, Worktrees};
+use simpleharness_link::worktree::{Look, Obstacle, Stage, WorktreeId, Worktrees};
 use simpleharness_ui::signals::set;
 use simpleharness_ui::words::is_absolute;
 use tokio::sync::Notify;
@@ -175,6 +176,15 @@ impl Known {
   }
 }
 
+pub fn makes_worktree(chat: &Listed) -> bool {
+  match chat.worktree.as_ref().map(|worktree| worktree.stage) {
+    Some(Stage::Making) => true,
+    // It begins with that in a moment.
+    Some(Stage::Wanted) => chat.now != Now::Idle,
+    Some(Stage::Made | Stage::Removed) | None => false,
+  }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
   /// Without git there is nothing to choose.
@@ -192,7 +202,7 @@ impl OpenChat {
       .with(|who| who.iter().find(|own| own.number == helper)?.worktree)
   }
 
-  /// Where this helper works, or the agent of the chat. `None` until the worktree of a helper was looked at.
+  /// `None` until the worktree of the helper was looked at.
   pub fn folder_of(&self, known: &Known, helper: Option<u32>) -> Option<String> {
     match self.worktree_of(helper) {
       Some(worktree) => known.folder_of_worktree(worktree).get(),

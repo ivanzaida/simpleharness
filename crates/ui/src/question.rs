@@ -175,10 +175,9 @@ pub enum Press {
 pub struct Question {
   pub id: Arc<str>,
   pub agent: String,
-  /// Only of a helper, such as "routes · DeepSeek".
+  /// `None` if the agent of the chat asks itself.
   pub asked_by: Option<String>,
-  /// So many others wait behind it.
-  pub more: usize,
+  pub waiting_behind: usize,
   pub asks: String,
   pub choices: Arc<[Choice]>,
   pub takes_several: bool,
@@ -201,7 +200,7 @@ impl PartialEq for Question {
     (&self.id, &self.agent, &self.asked_by, &self.asks) == (&other.id, &other.agent, &other.asked_by, &other.asks)
       && (&self.choices, self.takes_several, &self.chosen) == (&other.choices, other.takes_several, &other.chosen)
       && (self.place, self.is_busy, &self.refused) == (other.place, other.is_busy, &other.refused)
-      && self.more == other.more
+      && self.waiting_behind == other.waiting_behind
       && self.own_words.id() == other.own_words.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && begins(self) == begins(other)
@@ -388,7 +387,7 @@ impl Card {
       .padding_vertical(Space::Xs)
       .child(Text::new(&written_out(&question.asks)).variant(Type::Strong.wrapped()))
       .with_children(hint)
-      .with_children((question.more > 0).then(|| more_wait(&texts, question.more)));
+      .with_children((question.waiting_behind > 0).then(|| more_wait(&texts, question.waiting_behind)));
     let heading = Row::new()
       .width(ALL)
       .spacing(Space::Sm)

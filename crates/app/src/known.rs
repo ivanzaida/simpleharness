@@ -11,7 +11,7 @@ mod worktrees;
 pub use busy::Busy;
 pub use changing::{Held, Is};
 pub use usage::{Room, allowances};
-pub use worktrees::{Again, Choice};
+pub use worktrees::{Again, Choice, makes_worktree};
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -610,13 +610,15 @@ pub struct OpenParts {
 
   /// No memos: of a signal that an effect writes, the effect would follow all that such a memo reads.
   pub folder_of_worktree: Signal<Option<String>>,
+  /// `None` as well if it was being made before this window has heard of the chat.
+  pub worktree_is_made_since: Signal<Option<u64>>,
   /// `helpers` changes with each word that one of them writes, and this hardly ever.
   pub who_helps: Signal<Arc<[WhoHelps]>>,
 
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
-  /// Of a new chat, as the person has chosen it. Where it begins says `begins_in_worktree`.
+  /// `None` as well until the person chooses, and then `begins_in_worktree` says where it begins.
   pub in_worktree: Signal<Option<bool>>,
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
@@ -863,6 +865,7 @@ impl OpenChat {
       identity: chats::next_identity(),
       number: Signal::new(number),
       folder_of_worktree: Signal::new(None),
+      worktree_is_made_since: Signal::new(None),
       who_helps: Signal::new(Arc::default()),
       project: Signal::new(None),
       listed: Signal::new(None),
@@ -912,7 +915,6 @@ impl OpenChat {
       .with(|listed| listed.as_ref()?.chat.worktree.as_deref().cloned())
   }
 
-  /// Its worktree once that is made, and else its project.
   pub fn works_in(&self) -> Option<String> {
     let (own, project) = (self.folder_of_worktree.get(), self.project.get());
     own.or(project)
@@ -927,6 +929,12 @@ impl OpenChat {
     let worktree = listed.as_ref().and_then(|listed| listed.chat.worktree.as_ref());
     let folder = worktree.map(|worktree| worktree.folder.clone());
     set(&self.folder_of_worktree, folder.filter(|folder| !folder.is_empty()));
+    let makes = |listed: &Option<Arc<Shown>>| listed.as_ref().is_some_and(|listed| makes_worktree(&listed.chat));
+    if makes(&listed) && !self.listed.with_untracked(makes) {
+      let has_seen_it_begin = self.sending.get_untracked() || self.listed.with_untracked(Option::is_some);
+      let known = self.known.upgrade().filter(|_| has_seen_it_begin);
+      set(&self.worktree_is_made_since, known.map(|known| known.clock.now()));
+    }
     set(&self.listed, listed);
   }
 

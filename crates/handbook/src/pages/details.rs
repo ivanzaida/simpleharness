@@ -110,7 +110,7 @@ fn environments() -> Shown {
             id: "worktree-in-card".into(),
             name: "last-csv-row".into(),
             from: Some("main".into()),
-            began: Some("main at 326f4f7".into()),
+            from_with_commit: Some("main at 326f4f7".into()),
             stands: worktree::Stands::Commits(2),
             lines: None,
             room: Room::Card,
@@ -232,7 +232,7 @@ fn helper(number: u32, name: &str, agent: &str, stands: Stands) -> Helper {
     lines: None,
     stands,
     goes_on: GoesOn::No,
-    is_awaited: false,
+    awaits_answer: false,
   }
 }
 
@@ -301,7 +301,14 @@ fn helpers(now: u64) -> Shown {
   };
   let side_by_side = vec![
     helper(1, "routes", "DeepSeek", Stands::WaitsForYou),
-    helper(2, "importer", "Codex", Stands::AtLimit(Some("until 16:00".into()))),
+    helper(
+      2,
+      "importer",
+      "Codex",
+      Stands::AtLimit {
+        until: Some("until 16:00".into()),
+      },
+    ),
     winter,
     helper(4, "error texts", "Codex", Stands::WaitsForPlace),
     helper(5, "last-row", "Codex", Stands::MakesWorktree),

@@ -268,7 +268,8 @@ fn works_in(known: &Known, chat: &OpenChat) -> Option<Works> {
       true => Works::InNewWorktree,
       false => {
         let look = known.worktree(worktree.id).get();
-        Works::InWorktree(name(&worktree, look.as_deref()))
+        let branch = name(&worktree, look.as_deref());
+        Works::InWorktree { branch }
       }
     });
   }

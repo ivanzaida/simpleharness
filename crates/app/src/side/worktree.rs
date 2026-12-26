@@ -38,18 +38,17 @@ pub fn whole(number: u64) -> usize {
   usize::try_from(number).unwrap_or(usize::MAX)
 }
 
-/// The branch, or the commit if it was at none.
-pub fn from(beginning: &Beginning) -> Option<Arc<str>> {
+pub fn branch_or_commit(beginning: &Beginning) -> Option<Arc<str>> {
   let at = beginning.branch.as_deref().unwrap_or_else(|| short(&beginning.commit));
   (!at.is_empty()).then(|| at.into())
 }
 
-pub fn began(words: &Words, beginning: &Beginning) -> Option<Arc<str>> {
+pub fn branch_and_commit(words: &Words, beginning: &Beginning) -> Option<Arc<str>> {
   let (branch, commit) = (beginning.branch.as_deref(), short(&beginning.commit));
   match (branch, commit) {
     (Some(branch), "") => Some(branch.into()),
     (Some(branch), commit) => Some(words.t_args("worktrees.began", [("branch", branch), ("commit", commit)])),
-    (None, _) => from(beginning),
+    (None, _) => branch_or_commit(beginning),
   }
 }
 
@@ -95,7 +94,7 @@ pub fn why_not(words: &Words, obstacle: &Obstacle) -> Arc<str> {
 
 fn stands(words: &Words, worktree: &Worktree, look: Option<&Look>, is_over: bool) -> (Stands, Option<Arc<str>>) {
   let lost = |key, can_be_restored| Stands::Lost {
-    says: words.t(key),
+    why: words.t(key),
     can_be_restored,
   };
   match (worktree.stage, look.map(|look| &look.stand)) {
@@ -156,7 +155,6 @@ impl Restoring {
   }
 }
 
-/// All that a row and its menu have in common for a chat and for a helper. `id` may change: the first message makes the worktree.
 pub struct OfWorktree {
   desk: Desk,
   chat: OpenChat,
@@ -168,7 +166,8 @@ pub struct OfWorktree {
 }
 
 impl OfWorktree {
-  /// `says_more` is read in an effect, and each change in it is a reason for a new look.
+  /// `id` may change: the first message makes the worktree. `says_more` is read in an effect, and each change in it is a reason
+  /// for a new look.
   pub fn new<T: PartialEq + Clone + Send + Sync + 'static>(
     ctx: &mut Ctx,
     desk: &Desk,
@@ -258,10 +257,9 @@ impl OfWorktree {
     let has_menu = matches!(worktree, Some(worktree) if worktree.stage == Stage::Made) && !can_be_restored;
     let menu = has_menu.then(|| {
       let picks = self.menu.is_open().then(|| Picks {
-        changes: of.helper.map(|helper| self.first_change(helper).is_some()),
-        has_folder: true,
-        says: why,
-        not_to_be_removed: of.busy.or(look.and_then(|look| look.busy)).map(|own| busy(words, own)),
+        has_changes: of.helper.map(|helper| self.first_change(helper).is_some()),
+        why_unseen: why,
+        why_not_removed: of.busy.or(look.and_then(|look| look.busy)).map(|own| busy(words, own)),
       });
       let folder = worktree.map(|worktree| worktree.folder.clone());
       self.menu(words, &of.id, picks.as_ref(), of.helper, folder)
@@ -269,8 +267,8 @@ impl OfWorktree {
     let branch = Branch {
       id: of.id.clone(),
       name,
-      from: worktree.and_then(|worktree| from(&worktree.from)),
-      began: worktree.and_then(|worktree| began(words, &worktree.from)),
+      from: worktree.and_then(|worktree| branch_or_commit(&worktree.from)),
+      from_with_commit: worktree.and_then(|worktree| branch_and_commit(words, &worktree.from)),
       stands,
       lines: lines.filter(|_| of.helper.is_some()),
       room: if of.helper.is_some() { Room::Pane } else { Room::Card },

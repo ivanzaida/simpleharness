@@ -36,10 +36,7 @@ fn branch(id: &'static str, name: &str, stands: Stands) -> Begins {
     stands,
     lines: None,
     room: Room::Card,
-    picks: Picks {
-      has_folder: true,
-      ..Picks::default()
-    },
+    picks: Picks::default(),
   }
 }
 
@@ -49,16 +46,16 @@ fn of_helper(id: &'static str, name: &str, stands: Stands, added: u64, removed: 
     lines: Some(Lines { added, removed }),
     room: Room::Pane,
     picks: Picks {
-      changes: Some(true),
+      has_changes: Some(true),
       ..branch.picks
     },
     ..branch
   }
 }
 
-fn lost_folder(says: &str, can_be_restored: bool) -> Stands {
+fn lost_folder(why: &str, can_be_restored: bool) -> Stands {
   Stands::Lost {
-    says: says.into(),
+    why: why.into(),
     can_be_restored,
   }
 }
@@ -94,8 +91,7 @@ fn in_the_card() -> Shown {
   );
   let not_readable = Begins {
     picks: Picks {
-      has_folder: true,
-      says: Some(NOT_READABLE.into()),
+      why_unseen: Some(NOT_READABLE.into()),
       ..Picks::default()
     },
     ..branch("unseen", "last-csv-row", lost_folder("can’t be looked into", false))
@@ -134,16 +130,14 @@ fn in_the_card() -> Shown {
 fn menus() -> Shown {
   let still_works = Begins {
     picks: Picks {
-      has_folder: true,
-      not_to_be_removed: Some("still working".into()),
+      why_not_removed: Some("still working".into()),
       ..Picks::default()
     },
     ..branch("works", "last-csv-row", Stands::Commits(2))
   };
   let none = Begins {
     picks: Picks {
-      changes: Some(false),
-      has_folder: true,
+      has_changes: Some(false),
       ..Picks::default()
     },
     ..of_helper("by-commands", "winter", Stands::Commits(2), 212, 40)
@@ -229,7 +223,7 @@ impl Component for Tried {
     let branch = Branch {
       id: id.into(),
       name: begins.name,
-      began: begins.from.as_ref().map(|from| format!("{from} at 326f4f7").into()),
+      from_with_commit: begins.from.as_ref().map(|from| format!("{from} at 326f4f7").into()),
       from: begins.from,
       stands: begins.stands,
       lines: begins.lines,

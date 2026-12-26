@@ -12,7 +12,7 @@ use simpleharness_ui::under_box::{CanHaveWorktree, Places, places_menu};
 use crate::chat::after_choice::AfterChoice;
 use crate::desk::Desk;
 use crate::known::{Choice, OpenChat};
-use crate::side::worktree::{from, whole, why_not};
+use crate::side::worktree::{branch_or_commit, whole, why_not};
 
 #[derive(Clone, PartialEq)]
 pub struct PlacesMenuProps {
@@ -54,7 +54,7 @@ impl Component for PlacesMenu {
     let words = Words::of(ctx);
     let branch = chat.surroundings.get().and_then(|around| around.branch.clone());
     let branch = branch.map(Arc::from);
-    let (at, can_have_worktree) = match chat.choice_of_place(&self.desk.known) {
+    let (branch_or_commit, can_have_worktree) = match chat.choice_of_place(&self.desk.known) {
       Choice::None | Choice::NotYetKnown => (branch, CanHaveWorktree::Yes { uncommitted: None }),
       Choice::Is(worktrees) => match &*worktrees {
         Worktrees::Possible {
@@ -62,7 +62,7 @@ impl Component for PlacesMenu {
           uncommitted,
         } => {
           let uncommitted = Some(whole(*uncommitted));
-          (from(beginning), CanHaveWorktree::Yes { uncommitted })
+          (branch_or_commit(beginning), CanHaveWorktree::Yes { uncommitted })
         }
         Worktrees::Impossible(obstacle) => {
           let own = match obstacle {
@@ -75,7 +75,7 @@ impl Component for PlacesMenu {
       },
     };
     let places = Places {
-      at,
+      branch_or_commit,
       in_worktree: chat.begins_in_worktree(&self.desk.known),
       can_have_worktree,
     };

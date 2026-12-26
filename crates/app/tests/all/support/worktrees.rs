@@ -62,7 +62,6 @@ impl World {
     self.tree(id).stand = Stand::There(contents);
   }
 
-  /// One that is there already.
   pub fn has_worktree(&mut self, id: WorktreeId, chat: ChatId, helper: Option<u32>, contents: Contents) {
     let own = self.chat_mut(chat).expect("the chat is there");
     let branch = contents.branch.clone().unwrap_or_default();

@@ -283,7 +283,12 @@ fn under_box_says_where_a_chat_works() {
   for (works, says_it) in [
     (Works::InProject, "In the project"),
     (Works::InNewWorktree, "New worktree"),
-    (Works::InWorktree("last-csv-row".into()), "last-csv-row"),
+    (
+      Works::InWorktree {
+        branch: "last-csv-row".into(),
+      },
+      "last-csv-row",
+    ),
   ] {
     row.works.set(Some(works));
     screen.settle();
@@ -300,7 +305,9 @@ fn under_box_says_where_a_chat_works() {
   );
   assert!(project.x < works.x && works.x < account.x);
   let long = "skip-duplicate-imports-from-two-cameras".repeat(4);
-  row.works.set(Some(Works::InWorktree(long.as_str().into())));
+  row.works.set(Some(Works::InWorktree {
+    branch: long.as_str().into(),
+  }));
   row.trouble.set(Some("92% used".to_owned()));
   screen.settle();
   assert!(
@@ -346,7 +353,7 @@ fn under_box_offers_a_new_worktree_or_says_why_there_is_none() {
       let handle = kept.lock().unwrap().get_or_insert_with(|| Handle::new(ctx)).clone();
       let button = handle.on(quiet("Opens it")).id("button").mount(ctx);
       let places = Places {
-        at: Some("main".into()),
+        branch_or_commit: Some("main".into()),
         in_worktree: false,
         can_have_worktree: can_have_worktree.clone(),
       };

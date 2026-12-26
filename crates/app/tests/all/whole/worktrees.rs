@@ -8,7 +8,7 @@ use super::window::Window;
 
 const NOTES: &str = "practice.md";
 
-fn worktrees(computer: &Computer) -> usize {
+pub fn worktrees(computer: &Computer) -> usize {
   let own = computer.project().join(".simpleharness/worktrees");
   let folders = fs::read_dir(own).map(|own| own.filter(|entry| entry.as_ref().unwrap().path().is_dir()).count());
   folders.unwrap_or(0)

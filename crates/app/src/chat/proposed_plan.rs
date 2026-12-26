@@ -21,12 +21,12 @@ use crate::story::{Asked, Key};
 pub struct PlanCardProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
-  pub more: usize,
+  pub waiting_behind: usize,
 }
 
 impl PartialEq for PlanCardProps {
   fn eq(&self, other: &Self) -> bool {
-    self.chat == other.chat && self.more == other.more && Arc::ptr_eq(&self.asked, &other.asked)
+    self.chat == other.chat && self.waiting_behind == other.waiting_behind && Arc::ptr_eq(&self.asked, &other.asked)
   }
 }
 
@@ -96,7 +96,9 @@ impl Component for PlanCard {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let PlanCardProps { asked, more, .. } = ctx.props::<PlanCardProps>().clone();
+    let PlanCardProps {
+      asked, waiting_behind, ..
+    } = ctx.props::<PlanCardProps>().clone();
     let Question::Plan(plan) = &asked.question else {
       return Element::from(Column::new());
     };
@@ -107,7 +109,7 @@ impl Component for PlanCard {
       agent: asked.who.agent.clone(),
       title: plan.title.clone(),
       plan: plan.plan.as_str().into(),
-      more,
+      waiting_behind,
       can_allow_edits: self.asks_before_edits.get(),
       different: self.different.clone(),
       can_be_answered: !self.desk.known.is_away(),

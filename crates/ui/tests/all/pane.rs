@@ -51,7 +51,7 @@ fn file(path: &str) -> File {
     how: How::Changed,
     lines: Some(Lines { added: 3, removed: 2 }),
     applied_by: Some("Claude Code".into()),
-    place: None,
+    instead_of_folder: None,
   }
 }
 
@@ -67,7 +67,7 @@ fn helper(number: u32, stands: Stands) -> Helper {
     lines: None,
     stands,
     goes_on: GoesOn::No,
-    is_awaited: false,
+    awaits_answer: false,
   }
 }
 
@@ -247,12 +247,14 @@ fn pane_list_says_how_each_helper_stands_and_what_can_be_done() {
   let states = [
     (Stands::WaitsForYou, GoesOn::No, "+38 −12 waits for you Stop"),
     (
-      Stands::AtLimit(Some("until 16:00".into())),
+      Stands::AtLimit {
+        until: Some("until 16:00".into()),
+      },
       GoesOn::AsBefore,
       "+38 −12 at its limit until 16:00 Go on",
     ),
     (
-      Stands::AtLimit(None),
+      Stands::AtLimit { until: None },
       GoesOn::WithAccount("Work\u{202e}".into()),
       "+38 −12 at its limit Go on with Work\\u{202E}",
     ),
@@ -312,7 +314,12 @@ fn pane_list_cuts_a_long_name_and_never_a_number() {
         removed: 6_789,
       }),
       goes_on: GoesOn::WithAccount("Northwind client with a very long name".into()),
-      ..helper(1, Stands::AtLimit(Some("until 16:00".into())))
+      ..helper(
+        1,
+        Stands::AtLimit {
+          until: Some("until 16:00".into()),
+        },
+      )
     };
     let mut screen = Screen::of((width, 300), move |_| {
       pane(heading(Arc::new(|_| {}))).list(list([shown.clone()], None)).into()
@@ -705,7 +712,7 @@ fn pane_list_says_what_was_done_to_a_file() {
     how,
     lines: None,
     applied_by: by.map(Arc::from),
-    place: None,
+    instead_of_folder: None,
   };
   let codex = Some("Codex");
   let rows = [
@@ -751,7 +758,7 @@ fn pane_list_says_what_was_done_to_a_file() {
     ),
     (
       File {
-        place: Some("src/import".into()),
+        instead_of_folder: Some("src/import".into()),
         ..by(
           Some("winter · Codex"),
           How::Changed,
