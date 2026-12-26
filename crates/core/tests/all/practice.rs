@@ -13,7 +13,7 @@ use simpleharness_link::agent::{AccountUsage, Amount, Credits, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Need, Offer, Part};
 use simpleharness_link::chat::{ChatId, Compacted, Entry, Goes, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::commands::{Command as Slash, Whose};
-use simpleharness_link::helper::OfHelper;
+use simpleharness_link::helper::{OfHelper, WorktreeOfChat};
 use simpleharness_link::later::Every;
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Until};
@@ -1187,6 +1187,24 @@ fn told_of(open: &Opened) -> Vec<OfHelper> {
   told.flatten().filter_map(|of| of.helper().cloned()).collect()
 }
 
+fn assert_helpers_committed_their_own_notes(all: &[WorktreeOfChat]) {
+  let notes = |branch: &str| {
+    let of = all
+      .iter()
+      .find(|of| of.look.worktree.branch == branch)
+      .unwrap_or_else(|| panic!("no worktree on {branch}"));
+    let folder = PathBuf::from(&of.look.worktree.folder);
+    let note = git(&folder, &["show", "HEAD:practice.md"]);
+    (folder, note)
+  };
+  let (importer, routes) = (notes("importer"), notes("routes"));
+  for (folder, note) in [&importer, &routes] {
+    let folder = folder.display().to_string();
+    assert!(note.contains(&folder), "{folder}: {note}");
+  }
+  assert_ne!(importer.1, routes.1, "each helper commits its own notes");
+}
+
 #[tokio::test]
 async fn practice_gives_two_tasks_away_at_once() {
   let practice = Practice::new().await;
@@ -1326,21 +1344,30 @@ async fn practice_builds_in_worktrees_and_is_told_of_what_was_cut_off() {
     commits.collect::<Vec<_>>(),
     [("importer", 1), ("routes", 1), ("docs", 0)]
   );
-  let notes = |branch: &str| {
-    let of = all
-      .iter()
-      .find(|of| of.look.worktree.branch == branch)
-      .unwrap_or_else(|| panic!("no worktree on {branch}"));
-    let folder = PathBuf::from(&of.look.worktree.folder);
-    let note = git(&folder, &["show", "HEAD:practice.md"]);
-    (folder, note)
+  assert_helpers_committed_their_own_notes(&all);
+}
+
+#[tokio::test]
+async fn practice_helpers_commit_their_own_notes_over_existing_ones() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  let chat = chatting.chat;
+  git(&chatting.project, &["init", "--quiet", "--initial-branch=main"]);
+  let existing = "# Notes\n\nThis file is for practising, and can be removed.\n\n- Round 1: made this file\n\nEdited 1 times.\n";
+  fs::write(chatting.project.join("practice.md"), existing).unwrap();
+  commit(&chatting.project, &[]);
+  chatting.say("helpers").await;
+  let both_are_told = |screen: &Screen| {
+    let open = &screen.open[&chat];
+    let begun = open.entries.iter().filter(|entry| matches!(entry.what, What::Begun(_)));
+    let told: BTreeSet<_> = told_of(open).into_iter().map(|of| of.helper).collect();
+    told == BTreeSet::from([1, 2]) && begun.count() == open.ends().len()
   };
-  let (importer, routes) = (notes("importer"), notes("routes"));
-  for (folder, note) in [&importer, &routes] {
-    let folder = folder.display().to_string();
-    assert!(note.contains(&folder), "{folder}: {note}");
-  }
-  assert_ne!(importer.1, routes.1, "each helper commits its own notes");
+  chatting.screen.until(both_are_told).await;
+  let Ok(Reply::WorktreesOfChat(all)) = chatting.screen.ask(Ask::WorktreesOfChat(chat)).await else {
+    panic!("they are there")
+  };
+  assert_helpers_committed_their_own_notes(&all);
 }
 
 #[tokio::test]
