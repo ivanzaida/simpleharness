@@ -77,6 +77,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 118 | 8 | What the trial of the menu of `/` has found | slash-tried | merged |
 | 119 | 8 | What the trial of the browser has found | browser-tried | merged |
 | 120 | 9 | Commands in worktrees, put right | commands-in-worktrees | merged |
+| 121 | 9 | lurq 0.89.0 | lurq-0-89 | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -918,5 +919,17 @@ several agents: some build, each in a worktree, others review, and one leads. Th
   - LURQ-57: a Stop also ends work on lists of numbers, and a plan that nobody waits for any more refuses nothing.
   - A test for each of these that failed before, and one that a changed command in a worktree asks although the version of the project is allowed. The three documents say what holds now, also what becomes of the text of a command that was refused.
 - **Not here.** The window.
+
+### 121. lurq 0.89.0
+
+- **Issue.** See Multica, "Update to lurq 0.89.0".
+- **Goal.** The app stands on lurq 0.89.0, and nothing is left that was only there for a fault that is gone.
+- **Files.** `Cargo.toml`, `Cargo.lock`, `ui`, `app`, `handbook` where the new version asks for it; `docs/lurq-faults.md`.
+- **Done when.**
+  - `lurq`, `lurq_browser` and `lurq_browser_engine` are 0.89.0, and `check` and all tests pass.
+  - Every fault in `docs/lurq-faults.md` was tried with its example on 0.89.0. What is gone is out of the list; what is there stays, with its new file and line.
+  - What our code or a test did only because of a fault that is gone is taken out, each in a commit of its own that names the fault.
+  - With the mouse resting where the menu of `/` or `@` opens, Enter takes the first match, and only a mouse that moves marks a row. A test of the app holds it.
+- **Not here.** What 0.89.0 has new, such as remembered window positions: name in the report what we could use.
 
 ## Left out
