@@ -4340,6 +4340,7 @@ dependencies = [
  "lurq_browser",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "simpleharness-link",
  "simpleharness-ui",
  "tempfile",

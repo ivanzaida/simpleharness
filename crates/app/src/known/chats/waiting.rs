@@ -82,6 +82,25 @@ pub fn hold_planned(chat: &OpenChat, planned: u64, then: impl FnOnce(Taken) + Se
   });
 }
 
+/// The runner before this one has held them back for this window, or for the one before it, and this one does not know of it.
+pub fn hold_again(chat: &OpenChat) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  for planned in chat.planned_in_box() {
+    let held = asking(&known, Ask::HoldPlanned { chat: id, planned });
+    let (chat, kept_open) = (chat.clone(), chat.keep_open());
+    known.spawn(async move {
+      let _kept_open = kept_open;
+      let held = held.await;
+      // The next runner is asked again.
+      if !matches!(held, Err(No::Lost(_))) {
+        chat.is_held_again(planned, taken(held));
+      }
+    });
+  }
+}
+
 pub fn let_go_planned(chat: &OpenChat, planned: u64) {
   if let Some((known, id)) = of(chat) {
     let let_go = asking(&known, Ask::LetGoPlanned { chat: id, planned });
@@ -122,6 +141,9 @@ pub fn put_back_all(known: &Known) {
   for chat in list(known).change(|list| list.that_change_what_waits()) {
     // Else a picture that is read by now would let it go, with what is in the box then.
     sent::takes_back(&chat);
+    if !chat.sending.get_untracked() {
+      list(known).change(|list| list.keeps_changing(&chat));
+    }
     // While it is being sent, the runner may have it already.
     while chat.changes_what_waits() && !chat.sending.get_untracked() {
       editing::leaves(&chat);
