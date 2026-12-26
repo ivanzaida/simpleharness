@@ -352,8 +352,12 @@ async fn together_the_tools_ask_as_the_table_says() {
       (write("prod.env"), TO_CHANGE),
       (("run_command", json!({"command": "Write-Output one"})), ALWAYS),
       (background("sort.exe"), ALWAYS),
+      // Windows `sort.exe` reads CRLF lines, and `send_to_task` adds another `\n` unless `enter` is false.
       (
-        ("send_to_task", json!({"task": 2, "text": "b\na", "close_input": true})),
+        (
+          "send_to_task",
+          json!({"task": 2, "text": "b\r\na\r\n", "close_input": true, "enter": false}),
+        ),
         ALWAYS,
       ),
       (background("Start-Sleep 60"), ALWAYS),

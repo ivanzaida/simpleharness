@@ -71,7 +71,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 112 | 6 | Choosing the time from lists | time-lists | merged |
 | 113 | 8 | Worktrees: the runner | worktrees | merged |
 | 114 | 9 | Helpers side by side: the runner | helpers-together | merged |
-| 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
+| 115 | 10 | Worktrees and helpers side by side: the window | together-window | merged |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
 | 117 | 8 | Small faults around messages for later | later-small | merged |
 | 118 | 8 | What the trial of the menu of `/` has found | slash-tried | merged |

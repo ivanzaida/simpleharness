@@ -6,15 +6,17 @@ use lurq::components::Column;
 use lurq::core::{Memo, Ref};
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
+use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
 use simpleharness_link::task;
 use simpleharness_ui::code::Stands;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output::Output;
 use simpleharness_ui::pane::{List, Picked, Task, halves, nothing};
+use simpleharness_ui::step::State;
 
 use super::details::work::{of_task, place};
-use super::stops::{Rows, Stops, Work, chosen, stop};
+use super::stops::{Rows, Stops, Work, asks, chosen};
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
@@ -56,10 +58,11 @@ impl Component for Tasks {
       let desk = desk.clone();
       move |picked| match picked {
         Picked::Chosen(task) => desk.side.open(Pane::Tasks { task: Some(task) }),
-        Picked::Stop(id) => {
+        Picked::Stop(id) | Picked::GoOn(id) => {
           let tasks = chat.tasks.get_untracked();
           if let Some(task) = tasks.iter().find(|task| task.id == id) {
-            stop(&desk, &chat, Work::Task(id), of_task(task).state);
+            let ask = |chat| Ask::StopTask { chat, task: id };
+            asks(&desk, &chat, Work::StopTask(id), runs_since(&of_task(task)), ask);
           }
         }
       }
@@ -117,12 +120,19 @@ fn rows(tasks: &[Arc<task::Task>], stops: &Stops) -> Rows<Row> {
   let mut rows: Vec<_> = in_background.map(|task| Row::of(task, stops)).collect();
   rows.sort_by_key(|row| place(row.task.state));
   let refused = rows.iter().filter_map(|Row { task, .. }| {
-    let why = stops.refused(Work::Task(task.id), task.state)?;
+    let why = stops.refused(Work::StopTask(task.id), runs_since(task))?;
     Some((task.id, why))
   });
   Rows {
     refused: refused.collect(),
     shown: rows.into(),
+  }
+}
+
+fn runs_since(task: &Task) -> Option<u64> {
+  match task.state {
+    State::Running { since } => Some(since),
+    State::Done { .. } | State::Failed { .. } | State::Stopped { .. } => None,
   }
 }
 
@@ -133,7 +143,7 @@ impl Row {
       who: task.who.clone(),
       begun: task.begun,
       task: Task {
-        is_stopping: stops.is_on_its_way(Work::Task(task.id), shown.state),
+        is_stopping: stops.is_on_its_way(Work::StopTask(task.id), runs_since(&shown)),
         ..shown
       },
     }

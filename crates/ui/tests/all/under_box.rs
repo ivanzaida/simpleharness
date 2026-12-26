@@ -12,7 +12,9 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::menu::{Handle, Menu, choice, item};
 use simpleharness_ui::rows::badge;
 use simpleharness_ui::theme::Shade;
-use simpleharness_ui::under_box::{Opens, SettingsRow, mode_menu, project, project_menu, ring, servers_menu};
+use simpleharness_ui::under_box::{
+  CanHaveWorktree, Opens, Places, SettingsRow, Works, mode_menu, places_menu, project, project_menu, ring, servers_menu,
+};
 use simpleharness_ui::words::mode_symbol;
 
 use crate::support::Screen;
@@ -25,25 +27,27 @@ const REST: Duration = Duration::from_millis(600);
 #[derive(Clone)]
 struct Row {
   project: Signal<String>,
+  works: Signal<Option<Works>>,
   account: Signal<Option<String>>,
   trouble: Signal<Option<String>>,
   mode: Signal<Mode>,
   plans_first: Signal<bool>,
   tools: Signal<usize>,
-  can: [bool; 4],
+  can: [bool; 5],
   handles: Arc<Mutex<Vec<Handle>>>,
 }
 
 impl Row {
-  fn new(can: [bool; 4]) -> Self {
+  fn new([project, account, mode, tools]: [bool; 4]) -> Self {
     Self {
       project: Signal::new("ferry-times".to_owned()),
+      works: Signal::new(None),
       account: Signal::new(Some("Personal".to_owned())),
       trouble: Signal::new(None),
       mode: Signal::new(Mode::Write),
       plans_first: Signal::new(false),
       tools: Signal::new(45),
-      can,
+      can: [project, account, mode, tools, project],
       handles: Arc::default(),
     }
   }
@@ -57,7 +61,7 @@ impl Row {
 
   fn shown(&self, ctx: &mut Ctx) -> SettingsRow {
     let mut handles = self.handles.lock().unwrap();
-    while handles.len() < 4 {
+    while handles.len() < 5 {
       handles.push(Handle::new(ctx));
     }
     let menu = |at: usize| self.can[at].then(|| handles[at].clone());
@@ -65,6 +69,8 @@ impl Row {
       id: "row".into(),
       project: self.project.get(),
       project_menu: menu(0),
+      works: self.works.get(),
+      places_menu: menu(4),
       account: self.account.get(),
       account_trouble: self.trouble.get(),
       account_menu: menu(1),
@@ -258,7 +264,7 @@ fn under_box_says_what_is_wrong_with_an_account_whatever_its_name() {
   row.account.set(Some(long.clone()));
   for can in [true, false] {
     let row = Row {
-      can: [can; 4],
+      can: [can; 5],
       ..row.clone()
     };
     for width in [320, 400, WIDTH] {
@@ -266,6 +272,109 @@ fn under_box_says_what_is_wrong_with_an_account_whatever_its_name() {
       assert!(says(&screen, "row-account").ends_with(" · Signed out"));
       assert_eq!(screen.sticks_out_of("row"), [""; 0], "at {width}");
     }
+  }
+}
+
+#[test]
+fn under_box_says_where_a_chat_works() {
+  let row = Row::new([true; 4]);
+  let mut screen = row.screen(WIDTH);
+  assert!(!screen.is_there("row-works"));
+  for (works, says_it) in [
+    (Works::InProject, "In the project"),
+    (Works::InNewWorktree, "New worktree"),
+    (
+      Works::InWorktree {
+        branch: "last-csv-row".into(),
+      },
+      "last-csv-row",
+    ),
+  ] {
+    row.works.set(Some(works));
+    screen.settle();
+    assert!(
+      says(&screen, "row-works").ends_with(says_it),
+      "{}",
+      says(&screen, "row-works")
+    );
+  }
+  let (project, works, account) = (
+    screen.bounds("row-project"),
+    screen.bounds("row-works"),
+    screen.bounds("row-account"),
+  );
+  assert!(project.x < works.x && works.x < account.x);
+  let long = "skip-duplicate-imports-from-two-cameras".repeat(4);
+  row.works.set(Some(Works::InWorktree {
+    branch: long.as_str().into(),
+  }));
+  row.trouble.set(Some("92% used".to_owned()));
+  screen.settle();
+  assert!(
+    says(&screen, "row-project").ends_with("ferry-times"),
+    "the branch gives way first"
+  );
+  assert!(says(&screen, "row-account").ends_with("92% used"));
+  assert_eq!(screen.sticks_out_of("row"), [""; 0]);
+  screen.hover("row-works");
+  screen.wait(REST);
+  assert!(screen.shows(&long), "it is there whole");
+}
+
+#[test]
+fn under_box_offers_a_new_worktree_or_says_why_there_is_none() {
+  let chosen = Arc::new(Mutex::new(Vec::new()));
+  for (can_have_worktree, says_it, can_be) in [
+    (
+      CanHaveWorktree::Yes { uncommitted: Some(1) },
+      "Your 1 uncommitted file and what git ignores, such as .env, are not in it.",
+      true,
+    ),
+    (
+      CanHaveWorktree::Yes { uncommitted: Some(0) },
+      "What git ignores, such as .env, is not in it.",
+      true,
+    ),
+    (
+      CanHaveWorktree::Yes { uncommitted: None },
+      "What is not committed and what git ignores, such as .env, are not in it.",
+      true,
+    ),
+    (
+      CanHaveWorktree::No {
+        why: "A worktree needs a first commit.".into(),
+      },
+      "A worktree needs a first commit.",
+      false,
+    ),
+  ] {
+    let (kept, words, took): (Mutex<Option<Handle>>, _, _) = (Mutex::default(), english(), chosen.clone());
+    let mut screen = Screen::of((700, 600), move |ctx| {
+      let handle = kept.lock().unwrap().get_or_insert_with(|| Handle::new(ctx)).clone();
+      let button = handle.on(quiet("Opens it")).id("button").mount(ctx);
+      let places = Places {
+        branch_or_commit: Some("main".into()),
+        in_worktree: false,
+        can_have_worktree: can_have_worktree.clone(),
+      };
+      let took = took.clone();
+      let menu = places_menu(&words, &handle, &places, move |in_worktree| {
+        took.lock().unwrap().push(in_worktree);
+      });
+      Column::new().child(Across::new().child(button).child(menu)).into()
+    });
+    screen.click("button");
+    screen.settle();
+    assert_eq!(screen.bounds("places-menu").width, 300.0);
+    assert!(
+      says(&screen, "places-menu").contains(says_it),
+      "{}",
+      says(&screen, "places-menu")
+    );
+    screen.click("in-worktree");
+    screen.settle();
+    let chosen = std::mem::take(&mut *chosen.lock().unwrap());
+    assert_eq!(chosen, if can_be { vec![true] } else { Vec::new() });
   }
 }
 

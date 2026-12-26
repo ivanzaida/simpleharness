@@ -24,10 +24,10 @@ task writes no code of it and reviews none.
 3. **Review.** Start a reviewer with the same brief, the branch and the commit it started from. Send its findings to the
    same implementer, and what that has fixed back to the same reviewer. Three rounds at most; then decide yourself what
    is open and say so.
-4. **Test.** In the task's worktree: `python scripts/dev.py check` and `python scripts/dev.py test`, all of it. They take up
-   to half an hour, so run them in the background or with a time limit that is long enough. If the window changed, start a
-   tester there with the names of the frames it should look like. What fails goes back to the implementer, and what it
-   changes goes back to the reviewer.
+4. **Test.** In the task's worktree run `python scripts/dev.py check`, then `python scripts/dev.py test <filter>` for only
+   the tests that cover the logic changed or created. Do not run the whole suite unless the user asks. If the window changed,
+   start a tester there with the names of the frames it should look like and the same targeted scope. What fails goes back
+   to the implementer, and what it changes goes back to the reviewer.
 5. **Merge.** In the main checkout, on `master`, with nothing uncommitted that is not yours to touch:
    `git merge --no-ff <branch>`. If `master` moved meanwhile, merge it into the branch first and test again.
 6. **Clean up.** `git worktree remove <path>` and `git branch -d <branch>`, never with force: git refuses when something

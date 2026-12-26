@@ -15,7 +15,8 @@ git that is installed.
 
 - The first message makes it, for its name comes from the title that the chat gets from that. Meanwhile the message waits in the
   chat. Stop ends the making and leaves nothing of it. If it cannot be made, the message stands there with the reason, and can be sent
-  again.
+  again. The window that shows the chat puts it back into the box of a new one. It stays in its row if something is planned in the chat,
+  if it was for a time that is over, or while another message of the chat is being changed.
 - A [command in JavaScript](scripts.md) cannot wait in the chat. If the worktree cannot be made for it, or is stopped, it is refused with
   the reason: nothing of it is in the chat, and its text stays in the message box.
 - Nothing is made in vain. A command of the project that is not committed, or not in the commit that you chose, is refused first, for a

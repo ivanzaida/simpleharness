@@ -8,6 +8,7 @@ pub mod attached;
 pub mod compacts;
 pub mod end;
 pub mod going_back;
+pub mod making;
 pub mod message_box;
 pub mod mode_menu;
 pub mod models;
@@ -15,6 +16,7 @@ mod naming;
 pub mod new;
 pub mod own_message;
 pub mod picture;
+pub mod places_menu;
 pub mod plan;
 pub mod planned;
 pub mod project_menu;
@@ -33,7 +35,7 @@ pub mod woken;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Signal};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
@@ -42,6 +44,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
 use crate::chat::asking::{Asking, AskingProps};
+use crate::chat::making::{MakesWorktree, MakesWorktreeProps, is_made_a_worktree};
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
 use crate::chat::new::{NewChat, NewChatProps};
 use crate::chat::refused::{Refused, RefusedProps};
@@ -119,6 +122,7 @@ impl Component for Gap {
 pub struct Chat {
   desk: Desk,
   drops: Drops,
+  makes_worktree: Memo<bool>,
   waiting: Part,
   asking: Part,
   runner: Part,
@@ -131,9 +135,11 @@ impl Component for Chat {
   fn create(ctx: &mut Ctx) -> Self {
     let drops = Drops::default();
     ctx.provide(drops.clone());
+    let chat = ctx.props::<ChatProps>().chat.clone();
     Self {
       desk: Desk::of(ctx),
       drops,
+      makes_worktree: ctx.memo(move || is_made_a_worktree(&chat)),
       waiting: Part::new(),
       asking: Part::new(),
       runner: Part::new(),
@@ -184,6 +190,11 @@ impl Component for Chat {
       .padding_horizontal(BESIDE)
       .padding_bottom(Space::Sm)
       .child(below);
-    page.child(lines).child(below)
+    let makes_worktree = self.makes_worktree.get();
+    let makes_worktree = makes_worktree.then(|| {
+      let chat = ctx.props::<ChatProps>().chat.clone();
+      ctx.mount_keyed::<MakesWorktree>("makes-worktree", MakesWorktreeProps { chat })
+    });
+    page.with_children(makes_worktree).child(lines).child(below)
   }
 }

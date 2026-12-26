@@ -18,7 +18,8 @@ that your work touches before you start.
   approved branches, and merges and tries nothing.
 - Whoever wrote something does not review it. Reviews are done by a fresh agent that gets the request and the result,
   not the author's reasons.
-- `master` always passes `check` and `test`. It changes only by merging finished work, designs and documents aside.
+- `master` always passes `check` and the tests that cover its changed or created logic. A task runs those tests, not the
+  whole suite. `master` changes only by merging finished work, designs and documents aside.
 - The user starting a loop covers its commits and its local merge into `master`. Pushing is asked for each time.
 - A change of one line or a typo needs no loop.
 
@@ -57,6 +58,9 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
+
+A task runs `check` and the tests that cover the logic it changed or created, not the whole suite. Run the whole suite
+only when the user asks for it, and say what was not run.
 
 Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
 checkout in which `warm` has built them, and then compiles only our own crates. To keep it so:

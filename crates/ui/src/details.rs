@@ -18,7 +18,8 @@ use lurq::node::padding::Padding;
 
 pub use self::browser::{Browser, Page};
 pub use self::context::{Context, Held};
-pub use self::environment::Environment;
+pub use self::environment::{Environment, OwnWorktree};
+pub(crate) use self::servers::helps;
 pub use self::servers::{Server, ServerState, Servers};
 pub use self::usage::Usage;
 pub use self::work::{Changes, Helpers, Tasks};

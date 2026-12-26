@@ -245,7 +245,7 @@ impl Component for Lines {
         }
       });
     }
-    let on_press = leads_there(desk);
+    let on_press = leads_there(desk, of.chat.clone(), of.helper);
     let on_end = {
       let (reading, focus) = (reading.clone(), ctx.focus_handle());
       Arc::new(move || {

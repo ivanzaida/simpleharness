@@ -11,7 +11,7 @@ use url::Url;
 use super::world::{NO_ACCOUNT, World, refused};
 
 impl World {
-  pub(super) fn set(&mut self, change: Change) -> Result<Option<String>, Refusal> {
+  pub fn set(&mut self, change: Change) -> Result<Option<String>, Refusal> {
     match change {
       Change::StartWith(account) => {
         self.has_account(account.as_deref())?;

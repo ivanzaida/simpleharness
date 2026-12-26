@@ -335,6 +335,11 @@ fn steps(ctx: &mut Ctx) -> Shown {
         true,
       ),
     )
+    .within(
+      COLUMN,
+      "Running since nobody knows when",
+      tests("step-not-counted", State::Running { since: 0 }, "Running").counts(false),
+    )
     .within(COLUMN, "Open in the chat", keeps(true, opened))
     .within(
       COLUMN,

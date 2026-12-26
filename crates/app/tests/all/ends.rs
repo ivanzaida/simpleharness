@@ -47,7 +47,7 @@ fn page_while<'s>(stage: &'s Stage, size: (u32, u32), is_in_sight: &Signal<bool>
   let is_in_sight = is_in_sight.clone();
   let mut screen = Screen::of(stage, size, move |ctx| {
     let chat = Desk::of(ctx).known.shown().get();
-    let on_link = leads_there(Desk::of(ctx));
+    let on_link = leads_there(Desk::of(ctx), chat.clone(), None);
     let mut own: Vec<Element> = Vec::new();
     for line in chat.lines.get().iter().filter(|_| is_in_sight.get()) {
       let (chat, key) = (chat.clone(), line.key);
