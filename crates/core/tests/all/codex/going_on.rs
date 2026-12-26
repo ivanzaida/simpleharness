@@ -6,6 +6,8 @@ const SECOND_TURN: &str = include_str!("../recordings/codex-0.164.0-second-turn.
 const SAVED: &str = include_str!("../recordings/codex-0.164.0-saved-conversation.jsonl");
 const SUMMED_UP: &str = include_str!("../recordings/codex-0.164.0-summed-up.jsonl");
 const OTHER_ACCOUNT: &str = include_str!("../recordings/codex-0.164.0-other-account.jsonl");
+const GIF: &[u8] =
+  b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\xff\xff\xff!\xf9\x04\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
 
 fn next_turn(workspace: &Path) -> Turn {
   Turn {
@@ -1131,8 +1133,6 @@ async fn live_codex_has_lost_what_is_not_in_the_account() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_shows_the_model_pictures() {
-  const GIF: &[u8] =
-    b"GIF89a\x01\0\x01\0\x80\0\0\xff\0\0\xff\xff\xff!\xf9\x04\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
   let live = Live::new([Say::text("Red."), Say::text("Red again.")], []).await;
   let ask = |prompt: &str, session| Turn {
     prompt: prompt.into(),
@@ -1149,4 +1149,24 @@ async fn live_codex_shows_the_model_pictures() {
     assert_eq!(said.matches("data:image/png;base64,").count(), 2 * turns, "{said}");
     assert!(said.contains("picture-1.gif") && !said.contains("AppData"), "{said}");
   }
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Codex"]
+async fn live_codex_shows_the_model_the_pictures_of_what_failed() {
+  let failed = ToolAnswer {
+    images: vec![picture("image/gif", GIF)],
+    ..ToolAnswer::failed("It failed after this.")
+  };
+  let [reads, _] = direct_calls();
+  let live = Live::new([reads, Say::text("I see it.")], [failed]).await;
+  let (steps, end) = run(live.agent(), turn(&live.project())).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let is_failed = |step: &Step| matches!(step, Step::ToolResult { answer, .. } if answer.failed);
+  assert!(steps.iter().any(is_failed), "{steps:?}");
+  let asked = live.model.asked();
+  let output = &asked[1].body["input"].as_array().unwrap().last().unwrap()["output"];
+  let output = output.to_string();
+  assert!(output.contains("It failed after this."), "{output}");
+  assert_eq!(output.matches("\"input_image\"").count(), 1, "{output}");
 }

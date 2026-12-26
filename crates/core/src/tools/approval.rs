@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -312,6 +313,8 @@ pub struct Request {
   special: Vec<Option<shown::Special>>,
   pub changes: Arc<Vec<FileChange>>,
   pub offers: Vec<Grant>,
+  /// Keys-holding files named by the call, so a retry after the decision still leaves them out of the log.
+  pub keys: BTreeSet<String>,
   works_in: PathBuf,
 }
 
@@ -331,7 +334,13 @@ impl Request {
       needs,
       changes,
       offers,
+      keys: BTreeSet::new(),
     }
+  }
+
+  pub fn with_keys(mut self, keys: BTreeSet<String>) -> Self {
+    self.keys = keys;
+    self
   }
 
   /// What hides in it is [written out](written_out), but not in the texts of files.

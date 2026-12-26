@@ -1,0 +1,1301 @@
+use std::mem;
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::POINT;
+use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
+
+use super::patience::{Free, LONGEST_ANSWER, answers, aside};
+use super::{
+  Act, Action, Aim, Allowed, App, Area, Button, Call, Did, Done, Handle, Look, Mark, Point, Target, Trouble, Way,
+  Window, window,
+};
+
+mod automation;
+mod control;
+mod desk;
+mod frame;
+mod front;
+mod input;
+mod keys;
+mod message;
+mod person;
+mod start;
+
+pub use desk::{Came, Desk, Event, Focus, Hit, Touches};
+
+use automation::Automation;
+use control::{Asked, Failed, GaveUp, Leave, NOT_BY_CONTROL};
+use desk::ThisDesk;
+use front::Front;
+use keys::Sign;
+use message::{Taker, Takes};
+
+const BEAT: Duration = Duration::from_millis(50);
+const SHORT: Duration = Duration::from_millis(10);
+/// The new Notepad mixes up what is typed faster, as others have found.
+const KEY: Duration = Duration::from_millis(5);
+const QUIET: Duration = Duration::from_millis(200);
+const SETTLES: Duration = Duration::from_secs(5);
+const LIGHTS_UP: Duration = Duration::from_secs(1);
+const PRESS_RETURNS: Duration = Duration::from_secs(1);
+const WINDOW_COMES: Duration = Duration::from_secs(2);
+/// Windows takes a second click this near to the first for a double click, in pixels at any scale.
+const SAME_PLACE: i32 = 12;
+const STEPS: i32 = 20;
+/// Whatever is still somewhere else after so many looks does not come to rest.
+const MOST_MOVES: usize = 3;
+const NAMES_TOLD: usize = 20;
+
+const PASSWORD: &str = "That is a field for a password. It is the user's to type: ask them to do it.";
+const DIALOG: &str = "The window takes nothing while a dialog of it is open. Work in the dialog first, it is among the \
+                      windows of the app.";
+const OFF: &str =
+  "It is switched off in the app, so nothing was done. Look again, something else may have to come first.";
+const READ_ONLY: &str = "It can only be read, not set.";
+const ONLY_A_NUMBER: &str = "It takes only a number, such as 40 or 2.5.";
+const NO_CONTROL: &str = "The app tells Windows nothing of what is there. Use `click`, `type` and `key` for it.";
+const OUT_OF_SIGHT: &str = "It is scrolled out of sight, or something else lies over it. Bring it into sight and look again, or \
+                            use `press` or `set`.";
+const IN_ITS_MIDDLE: &str = "Its middle belongs to something inside it, which would get the click: ";
+const COMES_WITH_THE_MOUSE: &str = "Something else comes up in that place as soon as the mouse is over it, so the mouse was not \
+                                    used there. Use `press` or `set`, a key, or another place of what you mean.";
+const SCROLL_TO_IT: &str = "It is scrolled out of sight. Scroll to it and look again.";
+const SEVERAL: &str =
+  "Several things in it have that name. Scroll to the one that you mean, look again, and use `press`.";
+const OFF_THE_SCREEN: &str = "That place of the window is not on the screen, so the mouse does not get there. Use `press` \
+                              or `set`, or ask the user to move the window.";
+const COVERED: &str = "Something of another app lies over that place, so it was not clicked. Use `press`, or ask the user to \
+                       clear the place.";
+const ELSEWHERE: &str = "What has the focus belongs to another app, so no key was pressed. Look again.";
+const NOT_IN_FRONT: &str = "Windows did not let the window come to the front, so the mouse and keyboard were not used. Use \
+                            `press` or `set`, or ask the user to click on the window.";
+const PERSON: &str = "The user is using the mouse and keyboard themselves, so they were left alone. Go on with what needs \
+                      neither, or ask the user.";
+const TAKEN: &str =
+  "The user moved the mouse while something was dragged, so it was let go where it was taken. Look again.";
+const MOVED: &str = "The focus has gone to another place in the window meanwhile. Look again.";
+
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+  pub person_pauses: Duration,
+  pub person_may_take: Duration,
+  pub app_shows_window: Duration,
+  pub window_shows_action: Duration,
+}
+
+impl Default for Pace {
+  fn default() -> Self {
+    Self {
+      person_pauses: Duration::from_millis(1500),
+      person_may_take: Duration::from_secs(30),
+      app_shows_window: Duration::from_secs(30),
+      window_shows_action: Duration::from_secs(1),
+    }
+  }
+}
+
+pub fn begin(call: &Call) -> Result<Box<dyn Act>, Trouble> {
+  let desk = ThisDesk::new(call.stop.clone(), Automation::new(call.stop.clone())?);
+  begin_on(call, Box::new(desk), Pace::default())
+}
+
+pub fn begin_on(call: &Call, desk: Box<dyn Desk>, pace: Pace) -> Result<Box<dyn Act>, Trouble> {
+  Ok(Box::new(Hand {
+    call: call.clone(),
+    desk,
+    automation: Automation::new(call.stop.clone())?,
+    pace,
+    before: None,
+    looks_different: false,
+    sent: None,
+    waited_for_them: Duration::ZERO,
+    asked_for_them: None,
+    dragged_from: None,
+    front: Front::default(),
+    used: Vec::new(),
+    moved: None,
+    clicked: None,
+  }))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Went {
+  Arrived,
+  NotTold,
+  /// The app comes back from the press only when the dialog is closed, and tells nothing of its controls until then.
+  OpenedDialog,
+  NotAnswered,
+}
+
+impl Went {
+  fn arrived_if(is_so: bool) -> Self {
+    match is_so {
+      true => Self::Arrived,
+      false => Self::NotTold,
+    }
+  }
+}
+
+enum ByMessage {
+  Sent,
+  NotTaken,
+  AimAgain,
+}
+
+struct Hand {
+  call: Call,
+  desk: Box<dyn Desk>,
+  automation: Automation,
+  pace: Pace,
+  before: Option<Mark>,
+  looks_different: bool,
+  sent: Option<Way>,
+  waited_for_them: Duration,
+  asked_for_them: Option<Instant>,
+  dragged_from: Option<Point>,
+  front: Front,
+  /// Those of all windows that were used. Without a look it is only known by them whose window is in front.
+  used: Vec<u32>,
+  moved: Option<Moved>,
+  clicked: Option<(Point, Instant)>,
+}
+
+#[derive(Clone, Copy)]
+struct Moved {
+  from: Point,
+  last: Instant,
+}
+
+struct Place {
+  since: Instant,
+  field: Option<u32>,
+  focus: Option<Focus>,
+}
+
+impl Act for Hand {
+  fn start(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<(), Trouble> {
+    self.call.stop.check()?;
+    self.desk.is_free()?;
+    self.notice(look, app);
+    start::start(app)?;
+    self.did(app, "start", None);
+    self.front.waits_for_the_app(true);
+    let has_shown = self.wait_for_a_window(look, app);
+    self.front.waits_for_the_app(false);
+    has_shown
+  }
+
+  fn restore(&mut self, window: &Window) -> Result<(), Trouble> {
+    self.can_be_used(window)
+  }
+
+  fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
+    self.sent = None;
+    self.waited_for_them = Duration::ZERO;
+    let went = self.arrives(look, window, action);
+    let Some(way) = self.sent.take() else {
+      return Err(went.err().unwrap_or_else(|| refused("There was nothing to do.")));
+    };
+    let done = |arrived| Done { way, arrived };
+    let told = done(*went.as_ref().unwrap_or(&false));
+    self.did(&window.app, &action.to_string(), Some(told));
+    went.map(done)
+  }
+
+  fn settle(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
+    self.wait_until_at_rest(look, window, SETTLES)
+  }
+}
+
+impl Hand {
+  fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
+    self.call.stop.check()?;
+    let ends = Instant::now() + limit;
+    look.has_moved(window)?;
+    let mut since = Instant::now();
+    while since.elapsed() < QUIET && Instant::now() < ends {
+      self.call.stop.wait(BEAT)?;
+      if look.has_moved(window)? {
+        since = Instant::now();
+      }
+    }
+    Ok(())
+  }
+
+  fn wait_for_a_window(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<(), Trouble> {
+    let ends = Instant::now() + self.pace.app_shows_window;
+    loop {
+      // One that has only begun may not answer yet.
+      let windows = look.windows(app).unwrap_or_default();
+      for window in &windows {
+        self.uses(window);
+      }
+      self.notice(look, app);
+      if let Some(window) = windows.first() {
+        // It can show a window first, and come to the front only with the next or when it is done.
+        return match self.settle(look, window) {
+          Err(why @ Trouble::Stopped(_)) => Err(why),
+          _ => {
+            self.notice(look, app);
+            Ok(())
+          }
+        };
+      }
+      self.desk.is_free()?;
+      if Instant::now() >= ends {
+        return Err(Trouble::Refused(format!(
+          "{} was started, but it has shown no window for {} seconds. Look again later, or ask the user.",
+          app.name,
+          self.pace.app_shows_window.as_secs()
+        )));
+      }
+      self.call.stop.wait(BEAT)?;
+    }
+  }
+
+  fn arrives(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<bool, Trouble> {
+    self.can_be_used(window)?;
+    if !frame::is_enabled(window.handle) {
+      return Err(refused(DIALOG));
+    }
+    self.uses(window);
+    self.notice(look, &window.app);
+    self.front.acts_in(window.handle);
+    let arrived = self.does(look, window, action);
+    self.notice(look, &window.app);
+    self.front.has_acted();
+    arrived
+  }
+
+  fn does(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<bool, Trouble> {
+    self.before = Some(look.mark(window)?);
+    self.looks_different = false;
+    let went = match action {
+      Action::Press(target) => self.press(look, window, *target),
+      Action::Set { target, value } => self.set(look, window, *target, value),
+      Action::Click {
+        target,
+        button,
+        times,
+        keys,
+      } => self.click(look, window, *target, *button, *times, keys),
+      Action::Type(text) => self.write(look, window, text),
+      Action::Key(said) => self.key(look, window, said),
+      Action::Scroll { target, down, right } => self.scroll(look, window, *target, *down, *right),
+      Action::Drag { from, to } => self.drag(look, window, *from, *to),
+    }?;
+    self.has_arrived(look, window, went)
+  }
+
+  /// In front a window looks different, and so does what the mouse is over. Neither is an answer to what is sent next.
+  fn mark_before_input(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
+    if mem::take(&mut self.looks_different) {
+      self.wait_until_at_rest(look, window, LIGHTS_UP)?;
+    }
+    self.before = Some(look.mark(window)?);
+    Ok(())
+  }
+
+  fn can_be_used(&mut self, window: &Window) -> Result<(), Trouble> {
+    self.call.stop.check()?;
+    self.desk.is_free()?;
+    if frame::is_above_us(window.handle)? {
+      return Err(Trouble::Refused(format!(
+        "{} runs as administrator, and Windows lets nobody else into its windows. Ask the user to do this step.",
+        window.app.name
+      )));
+    }
+    self.answers(window)?;
+    if window::is_minimized(window.handle) {
+      frame::show(window.handle);
+      if !self.until(WINDOW_COMES, |_| !window::is_minimized(window.handle))? {
+        return Err(hangs(&window.app));
+      }
+      self.did(&window.app, "restore", None);
+    }
+    Ok(())
+  }
+
+  fn answers(&self, window: &Window) -> Result<(), Trouble> {
+    match answers(window.handle, &self.call.stop)? {
+      true => Ok(()),
+      false => Err(hangs(&window.app)),
+    }
+  }
+
+  fn has_arrived(&mut self, look: &mut dyn Look, window: &Window, went: Went) -> Result<bool, Trouble> {
+    let before = self.before.expect("it is marked before anything is done");
+    match went {
+      Went::OpenedDialog => return Ok(true),
+      Went::NotAnswered => return Ok(false),
+      Went::Arrived | Went::NotTold => {}
+    }
+    // What was posted waits until the app comes to it, and each answer says that it has come a step further.
+    for _ in 0..3 {
+      match self.answers(window) {
+        Err(Trouble::Closed) => return Ok(true),
+        answers => answers?,
+      }
+    }
+    let began = Instant::now();
+    loop {
+      let changed = self
+        .settle(look, window)
+        .and_then(|()| Ok(look.has_changed(window, before)? || !frame::is_enabled(window.handle)));
+      match changed {
+        Err(Trouble::Closed) => return Ok(true),
+        Err(why) => return Err(why),
+        Ok(has_changed) if went == Went::Arrived || has_changed => return Ok(true),
+        Ok(_) if began.elapsed() >= self.pace.window_shows_action => return Ok(false),
+        Ok(_) => {}
+      }
+    }
+  }
+
+  fn aim(&self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    let aim = look.aim(window, target)?;
+    let mut is_password = aim.control.as_ref().is_some_and(|control| control.is_password);
+    if let (false, Some(element)) = (is_password, &aim.element) {
+      is_password = self.automation.is_password(&window.app, element)?;
+    }
+    if is_password {
+      return Err(refused(PASSWORD));
+    }
+    match frame::is_enabled(window::root(aim.handle).unwrap_or(aim.handle)) {
+      true => Ok(aim),
+      false => Err(refused(DIALOG)),
+    }
+  }
+
+  fn press(&mut self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Went, Trouble> {
+    loop {
+      let aim = self.aim(look, window, target)?;
+      match self.press_by_message(window, &aim)? {
+        ByMessage::Sent => return Ok(Went::NotTold),
+        ByMessage::AimAgain => {}
+        ByMessage::NotTaken => {
+          let asked = self.asked(window, &aim)?;
+          return self.by_control(window, &asked, Asked::press);
+        }
+      }
+    }
+  }
+
+  fn press_by_message(&mut self, window: &Window, aim: &Aim) -> Result<ByMessage, Trouble> {
+    let Some(element) = &aim.element else {
+      return Ok(ByMessage::NotTaken);
+    };
+    let (app, stop) = (&window.app, &self.call.stop);
+    if let Some(own) = self.automation.window_of(app, element)? {
+      let Some(button) = Taker::of(app, stop, own).filter(Taker::is_button) else {
+        return Ok(ByMessage::NotTaken);
+      };
+      let button = can_take(button)?;
+      if self.waited_before_message()? {
+        return Ok(ByMessage::AimAgain);
+      }
+      return button.press().map(|()| ByMessage::Sent);
+    }
+    let around = self.automation.window_around(app, element)?;
+    let around = around.and_then(|around| Taker::of(app, stop, around));
+    let Some(around) = around.filter(Taker::wants_a_click) else {
+      return Ok(ByMessage::NotTaken);
+    };
+    let around = can_take(around)?;
+    if !self.automation.is_on(app, element)? {
+      return Err(refused(OFF));
+    }
+    if around.has(aim.point) && (!around.draws_itself() || self.is_seen(&around, aim.point)) {
+      if self.waited_before_message()? {
+        return Ok(ByMessage::AimAgain);
+      }
+      return around.click(aim.point, Button::Left, 1).map(|()| ByMessage::Sent);
+    }
+    // One of a list that is out of sight is there by its name.
+    let name = self.automation.name(app, element)?;
+    match around.set_if_it_can(&name, &mut self.sent)? {
+      Some(_) => Ok(ByMessage::Sent),
+      None if around.draws_itself() => Ok(ByMessage::NotTaken),
+      None => Err(refused(SCROLL_TO_IT)),
+    }
+  }
+
+  fn set(&mut self, look: &mut dyn Look, window: &Window, target: Target, value: &str) -> Result<Went, Trouble> {
+    let aim = self.aim(look, window, target)?;
+    let own = self.own_window(window, &aim)?;
+    if let Some(taker) = own.and_then(|own| Taker::of(&window.app, &self.call.stop, own))
+      && let Some(went) = can_take(taker)?.set_if_it_can(value, &mut self.sent)?
+    {
+      return Ok(went);
+    }
+    let asked = self.asked(window, &aim)?;
+    let value = value.to_owned();
+    self.by_control(window, &asked, move |asked| asked.set(&value))
+  }
+
+  fn own_window(&self, window: &Window, aim: &Aim) -> Result<Option<Handle>, Trouble> {
+    match &aim.element {
+      Some(element) => self.automation.window_of(&window.app, element),
+      None => Ok(None),
+    }
+  }
+
+  fn asked(&self, window: &Window, aim: &Aim) -> Result<Asked, Trouble> {
+    Ok(Asked {
+      element: Free::new(aim.element.clone().ok_or_else(|| refused(NO_CONTROL))?),
+      automation: self.automation.clone(),
+      app: window.app.name.clone(),
+      leave: Leave::default(),
+    })
+  }
+
+  fn by_control(
+    &mut self,
+    window: &Window,
+    asked: &Asked,
+    work: impl FnOnce(&Asked) -> Result<Went, Failed> + Send + 'static,
+  ) -> Result<Went, Trouble> {
+    let leave = Leave::default();
+    let asked = Asked {
+      leave: leave.clone(),
+      ..asked.clone()
+    };
+    let mut answer = aside(move || work(&asked));
+    let began = Instant::now();
+    let mut is_alive = false;
+    let went = loop {
+      match answer.wait(BEAT) {
+        Some(Ok(went)) => break Ok(went),
+        Some(Err(Failed::NothingDone(why))) => return Err(why),
+        // The press has closed it.
+        Some(Err(Failed::Halfway(_))) if !window::exists(window.handle) => break Ok(Went::Arrived),
+        Some(Err(Failed::Halfway(why))) => break Err(why),
+        None if is_alive => break Ok(Went::NotAnswered),
+        None => {}
+      }
+      if let Err(why) = self.call.stop.check() {
+        break Err(why);
+      }
+      if began.elapsed() >= PRESS_RETURNS && !frame::is_enabled(window.handle) {
+        break Ok(Went::OpenedDialog);
+      }
+      if began.elapsed() >= LONGEST_ANSWER {
+        match self.answers(window) {
+          Err(Trouble::Closed) => break Ok(Went::Arrived),
+          Err(why) => break Err(why),
+          // To find that out can have taken as long as the answer.
+          Ok(()) => is_alive = true,
+        }
+      }
+    };
+    match (leave.give_up(), went) {
+      (GaveUp::Halfway, went) => {
+        self.sent = Some(Way::Control);
+        went
+      }
+      (GaveUp::BeforeAnything, Err(why)) => Err(why),
+      (GaveUp::BeforeAnything, Ok(Went::OpenedDialog)) => Err(refused(DIALOG)),
+      (GaveUp::BeforeAnything, Ok(_)) => Err(hangs(&window.app)),
+    }
+  }
+
+  fn click(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    target: Target,
+    button: Button,
+    times: u32,
+    keys: &str,
+  ) -> Result<Went, Trouble> {
+    if !(1..=3).contains(&times) {
+      return Err(refused("A click is done once, twice or three times."));
+    }
+    let held = keys::only_held(keys)?;
+    loop {
+      let aim = self.aim_to_click(look, window, target)?;
+      if !held.is_empty() {
+        break;
+      }
+      let Some(taker) = self.taker_at(window, &aim, Takes::Click)? else {
+        break;
+      };
+      if !self.waited_before_message()? {
+        return taker.click(aim.point, button, times).map(|()| Went::NotTold);
+      }
+    }
+    let aims = |hand: &Self, look: &mut dyn Look| hand.aim_to_click(look, window, target);
+    let at = self.move_onto(look, window, aims)?.point;
+    let mut events: Vec<_> = held.iter().map(|key| Event::Press(*key)).collect();
+    events.push(Event::Move(at));
+    events.extend((0..times).flat_map(|_| [Event::Down(button), Event::Up(button)]));
+    events.extend(held.iter().rev().map(|key| Event::Lift(*key)));
+    self.send(&events)?;
+    self.clicked = Some((at, Instant::now()));
+    Ok(Went::NotTold)
+  }
+
+  fn aim_to_click(&self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    let aim = self.aim_to_press_the_mouse(look, window, target)?;
+    match &aim.element {
+      Some(element) if !self.automation.is_on(&window.app, element)? => Err(refused(OFF)),
+      _ => Ok(aim),
+    }
+  }
+
+  fn aim_to_press_the_mouse(&self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    let aim = self.aim_in_sight(look, window, target)?;
+    match &aim.gets_its_click {
+      None => Ok(aim),
+      Some(inside) => Err(Trouble::Refused(format!(
+        "{IN_ITS_MIDDLE}{inside}. If you mean that, look inside {target} and use its number. For the control itself use \
+         `press` or `set`."
+      ))),
+    }
+  }
+
+  /// A click by number would hit what lies in that place instead. One by a point goes to that place, and a message reaches it
+  /// also under a dialog.
+  fn aim_in_sight(&self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    let aim = self.aim(look, window, target)?;
+    let is_by_number = matches!(target, Target::Control(_));
+    match is_by_number && (!aim.is_in_sight || self.is_out_of_sight(window, &aim)?) {
+      true => Err(refused(OUT_OF_SIGHT)),
+      false => Ok(aim),
+    }
+  }
+
+  /// Of a window that is only partly on the screen the look does not believe this. And one that stands outside of all screens
+  /// is told to be out of sight as a whole, and takes messages all the same.
+  fn is_out_of_sight(&self, window: &Window, aim: &Aim) -> Result<bool, Trouble> {
+    let at = POINT {
+      x: aim.point.x,
+      y: aim.point.y,
+    };
+    // SAFETY: it only asks which monitor is there.
+    let is_on_a_screen = !unsafe { MonitorFromPoint(at, MONITOR_DEFAULTTONULL) }.is_invalid();
+    match &aim.element {
+      Some(element) if is_on_a_screen => self.automation.is_out_of_sight(&window.app, element),
+      _ => Ok(false),
+    }
+  }
+
+  fn write(&mut self, look: &mut dyn Look, window: &Window, text: &str) -> Result<Went, Trouble> {
+    let signs = keys::signs(text)?;
+    let mut done = 0;
+    while done < signs.len() {
+      let went = match done {
+        0 => Ok(()),
+        // Tab or Enter may have led to another field, or to another window.
+        _ => self.settle(look, window),
+      };
+      let went = went.and_then(|()| self.write_until_the_focus_moves(look, window, &signs, &mut done));
+      went.map_err(|why| match why {
+        Trouble::Refused(why) if done > 0 => Trouble::Refused(format!(
+          "{why} Before that {done} of the {} signs were typed.",
+          signs.len()
+        )),
+        why => why,
+      })?;
+    }
+    Ok(Went::NotTold)
+  }
+
+  fn write_until_the_focus_moves(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    signs: &[Sign],
+    done: &mut usize,
+  ) -> Result<(), Trouble> {
+    let aim = self.aim(look, window, Target::Focus)?;
+    let Some(field) = self.taker_focused(window, &aim)? else {
+      return self.write_real(look, window, signs, done);
+    };
+    while let Some(sign) = signs.get(*done) {
+      self.wait_in_field(look, window, &aim, &field)?;
+      let key = match sign {
+        Sign::Of(sign) => field.sign(*sign).map(|()| None)?,
+        Sign::Enter if field.new_line_if_it_has_lines()? => None,
+        Sign::Enter => Some(VK_RETURN),
+        Sign::Tab => Some(VK_TAB),
+      };
+      if let Some(key) = key {
+        field.key(key)?;
+      }
+      *done += 1;
+      if key.is_some() {
+        break;
+      }
+    }
+    Ok(())
+  }
+
+  fn wait_in_field(&mut self, look: &mut dyn Look, window: &Window, aim: &Aim, field: &Taker) -> Result<(), Trouble> {
+    while self.waited_before_message()? {
+      let now = self.aim(look, window, Target::Focus)?;
+      let taker = self.taker_focused(window, &now)?;
+      if now.which != aim.which || !taker.is_some_and(|taker| taker.is_same(field)) {
+        return Err(refused(MOVED));
+      }
+    }
+    Ok(())
+  }
+
+  fn write_real(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    signs: &[Sign],
+    done: &mut usize,
+  ) -> Result<(), Trouble> {
+    self.call.input(&window.app)?;
+    let mut place = self.place(look, window)?;
+    if self.sent != Some(Way::Real) {
+      self.mark_before_input(look, window)?;
+    }
+    while let Some(sign) = signs.get(*done) {
+      self.wait_in_place(look, window, &mut place)?;
+      let events = match sign {
+        Sign::Of(sign) => vec![Event::Sign(*sign)],
+        Sign::Enter => vec![Event::Press(VK_RETURN), Event::Lift(VK_RETURN)],
+        Sign::Tab => vec![Event::Press(VK_TAB), Event::Lift(VK_TAB)],
+      };
+      self.send(&events)?;
+      *done += 1;
+      thread::sleep(KEY);
+      if !matches!(sign, Sign::Of(_)) && *done < signs.len() {
+        // The next sign has to wait until the app has gone where this one leads, for that may be a password.
+        let before = place.focus;
+        let stays = |now: &Focus| now.control.is_some() && Some(*now) == before;
+        if self.until(BEAT, |desk| !desk.focus().is_some_and(|now| stays(&now)))? {
+          place.focus = None;
+        }
+      }
+    }
+    Ok(())
+  }
+
+  fn place(&mut self, look: &mut dyn Look, window: &Window) -> Result<Place, Trouble> {
+    self.come_to_front(look, window)?;
+    let since = Instant::now();
+    let focus = self.desk.focus();
+    let field = self.field(look, window)?;
+    Ok(Place { since, field, focus })
+  }
+
+  fn have_they_left(&mut self, place: &Place) -> bool {
+    let touches = self.desk.touches();
+    let clicked = touches.click.map(|click| click.when);
+    clicked
+      .max(touches.key)
+      .max(touches.window_switch)
+      .is_some_and(|when| when >= place.since)
+  }
+
+  fn field(&self, look: &mut dyn Look, window: &Window) -> Result<Option<u32>, Trouble> {
+    Ok(self.aim(look, window, Target::Focus)?.which)
+  }
+
+  /// A look into a window can take seconds, and the person can begin in each of them. So they are asked for last.
+  fn wait_in_place(&mut self, look: &mut dyn Look, window: &Window, place: &mut Place) -> Result<(), Trouble> {
+    let mut came_between = self.person_came_between()?;
+    let mut was_led_on = false;
+    loop {
+      if came_between {
+        let now = self.place(look, window)?;
+        // They may only have moved the mouse, while an Enter of ours led to the next field.
+        if now.field != place.field && self.have_they_left(place) {
+          return Err(refused(MOVED));
+        }
+        *place = now;
+      }
+      let focus = self.focus(look, window);
+      match focus {
+        // Without the person it was the app that has gone on to another field, as after Enter. Only once for a key: some give
+        // another control at each question.
+        Ok(focus) if !was_led_on && Some(focus) != place.focus => {
+          let since = Instant::now();
+          let field = self.field(look, window);
+          came_between = self.person_came_between()?;
+          if !came_between {
+            let (field, focus) = (field?, Some(focus));
+            *place = Place { since, field, focus };
+            was_led_on = true;
+          }
+        }
+        focus => {
+          came_between = self.person_came_between()?;
+          if !came_between {
+            return focus.map(drop);
+          }
+        }
+      }
+    }
+  }
+
+  fn key(&mut self, look: &mut dyn Look, window: &Window, said: &str) -> Result<Went, Trouble> {
+    // SAFETY: it only asks for the layout of a thread.
+    let layout = unsafe { GetKeyboardLayout(window::thread_of(window.handle)) };
+    let stroke = keys::stroke(said, layout)?;
+    let aim = self.aim(look, window, Target::Focus)?;
+    if let Some(taker) = self.taker_focused(window, &aim)?
+      && stroke.held.is_empty()
+      && stroke.key != VK_MENU
+    {
+      self.wait_in_field(look, window, &aim, &taker)?;
+      return taker.key(stroke.key).map(|()| Went::NotTold);
+    }
+    self.call.input(&window.app)?;
+    let mut place = self.place(look, window)?;
+    self.mark_before_input(look, window)?;
+    self.wait_in_place(look, window, &mut place)?;
+    let mut events: Vec<_> = stroke.held.iter().map(|key| Event::Press(*key)).collect();
+    events.extend([Event::Press(stroke.key), Event::Lift(stroke.key)]);
+    events.extend(stroke.held.iter().rev().map(|key| Event::Lift(*key)));
+    self.send(&events)?;
+    Ok(Went::NotTold)
+  }
+
+  fn scroll(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    target: Target,
+    down: i32,
+    right: i32,
+  ) -> Result<Went, Trouble> {
+    let aim = self.aim(look, window, target)?;
+    if aim.element.is_some() {
+      match self.scroll_by_control(window, &aim, down, right) {
+        // The app may still hear the wheel.
+        Err(Trouble::Refused(why)) if why == NOT_BY_CONTROL => {}
+        went => return went,
+      }
+    }
+    match self.taker_at(window, &aim, Takes::Scroll)? {
+      Some(taker) => self.scroll_by_message(look, window, target, (aim, taker), notches(down, right)),
+      None => self.scroll_real(look, window, target, notches(down, right)),
+    }
+  }
+
+  /// A notch at a time, so that nothing moves any more once this is over, and a stop is heard in between.
+  fn scroll_by_control(&mut self, window: &Window, aim: &Aim, down: i32, right: i32) -> Result<Went, Trouble> {
+    let asked = self.asked(window, aim)?;
+    let scroller = Arc::new(OnceLock::new());
+    let mut all = Went::NotTold;
+    for (down, right) in notches(down, right) {
+      let scroller = scroller.clone();
+      match self.by_control(window, &asked, move |asked| asked.scroll(&scroller, down, right)) {
+        Ok(Went::Arrived) => all = Went::Arrived,
+        Ok(Went::NotTold) => break,
+        Err(Trouble::Refused(why)) if why == NOT_BY_CONTROL && self.sent.is_some() => break,
+        went => return went,
+      }
+    }
+    Ok(all)
+  }
+
+  fn scroll_by_message(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    target: Target,
+    (mut aim, mut taker): (Aim, Taker),
+    notches: impl Iterator<Item = (i32, i32)>,
+  ) -> Result<Went, Trouble> {
+    for (turn, (down, right)) in notches.enumerate() {
+      while self.waited_before_message()? {
+        // After that it has scrolled itself, and another look would take that for a change.
+        if turn == 0 {
+          aim = self.aim(look, window, target)?;
+        }
+        let now = self.taker_at(window, &aim, Takes::Scroll)?;
+        taker = now
+          .filter(|now| turn == 0 || now.is_same(&taker))
+          .ok_or(Trouble::Changed)?;
+      }
+      taker.turn_wheel(aim.point, down, right)?;
+    }
+    Ok(Went::NotTold)
+  }
+
+  fn scroll_real(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    target: Target,
+    notches: impl Iterator<Item = (i32, i32)>,
+  ) -> Result<Went, Trouble> {
+    let mut stands: Option<(Aim, Area)> = None;
+    for (down, right) in notches {
+      let (aim, area) = match stands {
+        Some(stands) if !self.person_came_between()? => stands,
+        // By now it has scrolled itself, so that only the window has to be where it was.
+        Some((aim, area)) => {
+          let still = |_: &Self, _: &mut dyn Look| match window::place_with_edges(window.handle) == area {
+            true => Ok(aim.clone()),
+            false => Err(Trouble::Changed),
+          };
+          (self.move_onto(look, window, still)?, area)
+        }
+        None => {
+          let aims = |hand: &Self, look: &mut dyn Look| hand.aim_in_sight(look, window, target);
+          let aim = self.move_onto(look, window, aims)?;
+          (aim, window::place_with_edges(window.handle))
+        }
+      };
+      let at = aim.point;
+      stands = Some((aim, area));
+      self.lands(look, window, at)?;
+      self.send(&[Event::Wheel { down, right }])?;
+      thread::sleep(KEY);
+    }
+    Ok(Went::NotTold)
+  }
+
+  fn drag(&mut self, look: &mut dyn Look, window: &Window, from: Target, to: Target) -> Result<Went, Trouble> {
+    let start = loop {
+      let (start, end) = (
+        self.aim_to_press_the_mouse(look, window, from)?,
+        self.aim_to_press_the_mouse(look, window, to)?,
+      );
+      let takers = (
+        self.taker_at(window, &start, Takes::Drag)?,
+        self.taker_at(window, &end, Takes::Drag)?,
+      );
+      let (Some(first), Some(last)) = takers else {
+        break start.point;
+      };
+      if !first.is_same(&last) {
+        break start.point;
+      }
+      if !self.waited_before_message()? {
+        return first
+          .drag(start.point, &way(start.point, end.point))
+          .map(|()| Went::NotTold);
+      }
+    };
+    let (start, end) = self.stand_over_the_start(look, window, (from, start), to)?;
+    self.lands(look, window, start)?;
+    self.dragged_from = Some(start);
+    let went = self
+      .send(&[Event::Move(start), Event::Down(Button::Left)])
+      .and_then(|()| self.pull(look, window, start, end));
+    self.let_go();
+    went.map(|()| Went::NotTold)
+  }
+
+  /// Afterwards the mouse is over the end, and what lights up there is no answer. So that is where the window is marked.
+  fn stand_over_the_start(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    (from, mut start): (Target, Point),
+    to: Target,
+  ) -> Result<(Point, Point), Trouble> {
+    let mut moves = 0;
+    while moves < MOST_MOVES {
+      let aims = |hand: &Self, look: &mut dyn Look| hand.aim_to_press_the_mouse(look, window, to);
+      let marked = self.move_onto(look, window, aims)?.point;
+      let ends = self.both_ends(look, window, (from, start), to);
+      if self.person_came_between()? {
+        continue;
+      }
+      let (now, end) = ends?;
+      if let Some(rest) = self.until_no_double_click(now) {
+        self.call.stop.wait(rest)?;
+      } else if (now, end) == (start, marked) {
+        return Ok((start, end));
+      } else {
+        start = now;
+        moves += 1;
+      }
+    }
+    Err(Trouble::Changed)
+  }
+
+  fn both_ends(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    (from, start): (Target, Point),
+    to: Target,
+  ) -> Result<(Point, Point), Trouble> {
+    self.go_to(start)?;
+    self.wait_until_at_rest(look, window, LIGHTS_UP)?;
+    let aims = |target| move |hand: &Self, look: &mut dyn Look| hand.aim_to_press_the_mouse(look, window, target);
+    let start = self.aim_also_without_the_mouse(look, window, &aims(from), true)?.point;
+    let end = self.aim_also_without_the_mouse(look, window, &aims(to), false)?.point;
+    if self.desk.pointer() != Some(start) {
+      self.go_to(start)?;
+    }
+    Ok((start, end))
+  }
+
+  fn pull(&mut self, look: &mut dyn Look, window: &Window, start: Point, end: Point) -> Result<(), Trouble> {
+    for at in way(start, end) {
+      self.call.stop.wait(SHORT)?;
+      self.is_still_ours()?;
+      self.move_to(at)?;
+    }
+    // What it is dragged over has to notice that before it is let go.
+    self.call.stop.wait(BEAT)?;
+    self.is_still_ours()?;
+    self.is_at(end)?;
+    self.lands(look, window, end)?;
+    self.send(&[Event::Move(end), Event::Up(Button::Left)])?;
+    self.dragged_from = None;
+    self.clicked = Some((end, Instant::now()));
+    Ok(())
+  }
+
+  fn is_still_ours(&mut self) -> Result<(), Trouble> {
+    self.call.stop.check()?;
+    match self.desk.idle()? < self.pace.person_pauses {
+      true => Err(refused(TAKEN)),
+      false => Ok(()),
+    }
+  }
+
+  /// Where it was taken, for elsewhere it could do something: a file would be moved into the wrong folder.
+  fn let_go(&mut self) {
+    if let Some(start) = self.dragged_from.take() {
+      let _ = self.move_to(start);
+      let _ = self.desk.send(&[Event::Move(start), Event::Up(Button::Left)]);
+    }
+  }
+
+  fn taker_at(&mut self, window: &Window, aim: &Aim, what: Takes) -> Result<Option<Taker>, Trouble> {
+    let Some(taker) = Taker::under(&window.app, &self.call.stop, aim.handle, aim.point, what) else {
+      return Ok(None);
+    };
+    if what == Takes::Click && taker.has_to_be_seen() && !self.is_seen(&taker, aim.point) {
+      return Ok(None);
+    }
+    can_take(taker).map(Some)
+  }
+
+  fn is_seen(&self, taker: &Taker, at: Point) -> bool {
+    self.desk.window_at(at).is_some_and(|at| taker.is(at))
+  }
+
+  fn taker_focused(&self, window: &Window, aim: &Aim) -> Result<Option<Taker>, Trouble> {
+    let known = self.own_window(window, aim)?;
+    let taker = Taker::focused(&window.app, &self.call.stop, aim.handle, known);
+    taker.map(can_take).transpose()
+  }
+
+  fn move_onto(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    aims: impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
+  ) -> Result<Aim, Trouble> {
+    self.call.input(&window.app)?;
+    loop {
+      self.come_to_front(look, window)?;
+      let aim = self.aim_also_without_the_mouse(look, window, &aims, false)?;
+      if let Some(rest) = self.until_no_double_click(aim.point) {
+        self.call.stop.wait(rest)?;
+        continue;
+      }
+      let stands = self.stand_over(look, window, aim, &aims);
+      if self.person_came_between()? {
+        continue;
+      }
+      let aim = stands?;
+      self.lands(look, window, aim.point)?;
+      return Ok(aim);
+    }
+  }
+
+  fn stand_over(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    mut aim: Aim,
+    aims: &impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
+  ) -> Result<Aim, Trouble> {
+    for _ in 0..MOST_MOVES {
+      self.go_to(aim.point)?;
+      if self.sent == Some(Way::Real) {
+        return Ok(aim);
+      }
+      self.mark_before_input(look, window)?;
+      // That has taken its time, and by now something else can be there.
+      let now = self.aim_also_without_the_mouse(look, window, aims, true)?;
+      if now.point == aim.point {
+        if self.desk.pointer() != Some(now.point) {
+          self.go_to(now.point)?;
+        }
+        return Ok(now);
+      }
+      aim = now;
+    }
+    Err(Trouble::Changed)
+  }
+
+  /// The mouse of ours can have changed how it looks, or have brought up something that goes away with it. But what comes up in
+  /// the very place that is meant gets the click.
+  fn aim_also_without_the_mouse(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    aims: &impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
+    is_over_it: bool,
+  ) -> Result<Aim, Trouble> {
+    let with_the_mouse = match aims(self, look).and_then(if_the_mouse_reaches_it) {
+      Err(why @ (Trouble::Changed | Trouble::LooksDifferent(_) | Trouble::Renumbered(_) | Trouble::Refused(_))) => why,
+      aim => return aim,
+    };
+    if !self.take_the_mouse_away(look, window)? {
+      return Err(with_the_mouse);
+    }
+    let without = aims(self, look).and_then(if_the_mouse_reaches_it)?;
+    match with_the_mouse {
+      _ if !is_over_it => Ok(without),
+      Trouble::LooksDifferent(_) => Ok(without),
+      Trouble::Refused(why) if why != OUT_OF_SIGHT && !why.starts_with(IN_ITS_MIDDLE) => Err(Trouble::Refused(why)),
+      _ => Err(refused(COMES_WITH_THE_MOUSE)),
+    }
+  }
+
+  /// To where the person has left it, for there it was when the agent has looked. `false` if it is there already.
+  fn take_the_mouse_away(&mut self, look: &mut dyn Look, window: &Window) -> Result<bool, Trouble> {
+    let now = self.desk.pointer();
+    let Some(theirs) = self.their_pointer().filter(|theirs| Some(*theirs) != now) else {
+      return Ok(false);
+    };
+    self.move_to(theirs)?;
+    self.wait_until_at_rest(look, window, LIGHTS_UP)?;
+    Ok(true)
+  }
+
+  fn go_to(&mut self, point: Point) -> Result<(), Trouble> {
+    self.move_to(point)?;
+    self.is_at(point)
+  }
+
+  fn until_no_double_click(&self, at: Point) -> Option<Duration> {
+    let (last, when) = self.clicked?;
+    // SAFETY: it only asks for a setting.
+    let longest = Duration::from_millis(unsafe { GetDoubleClickTime() }.into());
+    let is_near = (last.x - at.x).abs() <= SAME_PLACE && (last.y - at.y).abs() <= SAME_PLACE;
+    longest.checked_sub(when.elapsed()).filter(|_| is_near)
+  }
+
+  fn is_at(&mut self, point: Point) -> Result<(), Trouble> {
+    match self.until(BEAT * 2, |desk| desk.pointer() == Some(point))? {
+      true => Ok(()),
+      false => Err(refused(OFF_THE_SCREEN)),
+    }
+  }
+
+  fn lands(&self, look: &mut dyn Look, window: &Window, at: Point) -> Result<(), Trouble> {
+    match self.desk.window_at(at) {
+      Some(there) if look.is_of(&window.app, there)? => Ok(()),
+      _ => Err(refused(COVERED)),
+    }
+  }
+
+  fn focus(&mut self, look: &mut dyn Look, window: &Window) -> Result<Focus, Trouble> {
+    let focus = self.desk.focus().ok_or_else(|| refused(ELSEWHERE))?;
+    if !look.is_of(&window.app, focus.window)? {
+      return Err(refused(ELSEWHERE));
+    }
+    match focus.is_password {
+      true => Err(refused(PASSWORD)),
+      false => Ok(focus),
+    }
+  }
+
+  /// A window sees from the keyboard whether a key is held, and not from the message: a `delete` while the person holds
+  /// shift would cut into their clipboard.
+  fn waited_before_message(&mut self) -> Result<bool, Trouble> {
+    let has_waited = self.wait_while(|desk| Ok(desk.is_modifier_held()))?;
+    if !has_waited {
+      self.sent.get_or_insert(Way::Message);
+    }
+    Ok(has_waited)
+  }
+
+  /// Since it was last asked. A look into a window can take so long that they have paused again by its end.
+  fn person_came_between(&mut self) -> Result<bool, Trouble> {
+    let pause = self.pace.person_pauses;
+    let has_waited = self.wait_while(|desk| Ok(desk.idle()? < pause))?;
+    let last = self.asked_for_them.replace(Instant::now());
+    let idle = self.desk.idle()?;
+    Ok(has_waited || last.is_some_and(|last| idle < last.elapsed()))
+  }
+
+  fn wait_while(&mut self, is_busy: impl Fn(&mut dyn Desk) -> Result<bool, Trouble>) -> Result<bool, Trouble> {
+    self.call.stop.check()?;
+    let mut has_waited = false;
+    while is_busy(&mut *self.desk)? {
+      if self.waited_for_them >= self.pace.person_may_take {
+        return Err(refused(PERSON));
+      }
+      let began = Instant::now();
+      self.call.stop.wait(BEAT)?;
+      self.waited_for_them += began.elapsed();
+      has_waited = true;
+    }
+    Ok(has_waited)
+  }
+
+  fn come_to_front(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
+    self.person_came_between()?;
+    self.look_for_pushed_back(|front| look.is_of(&window.app, front).unwrap_or(false));
+    let wanted = frame::goes_in_front(window.handle);
+    if self.desk.front() == Some(wanted) {
+      return Ok(());
+    }
+    self.front.brings(wanted);
+    self.desk.bring(wanted);
+    self.looks_different = true;
+    match self.until(WINDOW_COMES, |desk| desk.front() == Some(wanted))? {
+      true => Ok(()),
+      false => Err(refused(NOT_IN_FRONT)),
+    }
+  }
+
+  /// An app can come to the front by itself, for example with a dialog. Unless we have brought it there it goes back at
+  /// once, for the person is typing somewhere else.
+  fn notice(&mut self, look: &mut dyn Look, app: &App) {
+    let mut is_of = |front: Handle| look.is_of(app, front).unwrap_or(false);
+    if let Some(theirs) = self.look_for_pushed_back(&mut is_of) {
+      self.desk.bring(theirs);
+      self.look_for_pushed_back(is_of);
+    }
+  }
+
+  fn look_for_pushed_back(&mut self, mut is_of: impl FnMut(Handle) -> bool) -> Option<Handle> {
+    let fronts = self.desk.fronts();
+    let used = &self.used;
+    let is_of_ours = |window, process| used.contains(&process) || is_of(window);
+    self.front.look_for_pushed_back(fronts, is_of_ours)
+  }
+
+  fn uses(&mut self, window: &Window) {
+    let process = window::process_of(window.handle);
+    if process != 0 && !self.used.contains(&process) {
+      self.used.push(process);
+    }
+  }
+
+  fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
+    self.sent = Some(Way::Real);
+    self.front.sends_input();
+    self.desk.send(events)
+  }
+
+  fn move_to(&mut self, point: Point) -> Result<(), Trouble> {
+    let last = Instant::now();
+    let now = self.desk.pointer();
+    let from = self.their_pointer().or(now);
+    self.moved = from.map(|from| Moved { from, last });
+    self.looks_different |= now != Some(point);
+    self.desk.send(&[Event::Move(point)])
+  }
+
+  /// Not by the place where it is now: Windows stops it at the edge of the screen, and apps can move it as well.
+  fn their_pointer(&mut self) -> Option<Point> {
+    let moved = self.moved?;
+    let has_moved_since = self.desk.touches().mouse.is_some_and(|when| when >= moved.last);
+    (!has_moved_since).then_some(moved.from)
+  }
+
+  fn until(&mut self, limit: Duration, is_so: impl Fn(&mut dyn Desk) -> bool) -> Result<bool, Trouble> {
+    let ends = Instant::now() + limit;
+    while !is_so(&mut *self.desk) {
+      if Instant::now() >= ends {
+        return Ok(false);
+      }
+      self.call.stop.wait(SHORT)?;
+    }
+    Ok(true)
+  }
+
+  fn did(&self, app: &App, what: &str, done: Option<Done>) {
+    self.call.did(&Did {
+      app: app.name.clone(),
+      what: what.into(),
+      done,
+    });
+  }
+}
+
+impl Drop for Hand {
+  fn drop(&mut self) {
+    self.let_go();
+    if !self.used.is_empty() {
+      self.look_for_pushed_back(|_| false);
+    }
+    if let Some(theirs) = self.front.to_give_back() {
+      self.desk.bring(theirs);
+    }
+    if let Some(theirs) = self.their_pointer() {
+      let _ = self.desk.send(&[Event::Move(theirs)]);
+    }
+  }
+}
+
+fn refused(why: &str) -> Trouble {
+  Trouble::Refused(why.into())
+}
+
+fn not_among(names: &[String]) -> Trouble {
+  Trouble::Refused(format!(
+    "There is nothing of that name in it. It has: {}.",
+    names.join(", ")
+  ))
+}
+
+fn out_of_range(least: f64, most: f64) -> Trouble {
+  Trouble::Refused(format!("It takes a number from {least} to {most}."))
+}
+
+/// Each app ends its lines in its own way.
+fn lines(text: &str) -> String {
+  text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+fn hangs(app: &App) -> Trouble {
+  Trouble::Hangs { app: app.name.clone() }
+}
+
+fn can_take(taker: Taker) -> Result<Taker, Trouble> {
+  if !taker.is_on() {
+    return Err(refused(OFF));
+  }
+  match taker.is_password()? {
+    true => Err(refused(PASSWORD)),
+    false => Ok(taker),
+  }
+}
+
+fn if_the_mouse_reaches_it(aim: Aim) -> Result<Aim, Trouble> {
+  match aim.is_in_sight {
+    true => Ok(aim),
+    false => Err(refused(OUT_OF_SIGHT)),
+  }
+}
+
+fn way(from: Point, to: Point) -> Vec<Point> {
+  let part = |from: i32, to: i32, step: i32| from + (to - from) * step / STEPS;
+  let at = |step| Point {
+    x: part(from.x, to.x, step),
+    y: part(from.y, to.y, step),
+  };
+  (1..=STEPS).map(at).collect()
+}
+
+fn notches(down: i32, right: i32) -> impl Iterator<Item = (i32, i32)> {
+  let notch = |all: i32, turn: u32| if turn < all.unsigned_abs() { all.signum() } else { 0 };
+  let turns = down.unsigned_abs().max(right.unsigned_abs());
+  (0..turns).map(move |turn| (notch(down, turn), notch(right, turn)))
+}

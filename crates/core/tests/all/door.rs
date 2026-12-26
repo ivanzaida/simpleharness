@@ -5,12 +5,13 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use serde_json::{Value, json};
+use simpleharness_core::hands::{Did, Done, Way};
 use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
-use simpleharness_core::tools::tool::{Act, Call, Plan, Tool};
-use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer, ToolDefinition, Toolbox};
+use simpleharness_core::tools::tool::{Act, Actions, Answer, Call, Plan, Tool};
+use simpleharness_core::tools::{EditFile, Image, ReadFile, ToolAnswer, ToolDefinition, Toolbox};
 use simpleharness_link::tools::BUILT_IN;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::room::notes::Notes;
@@ -122,6 +123,113 @@ impl Tool for Slow {
   }
 }
 
+#[derive(Clone)]
+enum Acts {
+  Finishes,
+  Fails,
+  Hangs(Arc<Notify>),
+}
+
+/// Knows of one more only after it was stopped.
+struct Stopped(Actions);
+
+impl Drop for Stopped {
+  fn drop(&mut self) {
+    let actions = self.0.clone();
+    tokio::spawn(async move {
+      tokio::task::yield_now().await;
+      actions.note(did("press 13", None));
+    });
+  }
+}
+
+fn did(what: &str, done: Option<Done>) -> Did {
+  Did {
+    app: "Notes".into(),
+    what: what.into(),
+    done,
+  }
+}
+
+const DONE: Done = Done {
+  way: Way::Real,
+  arrived: false,
+};
+
+impl Tool for Acts {
+  fn definition(&self) -> ToolDefinition {
+    ToolDefinition {
+      name: "acts".into(),
+      description: String::new(),
+      parameters: json!({"type": "object"}),
+    }
+  }
+
+  fn plan(&self, call: &Call) -> Result<Plan, String> {
+    let (acts, actions) = (self.clone(), call.actions.clone());
+    Ok(Plan {
+      needs: Vec::new(),
+      act: Act::run(async move {
+        actions.note(did("start", None));
+        tokio::task::yield_now().await;
+        actions.note(did("click 12", Some(DONE)));
+        let failed = match acts {
+          Acts::Finishes => false,
+          Acts::Fails => true,
+          Acts::Hangs(hangs) => {
+            let _stopped = Stopped(actions);
+            hangs.notify_one();
+            std::future::pending().await
+          }
+        };
+        Ok(Answer {
+          text: "It is over.".into(),
+          images: vec![Image {
+            media_type: "image/png".into(),
+            bytes: Arc::from(*b"seen"),
+          }],
+          failed,
+          ..Answer::default()
+        })
+      }),
+    })
+  }
+}
+
+#[tokio::test]
+async fn log_has_each_action_of_a_call_also_when_it_fails_or_is_stopped() {
+  let both = [did("start", None), did("click 12", Some(DONE))];
+  for (acts, failed) in [(Acts::Finishes, false), (Acts::Fails, true)] {
+    let project = Project::with_tools(vec![Arc::new(acts)]);
+    let answer = project.call("acts", json!({})).await;
+    assert_eq!((answer.failed, answer.images.len()), (failed, 1));
+    let log = project.log();
+    assert_eq!((log.len(), log[1].failed), (2, failed));
+    assert!(log[0].begun && log[0].actions.is_empty());
+    assert_eq!(log[1].actions, both);
+  }
+
+  let hangs = Arc::new(Notify::new());
+  let project = Project::with_tools(vec![Arc::new(Acts::Hangs(hangs.clone()))]);
+  let work = project.tools.call("tester", call("acts", json!({})));
+  tokio::select! {
+    answer = work => panic!("{answer:?}"),
+    () = hangs.notified() => {}
+  }
+  wait_for_records(&project, 2).await;
+  let log = project.log();
+  assert!(
+    log.len() == 2 && log[1].failed && log[1].answer.contains("stopped"),
+    "{log:?}"
+  );
+  assert_eq!(log[1].actions, [&both[..], &[did("press 13", None)]].concat());
+
+  let project = Project::with(&[("a.txt", "one\n")]);
+  succeeds(project.read("a.txt").await);
+  let line = fs::read_to_string(project.folder.path().join("log.jsonl")).unwrap();
+  assert!(!line.contains("actions"), "{line}");
+}
+
 #[tokio::test]
 async fn door_logs_the_beginning_and_the_end_of_what_takes_its_time() {
   for (slow, failed, text) in [
@@ -159,7 +267,7 @@ async fn door_logs_the_beginning_and_the_end_of_what_takes_its_time() {
   }
 }
 
-async fn wait_for_records(project: &Project, count: usize) {
+pub async fn wait_for_records(project: &Project, count: usize) {
   let deadline = Instant::now() + Duration::from_secs(10);
   while project.log().len() < count {
     assert!(Instant::now() < deadline, "there are fewer than {count} records");

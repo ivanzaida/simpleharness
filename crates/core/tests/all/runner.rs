@@ -4,6 +4,7 @@ mod breaks;
 mod changes;
 mod copy;
 mod ends;
+mod hands;
 mod helpers;
 mod later;
 mod limits;
@@ -58,6 +59,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     },
     // The accounts in the settings of these tests are those of the person.
     searchers: Some(Stage::that_finds("https://ferries.example/")),
+    more_tools: Vec::new(),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
     clock: crate::support::clock::Played::anywhere(),
