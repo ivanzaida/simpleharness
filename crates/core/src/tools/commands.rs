@@ -745,6 +745,7 @@ mod tests {
   use super::*;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+  use crate::tools::tool::Actions;
 
   #[tokio::test]
   async fn commands_name_what_the_person_has_to_allow() {
@@ -763,6 +764,7 @@ mod tests {
         who: &who,
         arguments: &arguments,
         workspace: &workspace,
+        actions: &Actions::default(),
         known: &|_| None,
         account: None,
         given_up: &tokio_util::sync::CancellationToken::new(),

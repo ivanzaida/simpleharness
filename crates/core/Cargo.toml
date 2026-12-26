@@ -5,7 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-# The name begins like the crate's: `dev.py` tells our own build results from the dependencies' by that.
+# The names begin like the crate's: `dev.py` tells our own build results from the dependencies' by that.
+[[bin]]
+name = "simpleharness-hands"
+path = "src/bin/simpleharness-hands.rs"
+
 [[bin]]
 name = "simpleharness-practice"
 path = "src/bin/practice/main.rs"
@@ -54,7 +58,14 @@ tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true
 windows.workspace = true
+windows-core.workspace = true
 windows-sys.workspace = true
+
+[features]
+testing = []
+
+[dev-dependencies]
+simpleharness-core = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true

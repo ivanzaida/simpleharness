@@ -50,6 +50,8 @@ pub(super) mod refusal;
 mod scripts;
 mod system;
 mod waking;
+#[cfg(feature = "testing")]
+pub use waking::Gathering;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
 /// An agent that does not say so soon whether it can be used is asked with the message itself.
@@ -77,6 +79,9 @@ impl Agents for OfSettings {
   }
 }
 
+/// Called anew for each chat that is opened.
+pub type NewTool = Box<dyn Fn() -> Arc<dyn Tool> + Send + Sync>;
+
 pub struct Parts {
   pub chats: Arc<Chats>,
   pub settings: Arc<SettingsStore>,
@@ -88,6 +93,7 @@ pub struct Parts {
   pub pages: Arc<Pages>,
   /// One for all rooms, for its searches wait for each other.
   pub search: Arc<WebSearch>,
+  pub more_tools: Vec<NewTool>,
   pub data: PathBuf,
   pub logs: PathBuf,
   pub worktrees: Arc<Worktrees>,
@@ -119,6 +125,8 @@ pub struct Room {
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
   me: Weak<Self>,
+  #[cfg(feature = "testing")]
+  gathering: std::sync::OnceLock<Arc<Gathering>>,
 }
 
 struct NotForHelpers {
@@ -183,8 +191,15 @@ impl Room {
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
       me: me.clone(),
+      #[cfg(feature = "testing")]
+      gathering: std::sync::OnceLock::new(),
       kit,
     }))
+  }
+
+  #[cfg(feature = "testing")]
+  pub fn gathers_through(&self, gathering: Arc<Gathering>) {
+    let _ = self.gathering.set(gathering);
   }
 
   pub fn chat(&self) -> &Arc<Chat> {
@@ -548,6 +563,10 @@ impl Room {
     self.helpers.idle().await;
     let tasks = self.running();
     join_all(tasks.iter().map(|task| self.tasks().stop(*task))).await;
+    // The runner may end after this, and would cut off the hands while they still hold a key down.
+    if timeout(LONGEST_LAST, self.kit.desk.at_rest()).await.is_err() {
+      tracing::warn!("a call that was stopped does not end");
+    }
     self.chat.all_saved().await;
     self.kit.keep_new_folders().await;
   }

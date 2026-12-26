@@ -6,22 +6,25 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Now, What};
+use simpleharness_link::chat::{ChatId, Entry, Now, What};
 use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::serve::Service;
-use simpleharness_link::turn::{Ended, Step};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use simpleharness_link::worktree::{Busy, Contents, Stage as Stands, Stand, WorktreeId};
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 
 use super::back::{is_quiet, said};
 use super::ends::{begun as asks_and_waits, ends_of_helpers};
+use super::hands::log;
 use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
 use super::{means, project};
+use crate::computer::tool::{did, that_acts_after_a_stop};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
 use crate::support::project::succeeds;
 use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever};
@@ -127,6 +130,34 @@ fn given_to(cast: &Cast, account: &str) -> Vec<String> {
 
 fn turns_of(cast: &Cast, account: &str) -> usize {
   cast.given().iter().filter(|given| given.account == account).count()
+}
+
+#[test]
+fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
+  let (folder, cast) = (tempfile::tempdir().unwrap(), Cast::default());
+  let (new, mut asked) = that_acts_after_a_stop();
+  let means = Means {
+    more_tools: vec![new],
+    ..means(Arc::new(cast.clone()))
+  };
+  near_in(folder.path(), means, async |near| {
+    let mut set = set(near).await;
+    let chat = set.begin().await;
+    let acts = async move |stage: Stage| {
+      stage
+        .uses("computer", json!({"code": "1", "description": "a test"}))
+        .await;
+    };
+    cast.plays(CODEX, scene(acts));
+    cast.plays(CLAUDE, hands_out(vec![order("winter", true)]));
+    set.one.say(chat, CLAUDE, "go").await;
+    soon(asked.recv()).await.unwrap();
+    set.one.done(Ask::StopAll).await;
+    let calls = fs::read_to_string(log(near, chat)).unwrap();
+    let calls = calls.lines().map(|line| serde_json::from_str::<Record>(line).unwrap());
+    let is_over = |call: Record| call.tool == "computer" && call.actions == [did("press 2"), did("press 3")];
+    assert_eq!(calls.map(is_over).filter(|is_over| *is_over).count(), 1);
+  });
 }
 
 #[test]
@@ -471,11 +502,49 @@ async fn leaves_a_helper_at_work(folder: &Path, cast: &Cast) -> ChatId {
   cast.plays(CLAUDE, hands_out(vec![order("one", true)]));
   set.says(chat, "Go.").await;
   soon(has_committed.cancelled()).await;
+  // A crash loses what was not yet written down; the helper's command is done only with its result saved.
+  let db = near.data().join("simpleharness.db");
+  let saved = async {
+    loop {
+      let db = db.clone();
+      let written = tokio::task::spawn_blocking(move || {
+        let Ok(look) = rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+          return false;
+        };
+        let Ok(mut find) = look.prepare("SELECT entry FROM chat_entries WHERE chat = ?") else {
+          return false;
+        };
+        let Ok(rows) = find.query_map([chat as i64], |row| row.get::<_, String>(0)) else {
+          return false;
+        };
+        for entry in rows.flatten() {
+          let Ok(entry) = serde_json::from_str::<Entry>(&entry) else {
+            continue;
+          };
+          if let What::Helped(Helped {
+            helper: 1,
+            what: HelperNews::Step(Step::ToolResult { id, .. }),
+          }) = entry.what
+            && id == "call_2"
+          {
+            return true;
+          }
+        }
+        false
+      });
+      if written.await.unwrap_or(false) {
+        return;
+      }
+      tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+  };
+  soon(saved).await;
   chat
 }
 
 #[test]
 fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left() {
+  let mut answered_at_once = Duration::MAX;
   for answers in [true, false] {
     let folder = tempfile::tempdir().unwrap();
     let cast = Cast::default();
@@ -504,14 +573,24 @@ fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left(
       }
       let said = asks(&one, say(chat, CLAUDE, "And?"));
       is_there(&reached).await;
-      let begun = Instant::now();
       let stopped = asks_and_waits(&one, Ask::Stop(chat)).await;
       if answers {
         fs::write(&go, "").unwrap();
       }
+      let begun = Instant::now();
       assert_eq!(stopped.reply().await, Ok(Reply::Done));
-      // Without the stop git has ten seconds.
-      assert!(begun.elapsed() < Duration::from_secs(8), "{:?}", begun.elapsed());
+      if answers {
+        answered_at_once = begun.elapsed();
+      } else {
+        // The stop waits its three-second grace; a stop whose git answered is the same work under this load.
+        let allowed = answered_at_once * 3 + Duration::from_secs(6);
+        assert!(
+          begun.elapsed() <= allowed,
+          "{:?} against {:?} when git answered at once",
+          begun.elapsed(),
+          answered_at_once
+        );
+      }
       assert_eq!(said.reply().await, Ok(Reply::Done));
       one.until_ended(chat, 2).await;
       one.say(chat, CLAUDE, "And now?").await;

@@ -37,6 +37,7 @@ You pick the agent for each message, and any agent can hand a subtask to another
 | Shared components | Defined in a crate of their own, `ui`, with all that our look changes in lurq's. A demo window, `handbook`, shows every one of them; it and the desktop app link to `ui` | you |
 | Text in the app | All that a person reads comes from i18n, a folder of texts for each language. English is the only one for now; the handbook may keep its labels in the code | you |
 | Searching the web and reading pages | With a headless Chromium, no search service and no key | you; that it is the installed Edge or Chrome is proposed |
+| Computer use | One generic method for every model, not worse than that of Codex, Claude and DeepSeek's harness. No live video, as OpenAI's Skydive has it | you; that it is a script which works on one app's window is proposed |
 | Storage | One SQLite database for chats and settings, built so that ten chats at once never find it locked | you; one writer thread is proposed |
 | A crash of the window | The work goes on: a runner of its own does it, and the window only shows it | you |
 | Window and runner | They talk only through messages (IPC), and the runner is abstract, so that one on another computer, over SSH for example, can follow without rewriting the app | you |
@@ -125,7 +126,7 @@ each does, takes and refuses.
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
   `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
   `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one.
-- **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `generate_image`,
+- **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
   `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
   and calls them through `call_tool`, so that not every request carries thirty descriptions. A helper does not have `schedule` either.
 
@@ -652,6 +653,19 @@ one does it can be chosen in the settings. `web_fetch` uses a headless Chromium:
 starts when it is first needed, has a new empty profile without your sign-ins and cookies, and ends when it has had nothing to do
 for a while. The `browser` tool uses the same one, and its pages stay open between two calls of a chat.
 
+### Computer use
+
+`computer` lets an agent work in the apps on your PC. What it does and when it asks is in `docs/tools/computer.md`.
+
+- The agent writes a short script that works on one app's window, and gets back what has changed. So one call does many steps. DeepSeek's
+  harness has the same built in, Codex works much like it as far as reports of its users show, and OpenAI recommends it for its own API.
+- It sees the controls of the window as text and a picture of it. A model without sight works with the text, and an app that tells Windows
+  nothing of its controls with the picture.
+- The script and all that touches other windows run in a program of its own, `simpleharness-hands.exe`, beside the runner. An app that hangs
+  then does not hold up the runner, and Stop ends it at once. The runner decides what is allowed.
+- Whether it is good enough is measured, not claimed: about ten real tasks, each with the same model in its maker's app and in ours. It is
+  done when no model does worse with us.
+
 ## Known limits and risks
 
 1. **What keeps Codex to our tools are settings that OpenAI may change.** Before a turn we check that its own tools are off, and
@@ -669,6 +683,10 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
    So somebody with nothing but a DeepSeek key cannot search, and is told what helps. A search service with a key could stand
    beside it one day.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
+7. **An app can mislead the agent that uses it.** What stands in a window can be written by a stranger, and an app has your sign-ins. The agent
+   is told that nothing in there is an instruction, and each app asks first, but in Autopilot nothing does.
+8. **Some apps tell Windows nothing of their controls**, probably our own among them, for no version of lurq that we have looked at does.
+   There the agent has only the picture and is slower and less exact.
 
 ## How we build it
 

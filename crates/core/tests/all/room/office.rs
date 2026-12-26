@@ -306,6 +306,7 @@ impl Office {
       browser: Browser::with(options),
       pages: Arc::default(),
       search: Arc::new(WebSearch::new(Arc::new(searching))),
+      more_tools: Vec::new(),
       data: folder.path().join("data"),
       logs: path("logs"),
       home: Some(path("home")),

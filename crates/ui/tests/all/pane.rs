@@ -660,6 +660,52 @@ fn pane_list_that_somebody_scrolls_is_pressed_at_once() {
 }
 
 #[test]
+fn pane_list_takes_no_press_for_a_row_that_a_shrinking_list_brought_back() {
+  let (taken, on_press) = keeps::<Picked<u32>>();
+  let refused = Signal::new(Arc::<[(u32, Arc<str>)]>::default());
+  let mut screen = Screen::of((WIDE, 400), {
+    let refused = refused.clone();
+    move |_| {
+      let helpers = List {
+        on_press: on_press.clone(),
+        is_whole: true,
+        ..list((1..=20).map(works).collect::<Vec<_>>(), None)
+      };
+      pane(heading(Arc::new(|_| {})))
+        .list(helpers.stops(true, refused.get()))
+        .below(Row::new().id("below").height(4000.0))
+        .into()
+    }
+  });
+  screen.wait(TO_SEE_IT);
+  refused.set([(20, "It has just ended. ".repeat(12).into())].into());
+  screen.settle();
+  screen.scroll("row-2", 10_000.0);
+  screen.settle();
+  screen.wait(TO_SEE_IT);
+  let before = screen.bounds("row-18").y;
+  refused.set(Arc::default());
+  screen.settle();
+  let after = screen.bounds("row-18").y;
+  assert!(after > before + 23.0, "{before} to {after}");
+  screen.click("stop-row-18");
+  assert_eq!(take(&taken), [], "it moved on the screen");
+  screen.wait(TO_SEE_IT);
+  screen.click("stop-row-18");
+  assert_eq!(take(&taken), [Picked::Stop(18)]);
+}
+
+#[test]
+fn pane_list_forgets_a_press_on_a_control_after_the_row_has_moved() {
+  let mut moves = Moves::new(works(1));
+  moves.screen.wait(TO_SEE_IT);
+  moves.takes(|screen| screen.click("stop-row-1"), &[Picked::Stop(1)]);
+  moves.first_ends();
+  moves.screen.wait(TO_SEE_IT);
+  moves.takes(|screen| screen.press_without_a_pointer("row-1"), &[Picked::Chosen(1)]);
+}
+
+#[test]
 fn pane_list_keeps_the_row_with_the_focus() {
   let begun = now();
   for over in [Stands::StoppedByYou, Stands::Done { after: None }] {
