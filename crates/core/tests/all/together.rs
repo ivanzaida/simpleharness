@@ -155,6 +155,7 @@ impl Chat {
       servers: &[],
       data: None,
       helper: false,
+      worktree: None,
     })
   }
 

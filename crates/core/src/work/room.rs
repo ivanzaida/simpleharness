@@ -39,6 +39,7 @@ use crate::work::limits::Limits;
 use crate::work::pages::Pages;
 use crate::work::project::Lists;
 use crate::work::usage::Usage;
+use crate::worktrees::Worktrees;
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
@@ -88,6 +89,7 @@ pub struct Parts {
   pub search: Arc<WebSearch>,
   pub data: PathBuf,
   pub logs: PathBuf,
+  pub worktrees: Arc<Worktrees>,
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
@@ -364,14 +366,16 @@ impl Room {
     can_be_used(self.kit.commands(), &message).await?;
     let by = self.answerer(with).await?;
     self.wants_plan(&message.command);
-    let said = self.chat.say_instead(of, message, by, self.kit.reach(), self.forget());
+    let said = self
+      .chat
+      .say_instead(of, message, by, self.kit.reach().await, self.forget());
     said.await.map_err(of_chat)
   }
 
   pub async fn go_back(&self, before: u64, files: HashSet<String>) -> Result<(Message, Vec<Returning>), Refusal> {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
-    let went_back = self.chat.go_back(before, files, self.kit.reach(), self.forget());
+    let went_back = self.chat.go_back(before, files, self.kit.reach().await, self.forget());
     went_back.await.map_err(of_chat)
   }
 
@@ -428,7 +432,7 @@ impl Room {
       model,
       effort,
       instructions,
-      workspace: self.kit.project.clone().into(),
+      workspace: self.kit.folder.clone().into(),
     })
   }
 

@@ -104,6 +104,7 @@ impl Conversation {
         next_planned: None,
         agent_has_planned: false,
         missed: None,
+        worktree: None,
       },
       entries: Vec::new(),
       tasks: Vec::new(),
