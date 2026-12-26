@@ -159,12 +159,15 @@ pub fn behind<'a>(front: &str, name: &'a str) -> Option<&'a str> {
   own.eq_ignore_ascii_case(front).then_some(rest)
 }
 
-/// A role cannot know the ending that a name gets here, nor where it is cut.
+/// A role cannot know the ending that a name gets here, nor where it is cut. A server's name can hold `__`, so the server alone
+/// is a role name as well.
 fn names_in_roles(name: &str, server: &str, tool: &str) -> Vec<String> {
   let whole = letters(&format!("{server}__{tool}"));
+  let server = letters(server);
   vec![
     name.to_owned(),
     format!("{FRONT_IN_ROLES}{name}"),
+    format!("{FRONT_IN_ROLES}{server}"),
     format!("{FRONT_IN_ROLES}{whole}"),
   ]
 }
@@ -529,6 +532,8 @@ mod tests {
       ("git_hub", "delete_repo"),
       ("notes", "to.add"),
       ("notes", "to_add"),
+      ("Docs & Notes", "delete_repo"),
+      ("Jira: work", "add"),
     ];
     let given = named(&tools);
     assert!(
@@ -539,8 +544,10 @@ mod tests {
       let names = names_in_roles(&name, server, tool);
       let fits = |wanted: &str| is_meant(&meant_in_role(wanted).unwrap(), &names);
       let whole = format!("{server}__{tool}");
+      let sanitized = super::letters(server);
       for wanted in [
         server,
+        &sanitized,
         &whole,
         "*",
         &format!("{}*", &server[..2]),
