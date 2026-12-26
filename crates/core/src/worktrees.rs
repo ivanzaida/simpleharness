@@ -372,17 +372,16 @@ impl Worktrees {
         None => (row.branch, row.branch_mark) = (name, row.mark.clone()),
       }
       self.save(row).await?;
-      on_making(row);
-      let made = async || {
-        self
+      if wanted.existing_branch.is_none()
+        && !self
           .make_branch_if_free(git, repository, &row.branch, &wanted.commit, &row.mark)
-          .await
-      };
-      if wanted.existing_branch.is_none() && !made().await? {
+          .await?
+      {
         // Somebody else has just made it, through another folder of the repository or without us.
         blocking(move || Ok(fs::remove_dir(&top)?)).await?;
         continue;
       }
+      on_making(row);
       break;
     }
     let add = ["worktree", "add", "--quiet", "--no-checkout", &row.top, &row.branch];

@@ -239,7 +239,9 @@ impl Component for Card {
     let over = said
       .as_ref()
       .map(|said| Text::new(said).variant(Type::Caption.wrapped()));
-    let card = HoverCard::new().label(&says).disabled(is_tip_disabled);
+    let card = HoverCard::new()
+      .label(&says)
+      .force_open(is_tip_disabled.then_some(false));
     let (card, widest, can_be_reached) = match self.beside.as_ref().map(Beside::room) {
       Some(Room::Beside { widest }) => (card.placement(Placement::Right), widest, true),
       Some(Room::Below) | None => {
