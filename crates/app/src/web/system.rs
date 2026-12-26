@@ -318,7 +318,7 @@ fn follows_loading(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>) -> Ef
   Effect::new(move || {
     // Only now: one that asks again and again does so until the next page has come.
     if heard.loads_now(loading.get()) {
-      asks.goes_on();
+      asks.has_come_or_stays();
     }
   })
 }
@@ -330,10 +330,10 @@ fn follows_life(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>) -> Effec
     heard.is_stuck(life == Life::Stuck);
     match life {
       Life::Failed(_) => {
-        asks.goes_on();
+        asks.is_over();
         heard.has_no_browser();
       }
-      Life::Crashed(_) => asks.goes_on(),
+      Life::Crashed(_) => asks.is_over(),
       _ => {}
     }
   })

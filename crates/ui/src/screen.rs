@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{ClipboardContent, DraggedPaths, ImeEvent, MouseButton, ScrollPhase};
+use lurq::app::events::{ClipboardContent, DraggedPaths, ImeEvent, MouseButton, ScrollPhase, TouchPhase};
 use lurq::app::open_url::{self, StandIn};
 use lurq::app::profiler::{Phase, RecordingOptions, SampleData};
 use lurq::app::runtime::{ClipboardReader, ClipboardWriter};
@@ -568,6 +568,19 @@ impl Screen {
       self.tree.mouse_down(x, y, button);
       self.tree.mouse_up(x, y, button);
     }
+    self.turn();
+  }
+
+  /// With a finger.
+  #[track_caller]
+  pub fn tap(&mut self, id: &str) {
+    let (x, y) = self.bounds(id).center();
+    self.pressed += Duration::from_secs(2);
+    self.tree.set_press_clock(Some(self.pressed));
+    for phase in [TouchPhase::Start, TouchPhase::End] {
+      self.tree.touch_event(1, phase, x, y, None);
+    }
+    self.tree.touch_tap(x, y, Duration::ZERO);
     self.turn();
   }
 

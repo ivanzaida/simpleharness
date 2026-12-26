@@ -55,6 +55,8 @@ const LATER: &str = "<title>Later</title><body style='margin:0'>\
   loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker()};\
   if(what==='picker')later.onclick=()=>setTimeout(does.picker,after);else if(what)setTimeout(does[what],after);\
   addEventListener('keydown',e=>{if(e.key==='Enter')document.title+=' Enter'})</script>";
+const SLOW: &str = "<title>Slow</title><body><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{})</script>\
+  <img src=/late>";
 const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
   <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault()</script>";
 const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(prefers-color-scheme: dark)');\
@@ -141,6 +143,11 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
   let html = |title: &str| format!("<title>{title}</title><body>{title}");
   let page = path.split('?').next().unwrap_or_default();
   let (head, body) = match page {
+    "/late" => {
+      thread::sleep(Duration::from_secs(3));
+      ("404 Not Found", String::new())
+    }
+    "/slow" => ("200 OK", SLOW.to_owned()),
     "/never" => return thread::sleep(Duration::from_secs(60)),
     "/enter" => (
       "302 Found\r\nLocation: /berths\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",

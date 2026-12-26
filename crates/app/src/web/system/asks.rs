@@ -372,7 +372,12 @@ impl Asking {
     self.is_left.store(true, Ordering::Relaxed);
   }
 
-  pub fn goes_on(&self) {
+  /// What it has asked while it was loading waits on.
+  pub fn has_come_or_stays(&self) {
+    self.is_left.store(false, Ordering::Relaxed);
+  }
+
+  pub fn is_over(&self) {
     self.forgets(|_| false);
     self.is_left.store(false, Ordering::Relaxed);
   }

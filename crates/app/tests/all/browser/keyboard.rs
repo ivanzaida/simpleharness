@@ -388,6 +388,32 @@ fn browser_keyboard_goes_with_one_press_from_all_that_a_page_has_open() {
 }
 
 #[test]
+fn browser_keyboard_goes_with_one_tap_of_a_finger() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  screen.click(TEXT);
+  let mut written = String::new();
+  for opens in [None, Some(all_that_is_opened()[1].1.clone())] {
+    screen.tap("played-page");
+    screen.settle();
+    page.asked();
+    screen.key("p");
+    assert_eq!(page.asked(), ["key p"]);
+    opens.into_iter().for_each(|opens| page.has_opened(opens));
+    screen.settle();
+    screen.tap(TEXT);
+    screen.key("End");
+    screen.key("a");
+    screen.settle();
+    written.push('a');
+    assert_eq!(screen.value(TEXT), written);
+    assert!(!page.is_with_the_keyboard() && !page.has_something_open());
+  }
+}
+
+#[test]
 fn browser_keyboard_is_not_taken_by_what_a_page_opens_later() {
   let stage = stage();
   let mut screen = screen_on(&stage);

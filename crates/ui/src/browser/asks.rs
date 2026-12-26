@@ -26,7 +26,6 @@ const WIDE: f32 = 300.0;
 /// A page can say more than anybody reads, or a computer draws.
 const MOST_LETTERS: usize = 10_000;
 const MOST_IN_A_LABEL: usize = 200;
-/// The box without its text, and what each field and a switch add to it.
 const BESIDE_THE_TEXT: f32 = 132.0;
 const FIELD: f32 = height::FIELD + Space::Md.px();
 const SWITCH: f32 = height::LINE;

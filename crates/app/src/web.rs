@@ -132,7 +132,6 @@ pub enum Stands {
   /// It goes on from [`Self::Missing`], and what the browser has drawn there is nothing to see.
   Covered(Missing),
   Missing(Missing),
-  /// A script in it does not end.
   Stuck,
 }
 
