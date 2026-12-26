@@ -123,6 +123,14 @@ impl<'s> Window<'s> {
     });
   }
 
+  /// For what counts the presses, once the page has rested.
+  #[track_caller]
+  fn presses_once(&mut self, (x, y): (f32, f32), what: &str, holds: impl FnMut(&mut Screen<'s>) -> bool) {
+    let page = self.screen.bounds("browser-page");
+    self.screen.click_at(page.x + x, page.y + y, MouseButton::Left, 1);
+    self.until(what, holds);
+  }
+
   /// A page that was only just drawn takes a moment to be led the pointer.
   #[track_caller]
   fn presses_until(&mut self, (x, y): (f32, f32), what: &str, mut holds: impl FnMut(&mut Screen<'s>) -> bool) {
@@ -302,12 +310,7 @@ fn browser_real_page_comes_once_its_server_runs() {
   window.screen.click("browser-load-again");
   window.until("it is loaded", |screen| !screen.is_there("browser-instead"));
   thread::sleep(Duration::from_millis(500));
-  assert_eq!(
-    site.asked().iter().filter(|asked| asked.starts_with("POST")).count(),
-    0,
-    "{:?}",
-    site.asked()
-  );
+  assert_eq!(site.posts(), 0, "{:?}", site.asked());
 
   window.goes_to(&format!("{address}/fares"), "Fares");
   window.screen.click("browser-address");
@@ -470,14 +473,14 @@ fn browser_real_signs_out_without_sending_the_form_again() {
   window.presses_until((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Welcome, Kim"
   });
+  let sent = site.posts();
   window.screen.click("browser-reload");
   window.is_called("Still Kim");
   window.screen.click("browser-more");
   window.screen.settle();
   window.screen.click("browser-sign-out");
   window.is_called("Not yet");
-  let sent = site.asked().iter().filter(|asked| asked.starts_with("POST")).count();
-  assert_eq!(sent, 1, "{:?}", site.asked());
+  assert_eq!(site.posts(), sent, "{:?}", site.asked());
 
   window.goes_to(&format!("{}/#today", site.address()), "Ferry times");
   let before = site.asked().len();
@@ -494,7 +497,6 @@ fn browser_real_loads_again_without_sending_the_form_again() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  let mut sent = 0;
   for (query, follows_a_link, place) in [("", false, ""), ("?in", false, "#in"), ("", true, "#there")] {
     for way in WAYS {
       window.goes_to(&format!("{}/stays{query}", site.address()), "Not yet");
@@ -510,14 +512,13 @@ fn browser_real_loads_again_without_sending_the_form_again() {
       window.until("it is said where the page is", |screen| {
         screen.value("browser-address") == format!("{stays}{place}")
       });
-      sent += 1;
+      let sent = site.posts();
       window.loads_again_by(way);
       window.is_called("Still Kim");
       window.rests();
       let asked = site.asked();
-      let posts = asked.iter().filter(|asked| asked.starts_with("POST")).count();
       assert_eq!(
-        (posts, asked.last().unwrap().as_str()),
+        (site.posts(), asked.last().unwrap().as_str()),
         (sent, "GET /stays"),
         "{place} by {way}: {asked:?}"
       );
@@ -654,7 +655,7 @@ fn browser_real_window_is_opened_by_a_person_alone() {
   window.is_called("Windows");
   window.rests();
   assert_eq!(window.tabs(), 1, "nobody has pressed anything");
-  window.presses_until((50.0, 50.0), "a window is opened", |screen| title(screen) == "Opened");
+  window.presses_once((50.0, 50.0), "a window is opened", |screen| title(screen) == "Opened");
   window.rests();
   let opened = site.asked().iter().filter(|asked| asked.contains("/opened")).count();
   assert_eq!((window.tabs(), opened), (2, 1), "one press opens one window");
@@ -712,16 +713,16 @@ fn browser_real_page_asks_in_our_words() {
 
   let where_am_i = (100.0, 446.0);
   let asks = "To know where you are";
-  window.presses_until(where_am_i, "it asks", |screen| screen.shows(asks));
+  window.presses_once(where_am_i, "it asks", |screen| screen.shows(asks));
   window.has_picture("browser-real-permission");
   window.screen.key("Enter");
   window.is_called("Refused 1");
-  window.presses_until(where_am_i, "it asks again", |screen| screen.shows(asks));
+  window.presses_once(where_am_i, "it asks again", |screen| screen.shows(asks));
   for key in ["Shift+Tab", "Space", "Tab", "Enter"] {
     window.screen.key(key);
   }
   window.is_called("Refused 2");
-  window.presses_until(where_am_i, "it is refused at once", |screen| {
+  window.presses_once(where_am_i, "it is refused at once", |screen| {
     title(screen) == "Refused 3"
   });
   assert!(!window.screen.shows(asks));
