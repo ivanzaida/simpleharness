@@ -1,6 +1,7 @@
 //! What a project says about itself and a path that a model wrote are not to be trusted: both are followed only by
 //! [`Workspace`].
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -22,7 +23,7 @@ use super::room::refusal::fault;
 use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::scripts::find::Folder;
 use crate::scripts::new;
-use crate::scripts::trust::Allowed;
+use crate::scripts::trust::{Allowed, Owner};
 use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
 use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
@@ -34,7 +35,7 @@ mod lists;
 const MOST_TEXT: usize = 2 * 1024 * 1024;
 
 pub async fn surroundings(parts: &Parts, project: String) -> Result<Surroundings, Refusal> {
-  let trusted = known(parts, &project).await?;
+  let Known { trusted, .. } = known(parts, &project).await?;
   let data = parts.data.clone();
   looking(move |_| {
     is_there(&project)?;
@@ -48,7 +49,7 @@ pub async fn surroundings(parts: &Parts, project: String) -> Result<Surroundings
 }
 
 pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, Refusal> {
-  let mut trusted = known(parts, &project).await?;
+  let Known { mut trusted, .. } = known(parts, &project).await?;
   let data = parts.data.clone();
   looking(move |stop| {
     is_there(&project)?;
@@ -72,7 +73,7 @@ pub async fn page(parts: &Parts, project: String, path: String) -> Result<Page, 
 }
 
 pub async fn commands(parts: &Parts, project: String) -> Result<Vec<Offered>, Refusal> {
-  let trusted = known(parts, &project).await?;
+  let Known { trusted, .. } = known(parts, &project).await?;
   let commands = kit::commands(parts, &project, trusted);
   looking(move |_| {
     is_there(&project)?;
@@ -83,10 +84,8 @@ pub async fn commands(parts: &Parts, project: String) -> Result<Vec<Offered>, Re
 
 /// Of a folder of the person nobody counts any files: they are different in each project.
 pub async fn scripts(parts: &Parts, project: Option<String>) -> Result<ScriptFolder, Refusal> {
-  if let Some(project) = &project {
-    known(parts, project).await?;
-  }
-  let allowed = parts.trust.of_folder(project.as_deref()).await?;
+  let owner = owner(parts, project.as_deref()).await?;
+  let allowed = parts.trust.of_folder(owner.as_deref()).await?;
   let (data, home) = (parts.data.clone(), parts.home.clone());
   looking(move |_| {
     let folder = match &project {
@@ -100,7 +99,11 @@ pub async fn scripts(parts: &Parts, project: Option<String>) -> Result<ScriptFol
     let path = above.map(Folder::path).unwrap_or_default();
     let found = folder.map(|folder| folder.all()).unwrap_or_default();
     let is_found = |name: &str| found.iter().any(|found| found.name == name);
-    let gone = allowed.iter().filter(|allowed| !is_found(&allowed.name));
+    let mut names = HashSet::new();
+    // One of them can have several versions.
+    let gone = allowed
+      .iter()
+      .filter(|allowed| !is_found(&allowed.name) && names.insert(&*allowed.name));
     let gone: Vec<_> = gone
       .map(|allowed| InFolder {
         name: allowed.name.clone(),
@@ -113,20 +116,21 @@ pub async fn scripts(parts: &Parts, project: Option<String>) -> Result<ScriptFol
       })
       .collect();
     let there = found.iter().map(|found| {
-      let allowed = allowed.iter().find(|allowed| allowed.name == found.name);
+      let holds = |allowed: &Allowed| matches!(&found.loaded, Ok(loaded) if allowed.holds_for(loaded));
+      let its: Vec<_> = allowed.iter().filter(|allowed| allowed.name == found.name).collect();
+      let holding = its.iter().find(|allowed| holds(allowed));
       let (wants, why_not) = match &found.loaded {
         Ok(loaded) => (loaded.uses().wants(), None),
         Err(unusable) => (Vec::new(), Some(unusable.why.clone())),
       };
-      let holds = |allowed: &Allowed| matches!(&found.loaded, Ok(loaded) if allowed.holds_for(loaded));
       InFolder {
         name: found.name.clone(),
         description: found.description_and_input().0,
         file: found.file.clone(),
         why_not,
         wants,
-        asks_again: allowed.is_some_and(|allowed| !holds(allowed)),
-        allowed: allowed.map(|allowed| allowed.uses.wants()),
+        asks_again: !its.is_empty() && holding.is_none(),
+        allowed: holding.or(its.first()).map(|allowed| allowed.uses.wants()),
       }
     });
     Ok(ScriptFolder {
@@ -135,6 +139,19 @@ pub async fn scripts(parts: &Parts, project: Option<String>) -> Result<ScriptFol
     })
   })
   .await
+}
+
+pub async fn take_back(parts: &Parts, project: Option<String>, name: &str) -> Result<(), Refusal> {
+  let owner = owner(parts, project.as_deref()).await?;
+  Ok(parts.trust.take_back(&Owner::new(owner.as_deref(), name)).await?)
+}
+
+/// What is allowed in a worktree is allowed for the project, and for that in all others.
+async fn owner(parts: &Parts, folder: Option<&str>) -> Result<Option<String>, Refusal> {
+  Ok(match folder {
+    Some(folder) => Some(known(parts, folder).await?.project),
+    None => None,
+  })
 }
 
 pub async fn new_script(parts: &Parts, project: Option<String>, name: String) -> Result<String, Refusal> {
@@ -158,13 +175,19 @@ pub async fn find(
   changed: Vec<String>,
   reads_again: bool,
 ) -> Result<Found, Refusal> {
-  let trusted = known(parts, &project).await?;
+  let Known { trusted, .. } = known(parts, &project).await?;
   let lists = parts.lists.of(&project, trusted, &parts.data, reads_again);
   looking(move |_| Ok(lists.find(&letters, &changed))).await
 }
 
+struct Known {
+  /// Not the folder itself if that is one of its worktrees.
+  project: String,
+  trusted: Vec<PathBuf>,
+}
+
 /// A project that is no longer in the settings is known as long as it has chats, and so is the worktree of one.
-async fn known(parts: &Parts, folder: &str) -> Result<Vec<PathBuf>, Refusal> {
+async fn known(parts: &Parts, folder: &str) -> Result<Known, Refusal> {
   let settings = parts.settings.now();
   let of_worktree = match settings.project(folder) {
     Some(_) => None,
@@ -174,7 +197,10 @@ async fn known(parts: &Parts, folder: &str) -> Result<Vec<PathBuf>, Refusal> {
   if settings.project(project).is_none() && parts.chats.list(project).await?.is_empty() {
     return Err(refused(told!("project.unknown", folder = shortened(project))));
   }
-  Ok(trusted(&settings, project))
+  Ok(Known {
+    trusted: trusted(&settings, project),
+    project: project.into(),
+  })
 }
 
 async fn looking<T: Send + 'static>(

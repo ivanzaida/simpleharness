@@ -224,19 +224,21 @@ async fn script_that_never_ends_is_ended_at_once() {
   }
 }
 
-async fn is_begun_and_dropped(text: &str) {
+/// Whether it was still computing by then.
+async fn is_begun_and_dropped(text: &str) -> bool {
   let text = format!("import {{ show }} from 'app'; show('begun');\n{text}");
   let mut running = begins(&text);
   let News::Asks(asked) = next(&mut running).await else {
     panic!("{text}")
   };
   running.answer(asked, Ok(Value::Null), None);
-  let _ = timeout(Duration::from_millis(300), running.next()).await;
+  let computes = timeout(Duration::from_millis(300), running.next()).await.is_err();
   let (at_rest, begun) = (running.at_rest(), Instant::now());
   drop(running);
   assert!(begun.elapsed() < Duration::from_secs(1), "{text}");
   let rests = timeout(SOON, at_rest.cancelled()).await;
   assert!(rests.is_ok(), "it still computes: {text}");
+  computes
 }
 
 /// The engine does not look for a stop within any of these.
@@ -316,6 +318,92 @@ async fn script_has_no_list_so_long_that_the_engine_never_comes_back() {
       is_begun_and_dropped(&format!("{before}\nexport default () => {{ {bends}\nreturn {text}; }}")).await;
     }
   }
+}
+
+/// Each of these is one step for the engine, and it looks for a stop only every 10,000 steps.
+#[tokio::test]
+async fn script_that_goes_on_with_lists_of_numbers_is_ended_at_once() {
+  let (bytes, numbers) = ("const all = new Uint8Array(3e7);", "const all = new Int32Array(5e6);");
+  let (list, text) = ("const all = new Array(3e6).fill(1);", "const all = 'ab'.repeat(5e6);");
+  let few = "const all = new Int32Array(3e5);";
+  for (before, step) in [
+    (numbers, "all.sort()"),
+    (numbers, "all.toSorted()"),
+    (numbers, "all.join('')"),
+    (numbers, "new Float32Array(all)"),
+    (numbers, "new Float32Array(all.buffer.slice(4))"),
+    (bytes, "all.includes(1)"),
+    (bytes, "all.indexOf(1)"),
+    (bytes, "all.lastIndexOf(1)"),
+    (bytes, "all.fill(1)"),
+    (bytes, "all.reverse()"),
+    (bytes, "all.toReversed()"),
+    (bytes, "all.slice()"),
+    (bytes, "all.with(0, 0)"),
+    (bytes, "all.set(all.subarray(1))"),
+    (bytes, "all.copyWithin(1, 0)"),
+    (bytes, "all.constructor.from({ length: 2e6 })"),
+    (bytes, "new all.constructor(all)"),
+    (bytes, "all.subarray(0, 5e6).toHex()"),
+    (text, "Uint8Array.fromHex(all)"),
+    (text, "new ArrayBuffer(4e7)"),
+    (list, "all.includes(2)"),
+    (list, "all.indexOf(2)"),
+    (list, "all.lastIndexOf(2)"),
+    (few, "Object.keys(all)"),
+    (few, "Object.values(all)"),
+    (few, "Reflect.ownKeys(all)"),
+  ] {
+    let text = format!("{before}\nexport default () => {{ for (;;) {step}; }}");
+    assert!(is_begun_and_dropped(&text).await, "it is over by itself: {step}");
+  }
+}
+
+#[tokio::test]
+async fn script_has_lists_of_numbers_that_do_what_they_do_everywhere() {
+  let text = "export default () => {
+      const numbers = new Int16Array([3, 1, 2]);
+      const plain = (all) => Array.from(all);
+      show([numbers instanceof Int16Array, numbers.constructor === Int16Array, Int16Array.name, Int16Array.BYTES_PER_ELEMENT]);
+      show([numbers.sort() === numbers, plain(numbers), plain(numbers.toSorted((a, b) => b - a)), plain(numbers.with(0, 9))]);
+      show([numbers.includes(2), numbers.indexOf(3), numbers.lastIndexOf(4), [1, NaN].includes(NaN), [1, NaN].indexOf(NaN)]);
+      show([[1, 2, 1].lastIndexOf(1), [1, 2, 1].lastIndexOf(1, undefined), [].includes.call('abc', 'b'), [].indexOf.call({ length: 2, 1: 5 }, 5)]);
+      show([numbers.join('-'), `${numbers}`, plain(numbers.slice(1)), plain(numbers.subarray(1, 2)), plain(numbers.map((n) => n * 2))]);
+      const bytes = Uint8Array.from('123', Number);
+      bytes.set([7, 8], 1);
+      show([plain(bytes), plain(Uint8Array.of(1, 2)), bytes.toHex(), plain(Uint8Array.fromHex('ff00')), bytes.buffer instanceof ArrayBuffer]);
+      const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+      buffer.resize(6);
+      show([buffer.byteLength, buffer.slice(2).byteLength, new Uint16Array(buffer, 2, 1).length, ArrayBuffer.isView(bytes)]);
+      class Own extends Uint8Array {}
+      const own = new Own(2);
+      show([own instanceof Own, own.slice() instanceof Own, Own.from([1]) instanceof Own, Object.keys(own), Object.keys(Uint8Array.prototype)]);
+      show([Uint8Array.prototype.sort.name, [].includes.name, Object.prototype.toString.call(own), JSON.stringify(own)]);
+      for (const wrong of [() => Int8Array(1), () => new Int8Array(-1), () => numbers.sort(1), () => numbers.sort.call([]), () => [].includes.call(null)]) {
+        try { wrong(); show('done'); } catch (error) { show(error.name); }
+      }
+    }";
+  let shown = shows(text).await;
+  let read: Vec<Value> = shown[..9]
+    .iter()
+    .map(|text| serde_json::from_str(text).unwrap())
+    .collect();
+  let expected = [
+    json!([true, true, "Int16Array", 2]),
+    json!([true, [1, 2, 3], [3, 2, 1], [9, 2, 3]]),
+    json!([true, 2, -1, true, -1]),
+    json!([2, 0, true, 1]),
+    json!(["1-2-3", "1,2,3", [2, 3], [2], [2, 4, 6]]),
+    json!([[1, 7, 8], [1, 2], "010708", [255, 0], true]),
+    json!([6, 4, 1, true]),
+    json!([true, true, true, ["0", "1"], []]),
+    json!(["sort", "includes", "[object Uint8Array]", "{\"0\":0,\"1\":0}"]),
+  ];
+  assert_eq!(read, expected);
+  assert_eq!(
+    shown[9..],
+    ["TypeError", "RangeError", "TypeError", "TypeError", "TypeError"]
+  );
 }
 
 #[tokio::test]

@@ -170,6 +170,8 @@
     "not_at_the_beginning": "This message has to begin with `/{{name}}`.",
     "plan_without_words": "Write behind `/plan` what the plan is for.",
     "gone": "`/{{name}}` is no longer there: `{{file}}`",
+    "not_committed": "`/{{name}}` is not committed, so a worktree does not have it. Commit `{{file}}` and try again.",
+    "not_in_commit": "`/{{name}}` is not in `{{commit}}`, where the worktree of this chat begins, so it would not have it.",
     "unusable": "`/{{name}}` cannot be used: {{why}}"
   },
   "skill": {
@@ -216,6 +218,8 @@
     "not_imported_above": "`{{name}}` can only be loaded if it stands in an `import` at the top of a file",
     "leads_out": "`{{file}}` is not in the folder of the commands",
     "not_there": "`{{file}}` is not there",
+    "not_committed": "`{{file}}` is not committed, so a worktree does not have it",
+    "not_in_commit": "`{{file}}` is not in `{{commit}}`, where the worktree of this chat begins",
     "no_utf_8": "`{{file}}` is not UTF-8 text",
     "not_read": "`{{file}}` cannot be read: {{why}}",
     "too_large": "it is larger than {{most}} MB, with all that it imports",

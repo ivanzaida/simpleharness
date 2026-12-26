@@ -16,8 +16,8 @@ mod offered;
 mod words;
 
 use front_matter::FrontMatter;
-pub use offered::offered;
 pub(crate) use offered::{Own, one_line};
+pub use offered::{of_person, offered};
 pub(crate) use words::apart;
 
 const PLACES: [&str; 3] = [".agents/skills", ".claude/skills", ".codex/skills"];

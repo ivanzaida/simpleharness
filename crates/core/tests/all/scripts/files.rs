@@ -59,6 +59,22 @@ fn with_manifest(uses: &str) -> String {
 }
 
 #[test]
+fn script_is_the_same_whatever_the_ends_of_its_lines() {
+  let place = Place::new(&[
+    ("a.js", "import './b.js';\nexport default () => `\n`;"),
+    ("b.js", "1;\n2;"),
+  ]);
+  let before = place.load("a").unwrap();
+  place.write(
+    &format!("{COMMANDS}/a.js"),
+    "import './b.js';\r\nexport default () => `\r\n`;",
+  );
+  place.write(&format!("{COMMANDS}/b.js"), "1;\r\n2;");
+  let after = place.load("a").unwrap();
+  assert_eq!((after.hash(), after.code), (before.hash(), before.code));
+}
+
+#[test]
 fn script_is_offered_with_what_its_manifest_says_and_whose_it_is() {
   let place = Place::new(&[
     ("standup.js", DOES_NOTHING),

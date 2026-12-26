@@ -88,6 +88,13 @@ impl Need {
     }
   }
 
+  /// A folder that only an agent was let into is outside for a command.
+  pub(super) fn look_at_for_script(&mut self, workspace: &Workspace) {
+    if let Self::Read(place) | Self::Change(place) | Self::Program { folder: place, .. } = self {
+      place.outside |= workspace.is_newly_trusted(place);
+    }
+  }
+
   /// The question about a search says that another account may take over.
   pub(super) fn is_allowed_with(&self, shown: &Self) -> bool {
     match (self, shown) {
@@ -243,11 +250,11 @@ impl Looked<'_> {
   /// in every mode, for that yes was not about it.
   fn asks_of_script(&self, mode: Mode, uses: &Uses) -> bool {
     match self.need {
-      Need::Read(_) => self.special.is_some(),
-      Need::Change(_) => mode == Mode::Read || self.special.is_some(),
-      Need::Program { words, .. } => {
+      Need::Read(place) => place.outside || self.special.is_some(),
+      Need::Change(place) => mode == Mode::Read || place.outside || self.special.is_some(),
+      Need::Program { words, folder, .. } => {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
-        mode == Mode::Read || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)
+        mode == Mode::Read || folder.outside || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)
       }
       _ => true,
     }
@@ -530,6 +537,10 @@ impl Approval {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
   }
 
+  pub fn wants_plan(&self) -> bool {
+    self.wants_plan.load(Ordering::SeqCst)
+  }
+
   /// The mode stays as it is, and counts again after that.
   pub fn set_wants_plan(&self, wants: bool) {
     self.wants_plan.store(wants, Ordering::SeqCst);
@@ -537,7 +548,7 @@ impl Approval {
 
   /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
-    if self.wants_plan.load(Ordering::SeqCst) && !plan_first::only_reads(call, needs) {
+    if self.wants_plan() && !plan_first::only_reads(call, needs) {
       return Verdict::Refuses(plan_first::REFUSED);
     }
     let mode = self.mode();
@@ -560,7 +571,7 @@ impl Approval {
   /// Nothing that was allowed to an agent in this chat holds for a command, and a yes is always for one call. It looks at the disk,
   /// so it may block.
   pub fn verdict_of_script(&self, call: &ToolCall, needs: &[Need], uses: &Uses) -> Verdict {
-    if self.wants_plan.load(Ordering::SeqCst) && !plan_first::only_reads(call, needs) {
+    if self.wants_plan() && !plan_first::only_reads(call, needs) {
       return Verdict::Refuses(plan_first::REFUSED_FOR_A_SCRIPT);
     }
     let mode = self.mode();

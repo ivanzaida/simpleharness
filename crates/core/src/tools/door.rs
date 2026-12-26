@@ -391,6 +391,7 @@ impl Visit {
       return Next::Answered(self.refuse_not_named(&about, not_named));
     }
     let known = |place: &Place| self.door.known().get(&self.who.agent)?.get(&place.full).cloned();
+    let changes_files = tool.as_ref().is_ok_and(|tool| tool.changes_files());
     let plan = tool.and_then(|tool| {
       if tool.changes_files() {
         self.door.desk.has_its_worktree()?;
@@ -411,6 +412,18 @@ impl Visit {
       Ok(plan) => plan,
       Err(_) if !can_change => return Next::Wait,
       Err(refusal) => {
+        // It says something of what is in the file, and so has to wait for a yes to reading that.
+        if allowed.is_none()
+          && changes_files
+          && let Some(need) = self.reads_outside_for_script(call)
+        {
+          return Next::Ask(Request::new(
+            ToolCall::clone(call),
+            vec![need],
+            Arc::default(),
+            Vec::new(),
+          ));
+        }
         about.keys.extend(self.mentioned_with_keys(&call.arguments));
         return Next::Answered(self.refuse(&about, refusal));
       }
@@ -421,10 +434,12 @@ impl Visit {
     };
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
     about.keys.extend(with_keys(&needs));
-    if let Some(uses) = uses
-      && let Err(not_named) = named::with(uses, call, &needs)
-    {
-      return Next::Answered(self.refuse_not_named(&about, not_named));
+    if let Some(uses) = uses {
+      if let Err(not_named) = named::with(uses, call, &needs) {
+        return Next::Answered(self.refuse_not_named(&about, not_named));
+      }
+      let workspace = &self.door.desk.workspace;
+      needs.iter_mut().for_each(|need| need.look_at_for_script(workspace));
     }
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
@@ -483,6 +498,15 @@ impl Visit {
         }
       }
     }
+  }
+
+  fn reads_outside_for_script(&self, call: &ToolCall) -> Option<Need> {
+    self.door.script.as_ref()?;
+    let workspace = &self.door.desk.workspace;
+    let place = workspace.find(call.arguments["path"].as_str()?).ok()?;
+    let mut need = Need::Read(place);
+    need.look_at_for_script(workspace);
+    matches!(&need, Need::Read(place) if place.outside).then_some(need)
   }
 
   fn of_commands(&self, changes: &[FileChange]) -> String {
