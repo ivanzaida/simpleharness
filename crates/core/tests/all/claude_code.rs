@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use crate::server::{Client, read};
 use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
+use crate::support::meeting::Meeting;
 use crate::support::model::{Asked, Model, Say};
 use crate::support::share::{LEADS, Share, git_init};
 use crate::support::{NoCommands, passes_with};
@@ -2630,4 +2631,30 @@ async fn live_claude_code_asks_us_for_the_browser_to_sign_in() {
   let (signed_in, ()) = tokio::join!(agent.sign_in(), refuse);
   let said = signed_in.unwrap_err().to_string();
   assert!(said.starts_with("Nobody was signed in to Claude Code."), "{said}");
+}
+
+#[tokio::test]
+#[ignore = "runs the installed Claude Code"]
+async fn live_claude_code_gives_several_tasks_away_at_the_same_time() {
+  let task = |task: &str| Say::call("mcp__harness__delegate", json!({"task": task}));
+  let script = [Say::AtOnce(vec![task("a"), task("b")]), Say::text("Done.")];
+  let live = Live::new(script, []).await;
+  let meeting = Arc::new(Meeting::new());
+  let turn = Turn {
+    tools: meeting.clone(),
+    ..turn(&live.project)
+  };
+  let agent = ClaudeCode::new(Some(live.account.path().into()), live.data.path()).with_endpoint(Endpoint {
+    url: live.model.url.clone(),
+    key: Secret::new("fake"),
+  });
+  let (steps, end) = run(agent, turn).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let mut first = meeting.calls()[..2].to_vec();
+  first.sort_unstable();
+  assert_eq!(first, ["delegate a begins", "delegate b begins"]);
+  let done = steps
+    .iter()
+    .filter(|step| matches!(step, Step::ToolResult { answer, .. } if !answer.failed));
+  assert_eq!(done.count(), 2, "{steps:?}");
 }

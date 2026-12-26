@@ -2,7 +2,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
@@ -15,9 +17,9 @@ use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
-use super::path::{Place, Workspace, holds_keys, shortened};
+use super::path::{Place, Workspace, holds_keys, plain, shortened};
 use super::tool::{Act, Answer, Call, Plan, Shelf, Tool, Work};
-use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools};
+use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
 use crate::scripts::{named, written};
@@ -40,14 +42,24 @@ struct Worktree {
   mark: String,
 }
 
+type Changer = Arc<tokio::sync::Mutex<()>>;
+
 pub struct Desk {
   workspace: Workspace,
-  approval: Approval,
-  changing: Arc<tokio::sync::Mutex<()>>,
-  changing_folder: Arc<tokio::sync::Mutex<()>>,
-  worktree: OnceLock<Worktree>,
-  log: Mutex<ToolLog>,
+  approval: Arc<Approval>,
+  /// One for each agent of the chat. A question about a change keeps only that agent from the next one.
+  changers: Arc<Mutex<Vec<Weak<tokio::sync::Mutex<()>>>>>,
+  changing_folder: Changer,
+  worktree: Mutex<Option<Worktree>>,
+  log: Arc<Mutex<ToolLog>>,
   changes: Changes,
+  is_of_a_helper: bool,
+}
+
+enum Allowed {
+  ByAnswer,
+  /// With something that the person has allowed while this question waited behind another one.
+  Meanwhile,
 }
 
 impl Desk {
@@ -56,12 +68,37 @@ impl Desk {
     Ok(Arc::new(Self {
       changing_folder: door_of(workspace.root()),
       workspace,
-      approval: Approval::new(setup.mode, setup.questions),
-      changing: Arc::default(),
-      worktree: OnceLock::new(),
-      log: Mutex::new(setup.log),
+      approval: Arc::new(Approval::new(setup.mode, setup.questions)),
+      changers: Arc::default(),
+      worktree: Mutex::default(),
+      log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
+      is_of_a_helper: false,
     }))
+  }
+
+  /// For a helper with a folder of its own. The mode, what is allowed, the trusted folders and the log are those of the chat. It
+  /// blocks.
+  pub fn beside(&self, folder: &Path) -> io::Result<Arc<Self>> {
+    let workspace = self.workspace.beside(folder)?;
+    Ok(Arc::new(Self {
+      changing_folder: door_of(workspace.root()),
+      workspace,
+      approval: self.approval.clone(),
+      changers: self.changers.clone(),
+      worktree: Mutex::default(),
+      log: self.log.clone(),
+      changes: self.changes.clone(),
+      is_of_a_helper: true,
+    }))
+  }
+
+  pub(crate) fn folder(&self) -> PathBuf {
+    plain(self.workspace.root()).into()
+  }
+
+  pub(crate) fn is_at(&self, folder: &Path) -> bool {
+    plain(self.workspace.root()).to_lowercase() == plain(folder).to_lowercase()
   }
 
   pub fn approval(&self) -> &Approval {
@@ -75,11 +112,12 @@ impl Desk {
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
   /// and commit it to the branch of the project. So nothing is changed there any more.
   pub fn works_in_worktree(&self, top: PathBuf, mark: String) {
-    let _ = self.worktree.set(Worktree { top, mark });
+    *self.worktree.lock().unwrap_or_else(PoisonError::into_inner) = Some(Worktree { top, mark });
   }
 
   fn has_its_worktree(&self) -> Result<(), String> {
-    match self.worktree.get() {
+    let worktree = self.worktree.lock().unwrap_or_else(PoisonError::into_inner);
+    match &*worktree {
       Some(Worktree { top, mark }) if !worktrees::is_still(top, mark) => Err(format!(
         "The worktree that you work in is gone: `{}`. Somebody has removed or moved it, so nothing was done. Tell the user: \
          they can restore it in the details of this chat.",
@@ -89,18 +127,78 @@ impl Desk {
     }
   }
 
-  /// A call that was given up while it changed files goes on to its end.
-  pub(crate) async fn unchanging(&self) {
-    drop(self.changing.lock().await);
+  fn changer(&self) -> Changer {
+    let changer = Changer::default();
+    let mut changers = self.changers();
+    changers.retain(|changer| changer.strong_count() > 0);
+    changers.push(Arc::downgrade(&changer));
+    changer
   }
 
-  async fn ask(&self, who: &Who, request: &Request) -> Result<(), String> {
-    match self.approval.ask(who, request).await? {
+  fn changers(&self) -> MutexGuard<'_, Vec<Weak<tokio::sync::Mutex<()>>>> {
+    self.changers.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// A call that was given up while it changed files goes on to its end.
+  pub(crate) async fn unchanging(&self) {
+    let changers: Vec<_> = self.changers().iter().filter_map(Weak::upgrade).collect();
+    for changer in changers {
+      drop(changer.lock().await);
+    }
+  }
+
+  async fn ask(self: &Arc<Self>, who: &Who, request: &Request) -> Result<Allowed, String> {
+    // Nothing that an agent is allowed holds for a command in JavaScript, and each yes to that is for one call.
+    if who.script.is_some() {
+      return self.approval.ask(who, request).await.map(|_| Allowed::ByAnswer);
+    }
+    // Before anything is looked at, so that nothing is missed.
+    let (mut grants, mut trusting) = (self.approval.granting(), self.workspace.trusting());
+    let mut answer = pin!(self.approval.ask(who, request));
+    let granted = loop {
+      if self.is_allowed_by_now(request).await {
+        return Ok(Allowed::Meanwhile);
+      }
+      tokio::select! {
+        answer = &mut answer => break answer?,
+        Ok(()) = grants.changed() => {}
+        Ok(()) = trusting.changed() => {}
+      }
+    };
+    match granted {
       Some(Grant::Folder(folder)) => self.workspace.trust(folder),
-      Some(grant) => self.approval.keep(grant),
+      Some(grant) => self.approval.keep(grant, &self.workspace),
       None => {}
     }
-    Ok(())
+    Ok(Allowed::ByAnswer)
+  }
+
+  async fn is_allowed_by_now(self: &Arc<Self>, request: &Request) -> bool {
+    let (desk, request) = (self.clone(), request.clone());
+    let looked = move || {
+      let needs: Vec<_> = request
+        .needs
+        .iter()
+        .map(|need| need.seen_from(&desk.workspace))
+        .collect();
+      desk.approval.is_granted(&desk.workspace, &request.call, &needs)
+    };
+    tokio::task::spawn_blocking(looked).await.unwrap_or(false)
+  }
+
+  /// In the list of the chat a path from another folder would be taken for that of its own.
+  fn named_for_the_chat(&self, changes: &Arc<Vec<FileChange>>) -> Arc<Vec<FileChange>> {
+    if !self.is_of_a_helper {
+      return changes.clone();
+    }
+    let named = changes.iter().map(|change| FileChange {
+      place: Place {
+        shown: plain(&change.place.full),
+        ..change.place.clone()
+      },
+      ..change.clone()
+    });
+    Arc::new(named.collect())
   }
 
   fn log(&self) -> MutexGuard<'_, ToolLog> {
@@ -117,6 +215,7 @@ struct Inner {
   desk: Arc<Desk>,
   shelves: Vec<Arc<dyn Shelf>>,
   helper: Option<Helper>,
+  changing: Changer,
   script: Option<(Script, Arc<Uses>)>,
   /// By agent and [`Place::full`], the hash of the file as the agent last saw it.
   known: Mutex<HashMap<String, HashMap<PathBuf, String>>>,
@@ -126,6 +225,7 @@ struct Inner {
 struct Helper {
   number: u32,
   of: String,
+  only_reads: AtomicBool,
 }
 
 impl Door {
@@ -134,7 +234,12 @@ impl Door {
   }
 
   pub fn for_helper(desk: Arc<Desk>, shelves: Vec<Arc<dyn Shelf>>, number: u32, of: &str) -> Self {
-    Self::with(desk, shelves, Some(Helper { number, of: of.into() }), None)
+    let helper = Helper {
+      number,
+      of: of.into(),
+      only_reads: AtomicBool::new(false),
+    };
+    Self::with(desk, shelves, Some(helper), None)
   }
 
   /// Only what `uses` names goes through this one, whatever the tools could do.
@@ -150,6 +255,7 @@ impl Door {
   ) -> Self {
     Self {
       inner: Arc::new(Inner {
+        changing: desk.changer(),
         desk,
         shelves,
         helper,
@@ -165,6 +271,13 @@ impl Door {
     Self {
       inner: self.inner.clone(),
       account: Some(account.into()),
+    }
+  }
+
+  /// Nothing is asked about what it may not do.
+  pub(crate) fn only_reads(&self, only_reads: bool) {
+    if let Some(helper) = &self.inner.helper {
+      helper.only_reads.store(only_reads, Ordering::SeqCst);
     }
   }
 
@@ -310,7 +423,7 @@ impl Visit {
     };
     let desk = &self.door.desk;
     let mut changing = match &tool {
-      Ok(tool) if tool.changes_files() => Some(Changing::begin(&desk.changing, &desk.changing_folder).await),
+      Ok(tool) if tool.changes_files() => Some(Changing::begin(&self.door.changing, &desk.changing_folder).await),
       _ => None,
     };
     let mut said = None;
@@ -329,13 +442,18 @@ impl Visit {
         Next::Ask(request) => {
           changing.iter_mut().for_each(Changing::lets_others);
           let answer = desk.ask(&self.who, &request).await;
-          if answer.is_err() {
-            self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
-          }
           if let Some(changing) = &mut changing {
             changing.waits(&desk.changing_folder).await;
           }
-          said = Some((request, answer));
+          said = match answer {
+            // It runs because of the other answer, and is looked at anew for that.
+            Ok(Allowed::Meanwhile) => None,
+            Ok(Allowed::ByAnswer) => Some((request, Ok(()))),
+            Err(no) => {
+              self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
+              Some((request, Err(no)))
+            }
+          };
         }
       }
     };
@@ -421,6 +539,10 @@ impl Visit {
     };
     needs.extend(changes.iter().map(|change| Need::Change(change.place.clone())));
     about.keys.extend(with_keys(&needs));
+    let only_reads = self.door.helper.as_ref().map(|helper| &helper.only_reads);
+    if only_reads.is_some_and(|only_reads| only_reads.load(Ordering::SeqCst)) && !plan_first::only_reads(call, &needs) {
+      return Next::Answered(self.refuse(&about, plan_first::ONLY_READS.into()));
+    }
     if let Some(uses) = uses
       && let Err(not_named) = named::with(uses, call, &needs)
     {
@@ -521,6 +643,7 @@ impl Visit {
     if changes.is_empty() {
       return self.answer(about, answer);
     }
+    let changes = &self.door.desk.named_for_the_chat(changes);
     // Before anything is on the disk: by the note the next runner finds what a crash has left.
     let noted = match self.door.desk.changes.note(&self.who, &about.call.id, changes) {
       Ok(noted) => noted,
@@ -676,11 +799,12 @@ impl Asks {
       return Ok(());
     };
     let answer = self.visit.door.desk.ask(&self.visit.who, &request).await;
-    let (asks, refused) = (self.clone(), answer.is_err());
-    let noted = tokio::task::spawn_blocking(move || {
-      let decided = if refused { Decided::Refused } else { Decided::Person };
-      asks.decided(&request.needs[0], decided)
-    });
+    let (asks, decided) = match &answer {
+      Ok(Allowed::ByAnswer) => (self.clone(), Decided::Person),
+      Ok(Allowed::Meanwhile) => (self.clone(), Decided::Earlier),
+      Err(_) => (self.clone(), Decided::Refused),
+    };
+    let noted = tokio::task::spawn_blocking(move || asks.decided(&request.needs[0], decided));
     let noted = noted.await.unwrap_or_else(|error| Err(broke(&error)));
     answer.and(noted)
   }

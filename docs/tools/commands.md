@@ -118,8 +118,8 @@ The last hundred commands of a chat that are over can still be looked at. Those 
 | `timeout` | number, optional | how long to wait at most, in milliseconds, as for `run_command` |
 
 It gives what is new since the same agent last read it, and says whether the task still runs. An agent that has not read
-it yet gets all of it, with the limits of `run_command`. Two helpers of the same kind count as the same agent, and so
-does one that had to begin anew. They read `from_start` to get what the other one was told.
+it yet gets all of it, with the limits of `run_command`. Each helper counts as an agent of its own. One that had to begin
+anew counts as the one that it was, and reads `from_start` to get what that was told.
 
 When the task ends the agent is told anyway, so it waits here only for what it needs within its turn.
 

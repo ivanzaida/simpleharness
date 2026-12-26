@@ -1,7 +1,8 @@
 use std::iter;
 
-use simpleharness_link::woken::{OfTask, TaskEnd};
+use simpleharness_link::woken::{Became, OfTask, TaskEnd};
 
+use crate::helpers::words as of_helpers;
 use crate::tools::commands::{first_line, long};
 use crate::tools::web_fetch::from_outside;
 
@@ -14,9 +15,26 @@ const MOST_LINES_RETOLD: usize = 3;
 pub const THEN_THE_USER: &str = "\n\nWhat the user has written to you meanwhile comes now.";
 pub const THEN_WHAT_WAS_SENT: &str = "\n\nWhat was sent to you meanwhile comes now.";
 
-pub fn told(all: &[&OfTask], to_helper: bool) -> String {
+pub fn told(all: &[&Became], to_helper: bool) -> String {
   let most = (MOST_BYTES_TOLD / all.len().max(1)).max(LEAST_BYTES_TOLD);
-  let each = all.iter().map(|of| one(of, most, to_helper));
+  let each = all.iter().map(|of| match of {
+    Became::Task(of) => one(of, most, to_helper),
+    Became::Helper(of) => {
+      let said = of_helpers::told(of);
+      match of.said.trim() {
+        "" => said,
+        words => {
+          let from = format!("helper {}", of.helper);
+          marked(
+            said,
+            &from,
+            &ends_of_helper(words, most),
+            "Ask the helper to say it again.",
+          )
+        }
+      }
+    }
+  });
   let parts: Vec<_> = iter::once(APP.to_owned())
     .chain(each)
     .chain([GO_ON.to_owned()])
@@ -24,7 +42,21 @@ pub fn told(all: &[&OfTask], to_helper: bool) -> String {
   parts.join("\n\n")
 }
 
-pub fn retold(of: &OfTask) -> String {
+fn marked(said: String, from: &str, theirs: &str, instead: &str) -> String {
+  match from_outside(from, theirs) {
+    Ok(marked) => format!("{said}\n\n{marked}"),
+    Err(why) => format!("{said} What it has said cannot be told here: {why} {instead}"),
+  }
+}
+
+pub fn retold(of: &Became) -> String {
+  match of {
+    Became::Task(of) => retold_task(of),
+    Became::Helper(of) => format!("(the app said: {})", of_helpers::became(of)),
+  }
+}
+
+fn retold_task(of: &OfTask) -> String {
   let shown = of.lines.iter().take(MOST_LINES_RETOLD).map(|line| format!("{line:?}"));
   let shown: Vec<_> = shown.collect();
   let mut lines = shown.join(", ");
@@ -66,10 +98,8 @@ fn one(of: &OfTask, most: usize, to_helper: bool) -> String {
   if theirs.trim().is_empty() {
     return format!("{said} It has printed nothing that you have not read.");
   }
-  match from_outside(&format!("background task {}", of.task), &theirs) {
-    Ok(marked) => format!("{said}\n\n{marked}"),
-    Err(why) => format!("{said} What it has printed cannot be told here: {why} Read it with `task_output`."),
-  }
+  let from = format!("background task {}", of.task);
+  marked(said, &from, &theirs, "Read it with `task_output`.")
 }
 
 fn happened(of: &OfTask) -> String {
@@ -108,11 +138,24 @@ pub fn both_ends(text: &str, most: usize) -> String {
   )
 }
 
+pub fn ends_of_helper(text: &str, most: usize) -> String {
+  of_helpers::cut(text, most / 2, most / 2).unwrap_or_else(|| text.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
   use simpleharness_link::question::Who;
 
   use super::*;
+
+  fn told(all: &[&OfTask], to_helper: bool) -> String {
+    let all: Vec<Became> = all.iter().map(|&of| of.clone().into()).collect();
+    super::told(&all.iter().collect::<Vec<_>>(), to_helper)
+  }
+
+  fn retold(of: &OfTask) -> String {
+    retold_task(of)
+  }
 
   fn of_task(task: u32, printed: &str) -> OfTask {
     OfTask {

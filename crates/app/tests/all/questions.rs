@@ -841,6 +841,7 @@ fn questions_of_a_helper_say_whose_they_are() {
       name: "blank".to_owned(),
       task,
       call: "d".to_owned(),
+      terms: Default::default(),
     },
   );
   let [.., name] = blank_lines();
