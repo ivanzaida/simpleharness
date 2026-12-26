@@ -35,16 +35,16 @@ fn whole_chat_works_in_a_worktree_of_its_own() {
       "nothing was written into the project"
     );
 
-    window.wait(DOUBLE);
+    window.reads("branch");
     window.picks("branch", "branch-remove");
     window.awaits_in("remove-worktree", "the 1 commit stays on the branch");
     window.wait(DOUBLE);
     window.press("remove");
     window.awaits_that_it_is_gone("remove-worktree");
-    window.awaits_in("branch", "folder is gone");
+    window.awaits_in("branch", "removed");
     assert_eq!(worktrees(&computer), 0);
-    window.press("restore-branch");
-    window.awaits_that_it_is_gone("restore-branch");
+    window.reads("branch");
+    window.picks("branch", "branch-restore");
     window.awaits_in("branch", "1 commit");
     assert_eq!(worktrees(&computer), 1);
 
@@ -107,10 +107,15 @@ fn whole_helpers_work_side_by_side() {
     window.awaits("1 commit");
     assert_eq!(worktrees(&computer), 3);
 
-    window.press("pane-helper-2");
+    window.repeats("the second helper is shown", |own| {
+      // Another one can end just now, and then this one has moved.
+      own.reads("pane-helper-2");
+      own.press("pane-helper-2");
+      own.is_there("branch-of-2")
+    });
     window.awaits_in("branch-of-2", "routes · from main");
     window.awaits_in("branch-of-2", "not merged");
-    window.wait(DOUBLE);
+    window.reads("branch-of-2");
     window.picks("branch-of-2", "branch-of-2-changes");
     window.awaits_id("close-changes");
     window.until("the change is that of this helper", |own| {

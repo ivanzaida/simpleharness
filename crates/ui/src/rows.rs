@@ -23,6 +23,7 @@ pub use self::sidebar::{ChatRow, ProjectRow, button, sidebar_link};
 use crate::controls::{focus, plain, spinner, symbol};
 use crate::i18n::Words;
 use crate::keys::Keys;
+use crate::sight::InPlace;
 use crate::theme::{Radius, Shade, Space, Type, height, icon, pointed_in_pane};
 
 const CROSS: f32 = 14.0;
@@ -142,6 +143,8 @@ pub struct Entry {
   on_click: Option<EventHandler<MouseEvent>>,
   on_menu: Option<EventHandler<MouseEvent>>,
   element: Option<ElementRef>,
+  in_place: Option<InPlace>,
+  controls_in_place: Option<InPlace>,
 }
 
 impl Entry {
@@ -274,6 +277,17 @@ impl Entry {
     self
   }
 
+  /// It has to be asked in `on_click` as well.
+  pub(crate) fn in_place(mut self, place: &InPlace) -> Self {
+    self.in_place = Some(place.clone());
+    self
+  }
+
+  pub(crate) fn controls_in_place(mut self, place: &InPlace) -> Self {
+    self.controls_in_place = Some(place.clone());
+    self
+  }
+
   pub(crate) fn quiet(mut self) -> Self {
     self.is_quiet = true;
     self
@@ -346,13 +360,19 @@ impl From<Entry> for Element {
     let has_controls = !entry.controls.is_empty();
     if has_controls {
       // lurq tells the row of a press on what is in it. The arrows go from row to row.
-      let controls = components::Row::new()
+      let mut controls = components::Row::new()
         .focus_group(FocusGroup::none())
         .spacing(Space::Xs)
         .align_items(Alignment::Center)
         .cursor(CursorIcon::Default)
         .on_click(|event: MouseEvent| event.stop_propagation())
         .with_children(entry.controls);
+      if let Some(place) = entry.controls_in_place {
+        let own = place.clone();
+        controls = controls
+          .on_mouse_down(move |_: MouseEvent| own.goes_down())
+          .on_mouse_up(move |_: MouseEvent| place.comes_up());
+      }
       values.push(match has_a_control_to_cut {
         true => controls.min_width(LEAST_CONTROL).flex_shrink(1.0).into(),
         false => controls.into(),
@@ -415,6 +435,12 @@ impl From<Entry> for Element {
           .on_click(on_click);
         if let Some(element) = entry.element {
           row = row.ref_element(element);
+        }
+        if let Some(place) = entry.in_place {
+          let own = place.clone();
+          row = row
+            .on_mouse_down(move |_: MouseEvent| own.goes_down())
+            .on_mouse_up(move |_: MouseEvent| place.comes_up());
         }
         if let Some(on_menu) = entry.on_menu {
           row = row.on_mouse_click(MouseButton::Right, on_menu);

@@ -15,6 +15,7 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::presses::TO_SEE_IT;
 
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, ROUTES, SEARCH};
@@ -982,6 +983,7 @@ fn frame_leads_whoever_opens_a_pane_in_the_details_into_it_and_back() {
     let asked = asked_to_write(&screen);
     for row in ["instructions", "changes", "helpers", "helper-1", "tasks", "task-2"] {
       tabs_to(&mut screen, row);
+      screen.wait(TO_SEE_IT);
       screen.key("Enter");
       assert!(has_focus_in(&mut screen, "place-of-panes"), "{row} at {width}");
       assert!(!screen.is_there("place-of-details"), "{row} at {width}");

@@ -94,8 +94,9 @@ fn worktrees_what_is_lost_with_one_is_said_before() {
   screen.click("remove");
   screen.until("it is removed", |screen| !screen.is_there("remove-worktree"));
   assert_eq!(removed(&stage), [(TREE, format!("seen {files:?}"))]);
-  screen.awaits_id("restore-branch");
-  assert_eq!(says(&screen, "branch"), "last-csv-row · folder is gone Restore");
+  screen.awaits("removed");
+  assert_eq!(says(&screen, "branch"), "last-csv-row removed");
+  assert!(!screen.is_there("restore-branch"), "nothing is wrong");
   assert!(screen.is_there("lines"), "the chat stays");
 }
 

@@ -7,7 +7,7 @@ use simpleharness_link::changes::{Lines, Returning, Returns, Stays};
 use simpleharness_link::chat::Now;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::turn::{Ended, Image};
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use simpleharness_ui::theme::NOT_NOW;
 
 use crate::message_box::has;
@@ -566,6 +566,7 @@ fn going_back_has_the_panes_agree_with_the_files() {
     screen.desk.side.open(pane);
     if before.starts_with("keeps") {
       screen.awaits_id(&format!("changed-file-{ROWS_RS}"));
+      screen.wait(TO_SEE_IT);
       screen.click(&format!("changed-file-{ROWS_RS}"));
     }
     screen.awaits(before);

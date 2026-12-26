@@ -112,6 +112,7 @@ fn environments() -> Shown {
             from: Some("main".into()),
             from_with_commit: Some("main at 326f4f7".into()),
             stands: worktree::Stands::Commits(2),
+            files_not_committed: 0,
             lines: None,
             room: Room::Card,
             menu: None,

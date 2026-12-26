@@ -581,7 +581,13 @@ impl Visit {
         Verdict::Runs(_) if !can_change => return Next::Wait,
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
-          return Next::Ask(Request::new(ToolCall::clone(call), needs, changes, offers));
+          return Next::Ask(Request::new(
+            ToolCall::clone(call),
+            needs,
+            changes,
+            offers,
+            workspace.root(),
+          ));
         }
         Verdict::Refuses(why) => {
           self.aside().why_not = Some(WhyNot::Denied(why.into()));
@@ -814,6 +820,7 @@ impl Asks {
           needs,
           Arc::default(),
           offers,
+          asks.workspace().root(),
         ))),
         Verdict::Refuses(why) => Err(why.into()),
       }

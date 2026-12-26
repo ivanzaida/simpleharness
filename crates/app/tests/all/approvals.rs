@@ -50,6 +50,7 @@ fn runs(command: &str) -> Need {
     command: command.to_owned(),
     shell: "PowerShell".to_owned(),
     folder: FERRY_TIMES.to_owned(),
+    is_own_folder: true,
     background: false,
   }
 }
@@ -243,6 +244,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
     command: "ls".to_owned(),
     shell: shell.to_owned(),
     folder: folder.to_owned(),
+    is_own_folder: folder == FERRY_TIMES,
     background,
   };
   let resource = |uri: Option<&str>| Need::ServerResource {
@@ -263,7 +265,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
   let usual = "PowerShell";
   for (tool, need, expected) in [
     ("run_command", runs("cargo test"), "Run cargo test"),
-    ("run_command", runs_in(usual, r"e:\code\Ferry-Times\", false), "Run ls"),
+    ("run_command", runs_in(usual, FERRY_TIMES, false), "Run ls"),
     (
       "run_command",
       runs_in(usual, FERRY_TIMES, true),

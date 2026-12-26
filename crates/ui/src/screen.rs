@@ -518,6 +518,11 @@ impl Screen {
     self.turn();
   }
 
+  pub fn let_go_at(&mut self, x: f32, y: f32) {
+    self.tree.mouse_up(x, y, MouseButton::Left);
+    self.turn();
+  }
+
   pub fn leave(&mut self) {
     self.tree.mouse_leave_window();
     self.turn();
@@ -557,6 +562,17 @@ impl Screen {
     let (x, y) = self.point(id);
     self.click_at(x, y, button, times);
     (x, y)
+  }
+
+  /// As a reader of the screen does it, and `ui click`: there is no pointer that goes down.
+  #[track_caller]
+  pub fn press_without_a_pointer(&mut self, id: &str) {
+    self.turn();
+    match self.tree.get_element_by_id_mut(id) {
+      Some(mut element) => element.click(),
+      None => self.lacks(id),
+    }
+    self.turn();
   }
 
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
