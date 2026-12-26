@@ -34,6 +34,10 @@ impl<D: Dialog> Around<D> {
   pub fn provide(&self, ctx: &mut Ctx) {
     let window = ctx.window();
     self.keys.presses().go_by(&self.clock);
+    ctx.on_effect({
+      let (look, theme) = (ctx.app_ref().theme().clone(), self.theme.clone());
+      move || theme::show(&look, theme.get())
+    });
     ctx.provide(self.clock.clone());
     ctx.provide(self.keys.clone());
     ctx.provide(self.dialogs.clone());
@@ -42,8 +46,6 @@ impl<D: Dialog> Around<D> {
   }
 
   pub fn window(&self, ctx: &mut Ctx, chrome: WindowChrome, page: impl FnOnce(&mut Ctx) -> Element) -> Column {
-    // First, for it changes what all the others are drawn with.
-    let look = ctx.mount::<Look>(Theirs(self.theme.clone()));
     // Before the page, which can mount more or less than before: lurq tells components by their place among all that are
     // mounted, and would make the open dialogs anew.
     let dialogs = ctx.mount::<Host<D>>(());
@@ -56,7 +58,6 @@ impl<D: Dialog> Around<D> {
     self
       .keys
       .first(Column::new().size(ALL, ALL))
-      .child(look)
       .child(window.mount(ctx))
       .child(front)
   }
@@ -96,32 +97,6 @@ struct IsMaximized(Signal<bool>);
 impl IsMaximized {
   fn of(ctx: &mut Ctx) -> Self {
     ctx.use_context().expect("`Around::provide` has provided it")
-  }
-}
-
-/// No effect: that would run on the thread that has changed the theme. If it changes the look while a field of lurq is drawn,
-/// the two wait for each other and the window stands still.
-struct Look;
-
-struct Theirs(Memo<Theme>);
-
-impl PartialEq for Theirs {
-  fn eq(&self, other: &Self) -> bool {
-    self.0.id() == other.0.id()
-  }
-}
-
-impl Component for Look {
-  type Props = Theirs;
-
-  fn create(_: &mut Ctx) -> Self {
-    Self
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let theme = ctx.props::<Theirs>().0.get();
-    theme::show(ctx.app_ref().theme(), theme);
-    Column::new()
   }
 }
 
