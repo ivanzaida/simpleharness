@@ -16,7 +16,7 @@ use super::Does;
 use crate::controls::{Tipped, switch};
 use crate::keys::Keys;
 use crate::pane::in_one_line;
-use crate::rows::{LEAST_OF_A_NAME, Tip, cut};
+use crate::rows::{Cut, LEAST_OF_A_NAME, Tip, cut};
 use crate::theme::{Shade, Space, Type, has_symbol, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -36,10 +36,11 @@ pub(crate) const NOT_DIMMED: &str = "not-dimmed";
 const OPENS: &str = "opens";
 const NAMED: &str = "named";
 const WHY: &str = "why";
+const ABOUT: &str = "about";
 /// A renderer is not told of a state, but it can ask for the part that is
 /// styled only in it.
-pub(crate) const TOLD: [&str; 11] = [
-  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, HELPS, STILL, TYPED, BEGINS, STARTS,
+pub(crate) const TOLD: [&str; 12] = [
+  CHOICE, SWITCH, MORE, OPENS, NAMED, WHY, ABOUT, HELPS, STILL, TYPED, BEGINS, STARTS,
 ];
 
 /// `.detail(..)` is said at the end of a line, and so is why it is `.unavailable(..)`. Neither is ever cut.
@@ -51,7 +52,8 @@ pub trait Line {
   /// As [`Self::beside`], for what is long: it is cut before the name is.
   fn says(self, words: &str) -> Self;
   fn trouble(self, detail: &str) -> Self;
-  fn not_now(self, why: &str) -> Self;
+  /// In place of [`Self::says`], whose tip nobody could see there.
+  fn not_now(self, words: &str, why: &str) -> Self;
   /// For what can be chosen but will not do now, such as an account at its limit.
   fn quiet(self) -> Self;
   /// The whole line turns it. It leaves the menu open.
@@ -84,25 +86,19 @@ impl Line for MenuItem {
     if words.is_empty() {
       return self;
     }
-    let says = Row::new()
-      .min_width(0.0)
-      .flex_shrink(1.0)
-      // Before the name, which is cut in the order 0.
-      .shrink_order(-1)
-      .shrink_limit(ShrinkLimit::MinSize)
-      .padding_right(Space::Xl)
-      .describe("a11y_role", "note")
-      .describe("a11y_name", words)
-      .child(cut(words, Type::Label).color(Shade::Soft));
-    self.content(says)
+    self.content(about(words, about_in_short(words)))
   }
 
   fn trouble(self, detail: &str) -> Self {
     self.detail(detail).state(TROUBLE, true)
   }
 
-  fn not_now(self, why: &str) -> Self {
-    self.unavailable(why).quiet().state(NOT_DIMMED, true)
+  fn not_now(self, words: &str, why: &str) -> Self {
+    let line = self.unavailable(why).quiet().state(NOT_DIMMED, true);
+    match words.is_empty() {
+      true => line,
+      false => line.detail(words).state(ABOUT, true),
+    }
   }
 
   fn quiet(self) -> Self {
@@ -146,13 +142,22 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     line.content = Some(Element::component_with::<Takes>(helps.clone(), gives));
   }
   let why = if is(WHY) { line.shortcut.take() } else { None };
-  let says = match &why {
-    Some(why) => Some(Tipped::of(&format!("{}\n{why}", line.label))),
-    None if line.content.is_some() => None,
-    None => line
-      .label_ref
-      .as_ref()
-      .map(|label| Tipped::of(&line.label).when_cut(label)),
+  // In a line that is disabled lurq tells nothing of the pointer, so a tip for what is cut there has to be around the line.
+  let words = if is(ABOUT) { line.detail.take() } else { None };
+  let words = words.map(|words| (words, ElementRef::new()));
+  if let Some((words, element)) = &words {
+    line.content = Some(about(words, about_in_short(words).drawn(element)).into());
+  }
+  let has_tips_of_its_own = line.content.is_some() && (is_choice || !line.disabled);
+  let says = match (&why, &words) {
+    (Some(why), _) => Some(Tipped::of(&format!("{}\n{why}", line.label))),
+    _ if has_tips_of_its_own => None,
+    (None, words) => line.label_ref.as_ref().map(|label| match words {
+      Some((words, element)) => Tipped::of(&format!("{}\n{words}", line.label))
+        .when_cut(label)
+        .when_cut(element),
+      None => Tipped::of(&line.label).when_cut(label),
+    }),
   };
   // lurq puts away the tip of the line for that of its name, also where that shows nothing.
   let of_name = if why.is_some() { Tip::Never } else { Tip::WhenCut };
@@ -178,14 +183,21 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
         .part(&part)
         .child(meaning),
     ),
-    Some(detail) => start.child(
-      gives_way(Row::new(), ShrinkLimit::Content)
-        .align_items(Alignment::Center)
-        .part(&part)
-        .spacing(if is_more { Space::Sm } else { Space::Xs })
-        .child(cut(&line.label, Type::Label).name().tip(of_name))
-        .child(detail),
-    ),
+    Some(detail) => {
+      let name = cut(&line.label, Type::Label).name();
+      let name: Element = match &line.label_ref {
+        Some(label) if line.disabled => name.drawn(label).into(),
+        _ => name.tip(of_name).into(),
+      };
+      start.child(
+        gives_way(Row::new(), ShrinkLimit::Content)
+          .align_items(Alignment::Center)
+          .part(&part)
+          .spacing(if is_more { Space::Sm } else { Space::Xs })
+          .child(name)
+          .child(detail),
+      )
+    }
     None => start.child(gives_way(Row::new(), ShrinkLimit::ContentOr(LEAST_OF_A_NAME)).child(line.label())),
   };
   let mut end: Vec<Element> = Vec::new();
@@ -435,6 +447,23 @@ impl Component for Gives {
     }
     Row::new()
   }
+}
+
+fn about_in_short(words: &str) -> Cut {
+  cut(words, Type::Label).color(Shade::Soft)
+}
+
+fn about(words: &str, in_short: impl Into<Element>) -> Row {
+  Row::new()
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    // Before the name, which is cut in the order 0.
+    .shrink_order(-1)
+    .shrink_limit(ShrinkLimit::MinSize)
+    .padding_right(Space::Xl)
+    .describe("a11y_role", "note")
+    .describe("a11y_name", words)
+    .child(in_short)
 }
 
 fn gives_way(row: Row, least: ShrinkLimit) -> Row {

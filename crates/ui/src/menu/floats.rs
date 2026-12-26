@@ -1,5 +1,5 @@
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::{iter, mem};
 
 use lurq::app::component::Component;
@@ -47,10 +47,9 @@ pub(super) struct Floats {
   moved: Signal<f32>,
   watched: Mutex<Option<RectObserver>>,
   shown_before: Mutex<Option<Page>>,
-  opened_on: Arc<Mutex<Option<Side>>>,
+  opened_on: Mutex<Arc<OnceLock<Side>>>,
   back: Arc<Mutex<Option<Does>>>,
   has_focus: Ref<bool>,
-  _placed: RectObserver,
 }
 
 impl Component for Floats {
@@ -62,16 +61,8 @@ impl Component for Floats {
     let handle = ctx.props::<Menu>().handle.clone();
     handle.stands_in(around.map(|InMenus(menus)| menus).unwrap_or_default());
     ctx.provide(InMenus(handle.and_around()));
-    let (beside, opened_on) = (Beside::provide(ctx), Arc::<Mutex<Option<Side>>>::default());
-    let placed = beside.frame().add_rect_observer_before_paint({
-      let (button, opened_on) = (handle.button.clone(), opened_on.clone());
-      move |lines| {
-        let side = if lines.y < button.y() { Side::Above } else { Side::Below };
-        lock(&opened_on).get_or_insert(side);
-      }
-    });
     Self {
-      beside,
+      beside: Beside::provide(ctx),
       keys: Keys::of(ctx),
       focus: ctx.focus_handle(),
       is_in_menu,
@@ -79,10 +70,9 @@ impl Component for Floats {
       moved: Signal::new(0.0),
       watched: Mutex::default(),
       shown_before: Mutex::default(),
-      opened_on,
+      opened_on: Mutex::default(),
       back: Arc::default(),
       has_focus: Ref::new(false),
-      _placed: placed,
       handle,
     }
   }
@@ -95,7 +85,7 @@ impl Component for Floats {
     let menu = ctx.props::<Menu>().clone();
     let handle = menu.handle.clone();
     let heights = handle.heights.get_or_init(Heights::new);
-    let side = lock(&self.opened_on).filter(|_| menu.stays_on_its_side);
+    let side = lock(&self.opened_on).get().copied();
     let placement = match side {
       Some(Side::Above) => Placement::TopStart,
       Some(Side::Below) => Placement::BottomStart,
@@ -113,7 +103,7 @@ impl Component for Floats {
       // lurq forgets which line the keys were on when it draws the menu closed, and only then.
       let _ = Element::from(menu.within(0.0, Free::NOTHING, heights, false));
       *lock(&self.shown_before) = None;
-      *lock(&self.opened_on) = None;
+      *lock(&self.opened_on) = Arc::default();
       *lock(&self.watched) = None;
       // Opened from elsewhere, it leads back there, which lurq does.
       if handle.was_closed_with_esc() && handle.is_pressed.swap(false, Ordering::Relaxed) {
@@ -123,6 +113,9 @@ impl Component for Floats {
     }
     let before = lock(&self.shown_before).replace(menu.page.clone());
     let begins = before.is_none();
+    if begins && menu.stays_on_its_side {
+      *lock(&self.content) = self.content_that_tells_its_side();
+    }
     if before.is_some_and(|before| before != menu.page) {
       // Asked with the old one, lurq gives the focus to what is still there of the page before.
       let content = ElementRef::new();
@@ -296,6 +289,19 @@ impl Floats {
       .tab_index(-1)
       .autofocus(true)
       .on_focus(move || focus.focus(&content))
+  }
+
+  /// With the reference of the last time lurq would say nothing of a menu that opens again where it was.
+  fn content_that_tells_its_side(&self) -> ElementRef {
+    let content = ElementRef::new();
+    let (button, opened_on) = (self.handle.button.clone(), lock(&self.opened_on).clone());
+    content.observe_rect(move |content| {
+      opened_on.get_or_init(|| match content.y < button.y() {
+        true => Side::Above,
+        false => Side::Below,
+      });
+    });
+    content
   }
 
   fn room(&self, free: Free, handle: &Handle, away: f32, side: Option<Side>) -> f32 {

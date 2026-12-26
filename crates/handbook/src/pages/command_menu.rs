@@ -75,7 +75,7 @@ fn with_message() -> Vec<Row> {
     (
       "init",
       "file-text",
-      "Asks for an AGENTS.md",
+      "Asks for an AGENTS.md, which tells agents about the project",
       Ends::WhyNot("AGENTS.md is there".into()),
       Takes::Becomes,
     ),
