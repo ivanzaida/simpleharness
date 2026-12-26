@@ -343,7 +343,7 @@ impl Work {
         place,
       } => {
         says_something(&message)?;
-        let door = self.rooms.at_door(chat).await;
+        let door = self.rooms.door_to_begin(chat).await?;
         let listed = chats.listed(chat).await?;
         if is_to_be_made(&listed) {
           self.say_first(door, &listed, message, &with, place).await?;
@@ -377,7 +377,7 @@ impl Work {
         chat.put_back(waiting, message, by).await?;
       }
       Ask::SendNow { chat, waiting } => {
-        let door = self.rooms.at_door(chat).await;
+        let door = self.rooms.door_to_begin(chat).await?;
         if is_to_be_made(&chats.listed(chat).await?) {
           self.has_project(chat).await?;
           let chat = chats.chat(chat).await?;
