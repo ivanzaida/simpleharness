@@ -37,7 +37,7 @@ fn is_running_there(step: &Step) -> bool {
 fn found(used: &[Use], chat: &OpenChat, helper: Option<u32>) -> Option<Use> {
   let own = used
     .iter()
-    .filter(|used| used.chat == chat.identity && used.who.helper == helper);
+    .filter(|used| used.chat_in_this_window == chat.identity && used.who.helper == helper);
   let at_it = own.clone().find(|used| used.is_at_it);
   at_it.or(own.max_by_key(|used| used.page)).cloned()
 }

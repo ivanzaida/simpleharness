@@ -1,6 +1,18 @@
-({
+((typed = []) => ({
   // Without what watches from the start on nobody knows what a field has been.
   isSecret: (field) => field.ownerDocument.defaultView?.secrets?.knows(field) ?? true,
+  knows: (all) => (typed = all),
+  // What is looked for is looked for in this, or one could ask letter by letter for what the person has typed.
+  hides: (text) => {
+    for (const [beginning, value] of typed) {
+      for (let at = text.indexOf(beginning); at >= 0; at = text.indexOf(beginning, at + 3)) {
+        let end = at + beginning.length;
+        while (end - at < value.length && text[end] === value[end - at]) end += 1;
+        text = `${text.slice(0, at)}***${text.slice(end)}`;
+      }
+    }
+    return text;
+  },
   adds: (of) => {
     const secretsOf = (element) => element.ownerDocument.defaultView?.secrets;
     const isInSight = (element, isWhole) => {
@@ -54,7 +66,7 @@
         of.setValue(probe, value);
         if (value !== "" && !probe.value) {
           const like = { date: "2026-12-24", "datetime-local": "2026-12-24T18:30", time: "18:30", month: "2026-12", week: "2026-W52" };
-          return of.fault(`The field takes a value like \`${like[field.type]}\`, and not \`${of.cut(value, 100)}\`.`);
+          return of.fault(`The field takes a value like \`${like[field.type]}\`.`);
         }
         field.focus();
         of.setValue(field, value);
@@ -64,9 +76,9 @@
       chooses(number, wanted) {
         const list = of.elementOf(number);
         if (!list) return gone;
-        const fits = (option) => option.value === wanted || of.flat(option.label || option.text) === of.flat(wanted);
+        const fits = (option) => [option.value, option.label || option.text].some((said) => of.seen(said) === of.flat(wanted));
         const option = [...list.options].find(fits);
-        if (!option) return of.fault(`The list has no option \`${of.cut(wanted, 100)}\`.`, of.optionsOf(list), true);
+        if (!option) return of.fault("The list has no such option.", of.optionsOf(list), true);
         if (of.matches(option, ":disabled")) return of.fault("That option is disabled.", of.optionsOf(list), true);
         list.focus();
         if (list.multiple) for (const other of list.options) other.selected = other === option;
@@ -76,4 +88,4 @@
       },
     };
   },
-})
+}))()

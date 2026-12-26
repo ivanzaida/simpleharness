@@ -143,9 +143,10 @@ impl Room {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
-    let answering = Arc::downgrade(&chat);
+    let (answering, in_turn) = (Arc::downgrade(&chat), Arc::downgrade(&chat));
     let works = move || answering.upgrade().is_some_and(|chat| chat.is_answering());
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
+    let turn = move || in_turn.upgrade()?.turn();
+    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works, turn).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;

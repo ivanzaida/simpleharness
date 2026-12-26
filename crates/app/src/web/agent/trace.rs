@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use simpleharness_link::pages::{Happened, Problem, Refused};
+use simpleharness_ui::words::is_on_this_pc;
 use url::Url;
 
 /// As many as an answer has room for.
@@ -12,8 +13,8 @@ const MOST_ON_THE_WAY: usize = 10;
 #[derive(Default)]
 pub struct Trace {
   is_heard: bool,
-  /// Where it is, or is to go.
-  site: String,
+  newest_site: String,
+  has_come_there_unheard: bool,
   way: Vec<String>,
   problems: VecDeque<Problem>,
   last: u64,
@@ -27,26 +28,42 @@ pub fn site_of(address: &str) -> Option<String> {
 }
 
 impl Trace {
-  /// What came up before is not told later either, but for the problems that an agent could have asked for already.
+  /// What has come up until then stays: that the person has the page now does not mean that they have led it there.
   pub fn is_heard(&mut self, is_heard: bool) {
-    if self.is_heard && !is_heard {
-      self.way.clear();
-      self.happened.clear();
-    }
     self.is_heard = is_heard;
   }
 
   pub fn goes_to(&mut self, address: &str) {
     let Some(site) = site_of(address) else { return };
-    if self.is_heard && self.way.last() != Some(&site) && self.way.len() < MOST_ON_THE_WAY {
-      self.way.push(site.clone());
+    let before = std::mem::replace(&mut self.newest_site, site.clone());
+    if !self.is_heard {
+      self.has_come_there_unheard |= before != site;
+      return;
     }
-    self.site = site;
+    // Where the person has led it is a site like the others once the page goes on from there by itself.
+    if std::mem::take(&mut self.has_come_there_unheard) {
+      self.goes_over(before);
+    }
+    self.goes_over(site);
+  }
+
+  fn goes_over(&mut self, site: String) {
+    if self.is_new_on_the_way(&site) && self.way.len() < MOST_ON_THE_WAY {
+      self.way.push(site);
+    }
+  }
+
+  /// A page can go round in circles for hours. But a server of this computer is another matter once the way has gone over the
+  /// web.
+  fn is_new_on_the_way(&self, site: &str) -> bool {
+    let is_of_the_web = |site: &String| Url::parse(site).is_ok_and(|site| !is_on_this_pc(&site));
+    let since = self.way.iter().position(is_of_the_web).unwrap_or_default();
+    !self.way[since..].iter().any(|before| before == site)
   }
 
   pub fn is_at(&mut self, address: &str) {
     if let Some(site) = site_of(address) {
-      self.site = site;
+      self.newest_site = site;
     }
   }
 
@@ -62,10 +79,10 @@ impl Trace {
     self.last += 1;
     self
       .problems
-      .retain(|known| known.site != self.site || known.text != text);
+      .retain(|known| known.site != self.newest_site || known.text != text);
     self.problems.push_back(Problem {
       number: self.last,
-      site: self.site.clone(),
+      site: self.newest_site.clone(),
       text,
     });
     if self.problems.len() > MOST_PROBLEMS {
@@ -75,7 +92,7 @@ impl Trace {
 
   pub fn refuses(&mut self, what: Refused) {
     let happened = Happened {
-      site: self.site.clone(),
+      site: self.newest_site.clone(),
       what,
     };
     if self.is_heard && self.happened.len() < MOST_HAPPENED && !self.happened.contains(&happened) {
@@ -88,17 +105,69 @@ impl Trace {
     own.cloned().collect()
   }
 
+  pub fn forgets_what_happened(&mut self) {
+    self.happened.clear();
+  }
+
   pub fn take_happened_at(&mut self, site: &str) -> Vec<Happened> {
     let mut all = std::mem::take(&mut self.happened);
     all.retain(|happened| happened.site == site);
     all
   }
 
-  /// Without the site from which it set out and the one where it is.
-  pub fn take_way(&mut self, from: &str, to: &str) -> Vec<String> {
+  pub fn take_way_between(&mut self, from: &str, to: &str) -> Vec<String> {
     let mut way = std::mem::take(&mut self.way);
     way.retain(|site| site != from && site != to);
     way.dedup();
     way
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  const HOME: &str = "http://localhost:8080";
+  const LOGIN: &str = "https://login.example";
+  const OTHER: &str = "http://localhost:9000";
+
+  #[test]
+  fn browser_way_has_where_the_person_has_led_it_once_it_goes_on_by_itself() {
+    let mut trace = Trace::default();
+    trace.is_heard(true);
+    trace.is_at(HOME);
+    trace.is_heard(false);
+    trace.goes_to(LOGIN);
+    trace.is_heard(true);
+    assert!(trace.take_way_between(HOME, LOGIN).is_empty());
+    trace.goes_to(&format!("{LOGIN}/next"));
+    trace.goes_to(OTHER);
+    assert_eq!(trace.take_way_between(HOME, OTHER), [LOGIN]);
+
+    trace.is_heard(false);
+    trace.goes_to(LOGIN);
+    trace.goes_to(HOME);
+    trace.is_heard(true);
+    trace.goes_to(OTHER);
+    assert!(trace.take_way_between(HOME, OTHER).is_empty());
+  }
+
+  fn way(over: &[&str]) -> Vec<String> {
+    let mut trace = Trace::default();
+    trace.is_heard(true);
+    over.iter().for_each(|address| trace.goes_to(address));
+    trace.way
+  }
+
+  #[test]
+  fn browser_way_has_what_goes_round_in_circles_once() {
+    let round = [LOGIN, HOME].repeat(MOST_ON_THE_WAY);
+    let far = "https://far.example";
+    assert_eq!(way(&[&*round, &[far, OTHER]].concat()), [LOGIN, HOME, far, OTHER]);
+    assert_eq!(
+      way(&[OTHER, HOME, LOGIN, HOME, OTHER, LOGIN]),
+      [OTHER, HOME, LOGIN, HOME, OTHER],
+      "from the web a server of this computer is asked about anew"
+    );
   }
 }

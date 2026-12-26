@@ -87,10 +87,6 @@ impl Heard {
     self.asks_who_it_is.store(false, Ordering::Relaxed);
   }
 
-  pub fn is_signed_in(&self) {
-    self.hands.has_signed_in();
-  }
-
   fn uncovers(&self) {
     if let Stands::Covered(missing) = self.stands.get_untracked() {
       set(&self.stands, Stands::Missing(missing));

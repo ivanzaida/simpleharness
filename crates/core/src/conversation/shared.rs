@@ -365,7 +365,7 @@ impl Shared {
 
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let (save_at, before) = (state.save_at, (state.now(), state.outcome));
+    let (save_at, before) = (state.save_at, (state.now(), state.outcome, state.ended));
     let later = state.later.version();
     let known = state.unsaved.len();
     let made = work(&mut state);
@@ -375,8 +375,8 @@ impl Shared {
     if state.save_at != save_at {
       self.to_save.notify_one();
     }
-    if (state.now(), state.outcome) != before {
-      self.list.set_now(self.chat, state.now(), state.outcome);
+    if (state.now(), state.outcome, state.ended) != before {
+      self.list.set_now(self.chat, state.now(), state.outcome, state.ended);
     }
     if state.later.version() != later {
       self.tell_timetable(&state);

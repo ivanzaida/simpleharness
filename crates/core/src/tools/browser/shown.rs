@@ -16,7 +16,7 @@ use url::{Origin, Url};
 use super::calls::{Clicking, Given, Hands, LastSeenAt, Looking, State, Waiting, address_of, milliseconds, one_part};
 use crate::browser::{Button, Choice, Fault, Host, Pressed, Target, is_same_site, says_it_is_here};
 use crate::question::Questions;
-use crate::work::pages::{Heard, Pages as Windows};
+use crate::work::pages::{Asking, Heard, Pages as Windows};
 
 const MOST_OPENED_BY_AGENTS: usize = 5;
 const MOST_LISTED: usize = 50;
@@ -50,6 +50,7 @@ const ONLY_THESE: &str = "A page beside the chat takes a number from its last `l
 pub struct Pane {
   windows: Arc<Windows>,
   chat: ChatId,
+  turn: Box<dyn Fn() -> Option<u64> + Send + Sync>,
   questions: Questions,
   known: Mutex<AllKnown>,
 }
@@ -79,6 +80,7 @@ struct Known {
   allowed: Option<Url>,
   is_an_agents: bool,
   is_open: bool,
+  one_question_at_a_time: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Clone)]
@@ -115,12 +117,26 @@ pub struct Shown {
 struct Nothing {}
 
 impl Pane {
-  pub fn new(windows: Arc<Windows>, chat: ChatId, questions: Questions) -> Self {
+  pub fn new(
+    windows: Arc<Windows>,
+    chat: ChatId,
+    turn: impl Fn() -> Option<u64> + Send + Sync + 'static,
+    questions: Questions,
+  ) -> Self {
     Self {
       windows,
       chat,
+      turn: Box::new(turn),
       questions,
       known: Mutex::default(),
+    }
+  }
+
+  fn asking<'a>(&self, who: &'a Who) -> Asking<'a> {
+    Asking {
+      chat: self.chat,
+      who,
+      turn: (self.turn)(),
     }
   }
 
@@ -185,7 +201,7 @@ impl Pane {
       pages.map(|page| page.number).collect()
     };
     let asks = async {
-      let mut call = self.windows.ask(window, self.chat, who, None, Does::List).await?;
+      let mut call = self.windows.ask(window, self.asking(who), None, Does::List).await?;
       loop {
         match call.next().await? {
           Heard::Says(answer) => return Some(*answer),
@@ -230,6 +246,7 @@ impl Pane {
             allowed: None,
             is_an_agents: false,
             is_open: true,
+            one_question_at_a_time: Arc::default(),
           };
           page.is_at(listed);
           known.pages.push(page);
@@ -388,6 +405,7 @@ impl Hands<'_> {
           allowed: Some(url),
           is_an_agents: true,
           is_open: true,
+          one_question_at_a_time: Arc::default(),
         });
         let id = self.mine(window, now.number);
         self.hears(id, now);
@@ -469,7 +487,7 @@ impl Hands<'_> {
     self.shown.unanswered = Some(name);
     let mut person_had_it = false;
     let answer = async {
-      let call = pane.windows.ask(window, pane.chat, guard.who(), page, does).await;
+      let call = pane.windows.ask(window, pane.asking(guard.who()), page, does).await;
       let mut call = call.ok_or_else(|| gone_before_it_heard(name))?;
       let mut stands_still = None;
       loop {
@@ -846,6 +864,12 @@ impl Hands<'_> {
         "Say in 1 to {MOST_CHARACTERS_ASKED} characters what the user is to do in the page. These are {length}."
       )));
     }
+    let one_question_at_a_time = self.page(id)?.one_question_at_a_time;
+    let _only_this_one = {
+      // It is the person who is waited for, who has the question of another agent before them.
+      let _stands_still = guard.clock().stop();
+      one_question_at_a_time.lock().await
+    };
     self.learns_where_it_is(id, name).await?;
     for _ in 0..MOST_SITES {
       // Without a yes for its site: what is shown there is only the agent's own words, and what comes back is the person's.
@@ -856,7 +880,7 @@ impl Hands<'_> {
       self.shown.unanswered = Some(name);
       let does = Does::Ask(words.clone());
       let begins = async {
-        let call = pane.windows.ask(place.0, pane.chat, guard.who(), Some(page), does);
+        let call = pane.windows.ask(place.0, pane.asking(guard.who()), Some(page), does);
         let mut call = call.await.ok_or_else(|| gone_before_it_heard(name))?;
         loop {
           match call.next().await.ok_or_else(|| gone(name))? {

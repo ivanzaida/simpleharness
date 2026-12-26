@@ -53,8 +53,7 @@ fn close(desk: &Desk) {
 struct GoesOn {
   chats: Vec<ChatThatGoesOn>,
   have_planned: usize,
-  /// The agent that uses it, once for each page of this window.
-  in_pages: Vec<String>,
+  agent_of_each_page_in_use: Vec<String>,
   is_asked_about: bool,
 }
 
@@ -84,7 +83,7 @@ impl GoesOn {
     let shown = shown.number.get();
     // Of a chat that is not shown the window knows only its own pages.
     let waits_only_in_a_page = |chat: ChatId| {
-      let asks = |used: &Use| used.number == Some(chat) && used.asks;
+      let asks = |used: &Use| used.chat == Some(chat) && used.asks;
       used.iter().any(asks) && !(shown == Some(chat) && shown_asks_more)
     };
     // What ran in a runner went with it. What is planned goes with the next one, and that is being started already.
@@ -110,17 +109,17 @@ impl GoesOn {
     });
     let mut chats: Vec<_> = goes_on.collect();
     chats.sort_by_key(|chat| chat.what);
-    let in_pages = used.iter().filter(|used| used.is_last && is_there);
+    let in_use = used.iter().filter(|used| used.is_named_at_the_page && is_there);
     Self {
       chats,
       have_planned,
-      in_pages: in_pages.map(|used| used.who.agent.clone()).collect(),
+      agent_of_each_page_in_use: in_use.map(|used| used.who.agent.clone()).collect(),
       is_asked_about,
     }
   }
 
   fn says_of_pages(&self, words: &Words) -> Option<Arc<str>> {
-    match &*self.in_pages {
+    match &*self.agent_of_each_page_in_use {
       [] => None,
       [agent] => Some(words.t_args("closing.in_page", [("agent", written_out(agent))])),
       all => Some(words.t_count("closing.in_pages", all.len())),

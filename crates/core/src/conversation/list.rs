@@ -38,6 +38,7 @@ pub(super) struct List {
 struct Mark {
   changed: u64,
   now: Now,
+  over_before: u64,
   /// The database gets this a moment later. `None` if only the database knows it.
   ended: Option<Outcome>,
 }
@@ -81,8 +82,12 @@ impl List {
     self.change(chat, |_| ());
   }
 
-  pub fn set_now(&self, chat: ChatId, now: Now, ended: Option<Outcome>) {
-    self.change(chat, |mark| (mark.now, mark.ended) = (now, ended));
+  pub fn set_now(&self, chat: ChatId, now: Now, ended: Option<Outcome>, last_end: u64) {
+    self.change(chat, |mark| {
+      (mark.now, mark.ended) = (now, ended);
+      // Whoever goes back takes the last end away, but the turn is over all the same.
+      mark.over_before = mark.over_before.max(last_end);
+    });
     self.tells(chat, Happened::Now(now));
   }
 
@@ -123,7 +128,7 @@ impl List {
     let marks = self.marks();
     for chat in chats {
       if let Some(mark) = marks.get(&chat.id) {
-        chat.now = mark.now;
+        (chat.now, chat.over_before) = (mark.now, mark.over_before);
         chat.ended = mark.ended.or(chat.ended);
       }
       let upcoming = self.timetable.of(chat.id);

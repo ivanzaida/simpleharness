@@ -74,7 +74,6 @@ pub trait Page: Send + Sync {
 
   fn view(&self) -> Element;
 
-  /// The page tells them where it goes and what happens there.
   fn hands(&self) -> &Arc<Hands>;
 
   /// It changes nothing but how far the page is scrolled.
@@ -96,7 +95,6 @@ pub type Working<T> = BoxFuture<'static, Result<T, NotDone>>;
 pub enum NotDone {
   /// Whatever shows the page knows that the person is in it, or has it to themselves.
   ByPerson,
-  /// It may be otherwise in a moment.
   NotYet(String),
   Never(String),
 }

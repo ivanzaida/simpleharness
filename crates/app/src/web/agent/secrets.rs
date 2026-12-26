@@ -60,17 +60,22 @@ impl Secrets {
       .collect()
   }
 
-  pub fn hide(&self, text: &str) -> String {
-    let mut text = text.to_owned();
+  /// Each with its beginning, which is enough to tell it by.
+  pub fn as_written(&self) -> Vec<(String, String)> {
     let mut values = self.in_texts();
     // One can be a part of another.
     values.sort_unstable_by_key(|value| Reverse(value.len()));
-    for value in values {
-      for written in ways_to_write(&value) {
-        text = without(&text, &written);
-      }
-    }
-    text
+    let written = values.iter().flat_map(|value| ways_to_write(value));
+    written
+      .map(|written| (beginning(&written).to_owned(), written))
+      .collect()
+  }
+
+  pub fn hide(&self, text: &str) -> String {
+    let written = self.as_written();
+    written
+      .iter()
+      .fold(text.to_owned(), |text, (_, written)| without(&text, written))
   }
 
   /// For what a page says at every letter: a short beginning is hidden as well, where it stands alone.
@@ -144,6 +149,7 @@ fn ways_to_write(value: &str) -> Vec<String> {
   let of_an_address = of_an_address.query().unwrap_or_default().to_owned();
   let mut ways = vec![
     value.to_owned(),
+    flat.clone(),
     quoted(&flat),
     quoted(value),
     of_a_form,
@@ -156,11 +162,13 @@ fn ways_to_write(value: &str) -> Vec<String> {
   ways
 }
 
+fn beginning(value: &str) -> &str {
+  let end = value.char_indices().nth(TELLING);
+  end.map_or(value, |(end, _)| &value[..end])
+}
+
 fn without(text: &str, value: &str) -> String {
-  let telling = value
-    .char_indices()
-    .nth(TELLING)
-    .map_or(value, |(end, _)| &value[..end]);
+  let telling = beginning(value);
   let mut left = text;
   let mut shown = String::with_capacity(text.len());
   while let Some(at) = left.find(telling) {

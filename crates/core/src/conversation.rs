@@ -383,6 +383,10 @@ impl Chat {
     self.shared.state().works()
   }
 
+  pub fn turn(&self) -> Option<u64> {
+    self.shared.state().turn.as_ref().map(|turn| turn.begun)
+  }
+
   /// What is asked while no turn runs is dropped, which means no.
   pub fn questions(&self) -> Questions {
     self.questions.clone()

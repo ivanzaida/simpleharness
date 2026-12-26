@@ -209,6 +209,7 @@ mod tests {
       mode: Mode::Write,
       now: Now::Idle,
       ended: None,
+      over_before: 0,
       next_planned: None,
       agent_has_planned: false,
       missed: None,

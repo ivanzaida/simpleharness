@@ -1207,6 +1207,20 @@ tree.ime(ImeEvent::Commit("Ä".into())); // the page has it, and `touched` is no
 
 Mend: `page.touched() -> &Signal<u64>`, or `page.is_persons(rest)`.
 
+### A navigation does not say whether somebody has pressed for it
+
+`Request::Window` has `by_person`, `Request::Navigate` has not, although WebView2 says `IsUserInitiated` of both. So where a page goes
+by itself just after a person has scrolled in it cannot be told from a link that they have pressed. By reading alone.
+
+```rust
+let on_request: OnRequest = Arc::new(|request| match request {
+  Request::Navigate { address, reply } => decides(&address, reply), // by the person or by the page?
+  other => Some(other),
+});
+```
+
+Mend: `by_person` for `Request::Navigate` as well.
+
 ### An act does not say why it was not done, nor where it will press
 
 Whether the person was in the way can be told only from the words of the error, "a person is working in this page". And whoever shows a

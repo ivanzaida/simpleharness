@@ -1,8 +1,8 @@
 // A form or a document can have fields with the names of properties, so these are read through their prototypes, and
 // elements of a frame are of other classes than ours, so they are known by their names.
 //
-// `pane` is for a page beside the chat. Its `isSecret` knows of a field what was so before this has come, and its `adds` gives
-// what only such a page can do.
+// `pane` is for a page beside the chat. Its `isSecret` knows of a field what was so before this has come, its `hides` takes out
+// of a text what the person has typed for nobody else, and its `adds` gives what only such a page can do.
 ((pane = null) => {
   const MOST_LETTERS = 2_000_000;
   const MOST_NODES = 300_000;
@@ -55,6 +55,8 @@
   const flat = (text) => text.replace(/[\u{E000}-\u{F8FF}\u200B-\u200D\uFEFF]/gu, "").replace(/\s+/g, " ").trim();
   const cut = (text, most) => (text.length > most ? `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, "")}...` : text);
   const quoted = (text, most) => JSON.stringify(cut(flat(text), most));
+
+  const seen = (text) => flat(pane ? pane.hides(flat(text)) : text);
 
   const FRAMES = new Set(["iframe", "frame"]);
   // `null` for one of another site.
@@ -612,7 +614,7 @@
     const exact = /^(["'])(.*)\1$/s.exec(words.trim())?.[2];
     const wanted = flat(exact ?? words);
     const low = wanted.toLowerCase();
-    const fits = (text) => (exact === undefined ? flat(text).toLowerCase().includes(low) : flat(text) === wanted);
+    const fits = (text) => (exact === undefined ? seen(text).toLowerCase().includes(low) : seen(text) === wanted);
     const isDropped = (node) => isElement(node) && DROPPED.has(localName(node));
     const textIn = (element) => {
       const isButton = localName(element) === "input" && INPUTS[element.type] === "button";
@@ -648,7 +650,7 @@
     const scored = controls.map((one, place) => {
       const { element, kind, name } = one;
       const about = ["id", "class", "name", "placeholder", "data-testid", "title", "type", "href"];
-      const parts = partsOf([kind, name, localName(element), ...about.map((of) => attribute(element, of) ?? "")].join(" "));
+      const parts = partsOf(seen([kind, name, localName(element), ...about.map((of) => attribute(element, of) ?? "")].join(" ")));
       const like = (part) => parts.some((other) => other === part) * 2 || parts.some((other) => other.includes(part) || part.includes(other)) * 1;
       return { one, place, score: wanted.reduce((all, part) => all + like(part), 0) };
     });
@@ -695,7 +697,9 @@
       return fault(`${shown.length} elements fit \`${target}\`. ${how}.`, named(shown), true);
     }
     if (found.length) return { element: found[0] };
-    return fault(`Nothing in the page fits \`${target}\`.`, nearest(target), true);
+    // In an answer beside the chat `***` would stand for the words if they are what the person has typed, and so say that they
+    // are right.
+    return fault(pane ? "Nothing in the page fits these words." : `Nothing in the page fits \`${target}\`.`, nearest(target), true);
   };
 
   const frame = () =>
@@ -867,12 +871,13 @@
     return element && isInPage(element) ? element : null;
   };
   const added = pane?.adds({
-    about, allIn, bodyOf, cut, describe, documentIn, elementOf, fault, fieldOf, flat, isClosedFrame, isSecret, isVisible, localName,
-    look, matches, offsetOf, optionsOf, rectOf, roots, setValue,
+    about, allIn, bodyOf, describe, documentIn, elementOf, fault, fieldOf, flat, isClosedFrame, isSecret, isVisible, localName,
+    look, matches, offsetOf, optionsOf, rectOf, roots, seen, setValue,
   });
   return {
     ...added,
-    begin(first) {
+    begin(first, typed) {
+      pane?.knows(typed);
       keepSecrets();
       next = Math.max(next, first);
       return next;

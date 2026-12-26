@@ -200,22 +200,22 @@ page complains of at a site that is not allowed, or while you have it to yoursel
 | `browser.shown()` | the pages that are open there and that agents of this chat may use, also some that you have opened. Those that are yours alone are not named |
 | `look`, `click`, `fill`, `press`, `selectOption`, `mouse.wheel`, `waitForSelector`, `waitForURL`, `screenshot`, `close` | as above, with a number from the last look at this page or `text=`. No other selectors, one choice at a time, and the left button only |
 | `await shown.problems()` | as above, but asked of the window |
-| `await shown.ask("Please sign in.")` | shows you the words over the page and waits for as long as you take: `true` for "Done", `false` for "Not now". The chat waits for you meanwhile, with the dot and the notice of Windows |
+| `await shown.ask("Please sign in.")` | shows you the words over the page and waits for as long as you take: `true` for "Done", `false` for "Not now". The chat waits for you meanwhile, with the dot and the notice of Windows. If another agent is asking you in the same page, this one comes after it |
 
 Everything else is only for hidden pages, and the error says what to do instead: `evaluate`, files, `hover` and sizes. The keys for
 copying and pasting are refused, for what is in the clipboard is yours, and `F5` loads a page anew without sending its form again.
 
 What you type into a field for a password or a one-time code reaches no agent, also when you or the page make it readable, when the
-page shows it elsewhere or has it in its next address: `***` stands there. As long as such a field in sight has something in it that
-the agent has not written itself, there is no picture, for the eye that the browser puts into the field leaves no sign by which one
-could tell. The same holds for a frame of another site that you have typed in.
+page shows it elsewhere or has it in its next address: `***` stands there, and `text=` finds nothing of it. As long as such a field in
+sight has something in it that the agent has not written itself, there is no picture, for the eye that the browser puts into the field
+leaves no sign by which one could tell. The same holds for a frame of another site that you have typed in.
 
 What it asks is [the same](#what-it-asks), with these differences. A page can go to another site between two acts, for you use it as
 well. Then nothing is done or read there before you have allowed that site, and until then the agent is told only the site, such as
 `https://login.example`, for the rest of an address can hold the key to a sign-in. You are asked only if the page is still there: if
 it has gone back to the site that was allowed, the agent goes on there. If a press has led there by way of others, such as from one
 server of this computer over the web to another one, each of them is asked about as if the page stood there. Where you have led the
-page yourself does not count. `waitForURL` compares the whole address, so it asks too.
+page yourself counts only if it has gone on from there by itself. `waitForURL` compares the whole address, so it asks too.
 Closing a page asks nothing at any site, and neither does `ask`, which only shows you the agent's words. A page of your own that you
 have let agents into does not ask again for the site where it is. An agent cannot take it to another one, and once it goes there the
 agents are out.

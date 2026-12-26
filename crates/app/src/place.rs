@@ -344,8 +344,7 @@ struct SideInner {
 
 #[derive(Default)]
 struct Stand {
-  /// The chat that is shown, by the window's own number.
-  now: u64,
+  chat_in_this_window: u64,
   own: Vec<OpenPane>,
   proposed: Option<u64>,
   is_large: bool,
@@ -461,7 +460,6 @@ impl Side {
     self.0.asks.update(|asks| *asks += 1);
   }
 
-  /// Whether a pane has a place beside the chat, or would lie over it.
   pub(crate) fn has_room_beside(&self) -> &Signal<bool> {
     &self.0.has_room_beside
   }
@@ -526,7 +524,7 @@ impl Side {
   /// By the window's own numbers, for a new chat has none of the runner. A new chat can also go into another project.
   pub(crate) fn turn(&self, from: u64, to: u64, project: Option<String>) {
     self.0.stand.change(|stand| {
-      stand.now = to;
+      stand.chat_in_this_window = to;
       if from != to || stand.project != project {
         stand.turn(from, to, project);
       }
@@ -614,7 +612,7 @@ impl Stand {
   }
 
   fn opens_by_itself(&mut self, chat: u64, pane: Pane, has_room: bool) {
-    let is_shown = chat == self.now;
+    let is_shown = chat == self.chat_in_this_window;
     let own = match is_shown {
       true => &mut self.own,
       false => self.of_chats.entry(chat).or_default(),

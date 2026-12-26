@@ -34,6 +34,7 @@ pub struct Played {
   cannot_start: AtomicBool,
   is_not_installed: AtomicBool,
   new_ones_pause: AtomicBool,
+  new_ones_stir: AtomicBool,
   ends: AtomicUsize,
 }
 
@@ -57,6 +58,7 @@ pub struct PlayedPage {
   reads: Arc<AtomicUsize>,
   /// What an agent is about to do or to read waits until it is let go.
   pauses: watch::Sender<bool>,
+  stirs: watch::Sender<bool>,
   finds: Mutex<Option<NotDone>>,
 }
 
@@ -78,12 +80,17 @@ impl Played {
       cannot_start: AtomicBool::new(false),
       is_not_installed: AtomicBool::new(false),
       new_ones_pause: AtomicBool::new(false),
+      new_ones_stir: AtomicBool::new(false),
       ends: AtomicUsize::new(0),
     }
   }
 
   pub fn new_pages_pause(&self, pause: bool) {
     self.new_ones_pause.store(pause, Ordering::Relaxed);
+  }
+
+  pub fn new_pages_stir(&self, stir: bool) {
+    self.new_ones_stir.store(stir, Ordering::Relaxed);
   }
 
   pub fn pages(&self) -> Vec<Arc<PlayedPage>> {
@@ -135,6 +142,7 @@ impl Played {
       done: Arc::default(),
       reads: Arc::default(),
       pauses: watch::Sender::new(self.new_ones_pause.load(Ordering::Relaxed)),
+      stirs: watch::Sender::new(self.new_ones_stir.load(Ordering::Relaxed)),
       finds: Mutex::default(),
     });
     page.hands.is_at(address);
@@ -166,7 +174,7 @@ impl PlayedPage {
   }
 
   pub fn goes_by_itself_to(&self, address: &str) {
-    if self.hands.goes_to(address) {
+    if self.hands.may_go_to(address) {
       set(&self.address, address.to_owned());
     }
   }
@@ -175,8 +183,7 @@ impl PlayedPage {
     text.clone_into(&mut lock(&self.text));
   }
 
-  /// All that an agent has done since this was last asked.
-  pub fn done(&self) -> Vec<Act> {
+  pub fn take_done(&self) -> Vec<Act> {
     std::mem::take(&mut lock(&self.done))
   }
 
@@ -186,6 +193,10 @@ impl PlayedPage {
 
   pub fn pauses(&self, pauses: bool) {
     self.pauses.send_replace(pauses);
+  }
+
+  pub fn stirs(&self, stirs: bool) {
+    self.stirs.send_replace(stirs);
   }
 
   pub fn finds_nothing(&self, why: Option<NotDone>) {
@@ -398,7 +409,11 @@ impl Page for PlayedPage {
   }
 
   fn comes_to_rest(&self) -> Working<()> {
-    Box::pin(async { Ok(()) })
+    let mut stirs = self.stirs.subscribe();
+    Box::pin(async move {
+      let _ = stirs.wait_for(|stirs| !*stirs).await;
+      Ok(())
+    })
   }
 }
 

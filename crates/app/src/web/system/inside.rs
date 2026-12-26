@@ -28,8 +28,8 @@ const HIGHEST: f64 = 8_000.0;
 const WIDEST: f64 = 4_000.0;
 const MOST_NAMES: usize = 20_000;
 
-/// What an agent does and reads in a page of lurq_browser. All that presses goes through its desk, which knows as well when the
-/// person is in the page, also by what no window hears of, such as an input method.
+/// All that presses goes through the desk of lurq_browser, which knows as well when the person is in the page, also by what no
+/// window hears of, such as an input method.
 #[derive(Clone)]
 pub struct Inside(Arc<Inner>);
 
@@ -138,8 +138,9 @@ impl Inside {
 
   fn script(&self, call: &str) -> String {
     let next = self.0.next.load(Ordering::Relaxed);
+    let typed = json!(self.0.hands.secrets.as_written());
     format!(
-      "(globalThis.harness ??= {INSIDE}({BESIDE})).begin({next});\
+      "(globalThis.harness ??= {INSIDE}({BESIDE})).begin({next}, {typed});\
        Promise.resolve(globalThis.harness.{call}).then((said) => ({{said, now: globalThis.harness.now()}}))"
     )
   }
@@ -158,8 +159,7 @@ impl Inside {
     self.understands(self.cdp("Runtime.evaluate", evaluation).await?)
   }
 
-  /// The same as an act, which is not done while the person is in the page.
-  async fn run_as_an_act(&self, call: &str) -> Result<Said, NotDone> {
+  async fn run_unless_the_person_is_there(&self, call: &str) -> Result<Said, NotDone> {
     let evaluation = self.evaluation(call).await?;
     let args = json!({"method": "Runtime.evaluate", "params": evaluation});
     let ran = self.by_the_desk(Tool::Cdp, args).await?;
@@ -241,13 +241,15 @@ impl Inside {
           return Err(NotDone::Never(words::CLIPBOARD.into()));
         }
         if let Some(number) = on {
-          self.run_as_an_act(&format!("focus({number}, null)")).await?;
+          self
+            .run_unless_the_person_is_there(&format!("focus({number}, null)"))
+            .await?;
         }
         self.key(&keys).await
       }
       Act::Choose { number, choice } => {
         let choose = format!("chooses({number}, {})", json!(choice));
-        self.run_as_an_act(&choose).await.map(drop)
+        self.run_unless_the_person_is_there(&choose).await.map(drop)
       }
       Act::Scroll {
         spot: Spot { at: (x, y), .. },
@@ -266,7 +268,19 @@ impl Inside {
     self.by_the_desk(Tool::Key, json!({"key": keys})).await.map(drop)
   }
 
+  /// To its end, also if nobody waits for it any more: a page that is still armed keeps the next press of the person from
+  /// whatever they press.
   async fn presses(&self, spot: Spot, twice: bool) -> Result<(), NotDone> {
+    let own = self.clone();
+    let pressed = self
+      .0
+      .runtime
+      .spawn(async move { own.arms_and_presses(spot, twice).await });
+    let broke_off = |_| Err(NotDone::Never(words::BROKE_OFF.into()));
+    pressed.await.unwrap_or_else(broke_off)
+  }
+
+  async fn arms_and_presses(&self, spot: Spot, twice: bool) -> Result<(), NotDone> {
     let Spot { number, at: (x, y), .. } = spot;
     self.run(&format!("arm({number}, {x}, {y})")).await?;
     let pressed = self
@@ -293,14 +307,18 @@ impl Inside {
     let written = json!(text);
     match field.what["way"].as_str() {
       Some("date" | "slider") => {
-        self.run_as_an_act(&format!("puts({number}, {written})")).await?;
+        self
+          .run_unless_the_person_is_there(&format!("puts({number}, {written})"))
+          .await?;
       }
       Some("text") if text.contains(['\n', '\r']) => {
         return Err(NotDone::Never(words::ONE_LINE.into()));
       }
       _ => {
         self.run(&format!("gives({number}, {written})")).await?;
-        self.run_as_an_act(&format!("selectAll({number})")).await?;
+        self
+          .run_unless_the_person_is_there(&format!("selectAll({number})"))
+          .await?;
         match text {
           "" => self.key("Delete").await?,
           text => {
@@ -330,7 +348,7 @@ impl Inside {
       Reading::Is { text, there } => {
         let selector = json!(format!("text={text}"));
         let (said, is_there) = match self.run(&format!("there({selector}, true, 0)")).await {
-          Ok(said) => (said, self.is_there_for_an_agent(&text).await?),
+          Ok(said) => (said, true),
           Err(NotDone::NotYet(_)) => (self.run("now()").await?, false),
           Err(why) => return Err(why),
         };
@@ -352,20 +370,6 @@ impl Inside {
     drop(names);
     let text = looked.what["text"].as_str().unwrap_or_default().to_owned();
     Ok((looked, text))
-  }
-
-  /// Or one could ask letter by letter for what the person has typed.
-  async fn is_there_for_an_agent(&self, text: &str) -> Result<bool, NotDone> {
-    let secrets = &self.0.hands.secrets;
-    if secrets.in_texts().is_empty() {
-      return Ok(true);
-    }
-    // What stands in two blocks has no space between, where it is looked for.
-    let flat = |text: &str| text.split_whitespace().collect::<String>().to_lowercase();
-    let (text, (_, looked)) = (flat(text), self.looks(None).await?);
-    // In quotes it is looked for exactly as it is.
-    let text = text.trim_matches(['"', '\'']);
-    Ok(!flat(&looked).contains(text) || flat(&secrets.hide(&looked)).contains(text))
   }
 
   async fn may_be_shown(&self, is_whole: bool) -> Result<Said, NotDone> {

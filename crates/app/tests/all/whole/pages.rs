@@ -24,11 +24,11 @@ fn whole_agent_works_in_a_page_that_the_person_takes_over_answers_in_and_closes(
     window.until("the step says that it waits for the page", |own| {
       own.shows("Waiting") && own.shows("for the page")
     });
-    assert_eq!(page.done(), []);
+    assert_eq!(page.take_done(), []);
     window.wait(DOUBLE);
     window.press("browser-take-over");
     window.awaits_in("browser-asks", ASKS);
-    assert_eq!(page.done().len(), 1, "it has pressed once");
+    assert_eq!(page.take_done().len(), 1, "it has pressed once");
     window.awaits("waits for you in the browser");
 
     page.says("Booked: A1 for Kim");

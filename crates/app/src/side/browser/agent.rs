@@ -203,6 +203,7 @@ impl Component for Points {
 }
 
 pub(super) struct AsksToClose {
+  has_focus: Arc<AtomicBool>,
   on_press: Arc<dyn Fn(Answer) + Send + Sync>,
 }
 
@@ -211,24 +212,28 @@ impl Component for AsksToClose {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, OfChatProps { chat, of }) = (Desk::of(ctx), ctx.props::<OfChatProps>().clone());
-    let was_asked = AtomicBool::new(false);
-    let (closing, places) = (of.closing().clone(), desk.places.clone());
+    let has_focus = Arc::new(AtomicBool::new(false));
+    let (closing, places, had_focus) = (of.closing().clone(), desk.places.clone(), has_focus.clone());
     ctx.on_effect(move || {
-      let is_asked = closing.with(Option::is_some);
-      // The focus was in the question. It can go without an answer, for the turn can end.
-      if was_asked.swap(is_asked, Ordering::Relaxed) && !is_asked {
+      // It can go without an answer, for the turn can end, and somebody can write elsewhere at that moment.
+      if closing.with(Option::is_none) && had_focus.load(Ordering::Relaxed) {
         places.to_message_box();
       }
     });
     let on_press = move |answer| match answer {
       Answer::Keep => desk.pages.keeps_open(&chat),
       Answer::Close => {
-        if desk.pages.closes_anyway(&chat) == Some(true) {
+        if desk
+          .pages
+          .closes_anyway(&chat)
+          .is_some_and(|closing| closing.closes_pane)
+        {
           desk.side.close(&Pane::Browser);
         }
       }
     };
     Self {
+      has_focus,
       on_press: Arc::new(on_press),
     }
   }
@@ -247,8 +252,14 @@ impl Component for AsksToClose {
       uses,
       on_press: self.on_press.clone(),
     };
+    let has_focus = |has| {
+      let own = self.has_focus.clone();
+      move || own.store(has, Ordering::Relaxed)
+    };
     Stack::new()
       .absolute(0.0, 0.0, ALL, ALL)
+      .on_focus(has_focus(true))
+      .on_blur(has_focus(false))
       .child(Element::from(asks))
       .into()
   }

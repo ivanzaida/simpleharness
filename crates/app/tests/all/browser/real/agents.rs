@@ -3,17 +3,18 @@ use std::time::{Duration, Instant};
 
 use lurq::app::events::{ImeEvent, MouseButton};
 use simpleharness::place::Pane;
-use simpleharness::web::Page;
 use simpleharness::web::agent::hands::REST;
+use simpleharness::web::{Act, Aim, NotDone, Page, Reading, What};
 use simpleharness_link::messages::News;
 use simpleharness_link::pages::{Does, Happened, On, PageAnswer, PageNow, Refused, Said, Shot, WhyNot};
+use tokio::runtime::{Builder, Runtime};
 use url::Url;
 
 use super::{Folder, PATIENCE, front, has_ended, one_at_a_time};
 use crate::browser::agents::Beside;
 use crate::browser::site::Site;
 use crate::support::conversation::who;
-use crate::support::scene::CSV;
+use crate::support::scene::{CSV, codex};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
@@ -23,6 +24,10 @@ struct Real<'s> {
   own: Beside<'s>,
   number: u64,
   site: String,
+}
+
+fn runtime() -> Runtime {
+  Builder::new_multi_thread().enable_all().build().unwrap()
 }
 
 fn text(words: &str) -> On {
@@ -42,6 +47,10 @@ impl<'s> Real<'s> {
   }
 
   fn shows_in(mut screen: Screen<'s>, address: &str) -> Self {
+    screen.stage.chat(CSV, |chat| {
+      chat.said("Look at it yourself.");
+      chat.begins(&codex());
+    });
     screen.open(CSV);
     screen.settle();
     let mut own = Beside::of(screen);
@@ -102,8 +111,7 @@ impl<'s> Real<'s> {
     self.rests();
   }
 
-  /// All that an agent can ask of the page.
-  fn all(&mut self) -> String {
+  fn asks_for_all(&mut self) -> String {
     let mut all = Vec::new();
     for does in [
       Does::Look { of: None },
@@ -295,7 +303,7 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let mut real = Real::shows(&stage, &folder, &site.page("/import"));
   let is_hidden = |real: &mut Real<'_>, what: &str| {
-    let all = real.all();
+    let all = real.asks_for_all();
     assert!(!all.contains(SECRET) && !all.contains("7731"), "{what}: {all}");
     assert!(!all.contains("Picture {"), "{what} is in no picture: {all}");
     assert!(all.contains("filled"), "{what}: {all}");
@@ -393,10 +401,69 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
   let mut other = Real::shows(&stage, &folder, &site.page("/import"));
   other.presses(60.0, 136.0);
   other.types("993311");
-  let all = other.all();
+  let all = other.asks_for_all();
   assert!(!all.contains("993311") && !all.contains("Picture {"), "a code: {all}");
   drop(other);
   has_ended(folder.path());
+}
+
+#[test]
+fn browser_real_agent_finds_nothing_of_what_you_type_for_nobody_else() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/import"));
+  real.presses(60.0, 86.0);
+  real.types(SECRET);
+  real.own.screen.wait(REST);
+  real.rests();
+  let (page, runtime) = (real.page(), runtime());
+  // The page has the last one only where nobody sees it.
+  let guesses = ["You typed Sk", "\"You typed Skerry-7731\"", SECRET, "\"Skerry-7731\""];
+  let nothing = |guess: &str| {
+    let aims = [Aim::Press, Aim::Field, Aim::Focus, Aim::List].map(|aim| {
+      let found = runtime.block_on(page.finds(aim(text(guess))));
+      found.map(drop)
+    });
+    let readings = [
+      Reading::Look(Some(text(guess))),
+      Reading::Picture(Shot::Only(text(guess))),
+    ];
+    let read = readings.map(|reading| runtime.block_on(page.reads(reading)).map(drop));
+    let all = [aims.to_vec(), read.to_vec()].concat();
+    for why in &all {
+      assert!(
+        matches!(why, Err(NotDone::NotYet(why)) if why.starts_with("Nothing in the page fits these words.")),
+        "{guess}: {why:?}"
+      );
+    }
+    all
+  };
+  for right in guesses {
+    assert_eq!(nothing(right), nothing(&right.replace("Sk", "Sl")), "{right}");
+  }
+
+  let looked = real.look();
+  let list = looked.split('[').find(|line| line.contains("select \"Port\"")).unwrap();
+  let number = list.split(' ').next().unwrap().parse().unwrap();
+  let hands = page.hands();
+  let _acting = hands.begins_to_act(hands.is_free(false).unwrap());
+  let chooses = |choice: &str| {
+    let choice = choice.into();
+    runtime.block_on(page.does(Act::Choose { number, choice }))
+  };
+  let (right, wrong) = (chooses("Port Skerry-7731"), chooses("Port Skerry-7732"));
+  assert_eq!(right, wrong);
+  assert!(
+    matches!(&right, Err(NotDone::NotYet(why)) if why.starts_with("The list has no such option.")),
+    "{right:?}"
+  );
+  let seen = real.does(Does::Look {
+    of: Some(text("You typed")),
+  });
+  assert!(
+    matches!(&seen, Ok(Said::Text { text, .. }) if text == "You typed ***"),
+    "{seen:?}"
+  );
 }
 
 #[test]
@@ -418,7 +485,7 @@ fn browser_real_agent_gets_no_password_that_was_typed_while_it_was_out_or_had_as
     assert_eq!(calls.map(|call| real.own.answer(call)), [None, None]);
     given_back(real);
     let answers = format!("{:?}", calls.map(|call| real.own.answers(call)));
-    let all = format!("{answers} {}", real.all());
+    let all = format!("{answers} {}", real.asks_for_all());
     assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
     assert!(answers.contains("filled"), "{answers}");
   };
@@ -448,7 +515,7 @@ fn browser_real_agent_gets_no_password_in_the_next_address() {
     assert!(began.elapsed() < PATIENCE, "{:?}", site.asked());
     real.rests();
   }
-  let all = real.all();
+  let all = real.asks_for_all();
   assert!(!all.contains("7731") && all.contains("word=***"), "{all}");
 
   drop(real);
@@ -471,6 +538,30 @@ fn browser_real_agent_gets_no_password_in_the_next_address() {
     keys: "Enter".into(),
   });
   assert!(now.address.as_str().ends_with("word=test-123"), "{}", now.address);
+}
+
+#[test]
+fn browser_real_agent_leaves_a_page_alive_whose_press_was_given_up() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let mut real = Real::shows(&stage, &folder, &site.page("/presses"));
+  let page = real.page();
+  let runtime = runtime();
+  let spot = runtime.block_on(page.finds(Aim::Press(text("Far from it")))).unwrap();
+  // Nobody acts, so the press itself is refused each time, at whatever moment the call goes.
+  for after in 0..16 {
+    let press = page.does(Act::Press { spot, twice: false });
+    let doing = runtime.spawn(press);
+    thread::sleep(Duration::from_micros(after * 750));
+    doing.abort();
+    real.rests();
+    real.presses(60.0, 40.0);
+    let read = runtime.block_on(page.reads(Reading::Look(None))).unwrap();
+    let What::Text(looked) = read.what else {
+      panic!("it is a text")
+    };
+    assert!(looked.contains(&format!("Pressed {}", after + 1)), "{after}: {looked}");
+  }
 }
 
 #[test]
@@ -592,7 +683,7 @@ fn browser_real_agent_sees_nothing_in_a_frame_of_another_site_that_you_have_type
   ));
   real.presses(60.0, 40.0);
   real.types(SECRET);
-  let all = real.all();
+  let all = real.asks_for_all();
   assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
   drop(real);
 }
@@ -608,7 +699,7 @@ fn browser_real_agent_gets_no_picture_of_what_nobody_can_look_into() {
   ));
   real.presses(60.0, 30.0);
   real.types(SECRET);
-  let all = real.all();
+  let all = real.asks_for_all();
   assert!(!all.contains("7731") && !all.contains("Picture {"), "{all}");
 }
 

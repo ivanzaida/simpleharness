@@ -411,6 +411,7 @@ fn known_says_at_once_that_it_shows_no_pages_to_agents() {
     call: 7,
     chat: CSV,
     who: who("Codex"),
+    turn: Some(12),
     page: None,
     does: Does::List,
   });

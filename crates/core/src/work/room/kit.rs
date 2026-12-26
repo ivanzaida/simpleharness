@@ -106,6 +106,7 @@ impl Kit {
     questions: Questions,
     changes: Changes,
     works: impl Fn() -> bool + Send + Sync + 'static,
+    turn: impl Fn() -> Option<u64> + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
     let worktree = chat.worktree.as_deref().cloned();
     let folder = folder_of(&chat).to_owned();
@@ -133,7 +134,7 @@ impl Kit {
       let shells = Shells::find();
       let names = shells.names().into_iter().map(|(_, name)| name.to_owned()).collect();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
+      let pane = Pane::new(parts.pages.clone(), chat.id, turn, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
       let tools = tools(&parts, questions, &tasks, shells, &browser, &skill);
       Ok(Arc::new(Self {

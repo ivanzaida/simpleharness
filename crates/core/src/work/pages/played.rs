@@ -30,6 +30,7 @@ pub struct Asked {
   pub call: u64,
   pub chat: ChatId,
   pub who: Who,
+  pub turn: Option<u64>,
   pub page: Option<AllowedPage>,
   pub does: Does,
 }
@@ -111,12 +112,14 @@ impl Played {
         call,
         chat,
         who,
+        turn,
         page,
         does,
       } => Asked {
         call,
         chat,
         who,
+        turn,
         page,
         does,
       },

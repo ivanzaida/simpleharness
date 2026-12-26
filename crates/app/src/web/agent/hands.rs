@@ -21,7 +21,6 @@ pub const REST: Duration = Duration::from_secs(2);
 /// The cursor sets out with the next frame, and arrives with one.
 const TWO_FRAMES: Duration = Duration::from_millis(40);
 
-/// Where both the person and an agent could be in the page, the person is.
 pub struct Hands {
   clock: Clock,
   runtime: Handle,
@@ -34,12 +33,10 @@ pub struct Hands {
   acting: Mutex<Option<u64>>,
   trace: Mutex<Trace>,
   pub secrets: Secrets,
-  /// One agent after the other.
-  pub turn: tokio::sync::Mutex<()>,
+  pub one_agent_at_a_time: tokio::sync::Mutex<()>,
   changes: watch::Sender<u64>,
   has_marks: AtomicBool,
   is_still: AtomicBool,
-  is_signed_in: AtomicBool,
   tells: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -47,7 +44,7 @@ pub struct Hands {
 #[derive(Clone)]
 pub struct Shown {
   pub is_shared: Signal<bool>,
-  /// The name of the agent that has worked in the page last, as long as its turn runs.
+  /// Also between two calls, as long as the turn runs.
   pub agent: Signal<Option<Arc<str>>>,
   pub at: Signal<At>,
   pub asks: Signal<Option<Asks>>,
@@ -72,8 +69,7 @@ pub enum Shared {
 struct Kept {
   shared: Shared,
   users: Vec<User>,
-  /// Of the chat, as it was last told.
-  turn: Option<u64>,
+  turns_are_over_before: u64,
   is_taken_over: bool,
   is_touched: bool,
   asks: Option<Asks>,
@@ -84,7 +80,6 @@ struct Kept {
 
 struct User {
   who: Who,
-  /// `None` until the window has heard that its turn has begun.
   turn: Option<u64>,
   calls: Vec<u64>,
 }
@@ -97,9 +92,13 @@ struct View {
   cursor: Option<Cursor>,
 }
 
-/// Nobody but the agent was in the page when it was given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Free(u64);
+
+pub struct UserNow {
+  pub who: Who,
+  pub is_at_it: bool,
+}
 
 impl Kept {
   fn is_the_persons(&self) -> bool {
@@ -134,11 +133,11 @@ impl Kept {
   }
 
   fn forgets_who_is_done(&mut self) {
-    let now = self.turn;
-    self.users.retain(|user| match user.turn {
-      Some(own) => now == Some(own) || !user.calls.is_empty(),
-      None => true,
-    });
+    let over_before = self.turns_are_over_before;
+    let is_running = |turn: Option<u64>| turn.is_some_and(|turn| turn >= over_before);
+    self
+      .users
+      .retain(|user| is_running(user.turn) || !user.calls.is_empty());
     if self.users.is_empty() {
       self.is_taken_over = false;
       self.mark = None;
@@ -158,7 +157,7 @@ impl Hands {
     let kept = Kept {
       shared,
       users: Vec::new(),
-      turn: None,
+      turns_are_over_before: 0,
       is_taken_over: false,
       is_touched: false,
       asks: None,
@@ -190,11 +189,10 @@ impl Hands {
       acting: Mutex::default(),
       trace: Mutex::new(trace),
       secrets: Secrets::default(),
-      turn: tokio::sync::Mutex::default(),
+      one_agent_at_a_time: tokio::sync::Mutex::default(),
       changes: watch::Sender::new(0),
       has_marks: AtomicBool::new(false),
       is_still: AtomicBool::new(false),
-      is_signed_in: AtomicBool::new(false),
       tells: OnceLock::new(),
     })
   }
@@ -221,10 +219,12 @@ impl Hands {
     let _ = self.tells.set(Box::new(changed));
   }
 
-  /// The one that has worked there last is the last, each with whether it is in the middle of something.
-  pub fn users(&self) -> Vec<(Who, bool)> {
+  pub fn users_by_last_use(&self) -> Vec<UserNow> {
     self.truth.look(|kept| {
-      let users = kept.users.iter().map(|user| (user.who.clone(), !user.calls.is_empty()));
+      let users = kept.users.iter().map(|user| UserNow {
+        who: user.who.clone(),
+        is_at_it: !user.calls.is_empty(),
+      });
       users.collect()
     })
   }
@@ -309,8 +309,7 @@ impl Hands {
     });
   }
 
-  /// Says whether it may.
-  pub fn goes_to(&self, address: &str) -> bool {
+  pub fn may_go_to(&self, address: &str) -> bool {
     let Some(site) = site_of(address) else { return true };
     let is_kept = self.truth.look(|kept| match &kept.shared {
       Shared::WithAt(own) => *own != site,
@@ -332,21 +331,11 @@ impl Hands {
     self.trace().is_at(address);
   }
 
-  /// By the dialog of HTTP.
-  pub fn has_signed_in(&self) {
-    self.is_signed_in.store(true, Ordering::Relaxed);
-  }
-
-  pub fn is_signed_in(&self) -> bool {
-    self.is_signed_in.load(Ordering::Relaxed)
-  }
-
   pub fn complains(&self, text: &str) {
     let text = self.secrets.hide_while_it_is_typed(text);
     self.trace().complains(&text);
   }
 
-  /// What an agent has set off, as long as the person has not come in since.
   pub fn is_acting(&self) -> bool {
     let since = *lock(&self.acting);
     since.is_some_and(|touches| touches == self.touches.load(Ordering::Relaxed))
@@ -356,14 +345,13 @@ impl Hands {
     self.trace().refuses(what);
   }
 
-  /// `None` while the person has it. `asks` is whether the page itself waits for them.
-  pub fn is_free(&self, asks: bool) -> Option<Free> {
+  pub fn is_free(&self, page_asks_the_person: bool) -> Option<Free> {
     let (touches, is_touched) = {
       let last = lock(&self.last_touch);
       (self.touches.load(Ordering::Relaxed), last.is_some())
     };
     let is_free = self.truth.look(|kept| !kept.is_the_persons() && !kept.is_closed);
-    (is_free && !is_touched && !asks).then_some(Free(touches))
+    (is_free && !is_touched && !page_asks_the_person).then_some(Free(touches))
   }
 
   pub fn is_still_free(&self, free: Free) -> bool {
@@ -382,7 +370,6 @@ impl Hands {
     self.changes.subscribe()
   }
 
-  /// Ends once no agent may be there any more.
   pub async fn is_over(&self) -> WhyNot {
     let mut changes = self.changes.subscribe();
     loop {
@@ -399,20 +386,21 @@ impl Hands {
     }
   }
 
-  /// `None` if no agent may be there.
-  pub fn is_used_by(self: &Arc<Self>, who: &Who, call: u64, turn: Option<u64>) -> Option<Using> {
+  pub fn may_be_used_by(self: &Arc<Self>, who: &Who, call: u64, turn: Option<u64>) -> Option<Using> {
     let is_let_in = self.change(|kept| {
       if kept.shared == Shared::Not || kept.is_closed {
         return false;
       }
-      kept.turn = turn.or(kept.turn);
+      // This can come before the end of the turn before is in the list of chats.
+      kept.turns_are_over_before = kept.turns_are_over_before.max(turn.unwrap_or_default());
+      kept.forgets_who_is_done();
       let at = kept.users.iter().position(|user| user.who == *who);
       let mut user = at.map(|at| kept.users.remove(at)).unwrap_or_else(|| User {
         who: who.clone(),
         turn,
         calls: Vec::new(),
       });
-      user.turn = turn.or(user.turn);
+      user.turn = turn;
       user.calls.push(call);
       kept.users.push(user);
       true
@@ -423,21 +411,12 @@ impl Hands {
     })
   }
 
-  /// Which turn runs now, if one does. What was done in one before is over.
-  pub fn turn_is(&self, now: Option<u64>) {
-    let is_known = self.truth.look(|kept| {
-      let is_awaited = kept.users.iter().any(|user| user.turn.is_none());
-      kept.turn == now && !is_awaited
-    });
-    if is_known {
+  pub fn turns_are_over_before(&self, entry: u64) {
+    if self.truth.look(|kept| kept.turns_are_over_before >= entry) {
       return;
     }
     self.change(|kept| {
-      kept.turn = now;
-      match now {
-        Some(_) => kept.users.iter_mut().for_each(|user| user.turn = user.turn.or(now)),
-        None => kept.users.retain(|user| user.turn.is_some() || !user.calls.is_empty()),
-      }
+      kept.turns_are_over_before = entry;
       kept.forgets_who_is_done();
     });
   }
@@ -450,8 +429,11 @@ impl Hands {
     });
   }
 
-  /// `false` while another one asks there.
-  pub fn asks(&self, asks: Asks) -> bool {
+  /// Only what is done counts as a change, or whoever waits for one would wake itself.
+  pub fn asks_unless_another_does(&self, asks: Asks) -> bool {
+    if self.is_asking() {
+      return false;
+    }
     self.touches.fetch_add(1, Ordering::Relaxed);
     self.change(|kept| {
       let is_free = kept.asks.is_none();
@@ -467,8 +449,7 @@ impl Hands {
     Acting(self.clone())
   }
 
-  /// How long the cursor takes to get there.
-  pub fn moves_to(&self, at: (f32, f32)) -> Duration {
+  pub fn glides_to(&self, at: (f32, f32)) -> Duration {
     let from = self.change(|kept| kept.mark.replace((Does::Moves, at)).map(|(_, from)| from));
     let is_still = self.is_still.load(Ordering::Relaxed);
     match from {
@@ -523,7 +504,7 @@ async fn rests(hands: Weak<Hands>, clock: Clock) {
   }
 }
 
-/// As long as it is there, the agent is in the middle of something there.
+#[must_use = "the call is over once this is dropped"]
 pub struct Using {
   hands: Arc<Hands>,
   call: u64,
@@ -543,11 +524,13 @@ impl Drop for Using {
   }
 }
 
-/// What the page wants meanwhile is refused, and told to the agent.
+#[must_use = "the act is over once this is dropped"]
 pub struct Acting(Arc<Hands>);
 
 impl Drop for Acting {
   fn drop(&mut self) {
     *lock(&self.0.acting) = None;
+    // Of an act that nobody has waited for to its end the next one does not tell.
+    self.0.trace().forgets_what_happened();
   }
 }

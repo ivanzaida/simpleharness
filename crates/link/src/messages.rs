@@ -441,6 +441,9 @@ pub enum News {
     call: u64,
     chat: ChatId,
     who: Who,
+    /// The number of the entry with which the turn began that asks for it. A helper of one that was stopped can come later,
+    /// and has none.
+    turn: Option<u64>,
     /// `None` for [`Does::Show`] and [`Does::List`].
     page: Option<AllowedPage>,
     does: Does,

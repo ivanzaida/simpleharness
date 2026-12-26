@@ -61,25 +61,40 @@ struct Running {
 /// nothing is left of what was there.
 #[derive(Default)]
 struct OfAgents {
-  names: HashMap<Whose, (String, usize)>,
+  names: HashMap<Whose, Named>,
   free: Vec<String>,
+}
+
+struct Named {
+  name: String,
+  pages: usize,
+  /// Who a site of HTTP knows by it the browser keeps until it ends, whatever else is cleared.
+  has_signed_in_by_http: bool,
 }
 
 impl OfAgents {
   fn opens(&mut self, whose: &Whose) -> String {
     let free = &mut self.free;
-    let new = || (free.pop().unwrap_or_else(|| whose.profile()), 0);
-    let (name, pages) = self.names.entry(whose.clone()).or_insert_with(new);
-    *pages += 1;
-    name.clone()
+    let named = self.names.entry(whose.clone()).or_insert_with(|| Named {
+      name: free.pop().unwrap_or_else(|| whose.profile()),
+      pages: 0,
+      has_signed_in_by_http: false,
+    });
+    named.pages += 1;
+    named.name.clone()
   }
 
-  /// The name, if that was the last page with it.
-  fn closes(&mut self, whose: &Whose) -> Option<String> {
-    let (_, pages) = self.names.get_mut(whose)?;
-    *pages -= 1;
-    match *pages {
-      0 => self.names.remove(whose).map(|(name, _)| name),
+  fn signs_in_by_http(&mut self, whose: &Whose) {
+    if let Some(named) = self.names.get_mut(whose) {
+      named.has_signed_in_by_http = true;
+    }
+  }
+
+  fn closes_the_last(&mut self, whose: &Whose) -> Option<Named> {
+    let named = self.names.get_mut(whose)?;
+    named.pages -= 1;
+    match named.pages {
+      0 => self.names.remove(whose),
       _ => None,
     }
   }
@@ -204,7 +219,6 @@ impl Inner {
         inner: Arc::downgrade(self),
         whose: whose.clone(),
         data: engine.data(&profile),
-        hands,
       },
     }
   }
@@ -255,7 +269,7 @@ impl Inner {
         None
       }
       Request::Navigate { address, reply } => {
-        if hands.goes_to(&address) {
+        if hands.may_go_to(&address) {
           heard.goes_to(&address);
           reply.allow();
         }
@@ -289,13 +303,14 @@ impl Inner {
       Request::OutsideApp { .. } => None,
       Request::SignIn { address, realm, reply } => {
         heard.asks_who_it_is();
-        let heard = heard.clone();
+        let (heard, inner, whose) = (heard.clone(), inner.clone(), whose.clone());
         let reply = Reply::new(move |given: Option<SignIn>| {
           heard.is_told_who_it_is();
           match given {
-            // Who a site of HTTP knows by it the browser keeps until it ends, whatever else is cleared.
             Some(given) => {
-              heard.is_signed_in();
+              if let Some(inner) = inner.upgrade() {
+                lock(&inner.running).of_agents.signs_in_by_http(&whose);
+              }
               reply.give(given);
             }
             None => reply.refuse(),
@@ -325,15 +340,21 @@ impl Inner {
   }
 
   /// Of an agent's page nothing is to be left, and its name is for another one only then.
-  fn ends_with_its_page(self: &Arc<Self>, whose: &Whose, data: &ProfileData, may_be_used_again: bool) {
-    let Some(name) = lock(&self.running).of_agents.closes(whose) else {
+  fn ends_with_its_page(self: &Arc<Self>, whose: &Whose, data: &ProfileData) {
+    let last = lock(&self.running).of_agents.closes_the_last(whose);
+    let Some(Named {
+      name,
+      has_signed_in_by_http,
+      ..
+    }) = last
+    else {
       return;
     };
     lock(&self.allowed).remove(&whose.profile());
     let own = Arc::downgrade(self);
     data.clear(&[Data::All], None).then(move |cleared| {
       if cleared.is_ok()
-        && may_be_used_again
+        && !has_signed_in_by_http
         && let Some(own) = own.upgrade()
       {
         lock(&own.running).of_agents.free.push(name);
@@ -374,14 +395,13 @@ struct Counted {
   inner: Weak<Inner>,
   whose: Whose,
   data: ProfileData,
-  hands: Arc<Hands>,
 }
 
 impl Drop for Counted {
   fn drop(&mut self) {
     if let Some(inner) = self.inner.upgrade() {
       if !self.whose.is_kept() {
-        inner.ends_with_its_page(&self.whose, &self.data, !self.hands.is_signed_in());
+        inner.ends_with_its_page(&self.whose, &self.data);
       }
       inner.has_one_page_less();
     }
@@ -680,5 +700,25 @@ fn is_sent_to(domain: &str, host: &str) -> bool {
   match domain.strip_prefix('.') {
     Some(domain) => host == domain || host.strip_suffix(domain).is_some_and(|under| under.ends_with('.')),
     None => host == domain,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn browser_profile_of_an_agent_with_a_sign_in_of_http_is_for_nobody_else() {
+    let mut of_agents = OfAgents::default();
+    let (one, other) = (Whose::an_agents(), Whose::an_agents());
+    let name = of_agents.opens(&one);
+    assert_eq!(of_agents.opens(&one), name, "a tab that this page has opened");
+    of_agents.signs_in_by_http(&one);
+    // The tab in which they have signed in is closed first.
+    assert!(of_agents.closes_the_last(&one).is_none());
+    let last = of_agents.closes_the_last(&one).unwrap();
+    assert!(last.has_signed_in_by_http);
+    assert_ne!(of_agents.opens(&other), name);
+    assert!(!of_agents.closes_the_last(&other).unwrap().has_signed_in_by_http);
   }
 }

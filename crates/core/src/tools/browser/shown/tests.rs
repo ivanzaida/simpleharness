@@ -21,6 +21,7 @@ use crate::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Tool
 use crate::work::pages::played::{Played, soon, there};
 
 const CHAT: ChatId = 7;
+const TURN: u64 = 12;
 const HOME: &str = "http://localhost:8080/";
 const FAR: &str = "https://far.example/berths";
 const YES: Decision = Decision::Allow { offer: None };
@@ -92,7 +93,7 @@ impl Chat {
     });
     let desk = desk.unwrap();
     let windows = Arc::new(Windows::default());
-    let pane = Pane::new(windows.clone(), CHAT, asks);
+    let pane = Pane::new(windows.clone(), CHAT, || Some(TURN), asks);
     let pages = Pages::new(Browser::new(), pane, IDLE, LIMIT_OF_A_SCRIPT, || false);
     let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(WithoutScript(pages))];
     let shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(tools)];
@@ -311,7 +312,7 @@ async fn browser_pane_asks_the_window_for_each_act_once_and_for_nothing_else() {
   for (_, does) in &acts {
     let asked = window.is_asked().await;
     assert_eq!((&asked.does, asked.page, asked.chat), (does, home(), CHAT));
-    assert_eq!(asked.who.agent, "Codex");
+    assert_eq!((&*asked.who.agent, asked.turn), ("Codex", Some(TURN)));
     window.says(asked.call, done(HOME)).await;
   }
   let said = said(calls).await;
@@ -1102,6 +1103,28 @@ async fn question_in_a_page(chat: &mut Chat) -> Asked<AskedInPage, bool> {
     Some(Question::InPage(question)) => question,
     other => panic!("it is another question: {other:?}"),
   }
+}
+
+#[tokio::test]
+async fn browser_pane_asks_the_person_for_one_agent_after_the_other() {
+  let (mut chat, mut window, call, question, first) = asks_the_person().await;
+  let ask = json!([[null, "shown", []], [1, "ask", ["And the other one?"]]]);
+  let second = Chat::calls_as(&chat.helper, ask);
+  lists(&mut window, vec![there(3, HOME)]).await;
+  chat.nobody_is_asked();
+  question.answer(true);
+  assert_eq!(said(first).await[0], "true");
+  assert_eq!(window.hears().await, News::LeavePage(call));
+  let asked = window.is_asked().await;
+  assert_eq!(
+    (&asked.does, asked.page),
+    (&Does::Ask("And the other one?".into()), home())
+  );
+  window.waits(asked.call, true).await;
+  let question = question_in_a_page(&mut chat).await;
+  assert_eq!((question.who.helper, question.what.call), (Some(1), asked.call));
+  question.answer(false);
+  assert_eq!(said(second).await[1], "false");
 }
 
 #[tokio::test]

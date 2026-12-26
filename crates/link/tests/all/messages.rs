@@ -115,6 +115,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    over_before: 0,
     next_planned: None,
     agent_has_planned: false,
     missed: None,
@@ -419,6 +420,7 @@ fn message_to_a_page_arrives_whole() {
       call: u64::MAX,
       chat: 7,
       who: who.clone(),
+      turn: Some(12),
       page: (!matches!(does, Does::Show(_) | Does::List)).then(|| page.clone()),
       does,
     });

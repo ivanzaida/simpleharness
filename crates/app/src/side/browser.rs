@@ -182,7 +182,7 @@ impl Component for Strip {
     let (desk, chat) = (Desk::of(ctx), ctx.props::<OfChatProps>().chat.clone());
     let on_press = move |press| match press {
       OnTab::Front(number) => desk.pages.bring_to_front(&chat, number),
-      OnTab::Close(number) => _ = desk.pages.close(&chat, number, false),
+      OnTab::Close(number) => _ = desk.pages.closes_unless_it_is_used(&chat, number, false),
     };
     Self {
       on_press: Arc::new(on_press),
@@ -256,7 +256,7 @@ impl Component for Address {
         (Press::GiveUp, _) => desk.pages.gives_up_what_was_refused(&of_chat.chat, number),
         (Press::Close, _) => {
           let is_pinned = desk.side.pinned().iter().any(|open| open.pane == Pane::Browser);
-          let is_closed = desk.pages.close(&of_chat.chat, number, !is_pinned);
+          let is_closed = desk.pages.closes_unless_it_is_used(&of_chat.chat, number, !is_pinned);
           if is_closed && !is_pinned {
             desk.side.close(&Pane::Browser);
             desk.places.to_message_box();
@@ -345,7 +345,9 @@ impl Component for Shown {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let OnePage { page, of_chat, .. } = ctx.props::<OnePage>().clone();
+    let OnePage {
+      number, page, of_chat, ..
+    } = ctx.props::<OnePage>().clone();
     let Some(page) = page else { return Stack::new() };
     let begins = {
       let (page, is_in, of) = (page.clone(), self.is_in.clone(), of_chat.of.clone());
@@ -399,11 +401,11 @@ impl Component for Shown {
     let (presses, turns, begins_to_touch, touches, drops) = (touched(), touched(), touched(), touched(), touched());
     let (types, lets_go) = (touched(), touched());
     let over = ctx.mount_keyed::<OverPage>("over", PageProps(page.clone()));
-    let asks_to_close = ctx.mount_keyed::<AsksToClose>("closing", of_chat.clone());
-    // The next Tab would lead into the page below the question, which keeps all keys.
-    let is_asked_about = !of_chat.of.are_to_be_closed().is_empty();
+    let is_asked_about = of_chat.of.are_to_be_closed().iter().any(|tab| tab.number == number);
+    let asks_to_close = is_asked_about.then(|| ctx.mount_keyed::<AsksToClose>("closing", of_chat.clone()));
     let page = Column::new()
       .id("browser-page")
+      // The next Tab would lead into the page below the question, which keeps all keys.
       .inert(is_asked_about)
       .size(ALL, ALL)
       .on_history_back(steps(|page| page.back()))
@@ -440,7 +442,7 @@ impl Component for Shown {
       )
       .child(ends);
     // Beside the page and not in it: a key for the question is none for the page.
-    Stack::new().size(ALL, ALL).child(page).child(asks_to_close)
+    Stack::new().size(ALL, ALL).child(page).with_children(asks_to_close)
   }
 
   fn on_unmounted(&self) {

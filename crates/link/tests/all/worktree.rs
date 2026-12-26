@@ -175,6 +175,7 @@ fn worktree_stands_with_its_chat_in_the_list() {
     mode: Mode::Write,
     now: Now::Idle,
     ended: None,
+    over_before: 0,
     next_planned: None,
     missed: None,
     agent_has_planned: false,

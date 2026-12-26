@@ -6,8 +6,8 @@ use url::Url;
 
 use crate::turn::Image;
 
-/// A function that reads a page and finds what is to be pressed in it, for a world of its own there: the hidden browser of the
-/// runner and the pages of a window then show an agent the same. Without an argument it is for a hidden page.
+/// The hidden browser of the runner and the pages of a window have the same, so that a page shows an agent the same in both.
+/// Without an argument it is for a hidden page.
 pub const INSIDE: &str = include_str!("pages/inside.js");
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,7 +25,7 @@ pub enum Does {
   /// If it fails or is given up, no page stays open.
   Show(Url),
   /// At once, the oldest first. A page that the person only has in hand for now (they type, have taken it over or are asked) is
-  /// there with its address and `let_in` alone. One that is theirs alone is left out, and nothing says that there is one.
+  /// there with its address, `let_in` and `by_way_of` alone. One that is theirs alone is left out, and nothing says that there is one.
   List,
   Look {
     of: Option<On>,
@@ -121,7 +121,7 @@ pub struct PageNow {
   #[serde(default)]
   pub let_in: bool,
   /// As in [`AllowedPage::site`]: over which other sites it has come here since it was last told of, in this order. Where the
-  /// person has led it is not among them.
+  /// person has led it is among them only if it has gone on from there by itself.
   #[serde(default)]
   pub by_way_of: Vec<String>,
   /// Only what came up while the page was at the allowed site and was not the person's. The rest is not told later either.
