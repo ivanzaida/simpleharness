@@ -137,11 +137,12 @@ impl Component for Browser {
     let (hears, is_in) = (self.of.clone(), self.is_in.clone());
     let (places, keys) = (self.desk.places.clone(), self.desk.keys.clone());
     let begins = move |event: KeyboardEvent| {
-      is_in.store(
-        event.focus_within || hears.keyboard().was_last_in_the_pane(),
-        Ordering::Relaxed,
-      );
-      let is_ours = event.focus_within && !hears.keyboard().is_in_any_part();
+      let keyboard = hears.keyboard();
+      if event.focus_within {
+        keyboard.comes_into_the_pane();
+      }
+      is_in.store(keyboard.was_last_in_the_pane(), Ordering::Relaxed);
+      let is_ours = event.focus_within && !keyboard.is_in_any_part();
       if is_ours && event.key == "F6" && is_plain(&event) && !keys.is_held() {
         event.stop_propagation();
         event.prevent_default();
@@ -158,11 +159,9 @@ impl Component for Browser {
           event.prevent_default();
         }
       });
-    let comes = self.of.clone();
     Column::new()
       .size(ALL, ALL)
       .ref_element(keyboard.pane().clone())
-      .on_focus(move || comes.keyboard().comes_into_the_pane())
       .on_key_down(begins)
       .child(pane(heading).below(holds))
       .child(ends)

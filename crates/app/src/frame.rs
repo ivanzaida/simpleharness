@@ -5,7 +5,7 @@ pub mod title_bar;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::{MouseButton, MouseEvent};
+use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
 use lurq::components::{Column, Row, Stack};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::Alignment;
@@ -153,13 +153,17 @@ impl Component for Middle {
         .flex_shrink(0.0)
         .child(details)
     });
-    let comes_into_the_chat = {
+    let hears = {
       let (pages, chat) = (desk.pages.clone(), chat.clone());
-      move || pages.keyboard_goes_on_in(&chat)
+      move |event: KeyboardEvent| {
+        if event.focus_within {
+          pages.keyboard_goes_on_in(&chat);
+        }
+      }
     };
     let panel = Row::new()
       .id("page")
-      .on_focus(comes_into_the_chat)
+      .on_key_down(hears)
       .flex(1.0)
       .min_width(0.0)
       .height(ALL)
