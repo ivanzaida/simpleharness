@@ -78,7 +78,8 @@ const OFFERS: &str = "<title>Offers</title><script>location='/file';\
 const SLOW: &str = "<title>Slow</title><body><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{})</script>\
   <img src=/late>";
 const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
-  <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault()</script>";
+  <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault();\
+  onkeydown=e=>{if(e.key==='Enter')alert('Again?')}</script>";
 const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(prefers-color-scheme: dark)');\
   const says=()=>document.title=dark.matches?'Dark':'Light';says();dark.onchange=says</script>";
 const LINKS: &str = "<title>Links</title><body style='margin:0'>\

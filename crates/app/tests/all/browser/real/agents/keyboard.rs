@@ -172,8 +172,15 @@ fn browser_real_agent_does_not_leave_a_page_that_asks_first() {
   assert!(!real.own.screen.is_there("browser-asks"));
   assert!(!real.page().loads().get_untracked());
 
+  // It was not left, so what it asks from now on is asked.
+  real.presses(100.0, 20.0);
+  real.own.screen.key("Enter");
+  let asks = |real: &mut Real<'_>| real.own.screen.is_there("browser-asks");
+  real.until("the page says something", asks);
+  real.own.screen.click("browser-asks-main");
+  real.until("it has its answer", |real| !asks(real));
   real.own.screen.click("browser-reload");
-  real.until("the person is asked", |real| real.own.screen.is_there("browser-asks"));
+  real.until("the person is asked", asks);
   assert_eq!(real.page().asks().get_untracked().unwrap().asks, Question::Leave);
   drop(real);
 }
