@@ -93,6 +93,7 @@ fn worktrees_a_message_that_was_missed_waits_in_its_row() {
     assert!(screen.is_there(&format!("{missed}-send")));
     if every.is_some() {
       row(&mut screen, "every day at 9:00, next tomorrow");
+      screen.picture("worktree-message-missed");
     }
   }
 }

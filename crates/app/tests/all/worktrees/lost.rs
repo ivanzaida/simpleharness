@@ -373,6 +373,7 @@ fn worktrees_a_chat_waits_until_somebody_has_looked() {
     screen.wait(SECOND);
     screen.awaits("Looking at what would be lost");
     says_only_what_is_sure(&screen);
+    screen.picture("delete-chat-while-somebody-looks");
     assert_eq!(deleted(&stage), []);
     looks.go();
     screen.until("the answer is there", |screen| {
@@ -486,6 +487,7 @@ fn worktrees_the_question_names_the_chats_that_lose_the_folder_as_well() {
     });
     screen.awaits_id("remove-worktree");
     screen.until(expected, |screen| says(screen, "remove-worktree").contains(expected));
+    screen.picture("remove-worktree-of-several-chats");
     screen.key("Esc");
     screen.settle();
     stage.change(|world| {

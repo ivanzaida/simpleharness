@@ -328,6 +328,7 @@ fn worktrees_the_time_that_one_takes_is_not_begun_anew() {
     "Making a worktree for this chat",
     "this window does not know since when"
   );
+  another.picture("worktree-made-since-nobody-knows-when");
 }
 
 #[test]
