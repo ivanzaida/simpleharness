@@ -528,6 +528,8 @@ fn command_menu_takes_back_a_choice_at_once() {
 fn command_menu_tells_what_each_edit_has_touched() {
   let writes = Writes::new("");
   let mut screen = writes.screen();
+  // lurq ends a step of undo after a pause of real time, which a busy computer can make long enough on its own.
+  screen.app().set_typing_undo_pause(None);
   let edits = |does: &mut dyn FnMut(&mut Settled), screen: &mut Settled| {
     does(screen);
     writes.edited()
