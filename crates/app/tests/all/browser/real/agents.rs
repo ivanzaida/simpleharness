@@ -8,12 +8,13 @@ use simpleharness::place::Pane;
 use simpleharness::web::agent::hands::REST;
 use simpleharness::web::{Act, Aim, NotDone, Page, Reading, What};
 use simpleharness_link::messages::News;
-use simpleharness_link::pages::{Does, Happened, On, PageAnswer, PageNow, Refused, Said, Shot, WhyNot};
+use simpleharness_link::pages::{Does, Happened, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot};
 use tokio::runtime::{Builder, Runtime};
 use url::Url;
 
 use super::{Folder, PATIENCE, front, has_ended, one_at_a_time};
 use crate::browser::agents::Beside;
+use crate::browser::keyboard::TEXT;
 use crate::browser::site::Site;
 use crate::support::conversation::who;
 use crate::support::scene::{CSV, codex};
@@ -121,13 +122,15 @@ impl<'s> Real<'s> {
       Does::Picture(Shot::InSight),
       Does::Picture(Shot::Whole),
       Does::Scroll { right: 0.0, down: 1.0 },
-      Does::Choose {
-        on: text("nothing that is there"),
-        choice: "a".into(),
-      },
     ] {
       all.push(format!("{:?}", self.does(does)));
     }
+    self.own.screen.click(TEXT);
+    let choose = Does::Choose {
+      on: text("nothing that is there"),
+      choice: "a".into(),
+    };
+    all.push(format!("{:?}", self.does(choose)));
     let listed = self.own.asks(&who("Codex"), None, Does::List);
     all.push(format!("{:?}", self.own.answers(listed)));
     all.join("\n")
@@ -389,6 +392,7 @@ fn browser_real_agent_never_gets_what_you_type_for_nobody_else() {
     );
   }
 
+  real.own.screen.click(TEXT);
   // An agent knows what it has written itself.
   real.is_done(Does::Fill {
     on: On::Number(1),

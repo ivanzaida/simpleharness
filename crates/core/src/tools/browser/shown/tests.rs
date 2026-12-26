@@ -1106,6 +1106,62 @@ async fn question_in_a_page(chat: &mut Chat) -> Asked<AskedInPage, bool> {
 }
 
 #[tokio::test]
+async fn browser_pane_asks_in_the_chat_as_long_as_a_page_waits_for_the_person() {
+  let answer = "The page has a question for you. Codex goes on once you have answered it.";
+  let leave = "You are still in the page. Codex goes on once you click somewhere else, such as into the chat.";
+  let (mut chat, mut window) = Chat::with_a_page(Mode::Write).await;
+  let calls = chat.calls(json!([[1, "click", [12]], [1, "problems", []]]));
+  let call = window.is_asked().await.call;
+  window.waits(call, true).await;
+  window.waits(call, false).await;
+  chat.nobody_is_asked();
+
+  window.waits_until(call, PersonHas::LeftThePage).await;
+  let mut left = question_in_a_page(&mut chat).await;
+  window.waits_until(call, PersonHas::AnsweredThePage).await;
+  let answered = question_in_a_page(&mut chat).await;
+  soon(left.withdrawn()).await;
+  for (asked, words) in [(&left, leave), (&answered, answer)] {
+    let expected = AskedInPage {
+      call,
+      site: "http://localhost:8080".into(),
+      words: words.into(),
+    };
+    assert_eq!((&asked.what, &*asked.who.agent), (&expected, "Codex"));
+  }
+  // It is still the page that has to be answered.
+  answered.answer(true);
+  window.waits_until(call, PersonHas::LeftThePage).await;
+  let mut left = question_in_a_page(&mut chat).await;
+  window.waits(call, false).await;
+  soon(left.withdrawn()).await;
+  window.says(call, done(HOME)).await;
+  let call = window.is_asked().await.call;
+  window.waits_until(call, PersonHas::AnsweredThePage).await;
+  let mut answered = question_in_a_page(&mut chat).await;
+  window.says(call, done(HOME)).await;
+  soon(answered.withdrawn()).await;
+  assert_eq!(
+    said(calls).await,
+    ["null", "[]", &format!("{AT_HOME}\n{PERSON_HAD_IT}")]
+  );
+}
+
+#[tokio::test]
+async fn browser_pane_asks_in_the_chat_when_a_page_that_has_just_come_waits_for_the_person() {
+  let mut chat = Chat::new(Mode::Write);
+  let mut window = chat.window().await;
+  let calls = chat.calls(json!([[null, "show", [HOME]]]));
+  let call = window.is_asked().await.call;
+  window.waits_until(call, PersonHas::AnsweredThePage).await;
+  let mut asked = question_in_a_page(&mut chat).await;
+  assert_eq!(asked.what.site, "http://localhost:8080");
+  drop(calls);
+  soon(asked.withdrawn()).await;
+  assert_eq!(window.hears().await, News::LeavePage(call));
+}
+
+#[tokio::test]
 async fn browser_pane_asks_the_person_for_one_agent_after_the_other() {
   let (mut chat, mut window, call, question, first) = asks_the_person().await;
   let ask = json!([[null, "shown", []], [1, "ask", ["And the other one?"]]]);

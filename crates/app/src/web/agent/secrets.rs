@@ -15,8 +15,7 @@ const TELLING: usize = 24;
 const MOST: usize = 200;
 const INSTEAD: &str = "***";
 
-/// What the person has typed in fields for a password or a code. It is kept for as long as the page is open, for the next page
-/// can have it in its address, and nothing of it leaves the window.
+/// It is kept for as long as the page is open, for the next page can have it in its address.
 #[derive(Default)]
 pub struct Secrets(Mutex<VecDeque<Secret>>);
 
@@ -130,7 +129,6 @@ impl Secrets {
   }
 }
 
-/// In a text, as `look` quotes it, in the address of a form and in that of a script.
 fn ways_to_write(value: &str) -> Vec<String> {
   let flat = value.split_whitespace().collect::<Vec<_>>().join(" ");
   let quoted = |text: &str| {

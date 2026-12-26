@@ -1,10 +1,8 @@
 use simpleharness_ui::browser::Question;
 
 use super::*;
-use crate::browser::keyboard::TEXT;
 
 impl Real<'_> {
-  /// The person writes a letter each time that the window goes on, until the agent has its answer.
   fn does_while_they_write(&mut self, does: Does, written: &mut String) -> PageAnswer {
     let site = self.site.clone();
     let call = self.own.asks(&who("Codex"), Some((self.number, &site)), does);
@@ -18,6 +16,12 @@ impl Real<'_> {
       thread::sleep(Duration::from_millis(15));
     }
     self.own.answer(call).unwrap()
+  }
+
+  /// lurq_browser waits as well, by a clock of its own.
+  fn thinks(&mut self) {
+    self.own.screen.wait(REST);
+    self.waits(REST);
   }
 
   fn waits(&mut self, time: Duration) {
@@ -104,10 +108,9 @@ fn browser_real_agent_opens_nothing_with_a_press_that_would_take_your_keys() {
         || real.own.tabs() > 1
         || real.own.screen.asked_for_a_file().is_some()
     };
-    // The person is in the page and thinks. lurq_browser waits as well, by a clock of its own.
-    real.presses(100.0, 20.0);
-    real.own.screen.wait(REST);
-    real.waits(REST);
+    // Beside all that takes letters.
+    real.presses(100.0, 300.0);
+    real.thinks();
     let began = Instant::now();
     real.is_done(click("Later"));
     assert!(began.elapsed() < Duration::from_millis(3500), "it is over before that");
@@ -154,7 +157,7 @@ fn browser_real_agent_does_not_leave_a_page_that_asks_first() {
   let mut real = Real::shows(&stage, &folder, &site.page("/leaves"));
   real.presses(100.0, 20.0);
   real.types("Harbour");
-  real.own.screen.wait(REST);
+  real.own.screen.click(TEXT);
   let press = |keys: &str| Does::Press {
     on: None,
     keys: keys.into(),
@@ -182,5 +185,97 @@ fn browser_real_agent_does_not_leave_a_page_that_asks_first() {
   real.own.screen.click("browser-reload");
   real.until("the person is asked", asks);
   assert_eq!(real.page().asks().get_untracked().unwrap().asks, Question::Leave);
+  drop(real);
+}
+
+#[test]
+fn browser_real_agent_leaves_you_the_password_that_you_are_writing() {
+  let _one = one_at_a_time();
+  let (site, folder) = (Site::new(), Folder::new());
+  let fill = Does::Fill {
+    on: On::Number(2),
+    text: "Ada".into(),
+  };
+  let press = Does::Press {
+    on: None,
+    keys: "Backspace".into(),
+  };
+  let sends = |real: &mut Real<'_>| {
+    let looked = real.look();
+    assert!(looked.contains("filled") && !looked.contains("7731"), "{looked}");
+    real.own.screen.key("Enter");
+    let address = |real: &Real<'_>| real.page().address().get_untracked();
+    real.until("it is sent", |real| address(real).contains("word="));
+    assert!(address(real).ends_with(&format!("word={SECRET}")), "{}", address(real));
+  };
+
+  let stage = super::super::super::stage();
+  let mut real = Real::shows(&stage, &folder, &site.page("/leaky"));
+  let looked = real.look();
+  assert!(looked.contains(r#"[2 text field "Name" empty]"#), "{looked}");
+  real.presses(60.0, 40.0);
+  real.types("Sker");
+  real.thinks();
+  let own = real.site.clone();
+  let calls = [fill.clone(), press, click("Name")];
+  let calls = calls.map(|does| real.own.asks(&who("Codex"), Some((real.number, &own)), does));
+  for call in calls {
+    real.until("it waits until the person has left the field", |real| {
+      real.own.screen.wait(Duration::from_millis(100));
+      real.own.waits_until(call) == Some(PersonHas::LeftThePage)
+    });
+  }
+  real.thinks();
+  real.types("ry-7731");
+  assert!(calls.iter().all(|call| real.own.answer(*call).is_none()));
+  assert!(real.look().contains(r#"text field "Name" empty"#));
+  sends(&mut real);
+  let answers = calls.map(|call| format!("{:?}", real.own.answers(call))).concat();
+  assert!(!answers.contains("7731"), "{answers}");
+  drop(real);
+
+  let stage = super::super::super::stage();
+  let mut real = Real::shows(&stage, &folder, &site.page("/leaky"));
+  real.look();
+  real.presses(60.0, 40.0);
+  real.types("Sker");
+  real.own.screen.click(TEXT);
+  real.is_done(fill);
+  real.own.screen.key("F6");
+  real.rests();
+  real.types("ry-7731");
+  assert!(real.look().contains(r#"text field "Name" = "Ada""#));
+  sends(&mut real);
+  drop(real);
+  has_ended(folder.path());
+}
+
+#[test]
+fn browser_real_page_says_whether_you_write_in_it() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::super::stage(), Site::new(), Folder::new());
+  let port = site.address().rsplit_once(':').unwrap().1.to_owned();
+  let mut real = Real::shows(&stage, &folder, &site.page(&format!("/fields?localhost:{port}")));
+  let runtime = runtime();
+  let is_in_a_field = |real: &Real<'_>| runtime.block_on(real.page().has_focus_in_a_field()).unwrap();
+  assert!(!is_in_a_field(&real));
+  for (place, (what, takes_letters)) in [
+    ("a line", true),
+    ("lines", true),
+    ("a text that can be edited", true),
+    ("something closed", true),
+    ("a frame", true),
+    ("a frame of another site", true),
+    ("a checkbox", false),
+    ("a button", false),
+    ("a line that cannot be changed", false),
+    ("words", false),
+  ]
+  .into_iter()
+  .enumerate()
+  {
+    real.presses(30.0, 50.0 * place as f32 + 20.0);
+    assert_eq!(is_in_a_field(&real), takes_letters, "{what}");
+  }
   drop(real);
 }

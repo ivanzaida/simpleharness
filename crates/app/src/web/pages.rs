@@ -853,7 +853,7 @@ impl Pages {
     let site = page.address().with_untracked(|address| site_of(address));
     let shared = match (shares, whose, site) {
       (false, ..) | (true, Whose::Yours, None) => Shared::Not,
-      (true, Whose::Yours, Some(site)) => Shared::WithAt(site),
+      (true, Whose::Yours, Some(site)) => Shared::OnlyAt(site),
       (true, ..) => Shared::With,
     };
     page.hands().shares(shared);

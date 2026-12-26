@@ -38,7 +38,15 @@ const WELCOME: &str = "<title>Welcome, Kim</title><body>\
 const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
   <script>onclick=()=>{while(true);}</script>";
 const LEAKY: &str = "<title>Leaky</title><body style='margin:0'><form action=/leaky>\
-  <input name=word type=password aria-label=Password style='position:absolute;left:0;top:20px;width:200px;height:40px'></form>";
+  <input name=word type=password aria-label=Password style='position:absolute;left:0;top:20px;width:200px;height:40px'></form>\
+  <input aria-label=Name style='position:absolute;left:0;top:80px;width:200px;height:40px'>";
+const FIELDS: &str = "<title>Fields</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}\
+  iframe{border:0}</style><input style='top:0'><textarea style='top:50px'></textarea><div contenteditable style='top:100px'>\
+  </div><x-field id=closed style='top:150px'></x-field><iframe style='top:200px' srcdoc='<input>'></iframe>\
+  <iframe id=other style='top:250px'></iframe><input type=checkbox style='top:300px'><button style='top:350px'>Button</button>\
+  <input readonly style='top:400px' value=Harbour><p style='top:450px;margin:0'>Words</p><script>\
+  closed.attachShadow({mode:'closed'}).innerHTML='<input style=\"width:190px;height:30px\">';\
+  other.src=`http://${location.search.slice(1)}/leaky`</script>";
 const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box style='width:200px;height:60px'></div><script>\
   box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"width:200px;height:60px\">'</script>";
 const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button style='width:200px;height:60px' \
@@ -217,6 +225,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/asks" => ("200 OK", include_str!("asks.html").to_owned()),
     "/import" => ("200 OK", include_str!("agents.html").to_owned()),
     "/leaky" => ("200 OK", LEAKY.to_owned()),
+    "/fields" => ("200 OK", FIELDS.to_owned()),
     "/closed" => ("200 OK", CLOSED.to_owned()),
     "/presses" => ("200 OK", PRESSES.to_owned()),
     "/way" | "/around" => {

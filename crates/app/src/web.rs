@@ -120,7 +120,7 @@ pub trait Page: Send + Sync {
 
   fn remembers_the_focus(&self) -> Working<()>;
 
-  /// To the field that it was in when it was last remembered, and nowhere if it was in none.
+  /// Nowhere if it was in no field when it was last remembered.
   fn leads_the_focus_back(&self);
 }
 

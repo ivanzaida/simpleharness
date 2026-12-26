@@ -12,7 +12,9 @@ use simpleharness::web::rules::Whose;
 use simpleharness::web::{Act, Missing, NotDone, Page, Spot};
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply};
 use simpleharness_link::messages::{Ask, News, TakenOut, With};
-use simpleharness_link::pages::{AllowedPage, Does, Happened, On, PageAnswer, PageNow, Refused, Said, Shot, WhyNot};
+use simpleharness_link::pages::{
+  AllowedPage, Does, Happened, On, PageAnswer, PageNow, PersonHas, Refused, Said, Shot, WhyNot,
+};
 use simpleharness_link::question::{AskedInPage, Who};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::browser::At;
@@ -30,9 +32,9 @@ use crate::support::window::Window;
 const IMPORT: &str = "http://localhost:8080/import";
 const OFFICE: &str = "https://harbour-office.example/sign-in";
 const WORDS: &str = "Please sign in to the harbour office. Then I can look up your berths.";
+const GOES_ON: &str = "Codex goes on once you have done that.";
 const PATIENCE: Duration = Duration::from_secs(40);
-/// Longer than any glide.
-const GLIDE: Duration = Duration::from_millis(500);
+const LONGER_THAN_A_GLIDE: Duration = Duration::from_millis(500);
 
 fn url(address: &str) -> Url {
   Url::parse(address).unwrap()
@@ -178,6 +180,33 @@ impl<'s> Beside<'s> {
     })
   }
 
+  pub fn waits_until(&self, call: u64) -> Option<PersonHas> {
+    let waits = self.screen.stage.asked(|ask| match ask {
+      Ask::PageWaits { call: own, until, .. } if *own == call => Some(*until),
+      _ => None,
+    });
+    waits.last().copied().flatten()
+  }
+
+  #[track_caller]
+  fn is_told_that_it_waits_until(&mut self, call: u64, has: PersonHas) -> u64 {
+    self.screen.until("the chat is told", |screen| {
+      screen.wait(Duration::from_millis(100));
+      let is_it =
+        |ask: &Ask| matches!(ask, Ask::PageWaits { call: own, until, .. } if *own == call && *until == Some(has));
+      screen.stage.asked(|ask| is_it(ask).then_some(())).len() == 1
+    });
+    let asked = AskedInPage {
+      call,
+      site: "http://localhost:8080".into(),
+      words: GOES_ON.into(),
+    };
+    let stage = self.screen.stage;
+    let question = stage.chat(CSV, |chat| chat.asks(who("Codex"), Question::InPage(asked)));
+    self.screen.settle();
+    question
+  }
+
   #[track_caller]
   pub fn waits_for_the_person(&mut self, call: u64) {
     self.screen.until("it waits for the person", |screen| {
@@ -213,7 +242,6 @@ impl<'s> Beside<'s> {
     self.screen.settle();
   }
 
-  /// In the chat, as the runner does it once the window says that the words are there.
   fn asks_the_person(&mut self, page: (u64, &str), words: &str) -> (u64, u64) {
     let call = self.asks(&who("Codex"), Some(page), Does::Ask(words.to_owned()));
     self.waits_for_the_person(call);
@@ -245,7 +273,7 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
   assert!(matches!(page.whose, Whose::AnAgents(_)));
   window.does((number, IMPORT), click(30)).unwrap();
   assert_eq!(page.take_done(), [pressed(30)]);
-  window.screen.wait(GLIDE);
+  window.screen.wait(LONGER_THAN_A_GLIDE);
   let screen = &mut window.screen;
   assert!(screen.shows("Codex") && screen.shows("is using this page"));
   assert!(screen.shows("You and agents"));
@@ -322,7 +350,6 @@ fn browser_agent_moves_its_cursor_there_before_it_presses() {
   window.does((number, IMPORT), scrolls).unwrap();
   assert_eq!(cursor(&page).unwrap().0, marks::Does::Scrolls);
 
-  // With the animations of Windows off nothing glides, and nobody waits for it.
   page.take_done();
   window.screen.reduce_motion();
   window.screen.settle();
@@ -344,7 +371,7 @@ fn browser_agent_starts_anew_when_the_person_presses_while_the_cursor_glides() {
   window.screen.until("it glides", |_| glides(&page));
   window.screen.click("played-page");
   window.waits_for_the_person(call);
-  window.screen.wait(GLIDE);
+  window.screen.wait(LONGER_THAN_A_GLIDE);
   window.has_no_answer(call);
   assert_eq!(page.take_done(), []);
   assert!(window.screen.shows("waits while you use this page"));
@@ -627,7 +654,6 @@ fn browser_agent_does_nothing_at_another_site_than_the_allowed_one() {
 
   let now = done(window.does((number, other), click(3)));
   assert_eq!((&*now.title, &*now.by_way_of), ("Admin", &[][..]));
-  // Where the person has led it nobody has to be asked about.
   window.screen.click("played-page");
   page.goes_by_itself_to("https://far.example/");
   page.goes_by_itself_to(IMPORT);
@@ -876,7 +902,6 @@ fn browser_agent_is_not_told_of_a_page_that_is_only_yours() {
   let now = done(window.does((number, at), click(3)));
   assert!(now.let_in);
 
-  // An agent cannot take it elsewhere, and once it goes there by itself the agents are out.
   page.goes_by_itself_to("https://harbour-office.example/berths?month=1");
   assert!(page.hands().is_shared());
   let call = window.asks(&who("Codex"), Some((number, at)), look());
@@ -911,7 +936,6 @@ fn browser_agent_is_put_out_by_the_switch_in_the_middle_of_an_act() {
   assert_eq!(page.take_done(), []);
   assert!(!window.screen.is_there("browser-agent"));
 
-  // The person can change their mind, and the page is one that the agent has opened still.
   window.screen.click("browser-who");
   window.screen.click("browser-you-and-agents");
   window.does((number, IMPORT), click(3)).unwrap();
@@ -937,7 +961,6 @@ fn browser_agent_opens_pages_without_taking_yours_from_you() {
   assert_eq!(window.screen.value("browser-address"), "harbour-office.example");
   assert_eq!(window.screen.focus(), focus);
   assert_eq!(window.screen.ids("browser-tab-").len(), 2);
-  // Once nobody is there, the next one comes to the front.
   window.screen.click("message-text");
   window.screen.wait(REST);
   window.shows("http://localhost:3000/", &who("Codex"));
@@ -969,7 +992,6 @@ fn browser_agent_works_on_in_a_page_that_nobody_looks_at() {
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   window.screen.click("close-browser");
   window.screen.settle();
-  // The agent uses it, so the pane asks first.
   assert!(window.screen.is_there("browser-in-use"));
   window.screen.click("browser-keep-open");
   window.ends_the_turn();
@@ -1093,14 +1115,13 @@ fn browser_agent_that_uses_a_page_is_asked_about_before_it_closes() {
   let (mut window, page, number) = Beside::with_a_page_of_codex(&stage, IMPORT);
   window.does((number, IMPORT), click(30)).unwrap();
   page.take_done();
-  window.screen.wait(GLIDE);
+  window.screen.wait(LONGER_THAN_A_GLIDE);
   window.screen.click("close-browser");
   window.screen.settle();
   let screen = &mut window.screen;
   assert!(screen.shows("Codex is using this page."));
   assert_eq!(screen.focus().as_deref(), Some("browser-keep-open"));
   screen.picture("browser-close-while-in-use");
-  // The agent works on meanwhile, and a key for the question is none for the page.
   window.does((number, IMPORT), click(3)).unwrap();
   assert_eq!(
     (page.take_done(), window.waits(window.last)),
@@ -1310,7 +1331,6 @@ fn browser_agent_box_is_one_for_all_pages_in_use() {
   let left: Vec<_> = stage.web().pages().iter().map(|page| page.whose.clone()).collect();
   assert_eq!(left, [Whose::Yours], "the others stay on the card");
 
-  // With the cross of its tab only that one is meant.
   let (_, one) = window.shows(IMPORT, &who("Codex"));
   window.shows("http://localhost:3000/", &who("Codex"));
   let tabs = window.screen.ids("browser-close-");

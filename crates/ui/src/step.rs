@@ -140,7 +140,6 @@ impl Step {
     self
   }
 
-  /// While it runs. What the person takes for something is not counted.
   pub fn untimed(mut self) -> Self {
     self.line.is_untimed = true;
     self

@@ -763,8 +763,13 @@ is drawn on the page `Side Pane`.
 - An agent in a page waits while you click, type or scroll there, and for two seconds after it, and as long as the page asks you
   something or has a menu or a list of yours open. "Take over" puts it out until you give the page back. Meanwhile it neither does nor
   reads anything there.
-- No agent takes the keyboard from you. While it does something in a page, what the page asks is refused and told to it. A list, a file
-  dialog or a window that a page opens later, after a press of an agent, is not opened either.
+- No agent takes the keyboard from you. While you have it in a field of a page or in its address, whatever would lead it away waits until
+  you have left that place, also if you pause: a press, a key, a text, closing the page. An agent can still look and scroll. If you come
+  back with F6, you are in the field that you had left, wherever an agent has been since.
+- While an agent does something in a page, what the page asks is refused and told to it. A list, a file dialog or a window that a page
+  opens later, after a press of an agent, is not opened either.
+- When an agent waits in a page for something that only you can end, the chat says so after a moment as with any question, with the dot
+  and the notice of Windows: a question of the page itself comes into sight, or you still have the keyboard there.
 - What you type into a field for a password or a code gets to no agent, however readable the page makes it. While something stands in
   such a field, an agent gets no picture of it.
 - A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there

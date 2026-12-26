@@ -363,7 +363,7 @@ impl Work {
       Takes::Nothing => false,
       Takes::ThePage if is_in(|keyboard| keyboard.is_in(Part::Address)) => true,
       Takes::TheFocus | Takes::ThePage => {
-        let is_theirs = at.hands.has_the_persons_focus() && is_in(Keyboard::is_with_the_page);
+        let is_theirs = at.hands.has_the_focus_where_the_person_left_it() && is_in(Keyboard::is_with_the_page);
         // Of one that does not say it nothing else comes either.
         is_theirs && is_missing(&*at.page).is_none() && at.page.has_focus_in_a_field().await.unwrap_or(false)
       }
@@ -517,12 +517,12 @@ impl Work {
       if self.would_take_it_from_the_person(at, plan.takes).await {
         return Ok(Tried::PersonCame);
       }
-      if hands.has_the_persons_focus()
+      if hands.has_the_focus_where_the_person_left_it()
         && let Err(why) = page.remembers_the_focus().await
       {
         return self.not_done(at, why).await;
       }
-      if !hands.takes_the_focus(free) {
+      if !hands.takes_the_focus_if_still_free(free) {
         return Ok(Tried::PersonCame);
       }
     }

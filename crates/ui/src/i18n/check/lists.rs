@@ -1,4 +1,3 @@
-/// What a model reads, which is English whatever language the window has, and what is called in a page.
 pub(super) const FOR_NO_PERSON: &[&str] = &["app/src/web/agent/words.rs", "app/src/web/system/inside.rs"];
 
 pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[

@@ -1,5 +1,3 @@
-//! What a model reads, so all of it is in English, whatever language the window has.
-
 use serde_json::Value;
 
 use crate::web::Missing;

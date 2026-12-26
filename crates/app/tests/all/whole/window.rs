@@ -59,12 +59,12 @@ impl Window {
     (own, played.expect("it was just made"))
   }
 
-  /// With a real browser, which draws only in a window.
   pub fn browsing(computer: &Computer, folder: &Path) -> Self {
     let clock = Self::clock();
     let mut own = Self::with(computer, Hands::Mouse, clock.clone(), |runtime| {
       Arc::new(Browser::new(folder.to_owned(), clock, words().clone(), runtime))
     });
+    // A real browser draws nowhere else.
     own.screen.has_a_window();
     own
   }

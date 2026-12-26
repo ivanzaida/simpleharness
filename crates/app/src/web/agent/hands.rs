@@ -31,7 +31,7 @@ pub struct Hands {
   last_touch: Mutex<Option<Duration>>,
   is_watched: AtomicBool,
   were_an_agents_last: AtomicBool,
-  has_the_persons_focus: AtomicBool,
+  an_agent_has_led_the_focus_away: AtomicBool,
   acting: Mutex<Option<u64>>,
   trace: Mutex<Trace>,
   pub secrets: Secrets,
@@ -63,8 +63,7 @@ pub struct Asks {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shared {
   With,
-  /// One of the person, for the site where it was when they let agents in.
-  WithAt(String),
+  OnlyAt(String),
   Not,
 }
 
@@ -218,7 +217,7 @@ impl Hands {
       last_touch: Mutex::default(),
       is_watched: AtomicBool::new(false),
       were_an_agents_last: AtomicBool::new(false),
-      has_the_persons_focus: AtomicBool::new(false),
+      an_agent_has_led_the_focus_away: AtomicBool::new(false),
       acting: Mutex::default(),
       trace: Mutex::new(trace),
       secrets: Secrets::default(),
@@ -278,7 +277,7 @@ impl Hands {
     lock(&self.trace)
   }
 
-  /// With each press, key and turn of the wheel, on the thread that hands it to the page.
+  /// On the thread that hands a key to the page, so it must not wait.
   pub fn is_touched(&self) {
     self.is_used(|own| own.were_an_agents_last.store(false, Ordering::Relaxed));
   }
@@ -286,14 +285,15 @@ impl Hands {
   pub fn is_pressed_or_written_in(&self) {
     self.is_used(|own| {
       own.were_an_agents_last.store(false, Ordering::Relaxed);
-      own.has_the_persons_focus.store(true, Ordering::Relaxed);
+      own.an_agent_has_led_the_focus_away.store(false, Ordering::Relaxed);
     });
   }
 
-  /// What a press of an agent opens is still not for the person then. Says whether an agent has moved the focus since they were
-  /// there.
-  pub fn is_come_to_with_the_keyboard(&self) -> bool {
-    self.is_used(|own| !own.has_the_persons_focus.swap(true, Ordering::Relaxed))
+  /// What a press of an agent opens is still not for the person then.
+  pub fn is_come_to_with_the_keyboard(&self, leads_the_focus_back: impl FnOnce()) {
+    if self.is_used(|own| own.an_agent_has_led_the_focus_away.swap(false, Ordering::Relaxed)) {
+      leads_the_focus_back();
+    }
   }
 
   fn is_used<T>(&self, notes: impl FnOnce(&Self) -> T) -> T {
@@ -316,16 +316,15 @@ impl Hands {
     self.wakes_who_waits();
   }
 
-  pub fn has_the_persons_focus(&self) -> bool {
-    self.has_the_persons_focus.load(Ordering::Relaxed)
+  pub fn has_the_focus_where_the_person_left_it(&self) -> bool {
+    !self.an_agent_has_led_the_focus_away.load(Ordering::Relaxed)
   }
 
-  /// `false` if they have come since. Then it is still where they have left it.
-  pub fn takes_the_focus(&self, free: Free) -> bool {
+  pub fn takes_the_focus_if_still_free(&self, free: Free) -> bool {
     let _no_touch_meanwhile = lock(&self.last_touch);
     let is_free = self.is_still_free(free);
     if is_free {
-      self.has_the_persons_focus.store(false, Ordering::Relaxed);
+      self.an_agent_has_led_the_focus_away.store(true, Ordering::Relaxed);
     }
     is_free
   }
@@ -398,13 +397,13 @@ impl Hands {
   pub fn is_shared_at(&self, address: &str) -> bool {
     self.truth.look(|kept| match &kept.shared {
       Shared::With => true,
-      Shared::WithAt(own) => site_of(address).as_ref() == Some(own),
+      Shared::OnlyAt(own) => site_of(address).as_ref() == Some(own),
       Shared::Not => false,
     })
   }
 
   pub fn is_let_in(&self) -> bool {
-    self.truth.look(|kept| matches!(kept.shared, Shared::WithAt(_)))
+    self.truth.look(|kept| matches!(kept.shared, Shared::OnlyAt(_)))
   }
 
   pub fn is_closed(&self) {
@@ -420,7 +419,7 @@ impl Hands {
   pub fn may_go_to(&self, address: &str) -> bool {
     let Some(site) = site_of(address) else { return true };
     let is_kept = self.truth.look(|kept| match &kept.shared {
-      Shared::WithAt(own) => *own != site,
+      Shared::OnlyAt(own) => *own != site,
       _ => false,
     });
     if is_kept {

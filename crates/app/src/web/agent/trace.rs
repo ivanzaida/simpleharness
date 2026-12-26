@@ -4,7 +4,6 @@ use simpleharness_link::pages::{Happened, Problem, Refused};
 use simpleharness_ui::words::is_on_this_pc;
 use url::Url;
 
-/// As many as an answer has room for.
 const MOST_PROBLEMS: usize = 50;
 const LONGEST_PROBLEM: usize = 500;
 const MOST_HAPPENED: usize = 20;
@@ -21,7 +20,7 @@ pub struct Trace {
   happened: Vec<Happened>,
 }
 
-/// As in `https://example.com`, or `None` for what is on no site of the web.
+/// `None` for what is on no site of the web, such as `about:blank`.
 pub fn site_of(address: &str) -> Option<String> {
   let url = Url::parse(address).ok()?;
   matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())

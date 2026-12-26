@@ -78,7 +78,7 @@ struct Known {
   may_have_moved: bool,
   /// Also by way of other sites of this computer, as long as nobody has allowed one of them.
   comes_from_the_web: bool,
-  /// On its way from the site that was allowed to where it is now. Nobody was asked about these yet.
+  /// Nobody was asked about these yet.
   came_over: Vec<OnTheWay>,
   /// Agents may be in it as long as it stays at this site. `None` if nobody was asked yet.
   allowed: Option<Url>,

@@ -486,7 +486,6 @@ fn listens(page: &WebPage, hands: &Arc<Hands>) {
   });
 }
 
-/// For each frame that has a document of its own, as it comes.
 pub fn hears_what_is_typed(page: &WebPage, frame: &str) {
   let (of, world) = (page.clone(), json!({"frameId": frame, "worldName": WORLD}));
   page.cdp("Page.createIsolatedWorld", world).then(move |made| {

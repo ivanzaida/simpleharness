@@ -72,6 +72,7 @@ pub struct PlayedPage {
   stirs: watch::Sender<bool>,
   finds: Mutex<Option<NotDone>>,
   has_focus_in_a_field: Arc<AtomicBool>,
+  led: Mutex<Vec<&'static str>>,
 }
 
 /// `None` for one with the number 0, which no page has.
@@ -166,6 +167,7 @@ impl Played {
       stirs: watch::Sender::new(self.new_ones_stir.load(Ordering::Relaxed)),
       finds: Mutex::default(),
       has_focus_in_a_field: Arc::default(),
+      led: Mutex::default(),
     });
     page.hands.is_at(address);
     lock(&self.pages).push(Arc::downgrade(&page));
@@ -230,9 +232,12 @@ impl PlayedPage {
     *lock(&self.finds) = why;
   }
 
-  /// As a press in the page of a real browser does, whoever has heard of it.
   pub fn is_pressed_by_the_person(&self) {
     self.hands.is_pressed_or_written_in();
+  }
+
+  pub fn take_what_became_of_the_focus(&self) -> Vec<&'static str> {
+    std::mem::take(&mut lock(&self.led))
   }
 
   pub fn has_the_focus_in_a_field(&self, is_in_a_field: bool) {
@@ -568,11 +573,11 @@ impl Page for PlayedPage {
   }
 
   fn remembers_the_focus(&self) -> Working<()> {
-    self.is_asked("remember the focus");
+    lock(&self.led).push("remembered");
     Box::pin(async { Ok(()) })
   }
 
   fn leads_the_focus_back(&self) {
-    self.is_asked("lead the focus back");
+    lock(&self.led).push("led back");
   }
 }

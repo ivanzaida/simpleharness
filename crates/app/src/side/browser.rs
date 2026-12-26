@@ -581,9 +581,9 @@ impl Component for Sight {
         of.keyboard().comes_into(Part::View);
         of.keyboard().is_in_the_address_of(number, false);
         page.has_the_keyboard(true);
-        if page.hands().is_come_to_with_the_keyboard() {
-          page.leads_the_focus_back();
-        }
+        page
+          .hands()
+          .is_come_to_with_the_keyboard(|| page.leads_the_focus_back());
       }
     };
     let leaves = {
