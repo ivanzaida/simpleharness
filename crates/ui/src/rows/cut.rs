@@ -89,6 +89,29 @@ impl Cut {
     self.tip = tip;
     self
   }
+
+  pub(crate) fn drawn(&self, element: &ElementRef) -> Row {
+    let mut text = Text::new(&self.text)
+      .variant(self.of)
+      .nowrap()
+      .text_overflow(self.cuts)
+      .min_width(0.0)
+      .flex_shrink(1.0)
+      .ref_element(element.clone());
+    if let Some(shade) = self.shade {
+      text = text.color(shade);
+    }
+    // A tooltip puts a text into a row of its own, which knows nothing of the order in which the text gives way.
+    let row = Row::new().min_width(0.0).flex_shrink(1.0).child(text);
+    match self.gives {
+      Gives::Alone => row,
+      Gives::First => row
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
+        .shrink_then(2, ShrinkLimit::MinSize),
+      Gives::Second => row.shrink_order(1),
+      Gives::Last => row.shrink_order(2),
+    }
+  }
 }
 
 impl From<Cut> for Element {
@@ -112,26 +135,7 @@ impl Component for Drawn {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let cut = ctx.props::<Cut>().clone();
-    let mut text = Text::new(&cut.text)
-      .variant(cut.of)
-      .nowrap()
-      .text_overflow(cut.cuts)
-      .min_width(0.0)
-      .flex_shrink(1.0)
-      .ref_element(self.text.clone());
-    if let Some(shade) = cut.shade {
-      text = text.color(shade);
-    }
-    // A tooltip puts a text into a row of its own, which knows nothing of the order in which the text gives way.
-    let row = Row::new().min_width(0.0).flex_shrink(1.0).child(text);
-    let row = match cut.gives {
-      Gives::Alone => row,
-      Gives::First => row
-        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
-        .shrink_then(2, ShrinkLimit::MinSize),
-      Gives::Second => row.shrink_order(1),
-      Gives::Last => row.shrink_order(2),
-    };
+    let row = cut.drawn(&self.text);
     match cut.tip {
       Tip::WhenCut => tip_beside(ctx, &cut.text).when_cut(&self.text).mount(ctx, row),
       Tip::Never => row.into(),

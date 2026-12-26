@@ -1088,6 +1088,21 @@ fn slash_that_is_not_possible_says_why_where_one_sends() {
 }
 
 #[test]
+fn slash_init_that_is_not_possible_says_in_its_tip_what_it_does() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  screen.resize(1536, 900);
+  types(&mut screen, "/init");
+  assert!(rows(&screen)[0].ends_with("AGENTS.md is there"));
+  let words = "Asks for an AGENTS.md, which tells agents about the project";
+  assert_eq!(screen.texts().matches(words).count(), 1);
+  screen.hover(FIRST);
+  screen.wait(REST);
+  assert_eq!(screen.texts().matches(words).count(), 2, "it is cut in the menu");
+  screen.picture("slash-init-tip");
+}
+
+#[test]
 fn slash_menu_stays_on_its_side_of_the_box_of_a_new_chat() {
   for (width, height) in [(1536, 900), (850, 640), (1100, 1300)] {
     let stage = Stage::drawn();
@@ -1110,15 +1125,26 @@ fn slash_menu_stays_on_its_side_of_the_box_of_a_new_chat() {
     screen.awaits_id(FIRST);
     let opened_below = is_below(&mut screen);
     screen.picture(&format!("slash-new-chat-{width}-all"));
-    for letter in ["r", "e", "l"] {
-      writes(&mut screen, letter);
-      assert_eq!(is_below(&mut screen), opened_below, "{letter} at {width}");
-    }
-    screen.picture(&format!("slash-new-chat-{width}-few"));
-    for _ in 0..3 {
+    for time in ["first", "second", "third"] {
+      for letter in ["r", "e", "l"] {
+        writes(&mut screen, letter);
+        assert_eq!(is_below(&mut screen), opened_below, "{letter} at {width}, {time}");
+      }
+      screen.picture(&format!("slash-new-chat-{width}-few"));
+      for _ in 0..3 {
+        screen.key("Backspace");
+        screen.settle();
+        assert_eq!(is_below(&mut screen), opened_below, "at {width}, {time}");
+      }
+      if time == "second" {
+        screen.key("Escape");
+      }
       screen.key("Backspace");
       screen.settle();
-      assert_eq!(is_below(&mut screen), opened_below, "at {width}");
+      assert!(!screen.is_there(MENU));
+      writes(&mut screen, "/");
+      screen.awaits_id(FIRST);
+      assert_eq!(is_below(&mut screen), opened_below, "at {width}, after the {time}");
     }
   }
 }

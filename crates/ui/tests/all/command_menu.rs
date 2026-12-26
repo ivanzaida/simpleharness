@@ -1193,40 +1193,94 @@ fn command_menu_stays_on_the_side_on_which_it_opened() {
 }
 
 #[test]
+fn command_menu_stays_on_its_side_where_it_opens_again_in_the_same_place() {
+  type Leaves = fn(&mut Settled);
+  let ways: [(&str, Leaves); 3] = [
+    ("Backspace", |screen| screen.key("Backspace")),
+    ("Escape", |screen| {
+      screen.key("Escape");
+      assert_eq!(rows(screen), [""; 0]);
+      screen.key("Backspace");
+    }),
+    ("a click", |screen| screen.click("message-commands-7")),
+  ];
+  for (how, leaves) in ways {
+    let mut writes = Writes::new("");
+    writes.room_below = 420.0;
+    let mut screen = writes.shown((840, 800));
+    for time in 1..=3 {
+      screen.write("/");
+      assert_eq!(side(&mut screen), Side::Below, "{how}, {time}");
+      screen.write("r");
+      assert_eq!(rows(&screen).len(), 2);
+      assert_eq!(side(&mut screen), Side::Below, "{how}, {time}");
+      screen.key("Backspace");
+      assert_eq!(side(&mut screen), Side::Below, "{how}, {time}");
+      leaves(&mut screen);
+      assert!(!is_open(&screen), "{how}");
+      assert_eq!(writes.written(), "", "{how}");
+    }
+  }
+}
+
+#[test]
 fn command_menu_has_a_cut_description_whole_in_its_tip() {
   let _alone = alone();
-  let long = format!(
-    "Compares {}and says so",
-    "our timetable with that of the harbour ".repeat(25)
-  );
-  assert!(long.chars().count() >= 990);
+  let long = |who: &str| {
+    format!(
+      "{who} {}and says so",
+      "our timetable with that of the harbour ".repeat(25)
+    )
+  };
+  let (compares, asks) = (long("Compares"), long("Asks for"));
+  assert!(compares.chars().count() >= 990);
+  let grey = |name: &str, says: &str| command(name, says, Ends::WhyNot("it is there".into()), Takes::Becomes);
+  let long_name = "harbour-office-winter-timetable-import-with-all-that-belongs-to-it";
   for (size, name) in [
     ((1536, 900), "wide"),
     ((850, 640), "beside-little"),
     ((760, 500), "beside-least"),
     ((480, 480), "narrow"),
   ] {
-    let writes = Writes::new("").only(vec![skill("compare", &long), skill("say", "Says so")]);
+    let writes = Writes::new("").only(vec![
+      skill("compare", &compares),
+      skill("say", "Says so"),
+      grey("init", &asks),
+      grey("rest", "Rests"),
+      grey(long_name, "Is grey"),
+    ]);
     let mut screen = writes.shown(size);
     screen.write("/");
-    screen.hover_at(1.0, 1.0);
-    let first = screen.bounds(FIRST);
-    assert_eq!(screen.texts().matches(&long).count(), 1);
-    screen.hover_at(first.x + 160.0, first.center().1);
-    screen.wait(REST);
-    assert_eq!(screen.texts().matches(&long).count(), 2, "{name}");
-    let painted = screen.painted();
-    let tip = painted
-      .last()
-      .map(|tip| (tip.x, tip.y, tip.x + tip.width, tip.y + tip.height));
-    let (left, top, right, bottom) = tip.unwrap();
-    let is_whole = left >= 0.0 && top >= 0.0 && right <= size.0 as f32 && bottom <= size.1 as f32;
-    assert!(is_whole, "{name}: {tip:?}");
-    screen.picture(&format!("command-menu-tip-{name}"));
-    let second = screen.bounds("message-commands-1");
-    screen.hover_at(second.x + 80.0, second.center().1);
-    screen.wait(REST);
-    assert_eq!(screen.texts().matches("Says so").count(), 1, "{name}: it is not cut");
+    let mut rests = |at: usize, from_left: f32, says: &str| {
+      screen.hover_at(1.0, 1.0);
+      screen.wait(REST);
+      assert_eq!(screen.texts().matches(says).count(), 1, "{name}: {at} has no tip yet");
+      let line = screen.bounds(&format!("message-commands-{at}"));
+      screen.hover_at(line.x + from_left, line.center().1);
+      screen.wait(REST);
+      let is_said = screen.texts().matches(says).count() == 2;
+      if is_said {
+        let painted = screen.painted();
+        let tip = painted
+          .last()
+          .map(|tip| (tip.x, tip.y, tip.x + tip.width, tip.y + tip.height));
+        let (left, top, right, bottom) = tip.unwrap();
+        let is_whole = left >= 0.0 && top >= 0.0 && right <= size.0 as f32 && bottom <= size.1 as f32;
+        assert!(is_whole, "{name}, {at}: {tip:?}");
+        screen.picture(&format!("command-menu-tip-{name}-{at}"));
+      }
+      is_said
+    };
+    assert!(rests(0, 160.0, &compares), "{name}");
+    assert!(!rests(1, 80.0, "Says so"), "{name}: it is not cut");
+    for from_left in [20.0, 160.0, 380.0] {
+      assert!(rests(2, from_left, &asks), "{name}: grey, {from_left}");
+    }
+    assert!(!rests(3, 60.0, "Rests"), "{name}: it is grey and not cut");
+    let left_out = rests(4, 60.0, "Is grey") && rests(4, 60.0, &format!("/{long_name}"));
+    assert!(left_out, "{name}: a long name leaves no room for what it does");
+    screen.key("Escape");
+    assert!(!is_open(&screen), "{name}: its tip does not keep the Esc to itself");
   }
 }
 

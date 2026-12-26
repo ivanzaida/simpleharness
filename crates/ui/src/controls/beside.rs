@@ -130,13 +130,13 @@ pub fn tipped(says: &str, what: impl Into<Element>) -> Element {
 #[must_use = "it is an element once it is on one"]
 pub(crate) struct Tipped {
   says: Arc<str>,
-  cut: Option<ElementRef>,
+  cut: Vec<ElementRef>,
 }
 
 impl PartialEq for Tipped {
   fn eq(&self, other: &Self) -> bool {
-    let cut = |tipped: &Self| tipped.cut.as_ref().map(|cut| cut.focus_signal().id());
-    (&self.says, cut(self)) == (&other.says, cut(other))
+    let ids = |tipped: &Self| -> Vec<_> { tipped.cut.iter().map(|cut| cut.focus_signal().id()).collect() };
+    self.says == other.says && ids(self) == ids(other)
   }
 }
 
@@ -144,12 +144,13 @@ impl Tipped {
   pub fn of(says: &str) -> Self {
     Self {
       says: says.into(),
-      cut: None,
+      cut: Vec::new(),
     }
   }
 
+  /// With several, while any of them is.
   pub fn when_cut(mut self, text: &ElementRef) -> Self {
-    self.cut = Some(text.clone());
+    self.cut.push(text.clone());
     self
   }
 
@@ -170,10 +171,7 @@ impl Component for Says {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Tipped { says, cut } = ctx.props::<Tipped>().clone();
     let what = ctx.children().to_vec().pop().unwrap_or_default();
-    let mut tip = tip_beside(ctx, &says);
-    if let Some(cut) = &cut {
-      tip = tip.when_cut(cut);
-    }
-    tip.mount(ctx, what)
+    let tip = tip_beside(ctx, &says);
+    cut.iter().fold(tip, Tooltip::when_cut).mount(ctx, what)
   }
 }
