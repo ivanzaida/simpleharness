@@ -96,8 +96,7 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   in one, and it has Explorer open a chat. In its tests, but for those named `live_...`, it stands on made-up monitors past the
   real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
-  screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
-  memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`
+  screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`
   where a part is drawn in its own way. A text is a whole sentence and is not put together. In the code stays what is for a log,
   a panic, a model or a test, ids, what somebody else has said, and the labels of the handbook. The test `i18n` finds the rest.
   What only looks like a text to it stands in `crates/ui/src/i18n/check/lists.rs`.

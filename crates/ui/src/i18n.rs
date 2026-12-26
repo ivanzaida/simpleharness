@@ -115,8 +115,6 @@ fn gather(key: String, value: &Value, texts: &mut Vec<(String, String)>) {
   }
 }
 
-/// For renders and handlers. A memo or an effect must not read a text: when the language changes, lurq wakes it while it
-/// still holds the lock that is needed for reading, and it waits for ever.
 #[derive(Clone)]
 pub struct Words {
   i18n: I18n,
