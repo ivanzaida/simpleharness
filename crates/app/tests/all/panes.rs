@@ -390,7 +390,7 @@ fn panes_say_how_many_helpers_and_commands_run() {
 
   let stage = stage_with(csv_server_runs());
   let mut screen = page_of(&stage, &[helpers]);
-  assert!(says(&screen, "panes").starts_with("Helpers 1 finished tests"));
+  assert!(says(&screen, "panes").starts_with("Helpers 1 done tests"));
   screen.desk.side.open(tasks);
   screen.settle();
   assert!(

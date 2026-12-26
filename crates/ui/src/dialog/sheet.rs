@@ -250,7 +250,8 @@ impl Component for Drawn {
 }
 
 pub(super) fn white(button: Element) -> Element {
-  Element::component_with::<Last>((), vec![button])
+  // Without a key it would be made anew, and the focus gone with it, once something more stands above it.
+  Element::component_with::<Last>((), vec![button]).key("white")
 }
 
 struct Last(Option<White>);

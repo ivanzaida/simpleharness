@@ -101,6 +101,7 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       about: Arc::default(),
       lines: None,
       result: None,
+      counts: true,
       opens: Opens::Nothing,
       link_in_pane: false,
       on_press: None,
@@ -129,6 +130,12 @@ impl Step {
 
   pub fn result(mut self, result: Option<String>) -> Self {
     self.line.result = result;
+    self
+  }
+
+  /// `false` while it runs since nobody knows when, and `since` is not heeded.
+  pub fn counts(mut self, counts: bool) -> Self {
+    self.line.counts = counts;
     self
   }
 
@@ -178,6 +185,7 @@ struct Line {
   about: Arc<[Word]>,
   lines: Option<Lines>,
   result: Option<String>,
+  counts: bool,
   opens: Opens,
   link_in_pane: bool,
   on_press: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -187,7 +195,7 @@ struct Line {
 impl PartialEq for Line {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
-      && (self.lines, &self.result) == (other.lines, &other.result)
+      && (self.lines, &self.result, self.counts) == (other.lines, &other.result, other.counts)
       && (self.opens, self.link_in_pane) == (other.opens, other.link_in_pane)
       && is_same(self.on_press.as_ref(), other.on_press.as_ref())
       && is_same(self.on_link.as_ref(), other.on_link.as_ref())
@@ -218,6 +226,7 @@ impl Line {
 
   fn note(&self, ctx: &mut Ctx) -> Option<Element> {
     let (after, shade) = match self.state {
+      State::Running { .. } if !self.counts => (None, Shade::Soft),
       State::Running { since } => {
         let counts = Counts::Up {
           since,

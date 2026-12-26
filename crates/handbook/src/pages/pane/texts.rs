@@ -24,6 +24,7 @@ impl Edited {
       },
       lines: Some(self.lines()),
       applied_by: is_applied.then(|| self.by.into()),
+      instead_of_folder: None,
     }
   }
 
@@ -185,6 +186,7 @@ pub fn with_strange_names() -> Vec<File> {
     how: How::Changed,
     lines: Some(Lines { added: 23, removed: 1 }),
     applied_by: Some("Claude Code".into()),
+    instead_of_folder: None,
   };
   let deep = "timetables/checked-by-hand/".repeat(9);
   vec![
@@ -192,6 +194,11 @@ pub fn with_strange_names() -> Vec<File> {
     file(&format!("src/{}.rs", "departures_and_arrivals_of_".repeat(8))),
     file("תחבורה/לוחות-זמנים/מעבורות.csv"),
     file("notes/\u{202e}fdp.timetable.exe"),
+    File {
+      instead_of_folder: Some("src/import".into()),
+      applied_by: Some("winter · Claude Code".into()),
+      ..file(r"E:\code\ferry-times\.simpleharness\worktrees\winter\src\import\winter.rs")
+    },
   ]
 }
 

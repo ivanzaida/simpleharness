@@ -2,10 +2,15 @@
   "answer_above": "Answer the question above",
   "describe": "Describe a task, / for commands, @ for files",
   "follow_up": "Ask for a follow-up",
+  "helpers_work": {
+    "one": "{{count}} helper is working",
+    "other": "{{count}} helpers are working"
+  },
   "left_out": {
     "one": "{{names}} was left out. Only pictures can be sent: PNG, JPEG, GIF and WebP.",
     "other": "{{names}} were left out. Only pictures can be sent: PNG, JPEG, GIF and WebP."
   },
+  "makes_worktree": "The worktree is being made",
   "more_left_out": {
     "one": "{{names}} and {{count}} other were left out. Only pictures can be sent: PNG, JPEG, GIF and WebP.",
     "other": "{{names}} and {{count}} others were left out. Only pictures can be sent: PNG, JPEG, GIF and WebP."

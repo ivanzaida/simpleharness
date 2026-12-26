@@ -15,7 +15,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::controls::{icon_button, plain, spinner, tip};
 use crate::i18n::Words;
-use crate::menu::{Handle, Menu, WIDTH, item, menu};
+use crate::menu::{Handle, Line as _, Menu, WIDTH, item, menu, note};
 use crate::rows::{LEAST_OF_A_NAME, cut, middle_dot};
 use crate::signals::{Watching, set};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -28,6 +28,7 @@ const LEAST_OF_A_LONG_NAME: f32 = 80.0;
 
 pub const MODES: f32 = 372.0;
 const SERVERS: f32 = 284.0;
+const PLACES: f32 = 300.0;
 
 /// The menus stand beside the row, with whoever shows it. What has none cannot be chosen, and has no arrow.
 #[derive(Clone, PartialEq)]
@@ -35,6 +36,9 @@ pub struct SettingsRow {
   pub id: Arc<str>,
   pub project: String,
   pub project_menu: Option<Handle>,
+  /// `None` in the project's folder once the chat has begun, and in a new one if there is no choice.
+  pub works: Option<Works>,
+  pub places_menu: Option<Handle>,
   /// Not every agent has one.
   pub account: Option<String>,
   pub account_trouble: Option<String>,
@@ -44,6 +48,13 @@ pub struct SettingsRow {
   pub mode_menu: Option<Handle>,
   pub tools_on: usize,
   pub tools_menu: Option<Handle>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Works {
+  InProject,
+  InNewWorktree,
+  InWorktree { branch: Arc<str> },
 }
 
 impl From<SettingsRow> for Element {
@@ -91,6 +102,7 @@ impl Component for Line {
     let (project, mode, tools) = (settings.project(ctx), settings.mode(ctx), settings.tools(ctx));
     // The last to be mounted, for what is mounted after something that comes and goes is made anew with it.
     let account = settings.account(ctx);
+    let works = settings.works(ctx);
     let trouble = row.account_trouble.as_deref().map(|trouble| {
       let text = ctx.app_ref().measure_text(&behind(trouble), &Type::Caption.style());
       text.width * ctx.theme().text_scale() + Space::Xs.px()
@@ -98,8 +110,10 @@ impl Component for Line {
     let least_of_account = LEAST_OF_A_LONG_NAME + trouble.unwrap_or_default();
     let mut project = gives_way(0, LEAST_OF_A_LONG_NAME, project);
     let mut account = account.map(|account| gives_way(1, least_of_account, account));
+    let mut works = works.map(|works| gives_way(-1, LEAST_OF_A_LONG_NAME, works));
     if is_short {
-      (project, account) = (cut_further(project), account.map(cut_further));
+      project = cut_further(project);
+      (account, works) = (account.map(cut_further), works.map(cut_further));
     }
     let begins = Row::new()
       .ref_element(self.begins.clone())
@@ -108,6 +122,7 @@ impl Component for Line {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .child(project)
+      .with_children(works)
       .with_children(account)
       .child(stays(mode).ref_element(self.last.clone()));
     Row::new()
@@ -174,6 +189,24 @@ impl Settings<'_> {
         menu: self.row.project_menu.as_ref(),
       },
     )
+  }
+
+  fn works(&self, ctx: &mut Ctx) -> Option<Element> {
+    let words = Words::of(ctx);
+    let says = match self.row.works.as_ref()? {
+      Works::InProject => words.t("under_box.in_project"),
+      Works::InNewWorktree => words.t("under_box.new_worktree"),
+      Works::InWorktree { branch } => written_out(branch).into(),
+    };
+    let works = Setting {
+      name: "works",
+      symbol: Some("git-branch"),
+      says: &says,
+      trouble: None,
+      shade: Shade::Soft,
+      menu: self.row.places_menu.as_ref(),
+    };
+    Some(self.with_words(ctx, &works))
   }
 
   fn account(&self, ctx: &mut Ctx) -> Option<Element> {
@@ -346,6 +379,65 @@ pub enum Opens {
 
 pub fn project_menu(handle: &Handle, opens: Opens) -> Menu {
   at_the_start(menu(handle).width(WIDTH).grows(), opens)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Places {
+  pub branch_or_commit: Option<Arc<str>>,
+  pub in_worktree: bool,
+  pub can_have_worktree: CanHaveWorktree,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CanHaveWorktree {
+  /// `None` until somebody has counted them.
+  Yes {
+    uncommitted: Option<usize>,
+  },
+  No {
+    why: Arc<str>,
+  },
+}
+
+pub fn places_menu(
+  words: &Words,
+  handle: &Handle,
+  places: &Places,
+  chooses_worktree: impl Fn(bool) + Clone + Send + Sync + 'static,
+) -> Menu {
+  let can = matches!(places.can_have_worktree, CanHaveWorktree::Yes { .. });
+  let at = places.branch_or_commit.as_deref().map(written_out);
+  let line = |id: &'static str, key, at: Option<String>, in_worktree| {
+    let chooses_worktree = chooses_worktree.clone();
+    let line = item(&words.t(key)).id(id).checked(places.in_worktree == in_worktree);
+    let line = match at {
+      Some(at) => line.says(&at),
+      None => line,
+    };
+    line.on_select(move || chooses_worktree(in_worktree))
+  };
+  let from = at.as_ref().map(|at| words.t_args("under_box.from", [("branch", at)]));
+  let in_project = line("in-project", "under_box.in_project", at.as_deref().map(behind), false);
+  let in_worktree = line(
+    "in-worktree",
+    "under_box.in_new_worktree",
+    from.as_deref().map(behind),
+    true,
+  );
+  let says = match &places.can_have_worktree {
+    CanHaveWorktree::Yes { uncommitted: None } => words.t("under_box.a_copy.without_uncommitted"),
+    CanHaveWorktree::Yes { uncommitted: Some(0) } => words.t("under_box.a_copy.of_all"),
+    CanHaveWorktree::Yes {
+      uncommitted: Some(many),
+    } => words.t_count("under_box.a_copy.without", *many),
+    CanHaveWorktree::No { why } => why.clone(),
+  };
+  at_the_start(menu(handle).width(PLACES), Opens::Below)
+    .id("places-menu")
+    .item(in_project)
+    .item(in_worktree.disabled(!can))
+    .separator()
+    .child(note(&says))
 }
 
 pub fn mode_menu(handle: &Handle, opens: Opens) -> Menu {

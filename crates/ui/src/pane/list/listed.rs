@@ -9,7 +9,7 @@ use lurq::components::{Column, Text};
 use lurq::core::ElementRef;
 use lurq::node::Element;
 use lurq::node::padding::Padding;
-use lurq::ui::ButtonSize;
+use lurq::ui::{ButtonPart, ButtonSize, Styled};
 use simpleharness_link::visible::written_out;
 
 use super::Picked;
@@ -19,13 +19,14 @@ use crate::controls::quiet;
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::pane::ALL;
-use crate::pane::item::{Counts, Item, Room, Runs};
+use crate::pane::item::{Button, Item, Note, Room, Runs};
 use crate::rows::{Entry, noted, row};
-use crate::step::State;
 use crate::theme::{Shade, Space, Type};
 
 const SECOND: u64 = 1000;
 const MINUTE: u64 = 60 * SECOND;
+/// A person has named the account in it.
+const WIDEST_BUTTON: f32 = 180.0;
 
 #[derive(Clone)]
 pub struct Listed<T: Item> {
@@ -56,6 +57,7 @@ struct Line<T> {
   keys: Keys,
   row: ElementRef,
   stop: Becomes<()>,
+  go_on: Becomes<()>,
   of: PhantomData<fn() -> T>,
 }
 
@@ -67,6 +69,7 @@ impl<T: Item> Component for Line<T> {
       keys: Keys::of(ctx),
       row: ElementRef::new(),
       stop: Becomes::new(),
+      go_on: Becomes::new(),
       of: PhantomData,
     }
   }
@@ -95,26 +98,74 @@ impl<T: Item> Component for Line<T> {
     if listed.room == Room::Pane {
       entry = entry.in_pane();
     }
-    let mut has_stop = false;
-    if let Some(runs) = says.runs {
-      entry = running(&words, entry, runs);
-      if listed.room == Room::Pane && matches!(runs.state, State::Running { .. }) {
-        let can_be_pressed = listed.can_be_stopped || runs.is_stopping;
-        let stop = quiet(&words.t("common.stop"))
+    if let Some(read_as) = says.read_as {
+      entry = entry.read_as(read_as);
+    }
+    let mut can_be_pressed = None;
+    if let Some(Runs {
+      spins,
+      note,
+      button,
+      awaits_answer,
+    }) = says.runs
+    {
+      entry = with_note(entry.running(spins), note);
+      if let Some(button) = button {
+        let is_free = listed.can_be_stopped || awaits_answer;
+        let name = ("name", &*says.name);
+        let account = says.goes_on_with.as_deref().map(written_out);
+        let (named, label, read_as, picked) = match (button, &account) {
+          (Button::Stop, _) => {
+            let read_as = words.t_args("pane.of.stop", [name]);
+            ("stop", words.t("common.stop"), read_as, Picked::Stop(key))
+          }
+          (Button::GoOn, None) => {
+            let read_as = words.t_args("pane.of.go_on", [name]);
+            ("go-on", words.t("pane.go_on"), read_as, Picked::GoOn(key))
+          }
+          (Button::GoOn, Some(account)) => {
+            let account = ("account", &**account);
+            let read_as = words.t_args("pane.of.go_on_with", [name, account]);
+            (
+              "go-on",
+              words.t_args("pane.go_on_with", [account]),
+              read_as,
+              Picked::GoOn(key),
+            )
+          }
+        };
+        let own = format!("{named}-{id}");
+        let shown = quiet(&label)
           .size(ButtonSize::Sm)
-          .id(format!("stop-{id}"))
-          .ref_element(self.stop.at.clone())
-          .disabled(!can_be_pressed);
-        let (on_press, presses) = (listed.on_press.clone(), self.keys.presses());
-        let stops = presses.once(&format!("stop-{id}"), move || on_press(Picked::Stop(key.clone())));
-        entry = entry.control(match runs.is_stopping {
-          true => stop.loading(true),
-          false => stop.on_click(stops),
-        });
-        has_stop = can_be_pressed;
+          .id(&*own)
+          .ref_element(match button {
+            Button::Stop => self.stop.at.clone(),
+            Button::GoOn => self.go_on.at.clone(),
+          })
+          .describe("a11y_name", read_as)
+          .style(ButtonPart::Root, |root| root.max_width(WIDEST_BUTTON))
+          .tooltip_when_cut(true)
+          .disabled(!is_free);
+        let on_press = listed.on_press.clone();
+        // The account can change under the pointer.
+        let control = format!("{own}-{label}");
+        let presses = self.keys.presses().once(&control, move || on_press(picked.clone()));
+        let shown = match awaits_answer {
+          true => shown.loading(true),
+          false => shown.on_click(presses),
+        };
+        entry = match account {
+          Some(_) => entry.control_to_cut(shown),
+          None => entry.control(shown),
+        };
+        can_be_pressed = is_free.then_some(button);
       }
     }
-    self.stop.hands_on_the_focus(ctx, has_stop.then_some(()), &self.row);
+    // Not from one to the other: a second Enter would undo the first.
+    for (own, button) in [(&self.stop, Button::Stop), (&self.go_on, Button::GoOn)] {
+      let is_there = can_be_pressed == Some(button);
+      own.hands_on_the_focus(ctx, is_there.then_some(()), &self.row);
+    }
     if let Some(all) = says.whole {
       entry = entry.whole(all).said(says.said);
     }
@@ -139,36 +190,20 @@ fn refusal(why: &str) -> Column {
     )
 }
 
-fn running(words: &Words, entry: Entry, runs: Runs) -> Entry {
-  match runs.state {
-    State::Running { .. } if runs.has_left_programs => entry.running(true).note(&*words.t("pane.programs_still_run")),
-    State::Running { since } => {
-      let past = Past {
-        since,
-        counts: runs.counts,
-      };
-      entry.running(true).note_drawn(Element::component::<Counting>(past))
-    }
-    State::Failed { .. } => entry.trouble(&*words.t("pane.failed")),
-    State::Stopped { .. } => entry.note(&*words.t("pane.stopped")),
-    State::Done { after: Some(after) } => entry.note(&*words.took(after)),
-    State::Done { after: None } => entry,
+fn with_note(entry: Entry, note: Note) -> Entry {
+  match note {
+    Note::Nothing => entry,
+    Note::Quiet(says) => entry.note(&*says),
+    Note::Trouble(says) => entry.trouble(&*says),
+    Note::Since(since) => entry.note_drawn(Element::component::<Counting>(Since(since))),
   }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct Past {
-  since: u64,
-  counts: Counts,
-}
+struct Since(u64);
 
-impl Past {
-  fn unit(&self, past: u64) -> u64 {
-    match self.counts {
-      Counts::Minutes if past >= MINUTE => MINUTE,
-      _ => SECOND,
-    }
-  }
+fn unit(past: u64) -> u64 {
+  if past >= MINUTE { MINUTE } else { SECOND }
 }
 
 struct Counting {
@@ -176,28 +211,28 @@ struct Counting {
 }
 
 impl Component for Counting {
-  type Props = Past;
+  type Props = Since;
 
   fn create(ctx: &mut Ctx) -> Self {
     Self { clock: Clock::of(ctx) }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let counted = *ctx.props::<Past>();
+    let counted = *ctx.props::<Since>();
     let clock = self.clock.clone();
-    ctx.stream(counted, move |counted, told: StreamEmitter<u64, Infallible>| {
+    ctx.stream(counted, move |Since(since), told: StreamEmitter<u64, Infallible>| {
       let clock = clock.clone();
       async move {
         loop {
-          let past = clock.now().saturating_sub(counted.since);
-          let unit = counted.unit(past);
+          let past = clock.now().saturating_sub(since);
+          let unit = unit(past);
           clock.after(Duration::from_millis(unit - past % unit)).await;
           told.emit(clock.now());
         }
       }
     });
-    let past = self.clock.now().saturating_sub(counted.since);
-    let took = Words::of(ctx).took(past - past % counted.unit(past));
+    let past = self.clock.now().saturating_sub(counted.0);
+    let took = Words::of(ctx).took(past - past % unit(past));
     noted(&took, Type::Label, Shade::Soft)
   }
 }

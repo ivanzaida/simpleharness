@@ -11,7 +11,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::{Shade, Type};
-use simpleharness_ui::woken::{Happened, Press, Tells, Untold, Why, Woken};
+use simpleharness_ui::woken::{Became, Happened, Press, Subject, Tells, Untold, Why, Woken};
 
 use crate::support::Screen;
 
@@ -77,7 +77,7 @@ impl Shown {
       });
       let woken = Woken {
         id: "woken".into(),
-        command: own.command.into(),
+        of: Subject::Command(own.command.into()),
         happened: own.happened.clone(),
         opens: Opens::Pane { is_open: false },
         untold,
@@ -182,6 +182,74 @@ fn woken_line_says_how_a_command_has_ended_or_what_it_has_printed() {
   let attention = Shade::Attention.value(Theme::Dark);
   assert_eq!(colour_of(&screen, "1 failed"), Some(attention));
   screen.click("woken-line");
+}
+
+#[test]
+fn woken_line_says_what_became_of_a_helper() {
+  let done = || Became::Done { after: 252_000 };
+  let why = || Became::Stopped {
+    why: "Codex is at its limit until 16:00".into(),
+  };
+  for (how, commits, not_committed, says) in [
+    (done(), 2, 0, "is done · 2 commits · 4 min 12 s"),
+    (done(), 0, 0, "is done · 4 min 12 s"),
+    (done(), 0, 3, "is done · 3 files not committed · 4 min 12 s"),
+    (
+      why(),
+      1,
+      0,
+      "has stopped · Codex is at its limit until 16:00 · 1 commit",
+    ),
+    (Became::StoppedByYou, 0, 0, "was stopped by you"),
+    (Became::StoppedWithTheTurn, 0, 0, "was stopped with the turn"),
+    (Became::CutOff, 0, 0, "was cut off"),
+  ] {
+    let happened = Happened::HelperEnded {
+      how: how.clone(),
+      commits,
+      not_committed,
+    };
+    let mut screen = of_a_helper("last-row", happened, WIDTH);
+    assert_eq!(screen.label("woken-line"), format!("last-row {says}"));
+  }
+  let happened = Happened::HelperEnded {
+    how: why(),
+    commits: 1,
+    not_committed: 0,
+  };
+  let long: &'static str = Box::leak("every departure ".repeat(40).into_boxed_str());
+  let mut screen = of_a_helper(long, happened.clone(), 320);
+  assert_eq!(screen.sticks_out_of("woken-line"), Vec::<String>::new());
+  let screen = of_a_helper("importer", happened, WIDTH);
+  let shown = colour_of(&screen, "at its limit");
+  assert_eq!(
+    shown,
+    Some(Shade::Attention.value(Theme::Dark)),
+    "it is not only orange, it says so"
+  );
+}
+
+fn of_a_helper(name: &'static str, happened: Happened, width: u32) -> Screen {
+  let mut screen = Screen::of((width, 300), move |_| {
+    let woken = Woken {
+      id: "woken".into(),
+      of: Subject::Helper {
+        name: name.into(),
+        agent: "Codex".into(),
+      },
+      happened: happened.clone(),
+      opens: Opens::Pane { is_open: false },
+      untold: None,
+      on_press: Arc::new(|_| {}),
+    };
+    Column::new()
+      .id("all")
+      .width(Dimension::Pct(100.0))
+      .child(Element::from(woken))
+      .into()
+  });
+  screen.settle();
+  screen
 }
 
 #[test]

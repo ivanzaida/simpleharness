@@ -6,37 +6,75 @@ use lurq::core::Memo;
 use lurq::node::Element;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::pane;
-use simpleharness_ui::step::State;
 
 use super::{OnePaneProps, Top};
 use crate::desk::Desk;
 use crate::place::Pane;
+use crate::side::helpers::row::Stands;
 use crate::side::helpers::{Helpers, HelpersProps};
 use crate::side::tasks::{Tasks, TasksProps};
+use crate::story::Helper;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Count {
-  None,
-  Running(usize),
-  Finished(usize),
+const MOST_COUNTS: usize = 3;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Count {
+  wait_for_you: usize,
+  stopped: usize,
+  running: usize,
+  not_started: usize,
+  done: usize,
+  are_helpers: bool,
 }
 
 impl Count {
-  fn of(run: impl Iterator<Item = bool>) -> Self {
+  fn of_tasks(run: impl Iterator<Item = bool>) -> Self {
     let (running, over): (Vec<bool>, Vec<bool>) = run.partition(|runs| *runs);
-    match (running.len(), over.len()) {
-      (0, 0) => Self::None,
-      (0, over) => Self::Finished(over),
-      (running, _) => Self::Running(running),
+    Self {
+      running: running.len(),
+      done: over.len(),
+      ..Self::default()
     }
   }
 
-  fn says(self, words: &Words) -> Option<Arc<str>> {
-    match self {
-      Self::None => None,
-      Self::Running(many) => Some(words.t_count("panes.running", many)),
-      Self::Finished(many) => Some(words.t_count("panes.finished", many)),
+  fn of_helpers(stand: impl Iterator<Item = Stands>) -> Self {
+    let mut count = Self {
+      are_helpers: true,
+      ..Self::default()
+    };
+    for stands in stand {
+      match stands {
+        Stands::WaitsForYou => count.wait_for_you += 1,
+        Stands::Works { .. } | Stands::MakesWorktree => count.running += 1,
+        Stands::WaitsForPlace => count.not_started += 1,
+        Stands::Done { .. } => count.done += 1,
+        Stands::AtLimit { .. } | Stands::WasAtLimit | Stands::Failed | Stands::BrokeOff | Stands::Stopped(_) => {
+          count.stopped += 1;
+        }
+      }
     }
+    count
+  }
+
+  /// The more urgent ones, for there is little room beside the title.
+  fn says(self, words: &Words) -> Option<Arc<str>> {
+    if !self.are_helpers {
+      return match (self.running, self.done) {
+        (0, 0) => None,
+        (0, over) => Some(words.t_count("panes.finished", over)),
+        (running, _) => Some(words.t_count("panes.running", running)),
+      };
+    }
+    let count = |key, many| (many > 0).then(|| words.t_count(key, many));
+    let counts = [
+      count("panes.wait_for_you", self.wait_for_you),
+      count("panes.stopped", self.stopped),
+      count("panes.running", self.running),
+      count("panes.not_started", self.not_started),
+      count("panes.done", self.done),
+    ];
+    let both = |before: Arc<str>, after: Arc<str>| words.t_args("panes.counts", [("before", before), ("after", after)]);
+    counts.into_iter().flatten().take(MOST_COUNTS).reduce(both)
   }
 }
 
@@ -51,16 +89,20 @@ impl Component for Works {
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, OnePaneProps { chat, open, .. }) = (Desk::of(ctx), ctx.props::<OnePaneProps>().clone());
     let count = match open.pane {
-      Pane::Helpers { .. } => ctx.memo(move || {
-        let runs = |state: &State| matches!(state, State::Running { .. });
-        chat
-          .helpers
-          .with(|helpers| Count::of(helpers.iter().map(|helper| runs(&helper.state))))
-      }),
+      Pane::Helpers { .. } => {
+        let clock = desk.clock.clone();
+        ctx.memo(move || {
+          let (asked, _) = (chat.asked.get(), clock.by_the_minute());
+          let stands = |helper: &Arc<Helper>| Stands::of(helper, &asked, &clock);
+          chat
+            .helpers
+            .with(|helpers| Count::of_helpers(helpers.iter().map(stands)))
+        })
+      }
       _ => ctx.memo(move || {
         chat.tasks.with(|tasks| {
           let tasks = tasks.iter().filter(|task| task.background);
-          Count::of(tasks.map(|task| !task.state.is_over()))
+          Count::of_tasks(tasks.map(|task| !task.state.is_over()))
         })
       }),
     };
