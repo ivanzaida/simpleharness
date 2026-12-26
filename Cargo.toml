@@ -94,6 +94,8 @@ windows = { version = "0.62.2", features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }
+# What `#[implement]` writes names it, and that is how UI Automation is told whom to call.
+windows-core = "0.62.2"
 windows-sys = { version = "0.61.2", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

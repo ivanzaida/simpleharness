@@ -288,6 +288,6 @@ impl Window {
   }
 }
 
-fn unexpected(reply: &Reply) -> Trouble {
+pub fn unexpected(reply: &Reply) -> Trouble {
   format!("The runner gave a reply to something else: {reply:?}.").into()
 }

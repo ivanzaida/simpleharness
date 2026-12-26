@@ -8,6 +8,7 @@ pub mod browser;
 pub mod change;
 mod changing;
 pub mod commands;
+pub mod computer;
 pub mod delegate;
 mod door;
 pub mod edit_file;

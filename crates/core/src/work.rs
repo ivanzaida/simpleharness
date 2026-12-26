@@ -46,7 +46,7 @@ use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, OfSettings, Parts, Room, begun, can_be_used, pictures};
+use room::{Agents, NewTool, OfSettings, Parts, Room, begun, can_be_used, pictures};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -87,6 +87,7 @@ pub struct Means {
   pub browser: browser::Options,
   /// `None` for the accounts in the settings.
   pub searchers: Option<Arc<dyn Searchers>>,
+  pub more_tools: Vec<NewTool>,
   pub usage_not_twice_within: Duration,
   pub notifier: Arc<dyn Notifier>,
   pub clock: Arc<dyn Clock>,
@@ -101,6 +102,7 @@ impl Means {
       agents: Arc::new(OfSettings),
       browser: browser::Options::default(),
       searchers: None,
+      more_tools: Vec::new(),
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
       notifier: Arc::new(WindowsNotices),
       clock: Arc::new(WindowsClock::default()),
@@ -132,6 +134,7 @@ impl Work {
       agents,
       browser,
       searchers,
+      more_tools,
       usage_not_twice_within,
       notifier,
       clock,
@@ -189,6 +192,7 @@ impl Work {
       browser: Browser::with(browser),
       pages: Arc::new(Pages::default()),
       search: Arc::new(search),
+      more_tools,
       data: folder.to_owned(),
       logs,
       home,
