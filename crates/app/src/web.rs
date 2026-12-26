@@ -1,11 +1,15 @@
+pub mod keyboard;
 pub mod pages;
 pub mod rules;
 pub mod system;
 
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
 use lurq::core::Signal;
 use lurq::node::Element;
+use simpleharness_link::settings::Theme;
+use simpleharness_ui::browser::{Chosen, Given, Opens, PlaceInPage, Question};
 use url::Url;
 
 use crate::web::rules::Whose;
@@ -17,6 +21,8 @@ pub trait Web: Send + Sync + 'static {
 
   /// `None` where nothing can be started that shows it.
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>>;
+
+  fn tells_the_theme(&self, theme: Theme);
 
   /// Returns once nothing of it runs any more, if all pages are let go of.
   fn ends(&self);
@@ -43,11 +49,34 @@ pub trait Page: Send + Sync {
 
   fn wants_to_close(&self) -> &Signal<bool>;
 
-  /// What it asks stands over the window and not in its view, so nobody else hears of it.
-  fn asks(&self) -> bool;
+  /// The first of all that it asks. It waits until somebody answers, also while nobody sees the page.
+  fn asks(&self) -> &Signal<Option<Asked>>;
 
-  /// lurq_browser then asks by itself whether to wait, and nobody hears whether that is answered.
-  fn is_stuck(&self) -> bool;
+  /// One that is answered already, or has gone, hears nothing of it.
+  fn answers(&self, number: u64, given: Given, lasts: bool);
+
+  /// Without the keyboard it can open none.
+  fn opens(&self) -> &Signal<Option<Opened>>;
+
+  /// `None` for one that was closed.
+  fn chooses(&self, number: u64, chosen: Option<Chosen>);
+
+  fn saves(&self) -> &Signal<Option<Saved>>;
+
+  fn allows_to_save(&self, number: u64, may: bool);
+
+  fn has_the_keyboard(&self, has: bool);
+
+  /// Where it has no more stops, `leaves` is called, on any thread.
+  fn tab(&self, is_back: bool, leaves: Box<dyn FnOnce() + Send>);
+
+  /// Where nothing in it has the focus yet, it goes to the first stop, or from behind to the last one.
+  fn is_come_to_by_tab(&self, is_back: bool);
+
+  /// Many a page keeps what is typed in a field as if it had always stood there.
+  fn hears_typing(&self);
+
+  fn is_written_in(&self) -> BoxFuture<'static, bool>;
 
   fn go(&self, address: &Url);
 
@@ -70,12 +99,37 @@ pub trait Page: Send + Sync {
   fn view(&self) -> Element;
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+  pub number: u64,
+  /// Empty for a page that a script has written.
+  pub site: Arc<str>,
+  pub asks: Question,
+  pub can_be_hushed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opened {
+  pub number: u64,
+  pub at: PlaceInPage,
+  pub opens: Opens,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Saved {
+  pub number: u64,
+  pub site: Arc<str>,
+  pub file: Arc<str>,
+  pub bytes: Option<u64>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stands {
   Shown,
   /// It goes on from [`Self::Missing`], and what the browser has drawn there is nothing to see.
   Covered(Missing),
   Missing(Missing),
+  Stuck,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

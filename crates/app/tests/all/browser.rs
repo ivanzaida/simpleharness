@@ -1,3 +1,5 @@
+mod asks;
+mod keyboard;
 mod real;
 mod site;
 
@@ -268,15 +270,34 @@ fn browser_decides_anew_whose_page_it_is_for_what_is_typed() {
     Whose::OfProject(FERRY_TIMES.to_owned()),
     "a link stays in it"
   );
-  drop(page);
-  types(&mut screen, "harbour-office.example");
+  page.is_called("Sign in");
+  beside(&mut screen, OFFICE);
+  stage.web().last().is_called("Berths");
+  screen.settle();
+  let first = screen.ids("browser-tab-").remove(0);
+  screen.click(&first);
+  screen.settle();
+  types(&mut screen, "parcels.example");
+  let parcels = stage.web().last();
+  parcels.is_called("Parcels");
+  screen.settle();
+  let tabs = screen.ids("browser-tab-");
+  let names: Vec<_> = tabs.iter().map(|tab| says(&screen, tab)).collect();
   assert_eq!(
-    addresses(&stage),
-    ["https://harbour-office.example/"],
-    "the other is gone"
+    names,
+    ["Sign in", "Parcels", "Berths"],
+    "it has a tab of its own beside the page"
   );
-  assert_eq!(stage.web().last().whose, Whose::Yours);
-  assert!(!screen.is_there("browser-tabs"));
+  assert_eq!(parcels.whose, Whose::Yours);
+  assert!(screen.shows("The page https://parcels.example/"));
+  screen.click(&first);
+  screen.settle();
+  assert_eq!(
+    screen.value("browser-address"),
+    "https://sign-in.example/start?token=1",
+    "one was in its address"
+  );
+  assert!(page.asked().is_empty(), "it is as it was");
 }
 
 #[test]
@@ -531,7 +552,7 @@ fn browser_keeps_the_keys_of_a_page_from_the_window() {
   assert!(!screen.hears_a_key_on_the_page());
   assert_eq!(
     page.asked(),
-    ["key Enter", "key k", "key Enter", "key Escape", "key Tab", "key F9"]
+    ["key Enter", "key k", "key Enter", "key Escape", "key F9"]
   );
 
   page.fills_all();
@@ -547,61 +568,11 @@ fn browser_keeps_the_keys_of_a_page_from_the_window() {
 
   screen.key("Ctrl+Enter");
   screen.settle();
-  assert_eq!(answers(&stage), 1, "out of the page it is allowed");
-}
-
-#[test]
-fn browser_keeps_the_keys_from_the_window_while_a_page_asks() {
-  let stage = stage();
-  let mut screen = screen_on(&stage);
-  beside(&mut screen, TIMES);
-  let page = stage.web().last();
-  waits_for_approval(&stage, &mut screen);
-  let nothing_hears = |screen: &mut Screen<'_>, when: &str| {
-    for key in ["Ctrl+Enter", "Ctrl+K", "Ctrl+,", "Alt+Left"] {
-      screen.key(key);
-      screen.settle();
-    }
-    assert_eq!(answers(&stage), 0, "{when}");
-    assert!(
-      !screen.is_there("search-chats") && screen.is_there("played-page"),
-      "{when}"
-    );
-    assert!(!screen.hears_a_key_on_the_page(), "{when}");
-  };
-
-  screen.click("played-page");
-  page.has_asked();
-  screen.settle();
-  screen.click("page-asks");
-  assert_eq!(screen.focus().as_deref(), Some("page-asks"));
-  screen.write("Winter");
-  nothing_hears(&mut screen, "the focus is in what it asks");
-  assert_eq!(screen.value("page-asks"), "Winter");
-  screen.key("Esc");
-  screen.settle();
-  assert!(!page.asks(), "the key is for what it asks");
-  assert!(screen.is_there("approval-allow"), "and for nothing else");
-
-  page.has_got_stuck();
-  screen.settle();
-  screen.click("page-asks");
-  nothing_hears(&mut screen, "lurq_browser asks whether to wait");
-  screen.key("Esc");
-  screen.settle();
+  assert_eq!(answers(&stage), 0, "nobody looks at the question there");
   screen.click("message-text");
-  assert!(
-    screen.hears_a_key_on_the_page(),
-    "it is waited for, and the page hangs on"
-  );
   screen.key("Ctrl+Enter");
   screen.settle();
-  assert_eq!(answers(&stage), 1);
-
-  page.has_asked();
-  screen.desk.side.close(&Pane::Browser);
-  screen.settle();
-  assert!(screen.hears_a_key_on_the_page(), "nobody sees the page any more");
+  assert_eq!(answers(&stage), 1, "out of the pane it is allowed");
 }
 
 #[test]
@@ -671,6 +642,12 @@ fn browser_offers_only_what_has_a_meaning_in_the_pane() {
     ]),
     ["Copy", "", "Reload"]
   );
+  let clipboard: Vec<_> = ["cut", "copy", "paste", "pasteAndMatchStyle", "selectAll"]
+    .into_iter()
+    .zip(1..)
+    .map(|(name, id)| MenuItem { id, ..command(name) })
+    .collect();
+  assert_eq!(commands::that_write(&clipboard), [1, 3, 4]);
   let of_a_video = ["loop", "showAllControls", "saveMediaAs", "copyMediaLocation"].map(command);
   assert!(
     ours(

@@ -7,6 +7,7 @@
     "not_one": "Only web pages open here. Type an address such as example.com or localhost:3000.",
     "reload": "Reload",
     "stop": "Stop loading",
+    "tip": "F6 leads from the message box to the page, from there to its address, and back again.",
     "who": "Who may work here: {{who}}"
   },
   "agent": {
@@ -17,6 +18,30 @@
     "take_over": "Take over",
     "uses": "is using this page",
     "waits": "waits while you use this page"
+  },
+  "asks": {
+    "certificate": "It was given to {{to}} by {{by}}.",
+    "page_asks": "This page asks",
+    "page_says": "This page says",
+    "page_wants_a_name": "This page wants a name and a password",
+    "site_asks": "{{site}} asks",
+    "site_says": "{{site}} says",
+    "site_wants_a_name": "{{site}} wants a name and a password",
+    "wishes": {
+      "autoplay": "This page wants to play sound by itself.",
+      "camera": "This page wants to use your camera.",
+      "files": "This page wants to change files on this PC.",
+      "local_fonts": "This page wants to see which fonts this PC has.",
+      "location": "This page wants to know where you are.",
+      "many_downloads": "This page wants to save several files.",
+      "microphone": "This page wants to use your microphone.",
+      "midi": "This page wants to use musical instruments that are connected.",
+      "notifications": "This page wants to show you notifications.",
+      "place_windows": "This page wants to place windows on your screens.",
+      "read_clipboard": "This page wants to read what you have copied.",
+      "sensors": "This page wants to read the sensors of this PC.",
+      "something_else": "This page wants to do something that is not known here."
+    }
   },
   "download": {
     "from": "{{size}} from {{site}}",
@@ -63,6 +88,12 @@
     "stuck": "The page does not react",
     "stuck_says": "A script in it does not end."
   },
+  "left_behind": {
+    "close": "Close page",
+    "keep": "Keep page",
+    "says": "It keeps the sign-ins of that project. If it is closed, what you have typed there is lost.",
+    "title": "This page still belongs to {{project}}."
+  },
   "menu": {
     "close": "Close page",
     "copy": "Copy address",
@@ -80,6 +111,12 @@
     "sign_ins_and_agents": "Your sign-ins from Edge or Chrome are not here. Where you sign in here, you stay signed in, and agents see the page only when you let them. Servers on this PC are open to agents too."
   },
   "new_page": "New page",
+  "picker": {
+    "clear": "Clear",
+    "done": "Done",
+    "time": "Time",
+    "today": "Today"
+  },
   "tabs": {
     "close": "Close {{page}}",
     "more": {

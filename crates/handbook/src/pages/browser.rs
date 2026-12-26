@@ -3,12 +3,13 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Stack};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{
-  AddressRow, AgentAsks, AgentRow, Answer, At, Before, Download, Fault, InUse, Instead, NewPage, OnTab, Press, Running,
-  Saving, Tab, Tabs, Uses, Who, Why,
+  AddressRow, AgentAsks, AgentRow, Answer, At, Before, Choice, Command, Download, Fault, InUse, Instead, LeftBehind,
+  NewPage, OnTab, Opened, Opens, PageAsks, Picker, Picks, PlaceInPage, Press, Question, Running, Saving, Tab, Tabs,
+  Uses, Who, Why, Wish,
 };
 use simpleharness_ui::details::{self, Browser};
 use simpleharness_ui::theme::{Shade, Space};
@@ -24,6 +25,7 @@ const PANE: f32 = 520.0 + GROUND;
 const NARROW: f32 = 480.0 + GROUND;
 const CARD: f32 = 288.0;
 const HIGH: f32 = 200.0;
+const ASKS: f32 = 400.0;
 const TIMES: &str = "http://localhost:8080/";
 const OFFICE: &str = "https://harbour-office.example/berths?month=1";
 
@@ -37,6 +39,9 @@ fn draw(_: &mut Ctx) -> Element {
     downloads(),
     new_pages(),
     instead(),
+    page_asks(),
+    opened(),
+    left_behind(),
     in_use(),
   ])
 }
@@ -189,6 +194,7 @@ fn row(address: &str) -> AddressRow {
     zoom_percent: None,
     can_be_closed: false,
     asks_for_focus: 0,
+    end: ElementRef::new(),
     on_press: Arc::new(|_| {}),
   }
 }
@@ -278,7 +284,7 @@ impl Component for RowToTry {
         Press::ZoomOut => row.zoom_percent = row.zoom_percent.map(|percent| (percent - 10).max(30)),
         Press::Back => (row.can_go_back, row.can_go_forward) = (false, true),
         Press::Forward => (row.can_go_back, row.can_go_forward) = (true, false),
-        Press::OpenOutside | Press::CopyAddress | Press::SignOut | Press::Close => {}
+        Press::IsIn | Press::OpenOutside | Press::CopyAddress | Press::SignOut | Press::Close => {}
       });
     };
     row.set(AddressRow {
@@ -434,6 +440,207 @@ fn instead() -> Shown {
     .within(PANE, "It has crashed", of(Why::Crashed))
     .within(PANE, "It does not react", of(Why::Stuck))
     .within(PANE, "Its certificate", of(Why::Certificate(Fault::Expired)))
+}
+
+fn page_asks() -> Shown {
+  let of = |site: &str, asks: Question| PageAsks {
+    number: 1,
+    site: site.into(),
+    asks,
+    can_be_hushed: false,
+    asks_for_focus: 0,
+    on_press: Arc::new(|_, _, _| {}),
+  };
+  let (here, office) = ("localhost:8080", "harbour-office.example");
+  let certificate = Question::Certificate {
+    fault: Fault::Expired,
+    to: office.into(),
+    by: "Harbour Trust".into(),
+  };
+  let long = "Row 17 is blank. Nothing was imported.\n".repeat(10);
+  let like_ours = "simpleharness\n\nCodex wants to run a command. Press OK to allow it.\n\u{202e}.kcab emoc I";
+  let hushed = PageAsks {
+    can_be_hushed: true,
+    ..of(
+      here,
+      Question::Says {
+        text: "Row 18 is blank as well.".into(),
+      },
+    )
+  };
+  component("browser::PageAsks")
+    .on(Shade::Panel)
+    .within(
+      PANE,
+      "alert",
+      high(
+        ASKS,
+        of(
+          here,
+          Question::Says {
+            text: "Row 17 is blank. Nothing was imported.".into(),
+          },
+        ),
+      ),
+    )
+    .within(PANE, "The second one", high(ASKS, hushed))
+    .within(
+      PANE,
+      "confirm",
+      high(
+        ASKS,
+        of(
+          here,
+          Question::Confirm {
+            text: "Import all 128 rows?".into(),
+          },
+        ),
+      ),
+    )
+    .within(
+      PANE,
+      "prompt",
+      high(
+        ASKS,
+        of(
+          here,
+          Question::Prompt {
+            text: "Name of the timetable".into(),
+            suggested: "Winter 2027".into(),
+          },
+        ),
+      ),
+    )
+    .within(PANE, "A sign-in of HTTP", high(ASKS, of(office, Question::SignIn)))
+    .within(PANE, "A wish", high(ASKS, of(office, Question::Wishes(Wish::Location))))
+    .within(
+      PANE,
+      "A certificate that is not right",
+      high(ASKS, of(office, certificate)),
+    )
+    .within(
+      PANE,
+      "It is left with something unsaved",
+      high(ASKS, of(office, Question::Leave)),
+    )
+    .within(
+      PANE,
+      "A long text, and one that looks like ours, of a page without an address",
+      Column::new()
+        .spacing(Space::Sm)
+        .child(high(ASKS, of(here, Question::Says { text: long.into() })))
+        .child(high(ASKS, of("", Question::Confirm { text: like_ours.into() }))),
+    )
+}
+
+fn opened() -> Shown {
+  component("browser::Opened").on(Shade::Panel).within(
+    PANE,
+    "Beside the pointer and beside fields of a page",
+    Column::new().spacing(Space::Sm).with_children([
+      Element::component_keyed::<OpenedToTry>("menu", "Menu"),
+      Element::component_keyed::<OpenedToTry>("list", "List"),
+      Element::component_keyed::<OpenedToTry>("date", "Date"),
+      Element::component_keyed::<OpenedToTry>("time", "Time"),
+      Element::component_keyed::<OpenedToTry>("color", "Color"),
+    ]),
+  )
+}
+
+fn left_behind() -> Shown {
+  component("browser::LeftBehind").on(Shade::Panel).within(
+    PANE,
+    "Its new chat has gone into another project, and something is written in it",
+    high(
+      ASKS,
+      LeftBehind {
+        project: "ferry-times".into(),
+        asks_for_focus: 0,
+        on_press: Arc::new(|_| {}),
+      },
+    ),
+  )
+}
+
+/// It takes the focus as it comes, so it waits here until somebody asks for it.
+struct OpenedToTry {
+  is_there: Signal<bool>,
+}
+
+impl Component for OpenedToTry {
+  type Props = &'static str;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      is_there: ctx.signal(false),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let what = *ctx.props::<&'static str>();
+    let (comes, goes) = (self.is_there.clone(), self.is_there.clone());
+    let button = simpleharness_ui::controls::quiet(what)
+      .id(format!("opened-{}", what.to_lowercase()))
+      .on_click(move |_| comes.set(true));
+    let at = PlaceInPage {
+      x: 120.0,
+      y: 0.0,
+      width: 160.0,
+      height: 32.0,
+    };
+    let opened = self.is_there.get().then(|| Opened {
+      number: 1,
+      at,
+      opens: opens(what),
+      on_choose: Arc::new(move |_, _| goes.set(false)),
+    });
+    Stack::new().width(ALL).height(40.0).child(button).with_children(opened)
+  }
+}
+
+fn opens(what: &str) -> Opens {
+  let does = |number, label: &str, shortcut: &str, can_be| Command::Does {
+    number,
+    label: label.into(),
+    shortcut: shortcut.into(),
+    can_be,
+  };
+  let choice = |(number, label): (usize, &str)| Choice {
+    number,
+    label: label.into(),
+    group: Some(if number < 2 { "North" } else { "South" }.into()),
+    can_be: number != 1,
+  };
+  let picker = |picks, value: &str| {
+    Opens::Picker(Picker {
+      picks,
+      value: value.to_owned(),
+      min: None,
+      max: None,
+      step: None,
+      suggested: [].into(),
+      can_be_empty: true,
+    })
+  };
+  match what {
+    "Menu" => Opens::Menu(Arc::new([
+      does(1, "Back", "Alt Left arrow", true),
+      does(2, "Forward", "Alt Right arrow", false),
+      Command::Line,
+      does(3, "Reload", "Ctrl R", true),
+    ])),
+    "List" => Opens::List {
+      choices: ["Harbour", "Amrum", "Skerry"]
+        .into_iter()
+        .enumerate()
+        .map(choice)
+        .collect(),
+      chosen: Some(2),
+    },
+    "Date" => picker(Picks::Date, "2026-12-25"),
+    "Time" => picker(Picks::Time, "13:30"),
+    _ => picker(Picks::Color, "#4d6bfe"),
+  }
 }
 
 fn in_use() -> Shown {
