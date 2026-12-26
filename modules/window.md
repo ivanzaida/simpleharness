@@ -1,5 +1,8 @@
 # The window
 
+Work no longer goes on by this file: see "How work is done" in `AGENTS.md`. The skills, the script `build-module` and `tester.md` that it
+names are gone; the words of the agents that practise are in `docs/practice.md`.
+
 State: building
 Branch: worktree-module-window
 

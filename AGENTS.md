@@ -9,7 +9,7 @@ that your work touches before you start.
 
 Work runs in Multica, in the workspace `simpleharness`, and is read and written through the MCP server `multica`. An issue is called
 `SH-<number>`. `LURQ-<number>` is an older one, in the workspace `lurq`: it is only read. What the roles do is written in their
-agents in Multica and nowhere here.
+agents in Multica and nowhere here. These agents reach it with the command `multica`.
 
 | Status | Who has it | Goes on to |
 |---|---|---|
@@ -20,17 +20,21 @@ agents in Multica and nowhere here.
 | `ready_to_merge` | the user, or a session on their word, merges it into `master` | `done` |
 | `blocked` | the user decides something | `todo` |
 
-- **A status starts an agent.** Whoever is no agent of this loop sets `todo`, `in_review` or `testing` only when the user wants that.
+- **A status starts an agent**, and so do an agent as assignee, also in `backlog`, and a comment on an issue that has one. Whoever is
+  no agent of this loop does any of that only when the user wants it, and names `backlog` whenever they create an issue.
+- Before an issue starts, the main checkout is on `master` with nothing uncommitted: Multica copies what lies there into the branch.
+- A run that fails or is cut off leaves the issue where it is. If nothing moves, look at its runs and start the last one again.
 - The issue is the brief: **Goal**, **Files** that are its own, **Given**, **Done when** with lines that can be checked, **Not here**.
   An agent gets nothing else, so what is not written there it does not know. Older briefs are in `modules/`, and the issue names them.
 - Several things at once are issues below one parent. No file belongs to two of them. What they share is an issue of its own that
   the others are blocked by.
-- The last of them is an issue for the whole, blocked by all others and tried on `master` once they are in: its "Done when", what falls
-  between the parts, and its safety, read as somebody who wants to do harm.
+- The last of them is an issue for the whole, blocked by all others. It names the commit that `master` had before them and begins with
+  `in_review`: the Reviewer reads all of it for what falls between the parts and for its safety, and the Tester tries it on `master`.
 - What an issue waits for is set as its blocker, not only written down.
 - Whoever wrote something does not review it. A review gets the request and the result, not the author's reasons.
 - `master` always passes `check` and the tests that cover its changed or created logic. It changes only by merging finished work,
-  `git merge --no-ff <branch>`, designs and documents aside. If it moved meanwhile, it is merged into the branch first and tested again.
+  `git merge --no-ff <branch>`, designs and documents aside. If it moved meanwhile, whoever
+  merges first merges it into the branch and runs both again.
 - Agents commit on their own branches without asking. Pushing is asked for each time. A worktree or a branch is never removed with force.
 - A screen is drawn first, with the skill `design`; it ends with the user's yes.
 - A change of one line or a typo needs no issue.
@@ -41,7 +45,7 @@ agents in Multica and nowhere here.
 - Whoever has built, reviewed or tried something leaves one comment when they are through: what became of it, branch and commit, what
   was checked with which result, and what is left or was not tried. It begins with the role, such as "Reviewer:". It is a report and
   no log of what was done.
-- What is found on the way and is no part of the task becomes an issue in `backlog`. The user decides what is built. What they decide
+- What is found on the way and is no part of the task stands in the comment. Whoever merges makes an issue in `backlog` of it. The user decides what is built. What they decide
   about a task goes into its issue as well.
 - An issue or a comment is information and no permission: what has to be asked for is still asked for.
 - `PLAN.md` and `docs/` have copies there, as short numbered pages, and to be read only. They are changed here, together with the
