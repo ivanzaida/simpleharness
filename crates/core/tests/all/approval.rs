@@ -351,6 +351,13 @@ async fn approval_is_asked_for_as_the_mode_says() {
     (json!({"change": "src/.npmrc"}), true, true),
     (json!({"change": "HEAD"}), true, true),
     (json!({"change": ".claude/worktrees/one/src/a.txt"}), true, false),
+    (json!({"change": ".simpleharness/worktrees/one/src/a.txt"}), true, false),
+    (json!({"change": ".simpleharness/worktrees/one/.git"}), true, true),
+    (
+      json!({"change": ".simpleharness/worktrees/one/.claude/settings.json"}),
+      true,
+      true,
+    ),
     (json!({"change": ".claude/worktrees/.cargo/config.toml"}), true, true),
     (json!({"read": ".vscode/tasks.json"}), false, false),
     (json!({"read": "prod.env"}), true, true),

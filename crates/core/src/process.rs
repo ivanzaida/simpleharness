@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, PipeReader};
 use std::os::windows::ffi::OsStrExt;
@@ -79,7 +80,7 @@ pub struct Launch {
   folder: PathBuf,
   arguments: Vec<OsString>,
   hidden: Vec<&'static str>,
-  environment: Vec<(&'static str, OsString)>,
+  environment: Vec<(Cow<'static, str>, OsString)>,
   input: String,
   input_stays_open: bool,
   linger: Duration,
@@ -117,8 +118,8 @@ impl Launch {
     self
   }
 
-  pub fn env(mut self, name: &'static str, value: impl Into<OsString>) -> Self {
-    self.environment.push((name, value.into()));
+  pub fn env(mut self, name: impl Into<Cow<'static, str>>, value: impl Into<OsString>) -> Self {
+    self.environment.push((name.into(), value.into()));
     self
   }
 
@@ -157,7 +158,7 @@ impl Launch {
     // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
     self
       .environment
-      .insert(0, ("NoDefaultCurrentDirectoryInExePath", "1".into()));
+      .insert(0, ("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
     let mut command = self.command();
     command
       .stdin(Stdio::piped())
@@ -234,7 +235,7 @@ impl Launch {
         command.env_remove(variable);
       }
     }
-    command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+    command.envs(self.environment.iter().map(|(name, value)| (&**name, value)));
     command
   }
 }

@@ -20,6 +20,7 @@ use simpleharness_core::work::Means;
 use simpleharness_core::work::limits::Limits;
 use simpleharness_core::work::room::{OfSettings, Parts, Room};
 use simpleharness_core::work::usage::Usage;
+use simpleharness_core::worktrees::Worktrees;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message, What};
 use simpleharness_link::messages::{Ask, Reply};
@@ -282,6 +283,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     usage_not_twice_within,
     notifier: _,
     clock: _,
+    git,
   } = means(Arc::new(OfSettings));
   let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
   let settings = Arc::new(settings.await.unwrap());
@@ -296,6 +298,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
   let parts = Arc::new(Parts {
     limits,
     usage: Arc::new(usage.await.unwrap()),
+    worktrees: Arc::new(Worktrees::new(store.clone(), folder.path().join("data"), git)),
     chats: Arc::new(Chats::open(store.clone()).await.unwrap()),
     trust: Arc::new(Trust::new(store)),
     settings,

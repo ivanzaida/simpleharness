@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
 use serde::Serialize;
@@ -9,6 +9,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use simpleharness_link::visible::seen;
+use simpleharness_link::worktree::WorktreeId;
 
 use super::back::forget;
 use super::changes::notes::{Left, Note, Settled};
@@ -21,6 +22,7 @@ use super::waiting::{self, Slot, ToSave};
 use super::woken;
 use crate::tools::Image;
 use crate::tools::change::Meant;
+use crate::worktrees::table::{self, COLUMNS as WORKTREE};
 
 pub(crate) const TABLES: &str = "
   CREATE TABLE chats (
@@ -138,9 +140,15 @@ pub(super) struct Batch {
   pub later: Option<later::ToSave>,
 }
 
-pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
-  let begin = "INSERT INTO chats (project, title, begun, changed, mode) VALUES (?1, '', ?2, ?2, ?3)";
-  change.execute(begin, params![project, sql(now), name(mode)])?;
+pub(super) fn begin(
+  change: &Transaction,
+  project: &str,
+  mode: Mode,
+  worktree: Option<WorktreeId>,
+  now: u64,
+) -> rusqlite::Result<ChatId> {
+  let begin = "INSERT INTO chats (project, title, begun, changed, mode, worktree) VALUES (?1, '', ?2, ?2, ?3, ?4)";
+  change.execute(begin, params![project, sql(now), name(mode), worktree.map(sql)])?;
   Ok(change.last_insert_rowid() as u64)
 }
 
@@ -172,10 +180,14 @@ fn outcome(row: &Row, column: usize) -> rusqlite::Result<Option<Outcome>> {
 }
 
 /// Of the messages that wait, one that was planned and does not go counts as missed, but not one that somebody has stopped.
-const LISTED: &str = "SELECT id, project, title, begun, changed, put_away, mode, ended, (
-    SELECT max(message ->> '$.planned.was_for') FROM chat_waiting
-    WHERE chat = id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
-  ) FROM chats";
+static LISTED: LazyLock<String> = LazyLock::new(|| {
+  format!(
+    "SELECT chats.id, chats.project, title, begun, changed, put_away, mode, ended, (
+      SELECT max(message ->> '$.planned.was_for') FROM chat_waiting
+      WHERE chat = chats.id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
+    ), {WORKTREE} FROM chats LEFT JOIN worktrees ON worktrees.id = chats.worktree"
+  )
+});
 
 fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
   Ok(Listed {
@@ -197,20 +209,24 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     agent_has_planned: false,
     ended: outcome(row, 7)?,
     missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
+    worktree: table::listed(row, 9)?.map(Box::new),
   })
 }
 
 pub(super) fn list(look: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Listed>> {
   let wanted = match project {
-    Some(_) => "project = ?1",
+    Some(_) => "chats.project = ?1",
     None => "?1 IS NULL",
   };
-  let mut find = look.prepare_cached(&format!("{LISTED} WHERE {wanted} ORDER BY changed DESC, id DESC"))?;
+  let mut find = look.prepare_cached(&format!(
+    "{} WHERE {wanted} ORDER BY changed DESC, chats.id DESC",
+    *LISTED
+  ))?;
   find.query_map([project], as_listed)?.collect()
 }
 
 pub(super) fn listed(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Listed>> {
-  let mut find = look.prepare_cached(&format!("{LISTED} WHERE id = ?"))?;
+  let mut find = look.prepare_cached(&format!("{} WHERE chats.id = ?", *LISTED))?;
   find.query_row([sql(chat)], as_listed).optional()
 }
 
