@@ -9,10 +9,13 @@ use lurq::ui::Tooltip;
 
 use super::{TIP, tip};
 use crate::signals::set;
+use crate::theme::{Space, Type};
 
 const WIDEST: f32 = 480.0;
 const KEPT_FREE_BY_LURQ: f32 = 12.0;
 const LEAST: f32 = 120.0;
+/// About as wide as most letters of a tip are, with what its lines leave free at their ends.
+const LETTER: f32 = 6.5;
 /// Whatever stands in it renders when its room is another one, and not with each pixel of a pane that is drawn wider.
 const STEP: f32 = 20.0;
 
@@ -85,10 +88,17 @@ impl Beside {
   pub fn tip(&self, says: &str) -> Tooltip {
     let tip = tip(says).over(&self.frame);
     match self.room() {
+      Room::Beside { widest } if widest < TIP && !self.has_height_for(says, widest) => tip.placement(Placement::Bottom),
       // Where that has less room than the other side lurq turns it there, and `widest` fits on one of them.
       Room::Beside { widest } => tip.placement(Placement::Right).max_width(widest.min(TIP)),
       Room::Below => tip.placement(Placement::Bottom),
     }
+  }
+
+  fn has_height_for(&self, says: &str, widest: f32) -> bool {
+    let in_a_line = (widest - 2.0 * Space::Sm.px()) / LETTER;
+    let lines = (says.chars().count() as f32 / in_a_line).ceil() + 1.0;
+    lines * Type::Caption.wrapped_line() <= self.window.info().logical_height()
   }
 }
 

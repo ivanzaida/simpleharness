@@ -90,7 +90,7 @@ impl Line for MenuItem {
       .padding_right(Space::Xl)
       .describe("a11y_role", "note")
       .describe("a11y_name", words)
-      .child(cut(words, Type::Label).color(Shade::Soft).tip(Tip::Never));
+      .child(cut(words, Type::Label).color(Shade::Soft));
     self.content(says)
   }
 

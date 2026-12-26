@@ -22,12 +22,14 @@ use crate::parts::alone;
 use crate::support::Screen;
 
 const BESIDE: f32 = 40.0;
+const REST: Duration = Duration::from_secs(1);
 const FIRST: &str = "message-commands-0";
 const REQUEST: &str = "Write an AGENTS.md for this project.";
 
 #[derive(Clone)]
 struct Writes {
   text: Signal<String>,
+  room_below: f32,
   lies_over: Signal<Option<Signal<String>>>,
   with_message: Signal<Vec<Command>>,
   right_away: Signal<Vec<Command>>,
@@ -193,6 +195,18 @@ impl Commands for Writes {
     })
   }
 
+  fn why_not(&self, _: &mut Ctx, id: &str) -> Option<Arc<str>> {
+    let (with_message, right_away) = (self.with_message.get(), self.right_away.get());
+    let own = with_message
+      .iter()
+      .chain(&right_away)
+      .find(|command| *command.id == *id)?;
+    match &own.ends {
+      Ends::WhyNot(why) => Some(why.clone()),
+      _ => None,
+    }
+  }
+
   fn becomes(&self, _: &str) -> Arc<str> {
     REQUEST.into()
   }
@@ -269,6 +283,7 @@ impl Component for Around {
       .size(Dimension::Pct(100.0), Dimension::Pct(100.0))
       .child(Column::new().flex(1.0))
       .child(below)
+      .child(Column::new().height(own.room_below))
   }
 }
 
@@ -277,6 +292,7 @@ impl Writes {
     let (with_message, right_away) = drawn();
     Self {
       text: Signal::new(text.to_owned()),
+      room_below: 0.0,
       lies_over: Signal::new(None),
       with_message: Signal::new(with_message),
       right_away: Signal::new(right_away),
@@ -684,9 +700,9 @@ fn command_that_is_not_possible_is_grey_and_never_taken() {
   assert_eq!((writes.written(), writes.taken()), ("/in".to_owned(), vec![]));
   screen.write("it");
   screen.key("Enter");
+  assert!(is_open(&screen), "its line says why");
+  screen.key("Tab");
   assert!(!is_open(&screen) && !writes.has_sent());
-  screen.key("Enter");
-  assert!(!writes.has_sent(), "nor by hand");
 
   let writes = Writes::new("").only(vec![
     command("a-grey", "", Ends::WhyNot("not now".into()), Takes::Stands),
@@ -699,6 +715,63 @@ fn command_that_is_not_possible_is_grey_and_never_taken() {
   assert_eq!(marked(&mut screen), ["/a-first project"]);
   screen.key("Down");
   assert_eq!(marked(&mut screen), ["/a-third project"], "the keys pass it by");
+}
+
+#[test]
+fn command_that_is_not_possible_says_why_once_its_menu_is_closed() {
+  let words = "/init and name the ports";
+  let writes = Writes::new("");
+  let mut screen = writes.screen();
+  let grey = ["/init Asks for an AGENTS.md AGENTS.md is there"];
+  let says_why = |screen: &mut Settled| {
+    screen.leave();
+    screen.hover("message-send");
+    screen.wait(REST);
+    let says_why = screen.shows("AGENTS.md is there");
+    assert_ne!(screen.shows("Send"), says_why);
+    assert_eq!(screen.label("message-send"), "Send");
+    screen.leave();
+    says_why
+  };
+  screen.write(words);
+  assert!(!is_open(&screen));
+  assert!(says_why(&mut screen));
+  for how in ["it opens", "the second press of a double one leaves it open"] {
+    screen.key("Enter");
+    assert_eq!(rows(&screen), grey, "{how}");
+  }
+  assert_eq!(screen.focus().as_deref(), Some("message-text"));
+  screen.write("!");
+  assert!(!is_open(&screen), "one goes on writing");
+  for _ in 0..2 {
+    screen.key("Enter");
+    assert_eq!(rows(&screen), grey);
+    screen.key("Escape");
+    assert!(!is_open(&screen));
+  }
+  assert_eq!(writes.written(), format!("{words}!"));
+  assert!(!writes.has_sent() && writes.taken().is_empty());
+
+  screen.key("Enter");
+  assert!(is_open(&screen));
+  let possible = command("init", "Asks for an AGENTS.md", Ends::Nothing, Takes::Becomes);
+  writes.with_message.set(vec![possible]);
+  screen.settle();
+  assert!(!is_open(&screen), "there is no reason any more");
+  assert!(!says_why(&mut screen));
+  screen.key("Enter");
+  assert_eq!(writes.written(), format!("{REQUEST}\n\nand name the ports!"));
+
+  let writes = Writes::new("/init");
+  writes.state.set(State::NoAccount);
+  let mut screen = writes.screen();
+  assert!(says_why(&mut screen), "it is what is written that cannot go");
+  screen.key("Ctrl+A");
+  screen.write("/release");
+  screen.key("Escape");
+  screen.hover("message-send");
+  screen.wait(REST);
+  assert!(screen.shows("Add an account first"));
 }
 
 #[test]
@@ -1057,6 +1130,104 @@ fn command_menu_fits_into_a_narrow_window_and_scrolls() {
   assert_eq!(marked(&mut screen), ["Show more · 2"]);
   assert!(screen.in_view("message-commands-more-1"));
   screen.picture("command-menu-narrow");
+}
+
+#[derive(Debug, PartialEq)]
+enum Side {
+  Above,
+  Below,
+}
+
+fn side(screen: &mut Screen) -> Side {
+  let (menu, whole) = (screen.bounds("message-commands"), screen.bounds("message"));
+  let height = screen.window().info().logical_height();
+  assert!(menu.y >= 0.0 && menu.y + menu.height <= height, "{menu:?}");
+  match menu.y < whole.y {
+    true => {
+      assert_eq!(menu.y + menu.height, whole.y - 8.0);
+      Side::Above
+    }
+    false => {
+      assert_eq!(menu.y, whole.y + whole.height + 8.0);
+      Side::Below
+    }
+  }
+}
+
+#[test]
+fn command_menu_stays_on_the_side_on_which_it_opened() {
+  let mut writes = Writes::new("");
+  writes.room_below = 420.0;
+  let mut screen = writes.shown((840, 800));
+  screen.write("/");
+  assert_eq!(side(&mut screen), Side::Below, "there is no room for all of it above");
+  for letter in ["r", "e", "l"] {
+    screen.write(letter);
+    assert_eq!(side(&mut screen), Side::Below, "{letter}");
+  }
+  assert_eq!(rows(&screen).len(), 1);
+  for _ in 0..3 {
+    screen.key("Backspace");
+    assert_eq!(side(&mut screen), Side::Below);
+  }
+  screen.write("vim");
+  assert_eq!(side(&mut screen), Side::Below, "it is not here");
+  screen.key("Escape");
+
+  let (all, _) = drawn();
+  let mut few = Writes::new("").only(all[..2].to_vec());
+  few.room_below = 420.0;
+  let mut screen = few.shown((840, 800));
+  screen.write("/");
+  assert_eq!(side(&mut screen), Side::Above);
+  few.right_away.set(drawn().1);
+  few.with_message.set(all);
+  screen.settle();
+  assert_eq!(rows(&screen).len(), 12);
+  assert_eq!(side(&mut screen), Side::Above, "it scrolls there");
+  assert_eq!(screen.sticks_out_of("message-commands"), [""; 0]);
+  screen.key("Backspace");
+  assert!(!is_open(&screen));
+  screen.write("/");
+  assert_eq!(side(&mut screen), Side::Below, "it opens anew");
+}
+
+#[test]
+fn command_menu_has_a_cut_description_whole_in_its_tip() {
+  let _alone = alone();
+  let long = format!(
+    "Compares {}and says so",
+    "our timetable with that of the harbour ".repeat(25)
+  );
+  assert!(long.chars().count() >= 990);
+  for (size, name) in [
+    ((1536, 900), "wide"),
+    ((850, 640), "beside-little"),
+    ((760, 500), "beside-least"),
+    ((480, 480), "narrow"),
+  ] {
+    let writes = Writes::new("").only(vec![skill("compare", &long), skill("say", "Says so")]);
+    let mut screen = writes.shown(size);
+    screen.write("/");
+    screen.hover_at(1.0, 1.0);
+    let first = screen.bounds(FIRST);
+    assert_eq!(screen.texts().matches(&long).count(), 1);
+    screen.hover_at(first.x + 160.0, first.center().1);
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches(&long).count(), 2, "{name}");
+    let painted = screen.painted();
+    let tip = painted
+      .last()
+      .map(|tip| (tip.x, tip.y, tip.x + tip.width, tip.y + tip.height));
+    let (left, top, right, bottom) = tip.unwrap();
+    let is_whole = left >= 0.0 && top >= 0.0 && right <= size.0 as f32 && bottom <= size.1 as f32;
+    assert!(is_whole, "{name}: {tip:?}");
+    screen.picture(&format!("command-menu-tip-{name}"));
+    let second = screen.bounds("message-commands-1");
+    screen.hover_at(second.x + 80.0, second.center().1);
+    screen.wait(REST);
+    assert_eq!(screen.texts().matches("Says so").count(), 1, "{name}: it is not cut");
+  }
 }
 
 #[test]

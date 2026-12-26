@@ -10,7 +10,7 @@ use super::just_put::comes_back;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::chat::attached::{Attaching, Read};
 use crate::chat::refused::forget_all_refused;
-use crate::chat::slash::is_unsure;
+use crate::chat::slash::{cannot_go, is_unsure};
 use crate::desk::Desk;
 use crate::known::{Draft, OpenChat};
 use crate::story::Key;
@@ -74,10 +74,14 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
   let draft = chat.in_box_untracked();
   let pictures = draft.pictures.get_untracked();
   let is_empty = pictures.is_empty() && draft.text.with_untracked(|text| text.trim().is_empty());
+  let refusal = cannot_go(chat);
   // What it has waited for can have been no picture, and its account can have gone meanwhile.
-  if is_empty || chat.goes_with().is_none() {
+  if is_empty || chat.goes_with().is_none() || refusal.is_some() {
     change(&queue, |queue| queue.becomes(Message::Written));
     chat.waits_no_more();
+    if let Some(refusal) = refusal {
+      chat.refused.set(Some(refusal.into()));
+    }
     return;
   }
   let lies_over_another = chat.editing.with_untracked(Option::is_some);
