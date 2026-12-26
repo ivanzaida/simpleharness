@@ -41,7 +41,7 @@ struct Asks {
   id: &'static str,
   agent: &'static str,
   asked_by: Option<&'static str>,
-  more: usize,
+  waiting_behind: usize,
   wants: Arc<[Want]>,
   offers: Arc<[Offer]>,
   can_be_allowed: When,
@@ -63,7 +63,7 @@ impl Asks {
       number,
       agent: self.agent.to_owned(),
       asked_by: self.asked_by.map(str::to_owned),
-      more: self.more,
+      waiting_behind: self.waiting_behind,
       wants: self.wants.clone(),
       offers: self.offers.clone(),
       can_be_allowed: self.can_be_allowed,
@@ -85,7 +85,7 @@ fn asks<const WANTS: usize, const OFFERS: usize>(
     id,
     agent: "Codex",
     asked_by: None,
-    more: 0,
+    waiting_behind: 0,
     wants: wants.into(),
     offers: offers.into(),
     can_be_allowed: When::Now,
@@ -206,7 +206,7 @@ fn of_a_helper(id: &'static str) -> Asks {
   command(id, "cargo bench").with(|asks| {
     asks.agent = "DeepSeek";
     asks.asked_by = Some("routes · DeepSeek");
-    asks.more = 2;
+    asks.waiting_behind = 2;
   })
 }
 

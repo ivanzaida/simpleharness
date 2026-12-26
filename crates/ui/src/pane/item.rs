@@ -53,7 +53,7 @@ pub(super) struct Runs {
   pub spins: bool,
   pub note: Note,
   pub button: Option<Button>,
-  pub is_awaited: bool,
+  pub awaits_answer: bool,
 }
 
 pub(super) enum Note {
@@ -73,8 +73,7 @@ pub(super) enum Button {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
   pub path: Arc<str>,
-  /// In place of the folder in `path`.
-  pub place: Option<Arc<str>>,
+  pub instead_of_folder: Option<Arc<str>>,
   pub from: Option<Arc<str>>,
   pub how: How,
   pub lines: Option<Lines>,
@@ -89,15 +88,16 @@ pub struct Helper {
   pub stands: Stands,
   pub lines: Option<Lines>,
   pub goes_on: GoesOn,
-  /// Its button was pressed, and nobody has answered yet.
-  pub is_awaited: bool,
+  pub awaits_answer: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stands {
   WaitsForYou,
-  /// Such as "until 16:00", if the agent has said it.
-  AtLimit(Option<Arc<str>>),
+  /// `None` if the agent has not said it.
+  AtLimit {
+    until: Option<Arc<str>>,
+  },
   WasAtLimit,
   /// In milliseconds since 1970.
   Works {
@@ -128,10 +128,10 @@ impl Stands {
     let trouble = |key| Note::Trouble(words.t(key));
     match (self, room) {
       (Self::WaitsForYou, _) => trouble("pane.helper.waits_for_you"),
-      (Self::AtLimit(Some(until)), Room::Pane) => {
+      (Self::AtLimit { until: Some(until) }, Room::Pane) => {
         Note::Trouble(words.t_args("pane.helper.at_limit_until", [("until", until)]))
       }
-      (Self::AtLimit(_), _) => trouble("pane.helper.at_limit"),
+      (Self::AtLimit { .. }, _) => trouble("pane.helper.at_limit"),
       (Self::WasAtLimit, _) => quiet("pane.helper.was_at_limit"),
       (Self::Works { since }, _) => Note::Since(*since),
       (Self::MakesWorktree, _) => quiet("pane.helper.makes_worktree"),
@@ -203,8 +203,8 @@ impl Item for File {
     };
     let taken = name.chars().count() + behind.chars().count() + 4;
     let left = LETTERS_BESIDE_LINES.saturating_sub(taken);
-    let place = self.place.as_deref().unwrap_or(folder);
-    let short = words::short_path(place, left.max(LEAST_OF_A_FOLDER));
+    let folder = self.instead_of_folder.as_deref().unwrap_or(folder);
+    let short = words::short_path(folder, left.max(LEAST_OF_A_FOLDER));
     let detail = match short.is_empty() {
       true => behind,
       false => and(&short, &behind),
@@ -276,7 +276,7 @@ impl Item for Helper {
           (Room::Pane, GoesOn::No) => None,
           (Room::Pane, GoesOn::AsBefore | GoesOn::WithAccount(_)) => Some(Button::GoOn),
         },
-        is_awaited: self.is_awaited,
+        awaits_answer: self.awaits_answer,
       }),
       goes_on_with: match &self.goes_on {
         GoesOn::WithAccount(account) => Some(account.clone()),
@@ -326,7 +326,7 @@ impl Item for Task {
         spins: runs,
         note,
         button: (runs && room == Room::Pane).then_some(Button::Stop),
-        is_awaited: self.is_stopping,
+        awaits_answer: self.is_stopping,
       }),
       goes_on_with: None,
     }

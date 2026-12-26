@@ -28,7 +28,7 @@ pub struct Row {
   works_for: Arc<str>,
   lines: Option<Lines>,
   goes_on: Goes,
-  is_awaited: bool,
+  awaits_answer: bool,
 }
 
 /// The order counts: who needs you comes first, and what is over last.
@@ -156,7 +156,7 @@ impl Row {
         Stands::WaitsForYou => pane::Stands::WaitsForYou,
         Stands::AtLimit { until } => {
           let until = until.map(|until| words.until(until, clock.by_the_minute(), &clock.zone()));
-          pane::Stands::AtLimit(until)
+          pane::Stands::AtLimit { until }
         }
         Stands::WasAtLimit => pane::Stands::WasAtLimit,
         Stands::Works { since } => pane::Stands::Works { since: *since },
@@ -174,7 +174,7 @@ impl Row {
         Goes::AsBefore => GoesOn::AsBefore,
         Goes::With { account, .. } => GoesOn::WithAccount(account.clone()),
       },
-      is_awaited: self.is_awaited,
+      awaits_answer: self.awaits_answer,
     }
   }
 }
@@ -205,7 +205,7 @@ fn rows(desk: &Desk, chat: &OpenChat) -> Rows<Row> {
       works_for: helper.works_for.as_str().into(),
       lines: helper.changed,
       goes_on: Goes::of(&desk.known, helper),
-      is_awaited: false,
+      awaits_answer: false,
     })
     .collect();
   let stop = |row: &Row| (Work::StopHelper(row.number), row.works_since());
@@ -215,7 +215,7 @@ fn rows(desk: &Desk, chat: &OpenChat) -> Rows<Row> {
       .into_iter()
       .any(|(work, begun)| stops.is_on_its_way(work, begun));
     // What a runner had taken went with it.
-    row.is_awaited = is_on_its_way && !is_away;
+    row.awaits_answer = is_on_its_way && !is_away;
   }
   rows.sort_by_key(|row| row.stands.place());
   let refused = rows.iter().filter_map(|row| {

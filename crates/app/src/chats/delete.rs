@@ -40,13 +40,19 @@ pub struct DeleteChatProps {
 pub struct DeleteChat {
   desk: Desk,
   shown: Memo<Option<Arc<Shown>>>,
-  /// With those of its helpers, of which the list of chats says nothing.
   worktrees: Asked<Arc<[WorktreeOfChat]>>,
   takes_long: Signal<bool>,
-  /// Of a chat that is not open only the runner knows how many work.
+  /// `None` for a chat that is not open: only the runner knows who works in that.
   at_work: Signal<Option<AtWork>>,
   errand: Errand,
-  before: Ref<Option<Arc<Shown>>>,
+  before: Ref<AsRead>,
+}
+
+#[derive(Clone, Default)]
+struct AsRead {
+  shown: Option<Arc<Shown>>,
+  busy: Option<Busy>,
+  at_work: Option<AtWork>,
 }
 
 impl Component for DeleteChat {
@@ -111,7 +117,7 @@ impl Component for DeleteChat {
       takes_long,
       at_work,
       errand,
-      before: ctx.create_ref(None),
+      before: ctx.create_ref(AsRead::default()),
     }
   }
 
@@ -120,11 +126,11 @@ impl Component for DeleteChat {
     let words = Words::of(ctx);
     let (is_deleting, is_away) = (self.errand.is_busy(), self.desk.known.is_away());
     // What runs in it is stopped before the runner answers, and the question would change under the eyes of the person.
-    let shown = match is_deleting {
+    let as_read = match is_deleting {
       true => self.before.get(),
-      false => self.shown.get(),
+      false => self.now(),
     };
-    let busy = shown.as_deref().and_then(|shown| busy(&self.desk.known, shown));
+    let AsRead { shown, busy, at_work } = as_read.clone();
     let (worktrees, cannot_look) = match self.worktrees.told() {
       Told::Is(worktrees) => (Some(worktrees), None),
       Told::NotYet => (None, None),
@@ -136,7 +142,10 @@ impl Component for DeleteChat {
       busy,
       worktrees: worktrees.as_deref().unwrap_or_default(),
     });
-    let what_goes = own.as_ref().map(|own| own.goes(self.at_work.get()));
+    let what_goes = own.as_ref().map(|own| match worktrees {
+      Some(_) => own.goes(at_work),
+      None => own.goes_whatever_is_found(at_work),
+    });
     let losses = own.as_ref().map(What::losses).unwrap_or_default();
     let looks = worktrees.is_none() && cannot_look.is_none();
     let looks = looks && (self.takes_long.get() || shown.as_deref().is_some_and(has_worktree));
@@ -150,12 +159,12 @@ impl Component for DeleteChat {
     let is_refused = why.map(|refusal| refused(&words.told(&refusal.told)));
     let is_ready = worktrees.is_some() && self.worktrees.is_there() && losses.in_the_way.is_empty();
     let presses = self.desk.keys.presses();
-    let deletes = self.deletes(chat, shown.clone(), losses.seen.clone(), opened.clone());
+    let deletes = self.deletes(chat, as_read, losses.seen.clone(), opened.clone());
     let delete = quiet(&words.t("common.delete"))
       .id("delete")
       .loading(is_deleting)
       .disabled(is_away || !is_ready)
-      .on_click(presses.once(&format!("delete-{}", self.worktrees.number()), deletes));
+      .on_click(presses.once(&format!("delete-{}", self.worktrees.number_of_answer()), deletes));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       move || dialogs.close(&opened)
@@ -182,7 +191,7 @@ fn has_worktree(shown: &Shown) -> bool {
   worktree.is_some_and(|worktree| worktree.stage == Stage::Made)
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 struct AtWork {
   helpers: usize,
   agent: bool,
@@ -234,12 +243,6 @@ impl What<'_> {
 
   fn goes(&self, at_work: Option<AtWork>) -> String {
     let words = self.words;
-    let planned = self
-      .shown
-      .chat
-      .next_planned
-      .is_some()
-      .then(|| words.t("worktrees.delete.planned"));
     if self.worktrees.is_empty() {
       return self.goes_without_worktrees();
     }
@@ -252,18 +255,10 @@ impl What<'_> {
       helpers: known,
       agent: known == 0,
     });
-    let stops = match self.busy {
-      Some(Busy::Waits | Busy::Works) if at_work.agent => Some(words.t("worktrees.delete.agent_stops")),
-      Some(Busy::Runs(commands)) => {
-        let commands = usize::try_from(commands).unwrap_or(usize::MAX);
-        Some(words.t_count("worktrees.delete.commands_stop", commands))
-      }
-      Some(Busy::Waits | Busy::Works) | None => None,
-    };
     let helpers = if self.busy.is_some() { at_work.helpers } else { 0 };
     let going = self.going().count();
     let is_shared = going < self.worktrees.len();
-    let mut says: Vec<Arc<str>> = stops.into_iter().collect();
+    let mut says: Vec<Arc<str>> = self.stops(at_work.agent).into_iter().collect();
     if self.has_only_its_own() && going == 1 && helpers == 0 {
       says.push(words.t("worktrees.delete.with_its_folder"));
       says.extend(self.commits_of_its_own());
@@ -282,8 +277,32 @@ impl What<'_> {
         says.push(words.t("worktrees.delete.unmerged_stay"));
       }
     }
-    says.extend(planned);
+    says.extend(self.planned());
     says.join(" ")
+  }
+
+  fn goes_whatever_is_found(&self, at_work: Option<AtWork>) -> String {
+    let says = [
+      self.stops(at_work.is_some_and(|at_work| at_work.agent)),
+      Some(self.words.t("worktrees.delete.all_is_gone")),
+      self.planned(),
+    ];
+    says.into_iter().flatten().collect::<Vec<_>>().join(" ")
+  }
+
+  fn stops(&self, agent: bool) -> Option<Arc<str>> {
+    match self.busy? {
+      Busy::Waits | Busy::Works => agent.then(|| self.words.t("worktrees.delete.agent_stops")),
+      Busy::Runs(commands) => {
+        let commands = usize::try_from(commands).unwrap_or(usize::MAX);
+        Some(self.words.t_count("worktrees.delete.commands_stop", commands))
+      }
+    }
+  }
+
+  fn planned(&self) -> Option<Arc<str>> {
+    let is_planned = self.shown.chat.next_planned.is_some();
+    is_planned.then(|| self.words.t("worktrees.delete.planned"))
   }
 
   fn commits_of_its_own(&self) -> Option<Arc<str>> {
@@ -316,6 +335,15 @@ impl What<'_> {
 }
 
 impl DeleteChat {
+  fn now(&self) -> AsRead {
+    let shown = self.shown.get();
+    AsRead {
+      busy: shown.as_deref().and_then(|shown| busy(&self.desk.known, shown)),
+      at_work: self.at_work.get(),
+      shown,
+    }
+  }
+
   fn row(&self, words: &Words, shown: &Shown, busy: Option<Busy>) -> Entry {
     let chat = &shown.chat;
     let project = written_out(split_path(&chat.project).0);
@@ -329,13 +357,13 @@ impl DeleteChat {
   fn deletes(
     &self,
     chat: ChatId,
-    shown: Option<Arc<Shown>>,
+    as_read: AsRead,
     seen: BTreeMap<WorktreeId, String>,
     opened: Opened,
   ) -> impl Fn() + Send + Sync + use<> {
     let (desk, errand, before) = (self.desk.clone(), self.errand.clone(), self.before.clone());
     move || {
-      before.set(shown.clone());
+      before.set(as_read.clone());
       let elsewhere = Elsewhere::of(&desk, chat);
       let (places, dialogs, asks) = (desk.places.clone(), desk.dialogs.clone(), opened.clone());
       let is_seen = {

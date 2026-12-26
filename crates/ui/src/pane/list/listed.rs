@@ -106,12 +106,12 @@ impl<T: Item> Component for Line<T> {
       spins,
       note,
       button,
-      is_awaited,
+      awaits_answer,
     }) = says.runs
     {
       entry = with_note(entry.running(spins), note);
       if let Some(button) = button {
-        let is_free = listed.can_be_stopped || is_awaited;
+        let is_free = listed.can_be_stopped || awaits_answer;
         let name = ("name", &*says.name);
         let account = says.goes_on_with.as_deref().map(written_out);
         let (named, label, read_as, picked) = match (button, &account) {
@@ -148,7 +148,7 @@ impl<T: Item> Component for Line<T> {
           .disabled(!is_free);
         let on_press = listed.on_press.clone();
         let presses = self.keys.presses().once(&own, move || on_press(picked.clone()));
-        let shown = match is_awaited {
+        let shown = match awaits_answer {
           true => shown.loading(true),
           false => shown.on_click(presses),
         };

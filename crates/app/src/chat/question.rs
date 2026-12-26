@@ -28,7 +28,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub struct QuestionCardProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
-  pub more: usize,
+  pub waiting_behind: usize,
 }
 
 pub struct QuestionCard;
@@ -144,7 +144,11 @@ impl Component for Answering {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let QuestionCardProps { chat, asked, more } = ctx.props::<QuestionCardProps>().clone();
+    let QuestionCardProps {
+      chat,
+      asked,
+      waiting_behind,
+    } = ctx.props::<QuestionCardProps>().clone();
     let words = Words::of(ctx);
     let (is_busy, refused) = self.sending.with(|sending| {
       let refused = sending.refused().map(|told| words.told(told).to_string());
@@ -158,7 +162,7 @@ impl Component for Answering {
     });
     let question = question.map(|question| Question {
       asked_by: asked_by(&words, &chat, &asked.who),
-      more,
+      waiting_behind,
       is_busy,
       refused,
       begins: Some(self.begins.clone()),

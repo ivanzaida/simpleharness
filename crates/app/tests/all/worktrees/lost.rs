@@ -12,7 +12,7 @@ use super::{SECOND, TREE, finds_the_runner, is_dimmed, loses_the_runner, opened,
 use crate::support::helping::{Order, REVIEW, ROUTES, WINTER, delegates, ended, in_a_worktree, side_by_side};
 use crate::support::scene::{self, CSV, codex};
 use crate::support::screen::Screen;
-use crate::support::stage::Stage;
+use crate::support::stage::{Held, Stage};
 use crate::support::worktrees::contents;
 use crate::support::world::{World, refusal};
 
@@ -46,7 +46,6 @@ fn asks_to_delete(screen: &mut Screen<'_>) {
   screen.awaits_id("delete-chat");
 }
 
-/// All of its helpers are over, so that nothing is in the way.
 fn helpers_are_over(mut world: World) -> World {
   let chat = world.chat_mut(CSV).unwrap();
   for question in chat.open_questions() {
@@ -237,6 +236,125 @@ fn worktrees_a_chat_goes_with_those_of_its_helpers() {
   assert_eq!(ids, [11, 12, 13]);
 }
 
+#[track_caller]
+fn says_only_what_is_sure(screen: &Screen<'_>) {
+  let shown = says(screen, "delete-chat");
+  assert!(
+    shown.contains("The command in it is stopped. All that was said in it is gone for good."),
+    "{shown}"
+  );
+  assert!(
+    !shown.contains("stay as they are") && !shown.contains("folder"),
+    "{shown}"
+  );
+}
+
+#[test]
+fn worktrees_a_look_that_is_refused_leaves_no_wrong_word() {
+  let stage = Stage::with(in_a_worktree());
+  let why = "Git does not answer.";
+  let looks = |ask: &Ask| matches!(ask, Ask::WorktreesOfChat(_) | Ask::LookAtWorktree(_));
+  stage.refuses(looks, why);
+  let mut screen = opened(&stage);
+  asks_to_delete(&mut screen);
+  screen.awaits(why);
+  screen.wait(SECOND);
+  says_only_what_is_sure(&screen);
+  assert!(!screen.shows("Looking at what would be lost"));
+  assert!(is_dimmed(&mut screen, "delete"));
+  screen.key("Esc");
+  screen.settle();
+
+  screen.desk.dialogs.open(Dialog::RemoveWorktree {
+    worktree: TREE,
+    chat: CSV,
+  });
+  screen.awaits_id("remove-worktree");
+  screen.awaits(why);
+  assert_eq!(
+    says(&screen, "remove-worktree"),
+    format!("Remove this worktree? {why} Remove Cancel")
+  );
+  assert!(is_dimmed(&mut screen, "remove"));
+}
+
+#[test]
+fn worktrees_a_press_does_not_count_for_an_answer_that_nobody_has_read() {
+  let is_a_look = |ask: &Ask| matches!(ask, Ask::WorktreesOfChat(_) | Ask::LookAtWorktree(_));
+  let lost = "1 file is not committed and will be lost";
+  for (question, button) in [("delete-chat", "delete"), ("remove-worktree", "remove")] {
+    let stage = Stage::with(in_a_worktree());
+    stage.chat(CSV, |chat| chat.tasks.clear());
+    let mut screen = opened(&stage);
+    let went = |stage: &Stage| deleted(stage).len() + removed(stage).len();
+    let answers = |screen: &mut Screen<'_>, looks: Held, expected: &str| {
+      screen.wait(SECOND);
+      assert!(is_dimmed(screen, button));
+      looks.go();
+      screen.until(expected, |screen| says(screen, question).contains(expected));
+      assert!(!is_dimmed(screen, button));
+      let before = went(&stage);
+      screen.pressed_before(DOUBLE, |screen| screen.click(button));
+      screen.settle();
+      assert_eq!(went(&stage), before, "{button}: nobody can have read “{expected}”");
+      screen.wait(SECOND);
+    };
+
+    let looks = stage.holds_replies(is_a_look);
+    screen.desk.dialogs.open(match question {
+      "delete-chat" => Dialog::DeleteChat { chat: CSV },
+      _ => Dialog::RemoveWorktree {
+        worktree: TREE,
+        chat: CSV,
+      },
+    });
+    screen.awaits_id(question);
+    answers(&mut screen, looks, "2 commits");
+
+    stage.change(|world| world.holds(TREE, contents("last-csv-row", 2, 2, &["notes.md"])));
+    let looks = stage.holds_replies(is_a_look);
+    screen.click(button);
+    screen.awaits("Something was added to this worktree that you have not been told of");
+    assert_eq!(went(&stage), 1);
+    answers(&mut screen, looks, lost);
+    screen.click(button);
+    screen.until("it is gone", |screen| !screen.is_there(question));
+    assert_eq!(went(&stage), 2);
+  }
+}
+
+#[test]
+fn worktrees_the_question_stays_as_it_was_read_while_the_chat_is_deleted() {
+  let stage = Stage::with(side_by_side());
+  let mut screen = opened(&stage);
+  asks_to_delete(&mut screen);
+  screen.awaits_id("lost-file-0");
+  screen.settle();
+  let read = says(&screen, "delete-chat");
+  assert!(read.contains("and its 3 helpers are stopped"), "{read}");
+  let deletes = stage.holds(|ask| matches!(ask, Ask::DeleteWithWorktrees { .. }));
+  screen.click("delete");
+  screen.until("it is asked", |_| !deleted(&stage).is_empty());
+  stage.change(|world| {
+    for number in [WINTER, ROUTES, REVIEW] {
+      ended(world.chat_mut(CSV).unwrap(), number, Ended::Stopped, None);
+    }
+  });
+  screen.until("the helpers are stopped", |screen| {
+    let chat = screen.desk.known.shown().get_untracked();
+    chat
+      .helpers
+      .with_untracked(|helpers| helpers.iter().all(|helper| helper.is_over()))
+  });
+  screen.settle();
+  assert_eq!(
+    says(&screen, "delete-chat").replace(" Delete", ""),
+    read.replace(" Delete", "")
+  );
+  deletes.go();
+  screen.until("it is deleted", |_| stage.world(|world| world.chat(CSV).is_none()));
+}
+
 #[test]
 fn worktrees_a_chat_waits_until_somebody_has_looked() {
   for (world, id) in [
@@ -257,11 +375,14 @@ fn worktrees_a_chat_waits_until_somebody_has_looked() {
     screen.click("delete");
     screen.wait(SECOND);
     screen.awaits("Looking at what would be lost");
+    says_only_what_is_sure(&screen);
     assert_eq!(deleted(&stage), []);
     looks.go();
     screen.until("the answer is there", |screen| {
       !screen.shows("Looking at what would be lost")
     });
+    let has_worktree = id.is_some();
+    assert_eq!(says(&screen, "delete-chat").contains("stay as they are"), !has_worktree);
     assert!(!is_dimmed(&mut screen, "delete"));
     screen.click("delete");
     screen.until("it is deleted", |_| stage.world(|world| world.chat(CSV).is_none()));
@@ -348,6 +469,34 @@ fn worktrees_one_in_which_another_chat_works_stays() {
   screen.until("it is deleted", |_| stage.world(|world| world.chat(CSV).is_none()));
   assert_eq!(deleted(&stage), [(CSV, Seen::new())]);
   assert_eq!(stage.world(|world| world.trees.len()), 1);
+}
+
+#[test]
+fn worktrees_the_question_names_the_chats_that_lose_the_folder_as_well() {
+  let mut world = in_a_worktree();
+  world.chat_mut(CSV).unwrap().tasks.clear();
+  let worktree = world.chat(CSV).unwrap().listed.worktree.clone();
+  world.chat_mut(scene::ROUTES).unwrap().listed.worktree = worktree.clone();
+  let stage = Stage::with(world);
+  let mut screen = opened(&stage);
+  for expected in [
+    "stay on the branch last-csv-row. 1 other chat works in it and loses the folder as well.",
+    "stay on the branch last-csv-row. 2 other chats work in it and lose the folder as well.",
+  ] {
+    asks_to_remove(&mut screen);
+    screen.until(expected, |screen| says(screen, "remove-worktree").contains(expected));
+    screen.key("Esc");
+    screen.settle();
+    screen.wait(DOUBLE);
+    stage.change(|world| {
+      world
+        .chat_mut(scene::PARSER)
+        .unwrap()
+        .listed
+        .worktree
+        .clone_from(&worktree)
+    });
+  }
 }
 
 #[test]

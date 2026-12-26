@@ -32,21 +32,15 @@ pub enum Stands {
   Merged,
   NotMerged,
   NotCommitted(usize),
-  /// Such as "folder is gone".
-  Lost {
-    says: Arc<str>,
-    can_be_restored: bool,
-  },
+  Lost { why: Arc<str>, can_be_restored: bool },
 }
 
 #[derive(Clone)]
 pub struct Branch {
   pub id: Arc<str>,
   pub name: Arc<str>,
-  /// Where it began, such as "main".
   pub from: Option<Arc<str>>,
-  /// The same with its commit, such as "main at 326f4f7".
-  pub began: Option<Arc<str>>,
+  pub from_with_commit: Option<Arc<str>>,
   pub stands: Stands,
   pub lines: Option<Lines>,
   pub room: Room,
@@ -59,7 +53,8 @@ pub struct Branch {
 
 impl PartialEq for Branch {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.name, &self.from, &self.began) == (&other.id, &other.name, &other.from, &other.began)
+    (&self.id, &self.name) == (&other.id, &other.name)
+      && (&self.from, &self.from_with_commit) == (&other.from, &other.from_with_commit)
       && (&self.stands, self.lines, self.room) == (&other.stands, other.lines, other.room)
       && (&self.menu, self.is_restoring) == (&other.menu, other.is_restoring)
       && Arc::ptr_eq(&self.on_restore, &other.on_restore)
@@ -115,15 +110,15 @@ impl Component for Line {
     let from = from.map(|from| words.t_args("under_box.from", [("branch", from)]));
     let says = branch.stands.says(&words);
     let lost = match &branch.stands {
-      Stands::Lost { says, .. } => Some(says.clone()),
+      Stands::Lost { why, .. } => Some(why.clone()),
       _ => None,
     };
     let detail = lost.clone().or(from.clone().filter(|_| branch.room == Room::Pane));
     let read_as = [Some(&*name), from.as_deref(), lost.as_deref(), says.as_deref()];
     let read_as: Vec<&str> = read_as.into_iter().flatten().collect();
     let read_as = words.t_args("worktree.read_as", [("branch", read_as.join(", "))]);
-    let began = branch.began.as_deref().map(written_out);
-    let began = began.map(|began| words.t_args("under_box.from", [("branch", began)]));
+    let in_full = branch.from_with_commit.as_deref().map(written_out);
+    let in_full = in_full.map(|from| words.t_args("under_box.from", [("branch", from)]));
     let mut shown = row(&name)
       .id(branch.id.clone())
       .symbol("git-branch")
@@ -136,9 +131,9 @@ impl Component for Line {
     if let Some(lost) = &lost {
       // It says why nobody can go on there, so the name gives way for it.
       shown = shown.with_one_gap_before_its_note();
-      shown = shown.whole(lines([Some(&name), began.as_deref(), Some(lost)]));
-    } else if began.is_some() {
-      shown = shown.whole(lines([Some(&name), began.as_deref(), None]));
+      shown = shown.whole(lines([Some(&name), in_full.as_deref(), Some(lost)]));
+    } else if in_full.is_some() {
+      shown = shown.whole(lines([Some(&name), in_full.as_deref(), None]));
     }
     if let Some(says) = says {
       shown = shown.note(&*says);
@@ -181,13 +176,10 @@ pub enum Pick {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picks {
-  /// Only of a helper. `Some(false)` if there are none to be shown.
-  pub changes: Option<bool>,
-  pub has_folder: bool,
-  /// Why nobody can say what is in it.
-  pub says: Option<Arc<str>>,
-  /// Such as "still working".
-  pub not_to_be_removed: Option<Arc<str>>,
+  /// `None` for the worktree of a chat, whose changes have a card of their own.
+  pub has_changes: Option<bool>,
+  pub why_unseen: Option<Arc<str>>,
+  pub why_not_removed: Option<Arc<str>>,
 }
 
 /// Without `picks` it is one that is closed.
@@ -210,7 +202,7 @@ pub fn branch_menu(
       .id(format!("{id}-{name}"))
       .on_select(move || on_select(pick))
   };
-  let changes = picks.changes.map(|has_changes| {
+  let changes = picks.has_changes.map(|has_changes| {
     let line = line("changes", "worktree.show_changes", Pick::ShowChanges);
     match has_changes {
       true => line,
@@ -218,16 +210,16 @@ pub fn branch_menu(
     }
   });
   let remove = line("remove", "worktree.remove", Pick::Remove);
-  let menu = match &picks.says {
-    Some(says) => menu.child(note(says)).separator(),
+  let menu = match &picks.why_unseen {
+    Some(why) => menu.child(note(why)).separator(),
     None => menu,
   };
   menu
     .items(changes)
-    .item(line("open", "worktree.open_folder", Pick::OpenFolder).disabled(!picks.has_folder))
+    .item(line("open", "worktree.open_folder", Pick::OpenFolder))
     .item(line("copy", "worktree.copy_path", Pick::CopyPath))
     .separator()
-    .item(match &picks.not_to_be_removed {
+    .item(match &picks.why_not_removed {
       Some(why) => remove.unavailable(why),
       None => remove,
     })

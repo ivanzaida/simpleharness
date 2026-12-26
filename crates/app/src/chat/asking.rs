@@ -34,18 +34,39 @@ impl Component for Asking {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let chat = ctx.props::<AskingProps>().chat.clone();
-    let more = chat.asked.with(|asked| shown(asked).count().saturating_sub(1));
+    let waiting_behind = chat.asked.with(|asked| shown(asked).count().saturating_sub(1));
     let asks = oldest(&chat).and_then(|asked| match asked.question {
       // The next one takes the place of this one, so the focus stays where it is.
-      Question::Approval(_) => Some(ctx.mount_keyed::<ApprovalRow>("approval", ApprovalRowProps { chat, asked, more })),
+      Question::Approval(_) => Some(ctx.mount_keyed::<ApprovalRow>(
+        "approval",
+        ApprovalRowProps {
+          chat,
+          asked,
+          waiting_behind,
+        },
+      )),
       Question::Choices(_) => {
         let key = format!("question-{}", asked.number);
-        Some(ctx.mount_keyed::<QuestionCard>(&key, QuestionCardProps { chat, asked, more }))
+        Some(ctx.mount_keyed::<QuestionCard>(
+          &key,
+          QuestionCardProps {
+            chat,
+            asked,
+            waiting_behind,
+          },
+        ))
       }
       Question::Plan(_) => {
         // Questions of two chats can have the same number.
         let key = format!("plan-{}-{}", chat.identity, asked.number);
-        Some(ctx.mount_keyed::<PlanCard>(&key, PlanCardProps { chat, asked, more }))
+        Some(ctx.mount_keyed::<PlanCard>(
+          &key,
+          PlanCardProps {
+            chat,
+            asked,
+            waiting_behind,
+          },
+        ))
       }
       Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => None,
     });

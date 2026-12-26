@@ -118,15 +118,15 @@ impl Component for Changes {
 }
 
 fn row(words: &Words, chat: &OpenChat, edited: &Edited) -> File {
-  let (agent, place) = (edited.who.agent.as_str(), folder_within(&edited.path));
-  let by = match place {
+  let (agent, instead_of_folder) = (edited.who.agent.as_str(), folder_within(&edited.path));
+  let by = match &instead_of_folder {
     // Two helpers of the same agent can have changed the same file, each its own.
     Some(_) => asked_by(words, chat, &edited.who).map(Into::into),
     None => words.asked_by(&edited.who),
   };
   File {
     path: edited.path.as_str().into(),
-    place,
+    instead_of_folder,
     from: edited.from.as_deref().map(Arc::from),
     how: edited.how,
     lines: edited.lines,

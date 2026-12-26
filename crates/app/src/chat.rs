@@ -44,7 +44,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
 use crate::chat::asking::{Asking, AskingProps};
-use crate::chat::making::{MakesWorktree, is_made_a_worktree};
+use crate::chat::making::{MakesWorktree, MakesWorktreeProps, is_made_a_worktree};
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
 use crate::chat::new::{NewChat, NewChatProps};
 use crate::chat::refused::{Refused, RefusedProps};
@@ -191,7 +191,10 @@ impl Component for Chat {
       .padding_bottom(Space::Sm)
       .child(below);
     let makes_worktree = self.makes_worktree.get();
-    let makes_worktree = makes_worktree.then(|| ctx.mount_keyed::<MakesWorktree>("makes-worktree", ()));
+    let makes_worktree = makes_worktree.then(|| {
+      let chat = ctx.props::<ChatProps>().chat.clone();
+      ctx.mount_keyed::<MakesWorktree>("makes-worktree", MakesWorktreeProps { chat })
+    });
     page.with_children(makes_worktree).child(lines).child(below)
   }
 }

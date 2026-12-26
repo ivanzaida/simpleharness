@@ -19,7 +19,7 @@ use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::known::Again;
 use crate::place::Opened;
-use crate::side::worktree::{busy, from, name, whole};
+use crate::side::worktree::{branch_or_commit, busy, name, whole};
 
 #[derive(Clone, PartialEq)]
 pub struct RemoveWorktreeProps {
@@ -91,9 +91,10 @@ impl Component for RemoveWorktree {
     let words = Words::of(ctx);
     let (is_removing, is_away) = (self.errand.is_busy(), self.desk.known.is_away());
     let presses = self.desk.keys.presses();
-    let look = match self.asked.told() {
-      Told::Is(look) => Some(look),
-      Told::NotYet | Told::No(_) => None,
+    let (look, cannot_look) = match self.asked.told() {
+      Told::Is(look) => (Some(look), None),
+      Told::NotYet => (None, None),
+      Told::No(refusal) => (None, Some(refusal)),
     };
     let losses = look.as_ref().map(|look| Losses::of(&words, [&**look], false));
     let is_free = look.as_ref().is_some_and(|look| look.busy.is_none());
@@ -107,24 +108,28 @@ impl Component for RemoveWorktree {
       .loading(is_removing)
       .disabled(is_away || !self.asked.is_there() || !is_free || is_in_the_way)
       .on_click(presses.once(
-        &format!("remove-{}", self.asked.number()),
+        &format!("remove-{}", self.asked.number_of_answer()),
         self.removes(chat, worktree, seen, opened.clone()),
       ));
     let cancel = {
       let (dialogs, opened) = (self.desk.dialogs.clone(), opened.clone());
       move || dialogs.close(&opened)
     };
-    let why = self.errand.refused().or(match self.asked.told() {
-      Told::No(refusal) => Some(refusal),
-      Told::NotYet | Told::Is(_) => None,
+    let card_of_branch = match &look {
+      Some(look) => Some(branch(&words, look)),
+      None if cannot_look.is_some() => None,
+      None => Some(row(&words.t("worktrees.looks")).leading(spinner()).into()),
+    };
+    let what_goes = look.as_deref().map(|look| {
+      let loses_it_too = loses_it_too(&words, look, chat);
+      let what_goes = [Some(what_stays(&words, look)), loses_it_too];
+      says(&what_goes.into_iter().flatten().collect::<Vec<_>>().join(" "))
     });
+    let why = self.errand.refused().or(cannot_look);
     question(ctx, &opened, &words.t("worktrees.remove.title"))
       .id("remove-worktree")
-      .child(card().child(match &look {
-        Some(look) => branch(&words, look),
-        None => row(&words.t("worktrees.looks")).leading(spinner()).into(),
-      }))
-      .children(look.as_deref().map(|look| says(&what_stays(&words, look))))
+      .children(card_of_branch.map(|branch| card().child(branch)))
+      .children(what_goes)
       .children(losses.map(|losses| losses.drawn("lost-file")).unwrap_or_default())
       .children(why.map(|why| refused(&words.told(&why.told))))
       .footer(buttons([
@@ -162,7 +167,8 @@ impl RemoveWorktree {
 
 fn branch(words: &Words, look: &Look) -> Element {
   let row = row(&written_out(&name(&look.worktree, Some(look)))).symbol("git-branch");
-  let from = from(&look.worktree.from).map(|from| words.t_args("under_box.from", [("branch", written_out(&from))]));
+  let from = branch_or_commit(&look.worktree.from);
+  let from = from.map(|from| words.t_args("under_box.from", [("branch", written_out(&from))]));
   let row = match look.busy.map(|own| busy(words, own)).or(from) {
     Some(says) => row.detail(&*says),
     None => row,
@@ -183,4 +189,9 @@ fn what_stays(words: &Words, look: &Look) -> Arc<str> {
     }
     many => words.t_count("worktrees.remove.commits_get_a_branch", whole(many)),
   }
+}
+
+fn loses_it_too(words: &Words, look: &Look, chat: ChatId) -> Option<Arc<str>> {
+  let others = look.chats.iter().filter(|other| **other != chat).count();
+  (others > 0).then(|| words.t_count("worktrees.remove.others_lose_it", others))
 }

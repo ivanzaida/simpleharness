@@ -139,9 +139,8 @@ struct Works<T> {
 
 trait CanStop: Item<Key = u32> {
   fn runs(&self) -> bool;
-  fn is_awaited(&mut self) -> &mut bool;
-  /// It has stopped, or goes on if it had.
-  fn turns(&mut self, now: u64);
+  fn awaits_answer(&mut self) -> &mut bool;
+  fn stops_or_goes_on(&mut self, now: u64);
 }
 
 impl CanStop for Helper {
@@ -149,11 +148,11 @@ impl CanStop for Helper {
     !self.stands.is_over()
   }
 
-  fn is_awaited(&mut self) -> &mut bool {
-    &mut self.is_awaited
+  fn awaits_answer(&mut self) -> &mut bool {
+    &mut self.awaits_answer
   }
 
-  fn turns(&mut self, now: u64) {
+  fn stops_or_goes_on(&mut self, now: u64) {
     (self.stands, self.goes_on) = match self.runs() {
       true => (HelperStands::StoppedByYou, GoesOn::AsBefore),
       false => (HelperStands::Works { since: now }, GoesOn::No),
@@ -166,11 +165,11 @@ impl CanStop for Task {
     matches!(self.state, State::Running { .. })
   }
 
-  fn is_awaited(&mut self) -> &mut bool {
+  fn awaits_answer(&mut self) -> &mut bool {
     &mut self.is_stopping
   }
 
-  fn turns(&mut self, _: u64) {
+  fn stops_or_goes_on(&mut self, _: u64) {
     self.state = State::Stopped { after: None };
   }
 }
@@ -183,8 +182,8 @@ impl<T: CanStop> Works<T> {
       move || {
         items.update(|items| {
           for item in items {
-            if mem::take(item.is_awaited()) {
-              item.turns(clock.now());
+            if mem::take(item.awaits_answer()) {
+              item.stops_or_goes_on(clock.now());
             }
           }
         });
@@ -197,7 +196,7 @@ impl<T: CanStop> Works<T> {
         Picked::Stop(number) | Picked::GoOn(number) => {
           items.update(|items| {
             for item in items.iter_mut().filter(|item| item.key() == number) {
-              *item.is_awaited() = true;
+              *item.awaits_answer() = true;
             }
           });
           stops.restart();
@@ -263,7 +262,7 @@ impl Component for HelpersPane {
       lines: None,
       stands,
       goes_on: if number == 3 { GoesOn::AsBefore } else { GoesOn::No },
-      is_awaited: false,
+      awaits_answer: false,
     };
     let works = |seconds| HelperStands::Works {
       since: now - seconds * SECOND,

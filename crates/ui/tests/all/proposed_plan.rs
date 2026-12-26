@@ -55,7 +55,7 @@ fn just_come(size: (u32, u32), plan: &str) -> Shown {
     agent: "Codex".to_owned(),
     title: TITLE.to_owned(),
     plan: plan.into(),
-    more: 0,
+    waiting_behind: 0,
     can_allow_edits: true,
     different: different.clone(),
     can_be_answered: true,

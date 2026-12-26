@@ -141,11 +141,11 @@ fn lists(now: u64) -> Shown {
     agent: agent.into(),
     lines: None,
     goes_on: match &stands {
-      Stands::AtLimit(_) | Stands::StoppedByYou | Stands::Failed => GoesOn::AsBefore,
+      Stands::AtLimit { .. } | Stands::StoppedByYou | Stands::Failed => GoesOn::AsBefore,
       _ => GoesOn::No,
     },
     stands,
-    is_awaited: number == 20,
+    awaits_answer: number == 20,
   };
   let changed = |added, removed, helper: Helper| Helper {
     lines: Some(Lines { added, removed }),
@@ -166,7 +166,9 @@ fn lists(now: u64) -> Shown {
   ];
   let refused = Arc::from([(1, Arc::from("The background program has not answered in time"))]);
   let long = "skip-duplicate-imports-from-two-cameras";
-  let limit = || Stands::AtLimit(Some("until 16:00".into()));
+  let limit = || Stands::AtLimit {
+    until: Some("until 16:00".into()),
+  };
   let helpers = vec![
     changed(38, 12, helper(1, "routes", "DeepSeek", Stands::WaitsForYou)),
     changed(9, 2, helper(2, "importer", "Codex", limit())),
@@ -197,7 +199,7 @@ fn lists(now: u64) -> Shown {
     },
     Helper {
       goes_on: GoesOn::WithAccount("Northwind client with a very long name".into()),
-      ..helper(12, "winter", "Codex", Stands::AtLimit(None))
+      ..helper(12, "winter", "Codex", Stands::AtLimit { until: None })
     },
     helper(20, "routes", "DeepSeek", works(8)),
     helper(13, "arrivals", "Codex", Stands::MakesWorktree),

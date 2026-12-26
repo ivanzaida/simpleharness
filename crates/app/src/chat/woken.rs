@@ -275,7 +275,7 @@ impl One {
         why: why_stopped(words, &self.desk.clock, &of.agent, failure),
       },
     };
-    drawn::Happened::Became {
+    drawn::Happened::HelperEnded {
       how,
       commits: of.commits,
       not_committed: of.not_committed,

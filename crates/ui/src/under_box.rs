@@ -54,8 +54,7 @@ pub struct SettingsRow {
 pub enum Works {
   InProject,
   InNewWorktree,
-  /// By the name of its branch.
-  InWorktree(Arc<str>),
+  InWorktree { branch: Arc<str> },
 }
 
 impl From<SettingsRow> for Element {
@@ -197,7 +196,7 @@ impl Settings<'_> {
     let says = match self.row.works.as_ref()? {
       Works::InProject => words.t("under_box.in_project"),
       Works::InNewWorktree => words.t("under_box.new_worktree"),
-      Works::InWorktree(branch) => written_out(branch).into(),
+      Works::InWorktree { branch } => written_out(branch).into(),
     };
     let works = Setting {
       name: "works",
@@ -384,15 +383,14 @@ pub fn project_menu(handle: &Handle, opens: Opens) -> Menu {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Places {
-  /// The branch that the project is at, or a commit if it is at none.
-  pub at: Option<Arc<str>>,
+  pub branch_or_commit: Option<Arc<str>>,
   pub in_worktree: bool,
   pub can_have_worktree: CanHaveWorktree,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CanHaveWorktree {
-  /// So many files are not in it. `None` until somebody has counted them.
+  /// `None` until somebody has counted them.
   Yes {
     uncommitted: Option<usize>,
   },
@@ -401,23 +399,22 @@ pub enum CanHaveWorktree {
   },
 }
 
-/// `on_select` is told whether it is to be a worktree.
 pub fn places_menu(
   words: &Words,
   handle: &Handle,
   places: &Places,
-  on_select: impl Fn(bool) + Clone + Send + Sync + 'static,
+  chooses_worktree: impl Fn(bool) + Clone + Send + Sync + 'static,
 ) -> Menu {
   let can = matches!(places.can_have_worktree, CanHaveWorktree::Yes { .. });
-  let at = places.at.as_deref().map(written_out);
+  let at = places.branch_or_commit.as_deref().map(written_out);
   let line = |id: &'static str, key, at: Option<String>, in_worktree| {
-    let on_select = on_select.clone();
+    let chooses_worktree = chooses_worktree.clone();
     let line = item(&words.t(key)).id(id).checked(places.in_worktree == in_worktree);
     let line = match at {
       Some(at) => line.says(&at),
       None => line,
     };
-    line.on_select(move || on_select(in_worktree))
+    line.on_select(move || chooses_worktree(in_worktree))
   };
   let from = at.as_ref().map(|at| words.t_args("under_box.from", [("branch", at)]));
   let in_project = line("in-project", "under_box.in_project", at.as_deref().map(behind), false);

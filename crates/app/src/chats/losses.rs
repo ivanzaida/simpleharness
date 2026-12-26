@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use lurq::core::Signal;
 use lurq::node::Element;
@@ -11,7 +10,6 @@ use simpleharness_link::worktree::{Busy, Contents, Look, Stand, WorktreeId};
 use simpleharness_ui::dialog::refused;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::rows::row;
-use simpleharness_ui::signals::set;
 use simpleharness_ui::worktree::LostFiles;
 
 use crate::desk::Desk;
@@ -25,66 +23,71 @@ pub enum Told<T> {
   No(Refusal),
 }
 
-/// What the runner says of it just now. Nothing may be deleted before it is there, nor while it is asked again.
-pub struct Asked<T: Clone + Send + Sync + 'static> {
-  told: Signal<Told<T>>,
-  is_asked: Signal<bool>,
-  times: Arc<AtomicU64>,
+struct Said<T> {
+  told: Told<T>,
+  asked: u64,
+  answered: u64,
 }
+
+/// In one signal, or a frame could have the new answer with the name that the button had before it.
+pub struct Asked<T: Clone + Send + Sync + 'static>(Signal<Said<T>>);
 
 impl<T: Clone + Send + Sync + 'static> Clone for Asked<T> {
   fn clone(&self) -> Self {
-    Self {
-      told: self.told.clone(),
-      is_asked: self.is_asked.clone(),
-      times: self.times.clone(),
-    }
+    Self(self.0.clone())
   }
 }
 
 impl<T: Clone + PartialEq + Send + Sync + 'static> Asked<T> {
   pub fn new() -> Self {
-    Self {
-      told: Signal::new(Told::NotYet),
-      is_asked: Signal::new(true),
-      times: Arc::default(),
-    }
+    Self(Signal::new(Said {
+      told: Told::NotYet,
+      asked: 0,
+      answered: 0,
+    }))
   }
 
   pub fn asks(&self, desk: &Desk, ask: Ask, read: fn(Reply) -> Option<T>) {
-    let number = self.times.fetch_add(1, Ordering::Relaxed) + 1;
-    set(&self.is_asked, true);
-    let (known, own) = (desk.known.clone(), self.clone());
+    let mut number = 0;
+    self.0.update(|said| {
+      said.asked += 1;
+      number = said.asked;
+    });
+    let (known, own) = (desk.known.clone(), self.0.clone());
     // A window that is closed waits for no look.
     desk.runtime().spawn(async move {
       let told = match known.ask(ask).await {
         Ok(reply) => read(reply).map(Told::Is),
         Err(refusal) => Some(Told::No(refusal)),
       };
-      if own.times.load(Ordering::Relaxed) == number
-        && let Some(told) = told
-      {
-        set(&own.told, told);
-        set(&own.is_asked, false);
+      if let Some(told) = told {
+        own.update(|said| {
+          if said.asked == number {
+            (said.told, said.answered) = (told, number);
+          }
+        });
       }
     });
   }
 
   pub fn told(&self) -> Told<T> {
-    self.told.get()
+    self.0.with(|said| said.told.clone())
   }
 
+  /// `false` as well while the runner is asked once more, when `told` still has the answer before.
   pub fn is_there(&self) -> bool {
-    !self.is_asked.get()
+    self
+      .0
+      .with(|said| matches!(said.told, Told::Is(_)) && said.answered == said.asked)
   }
 
-  /// Another one with each answer. A press that was meant for what stood there before does not count for what is there now.
-  pub fn number(&self) -> u64 {
-    self.times.load(Ordering::Relaxed)
+  /// It belongs into the name of the button that takes what was told: a press that was meant for the answer before does not
+  /// count for this one.
+  pub fn number_of_answer(&self) -> u64 {
+    self.0.with(|said| said.answered)
   }
 }
 
-/// Something was added since the person was told what would be lost, so the question has to be put anew.
 pub fn has_grown(errand: &Errand) -> bool {
   let refused = errand.refused();
   let why = refused

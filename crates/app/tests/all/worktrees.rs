@@ -1,6 +1,7 @@
 mod drawn;
 mod helping;
 mod lost;
+mod planned;
 
 use std::time::Duration;
 
@@ -295,6 +296,38 @@ fn worktrees_a_message_that_waits_for_one_that_fails_elsewhere_is_not_lost() {
   is_being_made(&mut screen);
   stage.change(|world| world.makes_worktree(chat, "last-csv-row"));
   screen.until("it is made", |screen| says(screen, "under-box-works") == "last-csv-row");
+}
+
+#[test]
+fn worktrees_the_time_that_one_takes_is_not_begun_anew() {
+  let stage = Stage::drawn();
+  let mut screen = in_a_new_chat(&stage, FERRY_TIMES);
+  chooses(&mut screen, "in-worktree");
+  sends(&mut screen, TEXT);
+  let chat = is_being_made(&mut screen);
+  screen.wait(Duration::from_secs(90));
+  assert_eq!(
+    says(&screen, "makes-worktree"),
+    "Making a worktree for this chat 1 min 30 s"
+  );
+  screen.open(CSV);
+  screen.wait(Duration::from_secs(60));
+  screen.open(chat);
+  screen.awaits_id("makes-worktree");
+  assert_eq!(
+    says(&screen, "makes-worktree"),
+    "Making a worktree for this chat 2 min 30 s"
+  );
+
+  let mut another = Screen::on(&stage);
+  another.open(chat);
+  another.awaits_id("makes-worktree");
+  another.wait(SECOND);
+  assert_eq!(
+    says(&another, "makes-worktree"),
+    "Making a worktree for this chat",
+    "this window does not know since when"
+  );
 }
 
 #[test]

@@ -89,7 +89,6 @@ pub fn delegates(chat: &mut Conversation, number: u32, order: &Order<'_>) {
   }
 }
 
-/// As the runner names it: from another folder than that of the chat it is the whole path.
 fn path_of(chat: &Conversation, number: u32, path: &str) -> (String, String) {
   let begun = chat.entries.iter().rev().find_map(|entry| match &entry.what {
     What::Helped(Helped {

@@ -28,7 +28,7 @@ fn branch(name: &str, stands: Stands, room: Room) -> Branch {
     id: "branch".into(),
     name: name.into(),
     from: Some("main".into()),
-    began: Some("main at 326f4f7".into()),
+    from_with_commit: Some("main at 326f4f7".into()),
     stands,
     lines: None,
     room,
@@ -46,9 +46,9 @@ fn alone(branch: Branch, width: u32) -> Screen {
   screen
 }
 
-fn lost(says: &str, can_be_restored: bool) -> Stands {
+fn lost(why: &str, can_be_restored: bool) -> Stands {
   Stands::Lost {
-    says: says.into(),
+    why: why.into(),
     can_be_restored,
   }
 }
@@ -183,8 +183,7 @@ fn worktree_menu_offers_what_can_be_done() {
     ("branch-remove", Pick::Remove),
   ] {
     let mut screen = shown(Picks {
-      changes: Some(true),
-      has_folder: true,
+      has_changes: Some(true),
       ..Picks::default()
     });
     assert_eq!(screen.bounds("branch-menu").width, 240.0);
@@ -194,10 +193,9 @@ fn worktree_menu_offers_what_can_be_done() {
     assert!(!screen.is_there(line), "it is closed");
   }
   let mut screen = shown(Picks {
-    changes: Some(false),
-    has_folder: true,
-    says: Some("Git knows a file “aux.c” in this repository.".into()),
-    not_to_be_removed: Some("still working".into()),
+    has_changes: Some(false),
+    why_unseen: Some("Git knows a file “aux.c” in this repository.".into()),
+    why_not_removed: Some("still working".into()),
   });
   assert_eq!(says(&screen, "branch-remove"), "Remove worktree still working");
   assert!(says(&screen, "branch-menu").starts_with("Git knows a file “aux.c” in this repository."));
@@ -221,8 +219,7 @@ fn worktree_menu_is_walked_with_the_arrows() {
       ..branch("winter", Stands::Commits(2), Room::Pane)
     };
     let picks = handle.is_open().then(|| Picks {
-      changes: Some(true),
-      has_folder: true,
+      has_changes: Some(true),
       ..Picks::default()
     });
     let menu = branch_menu(&words, &handle, "branch", picks.as_ref(), |_| {});

@@ -127,7 +127,7 @@ fn draw(ctx: &mut Ctx) -> Element {
         name: name.into(),
         agent: agent.into(),
       },
-      happened: Happened::Became {
+      happened: Happened::HelperEnded {
         how,
         commits,
         not_committed,

@@ -44,8 +44,7 @@ pub enum Happened {
     line: String,
     more: usize,
   },
-  /// Only of a helper.
-  Became {
+  HelperEnded {
     how: Became,
     commits: usize,
     not_committed: usize,
@@ -58,7 +57,6 @@ pub enum Became {
   Done {
     after: u64,
   },
-  /// Such as "Codex is at its limit until 16:00".
   Stopped {
     why: Arc<str>,
   },
@@ -265,7 +263,7 @@ impl Said {
         };
         (parts, Shade::Soft, places)
       }
-      Happened::Became {
+      Happened::HelperEnded {
         how,
         commits,
         not_committed,

@@ -26,12 +26,12 @@ use crate::story::{Asked, Key};
 pub struct ApprovalRowProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
-  pub more: usize,
+  pub waiting_behind: usize,
 }
 
 impl PartialEq for ApprovalRowProps {
   fn eq(&self, other: &Self) -> bool {
-    self.chat == other.chat && self.more == other.more && Arc::ptr_eq(&self.asked, &other.asked)
+    self.chat == other.chat && self.waiting_behind == other.waiting_behind && Arc::ptr_eq(&self.asked, &other.asked)
   }
 }
 
@@ -114,7 +114,11 @@ impl Component for ApprovalRow {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let ApprovalRowProps { chat, asked, more } = ctx.props::<ApprovalRowProps>().clone();
+    let ApprovalRowProps {
+      chat,
+      asked,
+      waiting_behind,
+    } = ctx.props::<ApprovalRowProps>().clone();
     let Question::Approval(asks) = &asked.question else {
       return Element::from(Column::new());
     };
@@ -140,7 +144,7 @@ impl Component for ApprovalRow {
       number: asked.number,
       agent: asked.who.agent.clone(),
       asked_by: asked_by(&words, &chat, &asked.who),
-      more,
+      waiting_behind,
       wants: words::wants(&words, asks, &said, folder.as_deref(), shown.as_ref(), &self.desk.clock).into(),
       offers: words::offers(&words, asks).into(),
       can_be_allowed,

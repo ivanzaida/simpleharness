@@ -199,7 +199,7 @@ fn projects(_: &mut Ctx, handle: &Handle) -> Menu {
 
 fn places(ctx: &mut Ctx, handle: &Handle) -> Menu {
   let places = Places {
-    at: Some("main".into()),
+    branch_or_commit: Some("main".into()),
     in_worktree: true,
     can_have_worktree: CanHaveWorktree::Yes { uncommitted: Some(3) },
   };
@@ -208,7 +208,7 @@ fn places(ctx: &mut Ctx, handle: &Handle) -> Menu {
 
 fn places_without_commit(ctx: &mut Ctx, handle: &Handle) -> Menu {
   let places = Places {
-    at: Some("main".into()),
+    branch_or_commit: Some("main".into()),
     in_worktree: false,
     can_have_worktree: CanHaveWorktree::No {
       why: "A worktree needs a first commit.".into(),
@@ -349,7 +349,7 @@ impl Component for Tried {
       works: self.works.get().map(|works| match works {
         IN_PROJECT => Works::InProject,
         IN_WORKTREE => Works::InNewWorktree,
-        branch => Works::InWorktree(branch.into()),
+        branch => Works::InWorktree { branch: branch.into() },
       }),
       places_menu: is_new.then(|| self.places_menu.clone()),
       account: Some(self.account.get().to_owned()),
@@ -375,7 +375,7 @@ impl Component for Tried {
       servers_menu(&self.tools_menu, Opens::Above),
     );
     let places = Places {
-      at: Some("main".into()),
+      branch_or_commit: Some("main".into()),
       in_worktree: self.works.get() == Some(IN_WORKTREE),
       can_have_worktree: CanHaveWorktree::Yes { uncommitted: Some(3) },
     };
