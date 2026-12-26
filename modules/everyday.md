@@ -57,7 +57,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 98 | 5 | The marks of an agent | marks | merged |
 | 99 | 6 | A browser in the side pane, for you | browser-pane | merged |
 | 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | merged |
-| 101 | 7 | An agent in a page of the pane | agent-in-the-pane | planned |
+| 101 | 7 | An agent in a page of the pane | agent-in-the-pane | merged |
 | 102 | 6 | The app draws on the screen | on-the-screen | merged |
 | 103 | 7 | The hands say what they do | hands-tell | merged |
 | 104 | 8 | Computer use in the chats: the runner | computer-runner | planned |
