@@ -1,5 +1,3 @@
-//! What an agent is told that has written a command: how one is made, and whether this one can be used.
-
 use std::path::{Path, PathBuf};
 
 use simpleharness_link::commands::Whose;
@@ -20,8 +18,8 @@ arguments begin. Leave out `uses` if it needs none of this.
 - `await you.ask(question)`, `you.choose(question, [\"a\", \"b\"])`, `you.confirm(question)`: `null` or `false` if it is closed.
 - `await chat.send(text)` tells the agent something and gives `{ text, ended }` when its turn is over, with `ended` as `done`, \
 `stopped`, `failed` or `limit`. `chat.fill(text)` only puts it into the message box.
-- `await project.read(path)`, `write(path, text)`, `edit(path, from, to)`, `find(\"docs/**\")`, `search(pattern)`, and \
-`run(\"git\", [\"log\", \"--oneline\"])`, without a shell, which gives `{ code, output }`.
+- `await project.read(path)`, `write(path, text)`, `edit(path, from, to)`, for which it has to be in `read` as well, \
+`find(\"docs/**\")`, `search(pattern)`, and `run(\"git\", [\"log\", \"--oneline\"])`, without a shell, which gives `{ code, output }`.
 - `await store.get(key)` and `store.set(key, value)` keep something until the next run.
 - What fails throws an error with a `code`, such as `denied` or `not-found`.";
 

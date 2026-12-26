@@ -19,7 +19,6 @@ use super::{Answerer, Chat, ChatError};
 pub(super) const MOST: usize = 10;
 const MOST_OF_A_REPLY: usize = 1024 * 1024;
 
-/// The open runs by their numbers.
 pub(super) type Runs = BTreeSet<u64>;
 
 pub enum Sent {

@@ -33,7 +33,6 @@ const MOST_STACK: usize = 256 * 1024;
 /// The engine takes more than its own stack: what it calls of ours stands on top of that.
 pub const STACK_OF_ITS_THREAD: usize = 4 * 1024 * 1024;
 const LONGEST_ERROR: usize = 1000;
-/// The one module that is no file.
 pub const APP: &str = "app";
 
 /// What runs is what was read. A text that came from elsewhere would be code that nobody has seen.

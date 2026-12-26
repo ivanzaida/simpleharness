@@ -59,7 +59,7 @@ declare module "app" {
     readonly folder: string;
     read(path: string): Promise<string>;
     write(path: string, text: string): Promise<void>;
-    /** `from` has to be in the file exactly once. */
+    /** `from` has to be in the file exactly once. The file has to be in `read` and in `write`. */
     edit(path: string, from: string, to: string): Promise<void>;
     /** Without what `.gitignore` names. `*.toml` finds them in every folder. */
     find(pattern: string): Promise<string[]>;

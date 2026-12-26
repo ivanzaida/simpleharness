@@ -38,7 +38,6 @@ pub(crate) const TABLES: &str = "
 /// Of one command, in bytes of its keys and values.
 pub const MOST_KEPT: usize = 1024 * 1024;
 
-/// One command, for this project or for the person everywhere.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
   project: String,

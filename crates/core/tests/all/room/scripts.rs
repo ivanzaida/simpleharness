@@ -10,7 +10,6 @@ use super::*;
 
 const FOLDER: &str = "app/.simpleharness/commands";
 
-/// Its code gets all parts under their names, and shows what it returns.
 fn script(uses: &str, body: &str) -> String {
   format!(
     "import * as app from 'app';
@@ -70,7 +69,6 @@ fn ended(what: &What) -> Option<ScriptEnded> {
   }
 }
 
-/// What it has shown until then, and how it ended.
 async fn ends(screen: &mut Screen) -> (Vec<String>, ScriptEnded) {
   let seen = screen.until(|what| ended(what).is_some()).await;
   let shown = seen.iter().filter_map(|(_, what)| match what {
@@ -322,7 +320,7 @@ async fn script_without_a_manifest_asks_once_and_has_nothing_that_can_do_harm() 
 #[tokio::test]
 async fn script_uses_the_tools_of_the_chat_step_by_step() {
   let office = Office::new(&[("app/docs/a.md", "one\n"), ("app/CHANGELOG.md", "# Old\n")]).await;
-  let uses = "project: { read: ['docs/**'], write: ['CHANGELOG.md'], run: ['cmd /c echo'] }";
+  let uses = "project: { read: ['docs/**', '*.md'], write: ['CHANGELOG.md'], run: ['cmd /c echo'] }";
   let body = "const [file] = await project.find('docs/*.md');
     const text = await project.read(file);
     const [line] = await project.search('o', { in: 'docs' });

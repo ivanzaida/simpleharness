@@ -28,7 +28,7 @@ use crate::support::no_chat;
 use crate::support::project::{Project, call, junction, succeeds};
 
 const ALL_MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
-const NORMAL: &str = "chat: 'read', project: { read: ['docs/**', '*.toml'], write: ['CHANGELOG.md', 'notes/**'], \
+const NORMAL: &str = "chat: 'read', project: { read: ['docs/**', '*.toml', 'notes/**'], write: ['CHANGELOG.md', 'notes/**'], \
                       run: ['cmd /c echo', 'git log', 'git tag', 'git status'] }";
 const EVERYTHING: &str = "project: { read: ['**'], write: ['**'], run: ['cmd /c'] }";
 
@@ -168,12 +168,12 @@ async fn script_does_what_it_names_without_a_question_where_nobody_only_reads() 
     // It need not have read what it changes.
     let (answer, _) = stage.calls("write_file", write("CHANGELOG.md")).await;
     assert!(!answer.failed, "{answer:?}");
-    let edit = json!({"path": "changelog.MD", "old_string": "new", "new_string": "newer"});
+    assert_eq!(stage.on_disk("CHANGELOG.md").unwrap(), "new");
+    stage.calls("write_file", write("notes/deep/b.md")).await;
+    let edit = json!({"path": "NOTES/deep/b.MD", "old_string": "new", "new_string": "newer"});
     let (answer, _) = stage.calls("edit_file", edit).await;
     assert!(!answer.failed, "{answer:?}");
-    assert_eq!(stage.on_disk("CHANGELOG.md").unwrap(), "newer");
-    stage.calls("write_file", write("notes/deep/b.md")).await;
-    assert_eq!(stage.on_disk("notes/deep/b.md").unwrap(), "new");
+    assert_eq!(stage.on_disk("notes/deep/b.md").unwrap(), "newer");
 
     let (answer, aside) = stage.runs(&["cmd", "/c", "echo", "a", "b"]).await;
     assert!(answer.text.starts_with("Exit code 0"), "{answer:?}");
@@ -274,6 +274,10 @@ async fn script_gets_at_no_file_that_it_does_not_name_however_it_writes_it() {
     for (tool, arguments) in [
       ("write_file", write("docs/a.md")),
       ("read_file", json!({"path": "CHANGELOG.md"})),
+      (
+        "edit_file",
+        json!({"path": "CHANGELOG.md", "old_string": "x", "new_string": ""}),
+      ),
       ("write_file", write("notes/c.md")),
       ("write_file", write("CHANGELOG.md/../src/main.rs")),
       ("read_file", json!({"path": ["docs/a.md"]})),
@@ -363,11 +367,29 @@ async fn script_asks_each_time_for_keys_and_for_what_runs_by_itself_in_every_mod
   for mode in ALL_MODES {
     let stage = Stage::new(EVERYTHING, mode, false);
     for path in [".env", "DOCS/.ENV", "docs/../.env"] {
-      for _ in 0..2 {
-        let (answer, aside) = stage.calls("read_file", json!({"path": path})).await;
-        assert_eq!((aside.why_not, stage.asked()), (Some(denied()), 1), "{mode:?} {path}");
+      for (tool, arguments) in [
+        ("read_file", json!({"path": path})),
+        ("write_file", write(path)),
+      ] {
+        let (answer, aside) = stage.calls(tool, arguments).await;
+        assert_eq!(
+          (aside.why_not, stage.asked()),
+          (Some(denied()), 1),
+          "{mode:?} {tool} {path}"
+        );
         assert!(!answer.text.contains("LIGHTHOUSE"));
       }
+      let looks = json!({"path": path, "pattern": "KEY"});
+      assert_eq!((stage.gets("search", looks).await, stage.asked()), (json!([]), 0));
+      // Whether an edit fails would tell what is in there, letter by letter.
+      let guesses = async |text: &str| {
+        let edit = json!({"path": path, "old_string": text, "new_string": ""});
+        let (answer, aside) = stage.calls("edit_file", edit).await;
+        (answer, aside.why_not, stage.asked())
+      };
+      let (right, wrong) = (guesses("KEY=L").await, guesses("KEY=M").await);
+      assert_eq!(right, wrong);
+      assert!(right.0.failed && right.2 == 0, "{right:?}");
     }
     for path in [
       ".git/hooks/pre-commit",

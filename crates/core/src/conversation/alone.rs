@@ -11,7 +11,6 @@ pub enum Reason {
   Task,
   /// Only for a message that an agent has planned. What the person has planned is their own word.
   Plan,
-  /// A command in JavaScript has sent it.
   Script,
 }
 
