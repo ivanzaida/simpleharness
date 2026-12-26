@@ -252,6 +252,7 @@ impl Component for Tells {
     let Told { id, text } = ctx.props::<Told>().clone();
     let told = self.pressed.get().map(|pressed| match pressed {
       Pressed::Page(page) => note(&format!("Pressed: the page {page}")),
+      Pressed::PageBeside(page) => note(&format!("Pressed: the page {page}, for the side pane")),
       Pressed::File(path) => note(&format!("Pressed: the file {path}")),
     });
     Column::new()

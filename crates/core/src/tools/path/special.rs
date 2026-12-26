@@ -9,8 +9,10 @@ use simpleharness_link::approval::Special;
 
 use super::plain;
 
-const FOLDERS: [&str; 14] = [
+const FOLDERS: [&str; 15] = [
   ".git",
+  // Of the commands in it the person is asked before they run, but one of their own can change its code without that.
+  ".simpleharness",
   ".claude",
   ".codex",
   ".agents",
@@ -27,7 +29,7 @@ const FOLDERS: [&str; 14] = [
 ];
 
 /// A worktree in one of these, `.claude/worktrees/<name>`, is a project like any other. Claude Code sees it so too.
-const WITH_WORKTREES: [&str; 3] = [".claude", ".codex", ".cursor"];
+const WITH_WORKTREES: [&str; 4] = [".claude", ".codex", ".cursor", ".simpleharness"];
 
 const FILES: [&str; 39] = [
   ".gitconfig",
@@ -466,6 +468,8 @@ mod tests {
       (r".devcontainer\a\devcontainer.json", ".devcontainer"),
       (r".yarn\releases\yarn.cjs", ".yarn"),
       (r".mvn\jvm.config", ".mvn"),
+      (r".simpleharness\commands\changelog.js", ".simpleharness"),
+      (r".SimpleHarness\commands", ".SimpleHarness"),
       (r"src\.GitConfig", ".GitConfig"),
       (".npmrc", ".npmrc"),
       (".envrc", ".envrc"),

@@ -39,7 +39,12 @@ asks in "Workspace write".
 - After [`/plan`](questions.md#a-plan-that-holds-plan) everything but reading is refused until you say yes to a plan, whatever this table
   says.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
-- While a change to files waits for your answer, other changes of this chat wait behind it. Reading goes on.
+- While a change to files waits for your answer, other changes of the same agent wait behind it. Reading goes on, and so do changes of a
+  helper, or of another chat, in the same folder.
+- Only one at a time changes a folder: what you have allowed begins once the change of another one there is over. A command
+  counts as a change until it is over or goes on in the background. The question itself comes at once.
+- If several helpers ask, their questions stand beside each other. If you allow one of them something for the rest of the chat that is enough
+  for another question too, that one goes away and its call runs. A change of the mode answers none.
 - When you press Stop, the question goes away and its call never runs.
 - What you allowed is what is done. If a file was saved in the meantime, or a folder on the way was replaced, nothing happens and
   the agent is told to try again.
@@ -51,8 +56,8 @@ Code obeys the settings that it finds in one, and Explorer shows the icons that 
 running a command, only later and outside of this check. It asks in "Workspace write" too, in the project and in trusted folders
 alike, for making, changing, moving and deleting, and the question says because of which name. These are
 
-- everything in a folder `.git`, `.config/git`, `.claude`, `.codex`, `.agents`, `.aws`, `.vscode`, `.idea`, `.cursor`, `.husky`,
-  `.githooks`, `.cargo`, `.devcontainer`, `.yarn` or `.mvn`, and a file that is called so;
+- everything in a folder `.git`, `.config/git`, `.simpleharness`, `.claude`, `.codex`, `.agents`, `.aws`, `.vscode`, `.idea`,
+  `.cursor`, `.husky`, `.githooks`, `.cargo`, `.devcontainer`, `.yarn` or `.mvn`, and a file that is called so;
 - of git `.gitconfig` and `.gitmodules`; of agents and editors `.mcp.json`, `.claude.json`, `.devcontainer.json` and
   `pyrightconfig.json`;
 - of package managers `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `.pnp.cjs`, `.pnp.loader.mjs`, `.pnpmfile.cjs` and `bunfig.toml`, also
@@ -82,13 +87,13 @@ that completes the folder asks, and that question does not show what git would r
 `objects` or `refs`, look at what else is in the folder that the question names. And before you allow a `commondir` or an
 `alternates`, look at the folder that it leads to, for from there git can go on: to the folders that an `alternates` there names,
 and to the addresses in its `remotes`, `branches` and `worktrees`. Those do not ask by themselves, also not when they are written
-after you have allowed it. Two chats that write into the same folder at the same moment do not see each other's file yet, and then
-it can happen that neither asks; only a `HEAD` always does.
+after you have allowed it. Two chats with different projects that write into the same folder at the same moment do not see
+each other's file yet, and then it can happen that neither asks; only a `HEAD` always does.
 
-Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
-`.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository
-without files. What is in the `.git` of these asks as everywhere, and so does a worktree that is itself called like one of the
-folders above.
+Two things are like any other project and do not ask because of where they are: a worktree in
+`.simpleharness/worktrees/<name>`, or one that another agent keeps in `.claude/worktrees/<name>`, or the same below `.codex`
+or `.cursor`, and a project with a `.git` of its own inside a repository without files. What is in the `.git` of these asks as
+everywhere, and so does a worktree that is itself called like one of the folders above.
 
 The names are those of the real place, in any case of the letters. If `.git` is itself a link to a folder that is called otherwise,
 writing there does not ask. And the list is no wall: a script of your project that you run yourself is an ordinary file, and an
@@ -135,10 +140,33 @@ has ended, which it does when no window is open and nothing works any more, the 
 - A whole drive and your own user folder are never offered as a folder to trust, nor is a folder around it.
 - A file that is likely to hold keys, or one that other programs run, can only be allowed by itself. It also asks in a trusted
   folder.
+- "This command" holds for the same folder. In the worktree of a helper that is the same place in there, or you would be asked once for
+  each of them. "This tool" holds there as well.
+- What you allow a helper in its worktree holds in those of the other helpers too, but not in the folder of the chat: `git reset --hard` in a
+  copy is one thing and in your project another. There "this command", and "this tool" for changes to files, ask once more.
 - "This command" allows its text, not what it does. An agent that may write in the project can still change the script that the
   command starts.
 - What you allow for a server is for that server as it is set up now. If its address, its headers, its command, the arguments, the
   folder or the variables change, or if you remove it and add another one of the same name, it asks again.
+
+## A command in JavaScript
+
+[A command of your own](../scripts.md) goes through the same check, with its manifest before it: what that does not name fails without a
+question, in every mode. What it names is then asked about like this:
+
+| | Workspace read | Workspace write | Autopilot |
+|---|---|---|---|
+| reading, finding and searching files | runs | runs | runs |
+| changing files | asks | runs | runs |
+| programs | asks | runs | runs |
+| `git log`, `describe`, `tag`, `status` or `branch` with an argument that is not known to be harmless, unless the manifest names it | asks | asks | asks |
+| reading or changing a file that is likely to hold keys, and changing what other programs run by themselves | asks | asks | asks |
+
+Programs run in "Workspace write", other than for an agent, because you have said yes to them by name. The last two rows ask in
+Autopilot too, for the question before the first run did not speak of them. There are no offers beside "Allow", and nothing that you have
+allowed an agent in the chat counts for a command.
+
+An agent that writes a file in `.simpleharness/commands` is told whether it can be used as a command, and the first time how one is made.
 
 ## Trusted folders
 
@@ -159,6 +187,12 @@ question shows that place too, not what the agent wrote.
   stream inside a file, and devices such as `NUL`. Whether `aux.c` or `nul.txt` is a device your Windows decides; for Windows 11
   they are files like any others.
 - A trusted folder that is not there when you send a message is left out until the next one. Its files then ask.
+- **A chat in a [worktree](../worktrees.md)** has the worktree in place of the project folder. The project's own folder is outside then, by
+  whatever path one comes to it. If you trust it, or a folder in it or around it, from a question there, that holds for the rest of this
+  chat and is not kept: every worktree of the project would else lead into it.
+- **A helper in a worktree of its own** has that in place of the folder of its agent, in the same way.
+- **A helper that can only read** is never asked about for a change or a command: those are refused. Reading outside the workspace or a file
+  with keys, and the web, ask as always.
 
 ## In the log
 
@@ -167,7 +201,7 @@ Each record of a call says in `decided` who let it run:
 | | |
 |---|---|
 | `{"mode": "write"}` | in this mode the call does not ask |
-| `"earlier"` | you, with something you allowed for the rest of the chat |
+| `"earlier"` | you, with something you allowed for the rest of the chat, or with your yes to a command in JavaScript |
 | `"person"` | you, when you were asked about this call |
 | `"refused"` | you said no, or nobody was there to answer |
 

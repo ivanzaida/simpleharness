@@ -73,12 +73,12 @@ fn in_places(reach: &Reach, base: &Path, whose: &Whose, all: &mut Vec<Own>) {
       hear(&name, Some(folder), folder, file)
     });
   }
-  look_for_commands(reach, &base.join(COMMANDS), &mut |name, path, file| {
+  look_for_files(reach, &base.join(COMMANDS), &mut |name, path, file| {
     hear(name, None, path, file);
   });
 }
 
-fn look_for_commands(reach: &Reach, place: &Path, hear: &mut dyn FnMut(&str, &Path, Reached)) {
+pub(super) fn look_for_files(reach: &Reach, place: &Path, hear: &mut dyn FnMut(&str, &Path, Reached)) {
   let mut waiting = VecDeque::from([(place.to_owned(), String::new(), 0)]);
   let (mut folders, mut files) = (MOST_FOLDERS, MOST_FILES);
   while let Some((path, name, depth)) = waiting.pop_front() {
@@ -116,7 +116,7 @@ fn look_for_commands(reach: &Reach, place: &Path, hear: &mut dyn FnMut(&str, &Pa
         false => &mut folders,
       };
       if *room == 0 {
-        tracing::warn!(folder = %place.display(), "not all files were searched for commands: there are too many");
+        tracing::warn!(folder = %place.display(), "not all files were searched: there are too many");
         return;
       }
       *room -= 1;
@@ -138,6 +138,8 @@ impl Own {
         file: plain(path),
         has_commands: false,
         why_not: Some(why),
+        is_script: false,
+        input: String::new(),
       },
       skill_folder: None,
       file: None,
@@ -163,6 +165,8 @@ impl Own {
         file: plain(&file.full),
         has_commands,
         why_not,
+        is_script: false,
+        input: String::new(),
       },
       skill_folder: folder.map(Path::to_owned),
       file: Some(file),
@@ -241,7 +245,7 @@ impl About {
   }
 }
 
-fn one_line(text: &str, longest: usize) -> String {
+pub(crate) fn one_line(text: &str, longest: usize) -> String {
   let word = |word: &str| -> String { seen(word).take(longest + 1).collect() };
   let words = text.split_whitespace().map(word).filter(|word| !word.is_empty());
   let line = words.take(longest + 1).collect::<Vec<_>>().join(" ");

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use simpleharness_link::chat::{ChatId, Waiting};
+use simpleharness_link::chat::{ChatId, Message, Waiting};
+use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, With};
 use simpleharness_ui::signals::set;
 
@@ -34,7 +35,7 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
     return;
   };
   let mut asked = Box::pin(asking(&known, Ask::TakeOut { chat: id, waiting }));
-  let (clock, runtime) = (known.0.clock.clone(), known.0.runtime.clone());
+  let (is_late, runtime) = (known.0.clock.after(PATIENCE), known.0.runtime.clone());
   let (chat, kept_open) = (chat.clone(), chat.keep_open());
   let then = {
     let chat = chat.clone();
@@ -49,7 +50,7 @@ pub fn take_out(chat: &OpenChat, waiting: u64, then: impl FnOnce(Taken) + Send +
     tokio::select! {
       biased;
       answer = &mut asked => return then(taken(answer)),
-      () = clock.after(PATIENCE) => {}
+      () = is_late => {}
     }
     // A closing window does not wait for this. The message then stays where it waits.
     runtime.spawn(async move {
@@ -79,6 +80,25 @@ pub fn hold_planned(chat: &OpenChat, planned: u64, then: impl FnOnce(Taken) + Se
     let _kept_open = kept_open;
     then(taken(held.await));
   });
+}
+
+/// The runner before this one has held them back for this window, or for the one before it, and this one does not know of it.
+pub fn hold_again(chat: &OpenChat) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  for planned in chat.planned_in_box() {
+    let held = asking(&known, Ask::HoldPlanned { chat: id, planned });
+    let (chat, kept_open) = (chat.clone(), chat.keep_open());
+    known.spawn(async move {
+      let _kept_open = kept_open;
+      let held = held.await;
+      // The next runner is asked again.
+      if !matches!(held, Err(No::Lost(_))) {
+        chat.is_held_again(planned, taken(held));
+      }
+    });
+  }
 }
 
 pub fn let_go_planned(chat: &OpenChat, planned: u64) {
@@ -121,6 +141,9 @@ pub fn put_back_all(known: &Known) {
   for chat in list(known).change(|list| list.that_change_what_waits()) {
     // Else a picture that is read by now would let it go, with what is in the box then.
     sent::takes_back(&chat);
+    if !chat.sending.get_untracked() {
+      list(known).change(|list| list.keeps_changing(&chat));
+    }
     // While it is being sent, the runner may have it already.
     while chat.changes_what_waits() && !chat.sending.get_untracked() {
       editing::leaves(&chat);
@@ -134,6 +157,22 @@ pub fn send_now(chat: &OpenChat, waiting: u64) {
 
 pub fn tell_now(chat: &OpenChat, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
   goes_on(chat, move |chat| Ask::TellNow { chat, untold, with }, then);
+}
+
+pub fn compact(chat: &OpenChat, keep: &str, with: With) {
+  let text = format!("/{} {keep}", Command::Compact.name());
+  let message = Message {
+    text: text.trim_end().to_owned(),
+    images: Vec::new(),
+    command: Some(Command::Compact),
+  };
+  let ask = |chat| Ask::Say {
+    chat,
+    message,
+    with,
+    place: None,
+  };
+  goes_on(chat, ask, || {});
 }
 
 fn goes_on(chat: &OpenChat, ask: impl FnOnce(ChatId) -> Ask, then: impl FnOnce() + Send + 'static) {

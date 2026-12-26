@@ -18,6 +18,7 @@ use super::computer::Computer;
 use super::hands::Hands;
 use crate::support::screen::SIZE;
 use crate::support::stage::System;
+use crate::support::web::Played;
 use crate::support::window;
 
 /// Builds can run beside the tests, and other tests as well.
@@ -49,13 +50,21 @@ impl Window {
       let log = fs::read_to_string(&log).unwrap_or_default();
       format!("\nThe runner has said:\n{log}")
     };
-    let backstage = Arc::new(Backstage::with(clock.clone(), || 0, says));
+    let backstage = Arc::new(Backstage::with(clock.clone(), says));
     let mut screen = screen::Screen::new(&backstage, SIZE);
     i18n::add(screen.app(), &TEXTS);
     let outside = Arc::new(System::new(&backstage));
     let runtime = backstage.runtime();
     let counted = window::Window::new();
-    let desk = Desk::new(computer.runner(), clock, outside.clone(), counted.handle(), runtime);
+    let web = Arc::new(Played::default());
+    let desk = Desk::new(
+      computer.runner(),
+      clock,
+      outside.clone(),
+      web,
+      counted.handle(),
+      runtime,
+    );
     screen.show::<Frame>(desk.clone());
     let mut own = Self {
       desk,
@@ -121,12 +130,15 @@ impl Window {
     });
   }
 
-  /// With the keyboard it waits for what is dimmed, for Tab passes that over.
+  /// It waits for what is dimmed, as a person does: a press on that is never heard, and Tab passes it over.
   #[track_caller]
   pub fn press(&mut self, id: &str) {
     self.awaits_id(id);
     match self.hands {
-      Hands::Mouse => self.click(id),
+      Hands::Mouse => {
+        self.until(&format!("`{id}` can be pressed"), |own| own.takes_a_press(id));
+        self.click(id);
+      }
       Hands::Keys => {
         self.goes_to(id);
         self.key("Enter");
@@ -252,17 +264,29 @@ impl Window {
 
   #[track_caller]
   pub fn allows(&mut self) {
-    self.reads("approval");
-    match self.hands {
-      Hands::Mouse => self.click("approval-allow"),
-      Hands::Keys => self.key("Ctrl+Enter"),
-    }
+    self.answers(|own| match own.hands {
+      Hands::Mouse => own.click("approval-allow"),
+      Hands::Keys => own.key("Ctrl+Enter"),
+    });
   }
 
   #[track_caller]
   pub fn denies(&mut self) {
+    self.answers(|own| own.press("approval-deny"));
+  }
+
+  /// The question stays until the runner has said that it is answered, and whoever answers the next one would find it once more.
+  #[track_caller]
+  fn answers(&mut self, answers: impl FnOnce(&mut Self)) {
     self.reads("approval");
-    self.press("approval-deny");
+    let asked = self.asked();
+    answers(self);
+    self.until("the question is answered", |own| own.asked() != asked);
+  }
+
+  fn asked(&self) -> Option<u64> {
+    let shown = self.desk.known.shown().get_untracked();
+    shown.asked.with_untracked(|asked| Some(asked.first()?.number))
   }
 
   #[track_caller]

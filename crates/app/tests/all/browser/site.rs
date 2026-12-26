@@ -1,0 +1,172 @@
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use crate::support::stage::lock;
+
+const HOME: &str = "<title>Ferry times</title><body style='margin:0'>\
+  <a id=next href=/fares style='position:absolute;left:0;top:0;width:200px;height:100px'>Fares</a>\
+  <script>keys=[];addEventListener('keydown',e=>{keys.push(e.key);document.title=keys.join(' ')})</script>";
+const FARES: &str = "<title>Fares</title><body>Fares<script>onpageshow=e=>window.cameBack=e.persisted</script>";
+const TICKS: &str = "<title>Ticks</title><body><script>n=0;setInterval(()=>fetch('/tick?'+n++),100)</script>";
+const FORM: &str = "<title>Sign in</title><form method=post action=/enter><input name=who value=kim>\
+  <button id=go style='position:absolute;left:0;top:0;width:200px;height:100px'>Sign in</button></form>";
+/// One by a press, twenty-nine right after it, and some before anybody has pressed anything.
+const WINDOWS: &str = "<title>Windows</title><body style='margin:0'><script>\
+  for(let i=0;i<30;i++)open('/by-itself?'+i);\
+  onclick=()=>{for(let i=0;i<30;i++)open('/opened?'+i)}</script>\
+  <div style='width:300px;height:300px'>Press</div>";
+const OPENED: &str = "<title>Opened</title><body style='margin:0'><script>onclick=()=>close()</script>\
+  <div style='width:300px;height:300px'>Close</div>";
+
+const FULL: &str = "<title>Small</title><body style='margin:0'><div id=d style='width:300px;height:300px'>Larger</div>\
+  <script>d.onclick=()=>d.requestFullscreen();\
+  document.onfullscreenchange=()=>document.title=document.fullscreenElement?'Full':'Small again'</script>";
+
+const MEDIA: &str = "<title>Media</title><body style='margin:0'><video src=/clip style='width:300px;height:200px'></video>\
+  <select style='position:absolute;left:0;top:220px;width:200px;height:40px'></select>\
+  <p style='position:absolute;left:0;top:280px'>Some words\
+  <script>n=0;for(const kind of ['contextmenu','mouseup','keydown'])addEventListener(kind,e=>document.title=`Media ${++n} ${e.key??e.type}`)</script>";
+const STAYS: &str = "<title>Not yet</title><form method=post action=/stays><input name=who value=kim>\
+  <button style='position:absolute;left:0;top:0;width:200px;height:100px'>Sign in</button></form>\
+  <script>document.forms[0].action+=location.search.replace('?','#')</script>";
+const WELCOME: &str = "<title>Welcome, Kim</title><body>\
+  <a href=#there style='position:absolute;left:0;top:120px;width:200px;height:50px'>There</a>";
+const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
+  <script>onclick=()=>{while(true);}</script>";
+/// The query says where the window goes, and whether it comes back to where this page can write in it.
+const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div><script>\
+  const [to,back]=location.search.slice(1).split(',');\
+  const fill=w=>setTimeout(()=>{w.document.title='Filled';w.document.body.innerHTML='<h1>Sign in to your bank</h1>'},700);\
+  onclick=()=>{const w=open(`http://${to}`);\
+  if(!back)fill(w);else setTimeout(()=>{w.location='about:blank';fill(w)},1500)}</script>";
+
+/// It ends when it is let go of.
+pub struct Site {
+  at: SocketAddr,
+  asked: Arc<Mutex<Vec<String>>>,
+  is_over: Arc<AtomicBool>,
+}
+
+impl Site {
+  pub fn new() -> Self {
+    Self::at("127.0.0.1:0")
+  }
+
+  pub fn at(address: &str) -> Self {
+    let listener = TcpListener::bind(address).unwrap();
+    let at = listener.local_addr().unwrap();
+    let (asked, is_over): (Arc<Mutex<Vec<String>>>, Arc<AtomicBool>) = Default::default();
+    let (hears, ends) = (asked.clone(), is_over.clone());
+    thread::spawn(move || {
+      for stream in listener.incoming().flatten() {
+        if ends.load(Ordering::Relaxed) {
+          return;
+        }
+        let hears = hears.clone();
+        thread::spawn(move || answers(stream, &hears));
+      }
+    });
+    Self { at, asked, is_over }
+  }
+
+  pub fn page(&self, path: &str) -> String {
+    format!("http://{}{path}", self.at)
+  }
+
+  pub fn address(&self) -> String {
+    self.at.to_string()
+  }
+
+  pub fn asked(&self) -> Vec<String> {
+    lock(&self.asked).clone()
+  }
+
+  pub fn posts(&self) -> usize {
+    lock(&self.asked)
+      .iter()
+      .filter(|asked| asked.starts_with("POST"))
+      .count()
+  }
+}
+
+impl Drop for Site {
+  fn drop(&mut self) {
+    self.is_over.store(true, Ordering::Relaxed);
+    // It hears of it with the next one that comes.
+    let _ = TcpStream::connect(self.at);
+  }
+}
+
+fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
+  let mut asked = Vec::new();
+  let mut part = [0; 4096];
+  while !asked.windows(4).any(|end| end == b"\r\n\r\n") {
+    match stream.read(&mut part) {
+      Ok(0) | Err(_) => return,
+      Ok(read) => asked.extend(&part[..read]),
+    }
+  }
+  let asked = String::from_utf8_lossy(&asked).into_owned();
+  let mut words = asked.split(' ');
+  let (method, path) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+  if path == "/favicon.ico" {
+    return;
+  }
+  lock(hears).push(format!("{method} {path}"));
+  let is_signed_in = asked.contains("who=kim");
+  let html = |title: &str| format!("<title>{title}</title><body>{title}");
+  let page = path.split('?').next().unwrap_or_default();
+  let (head, body) = match page {
+    "/never" => return thread::sleep(Duration::from_secs(60)),
+    "/enter" => (
+      "302 Found\r\nLocation: /berths\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",
+      String::new(),
+    ),
+    "/berths" if is_signed_in => ("200 OK", html("Signed in as Kim")),
+    "/berths" => ("200 OK", html("Nobody is signed in")),
+    "/staff" if !asked.contains("Basic a2ltOmZlcnJ5") => (
+      "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Staff\"",
+      html("Not for you"),
+    ),
+    "/staff" => ("200 OK", html("Staff")),
+    "/file" => (
+      "200 OK\r\nContent-Disposition: attachment; filename=timetable-2027.pdf",
+      "x".repeat(2_100_000),
+    ),
+    "/moved" => {
+      let to = path.split_once('?').map_or("", |(_, to)| to);
+      return says(&mut stream, &format!("302 Found\r\nLocation: http://{to}/a"), "");
+    }
+    "/stays" if method == "POST" => (
+      "200 OK\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",
+      WELCOME.to_owned(),
+    ),
+    "/stays" if is_signed_in => ("200 OK", html("Still Kim")),
+    "/stays" => ("200 OK", STAYS.to_owned()),
+    "/media" => ("200 OK", MEDIA.to_owned()),
+    "/hangs" => ("200 OK", HANGS.to_owned()),
+    "/opener" => ("200 OK", OPENER.to_owned()),
+    "/fails" => ("500 Internal Server Error", String::new()),
+    "/fares" => ("200 OK", FARES.to_owned()),
+    "/ticks" => ("200 OK", TICKS.to_owned()),
+    "/sign-in" => ("200 OK", FORM.to_owned()),
+    "/windows" => ("200 OK", WINDOWS.to_owned()),
+    "/opened" | "/by-itself" => ("200 OK", OPENED.to_owned()),
+    "/full" => ("200 OK", FULL.to_owned()),
+    "/asks" => ("200 OK", include_str!("asks.html").to_owned()),
+    _ => ("200 OK", HOME.to_owned()),
+  };
+  says(&mut stream, head, &body);
+}
+
+fn says(stream: &mut TcpStream, head: &str, body: &str) {
+  let length = body.len();
+  let _ = write!(
+    stream,
+    "HTTP/1.1 {head}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+  );
+}

@@ -399,6 +399,7 @@ fn prove_finds_every_call_in_the_log() {
       name: "it".into(),
       task: "Do it.".into(),
       call: "2".into(),
+      terms: Default::default(),
     },
     HelperNews::Step(call),
     HelperNews::Step(result),

@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, Ran, Steps, Turn};
 use simpleharness_core::event::Step;
-use simpleharness_core::helpers::{Equipment, Helped, Helpers, Past, Staff};
+use simpleharness_core::helpers::{Equipment, Helped, Helpers, Past, Seat, Staff};
 use simpleharness_core::instructions::{self, About};
 use simpleharness_core::question::{Picked, PlanReply, Question, Questions, Who};
 use simpleharness_core::skills;
@@ -32,6 +32,9 @@ use simpleharness_core::tools::update_plan::UpdatePlan;
 use simpleharness_core::tools::write_file::WriteFile;
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolDefinition, Toolbox};
 use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
+use simpleharness_link::helper::Terms;
+use simpleharness_link::messages::With;
+use simpleharness_link::told::Told;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -155,6 +158,8 @@ impl Chat {
       servers: &[],
       data: None,
       helper: false,
+      only_reads: false,
+      worktree: None,
     })
   }
 
@@ -216,6 +221,7 @@ impl Chat {
           }]),
           Question::Plan(asked) => asked.answer(PlanReply::Start { allow_edits: false }),
           Question::InPage(asked) => asked.answer(true),
+          Question::ToRun(_) | Question::OfScript(_) => panic!("there is no command"),
         }
       }
     };
@@ -288,15 +294,23 @@ impl Staff for Office {
     vec!["Codex".into()]
   }
 
-  fn equip<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Equipment, String>> {
+  fn seat<'a>(&'a self, _: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async {
-      Ok(Equipment {
+      Ok(Seat {
         agent: self.codex.clone(),
         account: "codex".into(),
-        shelves: vec![Arc::new(self.tools.clone())],
-        instructions: String::new(),
         model: None,
         effort: None,
+      })
+    })
+  }
+
+  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, Told>> {
+    Box::pin(async {
+      Ok(Equipment {
+        shelves: vec![Arc::new(self.tools.clone())],
+        instructions: String::new(),
+        own: None,
       })
     })
   }
@@ -719,6 +733,7 @@ async fn together_a_helper_asks_in_the_name_of_the_agent_it_works_for() {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
     helper: Some(1),
+    script: None,
   };
   let tools: Vec<_> = asked
     .iter()

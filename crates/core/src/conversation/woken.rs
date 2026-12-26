@@ -5,16 +5,19 @@ use futures_util::future::BoxFuture;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, What};
+use simpleharness_link::helper::OfHelper;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::{Task, TaskState};
-use simpleharness_link::woken::{Held, OfTask, Untold};
+use simpleharness_link::turn::Ended;
+use simpleharness_link::woken::{Became, Held, OfTask, Untold};
 
 use super::alone::{self, Reason};
 use super::database::{json, sql};
+use super::helpers::MailOfHelpers;
 use super::shared::{Shared, State};
 use super::{Answerer, Chat, ChatError};
-use crate::agent::{Letters, Mail, Meanwhile};
+use crate::agent::{Letters, Meanwhile};
 use crate::tasks::wake::{Listener, MOST_LINES};
 
 pub(super) mod words;
@@ -43,7 +46,7 @@ pub(crate) type Reads = dyn Fn(&Who, &OfTask) + Send + Sync;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Note {
   by: Begun,
-  of: OfTask,
+  of: Became,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,8 +94,13 @@ impl News {
   pub fn new(base: u64, slots: Vec<Slot>) -> Self {
     Self {
       is_quiet: !slots.is_empty(),
+      last: slots
+        .iter()
+        .map(|slot| slot.number)
+        .max()
+        .unwrap_or(0)
+        .max(base + FIRST),
       slots,
-      last: base + FIRST,
       ..Self::default()
     }
   }
@@ -127,28 +135,44 @@ impl News {
     self.gone.drain(..saved.gone.len());
   }
 
-  fn add(&mut self, by: Begun, mut of: OfTask, why: Option<Refusal>) {
+  fn add(&mut self, by: Begun, mut of: Became, why: Option<Refusal>) {
     self.version += 1;
-    let printed = self.slots.iter().map(|slot| slot.note.of.printed.len()).sum::<usize>();
+    let printed = self
+      .slots
+      .iter()
+      .map(|slot| of_others(&slot.note.of).len())
+      .sum::<usize>();
+    let own = of_others(&of).len();
     // What was cut already would say a wrong number of what is left out.
-    let can_be_cut = of.printed.len() > 2 * LEAST_PRINTED;
-    if can_be_cut && printed + of.printed.len() > MOST_PRINTED_BY_ALL {
-      of.printed = words::both_ends(&of.printed, LEAST_PRINTED);
+    if own > 2 * LEAST_PRINTED && printed + own > MOST_PRINTED_BY_ALL {
+      match &mut of {
+        Became::Task(of) => of.printed = words::both_ends(&of.printed, LEAST_PRINTED),
+        Became::Helper(of) => of.said = words::ends_of_helper(&of.said, LEAST_PRINTED),
+      }
     }
-    let is_same = |slot: &&mut Slot| slot.given.is_none() && is_of(&slot.note.of, of.task, of.begun);
-    if let Some(slot) = self.slots.iter_mut().find(is_same) {
-      go_on_with(&mut Arc::make_mut(&mut slot.note).of, of);
-      (slot.why, slot.changed) = (why, self.version);
-      return;
-    }
-    self.last += 1;
-    self.slots.push(Slot {
-      number: self.last,
-      note: Note { by, of }.into(),
-      why,
-      given: None,
-      changed: self.version,
+    let same = of.task().and_then(|of| {
+      let is_same = |slot: &Slot| slot.given.is_none() && is_of(&slot.note.of, of.task, of.begun);
+      self.slots.iter().position(is_same)
     });
+    match (same, of) {
+      (Some(at), Became::Task(then)) => {
+        let slot = &mut self.slots[at];
+        if let Became::Task(before) = &mut Arc::make_mut(&mut slot.note).of {
+          go_on_with(before, *then);
+        }
+        (slot.why, slot.changed) = (why, self.version);
+      }
+      (_, of) => {
+        self.last += 1;
+        self.slots.push(Slot {
+          number: self.last,
+          note: Note { by, of }.into(),
+          why,
+          given: None,
+          changed: self.version,
+        });
+      }
+    }
   }
 
   fn change(&mut self, which: impl Fn(&Slot) -> bool, change: impl Fn(&mut Slot)) -> bool {
@@ -172,9 +196,9 @@ impl News {
     self.change(had, |slot| slot.given = None)
   }
 
-  fn has_read(&self, who: &Who, all: &[OfTask]) {
+  fn has_read<'a>(&self, who: &Who, all: impl IntoIterator<Item = &'a OfTask>) {
     if let Some(reads) = &self.reads {
-      all.iter().for_each(|of| reads(who, of));
+      all.into_iter().for_each(|of| reads(who, of));
     }
   }
 
@@ -187,8 +211,20 @@ impl News {
   }
 }
 
-fn is_of(of: &OfTask, task: u32, begun: u64) -> bool {
-  (of.task, of.begun) == (task, begun)
+fn is_of(of: &Became, task: u32, begun: u64) -> bool {
+  of.task().is_some_and(|of| (of.task, of.begun) == (task, begun))
+}
+
+fn of_others(of: &Became) -> &str {
+  match of {
+    Became::Task(of) => &of.printed,
+    Became::Helper(of) => &of.said,
+  }
+}
+
+/// Whoever has stopped a helper knows it, and does not want an agent to begin because of that.
+fn begins_a_turn(of: &Became) -> bool {
+  of.helper().is_none_or(|of| of.ended != Ended::Stopped)
 }
 
 fn go_on_with(of: &mut OfTask, mut then: OfTask) {
@@ -206,6 +242,7 @@ pub(crate) fn main_agent(name: &str) -> Who {
     agent: name.into(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 
@@ -216,7 +253,7 @@ impl State {
   }
 
   fn is_for_helper(&self, slot: &Slot) -> bool {
-    let helper = slot.note.of.who.helper;
+    let helper = slot.note.of.task().and_then(|of| of.who.helper);
     helper.is_some_and(|helper| self.has_helper(helper))
   }
 
@@ -229,7 +266,10 @@ impl State {
     if self.news.is_quiet || self.alone.is_enough() {
       return None;
     }
-    let goes = |slot: &&Slot| slot.given.is_none() && slot.why.is_none() && !self.is_for_helper(slot);
+    let goes = |slot: &&Slot| {
+      let is_free = slot.given.is_none() && slot.why.is_none() && !self.is_for_helper(slot);
+      is_free && begins_a_turn(&slot.note.of)
+    };
     self.news.slots.iter().find(goes)
   }
 
@@ -242,8 +282,8 @@ impl State {
     self.follow();
   }
 
-  pub fn hears_of(&mut self, by: Begun, of: OfTask) {
-    let is_undone = self.news.undone_times.iter().any(|undone| undone.contains(&of.begun));
+  pub fn hears_of(&mut self, by: Begun, of: Became) {
+    let is_undone = self.news.undone_times.iter().any(|undone| undone.contains(&of.begun()));
     if !self.gone && !is_undone {
       self.news.add(by, of, None);
       self.changed_news();
@@ -252,7 +292,9 @@ impl State {
 
   fn needs_no_word(&mut self, task: &Task, who: Option<&Who>) {
     let knows = |slot: &Slot| {
-      let of = &slot.note.of;
+      let Some(of) = slot.note.of.task() else {
+        return false;
+      };
       let has_read = |who: &Who| {
         let is_it = match who.helper {
           Some(_) => of.who.helper == who.helper,
@@ -261,7 +303,7 @@ impl State {
         // It can end while somebody reads it, and they have not heard that yet.
         is_it && (of.ended.is_none() || task.state != TaskState::Running)
       };
-      slot.given.is_none() && is_of(of, task.id, task.begun) && who.is_none_or(has_read)
+      slot.given.is_none() && is_of(&slot.note.of, task.id, task.begun) && who.is_none_or(has_read)
     };
     if !self.news.take(knows).is_empty() {
       self.changed_news();
@@ -288,7 +330,7 @@ impl State {
     match reason {
       Reason::Person | Reason::TryAgain => self.hears_the_person(),
       // After a stop only the person ends the quiet, so a message that an agent has planned leaves it.
-      Reason::Task | Reason::Plan => self.alone.goes_on(),
+      Reason::Task | Reason::Plan | Reason::Script => self.alone.goes_on(),
     }
     self.follows = false;
   }
@@ -299,13 +341,15 @@ impl State {
     self.enter_news(&numbers, agent, What::Woken)
   }
 
-  fn enter_news(&mut self, numbers: &[u64], agent: &str, what: fn(Vec<OfTask>) -> What) -> bool {
+  fn enter_news(&mut self, numbers: &[u64], agent: &str, what: fn(Vec<Became>) -> What) -> bool {
     let told = self.news.take(|slot| numbers.contains(&slot.number));
     if told.is_empty() {
       return false;
     }
     let all: Vec<_> = told.iter().map(|slot| slot.note.of.clone()).collect();
-    self.news.has_read(&main_agent(agent), &all);
+    self
+      .news
+      .has_read(&main_agent(agent), all.iter().filter_map(Became::task));
     let entry = self.append(what(all).into());
     let entered = told.iter().map(|slot| Entered {
       untold_as: slot.number,
@@ -342,8 +386,8 @@ impl State {
       slot.given.is_some_and(|given| given.helper == Some(helper))
         && all.any(|of| is_of(&slot.note.of, of.task, of.begun))
     };
-    if let Some(first) = self.news.take(has).first() {
-      self.news.has_read(&first.note.of.who, all);
+    if let Some(of) = self.news.take(has).first().and_then(|first| first.note.of.task()) {
+      self.news.has_read(&of.who, all);
       self.save_queue();
     }
   }
@@ -351,7 +395,7 @@ impl State {
   /// From now on it is for the agent that the helper has worked for.
   pub fn helper_is_done(&mut self, helper: u32) {
     self.news.nobody_has(Some(helper));
-    let is_of_it = |slot: &Slot| slot.note.of.who.helper == Some(helper);
+    let is_of_it = |slot: &Slot| slot.note.of.task().is_some_and(|of| of.who.helper == Some(helper));
     if self.news.change(is_of_it, |_| {}) {
       self.changed_news();
     }
@@ -373,8 +417,8 @@ impl State {
     })
   }
 
-  pub fn news_go_back(&mut self, undone: Range<u64>, untold: Vec<(Begun, OfTask)>) {
-    self.news.take(|slot| undone.contains(&slot.note.of.begun));
+  pub fn news_go_back(&mut self, undone: Range<u64>, untold: Vec<(Begun, Became)>) {
+    self.news.take(|slot| undone.contains(&slot.note.of.begun()));
     // It has happened after all that is untold again, also to the same command.
     let later = self.news.take(|slot| slot.given.is_none());
     let untold = untold.into_iter().map(|(by, of)| (by, of, None));
@@ -383,12 +427,16 @@ impl State {
       (by, of, slot.why)
     });
     for (by, of, why) in untold.chain(later) {
-      if !undone.contains(&of.begun) {
+      if !undone.contains(&of.begun()) {
         self.news.add(by, of, why);
       }
     }
     self.news.undone_times.push(undone);
     self.is_stopped();
+    // That does nothing if none is left, and those that are gone are still in the database.
+    if !self.news.is_saved() {
+      self.save_queue();
+    }
   }
 
   pub fn untold(&self) -> Vec<Untold> {
@@ -399,6 +447,17 @@ impl State {
       held: self.held(slot),
     });
     untold.collect()
+  }
+
+  pub fn knows_what_is_left(&mut self, helper: OfHelper) {
+    let is_it = |slot: &Slot| {
+      let of = slot.note.of.helper();
+      of.is_some_and(|of| (of.helper, of.begun) == (helper.helper, helper.begun))
+    };
+    let know = |slot: &mut Slot| Arc::make_mut(&mut slot.note).of = helper.clone().into();
+    if self.news.change(is_it, know) {
+      self.save_queue();
+    }
   }
 
   fn held(&self, slot: &Slot) -> Option<Held> {
@@ -413,7 +472,7 @@ impl State {
 }
 
 fn is_new_for_helper(slot: &Slot, helper: u32) -> bool {
-  slot.given.is_none() && slot.note.of.who.helper == Some(helper)
+  slot.given.is_none() && slot.note.of.task().is_some_and(|of| of.who.helper == Some(helper))
 }
 
 impl Shared {
@@ -436,10 +495,6 @@ impl Chat {
 
   pub fn bell(&self) -> Arc<dyn Listener> {
     Arc::new(Bell(Arc::downgrade(&self.shared)))
-  }
-
-  pub(crate) fn mail_of_helpers(&self) -> MailOfHelpers {
-    MailOfHelpers(Arc::downgrade(&self.shared))
   }
 
   pub fn next_to_wake(&self) -> Option<Begun> {
@@ -497,10 +552,14 @@ impl Chat {
 struct Bell(Weak<Shared>);
 
 impl Listener for Bell {
-  fn who_works(&self) -> Option<Begun> {
+  fn hears_of_tasks_of(&self, who: &Who) -> Option<Begun> {
     let chat = self.0.upgrade()?;
     let state = chat.state();
-    state.turn.as_ref().map(|turn| turn.by.clone())
+    match who.helper {
+      // It can work on after the turn, and beside one of another agent.
+      Some(helper) => state.helpers_work_for.get(&helper).cloned(),
+      None => state.turn.as_ref().map(|turn| turn.by.clone()),
+    }
   }
 
   fn reader(&self, who: &Who, to: &Begun) -> Who {
@@ -513,7 +572,7 @@ impl Listener for Bell {
 
   fn tell(&self, to: &Begun, of: OfTask) {
     if let Some(chat) = self.0.upgrade() {
-      chat.change(|state| state.hears_of(to.clone(), of));
+      chat.change(|state| state.hears_of(to.clone(), of.into()));
     }
   }
 
@@ -524,28 +583,21 @@ impl Listener for Bell {
   }
 }
 
-pub(crate) struct MailOfHelpers(Weak<Shared>);
-
-struct MailOfHelper {
-  chat: Weak<Shared>,
-  helper: u32,
+pub(super) struct MailOfHelper {
+  pub chat: Weak<Shared>,
+  pub helper: u32,
 }
 
 impl MailOfHelpers {
-  pub fn of(&self, helper: u32) -> Mail {
-    let chat = self.0.clone();
-    Mail::new(MailOfHelper { chat, helper })
-  }
-
   pub fn taken(&self, helper: u32, first: u64) -> Vec<OfTask> {
-    let Some(chat) = self.0.upgrade() else {
+    let Some(chat) = self.chat().upgrade() else {
       return Vec::new();
     };
     let state = chat.state();
     let helper = Some(helper);
     let taken = state.news.slots.iter();
     let taken = taken.filter(|slot| slot.given == Some(Given { helper, first }));
-    taken.map(|slot| slot.note.of.clone()).collect()
+    taken.filter_map(|slot| slot.note.of.task().cloned()).collect()
   }
 }
 
@@ -579,6 +631,14 @@ pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite
     let is_given = slot.given.is_some_and(|given| given.helper.is_none());
     put.execute(params![id, sql(slot.number), json(&*slot.note)?, why, is_given])?;
   }
+  Ok(())
+}
+
+/// For the next runner, which has numbers of its own. It is held until the person says something, as all that it finds.
+pub(super) fn leave(change: &Transaction, chat: ChatId, nth: u64, by: Begun, of: Became) -> rusqlite::Result<()> {
+  let note = json(&Note { by, of })?;
+  let leave = "INSERT INTO chat_untold (chat, number, news, given) VALUES (?, ?, ?, 0)";
+  change.execute(leave, params![sql(chat), sql(FIRST + nth), note])?;
   Ok(())
 }
 
@@ -664,19 +724,19 @@ mod tests {
     for has_lines_first in [false, true] {
       let mut news = News::default();
       if has_lines_first {
-        (1..=100).for_each(|task| news.add(by(), has_printed(task, "error 1"), None));
+        (1..=100).for_each(|task| news.add(by(), has_printed(task, "error 1").into(), None));
       }
-      (1..=100).for_each(|task| news.add(by(), has_ended(task, &printed), None));
-      let kept = |slot: &Slot| slot.note.of.printed.len();
+      (1..=100).for_each(|task| news.add(by(), has_ended(task, &printed).into(), None));
+      let kept = |slot: &Slot| of_others(&slot.note.of).len();
       let all: usize = news.slots.iter().map(kept).sum();
       assert!(all < MOST_PRINTED_BY_ALL + 100 * 2 * LEAST_PRINTED, "{all}");
       assert_eq!((news.slots.len(), kept(&news.slots[0])), (100, printed.len()));
-      let last = &news.slots[99].note.of.printed;
+      let last = of_others(&news.slots[99].note.of);
       let left_out = "[31 KB are left out here. `task_output` with `from_start` reads it.]";
       assert!(last.contains(left_out), "{last}");
-      let last = last.clone();
-      news.add(by(), has_ended(101, &last), None);
-      assert_eq!(news.slots[100].note.of.printed, last);
+      let last = last.to_owned();
+      news.add(by(), has_ended(101, &last).into(), None);
+      assert_eq!(of_others(&news.slots[100].note.of), last);
     }
   }
 }

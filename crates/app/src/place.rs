@@ -242,11 +242,23 @@ fn step(now: &mut Place, from: &mut Vec<Place>, to: &mut Vec<Place>) {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pane {
-  Changes { file: Option<String> },
-  Proposed { question: u64 },
-  File { path: String },
-  Helpers { helper: Option<u32> },
-  Tasks { task: Option<u32> },
+  Changes {
+    file: Option<String>,
+  },
+  Proposed {
+    question: u64,
+  },
+  File {
+    path: String,
+  },
+  Helpers {
+    helper: Option<u32>,
+  },
+  Tasks {
+    task: Option<u32>,
+  },
+  /// The runner remembers this, so it says nothing of the pages.
+  Browser,
 }
 
 impl Pane {
@@ -259,6 +271,7 @@ impl Pane {
       Self::Changes { .. } => Some(Self::Changes { file: None }),
       Self::Helpers { .. } => Some(Self::Helpers { helper: None }),
       Self::Tasks { .. } => Some(Self::Tasks { task: None }),
+      Self::Browser => Some(Self::Browser),
       Self::File { .. } | Self::Proposed { .. } => None,
     }
   }

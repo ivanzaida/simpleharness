@@ -13,11 +13,13 @@ use crate::tools::path::{Place, Workspace, holds_keys, plain};
 
 mod front_matter;
 mod offered;
+pub(crate) mod roles;
 mod words;
 
 use front_matter::FrontMatter;
-pub(crate) use offered::Own;
 pub use offered::offered;
+pub(crate) use offered::{Own, one_line};
+pub(crate) use words::apart;
 
 const PLACES: [&str; 3] = [".agents/skills", ".claude/skills", ".codex/skills"];
 const FILE: &str = "SKILL.md";

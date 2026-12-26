@@ -55,7 +55,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 96 | 4 | What the trial with the real agents has found | tried-for-real | merged |
 | 97 | 5 | Waking and later messages, the window | waking-and-later-shown | merged |
 | 98 | 5 | The marks of an agent | marks | merged |
-| 99 | 6 | A browser in the side pane, for you | browser-pane | planned |
+| 99 | 6 | A browser in the side pane, for you | browser-pane | merged |
 | 100 | 6 | Pages of a window for the tool `browser` | pages-of-a-window | merged |
 | 101 | 7 | An agent in a page of the pane | agent-in-the-pane | planned |
 | 102 | 6 | The app draws on the screen | on-the-screen | merged |
@@ -64,15 +64,19 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 105 | 9 | Computer use in the chats: the window | computer-window | planned |
 | 106 | 9 | Computer use waits less | computer-faster | planned |
 | 107 | 6 | Commands and skills by `/`: the runner | slash-runner | merged |
-| 108 | 7 | Commands and skills by `/`: the window | slash-window | planned |
-| 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | planned |
+| 108 | 7 | Commands and skills by `/`: the window | slash-window | merged |
+| 109 | 8 | Commands of your own in JavaScript: the runner | js-runner | merged |
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 | 111 | 6 | What the trial of later messages has found | later-tried | merged |
 | 112 | 6 | Choosing the time from lists | time-lists | merged |
-| 113 | 8 | Worktrees: the runner | worktrees | planned |
-| 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
+| 113 | 8 | Worktrees: the runner | worktrees | merged |
+| 114 | 9 | Helpers side by side: the runner | helpers-together | merged |
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
+| 117 | 8 | Small faults around messages for later | later-small | merged |
+| 118 | 8 | What the trial of the menu of `/` has found | slash-tried | merged |
+| 119 | 8 | What the trial of the browser has found | browser-tried | planned |
+| 120 | 9 | Commands in worktrees, put right | commands-in-worktrees | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -523,6 +527,8 @@ Waves 1 and 2 need no drawing but a line or two that the window has already. Wav
   - The browser starts with the first page and ends five minutes after the last. After the window is closed no `msedgewebview2.exe` of ours is left.
   - Two windows at once both open pages, and a sign-in in one counts in the other.
   - Whole tests with the real WebView2 and a server of the test, with no window to be seen: load, fail, sign in, start again, still signed in, sign out.
+  - `/browser` is in the menu of 108, "Right away", between `/changes` and `/search`, as drawn: `RIGHT_AWAY` in `app/src/chat/slash/ours.rs`. It is grey with "needs WebView2 from Microsoft" where that is
+    missing, and `FIRST_RIGHT_AWAY` becomes 7. 108 could not have it without the pane; whoever is merged second adds it.
 - **Decided by the user** on 25 December: where addresses open, as above, and the exception for `src/web/` in `AGENTS.md`.
 - **Not here.** Agents, and so the menu "You and agents". "Running now", "Opened before", zoom, "Ask Codex to start it", downloads in a row of our own, and cards of our own for a page that crashed or hangs: a second step.
 
@@ -842,5 +848,75 @@ several agents: some build, each in a worktree, others review, and one leads. Th
   - The skill `task` works in Claude Code and in simpleharness alike: its steps name the roles and not the tools of one program.
   - A real small issue from the backlog is built, reviewed by another agent, tested and merged by agents in simpleharness, and what got in the way is written down as issues. It uses the accounts of the user, who is asked before.
 - **Not here.** The skill `module` with its script: that is a workflow.
+
+### 117. Small faults around messages for later
+
+- **Issue.** LURQ-52 in Multica. The user said on 25 December 2026 that they are to be mended.
+- **Goal.** What the second trial by hand found is gone.
+- **Files.** `ui`: `send_later*`, `time_list*`, `clock.rs`, `message_box*`; `app`: `chat/message_box*`, the rows of what waits; `scripts/dev.py` only if the last point needs it.
+- **Done when.**
+  - The window is closed while somebody changes a planned message: when it is opened again, the message is in the box as they left it, being changed, and what is planned stands as it was. The same when the runner ends or the chat is left. If it was sent or changed meanwhile, the words are not lost: they stand in the box as a new message.
+  - A double click on a pencil, also where the rows move under the pointer after the first press, puts the message into the box once and leaves the focus there.
+  - Tab after the arrows takes the marked choice, in the lists of days, times and repeating alike, as Enter does, and goes on to the next field.
+  - The list of days works by keyboard also if "Today" is chosen and was over meanwhile: the arrows move in the list, and Esc closes only the list.
+  - "Today" that is grey says that it cannot be chosen, as grey hours do.
+  - Esc leaves the focus where one can type also if the clock was greyed out while its menu was open.
+  - A press through `dev.py ui` on a row that has just moved counts like one of a person: `waited()` in `crates/ui/src/clock.rs` asks for the time of a message of Windows, which such a press does not have. What protects a person from a press on a row that jumped under the pointer stays.
+- **Not here.** Anything new in how it looks.
+
+### 118. What the trial of the menu of `/` has found
+
+- **Issue.** LURQ-53 in Multica.
+- **Goal.** What the trial by hand and the last review of 108 found is gone, but for the row under a resting pointer: that is a fault of lurq, see `docs/lurq-faults.md`.
+- **Files.** `app`: `chat/slash*`, `story/` for a summary that failed; `ui`: `command_menu.rs`, `menu/`, `message_box*`; the texts.
+- **Done when.**
+  - "Try again" behind a summary that failed is whole, also when the reason takes two lines and in a window of 480 px, as it is after an ordinary turn that failed.
+  - A command that is written and not possible says why where one looks: the tip of the grey Send has the reason that the menu had, and Enter opens the menu again on that grey line in place of doing nothing.
+  - In a new chat the menu stays on the side of the box on which it opened, however many lines it has, as long as it is open.
+  - A description that is cut is read whole in its tip.
+  - `/compact` picked from the menu while a message is being changed is refused with the same sentence as when it is written.
+  - `/usage` says what it does: it opens the menu of the accounts, each with what is used or left.
+  - A skill that was picked in one project and is called like one of ours is never sent with the file of the old project: `is_unsure` counts the text as open whenever a skill is picked, its name is written and `may_be_of_another_project` holds.
+  - A list of skills that could not be had is not an empty one: nothing picked is forgotten, and it is asked for again. The project changed while the runner is away, the runner back, Enter: the skill goes with the message.
+- **Not here.** `/browser`, commands in JS.
+
+### 119. What the trial of the browser has found
+
+- **Issue.** LURQ-55 in Multica.
+- **Goal.** What one types lands where one has clicked, always; and the faults of the trial by hand of 99 are gone.
+- **Files.** `app`: `web/`, `side/` for the pane, the keys of the window; `ui`: the pane of the browser, a box over a page; the handbook, the texts; `docs/lurq-faults.md`.
+- **Done when.**
+  - **A page never takes the keyboard by itself.** What it asks, `alert`, `confirm`, `prompt`, a sign-in of HTTP, a permission, a certificate that is not right, stands in a small box over the page inside the pane, see "What a page asks" in `item-browser`.
+    Only the page is dimmed; the chat and all else go on. The box takes the focus only if the page had it; else the first click into it does. A key that is held or typed at that moment stays where it was.
+  - **A click into the message box, or anywhere else in the app, takes the focus there**, whatever is open in the page: its menu, a list, a date, a box, full screen. One click, and the next letter is there. A test types by turns into both while each of these is open.
+  - Ctrl+Enter allows a waiting approval only from the chat and its message box, never from the address, the page or a box of it.
+  - An address of another kind of site, from a server on this PC to the web or back, opens in a tab of its own beside the page, so that the old page stays with what was written in it and its way back.
+  - After "Stay" the address says again where the page is. Coming back to a tab leaves the focus where it was in it, and never half of the address marked. There is one text cursor and never two.
+  - Tab and Shift+Tab lead out of a page at its end and into it again. F6 leads from the message box to the page as well, and the tip of the address names it. After a link has opened a new page the focus is in that page.
+  - In a `confirm` Enter means OK, if the focus is in the box.
+  - Pages are told the theme of the app and not that of Windows.
+  - A page that was opened in a new chat goes with it when its project is changed: it is loaded anew with the sign-ins of the new project, or closed if something was written in it and the person says so.
+  - Ctrl+0, Ctrl+plus and Ctrl+minus change the size of a page that has the focus.
+- **What the crate cannot do** goes into `docs/lurq-faults.md` with an example, and into the report: it is not worked around.
+- **Not here.** Finding in a page, asking at closing the window with a half-written form, where a download went: issues in the backlog.
+
+### 120. Commands in worktrees, put right
+
+- **Issue.** LURQ-58 in Multica; the report of the review is a comment on LURQ-48, and LURQ-57 belongs to it.
+- **Goal.** Commands in JavaScript and worktrees, each approved by itself, are right together.
+- **Files.** `core`: `scripts/`, `commands.rs`, `work.rs`, `work/project.rs`, `work/room/{scripts,kit}.rs`, `tools/approval.rs`; `link`: the messages; texts, tests; `docs/scripts.md`, `docs/worktrees.md`, `docs/tools/approval.md`.
+- **Done when.**
+  - *What an agent was let into* counts for no command: a folder that is trusted only in the chat is outside for one and asks, also with `**`.
+  - *One owner.* `Scripts` and `TakeBackScript` with the folder of a worktree mean its project. What is taken back asks again everywhere.
+  - *A yes for each version.* Two branches with two contents of `/tidy` keep a yes each, twenty for a name at most, the oldest goes first. "Take back" and removing the project take all of them. The settings say of each command what holds for the file
+    that lies in the asked folder.
+  - *Nothing is made in vain.* A command that is not in the commit, that comes with pictures it does not take, or whose account is gone is refused before a worktree is made, with the sentence that is true: it is not committed, so a worktree does
+    not have it. Skills have the same.
+  - A worktree whose folder is gone says so to a command as it does to a message, with "Restore".
+  - A command of one's own from a user folder that is itself the repository around the project is found where it is.
+  - A folder that was taken back while a command waited is not put back for that run.
+  - LURQ-57: a Stop also ends work on lists of numbers, and a plan that nobody waits for any more refuses nothing.
+  - A test for each of these that failed before, and one that a changed command in a worktree asks although the version of the project is allowed. The three documents say what holds now, also what becomes of the text of a command that was refused.
+- **Not here.** The window.
 
 ## Left out

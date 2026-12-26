@@ -7,6 +7,7 @@ pub const CODE: &str = "src/import/csv.rs";
 pub const WRONG_LINE: &str = "    while input.read_line(&mut line)? > 0 && line.ends_with('\\n') {";
 pub const RIGHT_LINE: &str = "    while input.read_line(&mut line)? > 0 {";
 pub const TESTS: &str = "tests/csv_rows.rs";
+pub const REVIEWER: &str = "reviewer";
 
 /// If the folder is there already, it stays as it is: somebody has worked in it.
 pub fn write(folder: &Path) -> io::Result<()> {
@@ -65,8 +66,19 @@ fn picture() -> RgbImage {
   })
 }
 
-const FILES: [(&str, &str); 16] = [
+const FILES: [(&str, &str); 23] = [
   (".gitignore", "/target\n"),
+  (
+    ".simpleharness/commands/changelog.js",
+    include_str!("scripts/changelog.js"),
+  ),
+  (
+    ".simpleharness/commands/lib/heading.js",
+    include_str!("scripts/lib/heading.js"),
+  ),
+  (".simpleharness/commands/standup.js", include_str!("scripts/standup.js")),
+  (".simpleharness/commands/build.js", include_str!("scripts/build.js")),
+  (".simpleharness/commands/endless.js", include_str!("scripts/endless.js")),
   (".claude/skills/release/SKILL.md", RELEASE),
   (".claude/skills/harbour-times/SKILL.md", HARBOUR_TIMES),
   (".claude/skills/status/SKILL.md", STATUS),
@@ -74,6 +86,8 @@ const FILES: [(&str, &str); 16] = [
     ".claude/skills/broken/SKILL.md",
     "---\nname: broken\ndescription: \"Its quotes stay open\n---\nNobody can pick this.\n",
   ),
+  (".claude/agents/reviewer.md", REVIEWER_MD),
+  (".claude/agents/broken.md", "Nobody can take this role.\n"),
   (
     ".claude/commands/deploy/site.md",
     "Build the site, then copy it to the server.\n\nThe server is $1.\n",
@@ -89,6 +103,16 @@ const FILES: [(&str, &str); 16] = [
   ("timetables/harbour.csv", "route,leaves\nA1,07:40\nA2,08:15\nA3,09:05"),
   ("timetables/island.csv", "route,leaves\nB1,10:30\nB2,11:45\n"),
 ];
+
+const REVIEWER_MD: &str = "---
+name: reviewer
+description: Reads what somebody else has built, and says what is wrong with it
+tools: Read, Grep, Glob, Bash(git diff:*)
+model: opus
+---
+
+You review what somebody else has built. Change nothing, and say in which line something is wrong.
+";
 
 const RELEASE: &str = "---
 name: release

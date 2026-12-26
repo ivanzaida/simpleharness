@@ -39,6 +39,7 @@ fn agent(helper_of: Option<&str>) -> Who {
     agent: AGENT.into(),
     helper_of: helper_of.map(str::to_owned),
     helper: helper_of.map(|_| 1),
+    script: None,
   }
 }
 
@@ -53,6 +54,7 @@ fn helper_begun() -> HelperNews {
     name: "it".into(),
     task: "Do it.".into(),
     call: "20".into(),
+    terms: Default::default(),
   }
 }
 

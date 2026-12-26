@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::fmt;
 use std::path::Path;
@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use crate::support::Nobody;
+use crate::support::meeting::Meeting;
 use crate::support::model::{Model, Say, serve};
 use crate::support::passes_with;
 use axum::Router;
@@ -2391,4 +2392,56 @@ async fn live_deepseek() {
   );
   let wrong = ChatApi::new("DeepSeek", "https://api.deepseek.com", Secret::new(KEY));
   assert!(matches!(wrong.standing().await, Err(AgentError::KeyRefused { .. })));
+}
+
+#[tokio::test]
+async fn chat_runs_several_tasks_of_one_step_at_the_same_time_and_nothing_else() {
+  let task = |tool: &str, task: &str| Say::call(tool, json!({"task": task}));
+  let step = Say::AtOnce(vec![
+    task("edit_file", "a"),
+    task("delegate", "b"),
+    task("delegate", "c"),
+    task("edit_file", "d"),
+    task("edit_file", "e"),
+  ]);
+  let model = Model::start([step, Say::text("Done.")]).await;
+  let meeting = Arc::new(Meeting::new());
+  let agent = api("DeepSeek", &model.url, Secret::new(KEY), meeting.clone());
+  let (steps, end) = run_to_end(agent, Some("some-model")).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let calls = meeting.calls();
+  assert_eq!(calls[..2], ["edit_file a begins", "edit_file a ends"]);
+  assert_eq!(calls[2..4], ["delegate b begins", "delegate c begins"]);
+  let expected = [
+    "edit_file d begins",
+    "edit_file d ends",
+    "edit_file e begins",
+    "edit_file e ends",
+  ];
+  assert_eq!(calls[6..], expected);
+
+  let answers = steps.iter().filter_map(|step| match step {
+    Step::ToolResult { id, answer } => Some((id.clone(), answer.text.clone())),
+    _ => None,
+  });
+  let answers: BTreeMap<_, _> = answers.collect();
+  let asked = &model.asked()[1].body["messages"];
+  let told = asked
+    .as_array()
+    .unwrap()
+    .iter()
+    .filter(|message| message["role"] == "tool");
+  let told = told.map(|message| {
+    let text = |field: &str| message[field].as_str().unwrap().to_owned();
+    (text("tool_call_id"), text("content"))
+  });
+  assert_eq!(told.collect::<BTreeMap<_, _>>(), answers);
+  let expected = [
+    "edit_file a is done",
+    "delegate b is done",
+    "delegate c is done",
+    "edit_file d is done",
+    "edit_file e is done",
+  ];
+  assert!(answers.values().eq(expected));
 }

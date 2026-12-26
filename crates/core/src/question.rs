@@ -1,4 +1,5 @@
 pub use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
+use simpleharness_link::scripts::{Allows, ScriptAnswer, ScriptAsks, ToRun};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::tools::approval::{Decision, Request};
@@ -28,6 +29,31 @@ pub enum Question {
   Choices(Asked<Vec<Choice>, Vec<Picked>>),
   Plan(Asked<ProposedPlan, PlanReply>),
   InPage(Asked<AskedInPage, bool>),
+  ToRun(Asked<ToRun, Allows>),
+  OfScript(Asked<ScriptAsks, ScriptAnswer>),
+}
+
+impl Question {
+  pub fn who(&self) -> &Who {
+    match self {
+      Self::Approval(asked) => &asked.who,
+      Self::Choices(asked) => &asked.who,
+      Self::Plan(asked) => &asked.who,
+      Self::InPage(asked) => &asked.who,
+      Self::ToRun(asked) => &asked.who,
+      Self::OfScript(asked) => &asked.who,
+    }
+  }
+}
+
+pub(crate) fn answers(asks: &ScriptAsks, answer: &ScriptAnswer) -> bool {
+  match (asks, answer) {
+    (ScriptAsks::Words { .. }, ScriptAnswer::Words(_)) | (ScriptAsks::Confirm { .. }, ScriptAnswer::Confirmed(_)) => {
+      true
+    }
+    (ScriptAsks::Choice { options, .. }, ScriptAnswer::Chosen(chosen)) => *chosen < options.len(),
+    _ => false,
+  }
 }
 
 /// An answer without a label leaves its question out.
@@ -65,6 +91,14 @@ impl Questions {
 
   pub async fn ask_in_page(&self, who: &Who, asked: AskedInPage) -> Option<bool> {
     self.ask(who, asked, Question::InPage).await
+  }
+
+  pub async fn may_run(&self, who: &Who, to_run: ToRun) -> Option<Allows> {
+    self.ask(who, to_run, Question::ToRun).await
+  }
+
+  pub async fn ask_for_script(&self, who: &Who, asks: ScriptAsks) -> Option<ScriptAnswer> {
+    self.ask(who, asks, Question::OfScript).await
   }
 
   async fn ask<Q, A>(&self, who: &Who, what: Q, wrap: fn(Asked<Q, A>) -> Question) -> Option<A> {

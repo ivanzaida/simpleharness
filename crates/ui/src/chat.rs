@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::sync::Arc;
 
 use lurq::app::component::Component;
@@ -12,11 +13,11 @@ use lurq::layout::text_style::{TextAlign, TextStyle};
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
-use lurq::ui::{Button, ButtonPart, ButtonSize};
+use lurq::ui::{Button, ButtonPart, ButtonSize, ButtonVariant, Icon};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
-use crate::controls::{focus, icon_button, tip};
+use crate::controls::{focus, icon_button, spinner, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::notice::object_among;
@@ -24,8 +25,8 @@ use crate::rows::{changed, cut};
 use crate::sent::folds;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, icon};
-use crate::words::named::{Name, names_in};
-use crate::words::{self, path_that_fits};
+use crate::words::named::names_in;
+use crate::words::{self, path_that_fits, slash};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 480.0;
@@ -116,9 +117,27 @@ pub fn your_message(
   on_fold: Arc<dyn Fn() + Send + Sync>,
   on_file: Arc<dyn Fn(&str) + Send + Sync>,
 ) -> Element {
+  your_message_with_command(id, text, None, is_open, on_fold, on_file)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WithCommand {
+  pub name: Arc<str>,
+  pub file: Option<Arc<str>>,
+}
+
+pub fn your_message_with_command(
+  id: &str,
+  text: &str,
+  command: Option<WithCommand>,
+  is_open: bool,
+  on_fold: Arc<dyn Fn() + Send + Sync>,
+  on_file: Arc<dyn Fn(&str) + Send + Sync>,
+) -> Element {
   let message = Message {
     id: id.into(),
     text: text.into(),
+    command,
     is_open,
     on_fold,
     on_file,
@@ -130,6 +149,7 @@ pub fn your_message(
 struct Message {
   id: Arc<str>,
   text: Arc<str>,
+  command: Option<WithCommand>,
   is_open: bool,
   on_fold: Arc<dyn Fn() + Send + Sync>,
   on_file: Arc<dyn Fn(&str) + Send + Sync>,
@@ -137,9 +157,45 @@ struct Message {
 
 impl PartialEq for Message {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.text, self.is_open) == (&other.id, &other.text, other.is_open)
+    (&self.id, &self.text, &self.command, self.is_open) == (&other.id, &other.text, &other.command, other.is_open)
       && Arc::ptr_eq(&self.on_fold, &other.on_fold)
       && Arc::ptr_eq(&self.on_file, &other.on_file)
+  }
+}
+
+struct Blue {
+  id: String,
+  at: Range<usize>,
+  /// No pane shows what is in a folder.
+  opens: Option<String>,
+}
+
+impl Message {
+  fn blue(&self) -> Vec<Blue> {
+    let command = self.command.as_ref().and_then(|command| {
+      Some(Blue {
+        id: format!("{}-command", self.id),
+        at: slash::written(&self.text, &command.name)?,
+        opens: command.file.as_deref().map(str::to_owned),
+      })
+    });
+    let behind = command.as_ref().map_or(0, |command| command.at.end);
+    let names = names_in(&self.text).into_iter();
+    let mut files = 0;
+    let names = names.filter(|name| name.with_sign.start >= behind).map(|name| {
+      let opens = (!name.path.ends_with(['/', '\\'])).then(|| {
+        let path = name.path.strip_prefix("./").unwrap_or(&name.path);
+        path.to_owned()
+      });
+      let id = format!("{}-file-{files}", self.id);
+      files += usize::from(opens.is_some());
+      Blue {
+        id,
+        at: name.with_sign,
+        opens,
+      }
+    });
+    command.into_iter().chain(names).collect()
   }
 }
 
@@ -185,7 +241,7 @@ impl Component for YourMessage {
     let (is_open, on_fold) = (*is_open, on_fold.clone());
     let is_long = self.is_long.get();
     self.is_open.set(is_open);
-    let (names, written) = (names_in(text), written_out(text));
+    let (blue, written) = (message.blue(), written_out(text));
     let needs = ctx.app_ref().measure_text(&written, &Type::Body.style()).width;
     let bubble = Column::new().id(id.clone());
     // lurq makes what wraps only as wide as the longest of its lines.
@@ -200,13 +256,13 @@ impl Component for YourMessage {
     };
     // It holds the whole text also where it is cut, and a selection that goes on below it has all of it.
     let is_whole = is_open || !is_long;
-    let shown = match names.is_empty() {
+    let shown = match blue.is_empty() {
       true => Text::new(&written).variant(Type::Body.wrapped()).max_lines(lines),
-      false => with_names(ctx, &message, &names, is_whole).flex_shrink(0.0),
+      false => with_blue(ctx, &message, &blue, is_whole).flex_shrink(0.0),
     };
     let room = Column::new().padding_horizontal(Space::Md);
     // lurq counts no lines of a text that holds elements.
-    let room = match names.is_empty() || is_whole {
+    let room = match blue.is_empty() || is_whole {
       true => room,
       false => room.max_height(lines_high(lines)),
     };
@@ -239,8 +295,8 @@ fn lines_high(lines: u32) -> f32 {
   lines as f32 * Type::Body.wrapped_line()
 }
 
-/// Of a message that is cut Tab reaches no name, for it could be one that nobody sees.
-fn with_names(ctx: &mut Ctx, message: &Message, names: &[Name], is_whole: bool) -> Text {
+/// Of a message that is cut Tab reaches no link, for it could be one that nobody sees.
+fn with_blue(ctx: &mut Ctx, message: &Message, all: &[Blue], is_whole: bool) -> Text {
   let text = &*message.text;
   let letters = |shade: Shade| TextStyle {
     color: ctx.theme().palette_color(shade),
@@ -249,40 +305,31 @@ fn with_names(ctx: &mut Ctx, message: &Message, names: &[Name], is_whole: bool) 
   let (plain, blue) = (letters(Shade::Text), letters(Shade::Link));
   let mut spans = Vec::new();
   let mut from = 0;
-  for name in names {
+  for name in all {
     spans.push(RichTextSpan::new(
-      written_out(&text[from..name.with_sign.start]),
+      written_out(&text[from..name.at.start]),
       plain.clone(),
     ));
-    spans.push(match is_folder(name) {
-      true => RichTextSpan::new(written_out(&text[name.with_sign.clone()]), blue.clone()),
-      false => RichTextSpan::object(object_among(&plain)),
+    spans.push(match name.opens {
+      None => RichTextSpan::new(written_out(&text[name.at.clone()]), blue.clone()),
+      Some(_) => RichTextSpan::object(object_among(&plain)),
     });
-    from = name.with_sign.end;
+    from = name.at.end;
   }
   spans.push(RichTextSpan::new(written_out(&text[from..]), plain));
-  let files = names.iter().filter(|name| !is_folder(name)).enumerate();
-  let files: Vec<Element> = files
-    .map(|(at, name)| named_file(ctx, message, at, name, is_whole))
+  let links = all.iter().filter_map(|name| Some((name, name.opens.clone()?)));
+  let links: Vec<Element> = links
+    .map(|(name, opens)| link(ctx, message, name, opens, is_whole))
     .collect();
-  Text::rich(spans).objects(files)
+  Text::rich(spans).objects(links)
 }
 
-/// No pane shows what is in a folder.
-fn is_folder(name: &Name) -> bool {
-  name.path.ends_with(['/', '\\'])
-}
-
-fn named_file(ctx: &mut Ctx, message: &Message, at: usize, name: &Name, is_whole: bool) -> Element {
-  let id = format!("{}-file-{at}", message.id);
-  let whole = written_out(&message.text[name.with_sign.clone()]);
+fn link(ctx: &mut Ctx, message: &Message, Blue { id, at, .. }: &Blue, opens: String, is_whole: bool) -> Element {
+  let whole = written_out(&message.text[at.clone()]);
   let app = ctx.app_ref();
   let wide = |text: &str| app.measure_text(text, &Type::Body.style()).width;
   let short = path_that_fits(&whole, |short| wide(short) <= WIDEST - 2.0 * Space::Md.px());
-  let (on_file, path) = (
-    message.on_file.clone(),
-    name.path.strip_prefix("./").unwrap_or(&name.path).to_owned(),
-  );
+  let on_file = message.on_file.clone();
   let says = Text::new(&short)
     .variant(Type::Body.wrapped())
     .color(Shade::Link)
@@ -299,9 +346,9 @@ fn named_file(ctx: &mut Ctx, message: &Message, at: usize, name: &Name, is_whole
     .tab_index(if is_whole { 0 } else { -1 })
     .describe("a11y_role", "link")
     .describe("a11y_name", &*whole)
-    .on_click(Keys::of(ctx).presses().once(&id, move || on_file(&path)))
+    .on_click(Keys::of(ctx).presses().once(id, move || on_file(&opens)))
     .child(says);
-  let link = Element::from(link).id(id);
+  let link = Element::from(link).id(id.clone());
   let link = match short == whole {
     true => link,
     false => tip(&whole).mount(ctx, link),
@@ -355,22 +402,48 @@ pub fn changes_line(
 
 pub fn summed_up(words: &Words, agent: &str) -> Element {
   let says = words.t_args("chat.summed_up", [("agent", &*written_out(agent))]);
+  quiet_line(icon("fold-vertical"), &says, Shade::Soft).into()
+}
+
+pub fn sums_up_all(words: &Words, agent: &str) -> Element {
+  let says = words.t_args("chat.sums_up_all", [("agent", &*written_out(agent))]);
+  quiet_line(spinner(), &says, Shade::Soft)
+    .describe("a11y_role", "status")
+    .into()
+}
+
+pub fn summed_up_all(words: &Words, agent: &str) -> Element {
+  let says = words.t_args("chat.summed_up_all", [("agent", &*written_out(agent))]);
+  quiet_line(icon("fold-vertical"), &says, Shade::Soft)
+    .describe("a11y_role", "status")
+    .into()
+}
+
+/// Everything is as before, so it is no card as a turn that has failed. Of the button it decides only how it looks.
+pub fn not_summed_up(ctx: &mut Ctx, why: &str, help: Option<Button>) -> Element {
+  let help = help.map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm).mount(ctx));
+  let help = help.map(|help| Row::new().flex_shrink(0.0).child(help));
+  let says = quiet_line(icon("circle-alert"), &written_out(why), Shade::Attention);
   Row::new()
     .max_width(ALL)
     .spacing(Space::Sm)
-    .child(
-      Row::new()
-        .height(LINE)
-        .align_items(Alignment::Center)
-        .child(icon("fold-vertical").size(IconSize::Sm).color(Shade::Soft)),
-    )
-    .child(
-      Text::new(&says)
-        .variant(Type::Label.wrapped())
-        .color(Shade::Soft)
-        .flex_shrink(1.0),
-    )
+    .align_items(Alignment::Center)
+    .describe("a11y_role", "alert")
+    .child(says.flex_shrink(1.0).min_width(0.0))
+    .with_children(help)
     .into()
+}
+
+fn quiet_line(symbol: Icon, says: &str, shade: Shade) -> Row {
+  let symbol = Row::new()
+    .height(LINE)
+    .align_items(Alignment::Center)
+    .child(symbol.size(IconSize::Sm).color(shade));
+  let says = Text::new(says)
+    .variant(Type::Label.wrapped())
+    .color(shade)
+    .flex_shrink(1.0);
+  Row::new().max_width(ALL).spacing(Space::Sm).child(symbol).child(says)
 }
 
 /// Without `on_open` the chat is no longer there, and its name is no link.

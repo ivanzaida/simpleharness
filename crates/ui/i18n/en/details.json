@@ -12,6 +12,7 @@
     "one": "{{first}}, {{count}} more",
     "other": "{{first}}, {{count}} more"
   },
+  "open_browser": "Open",
   "tasks": "Background tasks",
   "trusted_folders": {
     "one": "{{count}} trusted folder",

@@ -84,7 +84,10 @@ const UKRAINIAN: Texts = Texts {
       }"#,
     ),
     ("output", r#"{ "not_shown": "Попередні {{size}} не показано" }"#),
-    ("reply", r#"{ "code": "Код", "picture": "Зображення" }"#),
+    (
+      "reply",
+      r#"{ "beside": "Відкрити в бічній панелі", "code": "Код", "picture": "Зображення" }"#,
+    ),
     (
       "words",
       r#"{ "size": { "kilobytes": "{{number}} КБ" }, "thousands": "\u00a0" }"#,

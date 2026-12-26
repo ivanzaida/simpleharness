@@ -5,9 +5,11 @@ pub mod keys;
 pub mod letters;
 pub mod limits;
 pub mod mcp;
+pub mod meeting;
 pub mod model;
 pub mod program;
 pub mod project;
+pub mod repository;
 pub mod searchers;
 pub mod share;
 

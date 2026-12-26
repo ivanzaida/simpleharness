@@ -64,7 +64,13 @@ pub fn working(what: &str) -> Element {
 pub fn stopped(ctx: &mut Ctx, what: &str, helps: impl IntoIterator<Item = Button>) -> Element {
   let helps = helps
     .into_iter()
-    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm).mount(ctx));
+    .map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm))
+    .map(|help| {
+      Row::new()
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_HELP))
+        .child(help.mount(ctx))
+    });
   Row::new()
     .max_width(ALL)
     .spacing(Space::Sm)
@@ -74,7 +80,8 @@ pub fn stopped(ctx: &mut Ctx, what: &str, helps: impl IntoIterator<Item = Button
       Text::new(what)
         .variant(Type::Label.wrapped())
         .color(Shade::Soft)
-        .flex_shrink(1.0),
+        .flex_shrink(1.0)
+        .shrink_order(1),
     )
     .with_children(helps)
     .into()

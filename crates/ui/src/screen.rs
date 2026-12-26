@@ -1,5 +1,6 @@
 mod backstage;
 mod camera;
+mod files;
 mod pen;
 mod pointer;
 
@@ -29,14 +30,15 @@ use lurq::core::{ElementRect, NodeId};
 use lurq::images::wait_for_decoded_images;
 use lurq::layout::quad::Quad;
 use lurq::layout::render_list::RenderList;
+use lurq::mcp::McpHandle;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, ElementRef, WindowControl};
 use simpleharness_link::settings::Theme;
 
 use self::backstage::lock;
 pub use self::backstage::{Backstage, PATIENCE, now, time, zone};
-use self::camera::Camera;
 pub use self::camera::png;
+use self::camera::{Aside, Camera};
 use self::pen::Pen;
 pub use self::pointer::{Control, Pointed};
 use crate::dialogs::Dialog;
@@ -67,6 +69,8 @@ pub struct Screen {
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
   pen: Option<Pen>,
+  aside: Option<Aside>,
+  files: Option<McpHandle>,
   _browser: StandIn,
 }
 
@@ -97,6 +101,8 @@ impl Screen {
       clipboard,
       camera: None,
       pen: None,
+      aside: None,
+      files: None,
       _browser: open_url::stand_in(backstage.browser()),
     }
   }
@@ -143,12 +149,7 @@ impl Screen {
   }
 
   fn pass(&mut self) {
-    match &self.pen {
-      Some(pen) => pen.draw(&mut self.tree, &mut self.app),
-      None => {
-        self.tree.pass_headless(&mut self.app);
-      }
-    }
+    self.draws();
     if !self.frames_take.is_zero() {
       self.backstage.wait(self.frames_take);
     }
@@ -156,6 +157,27 @@ impl Screen {
       true => self.backstage.clock.frame_is_handed_over(),
       false => self.backstage.clock.frame_is_on_the_screen(),
     }
+  }
+
+  fn draws(&mut self) {
+    match (&self.pen, &self.aside) {
+      (Some(pen), _) => pen.draw(&mut self.tree, &mut self.app),
+      (None, Some(aside)) => {
+        self.tree.pass(&mut self.app, aside);
+      }
+      (None, None) => {
+        self.tree.pass_headless(&mut self.app);
+      }
+    }
+  }
+
+  /// A page of the browser is drawn only in a window. This one stands past every screen.
+  pub fn has_a_window(&mut self) {
+    Pen::draws_nothing(&mut self.tree);
+    self.aside = Some(Aside::past_every_screen(self.size));
+    self.files = Some(self.opens_no_dialog_of_the_system());
+    self.tree.request_redraw();
+    self.turn();
   }
 
   pub fn draws_on_another_thread(&mut self) {
@@ -506,6 +528,18 @@ impl Screen {
     self.press(id, MouseButton::Left, 1);
   }
 
+  /// For what has no `id`, because lurq has made it.
+  #[track_caller]
+  pub fn click_text(&mut self, text: &str) {
+    self.turn();
+    let found = self.tree.find_element(|element| element.text_content() == Some(text));
+    let bounds = found.map(|element| element.bounds());
+    let Some((x, y)) = bounds.map(|bounds| bounds.center()) else {
+      panic!("nothing on the screen says “{text}”:\n{}", self.outline());
+    };
+    self.click_at(x, y, MouseButton::Left, 1);
+  }
+
   #[track_caller]
   pub fn double_click(&mut self, id: &str) {
     self.press(id, MouseButton::Left, 2);
@@ -770,7 +804,7 @@ impl Screen {
     for _ in 0..3 {
       self.moving += Duration::from_secs(1);
       self.tree.set_animation_clock(Some(self.moving));
-      self.tree.pass_headless(&mut self.app);
+      self.draws();
       self.settle();
     }
     self.photograph(file);
@@ -779,7 +813,7 @@ impl Screen {
   fn photograph(&mut self, file: &Path) {
     let size = self.size;
     let camera = self.camera.get_or_insert_with(|| Camera::before(&mut self.tree, size));
-    camera.take(&mut self.tree, &mut self.app, file);
+    camera.take(&mut self.tree, &mut self.app, self.aside.as_ref(), file);
   }
 }
 

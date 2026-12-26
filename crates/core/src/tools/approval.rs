@@ -1,5 +1,5 @@
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -11,6 +11,7 @@ use simpleharness_link::later::Times;
 use simpleharness_link::server::ServerPlace;
 use simpleharness_link::visible::{name_written_out, written_out};
 use simpleharness_link::wire::LONGEST;
+use tokio::sync::watch;
 use url::Url;
 
 use super::ToolCall;
@@ -19,6 +20,7 @@ use super::log::Decided;
 use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
 use super::plan_first;
 use crate::question::{Questions, Who};
+use crate::scripts::uses::{Named, Uses};
 
 const MOST_SHOWN: usize = LONGEST / 4;
 
@@ -30,6 +32,13 @@ pub enum Need {
     command: String,
     shell: String,
     folder: PathBuf,
+    background: bool,
+  },
+  /// Without a shell, and only of a command in JavaScript.
+  Program {
+    words: Vec<String>,
+    shown: String,
+    folder: Place,
     background: bool,
   },
   Input {
@@ -80,6 +89,14 @@ impl Need {
     }
   }
 
+  pub(super) fn seen_from(&self, workspace: &Workspace) -> Self {
+    match self {
+      Self::Read(place) => Self::Read(workspace.sees(place)),
+      Self::Change(place) => Self::Change(workspace.sees(place)),
+      need => need.clone(),
+    }
+  }
+
   /// The question about a search says that another account may take over.
   pub(super) fn is_allowed_with(&self, shown: &Self) -> bool {
     match (self, shown) {
@@ -88,11 +105,12 @@ impl Need {
     }
   }
 
-  pub(super) fn logged(&self) -> String {
+  pub(crate) fn logged(&self) -> String {
     match self {
       Self::Read(place) | Self::Change(place) => place.shown.clone(),
       Self::Page { url } | Self::Open { url, .. } => url.origin().ascii_serialization(),
       Self::Command { command, .. } | Self::Input { command, .. } => command.clone(),
+      Self::Program { shown, .. } => shown.clone(),
       Self::Search { query, .. } => query.clone(),
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
       Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
@@ -111,7 +129,7 @@ impl Need {
       Self::Command {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
-      Self::Input { .. } | Self::Later { .. } => Vec::new(),
+      Self::Program { .. } | Self::Input { .. } | Self::Later { .. } => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
@@ -159,6 +177,17 @@ impl Need {
         command: visible(command),
         shell: visible(shell),
         folder: name_written_out(&plain(folder)),
+        background: *background,
+      },
+      Self::Program {
+        shown,
+        folder,
+        background,
+        ..
+      } => shown::Need::Command {
+        command: visible(shown),
+        shell: String::new(),
+        folder: name_written_out(&plain(&folder.full)),
         background: *background,
       },
       Self::Input { command, text, close } => shown::Need::Input {
@@ -215,6 +244,20 @@ impl Looked<'_> {
         },
       ) => !within_this_computer,
       (Mode::Write, Need::Change(place)) => place.outside || !matches!(self.special, None | Some(shown::Special::Keys)),
+      _ => true,
+    }
+  }
+
+  /// The person has said yes to what the manifest names, and this need is in there. What the question then has left open is asked
+  /// in every mode, for that yes was not about it.
+  fn asks_of_script(&self, mode: Mode, uses: &Uses) -> bool {
+    match self.need {
+      Need::Read(_) => self.special.is_some(),
+      Need::Change(_) => mode == Mode::Read || self.special.is_some(),
+      Need::Program { words, .. } => {
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        mode == Mode::Read || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)
+      }
       _ => true,
     }
   }
@@ -462,11 +505,35 @@ fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
   offers
 }
 
+/// A folder is not in here but in the [`Workspace`].
+#[derive(Clone)]
+pub struct Kept {
+  grant: Grant,
+  asked_in: PathBuf,
+  was_asked_beside: bool,
+}
+
+impl Kept {
+  /// In the worktree of a helper a yes holds at the same place, or the person would be asked for each of them. It does not lead back
+  /// from there into the folder of the chat: they have said it about a copy.
+  fn covers(&self, called: &str, looked: &Looked, workspace: &Workspace) -> bool {
+    let leads_back = self.was_asked_beside && !workspace.is_beside();
+    let here = |folder: &Path| Some(workspace.root().join(folder.strip_prefix(&self.asked_in).ok()?));
+    match &self.grant {
+      Grant::Tool(_) if leads_back && matches!(looked.need, Need::Change(_)) => false,
+      Grant::Command { command, shell, folder } if !leads_back && let Some(folder) = here(folder) => {
+        let (command, shell) = (command.clone(), shell.clone());
+        self.grant.covers(called, looked) || Grant::Command { command, shell, folder }.covers(called, looked)
+      }
+      grant => grant.covers(called, looked),
+    }
+  }
+}
+
 pub struct Approval {
   mode: Mutex<Mode>,
   wants_plan: AtomicBool,
-  /// A folder is not in here but in the [`Workspace`].
-  grants: Mutex<Vec<Grant>>,
+  grants: watch::Sender<Vec<Kept>>,
   questions: Questions,
 }
 
@@ -482,7 +549,7 @@ impl Approval {
     Self {
       mode: Mutex::new(mode),
       wants_plan: AtomicBool::new(false),
-      grants: Mutex::default(),
+      grants: watch::Sender::default(),
       questions,
     }
   }
@@ -496,6 +563,10 @@ impl Approval {
     *self.mode.lock().unwrap_or_else(PoisonError::into_inner) = mode;
   }
 
+  pub(crate) fn wants_plan(&self) -> bool {
+    self.wants_plan.load(Ordering::SeqCst)
+  }
+
   /// The mode stays as it is, and counts again after that.
   pub fn set_wants_plan(&self, wants: bool) {
     self.wants_plan.store(wants, Ordering::SeqCst);
@@ -503,7 +574,7 @@ impl Approval {
 
   /// It looks at the disk, so it may block.
   pub fn verdict(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> Verdict {
-    if self.wants_plan.load(Ordering::SeqCst) && !plan_first::only_reads(call, needs) {
+    if self.wants_plan() && !plan_first::only_reads(call, needs) {
       return Verdict::Refuses(plan_first::REFUSED);
     }
     let mode = self.mode();
@@ -513,14 +584,36 @@ impl Approval {
     let looked = look_at(needs);
     let asking: Vec<_> = looked.iter().filter(|looked| looked.asks(mode)).collect();
     let mut open = asking.clone();
-    let grants = self.grants.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    open.retain(|looked| !grants.iter().any(|grant| grant.covers(&call.tool, looked)));
+    let grants = self.grants.borrow().clone();
+    open.retain(|looked| !grants.iter().any(|grant| grant.covers(&call.tool, looked, workspace)));
     if !open.is_empty() {
       return Verdict::Asks(offers(workspace, &call.tool, &open));
     }
     let in_new_folder = |need: &Need| need.place().is_some_and(|place| workspace.is_newly_trusted(place));
     let earlier = !asking.is_empty() || needs.iter().any(in_new_folder);
     Verdict::Runs(if earlier { Decided::Earlier } else { Decided::Mode(mode) })
+  }
+
+  /// A question that is there already stays when somebody changes only the mode.
+  pub(super) fn is_granted(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> bool {
+    self.mode() != Mode::Autopilot && matches!(self.verdict(workspace, call, needs), Verdict::Runs(_))
+  }
+
+  pub(super) fn granting(&self) -> watch::Receiver<Vec<Kept>> {
+    self.grants.subscribe()
+  }
+
+  /// Nothing that was allowed to an agent in this chat holds for a command, and a yes is always for one call. It looks at the disk,
+  /// so it may block.
+  pub fn verdict_of_script(&self, call: &ToolCall, needs: &[Need], uses: &Uses) -> Verdict {
+    if self.wants_plan() && !plan_first::only_reads(call, needs) {
+      return Verdict::Refuses(plan_first::REFUSED_FOR_A_SCRIPT);
+    }
+    let mode = self.mode();
+    match look_at(needs).iter().any(|looked| looked.asks_of_script(mode, uses)) {
+      true => Verdict::Asks(Vec::new()),
+      false => Verdict::Runs(Decided::Earlier),
+    }
   }
 
   /// What else they allow with it comes back, and does not hold before the caller keeps it.
@@ -534,7 +627,12 @@ impl Approval {
     }
   }
 
-  pub(super) fn keep(&self, grant: Grant) {
-    self.grants.lock().unwrap_or_else(PoisonError::into_inner).push(grant);
+  pub(super) fn keep(&self, grant: Grant, workspace: &Workspace) {
+    let kept = Kept {
+      grant,
+      asked_in: workspace.root().to_owned(),
+      was_asked_beside: workspace.is_beside(),
+    };
+    self.grants.send_modify(|grants| grants.push(kept));
   }
 }

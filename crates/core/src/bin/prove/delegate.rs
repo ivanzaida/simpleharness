@@ -44,7 +44,7 @@ pub fn deny(_: &Asker, question: &Question) -> Reply {
     Question::Approval(_) => Reply::Decision(Decision::Deny {
       why: Some("Only files of the project have to be read and written here. Use the tools for that.".into()),
     }),
-    Question::Choices(_) | Question::Plan(_) | Question::InPage(_) => Reply::Dropped,
+    _ => Reply::Dropped,
   }
 }
 

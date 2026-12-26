@@ -13,7 +13,7 @@ use simpleharness::story::{
 };
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::{Begun, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
@@ -80,6 +80,19 @@ fn says(line: &Line) -> String {
     Says::Unanswered(unanswered) => format!("no answer, next is {} of {:?}", unanswered.attempt, unanswered.of),
     Says::SumsUp { .. } => "sums up".into(),
     Says::SummedUp { agent } => format!("{agent} has summed up"),
+    Says::Compacts(compacts) => {
+      let became = match &compacts.became {
+        None => "works",
+        Some(Compacted::Done { .. }) => "done",
+        Some(Compacted::Failed(_)) => "failed",
+        Some(Compacted::Stopped) => "stopped",
+        Some(Compacted::Interrupted) => "interrupted",
+      };
+      format!(
+        "{} sums up all: {became}, last: {}",
+        compacts.by.agent, compacts.is_last
+      )
+    }
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
     Says::Woken(woken) => woken_says(woken),
@@ -623,6 +636,7 @@ fn tools() -> Vec<ToolSays> {
       "Took out a planned message",
     ),
     ("schedule", json!({}), "Using `schedule`", "Used `schedule`"),
+    ("helpers", json!({}), "Using `helpers`", "Used `helpers`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]
 }
@@ -1418,6 +1432,7 @@ fn hands(chat: &mut Conversation, number: u32, call: &str, name: &str) {
       name: name.to_owned(),
       task: "Do it".to_owned(),
       call: call.to_owned(),
+      terms: Default::default(),
     },
   );
 }
@@ -2035,6 +2050,61 @@ fn story_a_model_that_keeps_silent_does_so_until_the_next_step() {
 }
 
 #[test]
+fn story_says_on_one_line_how_the_whole_chat_was_summed_up() {
+  let by = claude();
+  let mut chat = begun();
+  chat.text("One.");
+  chat.ends(failed(FailureKind::Other));
+  let end = after_the_byline(&chat).remove(1);
+  chat.sums_up(&by, "the numbers");
+  let line = |chat: &Conversation| last(&told(chat)).clone();
+  let works = line(&chat);
+  assert_eq!(says(&works), "Claude Code sums up all: works, last: true");
+  assert_eq!(
+    after_the_byline(&chat)[1],
+    end,
+    "the turn before it can still be tried again"
+  );
+  assert_eq!(
+    told(&chat).answers.unwrap().agent,
+    told(&begun()).answers.unwrap().agent,
+    "it is no turn"
+  );
+
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries.clone()));
+  story.breaks_off(Some(chat.at));
+  assert_eq!(
+    says(last(&story.told())),
+    "Claude Code sums up all: interrupted, last: true"
+  );
+  story.breaks_off(None);
+  assert_eq!(last(&story.told()), &works);
+
+  chat.has_summed_up(Compacted::Stopped);
+  let stopped = line(&chat);
+  assert_eq!(
+    (stopped.key, &*says(&stopped)),
+    (works.key, "Claude Code sums up all: stopped, last: true")
+  );
+  chat.sums_up(&by, "");
+  let summary = "All is well.".to_owned();
+  chat.has_summed_up(Compacted::Done { summary });
+  let lines = after_the_byline(&chat);
+  let expected = [
+    "One.",
+    &*end,
+    "Claude Code sums up all: stopped, last: false",
+    "Claude Code sums up all: done, last: true",
+  ];
+  assert_eq!(lines, expected);
+  chat.said("Go on.");
+  let lines = after_the_byline(&chat);
+  assert_eq!(lines[3], "Claude Code sums up all: done, last: false");
+  assert!(lines[1].ends_with("last: false"), "{}", lines[1]);
+}
+
+#[test]
 fn story_says_who_has_summed_up_and_while_that_goes_on() {
   let sums_up = |how| Step::SumsUp(how);
   let mut chat = begun();
@@ -2127,6 +2197,7 @@ fn story_the_context_of_each_agent() {
       name: "n".to_owned(),
       task: "t".to_owned(),
       call: "c".to_owned(),
+      terms: Default::default(),
     },
   );
   chat.as_helper(1, |chat| _ = chat.step(Step::Context(9)));
@@ -2822,7 +2893,7 @@ fn of_task(task: u32, printed: &str) -> OfTask {
 fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
   Untold {
     number,
-    of,
+    of: of.into(),
     by: codex(),
     held,
   }
@@ -2845,7 +2916,7 @@ fn story_tells_what_has_woken_an_agent_where_it_heard_of_it() {
   chat.text("It runs.");
   chat.ends(Ended::Stopped);
   let failed = "test result: FAILED. 60 passed; 1 failed; 0 ignored";
-  chat.add(What::Woken(vec![of_task(1, failed), of_task(2, "")]));
+  chat.add(What::Woken(vec![of_task(1, failed).into(), of_task(2, "").into()]));
   chat.begins(&codex());
   chat.text("One fails.");
   let left_running = OfTask {
@@ -2862,7 +2933,7 @@ fn story_tells_what_has_woken_an_agent_where_it_heard_of_it() {
     more_lines: 3,
     ..of_task(4, "")
   };
-  chat.add(What::WokenMeanwhile(vec![left_running, listens]));
+  chat.add(What::WokenMeanwhile(vec![left_running.into(), listens.into()]));
   chat.text("It listens.");
   assert_eq!(
     lines(&chat),
@@ -2896,6 +2967,7 @@ fn story_tells_a_helper_what_its_tasks_have_done_without_naming_it_again() {
     name: "tests".to_owned(),
     task: "Test it.".to_owned(),
     call: "d1".to_owned(),
+    terms: Default::default(),
   };
   chat.helps(1, handed);
   chat.as_helper(1, |helper| helper.text("It runs."));
@@ -2957,7 +3029,7 @@ fn story_keeps_what_no_agent_has_been_told_behind_all_that_was_said() {
   );
 
   let known = chat.last();
-  chat.add(What::Woken(vec![of_task(1, ""), of_task(2, "")]));
+  chat.add(What::Woken(vec![of_task(1, "").into(), of_task(2, "").into()]));
   chat.begins(&codex());
   story.take(waiting(chat.since(known), Vec::new()));
   let lines = read(&story.told().lines);

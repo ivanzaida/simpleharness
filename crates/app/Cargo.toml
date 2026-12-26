@@ -16,6 +16,7 @@ futures-util.workspace = true
 lurq.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 simpleharness-link.workspace = true
 simpleharness-ui.workspace = true
 tokio.workspace = true

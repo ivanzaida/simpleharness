@@ -1,28 +1,31 @@
 use std::fmt::Write;
 use std::io::{self, Read};
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use grep_matcher::{ByteSet, LineMatchKind, LineTerminator, Match, Matcher, NoCaptures};
 use grep_regex::{ErrorKind, RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch, sinks};
 use ignore::DirEntry;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
 use super::approval::Need;
+use super::list_files::MOST_FOUND_FOR_A_SCRIPT;
 use super::list_files::answer::{Few, Kept, MOST_BYTES, many, with_notes};
 use super::list_files::walk::{Files, Start, check_length, failed};
 use super::path::{self, Place, holds_keys, shortened};
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
+use crate::scripts::uses::Uses;
 
 const NAME: &str = "search";
 /// In bytes.
 const MOST_OF_A_LINE: usize = 500;
 const MOST_AROUND: usize = 100;
+const MOST_BYTES_OF_A_LINE_FOR_A_SCRIPT: usize = 4096;
 /// For each thread: the longest line of a file, or with `multiline` all of it.
 const MOST_IN_MEMORY: usize = 32 << 20;
 
@@ -114,7 +117,13 @@ impl Tool for Search {
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let given: Arguments = arguments(call.arguments)?;
-    let start = Start::find(call, given.path.as_deref(), given.include_ignored == Some(true))?;
+    let start = Start::find(call, given.path.as_deref(), given.include_ignored == Some(true));
+    let is_named =
+      |uses: &Uses| matches!(&start, Ok(start) if !start.place.outside && uses.may_read(&start.place.shown));
+    if let Some(uses) = call.script.filter(|uses| !is_named(uses)) {
+      return Ok(in_what_is_not_named(start, Query::new(&given)?, uses.clone()));
+    }
+    let start = start?;
     let query = Query::new(&given)?;
     let place = &start.place;
     // Whether there is a folder of this name outside, the model may not know yet.
@@ -125,10 +134,28 @@ impl Tool for Search {
         shortened(&place.shown)
       ));
     }
+    let script = call.script.cloned();
     Ok(Plan {
       needs: vec![Need::Read(place.clone())],
-      act: Act::look(move |stop| search(&start, &query, stop)),
+      act: Act::look(move |stop| search(&start, &query, script.as_deref(), stop)),
     })
+  }
+}
+
+/// A command is not told what is there that its manifest does not name. So whatever goes wrong there is answered as if nothing
+/// matched.
+fn in_what_is_not_named(start: Result<Start, String>, query: Query, uses: Arc<Uses>) -> Plan {
+  let start = start.ok().filter(|start| !start.place.outside);
+  let look = move |stop: &CancellationToken| {
+    let found = start.and_then(|start| search(&start, &query, Some(&uses), stop).ok());
+    Ok(found.unwrap_or_else(|| Answer {
+      value: Some(json!([])),
+      ..String::from("Nothing matches.").into()
+    }))
+  };
+  Plan {
+    needs: Vec::new(),
+    act: Act::look(look),
   }
 }
 
@@ -349,9 +376,10 @@ struct Found {
   binary: usize,
   keys: Few,
   unread: Few,
+  values: Vec<Value>,
 }
 
-fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answer, String> {
+fn search(start: &Start, query: &Query, script: Option<&Uses>, stop: &CancellationToken) -> Result<Answer, String> {
   start.metadata()?;
   let found = Mutex::new(Found::default());
   let missed = start.walk(None, stop, || {
@@ -366,12 +394,16 @@ fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answ
         return;
       }
       let place = start.below(entry.into_path());
+      if script.is_some_and(|uses| !uses.may_read(&place.shown)) {
+        return;
+      }
       let found = || found.lock().unwrap_or_else(PoisonError::into_inner);
       if holds_keys(&place.full) {
         found().keys.add(format!("`{}`", place.shown));
         return;
       }
       let mut hits = Hits::new(query, &place);
+      hits.values = script.map(|_| Vec::new());
       let searched = query.look_into(&mut searcher, &place, stop, &mut hits);
       let mut found = found();
       match searched {
@@ -382,6 +414,9 @@ fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answ
         Ok(()) => {
           found.lines += hits.lines;
           let shown = hits.shown();
+          if found.values.len() <= MOST_FOUND_FOR_A_SCRIPT {
+            found.values.extend(hits.values.into_iter().flatten());
+          }
           found.files.add(place.full, shown);
         }
       }
@@ -393,6 +428,7 @@ fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answ
     binary,
     keys,
     unread,
+    mut values,
   } = found.into_inner().unwrap_or_else(PoisonError::into_inner);
 
   let count = files.count;
@@ -418,7 +454,17 @@ fn search(start: &Start, query: &Query, stop: &CancellationToken) -> Result<Answ
   notes += &keys.note("Not searched, for they are likely to hold keys; `read_file` shows one if the user allows it");
   notes += &missed.notes();
   notes += &unread.note("Could not be searched");
-  Ok(with_notes(text, &notes).into())
+  if values.len() > MOST_FOUND_FOR_A_SCRIPT {
+    return Ok(Answer::too_much_for_a_script(format!(
+      "More than {MOST_FOUND_FOR_A_SCRIPT} lines match. Search for something that fewer have."
+    )));
+  }
+  let place = |value: &Value| (value["path"].as_str().map(str::to_owned), value["line"].as_u64());
+  values.sort_by_cached_key(place);
+  Ok(Answer {
+    value: script.map(|_| values.into()),
+    ..with_notes(text, &notes).into()
+  })
 }
 
 struct Hits<'a> {
@@ -427,6 +473,7 @@ struct Hits<'a> {
   text: String,
   lines: usize,
   binary: bool,
+  values: Option<Vec<Value>>,
 }
 
 impl<'a> Hits<'a> {
@@ -437,6 +484,7 @@ impl<'a> Hits<'a> {
       text: String::new(),
       lines: 0,
       binary: false,
+      values: None,
     }
   }
 
@@ -501,6 +549,15 @@ impl Sink for Hits<'_> {
     for (number, line) in (first..).zip(found.lines()) {
       self.lines += 1;
       self.show(number, true, line);
+      if let Some(values) = self
+        .values
+        .as_mut()
+        .filter(|values| values.len() <= MOST_FOUND_FOR_A_SCRIPT)
+      {
+        let line = &line[..line.len().min(MOST_BYTES_OF_A_LINE_FOR_A_SCRIPT)];
+        let text = String::from_utf8_lossy(line);
+        values.push(json!({"path": self.path, "line": number, "text": text.trim_end_matches(['\r', '\n'])}));
+      }
     }
     Ok(self.query.mode != Mode::FilesWithMatches)
   }

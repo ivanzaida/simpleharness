@@ -40,6 +40,7 @@ pub struct SettingsRow {
   pub account_trouble: Option<String>,
   pub account_menu: Option<Handle>,
   pub mode: Mode,
+  pub plans_first: bool,
   pub mode_menu: Option<Handle>,
   pub tools_on: usize,
   pub tools_menu: Option<Handle>,
@@ -193,11 +194,17 @@ impl Settings<'_> {
   }
 
   fn mode(&self, ctx: &mut Ctx) -> Element {
-    let mode = self.row.mode;
-    let says = Words::of(ctx).mode(mode);
+    let (mode, words) = (self.row.mode, Words::of(ctx));
+    let (symbol, says) = match self.row.plans_first {
+      true => (
+        "list-checks",
+        words.t_args("under_box.plan_first", [("mode", words.mode(mode))]),
+      ),
+      false => (words::mode_symbol(mode), words.mode(mode)),
+    };
     let setting = Setting {
       name: "mode",
-      symbol: Some(words::mode_symbol(mode)),
+      symbol: Some(symbol),
       says: &says,
       trouble: None,
       shade: match mode {
@@ -207,7 +214,7 @@ impl Settings<'_> {
       menu: self.row.mode_menu.as_ref(),
     };
     match self.is_short && mode != Mode::Autopilot {
-      true => self.symbol_alone(ctx, words::mode_symbol(mode), &setting),
+      true => self.symbol_alone(ctx, symbol, &setting),
       false => self.with_words(ctx, &setting),
     }
   }

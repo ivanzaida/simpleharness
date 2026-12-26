@@ -1,4 +1,5 @@
-mod context;
+mod browser;
+pub mod context;
 mod environment;
 mod servers;
 mod usage;
@@ -14,6 +15,7 @@ use lurq::node::Element;
 use simpleharness_ui::details::{OnPress, Press, column};
 use simpleharness_ui::i18n::Words;
 
+use self::browser::BrowserOfChat;
 use self::context::ContextOfChat;
 use self::environment::EnvironmentOfChat;
 use self::servers::{HelpedServers, ServersOfChat};
@@ -51,6 +53,7 @@ impl Component for Details {
     };
     column([
       ctx.mount_keyed::<EnvironmentOfChat>("environment", card.clone()),
+      ctx.mount_keyed::<BrowserOfChat>("browser", card.clone()),
       ctx.mount_keyed::<ChangesOfChat>("changes", card.clone()),
       ctx.mount_keyed::<ContextOfChat>("context", card.clone()),
       ctx.mount_keyed::<UsageOfChat>("usage", card.clone()),
@@ -86,6 +89,7 @@ fn card_if_any(card: Option<impl Into<Element>>) -> Element {
 #[derive(Clone)]
 struct Kept {
   shows_all_agents: Signal<bool>,
+  shows_all_pages: Signal<bool>,
   shows_usage: Signal<bool>,
   shows_all_helpers: Signal<bool>,
   shows_all_tasks: Signal<bool>,
@@ -98,6 +102,7 @@ impl Default for Kept {
     let folded = || Signal::new(false);
     Self {
       shows_all_agents: folded(),
+      shows_all_pages: folded(),
       shows_usage: folded(),
       shows_all_helpers: folded(),
       shows_all_tasks: folded(),
@@ -136,6 +141,14 @@ fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press, at: &ElementR
     }
     Press::AddInstructions => {
       environment::asks_for_instructions(desk, chat, words.t("details.request_for_instructions"));
+    }
+    Press::Browser => {
+      desk.pages.show(chat);
+      opens(Pane::Browser);
+    }
+    Press::Page(number) => {
+      desk.pages.bring_to_front(chat, number);
+      opens(Pane::Browser);
     }
     Press::Changes => opens(Pane::Changes { file: None }),
     Press::Usage => desk.places.go(Place::Settings(Page::Usage)),

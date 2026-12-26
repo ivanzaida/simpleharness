@@ -43,7 +43,7 @@ impl Component for Asking {
         let key = format!("plan-{}-{}", chat.identity, asked.number);
         Some(ctx.mount_keyed::<PlanCard>(&key, PlanCardProps { chat, asked }))
       }
-      Question::InPage(_) => None,
+      Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => None,
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(asks)
   }

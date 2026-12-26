@@ -18,6 +18,7 @@ fn of_task(ended: Option<TaskEnd>) -> OfTask {
       agent: "Codex".into(),
       helper_of: Some("Claude Code".into()),
       helper: Some(1),
+      script: None,
     },
     call: "call-7".into(),
     command: "cargo run -- serve".into(),
@@ -90,6 +91,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
     helper: Some(1),
+    script: None,
   };
   let begun = Begun {
     agent: "Claude Code".into(),
@@ -114,8 +116,8 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
   };
   let question = 3;
   let kinds = [
-    What::Woken(vec![of_task(ended(false)), of_task(ended(true))]),
-    What::WokenMeanwhile(vec![of_task(None)]),
+    What::Woken(vec![of_task(ended(false)).into(), of_task(ended(true)).into()]),
+    What::WokenMeanwhile(vec![of_task(None).into()]),
     What::Said("Fix it.".into()),
     What::SaidMeanwhile("And test it.".into()),
     What::Begun(begun.clone()),
@@ -149,6 +151,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
       name: "tests".into(),
       task: "Test it.".into(),
       call: "1".into(),
+      terms: Default::default(),
     }),
     helped(HelperNews::Step(Step::Session("a-b".into()))),
     helped(HelperNews::Step(Step::TakenBack(u64::MAX))),
@@ -260,6 +263,7 @@ fn chat_news_arrive_as_they_were_sent() {
     was_for: (number == 9).then_some(1_797_000_000_000),
     is_missed: number == 9,
     command: None,
+    script: None,
   });
   let held = [
     None,
@@ -272,7 +276,7 @@ fn chat_news_arrive_as_they_were_sent() {
   ];
   let untold = held.into_iter().zip(20..).map(|(held, number)| Untold {
     number,
-    of: of_task(None),
+    of: of_task(None).into(),
     by: Begun {
       agent: "Codex".into(),
       account: "work".into(),
@@ -314,6 +318,7 @@ fn chat_in_the_list_arrives_as_it_was_sent() {
       next_planned: Some(3),
       agent_has_planned: true,
       missed: ended.map(|_| 4),
+      worktree: None,
     };
     let sent = serde_json::to_value(&listed).unwrap();
     assert_eq!(sent["mode"], json!("autopilot"));

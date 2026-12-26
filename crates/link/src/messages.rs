@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
@@ -7,16 +9,19 @@ use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
+use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
 use crate::pages::{AllowedPage, Does, PageAnswer};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
 use crate::runner::Talk;
+use crate::scripts::{ForWindow, Script, ScriptFolder};
 use crate::server::ServerStatus;
 use crate::settings::{Change, Settings};
 use crate::task::{Printed, Task};
 use crate::told::Told;
 use crate::turn::{FailureKind, Image};
+use crate::worktree::{Look, WorktreeId, Worktrees};
 
 pub struct Messages;
 
@@ -27,7 +32,8 @@ impl Talk for Messages {
   type News = News;
 }
 
-/// A text on its own names an account by its id, a server by its name and a project by its folder.
+/// A text on its own names an account by its id, a server by its name and a project by its folder. Where a question is about files
+/// or commands, the folder of a [`Worktree`](crate::worktree::Worktree) will do as well.
 /// What a window asks begins in the order in which it asks, but the replies come in any order.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -71,8 +77,21 @@ pub enum Ask {
     /// The answer does not wait for that.
     reads_again: bool,
   },
-  /// Looked for anew each time: those of the project first, then those of the folders above it, then the person's own.
+  /// Looked for anew each time: those of the project first, then those of the folders above it, then the person's own. Behind
+  /// them come those in JavaScript, in the same order.
   Commands(String),
+  /// Those in JavaScript that a project has, or with `None` the person's own, with what of them is allowed.
+  Scripts(Option<String>),
+  /// Writes a small one that works, and the types for an editor beside it. The reply is [`Reply::Changed`] with its file.
+  NewScript {
+    project: Option<String>,
+    name: String,
+  },
+  /// It asks before its next run. One that runs goes on.
+  TakeBackScript {
+    project: Option<String>,
+    name: String,
+  },
 
   /// Takes the place of all that was there.
   Remember(Value),
@@ -96,7 +115,36 @@ pub enum Ask {
     chat: ChatId,
     away: bool,
   },
+  /// Refused if a worktree would go with it: that is for the next one.
   Delete(ChatId),
+  /// For each of its [`Ask::WorktreesOfChat`] that no other chat has the [`Contents::seen`](crate::worktree::Contents::seen) that the
+  /// person was shown, or an empty text if there was nothing to be shown.
+  DeleteWithWorktrees {
+    chat: ChatId,
+    seen: BTreeMap<WorktreeId, String>,
+  },
+
+  /// Whether a new chat of this project can have one, and what would not be in it. In a large project it takes seconds.
+  Worktrees(String),
+  /// [`Ask::Begin`] begins one in the folder of the project. What was chosen last is in
+  /// [`Project::in_worktree`](crate::settings::Project::in_worktree).
+  BeginInWorktree {
+    project: String,
+    mode: Option<Mode>,
+    /// A commit, a branch or a tag. Without it, it is where the project is at when the first message makes the worktree.
+    from: Option<String>,
+  },
+  LookAtWorktree(WorktreeId),
+  /// That of the chat and those of its helpers. Deleting the chat takes all of them that no other chat has.
+  WorktreesOfChat(ChatId),
+  /// Its folder goes. Its branch goes too if the runner has made it and all of it is on another one.
+  RemoveWorktree {
+    worktree: WorktreeId,
+    /// [`Contents::seen`](crate::worktree::Contents::seen).
+    seen: String,
+  },
+  /// Makes it again from its branch, or from a new one if that is in use somewhere else. Nothing happens if it is there.
+  RestoreWorktree(WorktreeId),
 
   /// From the entry behind `after` on, so 0 is from the beginning. A second one for the same chat begins there again.
   Open {
@@ -115,6 +163,8 @@ pub enum Ask {
   /// Looking at its pictures first can take seconds. Of a message that is refused nothing is in the chat.
   /// While an agent works it waits, and is told as [`Waiting`](crate::chat::Waiting). Too many are refused.
   /// With a [`Command`](crate::commands::Command) it is refused if that is not possible now, such as a skill whose file is gone.
+  /// One in JavaScript never waits as a message: it is answered once its run is in the chat, and `with` is for what it tells an
+  /// agent.
   Say {
     chat: ChatId,
     message: Message,
@@ -221,12 +271,21 @@ pub enum Ask {
     question: u64,
     reply: Answer,
   },
-  /// Also stops what a message that is just being taken would begin. Commands in the background go on, and what waits is not
-  /// sent.
+  /// Also stops what a message that is just being taken would begin, every run of a command in JavaScript, and every helper with the
+  /// commands that it has started, whether it works or waits. What the agent has in the background goes on, and what waits is not sent.
   Stop(ChatId),
+  /// With the commands that it has started. Answered when all of it is over.
   StopHelper {
     chat: ChatId,
     helper: u32,
+  },
+  /// For one that has ended, but not because it was done. It goes on in the background with the task that it had, or begins with it, and
+  /// this counts as a word from the person. `with` has to be an account of the same agent. Without it, it is the one that it had.
+  GoOnHelper {
+    chat: ChatId,
+    helper: u32,
+    #[serde(default)]
+    with: Option<With>,
   },
   StopTask {
     chat: ChatId,
@@ -317,7 +376,13 @@ pub enum Reply {
   File(Page),
   Found(Found),
   Commands(Vec<Offered>),
+  Scripts(ScriptFolder),
   Remembered(Option<Value>),
+  Worktrees(Worktrees),
+  Worktree(Box<Look>),
+  WorktreesOfChat(Vec<WorktreeOfChat>),
+  /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
+  WorktreeRemoved(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -376,6 +441,12 @@ pub enum News {
   },
 
   Show(Url),
+  /// For the one window that shows the chat, and else for the one that the person used last.
+  FromScript {
+    chat: ChatId,
+    script: Script,
+    what: ForWindow,
+  },
 
   /// For the one window that has the page or is to open it. It says whether an agent may be there.
   InPage {

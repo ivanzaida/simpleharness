@@ -4,6 +4,7 @@ mod breaks;
 mod changes;
 mod copy;
 mod ends;
+mod helpers;
 mod later;
 mod limits;
 mod naming;
@@ -15,6 +16,7 @@ mod programs;
 mod project;
 mod projects;
 mod screen;
+mod scripts;
 mod slash;
 #[path = "../../../link/tests/all/runner/stage.rs"]
 #[allow(dead_code)]
@@ -23,6 +25,7 @@ mod standstill;
 mod usage;
 mod waiting;
 mod waking;
+mod worktrees;
 
 use std::path::{Path, PathBuf};
 use std::process::exit;
@@ -58,6 +61,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
     clock: crate::support::clock::Played::anywhere(),
+    git: None,
   }
 }
 

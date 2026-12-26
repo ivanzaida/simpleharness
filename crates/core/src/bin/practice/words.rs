@@ -11,18 +11,24 @@ use super::told::{first_word, in_short};
 mod commands;
 mod faults;
 mod files;
+mod helpers;
 mod later;
 mod together;
 mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 28] = [
+pub const WORDS: [(&str, &str); 34] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
   ),
   ("edit", "changes a file and writes another one"),
+  ("commit", "writes into a file and commits all that is changed, with git"),
+  (
+    "project",
+    "writes into a file of the project's own folder, which asks you if the chat works in a worktree",
+  ),
   ("command", "runs a command whose tests pass"),
   ("long", "runs a command of thirty lines"),
   ("failing", "runs a command in which a test fails"),
@@ -51,6 +57,19 @@ pub const WORDS: [(&str, &str); 28] = [
     "shows you a plan, changes it as you say, and carries it out after your yes",
   ),
   ("delegate", "gives a task to another agent, which runs a command"),
+  (
+    "pair",
+    "gives two tasks away at once, waits for both, and has each answer as soon as it is there",
+  ),
+  (
+    "helpers",
+    "gives three tasks away in the background, each in a worktree of its own, and goes on when one is done",
+  ),
+  (
+    "crowd",
+    "gives ten tasks away in the background: four wait for a place, one asks you, one fails, and one meets its limit",
+  ),
+  ("review", "has another agent review the project, which can only read"),
   (
     "later",
     "plans a message to itself in two minutes, and one that comes again every five minutes",
@@ -89,6 +108,8 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
   match word {
     "read" => files::read(scene).await,
     "edit" => files::edit(scene).await,
+    "commit" => commands::commit(scene).await,
+    "project" => files::of_project(scene).await,
     "command" => commands::passing(scene).await,
     "long" => commands::long(scene).await,
     "failing" => commands::failing(scene).await,
@@ -101,7 +122,11 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "questions" => together::questions(scene).await,
     "plan" => together::plan(scene).await,
     "propose" => together::propose(scene).await,
-    "delegate" => together::delegate(scene).await,
+    "delegate" => helpers::delegate(scene).await,
+    "pair" => helpers::pair(scene).await,
+    "helpers" => helpers::in_worktrees(scene).await,
+    "crowd" => helpers::crowd(scene).await,
+    "review" => helpers::review(scene).await,
     "later" => later::later(scene).await,
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,
@@ -128,6 +153,7 @@ pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
   match word {
     "tests" => commands::tests_are_over(scene, by_app).await,
     "weeks" => commands::next_week(scene, by_app).await,
+    "helpers" | "crowd" => helpers::look(scene).await,
     _ => scene.say("I have nothing to do for it.").await,
   }
 }

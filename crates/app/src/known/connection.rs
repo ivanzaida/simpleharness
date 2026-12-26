@@ -513,7 +513,7 @@ fn hear(known: &Known, all: Vec<News>) {
         let answer = Err(WhyNot::NoPages);
         inner.runtime.spawn(asking(known, Ask::PageSays { call, answer }));
       }
-      News::LeavePage(_) => {}
+      News::LeavePage(_) | News::FromScript { .. } => {}
     }
   }
   if let Some(settings) = settings {

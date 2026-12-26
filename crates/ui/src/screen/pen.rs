@@ -22,6 +22,10 @@ impl Pen {
     Self(drawn)
   }
 
+  pub fn draws_nothing(tree: &mut Tree) {
+    tree.set_render_engine_factory(|| Box::new(Keeps(Drawn::default())));
+  }
+
   pub fn draw(&self, tree: &mut Tree, app: &mut App) {
     tree.pass(app, &NoWindow);
   }

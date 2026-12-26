@@ -30,7 +30,8 @@ pub enum Wake {
 }
 
 pub trait Listener: Send + Sync + 'static {
-  fn who_works(&self) -> Option<Begun>;
+  /// Never a helper, but the one that it works for: that hears of the rest once the helper is done.
+  fn hears_of_tasks_of(&self, who: &Who) -> Option<Begun>;
 
   /// A helper only as long as it works.
   fn reader(&self, who: &Who, to: &Begun) -> Who;
@@ -504,7 +505,7 @@ mod tests {
   }
 
   impl Listener for Hears {
-    fn who_works(&self) -> Option<Begun> {
+    fn hears_of_tasks_of(&self, _: &Who) -> Option<Begun> {
       None
     }
 
@@ -546,6 +547,7 @@ mod tests {
       agent: "tester".into(),
       helper_of: None,
       helper: None,
+      script: None,
     }
   }
 

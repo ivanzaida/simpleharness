@@ -29,9 +29,10 @@ use crate::support::scene::{
 };
 use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::{Reach, Stage};
+use crate::support::usage;
 use crate::support::world::World;
 
-const FRAMES_OF_CHAT: [&str; 74] = [
+const FRAMES_OF_CHAT: [&str; 76] = [
   "approval-needed",
   "agent-menu",
   "agent-working",
@@ -106,6 +107,8 @@ const FRAMES_OF_CHAT: [&str; 74] = [
   "naming-a-file",
   "file-named",
   "going-back",
+  "slash-menu",
+  "slash-skill-chosen",
 ];
 
 const REVIEW: &str = "Run the tests and review the change.";
@@ -122,7 +125,7 @@ fn drawn_each_frame_of_the_page_has_a_picture_of_ours() {
   assert!(missing.is_empty(), "nothing shows {missing:?}");
 }
 
-const SHADES_IN_FRAMES: [(&str, Area, Shade); 16] = [
+const SHADES_IN_FRAMES: [(&str, Area, Shade); 17] = [
   ("agent-working", Area::at(628.0, 68.0, 480.0, 58.0), Shade::Raised),
   ("tests-passed", Area::at(839.0, 385.0, 269.0, 37.0), Shade::Raised),
   (
@@ -132,6 +135,7 @@ const SHADES_IN_FRAMES: [(&str, Area, Shade); 16] = [
   ),
   ("mode-menu", Area::at(545.0, 658.0, 372.0, 198.0), Shade::Raised),
   ("naming-a-file", Area::at(368.0, 581.0, 400.0, 186.0), Shade::Raised),
+  ("slash-menu", Area::at(368.0, 289.0, 560.0, 478.0), Shade::Raised),
   ("mode-menu", Area::at(557.0, 865.0, 14.0, 14.0), Shade::Soft),
   ("account-menu", Area::at(477.0, 865.0, 14.0, 14.0), Shade::Soft),
   ("agent-menu", Area::at(794.0, 514.0, 16.0, 16.0), Shade::Soft),
@@ -631,6 +635,25 @@ fn drawn_a_message_with_pictures() {
   screen.awaits("2 of 2");
   screen.leave();
   looks(&mut screen, "picture-open");
+}
+
+#[test]
+fn drawn_a_command_that_is_looked_for_and_one_that_was_chosen() {
+  let stage = Stage::with(usage::world());
+  let mut screen = opened(&stage, CSV);
+  screen.click("message-text");
+  screen.write("/");
+  screen.awaits("Show more");
+  screen.leave();
+  looks(&mut screen, "slash-menu");
+
+  let stage = stage_with(chats::released());
+  let mut screen = opened(&stage, CSV);
+  screen.click("message-text");
+  screen.write("/plan Skip blank lines in the nightly import as well");
+  screen.leave();
+  looks(&mut screen, "slash-skill-chosen");
+  assert!(screen.shows("Plan first, then Workspace write"));
 }
 
 #[test]

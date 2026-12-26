@@ -1,24 +1,29 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params};
 use serde::Serialize;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Compacted, Entry, Listed, Now, Outcome, Picture, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use simpleharness_link::visible::seen;
+use simpleharness_link::worktree::WorktreeId;
 
 use super::back::forget;
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
+use super::helpers::Open;
 use super::later::{self, Plan};
 use super::pieces;
+use super::scripts;
 use super::turns::{self, Turn};
 use super::waiting::{self, Slot, ToSave};
 use super::woken;
 use crate::tools::Image;
 use crate::tools::change::Meant;
+use crate::worktrees::table::{self, COLUMNS as WORKTREE};
 
 pub(crate) const TABLES: &str = "
   CREATE TABLE chats (
@@ -136,9 +141,15 @@ pub(super) struct Batch {
   pub later: Option<later::ToSave>,
 }
 
-pub(super) fn begin(change: &Transaction, project: &str, mode: Mode, now: u64) -> rusqlite::Result<ChatId> {
-  let begin = "INSERT INTO chats (project, title, begun, changed, mode) VALUES (?1, '', ?2, ?2, ?3)";
-  change.execute(begin, params![project, sql(now), name(mode)])?;
+pub(super) fn begin(
+  change: &Transaction,
+  project: &str,
+  mode: Mode,
+  worktree: Option<WorktreeId>,
+  now: u64,
+) -> rusqlite::Result<ChatId> {
+  let begin = "INSERT INTO chats (project, title, begun, changed, mode, worktree) VALUES (?1, '', ?2, ?2, ?3, ?4)";
+  change.execute(begin, params![project, sql(now), name(mode), worktree.map(sql)])?;
   Ok(change.last_insert_rowid() as u64)
 }
 
@@ -170,10 +181,14 @@ fn outcome(row: &Row, column: usize) -> rusqlite::Result<Option<Outcome>> {
 }
 
 /// Of the messages that wait, one that was planned and does not go counts as missed, but not one that somebody has stopped.
-const LISTED: &str = "SELECT id, project, title, begun, changed, put_away, mode, ended, (
-    SELECT max(message ->> '$.planned.was_for') FROM chat_waiting
-    WHERE chat = id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
-  ) FROM chats";
+static LISTED: LazyLock<String> = LazyLock::new(|| {
+  format!(
+    "SELECT chats.id, chats.project, title, begun, changed, put_away, mode, ended, (
+      SELECT max(message ->> '$.planned.was_for') FROM chat_waiting
+      WHERE chat = chats.id AND (message ->> '$.planned.is_missed' OR why IS NOT NULL)
+    ), {WORKTREE} FROM chats LEFT JOIN worktrees ON worktrees.id = chats.worktree"
+  )
+});
 
 fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
   Ok(Listed {
@@ -195,20 +210,24 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
     agent_has_planned: false,
     ended: outcome(row, 7)?,
     missed: row.get::<_, Option<i64>>(8)?.map(i64::unsigned_abs),
+    worktree: table::listed(row, 9)?.map(Box::new),
   })
 }
 
 pub(super) fn list(look: &Connection, project: Option<&str>) -> rusqlite::Result<Vec<Listed>> {
   let wanted = match project {
-    Some(_) => "project = ?1",
+    Some(_) => "chats.project = ?1",
     None => "?1 IS NULL",
   };
-  let mut find = look.prepare_cached(&format!("{LISTED} WHERE {wanted} ORDER BY changed DESC, id DESC"))?;
+  let mut find = look.prepare_cached(&format!(
+    "{} WHERE {wanted} ORDER BY changed DESC, chats.id DESC",
+    *LISTED
+  ))?;
   find.query_map([project], as_listed)?.collect()
 }
 
 pub(super) fn listed(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Listed>> {
-  let mut find = look.prepare_cached(&format!("{LISTED} WHERE id = ?"))?;
+  let mut find = look.prepare_cached(&format!("{} WHERE chats.id = ?", *LISTED))?;
   find.query_row([sql(chat)], as_listed).optional()
 }
 
@@ -249,7 +268,7 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   for entry in &batch.entries {
     insert(change, batch.chat, entry)?;
     // The person finds a chat by their own words.
-    if let What::Said(text) = &entry.what
+    if let What::Said(text) | What::Runs { text, .. } = &entry.what
       && entry.planned_by.is_none()
     {
       let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
@@ -599,7 +618,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     .collect::<Result<_, _>>()?;
   for (chat, open) in chats {
     let (mut last, mut heard, mut turn) = (open, now, None);
-    let (mut questions, mut helpers) = (BTreeSet::new(), BTreeMap::new());
+    let (mut questions, mut helpers, mut runs) = (BTreeSet::new(), BTreeMap::new(), BTreeSet::new());
     walk(change, chat, open.saturating_sub(1), |number, _, entry| {
       last = number;
       let Some(entry) = entry else { return true };
@@ -611,18 +630,25 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         What::Asked { .. } => {
           questions.insert(number);
         }
+        What::Runs { .. } => _ = runs.insert(number),
+        What::OfScript {
+          run,
+          what: ScriptNews::Ended(_),
+        } => _ = runs.remove(&run),
         What::Answered { question, .. } | What::Withdrawn { question } => {
           questions.remove(&question);
         }
         What::Helped(Helped { helper, what }) => match what {
           HelperNews::Begun { .. } => {
-            helpers.insert(helper, entry.at);
+            helpers.insert(helper, Open::begins(entry.at, helper, what));
           }
           HelperNews::Ended(_) => {
             helpers.remove(&helper);
           }
-          HelperNews::Step(_) | HelperNews::Woken(_) => {
-            helpers.entry(helper).and_modify(|heard| *heard = entry.at);
+          HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {
+            helpers
+              .entry(helper)
+              .and_modify(|open: &mut Open| open.last_heard = entry.at);
           }
         },
         _ => {}
@@ -645,9 +671,17 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     };
     let calls = calls.into_iter().map(What::Changed);
     let questions = questions.into_iter().map(|question| What::Withdrawn { question });
-    let helpers = helpers.into_iter().map(|(helper, heard)| {
+    let ended = |(helper, open): (&u32, &Open)| {
       let what = HelperNews::Ended(Ended::Interrupted);
-      (heard, What::Helped(Helped { helper, what }))
+      (open.last_heard, What::Helped(Helped { helper: *helper, what }))
+    };
+    let ended: Vec<_> = helpers.iter().map(ended).collect();
+    for (open, number) in helpers.into_values().zip(first..) {
+      open.leave(change, chat, number)?;
+    }
+    let runs = runs.into_iter().map(|run| What::OfScript {
+      run,
+      what: ScriptNews::Ended(ScriptEnded::Interrupted),
     });
     let given = given.into_iter().map(|letter| {
       let planned_by = letter.planned_by();
@@ -657,7 +691,10 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     let alone = |(at, what)| (at, what, Vec::new(), None);
     let with_time = |what| (heard, what, Vec::new(), None);
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
-    let ends = before_helpers.chain(helpers.map(alone)).chain(turn.map(with_time));
+    let ends = before_helpers
+      .chain(ended.into_iter().map(alone))
+      .chain(turn.map(with_time))
+      .chain(runs.map(with_time));
     for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
       let entry = Entry {
         number,
@@ -672,6 +709,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
   }
   change.execute("UPDATE chats SET open = NULL", [])?;
   change.execute("DELETE FROM chat_notes", [])?;
+  scripts::forget_what_waits(change)?;
   Ok(base)
 }
 

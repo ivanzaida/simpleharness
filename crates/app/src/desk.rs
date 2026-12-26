@@ -17,8 +17,11 @@ use url::Url;
 use crate::chat::asking;
 use crate::known::{Connection, Known, Mend, SignInTo};
 use crate::outside::Outside;
-use crate::place::{Dialog, Dialogs, Place, Places, Side};
+use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
 use crate::settings::choice::Choices;
+use crate::web::Web;
+use crate::web::pages::Pages;
+use crate::web::rules::is_web;
 
 #[derive(Clone)]
 pub struct Desk(Arc<Inner>);
@@ -32,6 +35,7 @@ pub struct Inner {
   pub clock: Clock,
   pub keys: Keys,
   pub outside: Arc<dyn Outside>,
+  pub pages: Pages,
   pub window: WindowHandle,
   wanted: Signal<Option<ChatId>>,
   runtime: Handle,
@@ -58,6 +62,7 @@ impl Desk {
     runner: Arc<dyn Runner>,
     clock: Clock,
     outside: Arc<dyn Outside>,
+    web: Arc<dyn Web>,
     window: WindowHandle,
     runtime: Handle,
   ) -> Self {
@@ -86,6 +91,7 @@ impl Desk {
     known.is_looked_at_in(window.clone());
     let wanted = Signal::new(None);
     let opened = opens_what_is_wanted(known.clone(), places.clone(), wanted.clone());
+    let pages = Pages::new(web, &known, runtime.clone());
     Self(Arc::new(Inner {
       known,
       keys: Keys::new(dialogs.clone(), places.in_front().clone()),
@@ -95,6 +101,7 @@ impl Desk {
       choices: Choices::default(),
       clock,
       outside,
+      pages,
       window,
       wanted,
       runtime,
@@ -178,6 +185,14 @@ impl Desk {
   /// Only web pages: an address can come from a stranger, and other kinds of it start programs.
   pub fn show(&self, url: &Url) {
     show(&*self.outside, url);
+  }
+
+  pub fn show_beside(&self, url: &Url) {
+    if is_web(url) {
+      let chat = self.known.shown().get_untracked();
+      self.pages.open(&chat, url);
+      self.side.open(Pane::Browser);
+    }
   }
 }
 

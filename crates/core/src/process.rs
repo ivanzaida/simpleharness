@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, PipeReader};
 use std::os::windows::ffi::OsStrExt;
@@ -5,6 +6,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::ptr;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CommandWrapper, CreationFlags, JobObject, KillOnDrop};
@@ -20,7 +22,7 @@ use windows_sys::Win32::System::JobObjects::{
   AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetThreadPriority, THREAD_PRIORITY_IDLE};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// In units of UTF-16. Windows starts no program in a longer one, as measured on Windows 11.
@@ -78,7 +80,7 @@ pub struct Launch {
   folder: PathBuf,
   arguments: Vec<OsString>,
   hidden: Vec<&'static str>,
-  environment: Vec<(&'static str, OsString)>,
+  environment: Vec<(Cow<'static, str>, OsString)>,
   input: String,
   input_stays_open: bool,
   linger: Duration,
@@ -116,8 +118,8 @@ impl Launch {
     self
   }
 
-  pub fn env(mut self, name: &'static str, value: impl Into<OsString>) -> Self {
-    self.environment.push((name, value.into()));
+  pub fn env(mut self, name: impl Into<Cow<'static, str>>, value: impl Into<OsString>) -> Self {
+    self.environment.push((name.into(), value.into()));
     self
   }
 
@@ -156,7 +158,7 @@ impl Launch {
     // npm's `codex.cmd` runs plain `node`, which `cmd.exe` would look for in the project's folder first.
     self
       .environment
-      .insert(0, ("NoDefaultCurrentDirectoryInExePath", "1".into()));
+      .insert(0, ("NoDefaultCurrentDirectoryInExePath".into(), "1".into()));
     let mut command = self.command();
     command
       .stdin(Stdio::piped())
@@ -233,7 +235,7 @@ impl Launch {
         command.env_remove(variable);
       }
     }
-    command.envs(self.environment.iter().map(|(name, value)| (name, value)));
+    command.envs(self.environment.iter().map(|(name, value)| (&**name, value)));
     command
   }
 }
@@ -328,6 +330,13 @@ pub fn leave_no_crash_report() {
 pub fn show_no_box() {
   const SEM_FAILCRITICALERRORS: u32 = 1;
   add_to_the_error_mode(SEM_FAILCRITICALERRORS);
+}
+
+pub(crate) fn let_others_go_first(thread: &JoinHandle<()>) {
+  // SAFETY: the handle is open for as long as `thread` is there.
+  if unsafe { SetThreadPriority(thread.as_raw_handle(), THREAD_PRIORITY_IDLE) } == 0 {
+    tracing::warn!(error = %io::Error::last_os_error(), "a thread that nobody waits for keeps its place");
+  }
 }
 
 fn add_to_the_error_mode(flag: u32) {

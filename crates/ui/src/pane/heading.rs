@@ -24,6 +24,7 @@ pub enum Pin {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
+  Add,
   Pin,
   Enlarge,
   Close,
@@ -35,6 +36,7 @@ pub struct Heading {
   pub title: String,
   pub note: Option<String>,
   pub lines: Option<Lines>,
+  pub adds: Option<Arc<str>>,
   pub pin: Pin,
   pub is_large: bool,
   /// Made once, in `create`: a new one in each `render` would render the heading each time.
@@ -45,6 +47,7 @@ impl PartialEq for Heading {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.title, &self.note) == (&other.id, &other.title, &other.note)
       && (self.lines, self.pin, self.is_large) == (other.lines, other.pin, other.is_large)
+      && self.adds == other.adds
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -78,14 +81,15 @@ impl Component for HeadingView {
       .lines
       .map(|lines| Row::new().flex_shrink(0.0).child(changed(lines)));
     let (words, keys) = (Words::of(ctx), Keys::of(ctx));
-    let mut button = |press: Press, symbol, label, is_on: bool, is_off: bool| {
+    let mut button = |press: Press, symbol, label: &str, is_on: bool, is_off: bool| {
       let does = match press {
+        Press::Add => "add",
         Press::Pin => "pin",
         Press::Enlarge => "enlarge",
         Press::Close => "close",
       };
       let (on_press, id) = (heading.on_press.clone(), format!("{does}-{}", heading.id));
-      icon_button(symbol, &words.t(label))
+      icon_button(symbol, label)
         .size(ButtonSize::Xs)
         .state(ON, is_on)
         .disabled(is_off)
@@ -101,16 +105,20 @@ impl Component for HeadingView {
       true => ("minimize-2", "pane.smaller"),
       false => ("maximize-2", "pane.larger"),
     };
+    let adds = heading
+      .adds
+      .as_deref()
+      .map(|adds| button(Press::Add, "plus", adds, false, false));
     let buttons = [
       button(
         Press::Pin,
         "pin",
-        pin,
+        &words.t(pin),
         heading.pin == Pin::On,
         heading.pin == Pin::NotNow,
       ),
-      button(Press::Enlarge, sized, size, false, false),
-      button(Press::Close, "x", "common.close", false, false),
+      button(Press::Enlarge, sized, &words.t(size), false, false),
+      button(Press::Close, "x", &words.t("common.close"), false, false),
     ];
     Row::new()
       .width(ALL)
@@ -127,6 +135,7 @@ impl Component for HeadingView {
           .flex_shrink(0.0)
           .spacing(Space::Xxs)
           .align_items(Alignment::Center)
+          .with_children(adds)
           .with_children(buttons),
       )
   }

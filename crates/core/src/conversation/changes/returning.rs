@@ -216,6 +216,7 @@ impl Plan {
       agent: last.map(|last| last.who.agent.clone()).unwrap_or_default(),
       helper_of: None,
       helper: None,
+      script: None,
     };
     let meant = match Meant::new(&who, "going back", &group.changes) {
       Ok(meant) => Arc::new(meant),

@@ -1042,6 +1042,7 @@ fn who() -> Who {
     agent: "Codex".into(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 
@@ -1056,6 +1057,7 @@ fn begins(agent: &str, task: &str) -> HelperNews {
     name: "tests".into(),
     task: task.into(),
     call: "1".into(),
+    terms: Default::default(),
   }
 }
 
@@ -1434,7 +1436,7 @@ async fn conversation_has_a_call_before_its_helper_however_fast_they_come() {
     What::Helped(Helped { what, .. }) => match what {
       HelperNews::Begun { call, .. } => Some(("begins", call.clone())),
       HelperNews::Ended(_) => Some(("ends", String::new())),
-      HelperNews::Step(_) | HelperNews::Woken(_) => None,
+      _ => None,
     },
     _ => None,
   });

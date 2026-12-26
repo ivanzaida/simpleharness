@@ -88,7 +88,8 @@ when no window is open. The runner stays until then.
 - **It is no order.** The message says that it comes from the app and not from you, and what a program has printed stands between
   two lines with a random code, as a web page does. A turn that begins in this way may do what the mode of the chat allows at that
   moment, and asks for everything else as always.
-- **A helper** is told as long as it works. After that the agent of the chat is told, and which helper had started it.
+- **A helper** is told as long as it works, also after the turn of its agent. After that the agent that it works for is told, and which
+  helper had started it, whichever agent the chat has by then.
 
 Nobody is told by itself, and the chat keeps it for you to pass on, with a button beside the line of the task:
 
@@ -118,8 +119,8 @@ The last hundred commands of a chat that are over can still be looked at. Those 
 | `timeout` | number, optional | how long to wait at most, in milliseconds, as for `run_command` |
 
 It gives what is new since the same agent last read it, and says whether the task still runs. An agent that has not read
-it yet gets all of it, with the limits of `run_command`. Two helpers of the same kind count as the same agent, and so
-does one that had to begin anew. They read `from_start` to get what the other one was told.
+it yet gets all of it, with the limits of `run_command`. Each helper counts as an agent of its own. One that had to begin
+anew counts as the one that it was, and reads `from_start` to get what that was told.
 
 When the task ends the agent is told anyway, so it waits here only for what it needs within its turn.
 

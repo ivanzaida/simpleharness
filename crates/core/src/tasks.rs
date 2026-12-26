@@ -139,7 +139,7 @@ struct Entry {
   output: Arc<Output>,
   stop: CancellationToken,
   input: Option<mpsc::Sender<Typed>>,
-  heard: HashMap<(String, Option<String>), Heard>,
+  heard: HashMap<(String, Option<u32>), Heard>,
   waker: Option<AbortOnDropHandle<()>>,
   /// Dropping it ends the program.
   _keeper: AbortOnDropHandle<()>,
@@ -210,7 +210,9 @@ impl Tasks {
     let (Some(listener), Some(task)) = (self.0.listener.get(), self.get(id)) else {
       return false;
     };
-    let Some(to) = listener.who_works() else { return false };
+    let Some(to) = listener.hears_of_tasks_of(&task.who) else {
+      return false;
+    };
     let mut known = self.known();
     let Some(entry) = known.entries.get_mut(&id) else {
       return false;
@@ -375,6 +377,16 @@ impl Tasks {
     Ok(told)
   }
 
+  pub(crate) async fn read_for_script(&self, id: u32) -> io::Result<String> {
+    let output = self.known().entries.get(&id).map(|entry| entry.output.clone());
+    match output {
+      Some(output) => tokio::task::spawn_blocking(move || output.told_to_a_script())
+        .await
+        .map_err(io::Error::other)?,
+      None => Ok(String::new()),
+    }
+  }
+
   fn heard(&self, id: u32, who: &Who, from_start: bool) -> Option<(Arc<Output>, Heard)> {
     let known = self.known();
     let entry = known.entries.get(&id)?;
@@ -523,8 +535,8 @@ fn change(list: &watch::Sender<Vec<Task>>, id: u32, change: impl FnOnce(&mut Tas
   });
 }
 
-fn reader(who: &Who) -> (String, Option<String>) {
-  (who.agent.clone(), who.helper_of.clone())
+fn reader(who: &Who) -> (String, Option<u32>) {
+  (who.agent.clone(), who.helper)
 }
 
 pub(crate) fn now() -> u64 {
@@ -546,6 +558,7 @@ mod tests {
         agent: "tester".into(),
         helper_of: None,
         helper: None,
+        script: None,
       },
       call: "1".into(),
       command: script.into(),
