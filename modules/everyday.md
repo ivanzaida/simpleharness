@@ -74,7 +74,7 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
 | 117 | 8 | Small faults around messages for later | later-small | merged |
-| 118 | 8 | What the trial of the menu of `/` has found | slash-tried | planned |
+| 118 | 8 | What the trial of the menu of `/` has found | slash-tried | merged |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
