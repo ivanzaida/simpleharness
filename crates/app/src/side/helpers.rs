@@ -5,11 +5,10 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{Memo, Ref, Signal};
+use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::messages::Ask;
-use simpleharness_link::worktree::WorktreeId;
 use simpleharness_ui::helper_task;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::pane::{List, Picked, halves, nothing};
@@ -36,7 +35,6 @@ pub struct Helpers {
   desk: Desk,
   /// A helper changes with each word it writes, and hardly ever in what its row says.
   rows: Signal<Rows<Row>>,
-  worktrees: Memo<Arc<[(u32, WorktreeId)]>>,
   first: Ref<Option<u32>>,
   on_press: Arc<dyn Fn(Picked<u32>) + Send + Sync>,
 }
@@ -51,17 +49,6 @@ impl Component for Helpers {
       let (desk, chat, shown) = (desk.clone(), chat.clone(), shown.clone());
       move || set(&shown, rows(&desk, &chat))
     });
-    let worktrees = {
-      let helpers = chat.helpers.clone();
-      ctx.memo(move || {
-        helpers.with(|helpers| {
-          let worktrees = helpers
-            .iter()
-            .filter_map(|helper| Some((helper.number, helper.worktree?)));
-          worktrees.collect()
-        })
-      })
-    };
     let on_press = {
       let (desk, rows) = (desk.clone(), shown.clone());
       move |picked| {
@@ -86,7 +73,6 @@ impl Component for Helpers {
     Self {
       desk,
       rows: shown,
-      worktrees,
       first: ctx.create_ref(None),
       on_press: Arc::new(on_press),
     }
@@ -130,15 +116,13 @@ impl Component for Helpers {
 impl Helpers {
   fn chosen(&self, ctx: &mut Ctx, chat: OpenChat, row: &Row) -> Element {
     let number = row.number;
-    let worktrees = self.worktrees.get();
-    let worktree = worktrees.iter().find(|(helper, _)| *helper == number);
-    let branch = worktree.map(|(helper, worktree)| {
+    let branch = chat.worktree_of(Some(number)).map(|worktree| {
       let props = BranchOfHelperProps {
         chat: chat.clone(),
-        helper: *helper,
-        worktree: *worktree,
+        helper: number,
+        worktree,
       };
-      let branch = ctx.mount_keyed::<BranchOfHelper>(&format!("branch-{helper}"), props);
+      let branch = ctx.mount_keyed::<BranchOfHelper>(&format!("branch-{number}"), props);
       Column::new()
         .width(ALL)
         .flex_shrink(0.0)

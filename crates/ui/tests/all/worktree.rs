@@ -142,11 +142,12 @@ fn worktree_is_restored_once_and_the_focus_stays_in_its_row() {
   while screen.focus().as_deref() != Some("restore-branch") {
     screen.key("Tab");
   }
-  screen.double_click("restore-branch");
+  screen.key("Enter");
   own.set((lost("folder is gone", true), true));
   screen.settle();
   screen.wait(DOUBLE);
   screen.key("Enter");
+  screen.click("restore-branch");
   assert_eq!(*restored.lock().unwrap(), 1);
   assert_eq!(screen.said("restore-branch", "a11y_busy").as_deref(), Some("true"));
   own.set((Stands::Commits(2), false));
@@ -207,6 +208,36 @@ fn worktree_menu_offers_what_can_be_done() {
     !shown(Picks::default()).is_there("branch-changes"),
     "those of a chat have a card"
   );
+}
+
+#[test]
+fn worktree_menu_is_walked_with_the_arrows() {
+  let kept: Mutex<Option<Handle>> = Mutex::default();
+  let words = english();
+  let mut screen = Screen::of((600, 400), move |ctx| {
+    let handle = kept.lock().unwrap().get_or_insert_with(|| Handle::new(ctx)).clone();
+    let own = Branch {
+      menu: Some(handle.clone()),
+      ..branch("winter", Stands::Commits(2), Room::Pane)
+    };
+    let picks = handle.is_open().then(|| Picks {
+      changes: Some(true),
+      has_folder: true,
+      ..Picks::default()
+    });
+    let menu = branch_menu(&words, &handle, "branch", picks.as_ref(), |_| {});
+    Column::new().width(480.0).child(own).child(menu).into()
+  });
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("branch"));
+  screen.key("Enter");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("branch-changes"));
+  screen.key("Down");
+  assert_eq!(screen.focus().as_deref(), Some("branch-open"));
+  screen.key("Esc");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("branch"));
 }
 
 #[test]

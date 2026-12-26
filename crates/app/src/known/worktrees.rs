@@ -40,6 +40,7 @@ impl Default for CanHave {
 #[derive(Default)]
 struct Own {
   look: LookedAt,
+  folder: Folder,
   is_asked: bool,
   again: Option<Again>,
 }
@@ -48,6 +49,16 @@ struct Own {
 struct LookedAt(Signal<Option<Arc<Look>>>);
 
 impl Default for LookedAt {
+  fn default() -> Self {
+    Self(Signal::new(None))
+  }
+}
+
+/// By itself, for each look has something new to say, and this hardly ever.
+#[derive(Clone)]
+struct Folder(Signal<Option<String>>);
+
+impl Default for Folder {
   fn default() -> Self {
     Self(Signal::new(None))
   }
@@ -63,6 +74,11 @@ impl Known {
   /// `None` until somebody has [looked](Self::looks_at_worktree) at it.
   pub fn worktree(&self, id: WorktreeId) -> Signal<Option<Arc<Look>>> {
     lock(&self.0.worktrees.looks).entry(id).or_default().look.0.clone()
+  }
+
+  /// `None` until then as well, and until it is made.
+  pub fn folder_of_worktree(&self, id: WorktreeId) -> Signal<Option<String>> {
+    lock(&self.0.worktrees.looks).entry(id).or_default().folder.0.clone()
   }
 
   /// One look at a time. What it says stays until the next one is there.
@@ -84,6 +100,8 @@ impl Known {
         return;
       };
       if let Ok(Reply::Worktree(look)) = answer {
+        let folder = Some(look.worktree.folder.clone()).filter(|folder| !folder.is_empty());
+        set(&known.folder_of_worktree(id), folder);
         set(&known.worktree(id), Some(Arc::from(look)));
       }
       let again = {
@@ -150,20 +168,19 @@ pub enum Choice {
 }
 
 impl OpenChat {
+  pub fn worktree_of(&self, helper: Option<u32>) -> Option<WorktreeId> {
+    let helper = helper?;
+    self.worktrees_of_helpers.with(|worktrees| {
+      let own = worktrees.iter().find(|(number, _)| *number == helper);
+      own.map(|(_, worktree)| *worktree)
+    })
+  }
+
   /// Where this helper works, or the agent of the chat. `None` until the worktree of a helper was looked at.
   pub fn folder_of(&self, known: &Known, helper: Option<u32>) -> Option<String> {
-    let worktree = helper.and_then(|helper| {
-      self.helpers.with(|helpers| {
-        let own = helpers.iter().find(|own| own.number == helper)?;
-        own.worktree
-      })
-    });
-    match worktree {
-      Some(worktree) => {
-        let folder = known.worktree(worktree).get()?.worktree.folder.clone();
-        (!folder.is_empty()).then_some(folder)
-      }
-      None => self.folder(),
+    match self.worktree_of(helper) {
+      Some(worktree) => known.folder_of_worktree(worktree).get(),
+      None => self.works_in.get(),
     }
   }
 
@@ -174,7 +191,7 @@ impl OpenChat {
     };
     let has_its_own = helper.is_some() && !is_absolute(path);
     let folder = has_its_own.then(|| self.folder_of(known, helper)).flatten();
-    match folder.filter(|folder| Some(folder) != self.folder().as_ref()) {
+    match folder.filter(|folder| Some(folder) != self.works_in.get().as_ref()) {
       Some(folder) => Pane::File {
         path: format!(r"{folder}\{path}"),
       },

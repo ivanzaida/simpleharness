@@ -121,8 +121,10 @@ impl Handle {
     button.ref_element(self.button.clone()).on_click(turns)
   }
 
-  pub(crate) fn on_row(&self, name: &str, row: Entry) -> Entry {
-    row.ref_element(self.button.clone()).on_click(self.turns(name))
+  /// It hangs from what is around the row: on an element with the open card of a long name lurq gives no menu the focus.
+  pub(crate) fn on_row(&self, name: &str, row: Entry) -> Column {
+    let row = row.on_click(self.turns(name));
+    Column::new().ref_element(self.button.clone()).child(row)
   }
 
   fn turns(&self, control: &str) -> impl Fn(MouseEvent) + Send + Sync + use<> {

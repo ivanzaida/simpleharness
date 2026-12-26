@@ -74,7 +74,7 @@ fn whole_message_comes_back_if_no_worktree_can_be_made() {
     let message = "commit what I have written";
     window.types("message-text", message);
     window.key("Enter");
-    window.awaits_id("refused");
+    window.awaits_id("refused-close");
     window.until("the message is back", |own| own.value("message-text") == message);
     window.awaits_in("under-box-works", "New worktree");
     assert!(!computer.project().join(NOTES).exists());

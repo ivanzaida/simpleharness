@@ -218,8 +218,9 @@ fn woken_line_says_what_became_of_a_helper() {
     not_committed: 0,
   };
   let long: &'static str = Box::leak("every departure ".repeat(40).into_boxed_str());
-  let mut screen = of_a_helper(long, happened, 320);
+  let mut screen = of_a_helper(long, happened.clone(), 320);
   assert_eq!(screen.sticks_out_of("woken-line"), Vec::<String>::new());
+  let screen = of_a_helper("importer", happened, WIDTH);
   let shown = colour_of(&screen, "at its limit");
   assert_eq!(
     shown,

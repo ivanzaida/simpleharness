@@ -1,6 +1,6 @@
 use lurq::app::events::MouseButton;
 use simpleharness::place::Pane;
-use simpleharness_link::agent::Limit;
+use simpleharness_link::agent::{Limit, Standing};
 use simpleharness_link::chat::{Now, Question, Reply};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::messages::Ask;
@@ -9,7 +9,7 @@ use simpleharness_link::turn::Ended;
 use simpleharness_link::worktree::Stand;
 use simpleharness_ui::presses::DOUBLE;
 
-use super::{SECOND, is_dimmed, looks, opened, restored, says};
+use super::{SECOND, goes_to, is_dimmed, looks, opened, restored, says};
 use crate::support::conversation::{Conversation, helper};
 use crate::support::helping::{
   LAST_ROW, Order, REVIEW, ROUTES, WINTER, asks_to_run, at_its_limit, became, changes, delegates, ended, folder_of,
@@ -101,7 +101,11 @@ fn helping_side_by_side_is_seen_in_one_look() {
     approval, "routes · DeepSeek Run cargo bench",
     "and nothing of another folder"
   );
-  assert_eq!(looks(&stage), 1, "nobody looks at what is not shown");
+  assert_eq!(
+    looks(&stage),
+    2,
+    "only at the one that is shown, and at that of the one that asks"
+  );
 }
 
 #[test]
@@ -124,15 +128,6 @@ fn helping_can_be_done_with_the_keyboard() {
   let stage = Stage::with(side_by_side());
   let mut screen = opened(&stage);
   helpers(&mut screen, Some(WINTER));
-  let goes_to = |screen: &mut Screen<'_>, id: &str, key: &str| {
-    for _ in 0..200 {
-      if screen.focus().as_deref() == Some(id) {
-        return;
-      }
-      screen.key(key);
-    }
-    panic!("{key} does not lead to {id}");
-  };
   goes_to(&mut screen, &row(ROUTES), "Tab");
   screen.key("Down");
   assert_eq!(screen.focus(), Some(row(WINTER)));
@@ -210,6 +205,7 @@ fn helping_who_needs_you_comes_first() {
     delegates(&mut chat, number, &Order::of(name, codex()));
     does(&mut chat, number, until);
   }
+  chat.wait(200);
   let stage = stage_with(chat);
   let mut screen = opened(&stage);
   helpers(&mut screen, Some(8));
@@ -223,7 +219,7 @@ fn helping_who_needs_you_comes_first() {
       "asks · Codex waits for you Stop",
       "limited · Codex at its limit until 16:00 Go on",
       "being-made · Codex making its worktree Stop",
-      "works · Codex 0 s Stop",
+      "works · Codex 3 min Stop",
       "queued · Codex starts when another is done Stop",
       "broken · Codex failed Go on",
       "cut · Codex broke off Go on",
@@ -411,6 +407,7 @@ fn helping_goes_on_after_a_limit_with_an_account_that_is_free() {
     ended(&mut chat, 1, at_its_limit(until), None);
     let stage = stage_with(chat);
     stage.change(limited(until, accounts));
+    stage.change(|world| world.standings.insert(NORTHWIND.to_owned(), Ok(Standing::default())));
     stage
   };
   let button = format!("go-on-{}", row(1));
