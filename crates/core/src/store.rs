@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::agent::chat;
 use crate::work::remembered;
-use crate::{conversation, settings};
+use crate::{conversation, settings, worktrees};
 
 /// A version that has been released is never changed: the next one is added, which also moves what is there.
 const VERSIONS: &[&[&str]] = &[
@@ -21,6 +21,7 @@ const VERSIONS: &[&[&str]] = &[
   &[conversation::WAITING],
   &[conversation::UNTOLD],
   &[conversation::LATER],
+  &[worktrees::table::TABLES],
 ];
 /// Another program may look into the file, and that can hold it for a moment.
 const PATIENCE: Duration = Duration::from_secs(10);

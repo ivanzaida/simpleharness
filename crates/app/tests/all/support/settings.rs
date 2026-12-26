@@ -94,6 +94,7 @@ impl World {
         self.project(&project)?.start_with = account;
       }
       Change::ProjectMode { project, mode } => self.project(&project)?.mode = mode,
+      Change::ProjectInWorktree { project, on } => self.project(&project)?.in_worktree = on,
     }
     Ok(None)
   }

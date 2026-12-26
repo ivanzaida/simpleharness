@@ -25,6 +25,7 @@ use crate::store::{Store, StoreError};
 use crate::times::Wrong;
 use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
+use crate::worktrees::table::{self, Row};
 use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
@@ -170,6 +171,10 @@ impl Answerer {
   }
 }
 
+pub fn title(message: &Message) -> String {
+  database::title(&message.text, message.command.as_ref())
+}
+
 /// There may be only one for a database: opening it ends every turn that is open there.
 pub struct Chats {
   store: Arc<Store>,
@@ -201,12 +206,19 @@ impl Chats {
   }
 
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
+    self.begin_in(project, mode, None).await
+  }
+
+  pub async fn begin_in(&self, project: &str, mode: Mode, worktree: Option<Row>) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let found = Found {
       project: project.clone(),
       ..Found::default()
     };
-    let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
+    let begin = move |change: &Transaction| {
+      let worktree = worktree.map(|worktree| table::add(change, &worktree)).transpose()?;
+      database::begin(change, &project, mode, worktree, now).map(Some)
+    };
     let id = self.list.write(begin).await?;
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, found)))
   }
@@ -261,6 +273,10 @@ impl Chats {
   pub async fn put_away(&self, id: ChatId, away: bool) -> Result<(), ChatError> {
     let put_away = self.list.write(move |change| database::put_away(change, id, away));
     put_away.await.map(drop)
+  }
+
+  pub fn mark(&self, id: ChatId) {
+    self.list.mark(id);
   }
 
   pub async fn listed(&self, id: ChatId) -> Result<Listed, ChatError> {
@@ -438,6 +454,11 @@ impl Chat {
   /// Comes back when the message is saved. `false` if nobody works in the chat: here it would wait for ever.
   pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
     self.shared.wait(message, by, place).await
+  }
+
+  /// Also if nobody works. Somebody has to send it then, as after [`Self::follows`].
+  pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
+    self.shared.wait_first(message, by, place).await
   }
 
   /// `None` if it does not wait any more. While an agent is about to get it, this waits until that is sure. When `gone` is

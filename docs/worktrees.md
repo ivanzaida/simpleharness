@@ -1,0 +1,89 @@
+# Worktrees
+
+A chat works in the project's folder, or in a worktree of its own: a second folder with all that is committed, and with a branch of
+its own. So two chats can change the same project and never write over each other. You choose it for a new chat, and it stays so. Part
+of what the runner does is git's own `git worktree`, with the git that is installed.
+
+| Word | Means |
+|---|---|
+| **Worktree** | the folder `.simpleharness/worktrees/<name>` in the project, with its part of `.git` |
+| **Its branch** | `<name>` as well. It begins at the commit that the project is at when the worktree is made |
+| **Merged nowhere** | on no other branch of this computer and on none of a remote. What was squashed or picked is counted as not merged, for nobody can tell that all of it is there |
+
+## Beginning in one
+
+- The first message makes it, for its name comes from the title that the chat gets from that. Meanwhile the message waits in the
+  chat. Stop ends the making and leaves nothing of it. If it cannot be made, the message stands there with the reason, and can be sent
+  again.
+- A name has small letters and numbers of ASCII, and at most 40 of them: a shell of Windows gives an agent others back wrongly. If
+  nothing is left of a title, it is `chat-12`. One that a branch, a tag, a branch of a remote or a folder has already gets a number, also
+  if the two differ only in their capitals.
+- What is not committed in the project is not in it, and neither is what git ignores, such as `.env` or `node_modules`. Nothing is
+  copied. The agent is told so.
+- Git leaves the folder out of the project by a line in `.git/info/exclude`, so no file of the project changes.
+- If the project is a folder within a repository, the worktree has all of the repository, and the chat works in the same folder there.
+
+There is none, and the app says why, without git, without a repository, before the first commit, if nothing of the project's folder is
+committed, for a repository without files of its own (bare), and for one that git does not trust because it belongs to another account.
+A path that gets longer than git allows takes back what was made; `core.longpaths` in the settings of git helps with that.
+
+## Working in one
+
+- It is a chat of its project like any other. Its workspace is the worktree with the trusted folders. A change in the project's own
+  folder [asks](tools/approval.md), by whatever path. If you trust that folder from such a question, it holds for this chat only.
+- Rules, skills and commands of the project are those that are committed in the worktree.
+- Changes and commands wait for each other by folder: two chats in one folder take turns, whatever name each has for it, and a chat in a
+  worktree waits for none of them. While one waits for your answer it holds up only its own chat.
+- "Undo", and going back with files, puts back files in the worktree and nowhere else, so not in a trusted folder either. Once the
+  worktree is gone, all files stay: that of another chat can lie in the same folder by then.
+- A chat that begins from another one works in the same worktree.
+- Agents commit and merge with git by themselves, as anywhere. If one gives the branch another name, or deletes it and goes on with
+  another branch, the worktree goes on with that.
+- Once its folder or the file `.git` in it is gone, no tool changes anything there: git would take what is in it for a part of the
+  project around it.
+
+## When it is over
+
+Nothing goes by itself, also not when a chat is archived. "Remove worktree", and deleting the chat, first say what is lost.
+
+- **Named is** each file that is not committed. So are files that git was told to look away from, with `--assume-unchanged` or
+  `--skip-worktree`, and a submodule that was fetched there: its commits may be nowhere else, and nobody looks into it.
+- **What git ignores** goes too, and is told apart, for git does not count it as a change.
+- The yes holds for what was named, what git ignores included. If something has been added since, nothing is removed and the question
+  comes again.
+- The branch goes only if another one has all of it, and only the one that was made for the worktree, whatever it is called by then. One
+  that was there before, or that an agent has made, stays. If the agent was at no branch, as in the middle of a rebase, commits that no branch
+  has get one, `<name>-2`.
+- It is not removed while an agent or a command works in it, while another program has something open there, and while another worktree
+  lies in it. Then nothing of it is removed, not a half.
+- What a link or a junction in it leads to stays.
+- If another chat works in it as well, deleting one of them leaves it there.
+
+If the folder has gone some other way, the chat can still be read, and "Restore" makes it again from its branch, with the commits but
+without what was not committed. If the branch is in use somewhere else by then, because somebody has moved the worktree, the new one
+gets a branch of its own from the same commit. The same if its branch is gone and somebody else has made one of that name: then it goes
+on from its last commit. If something else lies in its place, that stays and the new one lies beside it. If only git has forgotten the
+folder, as after a `git worktree prune` in Linux on the same disk, it is connected again with all that is in it. Until then it is not
+removed, for nobody can say what in it is not committed. If it cannot be connected either, because the repository of the project was
+deleted or made anew, it goes unseen once you say so.
+
+After a crash the next start takes back what was only half made, and finishes what was being removed.
+
+## What a repository cannot do
+
+A repository can come from a stranger, and git runs much of what is written in one. What the runner itself asks of git therefore
+
+- runs no hook, none of a file and none of the settings, no `core.fsmonitor`, no filter, no `textconv` or `diff.external`, no pager, no
+  editor and no helper for passwords. That goes for those in your own settings as well;
+- fetches nothing: if the repository was cloned without a part of its files, the app says so;
+- goes to no network share outside the project, for Windows would send your sign-in there. So before each question the runner looks through
+  `.git` itself: links, `commondir`, `alternates`, the other worktrees, and what the settings include or name. Submodules that were
+  fetched are kept from git, for it asks each what it is at;
+- does not change what git trusts.
+
+What agents run is another matter: that goes through the [approval](tools/approval.md).
+
+**Git LFS and other filters.** A filter makes the real file of what git keeps, and LFS gets it from a server that the repository names.
+So in a new worktree such a file is as git keeps it, for LFS a few lines that name the real one. The app says how many there are of
+which filter, and the agent is told how to get them: `git lfs pull`, which asks like every command. Until then `git status` does not show
+them as changed.

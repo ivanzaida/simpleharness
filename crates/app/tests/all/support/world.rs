@@ -378,6 +378,13 @@ impl World {
       | Ask::SignOutOfServer(_)
       | Ask::HoldPlanned { .. } => unreachable!("the runner does this itself"),
 
+      Ask::Worktrees(_)
+      | Ask::BeginInWorktree { .. }
+      | Ask::LookAtWorktree(_)
+      | Ask::RemoveWorktree { .. }
+      | Ask::RestoreWorktree(_)
+      | Ask::DeleteWithWorktrees { .. } => unreachable!("no window asks for a worktree"),
+
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
       Ask::LooksAt(_) | Ask::PageSays { .. } | Ask::PageWaits { .. } => {}
       Ask::TellNow { chat, untold, with } => {

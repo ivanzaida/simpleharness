@@ -39,7 +39,10 @@ asks in "Workspace write".
 - After [`/plan`](questions.md#a-plan-that-holds-plan) everything but reading is refused until you say yes to a plan, whatever this table
   says.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
-- While a change to files waits for your answer, other changes of this chat wait behind it. Reading goes on.
+- While a change to files waits for your answer, other changes of this chat wait behind it. Reading goes on, and so do changes of
+  another chat in the same folder.
+- Only one chat at a time changes a folder: what you have allowed begins once the change of another chat there is over. A command
+  counts as a change until it is over or goes on in the background. The question itself comes at once.
 - When you press Stop, the question goes away and its call never runs.
 - What you allowed is what is done. If a file was saved in the meantime, or a folder on the way was replaced, nothing happens and
   the agent is told to try again.
@@ -82,13 +85,13 @@ that completes the folder asks, and that question does not show what git would r
 `objects` or `refs`, look at what else is in the folder that the question names. And before you allow a `commondir` or an
 `alternates`, look at the folder that it leads to, for from there git can go on: to the folders that an `alternates` there names,
 and to the addresses in its `remotes`, `branches` and `worktrees`. Those do not ask by themselves, also not when they are written
-after you have allowed it. Two chats that write into the same folder at the same moment do not see each other's file yet, and then
-it can happen that neither asks; only a `HEAD` always does.
+after you have allowed it. Two chats with different projects that write into the same folder at the same moment do not see
+each other's file yet, and then it can happen that neither asks; only a `HEAD` always does.
 
-Two things are like any other project and do not ask because of where they are: a worktree that an agent keeps in
-`.claude/worktrees/<name>`, or the same below `.codex` or `.cursor`, and a project with a `.git` of its own inside a repository
-without files. What is in the `.git` of these asks as everywhere, and so does a worktree that is itself called like one of the
-folders above.
+Two things are like any other project and do not ask because of where they are: a worktree in
+`.simpleharness/worktrees/<name>`, or one that another agent keeps in `.claude/worktrees/<name>`, or the same below `.codex`
+or `.cursor`, and a project with a `.git` of its own inside a repository without files. What is in the `.git` of these asks as
+everywhere, and so does a worktree that is itself called like one of the folders above.
 
 The names are those of the real place, in any case of the letters. If `.git` is itself a link to a folder that is called otherwise,
 writing there does not ask. And the list is no wall: a script of your project that you run yourself is an ordinary file, and an
@@ -159,6 +162,9 @@ question shows that place too, not what the agent wrote.
   stream inside a file, and devices such as `NUL`. Whether `aux.c` or `nul.txt` is a device your Windows decides; for Windows 11
   they are files like any others.
 - A trusted folder that is not there when you send a message is left out until the next one. Its files then ask.
+- **A chat in a [worktree](../worktrees.md)** has the worktree in place of the project folder. The project's own folder is outside then, by
+  whatever path one comes to it. If you trust it, or a folder in it or around it, from a question there, that holds for the rest of this
+  chat and is not kept: every worktree of the project would else lead into it.
 
 ## In the log
 
