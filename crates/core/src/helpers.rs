@@ -16,7 +16,6 @@ use simpleharness_link::turn::take_back;
 pub use simpleharness_link::turn::{Helped, HelperNews};
 use simpleharness_link::worktree::WorktreeId;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
-use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::{self, Agent, Part, Turn};
@@ -39,9 +38,11 @@ mod watched;
 pub(crate) mod words;
 
 const LONGEST_NAME: usize = 40;
+/// Of one that was stopped before it had any tools.
+const NOTHING_CHANGED: &str = "It changed no files.";
 const GIVEN_UP: &str = "The call was given up.";
 /// Git can take long in a large worktree, and somebody waits to hear that the helper is done.
-const LONGEST_LOOK: Duration = Duration::from_secs(20);
+const LONGEST_LOOK: Duration = Duration::from_secs(60);
 const LONGEST_LOOK_AFTER_STOP: Duration = Duration::from_secs(3);
 
 pub trait Staff: Send + Sync + 'static {
@@ -97,7 +98,7 @@ pub trait Grounds: Send + Sync {
     given_up: &'a CancellationToken,
   ) -> BoxFuture<'a, Option<Result<(), Told>>>;
 
-  fn left(&self, worktree: WorktreeId) -> BoxFuture<'_, Option<Left>>;
+  fn left(&self, worktree: WorktreeId, patience: Duration) -> BoxFuture<'_, Option<Left>>;
 }
 
 pub struct Seat {
@@ -586,7 +587,7 @@ impl Helpers {
       mail.leaves(to.clone(), of);
     }
     self.tell(number, HelperNews::Ended(ended.clone())).await;
-    let did = tools.map_or_else(|| "It changed no files.".to_owned(), |tools| tools.did());
+    let did = tools.map_or_else(|| NOTHING_CHANGED.into(), |tools| tools.did());
     let beside = Beside { left, ..beside };
     self.answer(number, &order.agent, ended, stopped_by, &said, &did, &beside)
   }
@@ -900,14 +901,7 @@ impl Helpers {
       Ended::Stopped => LONGEST_LOOK_AFTER_STOP,
       _ => LONGEST_LOOK,
     };
-    let left = timeout(patience, AssertUnwindSafe(grounds.left(worktree)).catch_unwind()).await;
-    if left.is_err() {
-      tracing::warn!(
-        helper = helper.number,
-        "nobody knows what a helper has left in its worktree: git takes too long"
-      );
-    }
-    left.ok()?.ok()?
+    grounds.left(worktree, patience).await
   }
 
   /// The chat counts as working from the moment it hears that a helper has begun until it hears the end.
@@ -1075,13 +1069,11 @@ impl Helpers {
       let known = self.known();
       let helper = known.get(&number);
       let did = helper.and_then(|helper| Some(helper.tools.as_ref()?.did()));
-      (did.unwrap_or_default(), helper.and_then(|helper| helper.terms.worktree))
+      let did = did.unwrap_or_else(|| NOTHING_CHANGED.into());
+      (did, helper.and_then(|helper| helper.terms.worktree))
     };
     let left = match (worktree, self.staff.grounds()) {
-      (Some(worktree), Some(grounds)) => timeout(LONGEST_LOOK_AFTER_STOP, grounds.left(worktree))
-        .await
-        .ok()
-        .flatten(),
+      (Some(worktree), Some(grounds)) => grounds.left(worktree, LONGEST_LOOK_AFTER_STOP).await,
       _ => None,
     };
     let left = left

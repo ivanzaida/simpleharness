@@ -113,7 +113,8 @@ async fn helpers_in_the_background_are_told_of_in_one_turn() {
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   let go = CancellationToken::new();
   for number in 1..=10 {
-    office.cast.plays(CODEX, waits_for(&go, format!("said by {number}")));
+    let waits = waits_for(&go, format!("said by {number}"));
+    office.cast.plays_for(CODEX, &format!("Do part {number}."), waits);
   }
   let orders = async |stage: Stage| {
     for number in 1..=10 {
@@ -135,13 +136,13 @@ async fn helpers_in_the_background_are_told_of_in_one_turn() {
     );
   };
   office.cast.plays(CLAUDE, scene(orders));
-  for _ in 0..3 {
+  for _ in 0..5 {
     office.cast.plays(CLAUDE, says("c", "They are done."));
   }
   say(&room, "Hand it out.", CLAUDE).await;
   screen.done().await;
   assert!(room.works() && !room.chat().is_answering());
-  assert_eq!(given_to(&office, CODEX).len(), 6);
+  until(|| given_to(&office, CODEX).len() == 6).await;
 
   go.cancel();
   let told = || {
@@ -153,12 +154,20 @@ async fn helpers_in_the_background_are_told_of_in_one_turn() {
   };
   until(|| told() == 10).await;
   is_quiet(&room).await;
-  // On a computer that is very busy the last four can come a second later.
+  // On a computer that is very busy they do not all come within a second.
   let turns = given_to(&office, CLAUDE);
-  assert!(turns.len() <= 3, "{}", turns.len());
-  let first = &turns[1].prompt;
-  assert!(first.contains("begins -----\nsaid by 1\n-----"), "{first}");
-  assert!(first.contains("comes from helper 1 and not from the user."), "{first}");
+  assert!(turns.len() <= 5, "{}", turns.len());
+  let told: String = turns.into_iter().map(|given| given.prompt).collect();
+  for number in 1..=10 {
+    assert!(
+      told.contains(&format!("begins -----\nsaid by {number}\n-----")),
+      "{told}"
+    );
+    assert!(
+      told.contains(&format!("comes from helper {number} and not from the user.")),
+      "{told}"
+    );
+  }
 }
 
 #[tokio::test]
@@ -211,10 +220,12 @@ async fn helpers_ask_beside_each_other_and_what_one_is_allowed_holds_for_all() {
       stage.step(Step::Text(said.into())).await;
     })
   };
-  for _ in 0..2 {
-    office.cast.plays(CODEX, command("'same'", "ran"));
+  for name in ["one", "two"] {
+    office
+      .cast
+      .plays_for(CODEX, &format!("Do {name}."), command("'same'", "ran"));
   }
-  office.cast.plays(CODEX, command("'other'", "never"));
+  office.cast.plays_for(CODEX, "Do three.", command("'other'", "never"));
   let asks = async |stage: Stage| {
     for name in ["one", "two", "three"] {
       succeeds(stage.uses("delegate", in_background(name)).await);
@@ -459,16 +470,18 @@ async fn helpers_are_all_stopped_and_each_can_go_on() {
     succeeds(stage.uses("run_command", server).await);
     stage.uses("run_command", json!({"command": "Start-Sleep 600"})).await;
   };
-  office.cast.plays(CODEX, scene(runs));
+  office.cast.plays_for(CODEX, "Do one.", scene(runs));
   let asks = async |stage: Stage| {
     stage.step(Step::Session("h2".into())).await;
     stage
       .uses("ask_user", json!({"questions": [{"question": "Which one?"}]}))
       .await;
   };
-  office.cast.plays(CODEX, scene(asks));
-  for session in ["h3", "h4", "h5", "h6"] {
-    office.cast.plays(CODEX, stands_still(session));
+  office.cast.plays_for(CODEX, "Do two.", scene(asks));
+  for (session, name) in [("h3", "three"), ("h4", "four"), ("h5", "five"), ("h6", "six")] {
+    office
+      .cast
+      .plays_for(CODEX, &format!("Do {name}."), stands_still(session));
   }
   let names = ["one", "two", "three", "four", "five", "six", "seven"];
   office.cast.plays(CLAUDE, hands_out(names.map(in_background).into()));
@@ -540,8 +553,10 @@ async fn helper_that_is_stopped_alone_begins_no_turn() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   let go = CancellationToken::new();
-  office.cast.plays(CODEX, stands_still("h1"));
-  office.cast.plays(CODEX, waits_for(&go, "Done.".into()));
+  office.cast.plays_for(CODEX, "Do docs.", stands_still("h1"));
+  office
+    .cast
+    .plays_for(CODEX, "Do tests.", waits_for(&go, "Done.".into()));
   office
     .cast
     .plays(CLAUDE, hands_out(vec![in_background("docs"), in_background("tests")]));

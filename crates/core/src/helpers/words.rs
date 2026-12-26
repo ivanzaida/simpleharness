@@ -91,6 +91,12 @@ pub fn left_in(left: &Left) -> String {
     Some(branch) => format!("on the branch `{branch}`"),
     None => "on no branch".into(),
   };
+  if left.is_unknown {
+    return format!(
+      "Its worktree is `{}`, {on}. Git did not say what is in it, so look there before you go on.",
+      left.folder
+    );
+  }
   let count = left.commits.count;
   let nowhere_else = match left.unmerged {
     0 => " and merged already".into(),
@@ -202,6 +208,7 @@ mod tests {
       worktree: 5,
       folder: r"E:\app\.simpleharness\worktrees\winter".into(),
       branch: Some("winter".into()),
+      is_unknown: false,
       commits: names(2, &["0a1b2c3 Skip the line", "4d5e6f7 Read times"]),
       unmerged: 2,
       lines: None,
@@ -297,5 +304,13 @@ mod tests {
     }
     let nowhere = left_in(&Left { branch: None, ..left() });
     assert!(nowhere.contains(", on no branch, with"), "{nowhere}");
+    let unknown = left_in(&Left {
+      is_unknown: true,
+      ..left()
+    });
+    assert!(
+      unknown.contains(", on the branch `winter`. Git did not say"),
+      "{unknown}"
+    );
   }
 }

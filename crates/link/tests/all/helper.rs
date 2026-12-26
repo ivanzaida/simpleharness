@@ -90,6 +90,7 @@ fn of_helper(ended: Ended) -> OfHelper {
     worktree: 5,
     folder: r"E:\code\ferry-times\.simpleharness\worktrees\winter".into(),
     branch: Some("winter".into()),
+    is_unknown: false,
     commits: names(2, &["0a1b2c3 Skip the second line", "4d5e6f7 Read times past midnight"]),
     unmerged: 2,
     lines: Some(Lines {
