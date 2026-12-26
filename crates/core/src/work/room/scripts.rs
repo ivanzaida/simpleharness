@@ -94,6 +94,8 @@ impl Room {
       return Err(refused(told!("script.with_pictures", name)));
     }
     let loaded = self.load(&name, &file).await.map_err(refused)?;
+    // In a worktree this can be another one than the window has named.
+    let file = loaded.file;
     let by = begun(&self.kit.settings(), with)?;
     let text = message.text;
     let run = {

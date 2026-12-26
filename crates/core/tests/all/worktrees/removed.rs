@@ -88,6 +88,29 @@ async fn worktree_leaves_its_branch_as_long_as_something_is_only_there() {
   assert_eq!(desk.branches(), ["main"]);
 }
 
+/// Git asks which of the two is meant instead of answering.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_with_files_that_are_called_like_its_commits_can_be_removed() {
+  let desk = Desk::new().await;
+  commit(&desk.project, &[("head", "1\n")]);
+  let row = desk.make("One").await;
+  assert_eq!(desk.contents(row.id).await.uncommitted.count, 0);
+  commit(top(&row), &[("one.txt", "1\n")]);
+  let since = format!("{}..HEAD", row.began);
+  write(top(&row), &[(&since, "1\n"), ("refs/heads/one", "1\n")]);
+  let contents = desk.contents(row.id).await;
+  assert_eq!((contents.commits, contents.unmerged), (1, 1));
+  assert_eq!(contents.uncommitted.first, [&*since, "refs/heads/one"]);
+  assert_eq!(desk.remove(row.id).await.unwrap(), ["one"]);
+
+  let again = desk.restore(row.id).await.unwrap();
+  fs::remove_file(top(&again).join("head")).unwrap();
+  write(top(&again), &[("HEAD/new.txt", "1\n")]);
+  assert_eq!(desk.contents(row.id).await.uncommitted.first, ["HEAD/new.txt", "head"]);
+  assert_eq!(desk.remove(row.id).await.unwrap(), ["one"]);
+  nothing_is_left(&desk).await;
+}
+
 /// Otherwise each would go because the other one has the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_and_another_with_the_same_commits_leave_one_branch() {

@@ -147,6 +147,7 @@
     "bare": "this repository has no files of its own, so no worktree can be made of it",
     "of_somebody_else": "the folder `{{folder}}` belongs to another account of this computer, and git leaves its repository alone. If you trust it, add it to `safe.directory` in your own settings of git",
     "on_the_network": "`{{file}}` leads git to a network share outside this project, or nowhere. Windows would send your sign-in to that server as soon as git looked, so nothing was done",
+    "impossible_name": "git knows a file `{{name}}` in this repository, and no file on Windows can be called so. No worktree can be made as long as it is there: give it another name in git, or take it out",
     "path_too_long": "the path of a file gets too long for git in the worktree, `{{path}}`. Move the project to a shorter path, or allow long ones with `git config --global core.longpaths true`",
     "disk_full": "the disk is full. Nothing of the worktree is left: make room and try again",
     "not_all_here": "a part of this repository is still on its server, and nothing is fetched without you. Run `git fetch --refetch` in the project and try again",

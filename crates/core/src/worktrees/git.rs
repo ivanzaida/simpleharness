@@ -32,6 +32,8 @@ pub enum GitError {
   #[error("{}", self.told())]
   OnTheNetwork { file: String },
   #[error("{}", self.told())]
+  ImpossibleName { name: String },
+  #[error("{}", self.told())]
   PathTooLong { path: String },
   #[error("{}", self.told())]
   DiskFull,
@@ -54,6 +56,7 @@ impl GitError {
       Self::Bare => told!("worktree.bare"),
       Self::OfSomebodyElse { folder } => told!("worktree.of_somebody_else", folder),
       Self::OnTheNetwork { file } => told!("worktree.on_the_network", file),
+      Self::ImpossibleName { name } => told!("worktree.impossible_name", name),
       Self::PathTooLong { path } => told!("worktree.path_too_long", path),
       Self::DiskFull => told!("worktree.disk_full"),
       Self::NotAllHere => told!("worktree.not_all_here"),
@@ -145,6 +148,7 @@ impl From<GitError> for Obstacle {
       GitError::Bare => Self::Bare,
       GitError::OfSomebodyElse { folder } => Self::OfSomebodyElse { folder },
       GitError::OnTheNetwork { file } => Self::OnTheNetwork { file },
+      GitError::ImpossibleName { name } => Self::ImpossibleName { name },
       GitError::Fault { said } => Self::Fault { said },
       other => Self::Fault {
         said: other.told().sentence,
@@ -233,6 +237,17 @@ impl Git {
   pub async fn count(&self, repository: &Repository, arguments: &[&str]) -> Result<u64, GitError> {
     let line = self.line(repository, arguments).await?;
     line.parse().map_err(|_| GitError::fault(shortened(&line)))
+  }
+
+  pub async fn branch(&self, repository: &Repository) -> Result<Option<String>, GitError> {
+    let at = self.found(repository, &["symbolic-ref", "--quiet", "HEAD"]).await?;
+    Ok(at.and_then(|name| Some(name.strip_prefix("refs/heads/")?.to_owned())))
+  }
+
+  pub async fn commit(&self, repository: &Repository, of: &str) -> Result<Option<String>, GitError> {
+    let of = format!("{of}^{{commit}}");
+    let arguments = ["rev-parse", "--verify", "--quiet", "--end-of-options", &of];
+    self.found(repository, &arguments).await
   }
 
   /// Follows no `include`, and does not know of any repository. A setting without a value has none here.

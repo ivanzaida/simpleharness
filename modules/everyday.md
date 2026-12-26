@@ -69,13 +69,14 @@ The state of a task that is not merged stands in Multica; see "Tasks" in `AGENTS
 | 110 | 9 | Commands of your own in JavaScript: the window | js-window | planned |
 | 111 | 6 | What the trial of later messages has found | later-tried | merged |
 | 112 | 6 | Choosing the time from lists | time-lists | merged |
-| 113 | 8 | Worktrees: the runner | worktrees | planned |
+| 113 | 8 | Worktrees: the runner | worktrees | merged |
 | 114 | 9 | Helpers side by side: the runner | helpers-together | planned |
 | 115 | 10 | Worktrees and helpers side by side: the window | together-window | planned |
 | 116 | 11 | simpleharness builds itself | builds-itself | planned |
 | 117 | 8 | Small faults around messages for later | later-small | merged |
 | 118 | 8 | What the trial of the menu of `/` has found | slash-tried | merged |
 | 119 | 8 | What the trial of the browser has found | browser-tried | planned |
+| 120 | 9 | Commands in worktrees, put right | commands-in-worktrees | planned |
 
 Waves 1 and 2 need no drawing but a line or two that the window has already. Wave 3 begins once the user has said yes to the drawings that its sections name, 86 also once 85 has its first commit.
 
@@ -898,5 +899,24 @@ several agents: some build, each in a worktree, others review, and one leads. Th
   - Ctrl+0, Ctrl+plus and Ctrl+minus change the size of a page that has the focus.
 - **What the crate cannot do** goes into `docs/lurq-faults.md` with an example, and into the report: it is not worked around.
 - **Not here.** Finding in a page, asking at closing the window with a half-written form, where a download went: issues in the backlog.
+
+### 120. Commands in worktrees, put right
+
+- **Issue.** LURQ-58 in Multica; the report of the review is a comment on LURQ-48, and LURQ-57 belongs to it.
+- **Goal.** Commands in JavaScript and worktrees, each approved by itself, are right together.
+- **Files.** `core`: `scripts/`, `commands.rs`, `work.rs`, `work/project.rs`, `work/room/{scripts,kit}.rs`, `tools/approval.rs`; `link`: the messages; texts, tests; `docs/scripts.md`, `docs/worktrees.md`, `docs/tools/approval.md`.
+- **Done when.**
+  - *What an agent was let into* counts for no command: a folder that is trusted only in the chat is outside for one and asks, also with `**`.
+  - *One owner.* `Scripts` and `TakeBackScript` with the folder of a worktree mean its project. What is taken back asks again everywhere.
+  - *A yes for each version.* Two branches with two contents of `/tidy` keep a yes each, twenty for a name at most, the oldest goes first. "Take back" and removing the project take all of them. The settings say of each command what holds for the file
+    that lies in the asked folder.
+  - *Nothing is made in vain.* A command that is not in the commit, that comes with pictures it does not take, or whose account is gone is refused before a worktree is made, with the sentence that is true: it is not committed, so a worktree does
+    not have it. Skills have the same.
+  - A worktree whose folder is gone says so to a command as it does to a message, with "Restore".
+  - A command of one's own from a user folder that is itself the repository around the project is found where it is.
+  - A folder that was taken back while a command waited is not put back for that run.
+  - LURQ-57: a Stop also ends work on lists of numbers, and a plan that nobody waits for any more refuses nothing.
+  - A test for each of these that failed before, and one that a changed command in a worktree asks although the version of the project is allowed. The three documents say what holds now, also what becomes of the text of a command that was refused.
+- **Not here.** The window.
 
 ## Left out

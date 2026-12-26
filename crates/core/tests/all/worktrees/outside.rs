@@ -5,6 +5,9 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use futures_util::future::join_all;
+use simpleharness_core::worktrees::WorktreeError;
+use simpleharness_core::worktrees::git::GitError;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Obstacle, Stand, Unfiltered, Worktrees as Possible};
 
@@ -326,10 +329,7 @@ async fn worktree_does_not_go_where_a_submodule_leads() {
     let desk = Desk::new().await;
     write(&desk.project, &[(".gitignore", ".env\ntarget/\n")]);
     let first = commit(&desk.project, &[("thing", "1\n"), ("other", "1\n")]);
-    enter(
-      &desk.project,
-      &format!("160000 {first}\tvendor/a [b]\n160000 {first}\t\"caf\\351\"\n"),
-    );
+    enter(&desk.project, &format!("160000 {first}\tvendor/a [b]\n"));
     let row = desk.make("One").await;
     for folder in [&desk.project, top(&row)] {
       fs::remove_file(folder.join("thing")).unwrap();
@@ -353,14 +353,7 @@ async fn worktree_does_not_go_where_a_submodule_leads() {
     share.came();
 
     let contents = desk.contents(row.id).await;
-    let all = [
-      "a.txt",
-      "caf\u{e9}/",
-      "caf\u{fffd}/",
-      "new/deep/",
-      "thing/",
-      "vendor/a [b]/",
-    ];
+    let all = ["a.txt", "caf\u{e9}/", "new/deep/", "thing/", "vendor/a [b]/"];
     assert_eq!(contents.uncommitted.first, all, "{lead:?}");
     assert_eq!(contents.ignored.first, ["target/"]);
     assert_eq!(contents.lines, Some(Lines { added: 1, removed: 1 }));
@@ -487,33 +480,251 @@ async fn worktree_does_not_pass_over_what_it_cannot_read() {
   }
 }
 
-/// Git writes no such name, but it reads one that somebody has written into the file.
+/// The last one is `报告书.txt` as GBK has it.
+const IMPOSSIBLE: [&[u8]; 28] = [
+  b"",
+  b"/a.txt",
+  b"//server/share/a.txt",
+  br"\\server\share\a.txt",
+  br"src\a.txt",
+  b"C:/a.txt",
+  b"C:a.txt",
+  b"a//b.txt",
+  b"a/",
+  b"./a.txt",
+  b"../a.txt",
+  b"a/../../b.txt",
+  b".git/a.txt",
+  b"a/.GIT",
+  b".git./a.txt",
+  b".git::$INDEX_ALLOCATION/a.txt",
+  b"GIT~1/a.txt",
+  b"a:b.txt",
+  b"a?.txt",
+  b"\"a\".txt",
+  b"a\tb.txt",
+  b"a\x01b.txt",
+  b"a.txt ",
+  b"a./b.txt",
+  b"con",
+  b"a/aux.c",
+  b"Com1 .txt/a",
+  b"\xb1\xa8\xb8\xe6\xca\xe9.txt",
+];
+
+/// Git writes no such entry, but it reads one that somebody has written into the file.
+fn forge(folder: &Path, name: &[u8]) {
+  let blob = git(folder, &["rev-parse", "HEAD:a.txt"]);
+  let known = "~".repeat(name.len().max(1));
+  let entry = format!("100644,{blob},{known}");
+  git(folder, &["update-index", "--add", "--cacheinfo", &entry]);
+  let index = Path::new(&git(folder, &["rev-parse", "--absolute-git-dir"])).join("index");
+  let mut bytes = fs::read(&index).unwrap();
+  let with_length = |name: &[u8]| [&(name.len() as u16).to_be_bytes()[..], name].concat();
+  let known = with_length(known.as_bytes());
+  let at = bytes.windows(known.len()).position(|bytes| bytes == known).unwrap();
+  let mut forged = with_length(name);
+  forged.resize(known.len(), 0);
+  bytes[at..][..known.len()].copy_from_slice(&forged);
+  fs::write(index, bytes).unwrap();
+}
+
+fn impossible(name: &[u8]) -> Obstacle {
+  let name = match name {
+    // So git writes one that is empty.
+    b"" => "./".into(),
+    name => String::from_utf8_lossy(name).into_owned(),
+  };
+  Obstacle::ImpossibleName { name }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_is_not_made_where_git_has_a_name_that_no_file_can_have() {
+  join_all(IMPOSSIBLE.chunks(7).map(is_not_made_with)).await;
+}
+
+async fn is_not_made_with(names: &[&[u8]]) {
+  let desk = Desk::new().await;
+  let (id, chat) = desk.wanted().await.unwrap();
+  let index = desk.project.join(".git/index");
+  let clean = fs::read(&index).unwrap();
+  for name in names {
+    forge(&desk.project, name);
+    let found = possible(&desk, &desk.project).await;
+    assert_eq!(found, Possible::Impossible(impossible(name)));
+    for refused in [
+      desk.wanted().await.map(drop),
+      desk.makes(id, "One", chat).await.map(drop),
+    ] {
+      let Err(WorktreeError::Git(error @ GitError::ImpossibleName { .. })) = refused else {
+        panic!("{found:?}: {refused:?}")
+      };
+      assert_eq!(Obstacle::from(error), impossible(name));
+    }
+    desk.is_as_before();
+    fs::write(&index, &clean).unwrap();
+  }
+  desk.makes(id, "One", chat).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_that_has_got_a_name_that_no_file_can_have_goes_unseen() {
+  // One after the other they take a minute.
+  join_all(IMPOSSIBLE.chunks(7).map(goes_unseen_with)).await;
+}
+
+async fn goes_unseen_with(names: &[&[u8]]) {
+  let desk = Desk::new().await;
+  let row = desk.make("One").await;
+  let before = desk.contents(row.id).await;
+  for name in names {
+    forge(top(&row), name);
+    let Stand::Unseen { why, unseen } = desk.stand(row.id).await else {
+      panic!("{:?}", impossible(name))
+    };
+    assert_eq!(why, impossible(name));
+    let refused = desk.worktrees.remove(row.id, &before.seen).await.unwrap_err();
+    assert!(matches!(refused, WorktreeError::ChangedSince), "{why:?}: {refused:?}");
+    assert!(top(&row).exists());
+    let left = desk.worktrees.remove(row.id, &unseen).await.unwrap();
+    assert_eq!(left, Vec::<String>::new(), "{why:?}");
+    assert!(!top(&row).exists());
+    desk.restore(row.id).await.unwrap();
+  }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_loses_no_file_without_a_word_beside_one_in_an_old_encoding() {
+  let desk = Desk::new().await;
+  let row = desk.make("One").await;
+  let made = commit(top(&row), &[("one.txt", "1\n")]);
+  let before = desk.contents(row.id).await;
+  git(top(&row), &["branch", "--move", "better"]);
+  forge(top(&row), b"\xb1\xa8\xb8\xe6\xca\xe9.txt");
+  write(top(&row), &[("报告.txt", "1\n")]);
+  assert!(desk.worktrees.remove(row.id, &before.seen).await.is_err());
+  assert!(top(&row).join("报告.txt").exists());
+
+  // What git knows without the index is still told and kept.
+  let Stand::Unseen { unseen, .. } = desk.stand(row.id).await else {
+    panic!("somebody has looked at it")
+  };
+  assert_eq!(desk.row(row.id).await.branch, "better");
+  assert_eq!(desk.worktrees.remove(row.id, &unseen).await.unwrap(), ["better"]);
+  let again = desk.restore(row.id).await.unwrap();
+  assert_eq!(git(top(&again), &["rev-parse", "HEAD"]), made);
+}
+
+/// A new worktree has the names of the commit in its index, whatever is in that of the project by now.
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_does_not_begin_at_a_commit_with_a_name_that_no_file_can_have() {
+  for (quoted, name) in [
+    (".git.", &b".git."[..]),
+    ("src/aux.c", b"src/aux.c"),
+    ("\"caf\\351/a\"", b"caf\xe9/a"),
+  ] {
+    let desk = Desk::new().await;
+    git(&desk.project, &["config", "core.protectNTFS", "false"]);
+    let row = desk.make("One").await;
+    let blob = git(&desk.project, &["rev-parse", "HEAD:a.txt"]);
+    // Without the second file both would be one commit, if they are made in the same second.
+    for (folder, beside) in [(&*desk.project, "main.txt"), (top(&row), "one.txt")] {
+      enter(folder, &format!("100644 {blob}\t{quoted}\n100644 {blob}\t{beside}\n"));
+      git(folder, &["read-tree", "HEAD~1"]);
+    }
+    let found = possible(&desk, &desk.project).await;
+    assert_eq!(found, Possible::Impossible(impossible(name)));
+    assert!(desk.wanted().await.is_err());
+    desk.wanted_from(desk.named(), Some("main~1")).await.unwrap();
+
+    // It cannot be restored from there either, so nobody is told to do that first.
+    let is_refused = |refused| matches!(refused, WorktreeError::Git(GitError::ImpossibleName { .. }));
+    desk.contents(row.id).await;
+    fs::remove_dir_all(desk.project.join(".git/worktrees/one")).unwrap();
+    let Stand::Forgotten { unseen: Some(unseen) } = desk.stand(row.id).await else {
+      panic!("{found:?}")
+    };
+    assert!(is_refused(desk.restore(row.id).await.unwrap_err()));
+    assert_eq!(desk.worktrees.remove(row.id, &unseen).await.unwrap(), ["one"]);
+    assert!(is_refused(desk.restore(row.id).await.unwrap_err()));
+  }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_looks_for_no_file_that_the_index_has_elsewhere() {
   let mut share = Share::open().await;
   let there = format!("{}/git/HEAD", share.path.replace('\\', "/"));
   let desk = Desk::new().await;
-  let blob = git(&desk.project, &["rev-parse", "HEAD:a.txt"]);
+  git(&desk.project, &["config", "filter.lfs.required", "true"]);
   let row = desk.make("One").await;
-  let known = there.replacen("//", "XX", 1);
-  for (folder, index) in [
-    (&*desk.project, desk.project.join(".git/index")),
-    (top(&row), desk.project.join(".git/worktrees/one/index")),
-  ] {
-    enter(folder, &format!("100644 {blob}\t{known}\n"));
-    let mut bytes = fs::read(&index).unwrap();
-    let at = bytes.windows(known.len()).position(|bytes| bytes == known.as_bytes());
-    bytes[at.unwrap()..][..2].copy_from_slice(b"//");
-    fs::write(&index, bytes).unwrap();
-    let _ = git_says(folder, &["status"]);
-    assert_ne!(share.came(), Vec::<&str>::new());
+  for folder in [&*desk.project, top(&row)] {
+    forge(folder, there.as_bytes());
+    for looks in [&["status"][..], &["ls-files", "--", ":(attr:filter=lfs)"]] {
+      share.came();
+      let _ = git_says(folder, looks);
+      assert_ne!(share.came(), Vec::<&str>::new(), "{looks:?}");
+    }
   }
   let found = possible(&desk, &desk.project).await;
-  assert!(matches!(found, Possible::Possible { .. }), "{found:?}");
-  let contents = desk.contents(row.id).await;
-  assert!(contents.uncommitted.first.contains(&there), "{contents:?}");
-  desk.remove(row.id).await.unwrap();
+  assert_eq!(found, Possible::Impossible(impossible(there.as_bytes())));
+  let Stand::Unseen { unseen, .. } = desk.stand(row.id).await else {
+    panic!("somebody has looked at it")
+  };
+  desk.worktrees.remove(row.id, &unseen).await.unwrap();
   assert_eq!(share.came(), Vec::<&str>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_can_have_every_name_that_a_file_can() {
+  let desk = Desk::new().await;
+  let names = [
+    " a b.txt",
+    ".github/a.git",
+    "$x/com10.txt",
+    "[x]/{x}!.txt",
+    "con artist.txt",
+    "git~2/~1.txt",
+    "nul-1/a.nul",
+    "ä/é.txt",
+    "новое/файл.txt",
+    "報告書.txt",
+    "🚢 ferry/🚢.txt",
+  ];
+  commit(&desk.project, &names.map(|name| (name, "1\n")));
+  let row = desk.make("One").await;
+  assert_eq!(desk.contents(row.id).await.uncommitted.count, 0);
+  write(top(&row), &names.map(|name| (name, "2\n")));
+  write(top(&row), &[("報告.txt", "1\n")]);
+  let contents = desk.contents(row.id).await;
+  let mut all = [&names[..], &["報告.txt"]].concat();
+  all.sort_unstable();
+  assert_eq!(contents.uncommitted.first, all);
+  desk.remove(row.id).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_can_have_two_names_that_are_one_file_on_windows() {
+  let desk = Desk::new().await;
+  let blob = git(&desk.project, &["rev-parse", "HEAD:a.txt"]);
+  let entries = ["A.txt", "SRC/new.rs", "Deep/a.txt", "deep/b.txt"];
+  let entries = entries.map(|name| format!("100644 {blob}\t{name}\n"));
+  enter(&desk.project, &entries.concat());
+  let row = desk.make("One").await;
+  assert_eq!(desk.contents(row.id).await.uncommitted.count, 0);
+  write(
+    top(&row),
+    &[
+      ("a.txt", "changed\n"),
+      ("deep/a.txt", "changed\n"),
+      ("src/other.rs", ""),
+    ],
+  );
+  let contents = desk.contents(row.id).await;
+  assert_eq!(
+    contents.uncommitted.first,
+    ["A.txt", "Deep/a.txt", "SRC/other.rs", "a.txt"]
+  );
+  desk.remove(row.id).await.unwrap();
 }
 
 /// Git takes a folder in which `.git` is damaged for a repository itself, if it looks like one.
@@ -539,20 +750,6 @@ async fn worktree_takes_no_repository_that_it_has_not_looked_through() {
     assert_eq!(found, Possible::Impossible(Obstacle::NoRepository), "{folders:?}");
     assert_eq!(share.came(), Vec::<&str>::new(), "{folders:?}");
   }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn worktree_keeps_its_own_git_whatever_a_commit_holds() {
-  let desk = Desk::new().await;
-  let evil = commit(&desk.project, &[("evil", "gitdir: C:/elsewhere\n")]);
-  let blob = git(&desk.project, &["rev-parse", &format!("{evil}:evil")]);
-  git(&desk.project, &["config", "core.protectNTFS", "false"]);
-  enter(&desk.project, &format!("100644 {blob}\t.git.\n"));
-  assert!(desk.wanted().await.is_ok());
-  let (id, chat) = desk.wanted().await.unwrap();
-  let refused = desk.makes(id, "One", chat).await.unwrap_err();
-  assert!(refused.to_string().contains(".git."), "{refused}");
-  desk.is_as_before();
 }
 
 #[tokio::test(flavor = "multi_thread")]
