@@ -79,6 +79,8 @@ const PERSON: &str = "The user is using the mouse and keyboard themselves, so th
                       neither, or ask the user.";
 const TAKEN: &str =
   "The user moved the mouse while something was dragged, so it was let go where it was taken. Look again.";
+const UNSEEN: &str = "What shows the user where you work was gone for a moment while something was dragged, so it was let go where it \
+                      was taken. Look again.";
 const MOVED: &str = "The focus has gone to another place in the window meanwhile. Look again.";
 
 #[derive(Clone, Copy, Debug)]
@@ -184,6 +186,7 @@ struct Place {
 
 impl Act for Hand {
   fn start(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<(), Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     self.desk.is_free()?;
     self.notice(look, app);
@@ -344,6 +347,7 @@ impl Hand {
         Some(on) => self.waited_for_the_sign(on)?,
         None => false,
       };
+      is_old |= self.call.waits_to_be_seen()?;
       if !is_old && !self.shown.is_on_its_way() {
         return Ok(aim);
       }
@@ -389,6 +393,7 @@ impl Hand {
   }
 
   fn can_be_used(&mut self, window: &Window) -> Result<(), Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     self.desk.is_free()?;
     if frame::is_above_us(window.handle)? {
@@ -1093,6 +1098,9 @@ impl Hand {
 
   fn is_still_ours(&mut self) -> Result<(), Trouble> {
     self.call.stop.check()?;
+    if self.call.has_lost_sight() {
+      return Err(refused(UNSEEN));
+    }
     match self.desk.idle()? < self.pace.person_pauses {
       true => Err(refused(TAKEN)),
       false => Ok(()),
@@ -1295,7 +1303,7 @@ impl Hand {
 
   fn wait_and_tell_while(&mut self, is_busy: impl Fn(&mut dyn Desk) -> Result<bool, Trouble>) -> Result<bool, Trouble> {
     self.call.stop.check()?;
-    let mut has_waited = false;
+    let mut has_waited = self.call.waits_to_be_seen()?;
     while is_busy(&mut *self.desk)? {
       if self.waited_for_them >= self.pace.person_may_take {
         return Err(refused(PERSON));

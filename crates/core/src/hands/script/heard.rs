@@ -46,4 +46,8 @@ impl Runner for Heard {
   fn is_watched(&self) -> bool {
     self.call.is_watched()
   }
+
+  fn has_lost_sight(&self) -> bool {
+    self.call.has_lost_sight()
+  }
 }

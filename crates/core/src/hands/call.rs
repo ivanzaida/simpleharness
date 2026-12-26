@@ -1,9 +1,12 @@
 use std::ops::Deref;
 use std::rc::Rc;
+use std::time::Duration;
 
 use simpleharness_link::on_screen;
 
 use super::{App, Did, Runner, Stop, Trouble, Wish};
+
+const PAUSE: Duration = Duration::from_millis(20);
 
 /// Only [`Call::app`] makes one, once the runner has said yes.
 #[derive(Clone, Debug)]
@@ -55,5 +58,18 @@ impl Call {
 
   pub fn is_watched(&self) -> bool {
     self.runner.is_watched()
+  }
+
+  pub fn has_lost_sight(&self) -> bool {
+    self.runner.has_lost_sight()
+  }
+
+  /// Right before anything is done. `true` if it had to, and then all that was looked at before that is old.
+  pub fn waits_to_be_seen(&self) -> Result<bool, Trouble> {
+    let has_to = self.has_lost_sight();
+    while self.has_lost_sight() {
+      self.stop.wait(PAUSE)?;
+    }
+    Ok(has_to)
   }
 }

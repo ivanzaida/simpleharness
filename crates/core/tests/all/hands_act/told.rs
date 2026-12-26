@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -508,4 +508,67 @@ fn hands_do_not_wait_for_a_cursor_that_jumps() {
   room.desk.turns_the_animations_off();
   room.act(click(room.at(draws))).unwrap();
   assert!(room.listening.once_it_would_wait.borrow().is_some());
+}
+
+#[test]
+fn hands_do_nothing_while_nobody_sees_it() {
+  const TIMES: usize = 5;
+  let made = Rc::new(Made::forms());
+  let has_clicked = |made: &Made| made.said().iter().any(|line| line == "clicked");
+  let by_message = Room::new(made.handles["form"]);
+  let hears = made.clone();
+  by_message
+    .world
+    .watch(&by_message.window, move || hears.said().len().to_string());
+  let button = click(by_message.at(made.handles["button"]));
+  let (own, by_mouse) = takes_only_real_input();
+  let draws = click(by_mouse.at(own.child("draws")));
+  // The mouse first, for of the window with the button nobody can take back what it has said.
+  for (room, action) in [(by_mouse, draws), (by_message, button)] {
+    let (desk, listening, made) = (room.desk.clone(), Rc::downgrade(&room.listening), made.clone());
+    let asked = Cell::new(0);
+    *room.listening.is_unseen.borrow_mut() = Some(Box::new(move || {
+      asked.set(asked.get() + 1);
+      let is_unseen = asked.get() <= TIMES;
+      if is_unseen {
+        assert!(desk.sent().is_empty() && !has_clicked(&made));
+        assert!(listening.upgrade().unwrap().told.borrow().is_empty());
+      }
+      is_unseen
+    }));
+    room.act(action).unwrap();
+  }
+  made.says("clicked");
+}
+
+#[test]
+fn hands_let_go_of_what_they_drag_once_nobody_sees_it() {
+  let (own, room) = takes_only_real_input();
+  let (action, start, _) = super::drag(&own, &room);
+  let desk = room.desk.clone();
+  let holds = move || {
+    let sent = desk.sent().concat();
+    sent.contains(&Event::Down(Button::Left)) && !sent.contains(&Event::Up(Button::Left))
+  };
+  *room.listening.is_unseen.borrow_mut() = Some(Box::new(holds));
+  let refused = why(room.act(action));
+  assert!(refused.contains("let go where it was taken"), "{refused}");
+  let sent = room.desk.sent();
+  assert!(
+    sent.contains(&vec![Event::Move(start), Event::Up(Button::Left)]),
+    "{sent:?}"
+  );
+}
+
+#[test]
+fn hands_that_nobody_sees_hear_a_stop() {
+  let (own, room) = takes_only_real_input();
+  let stop = room.call.stop.clone();
+  *room.listening.is_unseen.borrow_mut() = Some(Box::new(move || {
+    stop.now(Why::Gone);
+    true
+  }));
+  let went = room.act(click(room.at(own.child("draws"))));
+  assert_eq!(went, Err(Trouble::Stopped(Why::Gone)));
+  room.has_pressed_nothing();
 }

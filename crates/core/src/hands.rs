@@ -399,6 +399,9 @@ pub trait Runner {
   fn does(&self, act: &on_screen::Act);
 
   fn is_watched(&self) -> bool;
+
+  /// It was watched, and is not any more.
+  fn has_lost_sight(&self) -> bool;
 }
 
 fn has(text: &str, part: &str) -> bool {

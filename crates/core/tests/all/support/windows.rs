@@ -851,6 +851,7 @@ impl Act for Hand {
   }
 
   fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     let mut control = self.aim(look, window, action)?;
     let way = match self.world.0.borrow().need_input.contains(&window.app) {
@@ -918,11 +919,13 @@ pub struct Listening {
   pub refuses: RefCell<Vec<Wish>>,
   pub told: RefCell<Vec<on_screen::Act>>,
   pub is_watched: Cell<bool>,
+  pub is_unseen: RefCell<Option<IsSo>>,
   pub when_told: RefCell<Option<Told>>,
   pub once_it_would_wait: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 type Told = Rc<dyn Fn(&on_screen::Act)>;
+type IsSo = Box<dyn Fn() -> bool>;
 
 pub fn marks_as_showing_an_agent(window: Handle) {
   let is_so = HANDLE(ptr::without_provenance_mut(1));
@@ -965,5 +968,9 @@ impl Runner for Listening {
       happens();
     }
     self.is_watched.get()
+  }
+
+  fn has_lost_sight(&self) -> bool {
+    self.is_unseen.borrow().as_ref().is_some_and(|is_so| is_so())
   }
 }

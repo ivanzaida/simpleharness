@@ -15,6 +15,7 @@ use simpleharness_link::messages::Until;
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews};
 use simpleharness_link::told;
+use simpleharness_link::tools::OfProgram;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use simpleharness_link::woken::Untold;
 use tokio::sync::{Notify, oneshot, watch};
@@ -418,6 +419,15 @@ impl Shared {
         state.withdraw_all_of(Asker::Helper(helped.helper));
       }
       state.append(What::Helped(helped).into());
+    });
+  }
+
+  /// Nothing while somebody goes back, for that takes out all that comes after a message.
+  pub fn append_program(&self, of: OfProgram) {
+    self.change(|state| {
+      if !state.goes_back {
+        state.append(What::Program(of).into());
+      }
     });
   }
 

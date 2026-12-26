@@ -823,6 +823,10 @@ impl Asks {
     &self.visit.who
   }
 
+  pub fn call(&self) -> &str {
+    &self.call.id
+  }
+
   pub fn workspace(&self) -> &Workspace {
     &self.visit.door.desk.workspace
   }
@@ -834,6 +838,11 @@ impl Asks {
 
   /// An error is the no, or the reason why nobody could be asked.
   pub async fn allow(&self, need: Need) -> Result<(), String> {
+    self.allow_and_tell(need, || {}).await
+  }
+
+  /// `asks_now` is called right before the person is asked, who can take their time.
+  pub async fn allow_and_tell(&self, need: Need, asks_now: impl FnOnce()) -> Result<(), String> {
     let asks = self.clone();
     let looked = tokio::task::spawn_blocking(move || {
       asks.files_with_keys().extend(with_keys(std::slice::from_ref(&need)));
@@ -853,6 +862,7 @@ impl Asks {
     let Some(request) = looked.await.unwrap_or_else(|error| Err(broke(&error)))? else {
       return Ok(());
     };
+    asks_now();
     let answer = self.visit.door.desk.ask(&self.visit.who, &request).await;
     let (asks, decided) = match &answer {
       Ok(Allowed::ByAnswer) => (self.clone(), Decided::Person),

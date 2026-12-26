@@ -1425,6 +1425,10 @@ impl Runner for Thinks {
   fn is_watched(&self) -> bool {
     false
   }
+
+  fn has_lost_sight(&self) -> bool {
+    false
+  }
 }
 
 #[test]

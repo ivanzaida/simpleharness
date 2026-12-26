@@ -72,7 +72,7 @@ pub fn serve_with(begin: impl FnOnce() -> Play + Send + 'static) -> ! {
     match serde_json::from_str(&line) {
       Ok(Order::Run(run)) => drop(runs.send(*run)),
       Ok(Order::Answer(answer)) => talk.answer(answer),
-      Ok(Order::Watched(is_watched)) => talk.state().is_watched = is_watched,
+      Ok(Order::Watched(is_watched)) => talk.state().is_watched = Some(is_watched),
       Err(error) => end_with(&format!("It got an order that it does not know: {error}.")),
     }
   }
@@ -142,7 +142,11 @@ impl Runner for Line {
   }
 
   fn is_watched(&self) -> bool {
-    self.0.state().is_watched
+    self.0.state().is_watched == Some(true)
+  }
+
+  fn has_lost_sight(&self) -> bool {
+    self.0.state().is_watched == Some(false)
   }
 }
 
@@ -152,7 +156,8 @@ struct Talk(Mutex<State>);
 #[derive(Default)]
 struct State {
   hung_up: bool,
-  is_watched: bool,
+  /// `None` until the runner has said anything about it.
+  is_watched: Option<bool>,
   stop: Option<Stop>,
   /// Only while somebody waits for an answer. So one that nobody has asked for is not taken for that to the next question.
   waits: Option<Sender<Result<(), String>>>,

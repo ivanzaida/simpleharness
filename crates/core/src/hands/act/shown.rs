@@ -293,6 +293,10 @@ mod tests {
     fn is_watched(&self) -> bool {
       self.is_there.get()
     }
+
+    fn has_lost_sight(&self) -> bool {
+      false
+    }
   }
 
   const NO_WINDOW: Handle = Handle(0);

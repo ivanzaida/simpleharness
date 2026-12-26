@@ -16,7 +16,8 @@ pub enum Order {
   Run(Box<Run>),
   /// To the last [`News::Asks`]. The refusal is for the model.
   Answer(Result<(), String>),
-  /// It can come at any time, also between two runs. Until the first one the hands wait for no cursor.
+  /// It can come at any time, also between two runs. Until the first one the hands wait for no cursor. After a `false` they do
+  /// nothing until the next `true`, for nobody would see it.
   Watched(bool),
 }
 

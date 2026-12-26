@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use rusqlite::Transaction;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome};
@@ -27,7 +27,7 @@ pub type Listener = Box<dyn Fn(ChatId, Happened) + Send + Sync>;
 
 pub(super) struct List {
   pub store: Arc<Store>,
-  listener: OnceLock<Listener>,
+  listeners: RwLock<Vec<Listener>>,
   marks: Mutex<HashMap<ChatId, Mark>>,
   /// It only grows while `marks` is held.
   newest: watch::Sender<u64>,
@@ -46,7 +46,7 @@ impl List {
   pub fn new(store: Arc<Store>) -> Self {
     Self {
       store,
-      listener: OnceLock::new(),
+      listeners: RwLock::default(),
       marks: Mutex::default(),
       newest: watch::Sender::new(0),
       timetable: Timetable::default(),
@@ -54,12 +54,14 @@ impl List {
   }
 
   pub fn tell(&self, listener: Listener) {
-    let _ = self.listener.set(listener);
+    let mut listeners = self.listeners.write().unwrap_or_else(PoisonError::into_inner);
+    listeners.push(listener);
   }
 
   pub fn tells(&self, chat: ChatId, happened: Happened) {
-    if let Some(listener) = self.listener.get() {
-      listener(chat, happened);
+    let listeners = self.listeners.read().unwrap_or_else(PoisonError::into_inner);
+    for listener in &*listeners {
+      listener(chat, happened.clone());
     }
   }
 
