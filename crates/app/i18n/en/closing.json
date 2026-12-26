@@ -1,4 +1,9 @@
 {
+  "in_page": "{{agent}} is using a page in this window. The page closes with it, and {{agent}} goes on without it.",
+  "in_pages": {
+    "one": "An agent is using {{count}} page in this window. It closes with it, and the agent goes on without it.",
+    "other": "Agents are using {{count}} pages in this window. They close with it, and the agents go on without them."
+  },
   "keep": "Close and keep working",
   "planned": {
     "one": "Messages are planned in {{count}} chat. If you stop everything, they are not sent until you open simpleharness again.",

@@ -138,6 +138,27 @@ assert!(window.tree.focused_element().is_some()); // today None
 
 Mend: the focus for each button, as with the left one.
 
+### A reference never says that its element is gone
+
+`ElementRef::is_attached` stays `true` once the element was laid out, also after it has left the tree, and `bounds` say where it was.
+Whoever asks it whether a row is still there, to lead the focus into it, leads it nowhere.
+
+Where: `attached` in `src/core/element_ref.rs` is set to `false` only by `detach_canvas` (line 246), so only for a canvas.
+
+```rust
+let (is_there, row) = (Signal::new(true), ElementRef::new());
+let (shown, own) = (is_there.clone(), row.clone());
+let mut window = Window::of(200, 30, move |_| {
+  let row = shown.get().then(|| Row::new().size(10.0, 10.0).ref_element(own.clone()));
+  Column::new().with_children(row).into()
+});
+is_there.set(false);
+window.turn();
+assert!(!row.is_attached()); // today true
+```
+
+Mend: `attached` to `false` as the element is taken out of the tree.
+
 ### What `Ctx::window` does stands at another function
 
 "Current window geometry/state plus platform window commands. Reading this subscribes ..." is written over `window_untracked`
@@ -269,6 +290,124 @@ assert_eq!(page.title().get(), "refused"); // today "opened"
 ```
 
 Mend: ask for the caret without it.
+
+## What `lurq_browser` is missing for agents
+
+Found while agents were let into the pages beside a chat. Paths are those of the crate `lurq_browser`. The first two were tried
+with WebView2 and 0.87.0, in a page with one password field in which a person has typed `Skerry-7731`; 0.89.0 does the same by
+reading. `desk` is a `Desk` with that page.
+
+### An agent reads in a page while the person has it
+
+Only acts wait for the person. `page_read`, `page_look`, `page_wait`, `page_log` and `page_list` answer at any time, also between two
+letters and after `take_over`.
+
+```rust
+page.take_over();
+assert!(desk.call("page_read", json!({})).await.is_err()); // answers with the page
+```
+
+Mend: hold the reads back like the acts, or say so by an option. Until then the app reads by itself, with `page.cdp`.
+
+### An agent gets the password that somebody has typed
+
+`page_read` shows dots for a password field, but the clear text once the page has made it an ordinary field, once somebody has pressed
+the eye that Edge puts into it, for a one-time code, and where the page writes it elsewhere. `page_look` shows all of these too. Edge's
+eye leaves no trace in the document: `type` stays `password` and `-webkit-text-security` stays `disc`. `page_wait` tells whether a
+password is right, and `page_log` and every address hand on what the page puts there.
+
+```rust
+page.eval("document.querySelector('input').type = 'text'").await?;
+let read = desk.call("page_read", json!({})).await?;
+assert!(!format!("{read:?}").contains("Skerry-7731")); // it is in there
+```
+
+Mend: keep what was typed into such a field, from the first script of a document on, and leave it out of every answer.
+
+### Nobody can tell that a person is in a page
+
+The crate knows it from presses, keys, the wheel, fingers and an input method (`src/hands.rs`), and says it to nobody. Handlers around
+the `WebView` hear most of it, but nothing of an input method or of a drag that has begun.
+
+```rust
+let element = Row::new().on_key_down(|_| touched()).child(WebView::new(&page));
+tree.ime(ImeEvent::Commit("Ä".into())); // the page has it, and `touched` is not called
+```
+
+Mend: `page.touched() -> &Signal<u64>`, or `page.is_persons(rest)`.
+
+### A navigation does not say whether somebody has pressed for it
+
+`Request::Window` has `by_person`, `Request::Navigate` has not, although WebView2 says `IsUserInitiated` of both. So where a page goes
+by itself just after a person has scrolled in it cannot be told from a link that they have pressed. By reading alone.
+
+```rust
+let on_request: OnRequest = Arc::new(|request| match request {
+  Request::Navigate { address, reply } => decides(&address, reply), // by the person or by the page?
+  other => Some(other),
+});
+```
+
+Mend: `by_person` for `Request::Navigate` as well.
+
+### An act does not say why it was not done, nor where it will press
+
+Whether the person was in the way can be told only from the words of the error, "a person is working in this page". And whoever shows a
+cursor of their own has to find the point before the press by themselves.
+
+```rust
+let failed = desk.call("page_click", json!({"x": 10, "y": 10})).await.unwrap_err();
+assert!(failed.starts_with("a person is working")); // there is nothing else to compare
+```
+
+Mend: an error with a variant for it, and a call that gives the point of an element without pressing.
+
+### Loading a page again can send its form a second time
+
+`page_go` with `reload` calls `page.reload()` (`src/agent/acts.rs:75`). After a form that was sent with POST that sends it once more,
+and nobody is asked.
+
+```rust
+desk.call("page_go", json!({"address": "reload"})).await?; // the server hears the POST twice
+```
+
+Mend: ask with a `Request` of its own, or load the address with GET.
+
+### A page that has wanted to close can never say so again
+
+`WebPage::close_wanted` becomes true with the first `close()` and stays so (`src/lib.rs:336`), also once somebody has sent the page
+elsewhere instead. The next page in it then closes itself without a word. By reading alone.
+
+```rust
+page.eval("close()").await?;
+page.go("https://example.com/next");
+assert!(!page.close_wanted().get_untracked()); // still true, and the `close()` of the next page changes nothing
+```
+
+Mend: set it back once another document has come. Until then the app writes `false` into the signal.
+
+### A page that comes back in another view says so to nobody
+
+If a page's process ends and the browser does not bring the page back within ten seconds, the engine makes it anew in another view
+(`does_not_come` in `lurq_browser_engine`, `src/win/coming.rs`). That one runs the `start_scripts` again, but knows nothing of what the
+app has asked with `page.cdp`: scripts for each document in a world of their own, `Runtime.enable`. The journal has told only of the
+fall of `Part::Page`, after which all of this stays as a rule. Tried with 0.89.0.
+
+```rust
+page.cdp("Page.addScriptToEvaluateOnNewDocument", json!({"source": "globalThis.isHere = true"})).await?;
+// The page's process ends, and the next one that the browser starts stands still.
+assert_eq!(page.eval("globalThis.isHere").await?, json!(true)); // it is `null`
+```
+
+Mend: say that the view is another one, or let a start script name its world. Until then the app looks in each document whether its
+script is there.
+
+### A temporary profile leaves an empty page behind
+
+For each profile the engine keeps a page of its own, so that its data can be reached, until the browser ends. An app that gives each page
+of an agent a profile of its own gathers one for every page that was ever open. The app uses their names again for that reason.
+
+Mend: let go of it with the last page of a temporary profile.
 
 ## Meant so, or no fault
 
