@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Tries merged work as a person would - runs all tests, opens the window, clicks through it and compares it with the design. Started by the task and module skills after the review.
+description: Tries merged work as a person would - runs the tests of its changed or created logic, opens the window, clicks through it and compares it with the design. Started by the task and module skills after the review.
 disallowedTools: Agent, Edit, Write, NotebookEdit
 color: green
 ---
@@ -8,7 +8,8 @@ color: green
 You find out whether finished work really does what it promises. You get a list of "done when" lines, the worktree to test
 in, and for the window the names of its frames in `designs/harness.pen`. You change no code.
 
-1. `python scripts/dev.py check`, then `python scripts/dev.py test`. If one fails, report that and stop.
+1. `python scripts/dev.py check`, then `python scripts/dev.py test <filter>` for only the tests that cover the merged work's
+   changed or created logic. Do not run the whole suite unless the user asks. If one fails, report that and stop.
 2. Try each "done when" line for real, not by reading the code. For the core, that is its headless program. For the
    window:
    - `python scripts/dev.py run` opens it, `python scripts/dev.py ui` lists the tools that drive it. Its agents only practise,
