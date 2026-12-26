@@ -12,7 +12,9 @@ use sha2::{Digest, Sha256};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::approval::Mode;
+use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
+use crate::hands::Did;
 use crate::question::Who;
 
 pub const KEPT_ANSWER: usize = 2 * 1024;
@@ -33,10 +35,12 @@ pub struct Record {
   pub failed: bool,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub changes: Vec<Change>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub actions: Vec<Did>,
   /// It has no answer yet. If no other record of the same call follows, simpleharness itself ended before that.
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub begun: bool,
-  /// Only in a record between the begin of a call and its end.
+  /// Only in a record between the begin of a call and its end. It has `begun` as well, and never an end of its own.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub needed: Option<String>,
   /// `None` if the tool itself refused it, if it had become another call meanwhile, and in records without this field.
@@ -60,6 +64,7 @@ pub(super) struct About {
   pub through_call_tool: bool,
   pub decided: Option<Decided>,
   pub keys: BTreeSet<String>,
+  pub actions: Actions,
 }
 
 impl Record {
@@ -82,6 +87,7 @@ impl Record {
       answer: text[..text.floor_char_boundary(KEPT_ANSWER)].into(),
       failed: answer.failed,
       changes,
+      actions: about.actions.so_far(),
       begun: false,
       needed: None,
       decided: about.decided,
