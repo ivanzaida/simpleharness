@@ -3,12 +3,11 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::{MouseButton, MouseEvent};
-use lurq::app::window::{WindowHandle, WindowInfo};
+use lurq::app::window::WindowHandle;
 use lurq::components::{ChromeBorderPolicy, ChromeTitleBar, Column, Row, Stack, WindowChrome};
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::ShrinkLimit;
-use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_link::settings::Theme;
@@ -20,8 +19,6 @@ use crate::signals::set;
 use crate::theme::{self, Shade, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
-/// At every scale, for lurq counts in pixels at 96 dpi.
-const ROUNDED_BY_WINDOWS_11: f32 = 8.0;
 
 #[derive(Clone)]
 pub struct Around<D: Dialog> {
@@ -40,21 +37,11 @@ impl<D: Dialog> Around<D> {
     ctx.provide(self.clock.clone());
     ctx.provide(self.keys.clone());
     ctx.provide(self.dialogs.clone());
-    ctx.provide(Edge::new());
+    ctx.provide(IsMaximized(Signal::new(false)));
     ctx.provide(window);
   }
 
   pub fn window(&self, ctx: &mut Ctx, chrome: WindowChrome, page: impl FnOnce(&mut Ctx) -> Element) -> Column {
-    self.layers(ctx, chrome, true, page)
-  }
-
-  pub(crate) fn layers(
-    &self,
-    ctx: &mut Ctx,
-    chrome: WindowChrome,
-    has_line: bool,
-    page: impl FnOnce(&mut Ctx) -> Element,
-  ) -> Column {
     // First, for it changes what all the others are drawn with.
     let look = ctx.mount::<Look>(Theirs(self.theme.clone()));
     // Before the page, which can mount more or less than before: lurq tells components by their place among all that are
@@ -62,15 +49,10 @@ impl<D: Dialog> Around<D> {
     let dialogs = ctx.mount::<Host<D>>(());
     let dimmed = ctx.mount::<Dimmed<D>>(());
     let front = ctx.mount::<Front>(());
-    let line = has_line.then(|| ctx.mount::<LineAround>(()));
     // lurq hangs layers in the order of the tree. Beside the chrome the dialogs would come behind `keys`, which then hears a
     // key before what stands in them.
     let content = Column::new().size(ALL, ALL).child(page(ctx)).child(dialogs);
-    let window = chrome
-      .content(content)
-      .overlay(dimmed)
-      .overlays(line)
-      .overlay(self.keys.last());
+    let window = chrome.content(content).overlay(dimmed).overlay(self.keys.last());
     self
       .keys
       .first(Column::new().size(ALL, ALL))
@@ -100,40 +82,20 @@ pub fn pressable<D: Dialog>(control: impl Into<Element>) -> Element {
 }
 
 pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
-  // lurq's own line is four straight ones, and Windows cuts off their ends where it rounds the window.
-  WindowChrome::new()
-    .title_bar(title_bar)
-    .border(ChromeBorderPolicy::Hidden)
+  let line = ChromeBorderPolicy::Visible {
+    size: 1.0,
+    color: Shade::Line.into(),
+  };
+  WindowChrome::new().title_bar(title_bar).border(line)
 }
 
+/// For the title bar as it is pressed. A render that asked the window for it would come with each step in which that is moved.
 #[derive(Clone)]
-pub struct Edge {
-  is_maximized: Signal<bool>,
-  fills_screen: Signal<bool>,
-  is_rounded: Signal<bool>,
-}
+struct IsMaximized(Signal<bool>);
 
-impl Edge {
-  fn new() -> Self {
-    Self {
-      is_maximized: Signal::new(false),
-      fills_screen: Signal::new(false),
-      is_rounded: Signal::new(true),
-    }
-  }
-
-  pub fn of(ctx: &mut Ctx) -> Self {
+impl IsMaximized {
+  fn of(ctx: &mut Ctx) -> Self {
     ctx.use_context().expect("`Around::provide` has provided it")
-  }
-
-  /// lurq does not say it, and without a word the corners count as round.
-  pub fn set_rounded(&self, is_rounded: bool) {
-    set(&self.is_rounded, is_rounded);
-  }
-
-  pub fn follow(&self, window: &WindowInfo) {
-    set(&self.is_maximized, window.is_maximized);
-    set(&self.fills_screen, window.is_maximized || window.is_full_screen);
   }
 }
 
@@ -168,7 +130,7 @@ struct Holds<D> {
   keys: Keys,
   bar: ElementRef,
   window: WindowHandle,
-  edge: Edge,
+  is_maximized: IsMaximized,
 }
 
 impl<D: Dialog> Component for Holds<D> {
@@ -180,7 +142,7 @@ impl<D: Dialog> Component for Holds<D> {
       keys: Keys::of(ctx),
       bar: ElementRef::new(),
       window: ctx.use_context().expect("`Around::provide` has provided it"),
-      edge: Edge::of(ctx),
+      is_maximized: IsMaximized::of(ctx),
     }
   }
 
@@ -191,7 +153,7 @@ impl<D: Dialog> Component for Holds<D> {
       false => HitTestBehavior::Auto,
     };
     let (dialogs, keys, bar) = (self.dialogs.clone(), self.keys.clone(), self.bar.clone());
-    let (window, edge) = (self.window.clone(), self.edge.clone());
+    let (window, IsMaximized(is_maximized)) = (self.window.clone(), self.is_maximized.clone());
     // As high as the bar, or a press at its edge would go by.
     Row::new()
       .width(ALL)
@@ -214,7 +176,7 @@ impl<D: Dialog> Component for Holds<D> {
         }
         // lurq's bar would do this only for a press that nobody in it hears.
         match event.click_count % 2 {
-          0 => window.set_maximized(!edge.is_maximized.get_untracked()),
+          0 => window.set_maximized(!is_maximized.get_untracked()),
           _ => window.start_drag(),
         }
         event.stop_propagation();
@@ -288,39 +250,10 @@ impl<D: Dialog> Component for Dimmed<D> {
   }
 }
 
-struct LineAround {
-  edge: Edge,
-}
-
-impl Component for LineAround {
-  type Props = ();
-
-  fn create(ctx: &mut Ctx) -> Self {
-    Self { edge: Edge::of(ctx) }
-  }
-
-  fn render(&self, _: &mut Ctx) -> impl Into<Element> {
-    if self.edge.fills_screen.get() {
-      return Row::new();
-    }
-    let rounding = if self.edge.is_rounded.get() {
-      ROUNDED_BY_WINDOWS_11
-    } else {
-      0.0
-    };
-    Row::new()
-      .id("line-around")
-      .size(ALL, ALL)
-      .rounded(rounding)
-      .border(Border::inside(1.0, Shade::Line))
-      .hit_test(HitTestBehavior::None)
-  }
-}
-
 /// By itself, because it renders with whatever happens to the window.
 struct Front {
   keys: Keys,
-  edge: Edge,
+  is_maximized: IsMaximized,
 }
 
 impl Component for Front {
@@ -329,14 +262,14 @@ impl Component for Front {
   fn create(ctx: &mut Ctx) -> Self {
     Self {
       keys: Keys::of(ctx),
-      edge: Edge::of(ctx),
+      is_maximized: IsMaximized::of(ctx),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let window = ctx.window().info();
     self.keys.window_is_in_front(window.is_focused);
-    self.edge.follow(&window);
+    set(&self.is_maximized.0, window.is_maximized);
     Column::new()
   }
 }

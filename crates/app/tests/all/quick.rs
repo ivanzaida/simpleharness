@@ -17,13 +17,7 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
 use crate::support::world::World;
 
-const HEARS_THE_WINDOW: [(&str, usize); 5] = [
-  ("Front", 1),
-  ("Keep", 1),
-  ("Measure", 1),
-  ("Corners", 1),
-  ("ButtonsOfWindow", 1),
-];
+const HEARS_THE_WINDOW: [(&str, usize); 4] = [("Front", 1), ("Keep", 1), ("Measure", 1), ("ButtonsOfWindow", 1)];
 const A_ROW: usize = 10;
 const SERVER: u32 = 1;
 const TESTS: u32 = 2;
@@ -498,19 +492,9 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
 }
 
 #[test]
-fn quick_the_line_around_the_window_renders_only_when_its_corners_change() {
+fn quick_a_window_that_is_moved_renders_only_what_asks_where_it_is() {
   let moves = |_: &Stage, screen: &mut Screen| screen.move_to(20, 30);
-  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 190);
-
-  let goes_beside_another = |stage: &Stage, screen: &mut Screen| {
-    stage.stands_beside_another(true);
-    screen.move_to(20, 30);
-  };
-  for cost in costs([FEW, MANY], &nothing, &goes_beside_another) {
-    assert_eq!(cost.renders.get("LineAround"), Some(&1), "{cost:?}");
-    assert_eq!(cost.renders.len(), HEARS_THE_WINDOW.len() + 1, "{cost:?}");
-    at_most(&cost, 3, 190);
-  }
+  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 80);
 }
 
 #[test]
