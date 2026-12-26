@@ -5,6 +5,7 @@ use simpleharness_link::scripts::{InFolder, ScriptAnswer, ToRun, Want};
 use simpleharness_link::turn::Image;
 
 use super::*;
+use crate::support::project::junction;
 use crate::support::repository::write;
 
 const TIDY: &str = ".simpleharness/commands/tidy.js";
@@ -182,7 +183,18 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
         ]) try { await attempt(); codes.push('done'); } catch (error) { codes.push(error.code); }
         show(codes.join(' '));
       };";
-    commit(&set.folder, &[(".simpleharness/commands/reach.js", reach)]);
+    let peek = "import { project, show } from 'app';
+      export const manifest = { api: 1, uses: { project: { read: ['**/*.txt'], write: ['**'] } } };
+      export default async () => {
+        const told = [];
+        for (const path of ['far', 'far/a.txt', 'far/none.txt'])
+          for (const pattern of ['.', '('])
+            try { told.push((await project.search(pattern, { in: path })).length); } catch (error) { told.push(error.code); }
+        show(told.join(' '));
+      };";
+    let commands =
+      [("reach", reach), ("peek", peek)].map(|(name, text)| (format!(".simpleharness/commands/{name}.js"), text));
+    commit(&set.folder, &commands.each_ref().map(|(file, text)| (&**file, *text)));
     let chat = set.begin(Mode::Write).await;
     set.one.say(chat, &set.account, "Outside").await;
     let question = set.one.until_asked(chat).await;
@@ -269,6 +281,11 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
       assert_eq!(shown(&set.one, chat).pop().unwrap(), codes.join(" "), "{mode:?}");
     }
     assert_eq!(fs::read_to_string(set.folder.join("a.txt")).unwrap(), "three");
+
+    let made = set.worktree(chat, Stage::Made).await;
+    junction(&Path::new(&made.folder).join("far"), &set.folder);
+    set.is_asked_and_runs(chat, "/peek", Allows::Once).await;
+    assert_eq!(shown(&set.one, chat).pop().unwrap(), "0 failed 0 failed 0 failed");
   });
 }
 

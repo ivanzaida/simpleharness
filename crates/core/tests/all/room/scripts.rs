@@ -8,6 +8,7 @@ use simpleharness_link::scripts::{Allows, Fault, FaultKind, NotNamed, Script, Sc
 
 use super::waking::goes_on_as_in_rooms;
 use super::*;
+use crate::support::project::junction;
 
 const FOLDER: &str = "app/.simpleharness/commands";
 
@@ -1054,6 +1055,29 @@ async fn script_is_not_told_whether_there_is_what_it_does_not_name() {
   starts(&office, &room, "/tidy").await.unwrap();
   allows(&room, &mut screen, Allows::Once).await;
   assert_eq!(shows(&mut screen).await, ["0 0 0 0 1 not-found not-found"]);
+}
+
+#[tokio::test]
+async fn script_is_not_told_by_a_wrong_pattern_whether_there_is_what_it_may_not_read() {
+  let office = Office::new(&[("outside/a.md", "x"), ("app/src/a.md", "x")]).await;
+  junction(&office.path(r"app\out"), &office.path("outside"));
+  let body = "const told = [];
+    for (const path of ['out/a.md', 'out/none.md', 'src/a.md', 'src/none.md'])
+      for (const pattern of ['x', '('])
+        try { told.push((await project.search(pattern, { in: path })).length); } catch (error) { told.push(error.code); }
+    return told.join(' ');";
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  for (uses, of_the_project) in [
+    ("read: ['**']", "1 failed not-found not-found"),
+    ("read: ['docs/**'], write: ['**']", "0 failed 0 failed"),
+  ] {
+    write(&office, "tidy", &script(&format!("project: {{ {uses} }}"), body));
+    starts(&office, &room, "/tidy").await.unwrap();
+    allows(&room, &mut screen, Allows::Once).await;
+    let expected = format!("0 failed 0 failed {of_the_project}");
+    assert_eq!(shows(&mut screen).await, [expected], "{uses}");
+  }
 }
 
 #[tokio::test]

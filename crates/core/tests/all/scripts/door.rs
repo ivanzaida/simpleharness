@@ -740,20 +740,34 @@ async fn script_can_only_read_while_the_person_waits_for_a_plan() {
   assert_eq!(stage.asked(), 0);
 }
 
-#[tokio::test]
-async fn script_is_told_nothing_of_what_only_an_agent_was_let_into_without_a_yes_whatever_it_tries() {
-  for waits_for_plan in [false, true] {
-    let stage = Stage::with(EVERYTHING, Mode::Write, false, |path| {
-      fs::create_dir(path("elsewhere")).unwrap();
-      fs::write(path("elsewhere/a.md"), "one\ntwo").unwrap();
-      fs::write(path("elsewhere/bytes.bin"), b"a\0b").unwrap();
+impl Stage {
+  /// `far` in the project is a link to a folder that an agent was let into, and `out` to one beside it.
+  async fn with_an_agent_elsewhere(uses: &str, mode: Mode) -> Self {
+    let stage = Self::with(uses, mode, false, |path| {
+      for (link, folder) in [("app/far", "elsewhere"), ("app/out", "outside")] {
+        fs::create_dir(path(folder)).unwrap();
+        fs::write(path(folder).join("a.md"), "one\ntwo").unwrap();
+        fs::write(path(folder).join("bytes.bin"), b"a\0b").unwrap();
+        junction(&path(link), &path(folder));
+      }
     });
-    let folder = stage.folder.path().join("elsewhere");
-    let path = |name: &str| folder.join(name).to_str().unwrap().to_owned();
     let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(ReadFile)];
     let agent = Door::new(stage.desk.clone(), vec![Arc::new(tools)]);
-    let reads = call("read_file", json!({"path": path("a.md")}));
-    succeeds(agent.call("Codex", reads).await);
+    let file = stage.folder.path().join("elsewhere/a.md");
+    succeeds(agent.call("Codex", call("read_file", json!({"path": file}))).await);
+    stage
+  }
+}
+
+#[tokio::test]
+async fn script_is_told_nothing_of_what_only_an_agent_was_let_into_without_a_yes_whatever_it_tries() {
+  for (waits_for_plan, through_a_link) in [(false, false), (false, true), (true, false), (true, true)] {
+    let stage = Stage::with_an_agent_elsewhere(EVERYTHING, Mode::Write).await;
+    let folder = match through_a_link {
+      true => PathBuf::from("far"),
+      false => stage.folder.path().join("elsewhere"),
+    };
+    let path = |name: &str| folder.join(name).to_str().unwrap().to_owned();
     stage.desk.approval().set_wants_plan(waits_for_plan);
 
     let writes = |name: &str, content: &str| ("write_file", json!({"path": path(name), "content": content}));
@@ -776,6 +790,7 @@ async fn script_is_told_nothing_of_what_only_an_agent_was_let_into_without_a_yes
       searches("a.md"),
       searches("none.md"),
       searches(".env"),
+      ("search", json!({"path": path(""), "pattern": "one"})),
       ("read_file", json!({"path": path("none.md")})),
     ];
     for (calls, asks) in [(&changing[..], !waits_for_plan), (&looking[..], true)] {
@@ -791,6 +806,31 @@ async fn script_is_told_nothing_of_what_only_an_agent_was_let_into_without_a_yes
         answers.push((answer, aside.why_not));
       }
       assert!(answers.iter().all(|answer| *answer == answers[0]), "{answers:?}");
+    }
+  }
+}
+
+#[tokio::test]
+async fn script_finds_nothing_behind_a_link_to_what_it_may_not_read_and_nobody_is_asked() {
+  let some = "project: { read: ['**/*.md', '*.md', '*', '*/*', 'far/**'], write: ['**'] }";
+  let all = [(some, "far"), (some, "out"), (EVERYTHING, "out")];
+  for mode in ALL_MODES {
+    for (uses, link) in all {
+      let stage = Stage::with_an_agent_elsewhere(uses, mode).await;
+      for name in ["", "/a.md", "/none.md", "/bytes.bin"] {
+        let path = format!("{link}{name}");
+        let (answer, aside) = stage.calls("search", json!({"path": path, "pattern": "one"})).await;
+        assert_eq!(
+          (answer.failed, aside.value, aside.why_not),
+          (false, Some(json!([])), None),
+          "{path}"
+        );
+        let (_, aside) = stage.calls("read_file", json!({"path": path})).await;
+        assert_eq!(aside.why_not, Some(WhyNot::NotNamed(NotNamed::Read(path.clone()))));
+        assert_eq!(stage.asked(), 0, "{mode:?} {uses} {path}");
+      }
+      let found = stage.gets("search", json!({"pattern": "one"})).await;
+      assert_eq!(found, json!([{"path": "docs/a.md", "line": 1, "text": "one"}]));
     }
   }
 }
