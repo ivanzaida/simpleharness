@@ -260,6 +260,7 @@ mod tests {
   use super::*;
   use crate::question::Who;
   use crate::tools::path::Workspace;
+  use crate::tools::tool::Actions;
 
   #[derive(Debug, Deserialize)]
   #[serde(deny_unknown_fields)]
@@ -375,6 +376,7 @@ mod tests {
         },
         arguments: &Value::Null,
         workspace: &workspace,
+        actions: &Actions::default(),
         known: &|_| known.map(str::to_owned),
         account: None,
         given_up: &tokio_util::sync::CancellationToken::new(),

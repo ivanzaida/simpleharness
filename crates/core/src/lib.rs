@@ -6,6 +6,7 @@ pub mod commands;
 pub mod conversation;
 pub mod event;
 mod halves;
+pub mod hands;
 pub mod helpers;
 mod here;
 pub mod instructions;

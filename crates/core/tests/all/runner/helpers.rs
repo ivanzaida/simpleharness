@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Now, What};
@@ -19,9 +20,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::{is_quiet, said};
 use super::ends::{begun as asks_and_waits, ends_of_helpers};
+use super::hands::log;
 use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
 use super::{means, project};
+use crate::computer::tool::{did, that_acts_after_a_stop};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
 use crate::support::project::succeeds;
 use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever};
@@ -127,6 +130,34 @@ fn given_to(cast: &Cast, account: &str) -> Vec<String> {
 
 fn turns_of(cast: &Cast, account: &str) -> usize {
   cast.given().iter().filter(|given| given.account == account).count()
+}
+
+#[test]
+fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
+  let (folder, cast) = (tempfile::tempdir().unwrap(), Cast::default());
+  let (new, mut asked) = that_acts_after_a_stop();
+  let means = Means {
+    more_tools: vec![new],
+    ..means(Arc::new(cast.clone()))
+  };
+  near_in(folder.path(), means, async |near| {
+    let mut set = set(near).await;
+    let chat = set.begin().await;
+    let acts = async move |stage: Stage| {
+      stage
+        .uses("computer", json!({"code": "1", "description": "a test"}))
+        .await;
+    };
+    cast.plays(CODEX, scene(acts));
+    cast.plays(CLAUDE, hands_out(vec![order("winter", true)]));
+    set.one.say(chat, CLAUDE, "go").await;
+    soon(asked.recv()).await.unwrap();
+    set.one.done(Ask::StopAll).await;
+    let calls = fs::read_to_string(log(near, chat)).unwrap();
+    let calls = calls.lines().map(|line| serde_json::from_str::<Record>(line).unwrap());
+    let is_over = |call: Record| call.tool == "computer" && call.actions == [did("press 2"), did("press 3")];
+    assert_eq!(calls.map(is_over).filter(|is_over| *is_over).count(), 1);
+  });
 }
 
 #[test]
