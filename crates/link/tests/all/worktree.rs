@@ -122,7 +122,14 @@ fn worktree_and_all_that_is_said_of_it_arrive_whole() {
     ),
     (Stage::Made, Stand::Gone, Some(Busy::Commands(2))),
     (Stage::Made, Stand::Replaced, None),
-    (Stage::Made, Stand::Forgotten, None),
+    (Stage::Made, Stand::Forgotten { unseen: None }, None),
+    (
+      Stage::Made,
+      Stand::Forgotten {
+        unseen: Some("a1b2".into()),
+      },
+      None,
+    ),
     (Stage::Made, Stand::Unknown(Obstacle::GitNotInstalled), None),
     (Stage::Removed, Stand::Gone, None),
   ];

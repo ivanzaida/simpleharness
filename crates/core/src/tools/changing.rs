@@ -14,8 +14,8 @@ struct Folder {
   door: Weak<Door<()>>,
 }
 
-/// The same for all who work in this folder, by whichever name. A folder in another one is a place of its own: a worktree lies
-/// in its project, and the two do not wait for each other. `folder` has to be as the disk spells it.
+/// A folder in another one is a place of its own: a worktree lies in its project, and the two do not wait for each other. `folder`
+/// has to be as the disk spells it.
 pub(super) fn door_of(folder: &Path) -> Arc<Door<()>> {
   let (identity, in_small_letters) = (Identity::of(folder), plain(folder).to_lowercase());
   let mut folders = FOLDERS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -35,7 +35,6 @@ pub(super) fn door_of(folder: &Path) -> Arc<Door<()>> {
   door
 }
 
-/// Held by a call that may change files until it is over.
 pub(super) struct Changing {
   _in_chat: OwnedMutexGuard<()>,
   in_folder: Option<OwnedMutexGuard<()>>,

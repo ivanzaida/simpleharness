@@ -43,7 +43,7 @@ pub fn place(project: &Path) -> Result<PathBuf, GitError> {
   Ok(plain(&place).into())
 }
 
-/// `None` if there is something of this name. Of two who want it at the same moment one gets it.
+/// Of two who want it at the same moment one gets it.
 pub fn reserve(place: &Path, name: &str) -> Result<Option<PathBuf>, GitError> {
   let folder = place.join(name);
   match fs::create_dir(&folder) {
@@ -53,7 +53,6 @@ pub fn reserve(place: &Path, name: &str) -> Result<Option<PathBuf>, GitError> {
   }
 }
 
-/// Git then leaves the worktrees out of the project, without a file of the project that says so.
 pub fn leave_out(common: &Path) -> Result<(), GitError> {
   let folder = common.join("info");
   let file = folder.join("exclude");

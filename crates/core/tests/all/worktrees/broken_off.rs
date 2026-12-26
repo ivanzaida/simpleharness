@@ -50,6 +50,9 @@ fn git_status(_: &Desk, row: &Row) -> String {
 async fn worktree_whose_making_is_stopped_leaves_nothing() {
   for word in ["update-ref", "add", "reset"] {
     let mut desk = Desk::new().await;
+    // No branch has the commit from which it begins.
+    git(&desk.project, &["checkout", "--quiet", "--detach"]);
+    commit(&desk.project, &[("a.txt", "two\n")]);
     let (id, chat) = desk.wanted().await.unwrap();
     let (reached, then) = waits_for_ever(desk.folder.path());
     let git = stand_in(desk.folder.path(), word, &then, true);
@@ -76,26 +79,69 @@ async fn worktree_on_a_full_disk_is_none_at_all() {
   let mut desk = Desk::new().await;
   let (id, chat) = desk.wanted().await.unwrap();
   let then = "echo fatal: sha1 file 'index.lock' write error: No space left on device 1>&2\r\nexit /b 128";
-  let git = stand_in(desk.folder.path(), "reset", then, true);
-  desk.again(Some(git)).await;
+  let full = stand_in(desk.folder.path(), "reset", then, true);
+  desk.again(Some(full)).await;
   let refused = desk.makes(id, "One", chat).await.unwrap_err();
   assert!(matches!(refused, WorktreeError::Git(GitError::DiskFull)), "{refused:?}");
   desk.is_as_before();
 
-  // The same when one is made again: its branch is not one of ours to remove.
+  // The same when one is made again, whether its branch is there, is gone or is in use where somebody has moved it to.
   desk.again(None).await;
   let row = desk.makes(id, "One", chat).await.unwrap();
-  desk.remove(id).await.unwrap();
-  git_branch(&desk, "one");
-  let git = stand_in(desk.folder.path(), "reset", then, true);
-  desk.again(Some(git)).await;
-  assert!(desk.restore(id).await.is_err());
-  desk.again(None).await;
-  assert_eq!(desk.restore(id).await.unwrap().top, row.top);
+  let made = commit(top(&row), &[("one.txt", "1\n")]);
+  let moved = desk.folder.path().join("moved");
+  for (is_moved, branches, name) in [
+    (false, &["main", "one"][..], "one"),
+    (false, &["main"], "one"),
+    (true, &["main", "one"], "one-2"),
+  ] {
+    desk.contents(id).await;
+    match is_moved {
+      true => _ = git(&desk.project, &["worktree", "move", &row.top, moved.to_str().unwrap()]),
+      false => _ = desk.remove(id).await.unwrap(),
+    }
+    if branches.len() == 1 {
+      git(&desk.project, &["branch", "--quiet", "--delete", "--force", "one"]);
+    }
+    for _ in 0..2 {
+      let full = stand_in(desk.folder.path(), "reset", then, true);
+      desk.again(Some(full)).await;
+      assert!(desk.restore(id).await.is_err());
+      assert_eq!(desk.branches(), branches);
+    }
+    desk.again(None).await;
+    let again = desk.restore(id).await.unwrap();
+    assert_eq!(
+      (&*again.branch, git(top(&again), &["rev-parse", "HEAD"])),
+      (name, made.clone())
+    );
+  }
 }
 
-fn git_branch(desk: &Desk, name: &str) {
-  git(&desk.project, &["branch", "--force", name, "main"]);
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_whose_making_was_cut_off_goes_also_without_its_project() {
+  for is_folder_gone in [true, false] {
+    let mut desk = Desk::new().await;
+    let (id, chat) = desk.wanted().await.unwrap();
+    let (reached, then) = waits_for_ever(desk.folder.path());
+    let git = stand_in(desk.folder.path(), "add", &then, true);
+    desk.again(Some(git)).await;
+    let worktrees = desk.worktrees.clone();
+    let making = tokio::spawn(async move { worktrees.make(id, "One", chat, &CancellationToken::new()).await });
+    is_there(&reached).await;
+    making.abort();
+    assert!(making.await.unwrap_err().is_cancelled());
+    let gone = match is_folder_gone {
+      true => desk.project.clone(),
+      false => desk.project.join(".git"),
+    };
+    fs::rename(gone, desk.folder.path().join("elsewhere")).unwrap();
+    desk.again(None).await;
+    desk.worktrees.finish().await;
+    assert_eq!(desk.row(id).await.stage, Stage::Making);
+    assert_eq!(desk.worktrees.remove(id, "").await.unwrap(), Vec::<String>::new());
+    assert_eq!(desk.row(id).await.stage, Stage::Wanted);
+  }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -113,7 +159,6 @@ async fn save(store: &Arc<Store>, row: Row) {
   store.write(move |change| table::save(change, &row)).await.unwrap();
 }
 
-/// What is on the disk and in the database after each step of removing, as the program would have left it.
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_whose_removing_a_crash_has_cut_off_is_whole_or_gone() {
   for step in 0..4 {

@@ -171,7 +171,6 @@ impl Answerer {
   }
 }
 
-/// What the chat is called once this is its first message.
 pub fn title(message: &Message) -> String {
   database::title(&message.text, message.command.as_ref())
 }
@@ -210,7 +209,6 @@ impl Chats {
     self.begin_in(project, mode, None).await
   }
 
-  /// The worktree is made later.
   pub async fn begin_in(&self, project: &str, mode: Mode, worktree: Option<Row>) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let found = Found {
@@ -277,7 +275,6 @@ impl Chats {
     put_away.await.map(drop)
   }
 
-  /// Tells the list that something of it has changed which is saved already.
   pub fn mark(&self, id: ChatId) {
     self.list.mark(id);
   }
@@ -459,7 +456,7 @@ impl Chat {
     self.shared.wait(message, by, place).await
   }
 
-  /// Like [`Self::wait`] and also if nobody works. Somebody has to send it then, as after [`Self::follows`].
+  /// Also if nobody works. Somebody has to send it then, as after [`Self::follows`].
   pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
     self.shared.wait_first(message, by, place).await
   }

@@ -9,19 +9,20 @@ pub(crate) const TABLES: &str = "
     project TEXT NOT NULL,
     -- wanted, making, made, removing, removed, or left: a folder that nobody works in any more and that only has to go.
     stage TEXT NOT NULL,
-    -- The folder of the worktree, and the one of the project in it, with slashes. The second is empty if the project is all of
-    -- its repository.
     top TEXT NOT NULL DEFAULT '',
+    -- Empty if the project is all of its repository, else its folder there, with slashes.
     below TEXT NOT NULL DEFAULT '',
     branch TEXT NOT NULL DEFAULT '',
+    -- Is in the log of the branch if we have made it, and goes with it when it is renamed. Empty for one that is not ours: that is
+    -- never removed.
+    branch_mark TEXT NOT NULL DEFAULT '',
     -- Where it began. Until it is made, the commit is what was asked for.
     from_branch TEXT,
     began TEXT NOT NULL,
-    -- The commit that it was at when somebody last looked. Empty until it was made once.
+    -- The commit that it is made at, or was at when somebody last looked. Empty until it was made once.
     last TEXT NOT NULL DEFAULT '',
     -- Is in a file in its part of .git too, for another program can make one of the same name.
     mark TEXT NOT NULL DEFAULT '',
-    -- Where its folder is on its way out.
     aside TEXT NOT NULL DEFAULT ''
   ) STRICT;
 
@@ -29,7 +30,6 @@ pub(crate) const TABLES: &str = "
   CREATE INDEX chats_of_worktree ON chats (worktree);
 ";
 
-/// For a query that has `worktrees` beside `chats`.
 pub(crate) const COLUMNS: &str = "worktrees.id, worktrees.stage, worktrees.top, worktrees.below, worktrees.branch, \
                                   worktrees.from_branch, worktrees.began";
 
@@ -83,6 +83,7 @@ pub struct Row {
   pub top: String,
   pub below: String,
   pub branch: String,
+  pub branch_mark: String,
   pub from_branch: Option<String>,
   pub began: String,
   pub last: String,
@@ -128,7 +129,6 @@ fn shown(
   }
 }
 
-/// Of the [`COLUMNS`], from this one on.
 pub(crate) fn listed(row: &Columns, first: usize) -> rusqlite::Result<Option<Worktree>> {
   let Some(id) = row.get::<_, Option<i64>>(first)? else {
     return Ok(None);
@@ -145,7 +145,8 @@ pub(crate) fn listed(row: &Columns, first: usize) -> rusqlite::Result<Option<Wor
   )))
 }
 
-const ALL: &str = "SELECT id, project, stage, top, below, branch, from_branch, began, last, mark, aside FROM worktrees";
+const ALL: &str = "SELECT id, project, stage, top, below, branch, from_branch, began, last, mark, aside, branch_mark
+                   FROM worktrees";
 
 fn row(row: &Columns) -> rusqlite::Result<Row> {
   Ok(Row {
@@ -160,6 +161,7 @@ fn row(row: &Columns) -> rusqlite::Result<Row> {
     last: row.get(8)?,
     mark: row.get(9)?,
     aside: row.get(10)?,
+    branch_mark: row.get(11)?,
   })
 }
 
@@ -169,7 +171,6 @@ pub fn find(look: &Connection, id: WorktreeId) -> rusqlite::Result<Option<Row>> 
     .optional()
 }
 
-/// Those with which the runner before this one was not done.
 pub fn unfinished(look: &Connection) -> rusqlite::Result<Vec<Row>> {
   let mut find = look.prepare(&format!("{ALL} WHERE stage IN ('making', 'removing', 'left')"))?;
   find.query_map([], row)?.collect()
@@ -189,8 +190,9 @@ pub fn project_of(look: &Connection, folder: &str) -> rusqlite::Result<Option<St
 }
 
 pub(crate) fn add(change: &Transaction, new: &Row) -> rusqlite::Result<WorktreeId> {
-  let add = "INSERT INTO worktrees (project, stage, top, below, branch, from_branch, began, last, mark, aside)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  let add =
+    "INSERT INTO worktrees (project, stage, top, below, branch, from_branch, began, last, mark, aside, branch_mark)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
   change.execute(
     add,
     params![
@@ -203,7 +205,8 @@ pub(crate) fn add(change: &Transaction, new: &Row) -> rusqlite::Result<WorktreeI
       new.began,
       new.last,
       new.mark,
-      new.aside
+      new.aside,
+      new.branch_mark
     ],
   )?;
   Ok(change.last_insert_rowid() as u64)
@@ -211,7 +214,7 @@ pub(crate) fn add(change: &Transaction, new: &Row) -> rusqlite::Result<WorktreeI
 
 pub fn save(change: &Transaction, new: &Row) -> rusqlite::Result<()> {
   let save = "UPDATE worktrees SET stage = ?, top = ?, below = ?, branch = ?, from_branch = ?, began = ?, last = ?,
-              mark = ?, aside = ? WHERE id = ?";
+              mark = ?, aside = ?, branch_mark = ? WHERE id = ?";
   change.execute(
     save,
     params![
@@ -224,15 +227,20 @@ pub fn save(change: &Transaction, new: &Row) -> rusqlite::Result<()> {
       new.last,
       new.mark,
       new.aside,
+      new.branch_mark,
       sql(new.id)
     ],
   )?;
   Ok(())
 }
 
-pub fn remember(change: &Transaction, id: WorktreeId, branch: &str, last: &str) -> rusqlite::Result<()> {
-  let remember = "UPDATE worktrees SET branch = ?, last = ? WHERE id = ?";
-  change.execute(remember, params![branch, last, sql(id)])?;
+/// The rest may be another one by now, for whoever only looks holds nobody up.
+pub fn remember(change: &Transaction, new: &Row) -> rusqlite::Result<()> {
+  let remember = "UPDATE worktrees SET branch = ?, branch_mark = ?, last = ? WHERE id = ? AND mark = ?";
+  change.execute(
+    remember,
+    params![new.branch, new.branch_mark, new.last, sql(new.id), new.mark],
+  )?;
   Ok(())
 }
 
@@ -241,7 +249,6 @@ pub fn forget(change: &Transaction, id: WorktreeId) -> rusqlite::Result<()> {
   Ok(())
 }
 
-/// Those of which nothing is on the disk and that no chat has.
 pub fn forget_unused(change: &Transaction) -> rusqlite::Result<()> {
   change.execute(
     "DELETE FROM worktrees WHERE stage IN ('wanted', 'removed')

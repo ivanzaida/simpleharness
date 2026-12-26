@@ -34,9 +34,11 @@ A path that gets longer than git allows takes back what was made; `core.longpath
 - Rules, skills and commands of the project are those that are committed in the worktree.
 - Changes and commands wait for each other by folder: two chats in one folder take turns, whatever name each has for it, and a chat in a
   worktree waits for none of them. While one waits for your answer it holds up only its own chat.
-- "Undo", and going back with files, puts back files in the worktree and nowhere else, so not in a trusted folder either.
+- "Undo", and going back with files, puts back files in the worktree and nowhere else, so not in a trusted folder either. Once the
+  worktree is gone, all files stay: that of another chat can lie in the same folder by then.
 - A chat that begins from another one works in the same worktree.
-- Agents commit and merge with git by themselves, as anywhere.
+- Agents commit and merge with git by themselves, as anywhere. If one gives the branch another name, or deletes it and goes on with
+  another branch, the worktree goes on with that.
 - Once its folder or the file `.git` in it is gone, no tool changes anything there: git would take what is in it for a part of the
   project around it.
 
@@ -47,8 +49,10 @@ Nothing goes by itself, also not when a chat is archived. "Remove worktree", and
 - **Named is** each file that is not committed. So are files that git was told to look away from, with `--assume-unchanged` or
   `--skip-worktree`, and a submodule that was fetched there: its commits may be nowhere else, and nobody looks into it.
 - **What git ignores** goes too, and is told apart, for git does not count it as a change.
-- The yes holds for what was named. If something has been added since, nothing is removed and the question comes again.
-- The branch goes only if another one has all of it. If the agent was at no branch, as in the middle of a rebase, commits that no branch
+- The yes holds for what was named, what git ignores included. If something has been added since, nothing is removed and the question
+  comes again.
+- The branch goes only if another one has all of it, and only the one that was made for the worktree, whatever it is called by then. One
+  that was there before, or that an agent has made, stays. If the agent was at no branch, as in the middle of a rebase, commits that no branch
   has get one, `<name>-2`.
 - It is not removed while an agent or a command works in it, while another program has something open there, and while another worktree
   lies in it. Then nothing of it is removed, not a half.
@@ -57,8 +61,11 @@ Nothing goes by itself, also not when a chat is archived. "Remove worktree", and
 
 If the folder has gone some other way, the chat can still be read, and "Restore" makes it again from its branch, with the commits but
 without what was not committed. If the branch is in use somewhere else by then, because somebody has moved the worktree, the new one
-gets a branch of its own from the same commit. If something else lies in its place, that stays and the new one lies beside it. If only
-git has forgotten the folder, as after a `git worktree prune` in Linux on the same disk, it is connected again with all that is in it.
+gets a branch of its own from the same commit. The same if its branch is gone and somebody else has made one of that name: then it goes
+on from its last commit. If something else lies in its place, that stays and the new one lies beside it. If only git has forgotten the
+folder, as after a `git worktree prune` in Linux on the same disk, it is connected again with all that is in it. Until then it is not
+removed, for nobody can say what in it is not committed. If it cannot be connected either, because the repository of the project was
+deleted or made anew, it goes unseen once you say so.
 
 After a crash the next start takes back what was only half made, and finishes what was being removed.
 
@@ -70,7 +77,8 @@ A repository can come from a stranger, and git runs much of what is written in o
   editor and no helper for passwords. That goes for those in your own settings as well;
 - fetches nothing: if the repository was cloned without a part of its files, the app says so;
 - goes to no network share outside the project, for Windows would send your sign-in there. So before each question the runner looks through
-  `.git` itself: links, `commondir`, `alternates`, the other worktrees, and what the settings include or name;
+  `.git` itself: links, `commondir`, `alternates`, the other worktrees, and what the settings include or name. Submodules that were
+  fetched are kept from git, for it asks each what it is at;
 - does not change what git trusts.
 
 What agents run is another matter: that goes through the [approval](tools/approval.md).
