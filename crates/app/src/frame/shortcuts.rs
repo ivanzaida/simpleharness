@@ -6,7 +6,7 @@ use lurq::components::Column;
 use simpleharness_ui::keys::Listening;
 
 use crate::desk::Desk;
-use crate::place::{Dialog, Page, Place};
+use crate::place::{Dialog, Page, Pane, Place};
 
 pub const NEW_CHAT: &str = "Ctrl+N";
 pub const SEARCH: &str = "Ctrl+K";
@@ -40,6 +40,10 @@ impl Shortcuts {
         }
       }),
     ];
+    listening.push({
+      let desk = desk.clone();
+      desk.keys.clone().listen("F6", move || leads_into_the_browser(&desk))
+    });
     // lurq goes back with these by itself, also from behind a menu. Here one hears whether they were for the page.
     listening.extend(STEPS.map(|key| {
       let is_for_the_page = is_for_the_page.clone();
@@ -69,6 +73,16 @@ impl Shortcuts {
     };
     window.on_history_back(steps()).on_history_forward(steps())
   }
+}
+
+fn leads_into_the_browser(desk: &Desk) -> bool {
+  let is_on_page = !matches!(desk.places.now().get_untracked(), Place::Settings(_));
+  let is_shown = is_on_page && desk.side.is_open(&Pane::Browser);
+  if is_shown {
+    let chat = desk.known.shown().get_untracked();
+    desk.pages.of(&chat).leads_the_keyboard_to_the_page();
+  }
+  is_shown
 }
 
 pub fn search(desk: &Desk) {

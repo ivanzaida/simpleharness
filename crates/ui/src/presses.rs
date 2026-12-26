@@ -124,6 +124,10 @@ impl Presses {
     self.0.clock.get_or_init(|| clock.clone());
   }
 
+  pub(crate) fn passed(&self) -> Duration {
+    self.0.clock.get().map_or(Duration::MAX, Clock::passed)
+  }
+
   pub(crate) fn pointer_goes_down(&self, event: &MouseEvent) {
     let Some(clock) = self.0.clock.get() else {
       return;

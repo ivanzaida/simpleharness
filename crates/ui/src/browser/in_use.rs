@@ -3,22 +3,17 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::KeyboardEvent;
-use lurq::app::theme::ShadowStyle;
-use lurq::components::{Column, Row, Text};
+use lurq::components::Text;
 use lurq::core::ElementRef;
-use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::ui::ButtonSize;
 use simpleharness_link::visible::written_out;
 
-use super::ALL;
-use crate::controls::{edge, main, quiet};
+use super::small_box::{buttons, card, over_the_page};
+use crate::controls::{main, quiet};
 use crate::i18n::Words;
 use crate::keys::Keys;
-use crate::theme::{Radius, Shade, Space, Type};
-
-const WIDEST: f32 = 360.0;
+use crate::theme::{Space, Type};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Uses {
@@ -99,33 +94,10 @@ impl Component for Asks {
         }
       }
     };
-    let card = Column::new()
-      .id("browser-in-use")
-      .max_width(WIDEST)
-      .padding(Space::Lg)
-      .spacing(Space::Md)
-      .rounded(Radius::Xl)
-      .background(Shade::Raised)
-      .border(edge(Shade::Edge))
-      .box_shadow(ShadowStyle::Md)
-      .describe("a11y_role", "alertdialog")
-      .describe("a11y_name", says.clone())
+    let card = card("browser-in-use", says.clone())
       .on_key_down(on_key)
       .child(Text::new(&says).variant(Type::Label.wrapped()))
-      .child(
-        Row::new()
-          .width(ALL)
-          .spacing(Space::Sm)
-          .justify(Justify::End)
-          .child(close)
-          .child(keep),
-      );
-    Column::new()
-      .absolute(0.0, 0.0, ALL, ALL)
-      .padding(Space::Lg)
-      .align_items(Alignment::Center)
-      .justify(Justify::Center)
-      .background(Shade::Scrim)
-      .child(card)
+      .child(buttons([close, keep].map(Element::from)));
+    over_the_page().padding(Space::Lg).child(card)
   }
 }

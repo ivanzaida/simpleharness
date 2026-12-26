@@ -92,6 +92,7 @@ impl Component for Floats {
       None => menu.placement.unwrap_or(Placement::BottomStart),
     };
     let leaves_focus = menu.leaves_focus;
+    let lets_presses_by = leaves_focus || menu.lets_presses_by;
     let offset = menu.offset.unwrap_or(Offset {
       // One over another menu is flush with its edge, which is beside the button by what the menu has around its lines.
       beyond: if self.is_in_menu { GAP } else { 0.0 },
@@ -109,7 +110,10 @@ impl Component for Floats {
       if handle.was_closed_with_esc() && handle.is_pressed.swap(false, Ordering::Relaxed) {
         ctx.focus(&handle.button);
       }
-      return popup(&handle, placement, offset, leaves_focus, Column::new());
+      return popup(&handle, placement, offset, Column::new())
+        .takes_focus(!leaves_focus)
+        .outside_press(presses(lets_presses_by))
+        .switch_on_anchor_press(!lets_presses_by);
     }
     let before = lock(&self.shown_before).replace(menu.page.clone());
     let begins = before.is_none();
@@ -177,7 +181,10 @@ impl Component for Floats {
       .child(Element::component_keyed::<GoesBackWhenClosed>("goes-back", Back(self.back.clone())))
       .child(self.closes(&handle))
       .with_children(hides_the_ring);
-    popup(&handle, placement, offset, leaves_focus, content)
+    popup(&handle, placement, offset, content)
+      .takes_focus(!leaves_focus)
+      .outside_press(presses(lets_presses_by))
+      .switch_on_anchor_press(!lets_presses_by)
   }
 }
 
@@ -366,19 +373,19 @@ fn is_same(one: &ElementRef, other: &ElementRef) -> bool {
   one.focus_signal().id() == other.focus_signal().id()
 }
 
-fn popup(handle: &Handle, placement: Placement, offset: Offset, leaves_focus: bool, content: Column) -> Popup {
+fn presses(are_let_by: bool) -> OutsidePress {
+  match are_let_by {
+    true => OutsidePress::PassThrough,
+    false => OutsidePress::Consume,
+  }
+}
+
+fn popup(handle: &Handle, placement: Placement, offset: Offset, content: Column) -> Popup {
   let popup = Popup::new(handle.button.clone(), content)
     .open(handle.open.clone())
     .placement(placement)
     // By itself a popup of lurq hears no press, only what stands in it does.
-    .hit_test(HitTestBehavior::Auto)
-    .takes_focus(!leaves_focus);
-  let popup = match leaves_focus {
-    true => popup
-      .outside_press(OutsidePress::PassThrough)
-      .switch_on_anchor_press(false),
-    false => popup,
-  };
+    .hit_test(HitTestBehavior::Auto);
   let aside = match placement {
     Placement::TopEnd | Placement::BottomEnd => offset.beyond,
     _ => -offset.beyond,

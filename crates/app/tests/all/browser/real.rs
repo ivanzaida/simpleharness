@@ -1,3 +1,6 @@
+mod keyboard;
+mod moves;
+
 use std::env;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -22,6 +25,7 @@ use crate::support::words;
 
 const PATIENCE: Duration = Duration::from_secs(40);
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
+const A_PAUSE: Duration = Duration::from_millis(500);
 const WAYS: [&str; 3] = ["button", "menu", "address"];
 
 /// Each takes as many programs as a browser does.
@@ -127,6 +131,7 @@ impl<'s> Window<'s> {
   #[track_caller]
   fn presses_once(&mut self, (x, y): (f32, f32), what: &str, holds: impl FnMut(&mut Screen<'s>) -> bool) {
     self.rests();
+    self.screen.wait(A_PAUSE);
     let page = self.screen.bounds("browser-page");
     self.screen.click_at(page.x + x, page.y + y, MouseButton::Left, 1);
     self.until(what, holds);
@@ -208,6 +213,10 @@ fn title(screen: &Screen<'_>) -> String {
   page.map(|page| page.title().get_untracked()).unwrap_or_default()
 }
 
+fn has_something_open(screen: &Screen<'_>) -> bool {
+  front(screen).is_some_and(|page| page.asks().get_untracked().is_some() || page.opens().get_untracked().is_some())
+}
+
 fn front(screen: &Screen<'_>) -> Option<Arc<dyn Page>> {
   let of = of_chat(screen);
   let front = of.front().get_untracked();
@@ -220,15 +229,21 @@ fn of_chat(screen: &Screen<'_>) -> Arc<OfChat> {
   screen.desk.pages.of(&chat)
 }
 
-fn processes_in(folder: &Path) -> usize {
-  let asks = "(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\").CommandLine";
+fn all_processes_in(folder: &Path) -> Vec<String> {
+  let asks = "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
+    ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }";
   let said = Command::new("powershell")
     .args(["-NoProfile", "-NonInteractive", "-Command", asks])
     .output()
     .unwrap();
   let folder = folder.file_name().unwrap().to_str().unwrap().to_owned();
   let said = String::from_utf8_lossy(&said.stdout);
-  said.lines().filter(|line| line.contains(&folder)).count()
+  let own = said.lines().filter(|line| line.contains(&folder));
+  own.map(str::to_owned).collect()
+}
+
+fn processes_in(folder: &Path) -> usize {
+  all_processes_in(folder).len()
 }
 
 #[track_caller]
@@ -346,7 +361,8 @@ fn browser_real_page_comes_once_its_server_runs() {
     window.screen.key("Enter");
   }
   window.until("it is a file", |screen| screen.shows("timetable-2027.pdf"));
-  window.screen.key("Esc");
+  let not_now = window.screen.ids("browser-not-saved-").remove(0);
+  window.screen.click(&not_now);
   window.until("it is said where the page is", |screen| {
     screen.value("browser-address") == format!("{address}/fares")
   });
@@ -605,18 +621,18 @@ fn browser_real_offers_nothing_where_it_has_nothing() {
       "{}",
       window.screen.outline()
     );
-    assert!(!front(&window.screen).unwrap().asks());
+    assert!(!has_something_open(&window.screen));
   }
   presses(&mut window, 300.0, MouseButton::Right);
   assert!(window.screen.shows("Forward"));
   window.has_picture("browser-real-menu");
   window.screen.click_text("Reload");
-  window.until("the menu is closed", |screen| !front(screen).unwrap().asks());
+  window.until("the menu is closed", |screen| !has_something_open(screen));
   window.ends();
 }
 
 #[test]
-fn browser_real_page_that_hangs_leaves_no_key_to_the_window() {
+fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
@@ -627,18 +643,24 @@ fn browser_real_page_that_hangs_leaves_no_key_to_the_window() {
   window
     .screen
     .click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
-  window.until("it hangs", |screen| screen.shows("does not react"));
-  assert!(!window.screen.hears_a_key_on_the_page());
-  window.has_picture("browser-real-hangs");
-  window.screen.key("Esc");
-  window.until("it is waited for", |screen| !screen.shows("does not react"));
+  // The browser only looks whether a page reacts once something is to reach it.
+  window.screen.key("a");
   window.screen.click("message-text");
-  assert!(window.screen.hears_a_key_on_the_page());
-  // While its script goes on, lurq_browser leaves the browser to go on after its last page.
-  window.screen.click("browser-reload");
-  window.until("it is loaded again", |screen| {
-    !front(screen).unwrap().is_stuck() && screen.is_there("browser-reload")
+  let mut written = String::new();
+  window.until("it hangs", |screen| {
+    screen.key("b");
+    written.push('b');
+    screen.shows("The page does not react")
   });
+  window.has_picture("browser-real-hangs");
+  for _ in 0..5 {
+    window.screen.key("c");
+    written.push('c');
+  }
+  assert_eq!(window.screen.value("message-text"), written);
+  window.screen.click("browser-stop-script");
+  window.until("it reacts again", |screen| !screen.is_there("browser-instead"));
+  window.goes_to(&format!("{}/fares", site.address()), "Fares");
   window.ends();
 }
 
@@ -687,39 +709,41 @@ fn browser_real_page_asks_in_our_words() {
   let mut window = Window::on(&stage, &browser);
   window.goes_to(&format!("{}/asks", site.address()), "Import");
   window.rests();
+  let address = site.address();
   for (name, (x, y), says) in [
-    ("alert", (100.0, 96.0), "127.0.0.1 says"),
-    ("confirm", (100.0, 146.0), "Import 128 rows?"),
-    ("prompt", (100.0, 196.0), "What is it called?"),
-    ("list", (100.0, 246.0), "Dagebüll"),
-    ("date", (230.0, 296.0), "December"),
-    ("time", (230.0, 346.0), "Clear"),
-    ("color", (100.0, 396.0), "#4D6BFE"),
-    ("download", (100.0, 496.0), "timetable-2027.pdf"),
+    ("alert", (100.0, 96.0), format!("{address} says")),
+    ("confirm", (100.0, 146.0), "Import 128 rows?".to_owned()),
+    ("prompt", (100.0, 196.0), "What is it called?".to_owned()),
+    ("list", (100.0, 246.0), "Dagebüll".to_owned()),
+    ("date", (230.0, 296.0), "December".to_owned()),
+    ("time", (230.0, 346.0), "Clear".to_owned()),
+    ("color", (100.0, 396.0), "#4D6BFE".to_owned()),
+    ("download", (100.0, 496.0), "timetable-2027.pdf".to_owned()),
   ] {
-    window.presses_once((x, y), name, |screen| screen.outline().contains(says));
+    window.presses_once((x, y), name, |screen| screen.outline().contains(&says));
     window.has_picture(&format!("browser-real-{name}"));
     assert!(!window.screen.hears_a_key_on_the_page(), "{name}");
-    if name == "time" {
-      // In that of lurq nothing has the focus, and so the key is not for it.
-      window.presses_once((x, y), "it is closed", |screen| !screen.shows(says));
-      continue;
+    match name {
+      "download" => {
+        let not_now = window.screen.ids("browser-not-saved-").remove(0);
+        window.screen.click(&not_now);
+      }
+      _ => window.screen.key("Esc"),
     }
-    window.screen.key("Esc");
-    window.until(&format!("{name} is closed"), |screen| !screen.outline().contains(says));
+    window.until(&format!("{name} is closed"), |screen| !screen.outline().contains(&says));
   }
 
   window.screen.click("message-text");
   assert!(window.screen.hears_a_key_on_the_page(), "nothing is open any more");
 
   let where_am_i = (100.0, 446.0);
-  let asks = "To know where you are";
+  let asks = "This page wants to know where you are.";
   window.presses_once(where_am_i, "it asks", |screen| screen.shows(asks));
   window.has_picture("browser-real-permission");
   window.screen.key("Enter");
   window.is_called("Refused 1");
   window.presses_once(where_am_i, "it asks again", |screen| screen.shows(asks));
-  for key in ["Shift+Tab", "Space", "Tab", "Enter"] {
+  for key in ["Shift+Tab", "Shift+Tab", "Space", "Tab", "Tab", "Enter"] {
     window.screen.key(key);
   }
   window.is_called("Refused 2");
@@ -729,16 +753,19 @@ fn browser_real_page_asks_in_our_words() {
   assert!(!window.screen.shows(asks));
 
   window.screen.click("browser-address");
-  window.screen.write(&format!("{}/staff", site.address()));
+  window.screen.write(&format!("{address}/staff"));
   window.screen.key("Enter");
-  window.until("it asks who one is", |screen| screen.shows("Sign in to 127.0.0.1"));
+  let asks = format!("{address} wants a name and a password");
+  window.until("it asks who one is", |screen| screen.shows(&asks));
   assert!(!window.screen.is_there("browser-instead"));
   window.has_picture("browser-real-sign-in");
+  window.screen.wait(A_PAUSE);
   window.screen.key("Esc");
   window.is_called("Not for you");
   assert!(!window.screen.is_there("browser-instead"));
   window.screen.click("browser-reload");
-  window.until("it asks again", |screen| screen.shows("Sign in to 127.0.0.1"));
+  window.until("it asks again", |screen| screen.shows(&asks));
+  window.screen.click("browser-asks-name");
   window.screen.write("kim");
   window.screen.key("Tab");
   window.screen.write("ferry");
@@ -772,7 +799,7 @@ fn browser_real_page_is_given_the_file_that_was_chosen() {
   std::fs::write(&file, "7:05").unwrap();
   window.screen.chooses(&asked, &file);
   window.is_called("times.csv");
-  assert!(!front(&window.screen).unwrap().asks());
+  assert!(!has_something_open(&window.screen));
   window.ends();
 }
 
@@ -817,15 +844,13 @@ fn browser_real_asks_about_a_certificate_that_nobody_trusts() {
   let mut window = Window::on(&stage, &browser);
   window.screen.write(&office.address);
   window.screen.key("Enter");
-  let asks = |screen: &mut Screen<'_>| screen.shows("127.0.0.1 cannot prove who it is");
+  let asks = |screen: &mut Screen<'_>| screen.shows("This site cannot prove who it is");
   window.until("it asks", asks);
   window.rests();
   assert!(!window.screen.is_there("browser-instead") && !window.screen.hears_a_key_on_the_page());
   window.has_picture("browser-real-certificate");
-  window.screen.click_text("Details");
-  window.until("it says whose it is", |screen| screen.shows("127.0.0.1 (127.0.0.1)"));
-  window.has_picture("browser-real-certificate-details");
-  window.screen.click_text("Back");
+  assert!(window.screen.shows("It was given to 127.0.0.1 by 127.0.0.1."));
+  window.screen.click("browser-asks-main");
   window.until("the page is not opened", |screen| {
     screen.shows("The page could not be loaded")
   });
@@ -836,7 +861,7 @@ fn browser_real_asks_about_a_certificate_that_nobody_trusts() {
 
   window.screen.click("browser-load-again");
   window.until("it asks again", asks);
-  window.screen.click_text("Open anyway");
+  window.screen.click("browser-asks-other");
   window.is_called("Harbour office");
   assert!(!window.screen.is_there("browser-instead"));
   window.ends();

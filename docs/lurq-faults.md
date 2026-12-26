@@ -197,6 +197,26 @@ assert_eq!(value.get_untracked(), "X"); // today "Xworld"
 
 Mend: let a press that brings the focus to such a field begin no drag until the pointer has moved a few pixels.
 
+### Enter with Ctrl or Shift takes the focus out of a field of one line
+
+Where Enter alone means something, such as "open" in an address, the handler of the field takes it. Ctrl+Enter it leaves to the
+window, and lurq then takes the focus out of the field: the next letters go nowhere, and the next Ctrl+Enter is for whatever
+hears it in the window. The focus should stay for each Enter that no form is sent with.
+
+Where: `blur_focused_text_input_on_key` in `src/app/runtime.rs:7112` asks for the key and not for what is held with it.
+
+```rust
+let text = Signal::new(String::new());
+let mut window = Window::of(200, 30, move |_| {
+  TextInput::new(text.clone()).single_line().id("field").width(200.0).height(30.0).into()
+});
+window.click_at(40.0, 15.0);
+window.tree.key_down("Enter".into(), "Enter".into(), false, true, false);
+assert!(window.tree.focused_element().is_some()); // today None
+```
+
+Mend: only for Enter alone.
+
 ### A memo can keep an old result for good
 
 When two threads write two signals that one memo reads, the slower computation may end last and put its old result over
@@ -1158,10 +1178,148 @@ Where: `src/app/winit_shell.rs:177`; lurq asks for monitors only for itself (`sr
 
 Mend: a list of monitors with their places and scales, or a `with_position` that keeps the window on a screen.
 
+### A press of the right button or the wheel leaves the focus where it was
+
+A field that is pressed with the right button gets no focus, while in Windows it does. Whoever pastes into it with a menu, or
+goes on writing, does so in the field that had the focus before.
+
+Where: `src/app/runtime.rs:6462` looks for what takes the focus only where `is_left_down` holds.
+
+```rust
+let text = Signal::new(String::new());
+let mut window = Window::of(200, 30, move |_| {
+  TextInput::new(text.clone()).id("field").width(200.0).height(30.0).into()
+});
+window.tree.mouse_down(40.0, 15.0, MouseButton::Right);
+assert!(window.tree.focused_element().is_some()); // today None
+```
+
+Mend: the focus for each button, as with the left one.
+
 ### Two descriptions stand at the wrong functions
 
 What `with_start_without_focus` does is written over `with_orientations` (`src/app/winit_shell.rs:291-296`), and what
 `request_close` does over `haptic` (`src/app/window/handle.rs:73-75`). Both functions they belong to have none.
+
+## In the pane of the browser
+
+Files and lines are those of the crates `lurq_browser` and `lurq_browser_engine` 0.87.0. In the examples `page` is a `WebPage` at a
+site of the test, shown by a `WebView` in a window past every screen, as in `tests/over.rs` of the crate, with a field `beside`
+next to it. `wait` lets the window run on for a moment.
+
+### What a page asks takes the keyboard out of the rest of the window
+
+A `prompt` or a sign-in of HTTP comes up as a dialog over the whole window and takes the focus, also in the middle of a sentence in
+another field: the rest of it stands in the dialog, and Enter sends it to the site. A list and a picker do the same with
+`showPicker()`, up to five seconds after a press in the page. While one of them is open, the first press beside it only closes it,
+and the focus goes back to the page. simpleharness answers these requests itself and is no longer hit by it, but for one that an
+app cannot take over: that a page does not react is always said in such a dialog.
+
+Where: `MessageBox` and `Dialog` in `src/over/question.rs:381` and `:447`, `src/over/rest.rs:62`; `.takes_focus(true)` without
+`OutsidePress::PassThrough` in `src/over/list.rs:64` and `src/over/picker.rs:154`.
+
+```rust
+window.press("beside");
+page.eval("setTimeout(() => prompt('Your name?'), 300); 1").wait().unwrap();
+for _ in 0..12 {
+  window.key("d");
+  wait(100);
+}
+assert_eq!(window.value("beside"), "dddddddddddd"); // today "dddd", and the others stand in the dialog
+```
+
+Mend: draw them over the page and not over the window, give them the focus only while the page has it, let the first press beside
+a list or a picker through, and a way to switch off what is said of a page that hangs.
+
+### A page is not told that the keyboard has left it
+
+`WebView` tells the page nothing as it loses the focus. The text cursor of the page blinks on beside that of the field in which one
+writes, `document.hasFocus()` stays true, and what a page closes when it is left stays open. `Emulation.setFocusEmulationEnabled`
+with `false`, which an app can send itself, helps only until the first press in the page: with that press WebView2 gives the page
+the focus on its own, and nothing takes it back.
+
+Where: `has_focus(true)` in `win/plan.rs:216`, and again whenever the page is seen again in `win/alive.rs:285`; `on_blur` in
+`src/view.rs:230` only closes lists.
+
+```rust
+window.press_page(50.0, 20.0); // a field
+window.press("beside");
+wait(200);
+assert_eq!(page.eval("document.hasFocus()").wait(), Ok(json!(false))); // today true
+```
+
+Mend: tell the page in `on_focus` and `on_blur`, and take the focus of WebView2 away as well.
+
+### The size of an open page cannot be changed
+
+`PageOptions::zoom` counts only as the page is opened. Ctrl with the wheel changes the size, for WebView2 does that by itself, but
+nobody can read it, and no key leads back to 100 percent. No method of the DevTools protocol does it: `Input.dispatchMouseEvent`
+with Ctrl changes nothing, and `Emulation.setPageScaleFactor` only magnifies, so that the page no longer fits.
+
+Where: `SetZoomFactor` in `win/plan.rs:179` is the only call.
+
+```rust
+let ctrl = Modifiers { ctrl: true, ..Default::default() };
+page.press_key("+", "Equal", ctrl);
+wait(300);
+assert!(page.eval("devicePixelRatio").wait().unwrap().as_f64() > Some(1.0)); // today 1.0
+```
+
+Mend: `WebPage::zoom()`, a signal, and `WebPage::set_zoom(..)`. For want of them Ctrl+0, Ctrl+plus and Ctrl+minus do nothing in
+simpleharness.
+
+### Tab never leaves a page, and nobody is told
+
+At its last stop a page gives the focus back, and WebView2 asks the app with `MoveFocusRequested` where it is to go. Nobody hears
+that, so it begins at the first stop again. Nor can the app lead into a page from one of its ends, as `MoveFocus` with
+`NEXT` and `PREVIOUS` would.
+
+simpleharness asks the page itself, after each Tab, whether it still has the focus. That is right for most pages, but one can answer
+as it likes, and at the end of a frame the answer can come too late: then Tab goes round once more.
+
+Where: neither is called anywhere in `lurq_browser_engine`.
+
+```rust
+// Three buttons, and the focus is on the last.
+window.key("Tab");
+wait(200);
+assert_eq!(page.eval("document.activeElement.id").wait(), Ok(json!(""))); // today the first button
+```
+
+Mend: a signal or a request for it, and a way to enter a page from either end.
+
+### The keyboard alone gives a page the rights of a press
+
+Whenever a page gets the focus, and after each key, `WebView` asks it where its caret is, and does so as if a person had pressed
+something. The page may then do what a browser allows only after a press: open a window, which comes with `by_person: true`, or a
+picker. An address that is typed is enough, for the focus goes to its page.
+
+Where: `Page::caret` in `win/page.rs:192` goes through `evaluate` in `win/hosted.rs:114`, which has `"userGesture": true`.
+
+```rust
+page.go(&site); // setTimeout(() => document.title = open('about:blank') ? 'opened' : 'refused', 3000)
+window.focus_the_page_with_a_key();
+wait(3500);
+assert_eq!(page.title().get(), "refused"); // today "opened"
+```
+
+Mend: ask for the caret without it.
+
+### A frame of another site has the theme of Windows
+
+A page can be told the theme of the app with `Emulation.setEmulatedMedia`, but a frame in it that is of another site runs in a
+process of its own and hears nothing of it. With a light app in a dark Windows such a frame is dark.
+
+Where: `WebPage::cdp` speaks only to the page itself; `PreferredColorScheme` of the profile of WebView2, which holds for all, is not
+set in `win/profile.rs`.
+
+```rust
+let light = json!({ "features": [{ "name": "prefers-color-scheme", "value": "light" }] });
+page.cdp("Emulation.setEmulatedMedia", light).wait().unwrap();
+assert_eq!(dark_in_the_frame(&page), false); // today true, where Windows is dark
+```
+
+Mend: the scheme as a value of `Profile` or `EngineOptions` that can be changed while pages are open.
 
 ## Meant so, or no fault
 
