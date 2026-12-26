@@ -19,6 +19,9 @@ pub trait Commands: Send + Sync + 'static {
   /// Called in a memo and for the colours of the text, so it reads no text of ours, and reads its signals each time.
   fn counts(&self, text: &str) -> Option<Counts>;
 
+  /// As in the line of the menu. Called in a render, which renders again with all that is read here.
+  fn why_not(&self, ctx: &mut Ctx, id: &str) -> Option<Arc<str>>;
+
   fn becomes(&self, id: &str) -> Arc<str>;
 
   /// Once one that [`Takes::Stands`] is in the box, or one that [`Takes::Acts`] has gone from it.

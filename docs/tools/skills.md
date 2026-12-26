@@ -112,7 +112,8 @@ is, for a project that you have cloned brings its own, and its file can be opene
 - One that is called like a command of ours, such as `plan`, is in the list behind it and can be picked there. Written by hand the name is
   that of ours. Capitals do not matter then. While ours is not possible, its whole name finds only ours, so that Enter takes no other.
 - If you put a new chat into another project, what you had picked stays only if it is there as well. Otherwise its name counts as if you had
-  written it by hand.
+  written it by hand. While the list of that project cannot be had, your message is not sent and you are told why; it is asked for again when
+  you send it the next time.
 - The skills that you used last stand first. A message that begins with `/` and a name that is no skill goes as it stands.
 - Names and descriptions are shown on one line, without characters that nobody can see. A description is cut after 1,000 characters.
 - At most 1,000 folders and 2,000 files are looked through in each place.

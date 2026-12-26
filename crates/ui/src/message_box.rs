@@ -442,12 +442,17 @@ impl Whole {
       State::CannotSend | State::NotYet | State::OnItsWay => None,
     };
     let (enters, is_locked) = (enters.map(|press| message.on(press)), message.is_locked());
+    let has_menu = message.can_name_files();
     Arc::new(move || {
       let has_something = has_pictures || text.with_untracked(|text| says_something(text));
-      if is_locked || !has_something || naming.has_acted(&text) || !naming.can_go(&text) {
+      if is_locked || !has_something || naming.has_acted(&text) {
         return;
       }
-      enters.iter().for_each(|enters| enters());
+      if naming.can_go(&text) {
+        enters.iter().for_each(|enters| enters());
+      } else if has_menu {
+        naming.says_why_not(&text);
+      }
     })
   }
 
@@ -816,6 +821,8 @@ impl Component for Go {
     }
     let rests = self.after_a_press.is_active() || self.after_its_end.is_active();
     let counted = naming.counted_in_render(&message.text);
+    let why_not = counted.as_ref().filter(|_| sends);
+    let why_not = why_not.and_then(|counted| naming.why_not(ctx, &counted.counts));
     let can_go = counted.as_ref().is_none_or(|counted| counted.can_go);
     let acts = sends && counted.as_ref().is_some_and(Counted::acts);
     let is_ready = acts || message.state == State::Ready;
@@ -849,8 +856,9 @@ impl Component for Go {
       true => button.icon("arrow-up"),
       false => with_a_square(button, Shade::OnStrong),
     };
-    let button = match message.state {
-      State::NoAccount if sends => button.tooltip(tip(&words.t("common.add_account_first"))),
+    let button = match (why_not, message.state) {
+      (Some(why_not), _) => button.tooltip(tip(&why_not)),
+      (None, State::NoAccount) if sends => button.tooltip(tip(&words.t("common.add_account_first"))),
       _ => button,
     };
     // It comes and goes, and is mounted after the one that is always there.
