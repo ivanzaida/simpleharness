@@ -267,12 +267,12 @@ fn drawn(words: &Words, heading: Heading) -> Element {
 
 fn line(command: &Command) -> MenuItem {
   let name = format!("{SIGN}{}", in_one_line(&command.name));
-  let line = item(&name).icon(command.symbol).says(&in_one_line(&command.says));
+  let (line, about) = (item(&name).icon(command.symbol), in_one_line(&command.says));
   match &command.ends {
-    Ends::Nothing => line,
-    Ends::Says(says) => line.detail(&in_one_line(says)),
-    Ends::Named(name) => line.named(&in_one_line(name)),
-    Ends::Keys(keys) => line.shortcut(keys),
-    Ends::WhyNot(why) => line.not_now(&in_one_line(why)),
+    Ends::Nothing => line.says(&about),
+    Ends::Says(says) => line.says(&about).detail(&in_one_line(says)),
+    Ends::Named(name) => line.says(&about).named(&in_one_line(name)),
+    Ends::Keys(keys) => line.says(&about).shortcut(keys),
+    Ends::WhyNot(why) => line.not_now(&about, &in_one_line(why)),
   }
 }
