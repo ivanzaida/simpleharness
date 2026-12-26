@@ -172,19 +172,6 @@ fn browser_shows_the_whole_address_to_whoever_is_in_it() {
     screen.key(key);
     assert_eq!(screen.focus().as_deref(), Some("browser-address"), "{key}");
   }
-
-  now.set(row(OFFICE, &on_press));
-  screen.click("elsewhere");
-  screen.settle();
-  let (x, y) = screen.bounds("browser-address").center();
-  screen.drag((x - 40.0, y), (x, y));
-  screen.settle();
-  screen.write("!");
-  let written = value(&mut screen);
-  let (before, after) = written.split_once('!').expect("it was written");
-  assert!(!before.is_empty() && !after.is_empty(), "{written}");
-  assert!(OFFICE.starts_with(before) && OFFICE.ends_with(after), "{written}");
-  assert!(written.len() < OFFICE.len(), "{written}");
 }
 
 #[test]

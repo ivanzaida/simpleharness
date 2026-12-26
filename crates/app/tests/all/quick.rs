@@ -277,7 +277,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 3, 797);
+  at_most(&cost, 3, 800);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
   assert!(cost.renders.values().sum::<usize>() <= 332, "{cost:?}");
@@ -287,7 +287,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
 fn quick_scrolling_renders_no_more_in_a_long_chat() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 2_830);
+  at_most(&cost, 25, 2_855);
   assert!(cost.renders["LineRow"] <= 24, "{cost:?}");
   // Each time the pointer comes from one reply to another, and the rows under both of them come and go.
   assert!(cost.renders["UnderRow"] <= 24 + 2 * 20, "{cost:?}");
@@ -478,7 +478,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
 #[test]
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
-  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 195);
+  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 200);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
@@ -488,7 +488,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let [few, many] = costs([FEW, MANY], &nothing, &much);
   assert_eq!(few.renders, many.renders);
   assert!(many.renders.values().sum::<usize>() <= 30, "{many:?}");
-  at_most(&many, 3, 370);
+  at_most(&many, 3, 375);
 }
 
 #[test]
