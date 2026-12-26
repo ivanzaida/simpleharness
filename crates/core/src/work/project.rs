@@ -163,9 +163,14 @@ pub async fn find(
   looking(move |_| Ok(lists.find(&letters, &changed))).await
 }
 
-/// A project that is no longer in the settings is known as long as it has chats.
-async fn known(parts: &Parts, project: &str) -> Result<Vec<PathBuf>, Refusal> {
+/// A project that is no longer in the settings is known as long as it has chats, and so is the worktree of one.
+async fn known(parts: &Parts, folder: &str) -> Result<Vec<PathBuf>, Refusal> {
   let settings = parts.settings.now();
+  let of_worktree = match settings.project(folder) {
+    Some(_) => None,
+    None => parts.worktrees.project_of(folder).await?,
+  };
+  let project = of_worktree.as_deref().unwrap_or(folder);
   if settings.project(project).is_none() && parts.chats.list(project).await?.is_empty() {
     return Err(refused(told!("project.unknown", folder = shortened(project))));
   }

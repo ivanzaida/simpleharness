@@ -52,14 +52,16 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 55),
+    ("messages.rs", "Ask", 61),
     ("messages.rs", "News", 15),
-    ("settings.rs", "Change", 23),
+    ("settings.rs", "Change", 24),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
     // The page in which an agent waits for the person is task 101, which takes this line out.
     all.retain(|variant| variant != "PageWaits");
+    // The window of worktrees is task 115, which takes this line out.
+    all.retain(|variant| !variant.contains("Worktree"));
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
     // The settings that ask for these are task 110, which takes this line out.
     all.retain(|variant| !["Scripts", "NewScript", "TakeBackScript"].contains(&&**variant));

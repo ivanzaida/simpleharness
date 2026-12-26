@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::json;
@@ -6,7 +7,7 @@ use crate::project;
 use crate::scene::Scene;
 
 /// For a project in which there is nothing that the agents know how to change.
-const NOTES: &str = "practice.md";
+pub const NOTES: &str = "practice.md";
 
 pub async fn read(scene: &mut Scene<'_>) {
   scene.say("I look around in the project first.").await;
@@ -54,7 +55,7 @@ pub async fn edit(scene: &mut Scene<'_>) {
   scene.say("I read the import first.").await;
   let code = scene.call("read_file", json!({"path": project::CODE})).await;
   if code.failed || !code.text.contains(project::WRONG_LINE) {
-    return take_notes(scene).await;
+    return take_notes(scene, NOTES).await;
   }
   let _ = scene
     .call("search", json!({"pattern": "read_rows", "path": "src"}))
@@ -82,8 +83,8 @@ pub async fn edit(scene: &mut Scene<'_>) {
   scene.say(&said).await;
 }
 
-async fn take_notes(scene: &mut Scene<'_>) {
-  let notes = scene.call("read_file", json!({"path": NOTES})).await;
+pub async fn take_notes(scene: &mut Scene<'_>, path: &str) {
+  let notes = scene.call("read_file", json!({"path": path})).await;
   // Each line comes with its number and a tab.
   let count = |line: &str| {
     line
@@ -98,7 +99,7 @@ async fn take_notes(scene: &mut Scene<'_>) {
   let change = match times {
     Some(times) => {
       let edit = json!({
-        "path": NOTES,
+        "path": path,
         "old_string": format!("Edited {times} times."),
         "new_string": format!("- Round {}: looked at it once more\n\nEdited {} times.", times + 1, times + 1),
       });
@@ -108,15 +109,24 @@ async fn take_notes(scene: &mut Scene<'_>) {
       let content = "# Notes\n\nThis file is for practising, and can be removed.\n\n- Round 1: made this file\n\nEdited \
                      1 times.\n";
       scene
-        .try_to("write_file", json!({"path": NOTES, "content": content}))
+        .try_to("write_file", json!({"path": path, "content": content}))
         .await
     }
   };
   if change.is_some() {
     scene
-      .say(&format!("There is nothing to repair here, so I wrote into `{NOTES}`."))
+      .say(&format!("There is nothing to repair here, so I wrote into `{path}`."))
       .await;
   }
+}
+
+pub async fn of_project(scene: &mut Scene<'_>) {
+  let worktrees = Path::new(".simpleharness").join("worktrees");
+  let place = scene.workspace.ancestors().find(|folder| folder.ends_with(&worktrees));
+  let project = place.and_then(|place| place.ancestors().nth(2));
+  let project = project.unwrap_or(&scene.workspace).to_owned();
+  scene.say("I write into the folder of the project.").await;
+  take_notes(scene, &project.join(NOTES).to_string_lossy()).await;
 }
 
 pub async fn outside(scene: &mut Scene<'_>) {

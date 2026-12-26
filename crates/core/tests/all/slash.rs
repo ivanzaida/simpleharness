@@ -60,6 +60,7 @@ impl Place {
       trusted: self.trusted.clone(),
       data: self.path("data"),
       home: Some(self.path("home")),
+      worktree: None,
     }
   }
 
