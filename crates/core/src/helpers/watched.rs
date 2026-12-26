@@ -139,6 +139,10 @@ impl Tool for WatchedTool {
     self.tool.changes_files()
   }
 
+  fn named_keys(&self, call: &Call) -> Vec<String> {
+    self.tool.named_keys(call)
+  }
+
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     if !self.tool.changes_files() {
       lock(&self.did).planned.remove(call.id);

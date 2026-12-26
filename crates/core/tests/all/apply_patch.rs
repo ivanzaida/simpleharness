@@ -450,6 +450,26 @@ async fn apply_patch_that_changes_nothing_says_so() {
 }
 
 #[tokio::test]
+async fn apply_patch_that_changes_nothing_logs_ordinary_text_that_names_a_keys_file() {
+  let text = "The `.env` holds keys.\n";
+  let project = project(&[("a.txt", text)]).await;
+  let add = "*** Begin Patch\n*** Add File: a.txt\n+The `.env` holds keys.\n*** End Patch";
+  let answer = succeeds(whole(&project, add).await);
+  assert_eq!(answer, "`a.txt` already is as the patch wants it, and stays as it was.");
+  let update =
+    "*** Begin Patch\n*** Update File: a.txt\n@@\n-The `.env` holds keys.\n+The `.env` holds keys.\n*** End Patch";
+  assert_eq!(succeeds(whole(&project, update).await), answer);
+  let log = project.log();
+  assert_eq!(log.len(), 3);
+  assert_eq!(log[1].arguments, json!({"patch": add}));
+  assert_eq!(log[1].answer, answer);
+  assert_eq!(log[2].arguments, json!({"patch": update}));
+  assert_eq!(log[2].answer, answer);
+  let all = fs::read_to_string(project.folder.path().join("log.jsonl")).unwrap();
+  assert!(all.contains("The `.env` holds keys."), "{all}");
+}
+
+#[tokio::test]
 async fn apply_patch_forgives_the_form_like_codex() {
   let lines = "*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+1\n*** End Patch";
   let forms = [
