@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use simpleharness_core::agent::Meanwhile;
+use simpleharness_core::work::room::Gathering;
 use simpleharness_link::woken::{Became, Held, OfTask};
 use tokio_util::task::AbortOnDropHandle;
 
@@ -104,7 +105,9 @@ async fn waking_begins_a_turn_as_the_one_that_started_the_task_was() {
 #[tokio::test]
 async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   let office = Office::new(&[]).await;
-  let (room, mut screen, goes_on) = allowed(&office).await;
+  let (room, mut screen, _goes_on) = allowed(&office).await;
+  let gathering = Gathering::new();
+  room.gathers_through(gathering.clone());
   let go = office.path("go");
   let command = format!(
     "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
@@ -129,9 +132,9 @@ async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   }
   say(&room, "Start them.").await;
   screen.done().await;
-  // The room must not begin to tell of them before they have all ended.
-  drop(goes_on);
+  gathering.arm();
   fs::write(&go, "").unwrap();
+  gathering.entered().await;
   until(|| {
     let list = room.tasks().watch();
     let list = list.borrow();
@@ -139,7 +142,7 @@ async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   })
   .await;
   until(|| !room.tasks().are_about_to_wake()).await;
-  let _goes_on = goes_on_as_in_rooms(&room);
+  gathering.lets_go();
   until(|| told.load(Ordering::SeqCst) == 10).await;
   is_quiet(&room).await;
   assert_eq!(office.cast.given().len(), 2, "one turn tells of all ten");
