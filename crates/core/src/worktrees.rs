@@ -22,13 +22,15 @@ use crate::store::{Store, StoreError};
 use crate::tools::path::{Workspace, plain};
 pub use folder::is_place;
 use git::{Git, GitError};
-use look::{Index, Status};
+use index::Index;
+use look::Status;
 use name::{Taken, numbered};
 use repository::{Repository, blocking};
 use table::{Row, Stage};
 
 mod folder;
 pub mod git;
+mod index;
 mod look;
 mod name;
 mod repository;
@@ -138,8 +140,9 @@ impl Worktrees {
   }
 
   async fn uncommitted(&self, start: &Start) -> Result<u64, GitError> {
-    let index = Index::read(&self.git, &start.repository).await?;
-    let status = Status::read(&self.git, &start.repository, &index, Some(&start.below)).await?;
+    let index = Index::read(&self.git, &start.repository, &start.below).await?;
+    let mut status = Status::read(&self.git, &start.repository, &index, Some(&start.below)).await?;
+    status.uncommitted.extend(index.changed());
     Ok(status.uncommitted.len() as u64)
   }
 
@@ -400,11 +403,8 @@ impl Worktrees {
     }
   }
 
-  /// The log of a branch goes with it when it is renamed, and is gone with it.
-  async fn has_mark(&self, repository: &Repository, branch: &str, mark: &str) -> Result<bool, GitError> {
-    if mark.is_empty() {
-      return Ok(false);
-    }
+  /// The log of a branch goes with it when it is renamed, and is gone with it. The branch has to be there.
+  async fn maker(&self, repository: &Repository, branch: &str, mark: &str) -> Result<Maker, GitError> {
     let branch = format!("refs/heads/{branch}");
     let arguments = [
       "log",
@@ -416,7 +416,17 @@ impl Worktrees {
       "--",
     ];
     let log = self.git.lines(repository, &arguments).await?;
-    Ok(log.iter().any(|line| line.ends_with(mark)))
+    if !mark.is_empty() && log.iter().any(|line| line.ends_with(mark)) {
+      return Ok(Maker::Us);
+    }
+    // Git clears it of what is older than 90 days. If it has, there is a commit before the first one that the log names.
+    let before = format!("{branch}@{{{}}}", log.len());
+    let before = ["rev-parse", "--verify", "--quiet", &before];
+    let is_cut = async || matches!(self.git.found(repository, &before).await, Ok(Some(_)));
+    Ok(match log.is_empty() || is_cut().await {
+      true => Maker::Unknown,
+      false => Maker::SomebodyElse,
+    })
   }
 
   /// `None` also if somebody has made another branch of this name since.
@@ -424,8 +434,21 @@ impl Worktrees {
     let Some(tip) = self.tip(repository, &row.branch).await? else {
       return Ok(None);
     };
-    let is_its = row.branch_mark.is_empty() || self.has_mark(repository, &row.branch, &row.branch_mark).await?;
+    let is_its = row.branch_mark.is_empty()
+      || match self.maker(repository, &row.branch, &row.branch_mark).await? {
+        Maker::Us => true,
+        Maker::Unknown => self.has_in_it(repository, &tip, &row.last).await?,
+        Maker::SomebodyElse => false,
+      };
     Ok(is_its.then_some(tip))
+  }
+
+  async fn has_in_it(&self, repository: &Repository, tip: &str, commit: &str) -> Result<bool, GitError> {
+    let Some(commit) = self.commit(repository, commit).await? else {
+      return Ok(false);
+    };
+    let arguments = ["merge-base", "--is-ancestor", &commit, tip];
+    Ok(self.git.found(repository, &arguments).await?.is_some())
   }
 
   async fn is_in_use(&self, repository: &Repository, branch: &str) -> Result<bool, GitError> {
@@ -493,7 +516,7 @@ impl Worktrees {
     let Some(repository) = repository else { return Ok(()) };
     let made_at = if row.last.is_empty() { &row.began } else { &row.last };
     if self.tip(repository, &row.branch).await?.as_ref() == Some(made_at)
-      && self.has_mark(repository, &row.branch, &row.mark).await?
+      && self.maker(repository, &row.branch, &row.mark).await? == Maker::Us
       && !self.is_in_use(repository, &row.branch).await?
     {
       let branch = format!("refs/heads/{}", row.branch);
@@ -519,9 +542,16 @@ impl Worktrees {
   /// It stays if we have not made it, and as long as somebody else works on it.
   async fn remove_branch(&self, repository: &Repository, row: &Row) -> Result<Commits, WorktreeError> {
     let (git, name) = (&self.git, &row.branch);
-    let Some(tip) = self.own_tip(repository, row).await? else {
+    let Some(tip) = self.tip(repository, name).await? else {
       return Ok(Commits::Elsewhere);
     };
+    let maker = match &*row.branch_mark {
+      "" => Maker::Unknown,
+      mark => self.maker(repository, name, mark).await?,
+    };
+    if maker == Maker::SomebodyElse {
+      return Ok(Commits::Elsewhere);
+    }
     let branch = format!("refs/heads/{name}");
     let arguments = [
       "for-each-ref",
@@ -538,7 +568,7 @@ impl Worktrees {
     let Some((other, at)) = holding.find(|(other, _)| *other != branch) else {
       return Ok(Commits::OnlyThere);
     };
-    if row.branch_mark.is_empty() || self.is_in_use(repository, name).await? {
+    if maker != Maker::Us || self.is_in_use(repository, name).await? {
       return Ok(Commits::Elsewhere);
     }
     // In one go: otherwise two branches that hold the same could each go because of the other.
@@ -598,14 +628,15 @@ impl Worktrees {
   /// with a branch that somebody else has made.
   async fn remember(&self, repository: &Repository, row: &Row, contents: &Contents) -> Result<Row, WorktreeError> {
     let mut new = row.clone();
-    let Some(branch) = contents.branch.clone() else {
+    // A branch without a commit leads to nothing, and the last one still leads to the work.
+    let Some(branch) = contents.branch.clone().filter(|_| !contents.commit.is_empty()) else {
       return Ok(new);
     };
     let is_other = branch != row.branch;
     if is_other && self.tip(repository, &row.branch).await?.is_some() {
       return Ok(new);
     }
-    if !self.has_mark(repository, &branch, &row.branch_mark).await? {
+    if self.maker(repository, &branch, &row.branch_mark).await? == Maker::SomebodyElse {
       new.branch_mark = String::new();
     }
     (new.branch, new.last) = (branch, contents.commit.clone());
@@ -1058,6 +1089,13 @@ struct Wanted {
 struct Onward {
   commit: String,
   on_branch: bool,
+}
+
+#[derive(PartialEq, Eq)]
+enum Maker {
+  Us,
+  Unknown,
+  SomebodyElse,
 }
 
 #[derive(PartialEq, Eq)]

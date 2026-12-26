@@ -17,8 +17,9 @@ use simpleharness_link::project::FolderKind;
 use simpleharness_link::told;
 use tokio::sync::watch;
 use windows_sys::Win32::Storage::FileSystem::{
-  BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
-  GetDriveTypeW, GetFileInformationByHandle, GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
+  BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+  FILE_NAME_NORMALIZED, FileAttributeTagInfo, GetDriveTypeW, GetFileInformationByHandle, GetFileInformationByHandleEx,
+  GetFinalPathNameByHandleW, QueryDosDeviceW, VOLUME_NAME_DOS,
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_Profile, KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
 
@@ -553,6 +554,28 @@ impl Identity {
       folder: number,
     })
   }
+}
+
+/// Git and others go through one as through any folder, and only take a symbolic link for a link. Both are one to Rust.
+pub(crate) fn is_junction(path: &Path) -> bool {
+  /// In windows-sys it is behind a feature that nothing else here needs.
+  const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+  let mut open = File::options();
+  open
+    .access_mode(0)
+    .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+  let Ok(link) = open.open(path) else { return false };
+  let mut found = FILE_ATTRIBUTE_TAG_INFO::default();
+  // SAFETY: the handle is open, and `found` is what the call fills and as long as is said.
+  let is_told = unsafe {
+    GetFileInformationByHandleEx(
+      link.as_raw_handle(),
+      FileAttributeTagInfo,
+      (&raw mut found).cast(),
+      size_of_val(&found) as u32,
+    )
+  } != 0;
+  is_told && found.ReparseTag == IO_REPARSE_TAG_MOUNT_POINT
 }
 
 /// Without the `\\?\` in front.

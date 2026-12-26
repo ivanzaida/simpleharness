@@ -7,6 +7,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Contents, Names, Unfiltered};
 
 use super::git::{Git, GitError};
+use super::index::Index;
 use super::repository::{Repository, blocking};
 use super::table::Row;
 use crate::tools::log::hash;
@@ -19,7 +20,7 @@ const LARGEST_COUNTED: u64 = 1024 * 1024;
 const LETTERS_OF_A_FILTER: &str = "-_";
 
 pub async fn contents(git: &Git, repository: &Repository, row: &Row) -> Result<Contents, GitError> {
-  let index = Index::read(git, repository).await?;
+  let index = Index::read(git, repository, "").await?;
   let mut status = Status::read(git, repository, &index, None).await?;
   let commits = async {
     let since = format!("{}..HEAD", row.began);
@@ -66,57 +67,6 @@ fn seen(status: &Status) -> String {
   hash(all.as_bytes())
 }
 
-/// `git status` is silent about these. A submodule may have commits that are nowhere else.
-#[derive(Default)]
-pub struct Index {
-  looked_away: Vec<String>,
-  submodules: Vec<String>,
-}
-
-impl Index {
-  pub async fn read(git: &Git, repository: &Repository) -> Result<Self, GitError> {
-    let mut index = Self::default();
-    let add = |line: &str| index.add(line);
-    git.each(repository, &["ls-files", "-v", "--stage"], "", add).await?;
-    index.submodules.dedup();
-    let top = repository.top.clone();
-    blocking(move || {
-      let workspace = Workspace::open(&top, &[], None)?;
-      // Something may be there where nobody looks.
-      let may_be_there = |name: &str| !matches!(look_at(&workspace, name), Ok(None));
-      index.looked_away.retain(|name| may_be_there(name));
-      index.submodules.retain(|name| may_be_there(&format!("{name}/.git")));
-      Ok(index)
-    })
-    .await
-  }
-
-  fn add(&mut self, line: &str) {
-    let Some((about, name)) = line.split_once('\t') else {
-      return;
-    };
-    let (tag, mode) = about.split_once(' ').unwrap_or((about, ""));
-    if mode.starts_with("160000") {
-      self.submodules.push(plain_name(name));
-    } else if tag == "S" || tag.starts_with(|letter: char| letter.is_ascii_lowercase()) {
-      self.looked_away.push(plain_name(name));
-    }
-  }
-
-  /// Even if git is told to ignore them, it asks each what it is at, and so follows its `.git` to wherever that leads.
-  fn without_submodules(&self) -> impl Iterator<Item = String> {
-    self
-      .submodules
-      .iter()
-      .map(|name| format!(":(top,exclude,literal){name}"))
-  }
-
-  fn kept_quiet(self) -> impl Iterator<Item = String> {
-    let submodules = self.submodules.into_iter().map(|name| name + "/");
-    self.looked_away.into_iter().chain(submodules)
-  }
-}
-
 /// No link above it is followed to a share. One in its place is not followed at all.
 fn look_at(workspace: &Workspace, name: &str) -> Result<Option<Metadata>, String> {
   let (above, last) = name.rsplit_once('/').unwrap_or((".", name));
@@ -136,7 +86,6 @@ impl Status {
   /// What is ignored is only read with all the rest: for a folder nobody wants to know it, and that takes long.
   pub async fn read(git: &Git, repository: &Repository, index: &Index, only: Option<&str>) -> Result<Self, GitError> {
     let below = only.map(|only| format!(":(top,literal){only}"));
-    let paths: Vec<_> = below.into_iter().chain(index.without_submodules()).collect();
     let mut arguments = vec![
       "status",
       "--porcelain=v2",
@@ -153,7 +102,8 @@ impl Status {
       },
       "--",
     ]);
-    arguments.extend(paths.iter().map(String::as_str));
+    arguments.extend(below.as_deref());
+    arguments.extend(index.kept_from_git());
     let mut status = Self::default();
     git.each(repository, &arguments, "", |line| status.add(line)).await?;
     Ok(status)
@@ -208,7 +158,6 @@ async fn lines(
   new: &[String],
 ) -> Result<Option<Lines>, GitError> {
   let mut lines = Lines::default();
-  let without: Vec<_> = index.without_submodules().collect();
   let mut arguments = vec![
     "diff-index",
     "--numstat",
@@ -219,7 +168,7 @@ async fn lines(
     began,
     "--",
   ];
-  arguments.extend(without.iter().map(String::as_str));
+  arguments.extend(index.kept_from_git());
   let add = |line: &str| {
     let mut counts = line.splitn(3, '\t');
     // A file that is no text has a dash there.

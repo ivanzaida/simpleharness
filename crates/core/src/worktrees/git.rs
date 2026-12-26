@@ -69,7 +69,9 @@ impl GitError {
 
   /// The texts are in English, whatever language git has: see `LC_ALL` below.
   fn of(said: &str, code: Option<i32>) -> Self {
-    if said.trim().is_empty() && code == Some(1) {
+    // It can still have warned of something that it passes over.
+    let mut words = said.lines().filter(|line| !line.trim().is_empty());
+    if code == Some(1) && words.all(|line| line.starts_with("warning: ")) {
       return Self::Nothing;
     }
     let has = |words: &str| said.contains(words);
@@ -78,7 +80,12 @@ impl GitError {
       let folder = said.lines().find_map(quoted).unwrap_or_default();
       return Self::OfSomebodyElse { folder };
     }
-    if has("not a git repository") || has("gitfile does not point to a valid repository") {
+    let is_none = [
+      "not a git repository",
+      "gitfile does not point to a valid repository",
+      "cannot use bare repository",
+    ];
+    if is_none.into_iter().any(has) {
       return Self::NoRepository;
     }
     if has("must be run in a work tree") {
@@ -188,8 +195,11 @@ impl Git {
         .env(format!("GIT_CONFIG_VALUE_{number}"), value);
       count += 1;
     }
+    let common = repository.common.to_string_lossy().replace('\\', "/");
     let launch = launch
       .env("GIT_CONFIG_COUNT", count.to_string())
+      // Otherwise git asks each folder with a `.git` in it for its own, and that can be on a share.
+      .env("GIT_COMMON_DIR", common)
       // The settings of a repository can name any folder of the person as this.
       .env("GIT_WORK_TREE", &repository.top);
     let exit = self.ran(launch.args(arguments).input(input), &mut line).await?;
@@ -261,6 +271,8 @@ impl Git {
       ("core.untrackedCache", "false"),
       ("core.quotePath", "false"),
       ("core.safecrlf", "false"),
+      // Without it a file that is called `.git.` in a commit takes the place of `.git`.
+      ("core.protectNTFS", "true"),
       ("core.askPass", ""),
       ("core.pager", "cat"),
       ("credential.helper", ""),
@@ -270,6 +282,8 @@ impl Git {
       ("gc.auto", "0"),
       ("log.showSignature", "false"),
       ("maintenance.auto", "false"),
+      // Where `.git` is damaged git would take the folder around it for a repository, which nobody has looked through.
+      ("safe.bareRepository", "explicit"),
       ("submodule.recurse", "false"),
     ];
     let others = others.map(|(name, value)| (name.to_owned(), value.to_owned()));
@@ -344,5 +358,7 @@ mod tests {
     let other = "hint: a hint\nfatal: something else.\nhint: another";
     assert!(matches!(of(other), GitError::Fault { said } if said == "something else"));
     assert!(matches!(of(""), GitError::Nothing));
+    let no = "warning: ignoring dangling symref worktrees/one/HEAD\n";
+    assert!(matches!(GitError::of(no, Some(1)), GitError::Nothing));
   }
 }

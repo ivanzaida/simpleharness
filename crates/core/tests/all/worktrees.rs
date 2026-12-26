@@ -160,6 +160,11 @@ async fn worktree_names_what_git_status_does_not() {
   let folder = top(&row);
   assert_eq!(desk.contents(row.id).await.uncommitted.first, Vec::<String>::new());
 
+  write(folder, &[("vendor/other/notes.md", "1\n")]);
+  assert_eq!(git(folder, &["status", "--porcelain"]), "");
+  assert_eq!(desk.contents(row.id).await.uncommitted.first, ["vendor/other/"]);
+  fs::remove_file(folder.join("vendor/other/notes.md")).unwrap();
+
   git(folder, &["update-index", "--assume-unchanged", "a.txt"]);
   git(folder, &["update-index", "--skip-worktree", "src/csv.rs"]);
   write(folder, &[("a.txt", "lost\n"), ("src/csv.rs", "lost\n")]);
