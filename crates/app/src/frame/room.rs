@@ -91,10 +91,8 @@ pub fn fit(window: f32, view: View, has_sidebar: bool, panes: Panes) -> Fit {
         Stands::Beside(PANES)
       } else if has_room(alone, GAP + NARROW_PANES) {
         Stands::Beside(NARROW_PANES)
-      } else if view == View::Chat {
-        Stands::Over { is_large: false }
       } else {
-        return without_panes;
+        Stands::Over { is_large: false }
       };
       Fit {
         sidebar,

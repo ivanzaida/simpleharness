@@ -1007,6 +1007,19 @@ fn slash_opens_what_is_under_the_box_and_beside_the_chat() {
 }
 
 #[test]
+fn slash_browser_opens_over_a_new_chat_that_has_no_room_beside_it() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  screen.resize(1000, 760);
+  screen.settle();
+  picks(&mut screen, "browser");
+  assert!(screen.desk.side.shows(&Pane::Browser));
+  assert!(screen.is_there("place-of-panes"), "{}", screen.outline());
+  assert!(screen.is_there("browser-new"), "{}", screen.outline());
+  assert_eq!(screen.focus().as_deref(), Some("browser-address"));
+}
+
+#[test]
 fn slash_that_is_not_possible_is_grey_with_the_reason() {
   let stage = Stage::drawn();
   let mut screen = new_chat(&stage);

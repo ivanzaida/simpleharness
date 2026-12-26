@@ -44,6 +44,7 @@ const IS_LEFT: &str = include_str!("system/scripts/is_left.js");
 const HAS_NO_STOP: &str = include_str!("system/scripts/has_no_stop.js");
 const IS_SEEN: &str = include_str!("system/scripts/is_seen.js");
 const IS_WRITTEN_IN: &str = include_str!("system/scripts/is_written_in.js");
+const INITIAL_VALUES: &str = include_str!("system/scripts/initial_values.js");
 
 pub struct Browser(Arc<Inner>);
 
@@ -131,6 +132,7 @@ impl Inner {
     let options = PageOptions {
       profile: Profile::kept(whose.profile()),
       on_request: self.answers(own, &heard, &asks, whose, on_window),
+      start_scripts: vec![INITIAL_VALUES.to_owned()],
       journal: JournalOptions {
         network: true,
         keeps: 1,
