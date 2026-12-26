@@ -504,6 +504,7 @@ async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_fo
           command: "dir".into(),
           shell: "PowerShell".into(),
           folder: other.clone(),
+          is_own_folder: false,
           background: false,
         }],
         vec![Offer::Command("dir".into())],
@@ -521,6 +522,22 @@ async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_fo
     }
   }
   assert!(chat.desk.workspace().newly_trusted().is_empty());
+}
+
+#[tokio::test]
+async fn together_a_command_says_whether_it_runs_where_its_agent_works() {
+  let mut chat = Chat::new(Mode::Write, &["other"]);
+  for (workdir, is_own) in [(None, true), (Some("."), true), (Some("../other"), false)] {
+    let mut arguments = json!({"command": "dir"});
+    if let Some(workdir) = workdir {
+      arguments["workdir"] = workdir.into();
+    }
+    let asked = chat.asks("run_command", arguments).await;
+    let [Need::Command { is_own_folder, .. }] = &asked.needs[..] else {
+      panic!("{:?}", asked.needs);
+    };
+    assert_eq!(*is_own_folder, is_own, "{workdir:?}");
+  }
 }
 
 #[tokio::test]

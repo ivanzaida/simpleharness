@@ -21,7 +21,8 @@ use self::line::{MORE, STARTS, STILL};
 use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;
 use crate::keys::{Covering, Keys, SignalId};
-use crate::rows::{cut, meant};
+use crate::rows::{Entry, cut, meant};
+use crate::sight::InPlace;
 use crate::signals::set;
 use crate::theme::{Shade, Space, Type, height};
 
@@ -117,6 +118,28 @@ impl Handle {
   }
 
   pub fn on(&self, button: Button) -> Button {
+    let turns = self.turns(&format!("menu-{}", self.open.id()));
+    button.ref_element(self.button.clone()).on_click(turns)
+  }
+
+  /// It hangs from what is around the row: on an element with the open card of a long name lurq gives no menu the focus.
+  pub(crate) fn on_row(&self, name: &str, row: Entry, place: &InPlace) -> Column {
+    let (open, own, turns) = (self.open.clone(), place.clone(), self.turns(name));
+    let presses = self.keys.presses().clone();
+    let row = row.in_place(place).on_click(move |event: MouseEvent| {
+      // One that is open closes with any press beside it, so also with this one.
+      match own.hears(&event) || open.get_untracked() {
+        true => turns(event),
+        false => {
+          event.prevent_default();
+          presses.was_not_meant();
+        }
+      }
+    });
+    Column::new().ref_element(self.button.clone()).child(row)
+  }
+
+  fn turns(&self, control: &str) -> impl Fn(MouseEvent) + Send + Sync + use<> {
     let handle = self.clone();
     let turns = move || match handle.open.get_untracked() {
       true => handle.close(),
@@ -125,15 +148,12 @@ impl Handle {
         handle.is_pressed.store(true, Ordering::Relaxed);
       }
     };
-    let presses = self.keys.presses();
-    let turns = presses.once(&format!("menu-{}", self.open.id()), turns);
-    button
-      .ref_element(self.button.clone())
-      .on_click(move |event: MouseEvent| {
-        // Without this the button would take the focus, and the menu could not give it back to where it was.
-        event.prevent_default();
-        turns(event);
-      })
+    let turns = self.keys.presses().once(control, turns);
+    move |event: MouseEvent| {
+      // Without this the button would take the focus, and the menu could not give it back to where it was.
+      event.prevent_default();
+      turns(event);
+    }
   }
 
   pub fn open(&self) {

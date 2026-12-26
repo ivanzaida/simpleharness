@@ -301,9 +301,10 @@ fn whole_has_helpers_and_commands_in_the_background() {
     let mut window = Window::open(&computer, hands);
     window.says("delegate");
     window.awaits_id("approval");
-    assert!(window.shows("DeepSeek, for Claude Code"));
+    assert!(window.shows("tests · DeepSeek"));
     window.allows();
     window.awaits("DeepSeek is done with it: the tests pass.");
+    window.reads("helper-1");
     window.press("helper-1");
     window.awaits_in("place-of-panes", "All three tests pass.");
     window.press("close-helpers");
@@ -312,8 +313,10 @@ fn whole_has_helpers_and_commands_in_the_background() {
     window.allows();
     window.awaits("goes on when I am done.");
     let task = window.last_with_text("task-", "http://localhost:8080");
+    window.reads(&task);
     window.press(&task);
     window.awaits_in("place-of-panes", "GET  /routes  200");
+    window.reads(&format!("stop-pane-{task}"));
     window.press(&format!("stop-pane-{task}"));
     window.awaits_in(&format!("pane-{task}"), "Stopped");
   });

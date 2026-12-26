@@ -5,6 +5,7 @@ use simpleharness_ui::presses::DOUBLE;
 use super::computer::Computer;
 use super::hands::with_both_hands;
 use super::window::Window;
+use super::worktrees::worktrees;
 
 const FIRST: &str = "read what is there";
 const CHANGED: &str = "read it once more";
@@ -92,6 +93,36 @@ fn whole_message_is_planned_changed_sent_at_its_time_and_missed_without_a_runner
     window.awaits_the_end();
     window.press(&format!("{series}-remove"));
     window.awaits_that_it_is_gone(&series);
+  });
+}
+
+#[test]
+fn whole_message_that_was_missed_makes_its_worktree_only_with_the_arrow() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    let mut ahead = 0;
+    window.picks("under-box-works", "in-worktree");
+    window.awaits_in("under-box-works", "New worktree");
+    opens_the_menu(&mut window, FIRST);
+    window.picks_in_it("message-later-hour");
+    row(&mut window, FIRST);
+
+    window.until("it is saved", |_| computer.has_written(FIRST));
+    let is_gone = computer.kills_the_runner();
+    the_clocks_of_both_go_on(&computer, &mut window, &mut ahead, 3 * HOUR);
+    drop(is_gone);
+    let missed = row(&mut window, "not sent");
+    window.awaits_in(&missed, "was for");
+    window.wait(Duration::from_secs(1));
+    assert!(window.is_there(&missed) && window.value("message-text").is_empty());
+    assert_eq!(worktrees(&computer), 0);
+
+    window.press(&format!("{missed}-send"));
+    window.awaits_that_it_is_gone(&missed);
+    window.awaits("The rest looks alike.");
+    window.awaits_the_end();
+    assert_eq!(worktrees(&computer), 1);
   });
 }
 

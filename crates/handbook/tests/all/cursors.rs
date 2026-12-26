@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use lurq::node::CursorIcon;
 use simpleharness_handbook::start::SIZE;
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::TO_SEE_IT;
 use simpleharness_ui::screen::{Control, Pointed, Screen};
 
 use crate::pages::as_high_as_its_page;
@@ -34,8 +34,8 @@ impl<'a> Walk<'a> {
     let mut changes = presses.is_empty();
     for id in &presses[self.pressed.len()..] {
       self.screen.leave();
-      // The next one can come where this one was, and would hear the second press of a double click.
-      self.screen.wait(DOUBLE);
+      // The next one can come where this one was, or this one can have pushed it away.
+      self.screen.wait(TO_SEE_IT);
       let before = self.screen.outline();
       self.screen.click(id);
       self.screen.settle();

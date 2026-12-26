@@ -119,8 +119,9 @@ pub struct Approval {
   pub id: Arc<str>,
   pub number: u64,
   pub agent: String,
-  /// Only of a helper, such as "DeepSeek, for Claude Code".
+  /// `None` if the agent of the chat asks itself.
   pub asked_by: Option<String>,
+  pub waiting_behind: usize,
   pub wants: Arc<[Want]>,
   pub offers: Arc<[Offer]>,
   pub can_be_allowed: When,
@@ -138,7 +139,7 @@ impl PartialEq for Approval {
     self.asks_the_same(other)
       && (&self.id, self.can_be_allowed, self.can_be_answered)
         == (&other.id, other.can_be_allowed, other.can_be_answered)
-      && (self.answering, &self.refused) == (other.answering, &other.refused)
+      && (self.answering, &self.refused, self.waiting_behind) == (other.answering, &other.refused, other.waiting_behind)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && Arc::ptr_eq(&self.on_lost_focus, &other.on_lost_focus)
   }
@@ -263,7 +264,7 @@ struct Asking {
   _key: Listening,
   focus: FocusHandle,
   menu: Handle,
-  stops: Mutex<Vec<ElementRef>>,
+  has_focus: Arc<AtomicBool>,
   comes_back: Arc<AtomicBool>,
   high: Signal<f32>,
   scrolls: Signal<bool>,
@@ -304,7 +305,7 @@ impl Component for Asking {
       _key: key,
       focus: ctx.focus_handle(),
       menu,
-      stops: Mutex::default(),
+      has_focus: Arc::default(),
       comes_back,
       high: ctx.signal(window.info().logical_height()),
       scrolls: ctx.signal(false),
@@ -325,7 +326,6 @@ impl Component for Asking {
     if is_new || !approval.takes(Press::Allow) {
       self.menu.close();
     }
-    *self.stops() = vec![self.menu.button.clone()];
     let who = approval.asked_by.as_ref().unwrap_or(&approval.agent);
     let asks = Words::of(ctx).t_args("approval.asks", [("who", written_out(who))]);
     let symbol = icon(words::agent_symbol(&approval.agent))
@@ -378,8 +378,11 @@ impl Component for Asking {
             .color(Shade::Attention),
         )
     });
+    let [comes, goes] = [(); 2].map(|()| self.has_focus.clone());
     Column::new()
       .id(&*approval.id)
+      .on_focus(move || comes.store(true, Ordering::Relaxed))
+      .on_blur(move || goes.store(false, Ordering::Relaxed))
       .width(ALL)
       .max_height(self.high.get() / 2.0)
       .padding(Space::Sm)
@@ -395,8 +398,7 @@ impl Component for Asking {
   }
 
   fn on_unmounted(&self) {
-    let has_focus = |stop: &ElementRef| stop.focus_signal().get_untracked();
-    if self.comes_back.load(Ordering::Relaxed) || self.stops().iter().any(has_focus) {
+    if self.comes_back.load(Ordering::Relaxed) || self.has_focus.load(Ordering::Relaxed) {
       let (number, on_lost_focus) = {
         let seen = self.guard.seen();
         (seen.approval.number, seen.approval.on_lost_focus.clone())
@@ -407,18 +409,6 @@ impl Component for Asking {
 }
 
 impl Asking {
-  /// An `on_focus` around them would do, if lurq did not keep `focus_visible_within` false for all in it: no button would show its
-  /// tooltip to the keyboard.
-  fn stops(&self) -> MutexGuard<'_, Vec<ElementRef>> {
-    self.stops.lock().unwrap_or_else(PoisonError::into_inner)
-  }
-
-  fn stop(&self, ctx: &mut Ctx) -> ElementRef {
-    let stop = ctx.element_ref();
-    self.stops().push(stop.clone());
-    stop
-  }
-
   fn verb_if_below(&self, ctx: &mut Ctx, approval: &Approval) -> Option<Row> {
     let [want] = &*approval.wants else {
       return None;
@@ -454,7 +444,7 @@ impl Asking {
   }
 
   fn body(&self, ctx: &mut Ctx, approval: &Approval, is_below: bool) -> Element {
-    let (room, content, end) = (self.stop(ctx), ctx.element_ref(), self.guard.seen().end.clone());
+    let (room, content, end) = (ctx.element_ref(), ctx.element_ref(), self.guard.seen().end.clone());
     let words = Words::of(ctx);
     let look = ctx.theme().clone();
     let mut texts = Texts {
@@ -547,7 +537,7 @@ impl Asking {
           .child(message(words, texts, text, end.as_deref()));
       }
       About::Link(name) => {
-        let (guard, own) = (self.guard.clone(), self.stop(texts.ctx));
+        let (guard, own) = (self.guard.clone(), texts.ctx.element_ref());
         let pressed = own.clone();
         let link = leads(&own, name)
           .on_click(move |_| guard.press_link(at, &pressed))
@@ -555,7 +545,7 @@ impl Asking {
         if approval.shows_first() == Some(at) {
           let (guard, moves) = (self.guard.clone(), self.focus.clone());
           let label = words.t("approval.show_the_change");
-          let show = leads(&self.stop(texts.ctx), &label)
+          let show = leads(&texts.ctx.element_ref(), &label)
             .on_click(move |event: MouseEvent| {
               // This one goes as soon as the change is there.
               match event.from_keyboard {
@@ -592,7 +582,6 @@ impl Asking {
         let id = approval.part(&format!("command-{at}"));
         let about = about
           .id(&*id)
-          .ref_element(self.stop(texts.ctx))
           .rounded(Radius::Sm)
           .focus_visible(|style| style.outline(focus()))
           .tab_index(0)
@@ -618,19 +607,12 @@ impl Asking {
     let deny = plain(&words.t("approval.deny"))
       .size(ButtonSize::Sm)
       .id(approval.part("deny"))
-      .ref_element(self.stop(ctx))
       .loading(denies);
-    let (stop, down, click, opens) = (
-      self.stop(ctx),
-      self.guard.clone(),
-      self.guard.clone(),
-      self.guard.clone(),
-    );
+    let (down, click, opens) = (self.guard.clone(), self.guard.clone(), self.guard.clone());
     let what_else = words.t("approval.what_else");
     let allow = split_button(&words.t("approval.allow"), |button| {
       button
         .id(approval.part("allow"))
-        .ref_element(stop)
         .loading(allows)
         .on_click(move |event: MouseEvent| click.click(Press::Allow, &event))
     })
@@ -660,6 +642,7 @@ impl Asking {
       .focusable(false)
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
+      .with_children((approval.waiting_behind > 0).then(|| more_wait(&words, approval.waiting_behind)))
       .child(dimmed_if(
         allows || !approval.can_be_answered,
         self.meant(deny, Press::Deny),
@@ -730,6 +713,15 @@ impl Asking {
     }
     menu
   }
+}
+
+pub(crate) fn more_wait(words: &Words, waiting_behind: usize) -> Text {
+  Text::new(&words.t_count("approval.more_wait", waiting_behind))
+    .id("more-wait")
+    .variant(Type::Label)
+    .color(Shade::Soft)
+    .nowrap()
+    .flex_shrink(0.0)
 }
 
 struct Placed {

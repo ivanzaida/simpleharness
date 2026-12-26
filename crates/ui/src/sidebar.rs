@@ -165,12 +165,11 @@ impl Component for Drawn {
         .padding_bottom(Space::Sm)
         .child(Text::new(&why).variant(Type::Label.wrapped()).color(Shade::Attention))
     });
-    let (view, scrolled) = match shown.shows {
-      Shows::Archived { .. } => ("archived", &self.archived),
-      _ => ("chats", &self.chats),
+    let scrolled = match shown.shows {
+      Shows::Archived { .. } => &self.archived,
+      _ => &self.chats,
     };
-    // With the same key lurq goes on with the state that stood here before, whichever it is given.
-    let below = scroll(below).key(view).scroll_state(scrolled.clone());
+    let below = scroll(below).scroll_state(scrolled.clone());
     column(&shown.id)
       .ref_element(self.beside.frame())
       .child(new_chat)

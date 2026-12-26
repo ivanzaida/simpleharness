@@ -36,6 +36,7 @@ use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use crate::chat::woken::{WokenLines, WokenLinesProps};
 use crate::desk::Desk;
+use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
 use crate::story::{Key, Line, Says};
@@ -50,12 +51,12 @@ const PICTURES: f32 = 120.0;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
-pub fn leads_there(desk: Desk) -> OnPress {
+pub fn leads_there(desk: Desk, chat: OpenChat, helper: Option<u32>) -> OnPress {
   Arc::new(move |pressed| match pressed {
     Pressed::Page(url) if is_on_this_pc(&url) => desk.show_beside(&url),
     Pressed::Page(url) => desk.show(&url),
     Pressed::PageBeside(url) => desk.show_beside(&url),
-    Pressed::File(path) => desk.side.open(Pane::File { path }),
+    Pressed::File(path) => desk.side.open(chat.pane_of(&desk.known, helper, &Pane::File { path })),
   })
 }
 
@@ -114,7 +115,7 @@ pub fn about(says: &Says) -> f32 {
     Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
     Says::Woken(woken) => {
       let below = woken.untold.as_ref().map_or(0.0, |_| height::ROW);
-      woken.tasks.len() as f32 * (ROW + Space::Sm.px()) - Space::Sm.px() + below
+      woken.by.len() as f32 * (ROW + Space::Sm.px()) - Space::Sm.px() + below
     }
   }
 }
@@ -141,7 +142,7 @@ pub struct LineRow {
   grows: Memo<bool>,
   key: Option<Key>,
   reading: Reading,
-  element: Arc<ElementRef>,
+  element: ElementRef,
   pointed: Pointed,
   part: Option<Part>,
   goes_with_the_edited: Option<Memo<bool>>,
@@ -158,10 +159,7 @@ impl Component for LineRow {
       growing,
       ..
     } = ctx.props::<RowProps>().clone();
-    let (key, element) = (item.key(), Arc::new(ElementRef::new()));
-    if key.is_some() {
-      reading.scrolled().has_row(&element);
-    }
+    let key = item.key();
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
       Item::Under(_) | Item::Bottom(_) => 0,
@@ -189,7 +187,7 @@ impl Component for LineRow {
       grows: ctx.memo(move || growing.get().is_some_and(|growing| Some(growing) == key)),
       key,
       reading,
-      element,
+      element: ElementRef::new(),
       pointed: Pointed::of(ctx),
       part: item.part(),
       goes_with_the_edited,
@@ -239,7 +237,7 @@ impl Component for LineRow {
       }
       None => self.watched(column.child(said)),
     };
-    dims(around(props.of.helper, column)).ref_element((*self.element).clone())
+    dims(around(props.of.helper, column)).ref_element(self.element.clone())
   }
 
   fn after_layout(&self) {
@@ -317,8 +315,8 @@ impl LineRow {
       }
       .into(),
       Says::Step(_) => {
-        let line = line.clone();
-        ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, line })
+        let (helper, line) = (props.of.helper, line.clone());
+        ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, helper, line })
       }
       Says::Plan(plan) => {
         let plan = plan.clone();

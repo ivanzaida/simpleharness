@@ -8,12 +8,13 @@ use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
-  Answers, Became, Context, Happened, Key, Line, Opens, ProposedPlan as ShownPlan, Says, Step as Shown, Story, Told,
-  Woken, Word as Holds,
+  self, Answers, Became, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says,
+  Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
@@ -29,6 +30,7 @@ use simpleharness_ui::sent::Sent;
 use simpleharness_ui::step::{State, Word};
 
 use crate::support::conversation::{Conversation, helper, who};
+use crate::support::helping::{Order, delegates, ended};
 use crate::support::scene::{self, Far, claude, codex, csv, deepseek_flash, picture, runs};
 use crate::support::words;
 
@@ -100,7 +102,25 @@ fn says(line: &Line) -> String {
 }
 
 fn woken_says(woken: &Woken) -> String {
-  let tasks = woken.tasks.iter().map(|of| match &of.happened {
+  let tasks = woken.by.iter().map(|by| match by {
+    WokenBy::Task(of) => task_says(of),
+    WokenBy::Helper(of) => format!(
+      "{} by {}: {:?}, {} commits, {} not committed",
+      of.name, of.agent, of.how, of.commits, of.not_committed
+    ),
+  });
+  let tasks = tasks.collect::<Vec<_>>().join("; ");
+  match &woken.untold {
+    Some(untold) => format!(
+      "{tasks} -- {} by {}: {:?}",
+      untold.number, untold.by.account, untold.held
+    ),
+    None => tasks,
+  }
+}
+
+fn task_says(of: &story::OfTask) -> String {
+  match &of.happened {
     Happened::Ended {
       result,
       has_failed,
@@ -111,14 +131,6 @@ fn woken_says(woken: &Woken) -> String {
       format!("{} has ended, {failed}{result}, {after}", of.command)
     }
     Happened::Printed { line, more } => format!("{} has printed {line} and {more} more", of.command),
-  });
-  let tasks = tasks.collect::<Vec<_>>().join("; ");
-  match &woken.untold {
-    Some(untold) => format!(
-      "{tasks} -- {} by {}: {:?}",
-      untold.number, untold.by.account, untold.held
-    ),
-    None => tasks,
   }
 }
 
@@ -1398,6 +1410,65 @@ fn story_a_blank_text_separates_nothing() {
   assert_eq!(after_the_byline(&chat), ["One.\n\nTwo."]);
 }
 
+fn over(how: Ended, after: u64) -> HelperIsAt {
+  HelperIsAt::End { how, by: None, after }
+}
+
+#[test]
+fn story_a_helper_in_the_background_was_started_and_stays_so() {
+  let mut chat = Conversation::new(1, scene::FERRY_TIMES, "", 0);
+  chat.said("Go.");
+  chat.begins(&claude());
+  let orders = [
+    Order::of("winter", codex()).in_worktree(1),
+    Order::of("review", codex()).only_reads(),
+    Order::of("docs", codex()),
+  ];
+  for (number, order) in (1..).zip(&orders) {
+    delegates(&mut chat, number, order);
+  }
+  let expected = [
+    "Started winter with Codex (in a worktree)",
+    "Started review with Codex (only reads)",
+    "Started docs with Codex (in the background)",
+  ];
+  assert_eq!(read(&told(&chat).lines)[2..], expected);
+  chat.wait(4);
+  ended(&mut chat, 1, Ended::Done, None);
+  chat.helps(2, HelperNews::Ended(failed(FailureKind::Other)));
+  let told = told(&chat);
+  assert_eq!(read(&told.lines)[2..], expected, "how it ended stands where it ended");
+  assert_eq!(told.helpers[0].is_at, over(Ended::Done, 4000));
+}
+
+#[test]
+fn story_a_helper_that_is_waited_for_says_what_it_waits_for() {
+  let mut chat = Conversation::new(1, scene::FERRY_TIMES, "", 0);
+  chat.said("Go.");
+  chat.begins(&claude());
+  let order = Order::of("winter", codex()).in_worktree(1).waited_for();
+  delegates(&mut chat, 1, &order);
+  let at = |chat: &Conversation| told(chat).helpers[0].is_at.clone();
+  assert!(matches!(at(&chat), HelperIsAt::Work { .. }));
+  chat.stage(1, At::WaitsForPlace);
+  chat.wait(60);
+  assert_eq!(at(&chat), HelperIsAt::Place);
+  chat.stage(1, At::MakesWorktree);
+  chat.wait(5);
+  assert_eq!(at(&chat), HelperIsAt::Worktree);
+  chat.stage(1, At::Works);
+  assert_eq!(at(&chat), HelperIsAt::Work { since: 65_000 });
+  chat.wait(7);
+  ended(&mut chat, 1, Ended::Stopped, Some(Stopper::EndOfTurn));
+  let by = Some(Stopper::EndOfTurn);
+  let expected = HelperIsAt::End {
+    how: Ended::Stopped,
+    by,
+    after: 7000,
+  };
+  assert_eq!(at(&chat), expected, "only what it has worked counts");
+}
+
 #[test]
 fn story_a_helper_has_its_own_lines() {
   let told_ = told(&csv(Far::Passed));
@@ -1414,14 +1485,14 @@ fn story_a_helper_has_its_own_lines() {
     (1, "tests", "Claude Code")
   );
   assert_eq!(tests.by, deepseek_flash());
-  assert_eq!(tests.state, State::Done { after: Some(74_000) });
+  assert_eq!(tests.is_at, over(Ended::Done, 74_000));
   assert_eq!(tests.changed, Some(Lines { added: 22, removed: 0 }));
   let step = step_of(&told_.lines[5]);
   assert_eq!(step.opens, Opens::Pane(Pane::Helpers { helper: Some(1) }));
 
   let works = told(&csv(Far::Delegated));
   assert_eq!(says(last(&works)), "running: Delegating tests to DeepSeek");
-  assert!(matches!(works.helpers[0].state, State::Running { .. }));
+  assert!(matches!(works.helpers[0].is_at, HelperIsAt::Work { .. }));
 }
 
 fn hands(chat: &mut Conversation, number: u32, call: &str, name: &str) {
@@ -1470,7 +1541,7 @@ fn story_a_helper_goes_on_with_something_more() {
   assert_eq!(said[3], "failed: Delegated docs to DeepSeek +1 -0 (failed, 3 s)");
   let docs = &told.helpers[0];
   assert_eq!(docs.changed, Some(Lines { added: 6, removed: 1 }));
-  assert_eq!(docs.state, State::Failed { after: Some(3000) });
+  assert_eq!(docs.is_at, over(failed(FailureKind::Other), 3000));
   let said = read(&docs.lines);
   assert_eq!(
     said[2..6],
@@ -1729,7 +1800,7 @@ fn story_breaks_off_what_goes_on_until_there_is_a_runner_again() {
       "plan, over: [x] Look [-] Fix"
     ]
   );
-  assert_eq!(broken.helpers[0].state, State::Stopped { after: Some(4000) });
+  assert_eq!(broken.helpers[0].is_at, over(Ended::Interrupted, 4000));
   assert_eq!(
     read(&broken.helpers[0].lines).last().unwrap(),
     "stopped: Explored 1 file (broke off)"

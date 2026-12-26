@@ -17,10 +17,12 @@ use simpleharness_ui::pane::{File, List, Picked, nothing, pane};
 use simpleharness_ui::words::split_path;
 
 pub use self::proposed::Proposed;
+use crate::chat::asking::asked_by;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::place::Pane;
 use crate::side::panes::{Following, Got, OnePaneProps, Top};
+use crate::side::worktree::folder_within;
 
 type OnPress = Arc<dyn Fn(Picked<Arc<str>>) + Send + Sync>;
 
@@ -89,7 +91,7 @@ impl Component for Changes {
       None => (Arc::from(path), None),
     });
 
-    let rows: Vec<File> = files.iter().map(|file| row(&words, file)).collect();
+    let rows: Vec<File> = files.iter().map(|file| row(&words, chat, file)).collect();
     let note = (!rows.is_empty()).then(|| words.t_count("panes.files", rows.len()).to_string());
     let lines = all_lines(rows.iter().filter_map(|row| row.lines));
     let mut pane = pane(self.top.heading(&props, &words.t("panes.changes"), note, Some(lines)));
@@ -115,14 +117,20 @@ impl Component for Changes {
   }
 }
 
-fn row(words: &Words, edited: &Edited) -> File {
-  let agent = edited.who.agent.as_str();
+fn row(words: &Words, chat: &OpenChat, edited: &Edited) -> File {
+  let (agent, instead_of_folder) = (edited.who.agent.as_str(), folder_within(&edited.path));
+  let by = match &instead_of_folder {
+    // Two helpers of the same agent can have changed the same file, each its own.
+    Some(_) => asked_by(words, chat, &edited.who).map(Into::into),
+    None => words.asked_by(&edited.who),
+  };
   File {
     path: edited.path.as_str().into(),
+    instead_of_folder,
     from: edited.from.as_deref().map(Arc::from),
     how: edited.how,
     lines: edited.lines,
-    applied_by: Some(words.asked_by(&edited.who).unwrap_or_else(|| agent.into())),
+    applied_by: Some(by.unwrap_or_else(|| agent.into())),
   }
 }
 

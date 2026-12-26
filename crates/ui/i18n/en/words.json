@@ -122,6 +122,7 @@
     "often": "Go on {{often}} with {{message}}",
     "often_from": "Go on {{often}}, first {{first}}, with {{message}}"
   },
+  "helper": "{{name}} · {{agent}}",
   "mode": {
     "read": "Workspace read",
     "write": "Workspace write",

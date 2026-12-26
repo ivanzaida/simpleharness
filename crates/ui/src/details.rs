@@ -18,7 +18,8 @@ use lurq::node::padding::Padding;
 
 pub use self::browser::{Browser, Page};
 pub use self::context::{Context, Held};
-pub use self::environment::Environment;
+pub use self::environment::{Environment, OwnWorktree};
+pub(crate) use self::servers::helps;
 pub use self::servers::{Server, ServerState, Servers};
 pub use self::usage::Usage;
 pub use self::work::{Changes, Helpers, Tasks};
@@ -76,6 +77,7 @@ impl Component for Drawn {
       .width(ALL)
       .spacing(Space::Sm)
       .padding(Padding::new().top(Space::Md).right(Space::Md).bottom(Space::Md))
+      .ref_element(self.beside.content().clone())
       .with_children(ctx.children().to_vec());
     Column::new()
       .size(ALL, ALL)

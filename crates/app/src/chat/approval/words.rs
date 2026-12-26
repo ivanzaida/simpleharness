@@ -5,7 +5,7 @@ use serde_json::Value;
 use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
-use simpleharness_link::visible::{name_read_back, name_written_out};
+use simpleharness_link::visible::name_read_back;
 use simpleharness_ui::approval::{About, Listed, Offer, Want};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::explained::Explained;
@@ -57,7 +57,6 @@ pub fn wants(
   words: &Words,
   approval: &Approval,
   said: &Said<'_>,
-  project: Option<&str>,
   shown: Option<&Proposal>,
   clock: &Clock,
 ) -> Vec<Want> {
@@ -81,6 +80,7 @@ pub fn wants(
         command,
         shell,
         folder,
+        is_own_folder,
         background,
       } => {
         let key = if *background {
@@ -88,12 +88,11 @@ pub fn wants(
         } else {
           "approvals.run"
         };
-        let is_elsewhere = !project.is_some_and(|project| is_same_folder(project, folder));
         let want = code(words, key, command)
           .beside(
             (!["", USUAL_SHELL].contains(&&**shell)).then(|| words.t_args("approvals.with_shell", [("shell", shell)])),
           )
-          .beside(is_elsewhere.then(|| words.t_args("approvals.in_folder", [("folder", folder)])));
+          .beside((!is_own_folder).then(|| words.t_args("approvals.in_folder", [("folder", folder)])));
         wants.push(Want {
           explained: said.explains(words, command),
           ..want
@@ -260,13 +259,6 @@ impl With for Want {
 
 fn last_name(path: &str) -> String {
   split_path(&name_read_back(path)).0.to_owned()
-}
-
-fn is_same_folder(one: &str, other: &str) -> bool {
-  let one = name_written_out(one);
-  let plain = |path: &str| path.trim_end_matches(['/', '\\']).replace('/', "\\");
-  let (is_windows, one, other) = (one.contains('\\'), plain(&one), plain(other));
-  one == other || is_windows && one.to_lowercase() == other.to_lowercase()
 }
 
 fn because(words: &Words, special: &Special, path: &str) -> Arc<str> {
