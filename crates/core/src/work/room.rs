@@ -50,6 +50,8 @@ pub(super) mod refusal;
 mod scripts;
 mod system;
 mod waking;
+#[cfg(feature = "testing")]
+pub use waking::Gathering;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
 /// An agent that does not say so soon whether it can be used is asked with the message itself.
@@ -123,6 +125,8 @@ pub struct Room {
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
   me: Weak<Self>,
+  #[cfg(feature = "testing")]
+  gathering: std::sync::OnceLock<Arc<Gathering>>,
 }
 
 struct NotForHelpers {
@@ -187,8 +191,15 @@ impl Room {
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
       me: me.clone(),
+      #[cfg(feature = "testing")]
+      gathering: std::sync::OnceLock::new(),
       kit,
     }))
+  }
+
+  #[cfg(feature = "testing")]
+  pub fn gathers_through(&self, gathering: Arc<Gathering>) {
+    let _ = self.gathering.set(gathering);
   }
 
   pub fn chat(&self) -> &Arc<Chat> {
