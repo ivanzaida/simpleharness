@@ -1,7 +1,10 @@
 use std::future::pending;
-use std::time::Duration;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
+use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::chat::message_box::changing;
 use simpleharness::known::OpenChat;
@@ -11,13 +14,14 @@ use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen;
 use tokio::sync::oneshot;
 
 use crate::message_box::both;
 use crate::support::conversation::{Conversation, who};
 use crate::support::scene::{self, CODEX, CSV, Far, NOTES_SITE, ROUTES};
 use crate::support::screen::{Screen, light};
-use crate::support::stage::{Reach, Stage};
+use crate::support::stage::{Held, Reach, Stage};
 use crate::support::world::refusal;
 
 const TEXT: &str = "message-text";
@@ -574,6 +578,160 @@ fn waiting_message_that_nobody_is_sure_of_stays_when_the_window_closes() {
 }
 
 #[test]
+fn waiting_message_is_waited_for_from_the_press_on() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  let row = row(&mut screen, KEEP);
+  screen.wait(DOUBLE);
+  let held = stage.holds(is_take_out);
+  let (goes_on, is_busy) = mpsc::channel::<()>();
+  stage.runtime().spawn(async move { is_busy.recv() });
+  screen.click(&format!("{row}-change"));
+  stage.wait(PATIENCE);
+  drop(goes_on);
+  waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
+  held.go();
+}
+
+#[test]
+fn waiting_message_that_goes_before_its_press_is_drawn_leaves_the_focus_to_the_box() {
+  for button in ["change", "remove"] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    let row = row(&mut screen, KEEP);
+    screen.wait(DOUBLE);
+    let (chat, asks) = (shown(&screen), screen.desk.places.message_box().clone());
+    let before = asks.get_untracked();
+    // It is made after the box was drawn, so the box has been asked by the time that this holds up the thread of the window.
+    let _holds_up = Effect::new(move || {
+      let began = Instant::now();
+      while asks.get() != before && chat.waiting.with_untracked(|waiting| waiting.len() > 1) {
+        assert!(began.elapsed() < screen::PATIENCE, "the row does not go");
+        thread::sleep(Duration::from_millis(1));
+      }
+    });
+    screen.click(&format!("{row}-{button}"));
+    screen.settle();
+    waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+    assert_eq!(screen.focus().as_deref(), Some(TEXT), "{button}");
+  }
+}
+
+fn is_say(ask: &Ask) -> bool {
+  matches!(ask, Ask::Say { .. })
+}
+
+/// The runner tells of the row before it has answered the message.
+fn on_its_way<'s>(stage: &'s Stage, words: &str) -> (Screen<'s>, Held) {
+  let mut screen = opened(stage);
+  sends(&mut screen, REVIEW, with_the_same());
+  let reply = stage.holds_replies(is_say);
+  shown(&screen).chosen.set(Some(with_the_same()));
+  screen.write(words);
+  screen.key("Enter");
+  screen.until("the runner has it", |screen| rows(screen).len() == 2);
+  assert_eq!(screen.value(TEXT), words, "it is not answered yet");
+  (screen, reply)
+}
+
+#[test]
+fn waiting_message_comes_into_the_box_once_the_runner_has_answered_it() {
+  for times in [1, 2] {
+    let stage = working();
+    let (mut screen, reply) = on_its_way(&stage, KEEP);
+    for _ in 0..times {
+      presses(&mut screen, KEEP, "change");
+    }
+    screen.settle();
+    assert!(!screen.is_there(BANNER));
+    reply.go();
+    screen.awaits_id(BANNER);
+    screen.settle();
+    assert_eq!(screen.value(TEXT), KEEP);
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+    assert_eq!(asked(&stage), ["say", "say", "take out"]);
+    screen.wait(DOUBLE);
+    screen.key("Escape");
+    waits(&mut screen, &[(REVIEW, AFTER_STEP), (KEEP, AFTER_STEP)]);
+    assert_eq!(screen.value(TEXT), "");
+  }
+}
+
+#[test]
+fn waiting_messages_whose_pencils_were_pressed_too_early_come_one_over_the_other() {
+  let stage = working();
+  let (mut screen, reply) = on_its_way(&stage, KEEP);
+  presses(&mut screen, KEEP, "change");
+  presses(&mut screen, REVIEW, "change");
+  reply.go();
+  waits(&mut screen, &[]);
+  assert_eq!(screen.value(TEXT), REVIEW);
+  screen.wait(DOUBLE);
+  screen.key("Escape");
+  screen.until("the first one is below it", |screen| screen.value(TEXT) == KEEP);
+}
+
+#[test]
+fn waiting_message_that_nobody_wants_any_more_does_not_come() {
+  for is_elsewhere in [true, false] {
+    let stage = working();
+    let (mut screen, reply) = on_its_way(&stage, KEEP);
+    presses(&mut screen, KEEP, "change");
+    match is_elsewhere {
+      true => screen.open(ROUTES),
+      false => stage.chat(CSV, |chat| chat.takes_what_is_for_it()),
+    }
+    screen.settle();
+    reply.go();
+    stage.rests();
+    screen.settle();
+    assert_eq!(asked(&stage), ["say", "say"]);
+    screen.open(CSV);
+    match is_elsewhere {
+      true => waits(&mut screen, &[(REVIEW, AFTER_STEP), (KEEP, AFTER_STEP)]),
+      false => waits(&mut screen, &[]),
+    }
+    assert!(!screen.is_there(BANNER));
+    assert_eq!(screen.value(TEXT), "");
+  }
+}
+
+#[test]
+fn waiting_message_whose_pencil_was_pressed_too_early_outlives_the_window() {
+  let stage = working();
+  let (mut screen, reply) = on_its_way(&stage, KEEP);
+  presses(&mut screen, KEEP, "change");
+  let known = screen.desk.known.clone();
+  let leaves = stage.runtime().spawn(async move { known.leave().await });
+  stage.rests();
+  reply.go();
+  stage.block_on(leaves).unwrap();
+  drop(screen);
+  let mut screen = opened(&stage);
+  waits(&mut screen, &[(REVIEW, AFTER_STEP), (KEEP, AFTER_STEP)]);
+  assert_eq!(screen.value(TEXT), "");
+}
+
+#[test]
+fn waiting_message_leaves_the_box_to_one_that_was_refused() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  stage.refuses(is_say, "The disk is full.");
+  let reply = stage.holds_replies(is_say);
+  screen.write(DRAFT);
+  screen.key("Enter");
+  presses(&mut screen, KEEP, "change");
+  reply.go();
+  screen.awaits("The disk is full.");
+  screen.settle();
+  assert!(screen.shows("The disk is full.") && !screen.is_there(BANNER));
+  assert_eq!(screen.value(TEXT), DRAFT);
+}
+
+#[test]
 fn waiting_message_is_never_in_both_places_and_never_in_none() {
   let stage = working();
   let mut screen = opened(&stage);
@@ -952,6 +1110,7 @@ fn waiting_message_is_changed_while_a_picture_of_the_box_is_still_read() {
   screen.click(STOP);
   screen.settle();
   assert_eq!(screen.value(TEXT), DRAFT);
+  assert!(!screen.is_there(BANNER), "it was taken back");
 }
 
 #[test]

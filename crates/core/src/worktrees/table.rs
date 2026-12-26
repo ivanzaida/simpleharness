@@ -181,7 +181,9 @@ pub fn unfinished(look: &Connection) -> rusqlite::Result<Vec<Row>> {
 }
 
 pub fn chats(look: &Connection, id: WorktreeId) -> rusqlite::Result<Vec<ChatId>> {
-  let mut find = look.prepare("SELECT id FROM chats WHERE worktree = ? ORDER BY id")?;
+  let find = "SELECT id FROM chats WHERE worktree = ?1
+              UNION SELECT chat FROM worktrees_of_helpers WHERE worktree = ?1 ORDER BY 1";
+  let mut find = look.prepare(find)?;
   let chats = find.query_map([sql(id)], |row| row.get::<_, i64>(0).map(i64::unsigned_abs))?;
   chats.collect()
 }
@@ -256,12 +258,13 @@ pub fn forget(change: &Transaction, id: WorktreeId) -> rusqlite::Result<()> {
 pub fn forget_unused(change: &Transaction) -> rusqlite::Result<()> {
   change.execute(
     "DELETE FROM worktrees WHERE stage IN ('wanted', 'removed')
-     AND id NOT IN (SELECT worktree FROM chats WHERE worktree IS NOT NULL)",
+     AND id NOT IN (SELECT worktree FROM chats WHERE worktree IS NOT NULL)
+     AND id NOT IN (SELECT worktree FROM worktrees_of_helpers)",
     [],
   )?;
   Ok(())
 }
 
-fn sql(id: WorktreeId) -> i64 {
+pub(super) fn sql(id: WorktreeId) -> i64 {
   i64::try_from(id).unwrap_or(i64::MAX)
 }

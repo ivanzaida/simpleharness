@@ -2,17 +2,21 @@
 
 Part of [the built-in tools](../tools.md).
 
-An agent can hand a piece of its work to another one, for example Claude Code to Codex. The one that does it is a helper. It
-belongs to the chat, has a number there, and you see what it does while it does it.
+An agent can hand a piece of its work to another one, for example Claude Code to Codex, or several pieces to several at once. The one
+that does it is a helper. It belongs to the chat, has a name and a number there, and you see what it does while it does it.
 
 ## `delegate`
 
 | Argument | | |
 |---|---|---|
 | `agent` | text | who gets the task: one of the agents you have set up |
-| `name` | text, optional | what you see the helper as: a few words for its task, such as `tests`. Without one it is the beginning of the task |
+| `name` | text, optional | what you see the helper as: a few words for its task, such as `tests`. Without one it is the beginning of the task. If another helper of the chat has it already, a number is added |
 | `task` | text | all that the helper has to know, and what it should do and answer |
 | `helper` | number, optional | an earlier helper of this chat that goes on; without it a new one begins |
+| `background` | yes or no | the agent does not wait for it |
+| `worktree` | yes or no | the helper works in a [worktree](../worktrees.md) of its own |
+| `read_only` | yes or no | the helper can change nothing |
+| `role` | text, optional | one of [your roles](skills.md#roles) or of the project's. It is there only if there are some |
 
 The agent waits, and the answer is what the helper said last, with its number:
 
@@ -26,27 +30,88 @@ Of an answer over 32 KB it gets the beginning and the end, and is told how much 
 without a word, the answer says which files it changed.
 
 **What a helper knows.** Its task, the project's instructions, and nothing of the chat. One that goes on remembers its own
-conversation, also after simpleharness was started again, but it still sees nothing of the chat.
+conversation, also after simpleharness was started again, but it still sees nothing of the chat. If it has no conversation of its own any
+more, because it was stopped before it began or goes on with another account, it is told what it had been given and what was said and
+done.
 
-**What it may do.** The same as the agent that asked for it. It has the same tools but for three, the mode of the chat, what you
+**What it may do.** Never more than the agent that asked for it. It has the same tools but for four, the mode of the chat, what you
 have already allowed there, and the same log. Its questions name both: "Codex, for Claude Code". It has to read a file itself
-before it can change it. `delegate` asks nothing by itself, because everything the helper does goes through the same check.
+before it can change it. `delegate` asks nothing by itself, because everything the helper does goes through the same check. Making its
+worktree asks nothing either: the app does that, and no file of the project changes.
 
 **What it cannot do.** Give work away in turn, show you a plan, or plan a message for later: it has neither `delegate` nor
-[`present_plan`](questions.md#present_plan) nor [`schedule`](later.md).
-
-**One at a time.** A second task waits until the first helper is done.
-
-**Its end.** When you stop the turn, or it ends in some other way, its helper ends too, with the command it is running. Only what
-runs in the background goes on, since that belongs to the chat, and when it ends the agent that gave the task is told. You can also stop the helper alone: the agent is then told that it
-was you, and asks how to go on. A helper that was stopped can go on later. If it had not said or done anything by then, it may
-not remember this task, and the agent is told to give it all of it again.
+[`helpers`](#helpers-1) nor [`present_plan`](questions.md#present_plan) nor [`schedule`](later.md).
 
 It gives nothing away and says why when
 
 - there is no agent of this name, or its account cannot be used now;
 - `task` is empty;
-- there is no helper with this number in the chat, it is another agent, or it ended before its agent had begun a conversation.
+- there is no helper with this number in the chat, it is another agent, or it still works;
+- a helper that goes on is to have another role, or a worktree that it does not have, or is to change something although it could only
+  read: one that goes on keeps all of this;
+- there is no such role, or its file cannot be used;
+- the project cannot have a [worktree](../worktrees.md#beginning-in-one), or you want to see [a plan](questions.md#a-plan-that-holds-plan)
+  first: making one is more than reading.
 
 If a helper fails, is signed out, is at its limit or no longer has its conversation, the answer says so, which files it had
 changed by then, and what else can be done.
+
+### Several at once
+
+- Calls of one step run at the same time, and each has its answer as soon as its helper is done.
+- **Six work at once in one chat.** The others wait in the order in which they were given their tasks, and the agent is told so. One that
+  waits for your answer keeps its place.
+- With `background` the call answers at once with the number of the helper. When that is done, its agent is told as [of a
+  task](commands.md#an-agent-is-told-when-a-task-ends): after its step, or by a turn that begins by itself, also with no window open.
+  Of ten that are done at about the same time it hears in one turn.
+- It is told whatever becomes of the helper: that it is done, has failed, has met a limit and until when, or that you have stopped it.
+- Agents change files in a folder one after the other, as two chats in one folder do. So helpers without a worktree are good for work that
+  mostly reads, or that lies in different files. A question about a change keeps only the helper that asks from its next one.
+- Questions of several stand beside each other, each with who asks, and are answered one by one. What you allow for the rest of the chat
+  holds for all of them: if another one has just asked the same, its question goes away and it goes on.
+- You can switch the agent of the chat meanwhile. A helper still belongs to the one that gave it the task, and that one is told.
+
+### In a worktree of its own
+
+It begins at the commit that the folder of the agent is at, also if that is a worktree itself. What is not committed there is not in it.
+The branch is called as the helper. The answer names the folder, the branch, the newest commits and what is not committed:
+
+```
+Helper 3 (`Codex`) is done. To go on with it, call `delegate` with `helper` 3. Its worktree is
+`C:\code\app\.simpleharness\worktrees\winter`, on the branch `winter`, with 2 commits (`0a1b2c3 Skip the second line`, `4d5e6f7 Read
+times past midnight`). 1 file in it is not committed: `notes.md`. It says: ...
+```
+
+If git needs over a minute for that, or three seconds once you press Stop, the answer names only the folder and the branch.
+
+The agent merges the branch with git, as you would. Nothing of it goes by itself: the worktree stays until you remove it or delete the
+chat, and both first say what would be lost. If you go back in the chat to before the helper, its worktree stays with the chat, and none of
+its files goes back.
+
+### Only reading
+
+With `read_only` the helper has only the tools that read files, tasks and the web. It has none that changes a file or runs a command, so
+nobody asks you about one either. A command that only reads is refused as well, for nobody can tell what a command does.
+
+### Its end
+
+- **Stop ends all helpers of the chat**, whether they work, wait for you or for a place, or are only just getting their worktree, with
+  every command that they have started. Nothing begins by itself after that: the agent hears of it with your next message.
+- You can also stop one helper alone. If its agent waits for it, that is told that it was you, and asks how to go on. Otherwise it
+  is told with the next thing that it hears.
+- A helper that its agent waits for also ends if the turn ends in some other way. One in the background goes on.
+- What a helper that is done has left running in the background goes on, and when that ends the agent that gave the task is told.
+- A helper that did not come to its end can go on later, whoever or whatever ended it. You can let it go on yourself, also with another
+  account of the same agent. Then it works in the background.
+
+When simpleharness was closed or has crashed while helpers worked, the agent is told with your next message which ones were cut off, and
+what is in their worktrees. For that git has ten seconds, or three once you press Stop.
+
+## `helpers`
+
+| Argument | | |
+|---|---|---|
+| `stop` | number, optional | the helper to stop |
+
+Lists the helpers of the chat with how each of them stands: works, waits for you, waits for a place, is done, was stopped, or has failed and
+why. With `stop` it ends one of them with its commands, and says what that one has changed and left. It is there whenever `delegate` is.

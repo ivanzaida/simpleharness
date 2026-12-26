@@ -110,9 +110,9 @@ impl Component for Waits {
     let desk = Desk::of(ctx);
     let is_long = ctx.signal(false);
     let waiting = {
-      let (clock, is_long) = (desk.clock.clone(), is_long.clone());
+      let (moment, is_long) = (desk.clock.after(MOMENT), is_long.clone());
       desk.runtime().spawn(async move {
-        clock.after(MOMENT).await;
+        moment.await;
         is_long.set(true);
       })
     };

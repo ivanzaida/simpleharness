@@ -39,10 +39,12 @@ asks in "Workspace write".
 - After [`/plan`](questions.md#a-plan-that-holds-plan) everything but reading is refused until you say yes to a plan, whatever this table
   says.
 - You can change the mode while an agent works. It counts from the next call on; a question that is already there stays.
-- While a change to files waits for your answer, other changes of this chat wait behind it. Reading goes on, and so do changes of
-  another chat in the same folder.
-- Only one chat at a time changes a folder: what you have allowed begins once the change of another chat there is over. A command
+- While a change to files waits for your answer, other changes of the same agent wait behind it. Reading goes on, and so do changes of a
+  helper, or of another chat, in the same folder.
+- Only one at a time changes a folder: what you have allowed begins once the change of another one there is over. A command
   counts as a change until it is over or goes on in the background. The question itself comes at once.
+- If several helpers ask, their questions stand beside each other. If you allow one of them something for the rest of the chat that is enough
+  for another question too, that one goes away and its call runs. A change of the mode answers none.
 - When you press Stop, the question goes away and its call never runs.
 - What you allowed is what is done. If a file was saved in the meantime, or a folder on the way was replaced, nothing happens and
   the agent is told to try again.
@@ -138,6 +140,10 @@ has ended, which it does when no window is open and nothing works any more, the 
 - A whole drive and your own user folder are never offered as a folder to trust, nor is a folder around it.
 - A file that is likely to hold keys, or one that other programs run, can only be allowed by itself. It also asks in a trusted
   folder.
+- "This command" holds for the same folder. In the worktree of a helper that is the same place in there, or you would be asked once for
+  each of them. "This tool" holds there as well.
+- What you allow a helper in its worktree holds in those of the other helpers too, but not in the folder of the chat: `git reset --hard` in a
+  copy is one thing and in your project another. There "this command", and "this tool" for changes to files, ask once more.
 - "This command" allows its text, not what it does. An agent that may write in the project can still change the script that the
   command starts.
 - What you allow for a server is for that server as it is set up now. If its address, its headers, its command, the arguments, the
@@ -184,6 +190,9 @@ question shows that place too, not what the agent wrote.
 - **A chat in a [worktree](../worktrees.md)** has the worktree in place of the project folder. The project's own folder is outside then, by
   whatever path one comes to it. If you trust it, or a folder in it or around it, from a question there, that holds for the rest of this
   chat and is not kept: every worktree of the project would else lead into it.
+- **A helper in a worktree of its own** has that in place of the folder of its agent, in the same way.
+- **A helper that can only read** is never asked about for a change or a command: those are refused. Reading outside the workspace or a file
+  with keys, and the web, ask as always.
 
 ## In the log
 

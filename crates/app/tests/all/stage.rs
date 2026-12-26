@@ -584,6 +584,24 @@ fn stage_waits_for_what_is_gathered_or_blocks() {
   }
 }
 
+#[test]
+fn stage_waits_for_what_a_busy_thread_gathers_once_more() {
+  let stage = Stage::new();
+  for busy in [0, 1, 2, 3, 5, 10, 20, 40].repeat(3) {
+    let gathered = Arc::new(AtomicUsize::new(0));
+    let (clock, count) = (stage.clock.clone(), gathered.clone());
+    stage.runtime().spawn(async move {
+      for _ in 0..3 {
+        clock.gather().await;
+        thread::sleep(Duration::from_millis(busy));
+        count.fetch_add(1, Ordering::Relaxed);
+      }
+    });
+    stage.settle();
+    assert_eq!(gathered.load(Ordering::Relaxed), 3, "each time it works for {busy} ms");
+  }
+}
+
 struct Titles;
 
 impl Component for Titles {
@@ -841,6 +859,7 @@ fn helper_begins() -> HelperNews {
     name: "tests".to_owned(),
     task: "Write tests.".to_owned(),
     call: "d1".to_owned(),
+    terms: Default::default(),
   }
 }
 

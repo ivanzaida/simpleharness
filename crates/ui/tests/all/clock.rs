@@ -21,17 +21,22 @@ fn clock_stands_until_it_is_moved() {
 #[test]
 fn clock_wakes_who_waits() {
   let backstage = Backstage::new();
-  let clock = backstage.clock.clone();
-  let waiting = backstage.runtime().spawn(async move { clock.after(MINUTE).await });
+  let waiting = backstage.runtime().spawn(backstage.clock.after(MINUTE));
   backstage.block_on(async {
-    // It has to have begun to wait before the clock moves.
-    tokio::time::sleep(Duration::from_millis(30)).await;
     backstage.wait(MINUTE - Duration::from_secs(1));
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert!(!waiting.is_finished());
     backstage.wait(Duration::from_secs(1));
     waiting.await.unwrap();
   });
+}
+
+#[test]
+fn clock_counts_from_when_it_was_asked_however_late_somebody_waits() {
+  let backstage = Backstage::new();
+  let minute = backstage.clock.after(MINUTE);
+  backstage.wait(MINUTE);
+  backstage.block_on(minute);
 }
 
 #[test]

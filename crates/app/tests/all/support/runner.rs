@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::panic::resume_unwind;
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures_util::future::{BoxFuture, join_all};
@@ -55,7 +54,6 @@ pub(super) struct Here {
   pub silent: watch::Sender<usize>,
   changed: Notify,
   news: Notify,
-  moves: AtomicU64,
   clock: Clock,
 }
 
@@ -464,7 +462,6 @@ impl Here {
       silent: watch::Sender::new(0),
       changed: Notify::new(),
       news: Notify::new(),
-      moves: AtomicU64::new(0),
       clock,
     }
   }
@@ -506,14 +503,6 @@ impl Here {
     }
   }
 
-  pub fn moves(&self) -> u64 {
-    self.moves.load(Ordering::Relaxed)
-  }
-
-  fn move_on(&self) {
-    self.moves.fetch_add(1, Ordering::Relaxed);
-  }
-
   pub async fn tells(self: Arc<Self>) {
     let mut silent = self.silent.subscribe();
     loop {
@@ -534,7 +523,6 @@ impl Here {
             }
             None => break,
           }
-          self.move_on();
         }
       }
     }
@@ -815,13 +803,11 @@ impl Service for Served {
         return refused(GONE);
       }
       lock(&here.asked).push(ask.clone());
-      here.move_on();
       let breaks = here.breaks(&ask);
       let answer = match breaks {
         Some(Breaks::First) => None,
         _ => Some(here.answer(self.life, window, ask).await),
       };
-      here.move_on();
       // This is caught like a panic of the real runner, but a test does not print it.
       let is_broken = || resume_unwind(Box::new("a fault of the runner"));
       answer.filter(|_| breaks.is_none()).unwrap_or_else(is_broken)
@@ -846,7 +832,6 @@ impl Runner for Door {
 
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
     Box::pin(async move {
-      self.0.move_on();
       let mut reach = self.0.reach.subscribe();
       let how = reach.wait_for(|reach| *reach != Reach::Waits).await;
       let name = self.name().to_owned();

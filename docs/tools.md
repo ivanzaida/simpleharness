@@ -34,8 +34,9 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `update_plan` | keeps the list of steps you see in the chat | 2 |
 | `present_plan` | shows a plan and waits for your yes before anything is changed | 4 |
 | **Agents** | | |
-| `delegate` | gives a task to another agent, or goes on with an earlier helper, and returns its answer | 2 |
-| `worktree` | makes, enters and leaves a separate copy of the project. Until then you choose [a worktree](worktrees.md) for a chat, and need no tool for it | later |
+| `delegate` | gives a task to another agent, or goes on with an earlier helper, and returns its answer. Several work side by side, and one in the background answers when it is done | 2 |
+| `helpers` | lists the helpers of the chat with how each stands, or stops one | 4 |
+| `worktree` | makes, enters and leaves a separate copy of the project. Until then you choose [a worktree](worktrees.md) for a chat, an agent gives one to a helper with `delegate`, and neither needs a tool for it | later |
 | `run_script` | runs a small script that calls the other tools, for many calls at once | later |
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
@@ -66,9 +67,9 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
   there, for it did nothing.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
   An edit is logged with the file's hash (SHA-256) before and after.
-- **One change at a time.** Two calls of one chat that can change files never work at the same moment, not even from an agent and
-  its helper. Reading goes on beside them, and so do commands in the background. Two chats in one project do not wait for each other,
-  but no agent changes a file that somebody has changed since it read it.
+- **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
+  chats, of an agent and its helper or of two helpers. Reading goes on beside them, and so do commands in the background. Whoever has a
+  [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it.
 - **Stop.** A call that has not begun when you press Stop never begins. An edit already under way is finished and logged,
   so a file is never left half written.
 - **A crash hides no change.** What a call has done to files when simpleharness itself crashes is in the chat after the next start,
@@ -97,7 +98,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
-- [Helpers](tools/helpers.md): `delegate`
+- [Helpers](tools/helpers.md): `delegate`, `helpers`
 - [Skills, and what every agent is told](tools/skills.md): `skill`
 - [Messages sent later](tools/later.md): `schedule`
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
@@ -121,7 +122,7 @@ leads to that of Grok Build, which describes tools without naming them; each kin
 | `web_search`, `web_fetch` | Claude Code `WebSearch`, `WebFetch`; Codex `web_search`; Gemini `google_web_search` |
 | `browser`, `generate_image` | OpenCode has both; VS Code has a browser, Grok Build both |
 | `ask_user`, `update_plan`, `present_plan` | Codex `request_user_input`; Gemini `write_todos`, `exit_plan_mode`; Claude Code `TaskCreate` |
-| `delegate`, `send_to_task` | Claude Code `Agent`, `SendMessage`; Codex `spawn_agent`, `send_message`, `wait_agent` |
+| `delegate`, `helpers`, `send_to_task` | Claude Code `Agent`, `SendMessage`; Codex `spawn_agent`, `send_message`, `wait_agent` |
 | `worktree` | Claude Code `EnterWorktree`; OpenCode `worktree_create` |
 | `run_script` | Codex `exec`; OpenCode `execute`; Copilot `run_program`; Claude Code `REPL` and `Workflow` |
 | `skill`, `remember` | `skill` nearly everywhere; Copilot has a permission for memory, Claude Code and Codex keep memory files |

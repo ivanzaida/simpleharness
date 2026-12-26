@@ -9,6 +9,7 @@ use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
+use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
 use crate::pages::{AllowedPage, Does, PageAnswer};
 use crate::project::{Folder, Found, Page, Surroundings};
@@ -116,8 +117,8 @@ pub enum Ask {
   },
   /// Refused if a worktree would go with it: that is for the next one.
   Delete(ChatId),
-  /// For each worktree in which only this chat works the [`Contents::seen`](crate::worktree::Contents::seen) that the person was
-  /// shown, or an empty text if there was nothing to be shown.
+  /// For each of its [`Ask::WorktreesOfChat`] that no other chat has the [`Contents::seen`](crate::worktree::Contents::seen) that the
+  /// person was shown, or an empty text if there was nothing to be shown.
   DeleteWithWorktrees {
     chat: ChatId,
     seen: BTreeMap<WorktreeId, String>,
@@ -134,6 +135,8 @@ pub enum Ask {
     from: Option<String>,
   },
   LookAtWorktree(WorktreeId),
+  /// That of the chat and those of its helpers. Deleting the chat takes all of them that no other chat has.
+  WorktreesOfChat(ChatId),
   /// Its folder goes. Its branch goes too if the runner has made it and all of it is on another one.
   RemoveWorktree {
     worktree: WorktreeId,
@@ -268,12 +271,21 @@ pub enum Ask {
     question: u64,
     reply: Answer,
   },
-  /// Also stops what a message that is just being taken would begin, and every run of a command in JavaScript. Commands in the
-  /// background go on, and what waits is not sent.
+  /// Also stops what a message that is just being taken would begin, every run of a command in JavaScript, and every helper with the
+  /// commands that it has started, whether it works or waits. What the agent has in the background goes on, and what waits is not sent.
   Stop(ChatId),
+  /// With the commands that it has started. Answered when all of it is over.
   StopHelper {
     chat: ChatId,
     helper: u32,
+  },
+  /// For one that has ended, but not because it was done. It goes on in the background with the task that it had, or begins with it, and
+  /// this counts as a word from the person. `with` has to be an account of the same agent. Without it, it is the one that it had.
+  GoOnHelper {
+    chat: ChatId,
+    helper: u32,
+    #[serde(default)]
+    with: Option<With>,
   },
   StopTask {
     chat: ChatId,
@@ -368,6 +380,7 @@ pub enum Reply {
   Remembered(Option<Value>),
   Worktrees(Worktrees),
   Worktree(Box<Look>),
+  WorktreesOfChat(Vec<WorktreeOfChat>),
   /// The branches that stay, for something is left on them that is nowhere else. If the agent was at none, its commits have got one.
   WorktreeRemoved(Vec<String>),
 }

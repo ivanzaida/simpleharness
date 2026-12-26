@@ -69,7 +69,7 @@ impl Open {
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { .. } => _ = self.helpers.insert(*helper),
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
-        HelperNews::Step(_) | HelperNews::Woken(_) => {}
+        HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       },
       What::Woken(_) | What::WokenMeanwhile(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}

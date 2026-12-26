@@ -17,7 +17,8 @@ use base64::prelude::BASE64_STANDARD;
 use futures_util::{FutureExt, StreamExt};
 use rmcp::model::{
   CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, ListToolsResult, MetaObject,
-  PaginatedRequestParams, ProtocolVersion, RequestMetaObject, ServerCapabilities, ServerConfig, Tool, object,
+  PaginatedRequestParams, ProtocolVersion, RequestMetaObject, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+  object,
 };
 use rmcp::service::RequestContext;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -30,6 +31,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::agent::ToolAccess;
 use crate::halves;
 use crate::secret::Secret;
+use crate::tools::delegate::runs_beside_others;
 use crate::tools::{ToolAnswer, ToolCall, Toolbox};
 
 /// Without it Claude Code 2.1.312 gives its model the path of a file instead of an answer above some 48,000 characters,
@@ -165,11 +167,14 @@ impl ServerHandler for Door {
     _context: RequestContext<RoleServer>,
   ) -> Result<ListToolsResult, ErrorData> {
     let meta = MetaObject(object(json!({"anthropic/maxResultSizeChars": LONGEST_ANSWER})));
-    let tools = self
-      .tools
-      .definitions()
-      .into_iter()
-      .map(|tool| Tool::new(tool.name, tool.description, object(tool.parameters)).with_meta(meta.clone()));
+    let tools = self.tools.definitions().into_iter().map(|tool| {
+      let is_beside = runs_beside_others(&tool.name);
+      let told = Tool::new(tool.name, tool.description, object(tool.parameters)).with_meta(meta.clone());
+      match is_beside {
+        true => told.with_annotations(ToolAnnotations::new().read_only(true)),
+        false => told,
+      }
+    });
     Ok(ListToolsResult::with_all_items(tools.collect()))
   }
 
