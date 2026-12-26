@@ -182,6 +182,11 @@ impl Workspace {
     folders.map(|folder| plain(&folder).into()).collect()
   }
 
+  pub fn trusted_in_settings(&self) -> Vec<PathBuf> {
+    let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
+    trusted.iter().map(|folder| plain(folder).into()).collect()
+  }
+
   pub(super) fn is_newly_trusted(&self, place: &Place) -> bool {
     let trusted = self.trusted.read().unwrap_or_else(PoisonError::into_inner);
     let mut from_the_start = iter::once(&self.root).chain(&*trusted);

@@ -218,20 +218,34 @@ impl Kit {
     .await
   }
 
+  pub async fn has_its_folder(&self) -> Result<(), Refusal> {
+    if let Some(worktree) = &self.worktree {
+      self.parts.worktrees.still_there(worktree.id).await?;
+    }
+    let folder = self.folder.clone();
+    blocking(move || is_there(&folder)).await
+  }
+
   /// Also in the middle of a turn, for a command in JavaScript: the agent that works then asks about a folder that is no longer
   /// trusted.
   pub async fn renew_folders(&self) -> Result<(), Refusal> {
     let mut saved = self.saved.lock().await;
     self.save_folders(&mut saved).await;
-    let trusted = trusted(&self.settings(), &self.project);
-    let (desk, folder) = (self.desk.clone(), self.folder.clone());
-    if let Some(worktree) = &self.worktree {
-      self.parts.worktrees.still_there(worktree.id).await?;
-    }
+    self.has_its_folder().await?;
     let gone = mem::take(&mut *saved);
+    let (parts, desk, project) = (self.parts.clone(), self.desk.clone(), self.project.clone());
+    let now = move || trusted(&parts.settings.now(), &project);
     blocking(move || {
-      desk.workspace().set_trusted(&trusted, &gone);
-      is_there(&folder)
+      // The person can take one back while this waits for a thread or for a slow disk.
+      let mut folders = now();
+      loop {
+        desk.workspace().set_trusted(&folders, &gone);
+        let after = now();
+        if after == folders {
+          return Ok(());
+        }
+        folders = after;
+      }
     })
     .await
   }

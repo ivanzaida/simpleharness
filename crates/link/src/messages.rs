@@ -79,14 +79,15 @@ pub enum Ask {
   /// Looked for anew each time: those of the project first, then those of the folders above it, then the person's own. Behind
   /// them come those in JavaScript, in the same order.
   Commands(String),
-  /// Those in JavaScript that a project has, or with `None` the person's own, with what of them is allowed.
+  /// Those in JavaScript that this folder has, or with `None` the person's own, with what of them is allowed. The yes to one belongs to
+  /// the project and holds in all its worktrees, for the same code.
   Scripts(Option<String>),
   /// Writes a small one that works, and the types for an editor beside it. The reply is [`Reply::Changed`] with its file.
   NewScript {
     project: Option<String>,
     name: String,
   },
-  /// It asks before its next run. One that runs goes on.
+  /// Of every version of it, in the project and in all its worktrees: it asks before its next run. One that runs goes on.
   TakeBackScript {
     project: Option<String>,
     name: String,

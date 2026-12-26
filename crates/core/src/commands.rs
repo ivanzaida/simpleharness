@@ -1,4 +1,7 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
 
 use simpleharness_link::changes::{Edited, How};
 use simpleharness_link::commands::{Command, Offered};
@@ -7,6 +10,7 @@ use simpleharness_link::told::Told;
 
 use crate::scripts::find::{self, Folder, Loaded};
 use crate::skills;
+use crate::worktrees::committed::Committed;
 
 const MOST_NAMED: usize = 200;
 
@@ -83,18 +87,81 @@ impl OfProject {
       Folder::of_project(&self.project, Some(&self.data)),
       self.home.as_deref().and_then(Folder::of_person),
     ];
+    let folders: Vec<_> = folders.into_iter().flatten().collect();
     let here = self.here(file);
-    let mut folders = folders.into_iter().flatten();
-    let folder = folders.find(|folder| Path::new(&folder.shown(&format!("{name}.js"))) == here);
-    let folder = folder.ok_or_else(|| told!("command.gone", name, file))?;
-    folder.load(name).map_err(|why| match &*why.key {
-      "script.not_there" => told!("command.gone", name, file),
-      _ => told!("command.unusable", name, why),
-    })
+    // The folder of the person can be the repository around the project, and their own command is where it says it is.
+    let named = folders.iter().find(|folder| has_it(folder, name, file.as_ref()));
+    let folder = named.or_else(|| folders.iter().find(|folder| has_it(folder, name, &here)));
+    let folder = folder.ok_or_else(|| gone(name, &here))?;
+    let path = folder.shown(&format!("{name}.js"));
+    folder.load(name).map_err(|why| cannot_run(name, path.as_ref(), why))
+  }
+
+  /// Asked in the project, before the worktree is made in which the command is to run. It blocks.
+  pub fn comes_along(&self, command: &Command, committed: &Arc<Committed>) -> Result<(), Told> {
+    let (Command::Script { name, file } | Command::Skill { name, file }) = command else {
+      return Ok(());
+    };
+    let path = Path::new(file);
+    let not_there = || match (path.exists(), &committed.begins_at) {
+      (false, _) => gone(name, path),
+      (true, Some(commit)) => told!("command.not_in_commit", name, commit),
+      (true, None) => told!("command.not_committed", name, file),
+    };
+    if let Command::Skill { .. } = command {
+      let mut own = self.home.as_deref().map(skills::of_person).into_iter().flatten();
+      let stays = own.any(|own| own.offered.file == *file);
+      return (stays || committed.has(path)).then_some(()).ok_or_else(not_there);
+    }
+    let own = self.home.as_deref().and_then(Folder::of_person);
+    if let Some(own) = own.filter(|folder| has_it(folder, name, path)) {
+      return own.load(name).map(drop).map_err(|why| cannot_run(name, path, why));
+    }
+    let folder = Folder::of_project(&self.project, Some(&self.data));
+    let folder = folder.filter(|folder| has_it(folder, name, path));
+    let folder = folder.ok_or_else(|| gone(name, path))?;
+    if !committed.has(folder.shown(&format!("{name}.js")).as_ref()) {
+      return Err(not_there());
+    }
+    let is_unclear = Rc::new(Cell::new(false));
+    let read = {
+      let (folder, committed, is_unclear) = (folder.clone(), committed.clone(), is_unclear.clone());
+      move |file: &str| match committed.read(folder.shown(file).as_ref()) {
+        Some(read) => read.map_err(|error| {
+          is_unclear.set(true);
+          error.told()
+        }),
+        None => Err(match &committed.begins_at {
+          Some(commit) => told!("script.not_in_commit", file, commit),
+          None => told!("script.not_committed", file),
+        }),
+      }
+    };
+    match folder.load_from(name, read) {
+      // Then it comes out once the worktree is there.
+      Err(why) if !is_unclear.get() => Err(cannot_run(name, path, why)),
+      _ => Ok(()),
+    }
   }
 
   fn all(&self) -> Vec<skills::Own> {
     skills::offered(&self.project, &self.trusted, Some(&self.data), self.home.as_deref())
+  }
+}
+
+fn has_it(folder: &Folder, name: &str, file: &Path) -> bool {
+  let small = |path: &Path| path.to_string_lossy().to_lowercase();
+  small(folder.shown(&format!("{name}.js")).as_ref()) == small(file)
+}
+
+fn gone(name: &str, file: &Path) -> Told {
+  told!("command.gone", name, file = file.display().to_string())
+}
+
+fn cannot_run(name: &str, file: &Path, why: Told) -> Told {
+  match &*why.key {
+    "script.not_there" => gone(name, file),
+    _ => told!("command.unusable", name, why),
   }
 }
 
@@ -111,11 +178,10 @@ impl Commands for OfProject {
       Command::Compact | Command::Script { .. } => Ok(message.into()),
       // Only one that is offered now: a window could name any file.
       Command::Skill { name, file } => {
-        let here = self.here(file);
-        let own = self.all().into_iter().find(|own| Path::new(&own.offered.file) == here);
-        own
-          .ok_or_else(|| told!("command.gone", name, file))?
-          .told(message, words)
+        let (here, all) = (self.here(file), self.all());
+        let named = all.iter().find(|own| own.offered.file == *file);
+        let own = named.or_else(|| all.iter().find(|own| Path::new(&own.offered.file) == here));
+        own.ok_or_else(|| gone(name, &here))?.told(message, words)
       }
     }
   }

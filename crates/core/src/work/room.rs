@@ -204,7 +204,7 @@ impl Room {
     }
     let _one_at_a_time = self.beginning.lock().await;
     message.images = pictures::fit(message.images, given_up).await?;
-    can_be_used(self.kit.commands(), &message).await?;
+    self.can_be_used(&message).await?;
     loop {
       let begun = begun(&self.kit.settings(), with)?;
       // Without anything that the agent which works would notice.
@@ -236,6 +236,8 @@ impl Room {
   async fn compact(&self, message: &Message, begun: &Begun, with: &With) -> Result<Result<(), ChatError>, Refusal> {
     self.chat.can_compact(begun).await.map_err(of_chat)?;
     let by = self.answerer(with).await?;
+    // Nobody works on a plan now, and one that was closed without a yes holds nobody up any more.
+    self.wants_plan_as_before().await.map_err(of_chat)?;
     let keep = Command::Compact.words(&message.text).unwrap_or_default();
     let forget = self.forget_what_was_read_by(&by.name);
     Ok(self.chat.compact(keep.into(), by, forget).await)
@@ -290,7 +292,7 @@ impl Room {
       };
       let ready = async {
         can_begin.map_err(of_chat)?;
-        can_be_used(self.kit.commands(), &message).await?;
+        self.can_be_used(&message).await?;
         self.ready(&with).await
       };
       let ready = tokio::select! {
@@ -321,6 +323,7 @@ impl Room {
 
   async fn send(&self, waiting: u64, message: &Message, by: Answerer) -> Result<bool, ChatError> {
     if message.command == Some(Command::Compact) {
+      self.wants_plan_as_before().await?;
       let forget = self.forget_what_was_read_by(&by.name);
       return self.chat.send_compact(waiting, by, forget).await;
     }
@@ -363,7 +366,7 @@ impl Room {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
     message.images = pictures::fit(message.images, given_up).await?;
-    can_be_used(self.kit.commands(), &message).await?;
+    self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
     self.wants_plan(&message.command);
     let said = self
@@ -397,6 +400,14 @@ impl Room {
       door.forget_what_was_read();
       browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
     }
+  }
+
+  async fn can_be_used(&self, message: &Message) -> Result<(), Refusal> {
+    if let Some(Command::Skill { .. }) = message.command {
+      // Else it is the skill that is said to be gone, and nobody hears that the whole folder is.
+      self.kit.has_its_folder().await?;
+    }
+    can_be_used(self.kit.commands(), message).await
   }
 
   async fn begin(&self) -> Result<MutexGuard<'_, ()>, Refusal> {
@@ -537,6 +548,15 @@ pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> 
     model,
     effort,
   })
+}
+
+pub(super) fn takes_no_pictures(message: &Message) -> Result<(), Refusal> {
+  match &message.command {
+    Some(Command::Script { name, .. }) if !message.images.is_empty() => {
+      Err(refused(told!("script.with_pictures", name)))
+    }
+    _ => Ok(()),
+  }
 }
 
 /// Before the message is in the chat, so that the person still has their words if a skill is gone.

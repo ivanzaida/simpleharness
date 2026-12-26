@@ -1,4 +1,5 @@
 use simpleharness_core::agent::AgentError;
+use simpleharness_core::scripts::trust::Owner;
 use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::commands::{Command, Whose};
@@ -756,6 +757,90 @@ async fn script_only_reads_while_the_chat_is_summed_up_and_the_person_waits_for_
 }
 
 #[tokio::test]
+async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_waits_for_one() {
+  let office = Office::new(&[]).await;
+  write(&office, "tidy", &script(TIDY, WRITES));
+  let waits = "await project.run('cmd', ['/c', 'wait.cmd']);\nconst { args } = app;\n".to_owned() + WRITES;
+  let uses = "project: { write: ['out.txt'], run: ['cmd /c wait.cmd'] }";
+  write(&office, "waits", &script(uses, &waits));
+  let wait = ":wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n";
+  fs::write(office.path("app/wait.cmd"), wait).unwrap();
+  let closes = async |stage: Stage| {
+    let plan = json!({"title": "Skip blank lines", "plan": "1. Skip them."});
+    refused(stage.uses("present_plan", plan).await, "That is no yes");
+  };
+  let plan = || Message {
+    command: Some(Command::Plan),
+    ..message("/plan Skip blank lines")
+  };
+  let compact = || Message {
+    command: Some(Command::Compact),
+    ..message("/compact")
+  };
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  let says = async |message: Message| {
+    let (with, given_up) = (with(CODEX), CancellationToken::new());
+    room.say(message, &with, None, &given_up).await.unwrap();
+  };
+  // One that has run since before the plan.
+  starts(&office, &room, "/waits a").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  screen
+    .until(|what| {
+      matches!(
+        what,
+        What::OfScript {
+          what: ScriptNews::Step(_),
+          ..
+        }
+      )
+    })
+    .await;
+  office.cast.plays(CODEX, scene(closes));
+  says(plan()).await;
+  let (number, _) = screen.asked().await;
+  room.answer(number, Reply::Dropped).await.unwrap();
+  screen.done().await;
+  fs::write(office.path("app/go.txt"), "").unwrap();
+  assert_eq!(shows(&mut screen).await, ["written"]);
+
+  // And one while the chat is summed up after it, at once or once the agent is done.
+  for waits in [false, true] {
+    let _goes_on = goes_on_as_in_rooms(&room);
+    let (end, ends) = oneshot::channel::<()>();
+    let closes = async move |stage: Stage| {
+      closes(stage).await;
+      ends.await.unwrap();
+    };
+    office.cast.plays(CODEX, scene(closes));
+    says(plan()).await;
+    let (number, _) = screen.asked().await;
+    let (go, goes) = oneshot::channel::<()>();
+    let sums_up = async move |stage: Stage| {
+      goes.await.unwrap();
+      stage.step(Step::Text("They wanted a plan.".into())).await;
+    };
+    office.cast.plays(CODEX, scene(sums_up));
+    if waits {
+      says(compact()).await;
+    }
+    room.answer(number, Reply::Dropped).await.unwrap();
+    end.send(()).unwrap();
+    if !waits {
+      screen.done().await;
+      says(compact()).await;
+    }
+    screen.until(|what| matches!(what, What::Compacts { .. })).await;
+    starts(&office, &room, "/tidy b").await.unwrap();
+    allows(&room, &mut screen, Allows::Once).await;
+    assert_eq!(shows(&mut screen).await, ["written"], "{waits}");
+    go.send(()).unwrap();
+    screen.until(|what| matches!(what, What::Compacted(_))).await;
+  }
+}
+
+#[tokio::test]
 async fn script_may_do_everything_again_once_the_chat_is_back_before_the_plan() {
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script(TIDY, WRITES));
@@ -827,6 +912,76 @@ async fn script_gets_at_a_trusted_folder_only_as_long_as_it_is_trusted() {
   room.answer(number, Reply::ToRun(Allows::Once)).await.unwrap();
   assert_eq!(shows(&mut screen).await, ["not-in-manifest not-in-manifest"]);
   assert_eq!(fs::read_to_string(&file).unwrap(), "LIGHTHOUSE");
+}
+
+/// Of the one thread for all that blocks. Whatever is wanted of it after this waits until this is dropped.
+struct Holds {
+  begun: oneshot::Receiver<()>,
+  _let_go: std::sync::mpsc::Sender<()>,
+}
+
+fn holds() -> Holds {
+  let (begins, begun) = oneshot::channel();
+  let (let_go, held) = std::sync::mpsc::channel::<()>();
+  tokio::task::spawn_blocking(move || {
+    let _ = begins.send(());
+    let _ = held.recv();
+  });
+  Holds { begun, _let_go: let_go }
+}
+
+/// On one thread, so by then each task waits for something that is not on it.
+async fn all_wait() {
+  for _ in 0..1000 {
+    tokio::task::yield_now().await;
+  }
+}
+
+#[test]
+fn script_is_not_let_into_a_folder_that_was_taken_back_while_it_waited() {
+  let mut runtime = tokio::runtime::Builder::new_current_thread();
+  let runtime = runtime.enable_all().max_blocking_threads(1).build().unwrap();
+  runtime.block_on(async {
+    let office = Office::new(&[("shared/a.md", "LIGHTHOUSE")]).await;
+    let body = "try { return await project.read(args.words[0]); } catch (error) { return error.code; }";
+    write(&office, "tidy", &script("project: { read: ['**'] }", body));
+    let folder = office.path("shared").to_str().unwrap().to_owned();
+    let project = office.project.clone();
+    office.change(Change::Trust { project, folder }).await;
+    let room = office.room(Mode::Write).await;
+    let mut screen = Screen::of(&room);
+    let text = format!("/tidy \"{}\"", office.path("shared/a.md").display());
+    starts(&office, &room, &text).await.unwrap();
+    let (number, _) = asks_to_run(&mut screen).await;
+
+    let distrust = Change::Distrust {
+      project: office.project.clone(),
+      folder: office.set().trusted[0].clone(),
+    };
+    let first = holds();
+    let parts = office.parts.clone();
+    let taken_back = tokio::spawn(async move { parts.settings.change(distrust).await });
+    // The change writes, needs that thread, writes and needs it again before it holds. What is kept here is written after that.
+    let has_written = async || {
+      all_wait().await;
+      let nobody = Owner::new(None, "nobody");
+      office.parts.trust.keep(&nobody, "a", None).await.unwrap();
+      all_wait().await;
+    };
+    has_written().await;
+    let mut second = holds();
+    drop(first);
+    (&mut second.begun).await.unwrap();
+    has_written().await;
+    let third = holds();
+    room.answer(number, Reply::ToRun(Allows::Once)).await.unwrap();
+    all_wait().await;
+    drop(second);
+    until(|| office.set().trusted.is_empty()).await;
+    drop(third);
+    assert_eq!(shows(&mut screen).await, ["not-in-manifest"]);
+    taken_back.await.unwrap().unwrap();
+  });
 }
 
 #[tokio::test]

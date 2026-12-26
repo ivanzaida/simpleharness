@@ -229,6 +229,7 @@ pub struct InFolder {
   /// Also of one that is gone and still allowed.
   pub why_not: Option<Told>,
   pub wants: Vec<Want>,
+  /// What holds for this file, else what was allowed last under its name, here or in another worktree.
   pub allowed: Option<Vec<Want>>,
   /// `allowed` does not hold for what is there now.
   pub asks_again: bool,

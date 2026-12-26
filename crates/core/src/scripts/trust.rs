@@ -33,6 +33,25 @@ pub(crate) const TABLES: &str = "
   ) STRICT;
 ";
 
+pub(crate) const EACH_VERSION: &str = "
+  CREATE TABLE script_yeses (
+    -- The higher it is, the later the person has said it.
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- As in the table before this one, which had one for each name.
+    project TEXT NOT NULL,
+    name TEXT NOT NULL,
+    hash TEXT NOT NULL,
+    uses TEXT NOT NULL,
+    code TEXT NOT NULL,
+    UNIQUE (project, name, hash)
+  ) STRICT;
+
+  INSERT INTO script_yeses (project, name, hash, uses, code) SELECT project, name, hash, uses, code FROM script_allowed;
+  DROP TABLE script_allowed;
+";
+
+/// Two branches can have two versions of a command, and each keeps its yes.
+const MOST_YESES: usize = 20;
 pub const MOST_BYTES_KEPT: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +80,6 @@ impl Owner {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Allowed {
   pub name: String,
-  hash: String,
   pub uses: Uses,
   pub code: Vec<Source>,
 }
@@ -71,7 +89,9 @@ impl Allowed {
   pub fn holds_for(&self, loaded: &Loaded) -> bool {
     match loaded.whose {
       Whose::Person => !loaded.uses().wants_more_than(&self.uses),
-      Whose::Project | Whose::Above(_) => self.hash == loaded.hash(),
+      Whose::Project | Whose::Above(_) => {
+        self.code.len() == loaded.code.len() && self.code.iter().all(|file| loaded.code.contains(file))
+      }
     }
   }
 }
@@ -83,32 +103,37 @@ impl Trust {
     Self(store)
   }
 
-  pub async fn find(&self, owner: &Owner) -> Result<Option<Allowed>, StoreError> {
-    let all = self.all(&owner.project).await?;
-    Ok(all.into_iter().find(|allowed| allowed.name == owner.name))
+  /// The last one first, like all that come from here.
+  pub async fn all_of(&self, owner: &Owner) -> Result<Vec<Allowed>, StoreError> {
+    self.all(&owner.project, Some(&owner.name)).await
   }
 
   pub async fn of_folder(&self, project: Option<&str>) -> Result<Vec<Allowed>, StoreError> {
-    self.all(project.unwrap_or_default()).await
+    self.all(project.unwrap_or_default(), None).await
   }
 
-  async fn all(&self, project: &str) -> Result<Vec<Allowed>, StoreError> {
-    let project = project.to_owned();
+  async fn all(&self, project: &str, name: Option<&str>) -> Result<Vec<Allowed>, StoreError> {
+    let (project, name) = (project.to_owned(), name.map(str::to_owned));
     let read = self.0.read(move |look| {
-      let mut find =
-        look.prepare("SELECT name, hash, uses, code FROM script_allowed WHERE project = ? ORDER BY name")?;
-      let mut rows = find.query([project])?;
+      let find = "SELECT name, uses, code FROM script_yeses WHERE project = ?1 AND (?2 IS NULL OR name = ?2)
+                  ORDER BY name, number DESC";
+      let mut find = look.prepare(find)?;
+      let mut rows = find.query(params![project, name])?;
       let mut all = Vec::new();
       while let Some(row) = rows.next()? {
         let name: String = row.get(0)?;
-        let uses = serde_json::from_str(row.get_ref(2)?.as_str()?);
-        let code = serde_json::from_str::<Vec<(String, String)>>(row.get_ref(3)?.as_str()?);
+        let uses = serde_json::from_str(row.get_ref(1)?.as_str()?);
+        let code = serde_json::from_str::<Vec<(String, String)>>(row.get_ref(2)?.as_str()?);
+        // The first yeses have the ends of the lines as they were in the file.
+        let source = |(name, text): (String, String)| Source {
+          name,
+          text: text.replace("\r\n", "\n"),
+        };
         match (uses, code) {
           (Ok(uses), Ok(code)) => all.push(Allowed {
             name,
-            hash: row.get(1)?,
             uses,
-            code: code.into_iter().map(|(name, text)| Source { name, text }).collect(),
+            code: code.into_iter().map(source).collect(),
           }),
           // Then it is asked about again.
           (Err(error), _) | (_, Err(error)) => tracing::error!(%error, "what was allowed of a command cannot be read"),
@@ -119,20 +144,25 @@ impl Trust {
     read.await
   }
 
+  /// One of the person's own has only the last yes, for that holds until the command wants more, whatever it was before.
   pub async fn allow(&self, owner: &Owner, loaded: &Loaded) -> Result<(), StoreError> {
     let code: Vec<_> = loaded.code.iter().map(|file| (&file.name, &file.text)).collect();
     let (code, uses) = (json(&code), json(&loaded.uses()));
     let (Owner { project, name }, hash) = (owner.clone(), loaded.hash());
-    let keep = "INSERT OR REPLACE INTO script_allowed VALUES (?, ?, ?, ?, ?)";
-    let kept = self
-      .0
-      .write(move |change| change.execute(keep, params![project, name, hash, uses, code]));
+    let most = if project.is_empty() { 1 } else { MOST_YESES };
+    let keep = "INSERT OR REPLACE INTO script_yeses (project, name, hash, uses, code) VALUES (?, ?, ?, ?, ?)";
+    let leave = "DELETE FROM script_yeses WHERE project = ?1 AND name = ?2 AND number NOT IN
+                 (SELECT number FROM script_yeses WHERE project = ?1 AND name = ?2 ORDER BY number DESC LIMIT ?3)";
+    let kept = self.0.write(move |change| {
+      change.execute(keep, params![project, name, hash, uses, code])?;
+      change.execute(leave, params![project, name, most as u32])
+    });
     kept.await.map(drop)
   }
 
   pub async fn take_back(&self, owner: &Owner) -> Result<(), StoreError> {
     let Owner { project, name } = owner.clone();
-    let remove = "DELETE FROM script_allowed WHERE project = ? AND name = ?";
+    let remove = "DELETE FROM script_yeses WHERE project = ? AND name = ?";
     let removed = self.0.write(move |change| change.execute(remove, [project, name]));
     removed.await.map(drop)
   }
@@ -140,7 +170,7 @@ impl Trust {
   /// Once a project has left the settings nobody sees any more what is allowed there.
   pub async fn take_back_all_of(&self, project: &str) -> Result<(), StoreError> {
     let project = project.to_owned();
-    let remove = "DELETE FROM script_allowed WHERE project = ?";
+    let remove = "DELETE FROM script_yeses WHERE project = ?";
     let removed = self.0.write(move |change| change.execute(remove, [project]));
     removed.await.map(drop)
   }
@@ -221,15 +251,19 @@ mod tests {
     (folder, Trust::new(store))
   }
 
+  async fn last(trust: &Trust, owner: &Owner) -> Option<Allowed> {
+    trust.all_of(owner).await.unwrap().into_iter().next()
+  }
+
   #[tokio::test]
   async fn script_of_a_project_is_allowed_for_its_code_and_that_project_alone() {
     let (_folder, trust) = trust().await;
     let project = |project: &str| Owner::of(&Whose::Project, project, "tidy");
     let first = loaded(Whose::Project, "a", None, &["docs/**"]);
     let here = project(r"C:\code\ferry-times");
-    assert_eq!(trust.find(&here).await.unwrap(), None);
+    assert_eq!(last(&trust, &here).await, None);
     trust.allow(&here, &first).await.unwrap();
-    let allowed = trust.find(&here).await.unwrap().unwrap();
+    let allowed = last(&trust, &here).await.unwrap();
     assert!(allowed.holds_for(&first));
     assert_eq!(allowed.code, first.code);
 
@@ -247,13 +281,13 @@ mod tests {
       Owner::of(&Whose::Person, r"C:\code\ferry-times", "tidy"),
       Owner::of(&Whose::Project, r"C:\code\ferry-times", "tidy-2"),
     ] {
-      assert_eq!(trust.find(&other).await.unwrap(), None, "{other:?}");
+      assert_eq!(last(&trust, &other).await, None, "{other:?}");
     }
     trust.take_back(&here).await.unwrap();
-    assert_eq!(trust.find(&here).await.unwrap(), None);
+    assert_eq!(last(&trust, &here).await, None);
     trust.allow(&here, &first).await.unwrap();
     trust.take_back_all_of(r"C:\code\ferry-times").await.unwrap();
-    assert_eq!(trust.find(&here).await.unwrap(), None);
+    assert_eq!(last(&trust, &here).await, None);
   }
 
   #[tokio::test]
@@ -263,11 +297,70 @@ mod tests {
     let owner = Owner::of(&Whose::Person, r"C:\code\ferry-times", "tidy");
     trust.allow(&owner, &own("a", None, &["docs/**"])).await.unwrap();
     let elsewhere = Owner::of(&Whose::Person, r"C:\code\other", "tidy");
-    let allowed = trust.find(&elsewhere).await.unwrap().unwrap();
+    let allowed = last(&trust, &elsewhere).await.unwrap();
     assert!(allowed.holds_for(&own("b", None, &["docs/**"])));
     assert!(allowed.holds_for(&own("b", None, &[])));
     assert!(!allowed.holds_for(&own("a", None, &["docs/**", "src/**"])));
     assert!(!allowed.holds_for(&own("a", Some(OfChat::Read), &["docs/**"])));
+
+    let wants_less = own("c", None, &["src/**"]);
+    trust.allow(&owner, &wants_less).await.unwrap();
+    let all = trust.all_of(&owner).await.unwrap();
+    assert!(all.len() == 1 && all[0].holds_for(&wants_less) && !all[0].holds_for(&own("a", None, &["docs/**"])));
+  }
+
+  #[tokio::test]
+  async fn script_of_a_project_keeps_a_yes_for_each_version_and_not_without_end() {
+    let (_folder, trust) = trust().await;
+    let owner = |name: &str| Owner::of(&Whose::Project, r"C:\code\ferry-times", name);
+    let version = |number: usize| loaded(Whose::Project, &number.to_string(), None, &[]);
+    let (tidy, other) = (owner("tidy"), owner("other"));
+    trust.allow(&other, &version(0)).await.unwrap();
+    for number in 0..=MOST_YESES {
+      trust.allow(&tidy, &version(number)).await.unwrap();
+    }
+    let holding = async |number: usize| {
+      let all = trust.all_of(&tidy).await.unwrap();
+      assert_eq!(all.len(), MOST_YESES);
+      all.iter().position(|allowed| allowed.holds_for(&version(number)))
+    };
+    assert_eq!((holding(0).await, holding(1).await), (None, Some(MOST_YESES - 1)));
+    // Said once more it is the last one.
+    trust.allow(&tidy, &version(1)).await.unwrap();
+    assert_eq!(holding(1).await, Some(0));
+    trust.allow(&tidy, &version(0)).await.unwrap();
+    assert_eq!(
+      (holding(0).await, holding(1).await, holding(2).await),
+      (Some(0), Some(1), None)
+    );
+
+    trust.take_back(&tidy).await.unwrap();
+    assert_eq!(last(&trust, &tidy).await, None);
+    assert!(last(&trust, &other).await.is_some());
+  }
+
+  #[tokio::test]
+  async fn script_that_was_allowed_before_there_was_a_yes_for_each_version_is_still_allowed() {
+    let (_folder, trust) = trust().await;
+    let first = loaded(Whose::Project, "a\nb", None, &["docs/**"]);
+    let uses = json(&first.uses());
+    let as_before = trust.0.write(move |change| {
+      change.execute_batch("DROP TABLE script_yeses; DROP TABLE script_kept")?;
+      change.execute_batch(TABLES)?;
+      let code = r#"[["tidy.js", "a\r\nb"], ["lib.js", "export const a = 1;"]]"#;
+      let old = "INSERT INTO script_allowed VALUES ('app', 'tidy', 'a hash', ?, ?)";
+      change.execute(old, params![uses, code])?;
+      change.execute_batch(EACH_VERSION)
+    });
+    as_before.await.unwrap();
+    let owner = Owner::of(&Whose::Project, "app", "tidy");
+    let allowed = last(&trust, &owner).await.unwrap();
+    assert!(allowed.holds_for(&first) && allowed.code == first.code);
+    trust
+      .allow(&owner, &loaded(Whose::Project, "b", None, &[]))
+      .await
+      .unwrap();
+    assert_eq!(trust.all_of(&owner).await.unwrap().len(), 2);
   }
 
   #[tokio::test]
