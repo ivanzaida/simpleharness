@@ -171,6 +171,51 @@ async fn helpers_in_the_background_are_told_of_in_one_turn() {
   }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn helper_time_told_counts_only_from_when_it_works() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  for number in 1..=7 {
+    let waits = waits_for(&go, format!("said by {number}"));
+    office.cast.plays_for(CODEX, &format!("Do part {number}."), waits);
+  }
+  let orders = async |stage: Stage| {
+    for number in 1..=7 {
+      succeeds(stage.uses("delegate", in_background(&format!("part {number}"))).await);
+    }
+  };
+  office.cast.plays(CLAUDE, scene(orders));
+  for _ in 0..10 {
+    office.cast.plays(CLAUDE, says("c", "They are done."));
+  }
+  say(&room, "Hand it out.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 6).await;
+  tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+  go.cancel();
+  let has_seven = |what: &What| match what {
+    What::Woken(all) | What::WokenMeanwhile(all) => all
+      .iter()
+      .filter_map(Became::helper)
+      .any(|of| of.helper == 7 && of.ended == Ended::Done),
+    _ => false,
+  };
+  let seen = screen.until(has_seven).await;
+  let seven = seen
+    .iter()
+    .filter_map(|(_, what)| match what {
+      What::Woken(all) | What::WokenMeanwhile(all) => all.iter().filter_map(Became::helper).find(|of| of.helper == 7),
+      _ => None,
+    })
+    .next()
+    .expect("helper 7 was told of");
+  let waited = seven.at - seven.begun;
+  let worked = seven.worked.expect("how long it worked");
+  assert!(waited >= 50, "it waited {waited} ms");
+  assert!(worked < waited, "it worked {worked} ms of {waited} ms");
+}
+
 #[tokio::test]
 async fn helpers_answer_the_one_call_of_today_as_before() {
   let office = Office::new(&[]).await;

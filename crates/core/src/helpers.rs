@@ -97,11 +97,13 @@ pub trait Grounds: Send + Sync {
   fn is_usable(&self, worktree: WorktreeId) -> BoxFuture<'_, Result<(), Told>>;
 
   /// `None` if it was given up. Then nothing of it is left, and it can be made another time.
+  /// `on_making` is told with the row once it is saved as making, with its numbered branch.
   fn make<'a>(
     &'a self,
     worktree: WorktreeId,
     name: &'a str,
     given_up: &'a CancellationToken,
+    on_making: &'a (dyn Fn(&Row) + Send + Sync),
   ) -> BoxFuture<'a, Option<Result<(), Told>>>;
 
   /// Once `too_long` is over, the folder and the branch have to do.
@@ -602,13 +604,20 @@ impl Helpers {
       && let (Some(mail), Some(to)) = (&self.mail, &entered.terms.works_for)
     {
       let (changed, may_have_changed_more) = tools.as_ref().map(|tools| tools.changed()).unwrap_or_default();
+      let at = now();
+      let since = self
+        .known()
+        .get(&number)
+        .and_then(|helper| helper.works.as_ref())
+        .map_or(begun, |works| works.since);
       let of = OfHelper {
         helper: number,
         name: entered.name.clone(),
         by,
         call: order.call.clone(),
         begun,
-        at: now(),
+        at,
+        worked: Some(at.saturating_sub(since)),
         ended: ended.clone(),
         stopped_by: stopper,
         left: left.clone().map(Box::new),
@@ -845,8 +854,20 @@ impl Helpers {
       && grounds.has_to_make(worktree).await
     {
       is_late = true;
-      self.tell(number, HelperNews::Stage(Stage::MakesWorktree)).await;
-      match grounds.make(worktree, &helper.name, stop).await {
+      let (making, mut was_making) = tokio::sync::watch::channel(false);
+      let tell_making = async {
+        if was_making.changed().await.is_ok() {
+          self.tell(number, HelperNews::Stage(Stage::MakesWorktree)).await;
+        }
+      };
+      let made = async move {
+        let announce = move |_: &Row| {
+          let _ = making.send(true);
+        };
+        grounds.make(worktree, &helper.name, stop, &announce).await
+      };
+      let (made, ()) = tokio::join!(made, tell_making);
+      match made {
         Some(Ok(())) => {}
         Some(Err(told)) => return failed(told),
         None => return Ended::Stopped,
