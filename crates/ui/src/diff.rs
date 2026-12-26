@@ -232,9 +232,9 @@ impl Component for Awaited {
   fn create(ctx: &mut Ctx) -> Self {
     let clock = Clock::of(ctx);
     let waiting = ctx.future((), move |()| {
-      let clock = clock.clone();
+      let moment = clock.after(MOMENT);
       async move {
-        clock.after(MOMENT).await;
+        moment.await;
         Ok(())
       }
     });
