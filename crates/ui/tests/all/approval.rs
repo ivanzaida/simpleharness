@@ -313,6 +313,15 @@ fn approval_folds_a_long_command_with_the_keyboard() {
 }
 
 #[test]
+fn approval_folds_a_very_large_command_without_laying_out_its_lines() {
+  let mut shown = row((760, 900), [code("Run", "x\n".repeat(2_000_000))]);
+  assert_eq!(shown.screen.bounds("asks").height, 116.0);
+  assert_eq!(shown.screen.label("asks-more-0"), "Show 1,999,997 more lines");
+  assert_eq!(shown.screen.text("asks-body").matches('x').count(), 3);
+  assert_eq!(shown.rest(), None);
+}
+
+#[test]
 fn approval_says_who_asks_and_what_for() {
   let several = [
     code("Run", "git pull").beside("in E:\\code\\other"),
@@ -1374,6 +1383,30 @@ fn approval_renders_only_what_changes() {
   let same = shown.asks.get_untracked();
   let renders = shown.screen.renders(|_| shown.asks.set(same));
   assert!(!renders.contains_key("Asking"), "{renders:?}");
+}
+
+#[test]
+fn approval_builds_once_when_another_unfolded_command_replaces_it() {
+  let mut shown = row((720, 480), [code("Run", numbered(300))]);
+  shown.screen.click("asks-more-0");
+  shown.screen.settle();
+  let wrapped = format!(
+    "{}\n{}\n{}\n{}",
+    "a".repeat(600),
+    "b".repeat(600),
+    "c".repeat(600),
+    "d".repeat(600)
+  );
+  let wants: Arc<[Want]> = [code("Run", wrapped)].into();
+  let renders = shown.screen.renders(|_| {
+    shown.asks.update(|asks| {
+      asks.number = 2;
+      asks.wants = wants.clone();
+    });
+  });
+  assert_eq!(renders.get("Asking").copied().unwrap_or_default(), 1, "{renders:?}");
+  assert_eq!(shown.screen.label("asks-more-0"), "Show 1 more line");
+  assert_eq!(shown.screen.bounds("asks").height, 240.0);
 }
 
 #[test]
