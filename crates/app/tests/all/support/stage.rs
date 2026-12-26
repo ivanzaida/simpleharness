@@ -194,13 +194,6 @@ impl Stage {
     self.outside.picks_pictures(pictures);
   }
 
-  pub fn stands_beside_another(&self, is_beside_another: bool) {
-    self
-      .outside
-      .is_beside_another
-      .store(is_beside_another, Ordering::Relaxed);
-  }
-
   /// Without a word from lurq, as while a window is minimized.
   pub fn is_in_front(&self, is_in_front: bool) {
     self.outside.is_in_front.store(is_in_front, Ordering::Relaxed);
@@ -286,7 +279,6 @@ pub struct System {
   browser: Box<dyn Fn(&str) + Send + Sync>,
   folders: Mutex<VecDeque<PathBuf>>,
   pictures: Mutex<VecDeque<Vec<PathBuf>>>,
-  is_beside_another: AtomicBool,
   is_in_front: AtomicBool,
   fronts: AtomicUsize,
   opened: Mutex<Vec<String>>,
@@ -298,7 +290,6 @@ impl System {
       browser: Box::new(backstage.browser()),
       folders: Mutex::default(),
       pictures: Mutex::default(),
-      is_beside_another: AtomicBool::new(false),
       is_in_front: AtomicBool::new(true),
       fronts: AtomicUsize::new(0),
       opened: Mutex::default(),
@@ -331,10 +322,6 @@ impl Outside for System {
 
   fn is_on_a_screen(&self, place: &WindowPlace) -> bool {
     (0..2560).contains(&place.x) && (0..1440).contains(&place.y)
-  }
-
-  fn rounds(&self, _: &WindowHandle) -> bool {
-    !self.is_beside_another.load(Ordering::Relaxed)
   }
 
   fn is_in_front(&self, _: &WindowHandle) -> bool {

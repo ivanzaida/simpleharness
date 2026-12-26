@@ -663,8 +663,7 @@ impl Component for Found {
       ..
     } = &self.naming;
     let (names, letters) = (names.get().unwrap_or_default(), letters_of_command.get());
-    // An answer comes on another thread, and lurq can lose a key or crash if the field is written there. A render is on the
-    // window's own, and so is what it starts.
+    // What is offered is known only here, and what follows from it is written, which no render may do.
     self.hears_answer.restart();
     let offered = letters.zip(slash.as_ref()).map(|(letters, Slash(commands))| {
       let offers = commands.offers(ctx, &letters);

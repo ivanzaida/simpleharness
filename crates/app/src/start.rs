@@ -237,10 +237,6 @@ mod driven {
       System.is_on_a_screen(place)
     }
 
-    fn rounds(&self, window: &WindowHandle) -> bool {
-      System.rounds(window)
-    }
-
     /// Whoever drives it looks at it, wherever it is.
     fn is_in_front(&self, _: &WindowHandle) -> bool {
       true

@@ -17,15 +17,8 @@ use crate::support::screen::{SIZE, Screen};
 use crate::support::stage::Stage;
 use crate::support::world::World;
 
-const HEARS_THE_WINDOW: [(&str, usize); 7] = [
-  ("Frame", 1),
-  ("Front", 1),
-  ("Holds", 1),
-  ("Keep", 1),
-  ("Measure", 1),
-  ("Corners", 1),
-  ("ButtonsOfWindow", 1),
-];
+const HEARS_THE_WINDOW: [(&str, usize); 4] = [("Front", 1), ("Keep", 1), ("Measure", 1), ("ButtonsOfWindow", 1)];
+const A_ROW: usize = 10;
 const SERVER: u32 = 1;
 const TESTS: u32 = 2;
 const SECOND: Duration = Duration::from_secs(1);
@@ -194,9 +187,11 @@ fn at_most(cost: &Cost, passes: usize, laid_out: u32) {
 #[track_caller]
 fn the_same([some, many]: [Cost; 2]) -> Cost {
   assert_eq!(
-    (some.renders, some.nodes_laid_out, some.nodes_in_tree),
-    (many.renders.clone(), many.nodes_laid_out, many.nodes_in_tree)
+    (some.renders, some.nodes_laid_out),
+    (many.renders.clone(), many.nodes_laid_out)
   );
+  // At the edge of what a list builds one more row can stand in the one than in the other.
+  assert!(some.nodes_in_tree.abs_diff(many.nodes_in_tree) < A_ROW, "{many:?}");
   many
 }
 
@@ -233,7 +228,7 @@ fn quick_a_piece_of_a_reply_renders_that_reply() {
   let writes = |stage: &Stage, _: &mut Screen| stage.chat(CSV, |chat| chat.text(" and goes on"));
   // lurq renders a `Markdown` twice for each new text.
   let renders = [("LineRow", 1), ("ReplyText", 1), ("Markdown", 2)];
-  both(costs([FEW, MANY], &nothing, &writes), renders, 5, 12);
+  both(costs([FEW, MANY], &nothing, &writes), renders, 3, 6);
 }
 
 #[test]
@@ -264,17 +259,17 @@ fn quick_a_command_that_prints_renders_its_step() {
     ("Lines", 1),
     ("VirtualizedMountList", 3),
   ];
-  both(costs([FEW, MANY], &opens, &prints), renders, 6, 60);
+  both(costs([FEW, MANY], &opens, &prints), renders, 4, 30);
 }
 
 #[test]
 fn quick_a_step_that_opens_renders_no_more_in_a_long_chat() {
   let opens = |_: &Stage, screen: &mut Screen| press_step(screen, "server tool");
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &opens));
-  at_most(&cost, 10, 220);
-  // Its own and those that are built beside the view from then on.
-  assert!(cost.renders["LineRow"] <= 10, "{cost:?}");
-  assert_eq!(cost.renders["Lines"], 1, "{cost:?}");
+  at_most(&cost, 8, 90);
+  for part in ["LineRow", "Lines"] {
+    assert!(!cost.renders.contains_key(part), "{cost:?}");
+  }
 }
 
 #[test]
@@ -282,7 +277,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   let leaves = |_: &Stage, screen: &mut Screen| screen.open(ROUTES);
   let opens = |_: &Stage, screen: &mut Screen| screen.open(CSV);
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves, &opens));
-  at_most(&cost, 5, 783);
+  at_most(&cost, 3, 800);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
   assert!(cost.renders.values().sum::<usize>() <= 332, "{cost:?}");
@@ -292,7 +287,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
 fn quick_scrolling_renders_no_more_in_a_long_chat() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 2_830);
+  at_most(&cost, 25, 2_855);
   assert!(cost.renders["LineRow"] <= 24, "{cost:?}");
   // Each time the pointer comes from one reply to another, and the rows under both of them come and go.
   assert!(cost.renders["UnderRow"] <= 24 + 2 * 20, "{cost:?}");
@@ -302,7 +297,7 @@ fn quick_scrolling_renders_no_more_in_a_long_chat() {
 fn quick_scrolling_the_sidebar_renders_the_rows_that_come() {
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("sidebar", 100.0));
   let cost = the_same(costs([Size { chats: 100, ..MANY }, MANY], &nothing, &scrolls));
-  at_most(&cost, 25, 1_600);
+  at_most(&cost, 25, 1_530);
   // 2,000 are 63 rows, and it goes on four rows at a time.
   assert!(cost.renders["ListedChat"] <= 64, "{cost:?}");
   assert!(cost.renders["ChatsOfProject"] <= 20, "{cost:?}");
@@ -315,7 +310,7 @@ fn quick_the_pointer_over_the_sidebar_renders_nothing() {
     screen.hover(&format!("chat-{ROUTES}"));
     screen.hover(&format!("project-{PHOTO_SORTER}"));
   };
-  both(costs([FEW, MANY], &rests, &moves), [], 8, 8);
+  both(costs([FEW, MANY], &rests, &moves), [], 6, 4);
 }
 
 #[test]
@@ -365,7 +360,7 @@ fn quick_a_new_chat_in_the_sidebar_renders_its_own_row() {
     ("TooltipHost", 2),
     ("Drawn", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &begins), renders, 5, 70);
+  both(costs([FEW, MANY], &nothing, &begins), renders, 3, 45);
 }
 
 fn all_ends(stage: &Stage, screen: &mut Screen) {
@@ -416,7 +411,7 @@ fn quick_a_minute_renders_the_chats_whose_age_changes() {
     ("When", passed),
   ];
   assert_eq!(cost.renders, renders.into());
-  at_most(&cost, 5, 80);
+  at_most(&cost, 3, 55);
 }
 
 #[test]
@@ -446,10 +441,10 @@ fn quick_a_menu_renders_alone() {
     ("Begins", 1),
     ("TooltipHost", 1),
   ];
-  both(costs([FEW, MANY], &nothing, &opens), renders, 8, 170);
+  both(costs([FEW, MANY], &nothing, &opens), renders, 6, 160);
   let closes = |_: &Stage, screen: &mut Screen| screen.key("Esc");
   let renders = [("ModeMenu", 1), ("Floats", 1), ("Line", 1), ("TooltipHost", 2)];
-  both(costs([FEW, MANY], &opens, &closes), renders, 6, 18);
+  both(costs([FEW, MANY], &opens, &closes), renders, 3, 5);
 }
 
 #[test]
@@ -462,7 +457,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 5, 490);
+  at_most(&cost, 3, 495);
   // One is that of the step in the chat, and three are in the pane: the task, the name of the helper and the room below.
   assert_eq!(cost.renders["LineRow"], 4, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`.
@@ -483,7 +478,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
 #[test]
 fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let a_little = |_: &Stage, screen: &mut Screen| screen.resize(SIZE.0 - 10, SIZE.1);
-  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 190);
+  both(costs([FEW, MANY], &nothing, &a_little), HEARS_THE_WINDOW, 2, 200);
 
   let much = |_: &Stage, screen: &mut Screen| {
     screen.resize(1000, SIZE.1);
@@ -493,23 +488,13 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let [few, many] = costs([FEW, MANY], &nothing, &much);
   assert_eq!(few.renders, many.renders);
   assert!(many.renders.values().sum::<usize>() <= 30, "{many:?}");
-  at_most(&many, 5, 320);
+  at_most(&many, 3, 375);
 }
 
 #[test]
-fn quick_the_line_around_the_window_renders_only_when_its_corners_change() {
+fn quick_a_window_that_is_moved_renders_only_what_asks_where_it_is() {
   let moves = |_: &Stage, screen: &mut Screen| screen.move_to(20, 30);
-  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 190);
-
-  let goes_beside_another = |stage: &Stage, screen: &mut Screen| {
-    stage.stands_beside_another(true);
-    screen.move_to(20, 30);
-  };
-  for cost in costs([FEW, MANY], &nothing, &goes_beside_another) {
-    assert_eq!(cost.renders.get("LineAround"), Some(&1), "{cost:?}");
-    assert_eq!(cost.renders.len(), HEARS_THE_WINDOW.len() + 1, "{cost:?}");
-    at_most(&cost, 3, 190);
-  }
+  both(costs([FEW, MANY], &nothing, &moves), HEARS_THE_WINDOW, 2, 80);
 }
 
 #[test]

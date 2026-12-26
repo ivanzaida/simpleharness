@@ -176,7 +176,7 @@ fn code_output_keeps_what_is_selected_while_its_beginning_is_dropped() {
   goes_on(&shown, &part("e"));
   drags.passes();
   let few = drags.built_pages().len();
-  assert!(few < 8, "far away nothing is kept: {few}");
+  assert!(few < 8, "{few}");
 }
 
 #[test]
@@ -224,7 +224,8 @@ fn code_output_builds_little_of_much_that_comes() {
   drags.passes();
   let few = drags.built_pages().len();
   assert!(few < 8, "{few}");
-  assert!(drags.has_built("more 5000") && !drags.has_built("line 398"));
+  assert!(drags.has_built("more 5000"));
+  assert_eq!(drags.copied(), Some(lines("line", 393..=398)));
 
   drags.drag((LEFT, middle_of_line(1)), (ENDS, middle_of_line(1)));
   assert_eq!(drags.copied().as_deref(), Some("more 4999"), "a press begins anew");

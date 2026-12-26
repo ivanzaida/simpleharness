@@ -159,7 +159,7 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
       None => Tipped::of(&line.label).when_cut(label),
     }),
   };
-  // lurq puts away the tip of the line for that of its name, also where that shows nothing.
+  // The tip of the line says the name as well.
   let of_name = if why.is_some() { Tip::Never } else { Tip::WhenCut };
   let across = if is_choice { Alignment::Start } else { Alignment::Center };
   let mut start = Row::new().spacing(Space::Sm).align_items(across);
