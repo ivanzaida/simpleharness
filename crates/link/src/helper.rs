@@ -69,6 +69,9 @@ pub struct OfHelper {
   /// In milliseconds since 1970, like the next one. One that has gone on has begun more than once.
   pub begun: u64,
   pub at: u64,
+  /// Only while it worked, without waiting for a place or for its worktree. `None` in older chats.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub worked: Option<u64>,
   pub ended: Ended,
   /// `None` if the person has stopped it, or if it was not stopped.
   #[serde(default)]

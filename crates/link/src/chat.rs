@@ -30,6 +30,13 @@ pub struct Listed {
   pub now: Now,
   /// While a turn runs, this is still about the one before it.
   pub ended: Option<Outcome>,
+  /// Each turn that began with an entry before this one is over, also while `now` says that the chat works: the next one can
+  /// follow at once.
+  #[serde(default)]
+  pub over_before: u64,
+  /// But for the helpers that go on after their turn, by the entries with which they began.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub still_open: Vec<u64>,
   /// In milliseconds since 1970, like the next one.
   #[serde(default)]
   pub next_planned: Option<u64>,

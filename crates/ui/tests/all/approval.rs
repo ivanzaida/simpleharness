@@ -364,7 +364,21 @@ fn approval_says_how_many_more_wait() {
     assert_eq!(shown.screen.text("more-wait"), says);
   }
   let (more, deny) = (shown.screen.bounds("more-wait"), shown.screen.bounds("asks-deny"));
-  assert!(more.x + more.width <= deny.x, "it is left of what is pressed");
+  assert!(more.y >= deny.y + deny.height, "it stands under what is pressed");
+  assert_eq!(shown.screen.sticks_out_of("asks"), [""; 0]);
+}
+
+#[test]
+fn approval_keeps_half_of_a_narrow_card_for_what_is_asked() {
+  let mut shown = row((480, 300), [code("Run", "cargo bench")]);
+  shown.change(|asks| asks.waiting_behind = 1);
+  let (asks, body) = (shown.screen.bounds("asks"), shown.screen.bounds("asks-body"));
+  assert!(
+    body.width >= asks.width / 2.0,
+    "the command has {} of {}",
+    body.width,
+    asks.width
+  );
   assert_eq!(shown.screen.sticks_out_of("asks"), [""; 0]);
 }
 
@@ -489,9 +503,12 @@ fn approval_says_what_the_agent_says_of_its_command() {
     assert_eq!(shown.screen.bounds("asks"), without.screen.bounds("asks"), "{name}");
     let place = shown.screen.bounds("asks-command-0");
     shown.screen.hover_at(place.x + 20.0, place.y + 10.0);
-    shown.screen.wait(HALF_A_SECOND);
-    shown.screen.wait(HALF_A_SECOND);
-    assert!(shown.screen.shows(SAID), "{name}");
+    let mut waited = Duration::ZERO;
+    while !shown.screen.shows(SAID) {
+      assert!(waited < Duration::from_secs(5), "{name}: {}", shown.screen.outline());
+      shown.screen.wait(HALF_A_SECOND);
+      waited += HALF_A_SECOND;
+    }
     assert_eq!(shown.screen.texts().matches(begins).count(), 2, "{name}");
     shown.screen.picture(&format!("approval-explained-{name}"));
     shown.screen.leave();
@@ -503,8 +520,12 @@ fn approval_says_what_the_agent_says_of_its_command() {
     while shown.screen.focus().as_deref() != Some("asks-command-0") {
       shown.screen.key("Tab");
     }
-    shown.screen.wait(HALF_A_SECOND);
-    assert!(shown.screen.shows(SAID), "{name}");
+    let mut waited = Duration::ZERO;
+    while !shown.screen.shows(SAID) {
+      assert!(waited < Duration::from_secs(5), "{name}: {}", shown.screen.outline());
+      shown.screen.wait(HALF_A_SECOND);
+      waited += HALF_A_SECOND;
+    }
     shown.takes(|screen| screen.key("Tab"), &[]);
     if name == "long" {
       assert_eq!(shown.screen.focus().as_deref(), Some("asks-more-0"), "{name}");

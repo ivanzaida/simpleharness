@@ -141,6 +141,7 @@ impl Component for Line {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let branch = ctx.props::<Branch>().clone();
     let words = Words::of(ctx);
+    let is_menu_open = branch.menu.as_ref().is_some_and(Handle::is_open);
     let name = in_one_line(&branch.name);
     let from = branch.from.as_deref().map(written_out);
     let from = from.map(|from| words.t_args("under_box.from", [("branch", from)]));
@@ -169,7 +170,8 @@ impl Component for Line {
       .symbol("git-branch")
       .read_as(read_as)
       .running(branch.stands == Stands::BeingMade || branch.stands == Stands::Removed && branch.is_restoring)
-      .lines(shown_lines);
+      .lines(shown_lines)
+      .tip_disabled(is_menu_open);
     if let Some(detail) = detail {
       shown = shown.detail(in_one_line(&detail));
     }

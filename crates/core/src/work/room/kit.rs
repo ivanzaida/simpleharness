@@ -12,6 +12,7 @@ use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::helper::{Left, OfHelper, Terms};
 use simpleharness_link::messages::{Refusal, With};
+use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
@@ -122,6 +123,7 @@ impl Kit {
     changes: Changes,
     programs: Programs,
     works: impl Fn() -> bool + Send + Sync + 'static,
+    turn_of: impl Fn(&Who) -> Option<u64> + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
     let worktree = chat.worktree.as_deref().cloned();
     let folder = folder_of(&chat).to_owned();
@@ -148,7 +150,7 @@ impl Kit {
       let tasks = Tasks::keeping_in(&parts.outputs);
       let shells = Shells::find();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
+      let pane = Pane::new(parts.pages.clone(), chat.id, turn_of, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
       let tools = tools(&parts, questions.clone(), &tasks, shells.clone(), &browser, &skill);
       let computer = Arc::new(computer::Chat::new(parts.computer.clone(), chat.id, programs));
@@ -571,9 +573,15 @@ impl Grounds for Kit {
     worktree: WorktreeId,
     name: &'a str,
     given_up: &'a CancellationToken,
+    on_making: &'a (dyn Fn(&Row) + Send + Sync),
   ) -> BoxFuture<'a, Option<Result<(), Told>>> {
     Box::pin(async move {
-      match self.parts.worktrees.make(worktree, name, self.chat, given_up).await {
+      match self
+        .parts
+        .worktrees
+        .make_and_say(worktree, name, self.chat, given_up, on_making)
+        .await
+      {
         Ok(_) => Some(Ok(())),
         Err(WorktreeError::Git(GitError::Stopped)) => None,
         Err(error) => Some(Err(error.told())),

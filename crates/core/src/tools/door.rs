@@ -505,7 +505,10 @@ impl Visit {
       call: call.clone(),
       through_call_tool: self.called != call.tool,
       decided: None,
-      keys: said.iter().flat_map(|(asked, _)| with_keys(&asked.needs)).collect(),
+      keys: said
+        .iter()
+        .flat_map(|(asked, _)| with_keys(&asked.needs).chain(asked.keys.iter().cloned()))
+        .collect(),
       actions: Actions::default(),
     };
     let allowed = match said {
@@ -526,11 +529,12 @@ impl Visit {
     let changes_files = tool.as_ref().is_ok_and(|tool| tool.changes_files());
     let told_of = uses.and_then(|uses| self.place_told_of(uses, call, changes_files));
     let workspace = &self.door.desk.workspace;
+    let mut named_keys = BTreeSet::new();
     let plan = tool.and_then(|tool| {
       if tool.changes_files() {
         self.door.desk.has_its_worktree()?;
       }
-      tool.plan(&Call {
+      let tool_call = Call {
         id: &call.id,
         who: &self.who,
         account: self.account.as_deref(),
@@ -541,7 +545,12 @@ impl Visit {
         given_up: &self.given_up,
         asked_at: &self.asked_at,
         script: uses,
-      })
+      };
+      let plan = tool.plan(&tool_call)?;
+      if matches!(&plan.act, Act::Change { .. }) {
+        named_keys.extend(tool.named_keys(&tool_call));
+      }
+      Ok(plan)
     });
     let Plan { mut needs, act } = match plan {
       Ok(plan) => plan,
@@ -557,6 +566,7 @@ impl Visit {
         }
       }
     };
+    about.keys.extend(named_keys);
     let (act, changes) = match act {
       Act::Change { changes, answer } => {
         if changes.is_empty() {
@@ -602,13 +612,9 @@ impl Visit {
         Verdict::Runs(_) if !can_change => return Next::Wait,
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
-          return Next::Ask(Request::new(
-            ToolCall::clone(call),
-            needs,
-            changes,
-            offers,
-            workspace.root(),
-          ));
+          return Next::Ask(
+            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root()).with_keys(about.keys.clone()),
+          );
         }
         Verdict::Refuses(why) => {
           self.aside().why_not = Some(WhyNot::Denied(why.into()));

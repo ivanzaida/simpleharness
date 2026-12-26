@@ -11,7 +11,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
-use simpleharness_link::question::PlanReply;
+use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::spawn_blocking;
@@ -51,6 +51,8 @@ pub(super) mod refusal;
 mod scripts;
 mod system;
 mod waking;
+#[cfg(feature = "testing")]
+pub use waking::Gathering;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
 /// An agent that does not say so soon whether it can be used is asked with the message itself.
@@ -121,6 +123,8 @@ pub struct Room {
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
   me: Weak<Self>,
+  #[cfg(feature = "testing")]
+  gathering: std::sync::OnceLock<Arc<Gathering>>,
 }
 
 struct NotForHelpers {
@@ -150,13 +154,15 @@ impl Room {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
-    let answering = Arc::downgrade(&chat);
+    let (answering, in_turn) = (Arc::downgrade(&chat), Arc::downgrade(&chat));
     let works = move || {
       answering
         .upgrade()
         .is_some_and(|chat| chat.is_answering() || chat.has_helpers_at_work())
     };
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), chat.programs(), works).await?;
+    let turn_of = move |who: &Who| in_turn.upgrade()?.turn_of(who);
+    let (questions, changes, programs) = (chat.questions(), chat.changes(), chat.programs());
+    let kit = Kit::open(parts, listed, questions, changes, programs, works, turn_of).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
@@ -189,8 +195,15 @@ impl Room {
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
       me: me.clone(),
+      #[cfg(feature = "testing")]
+      gathering: std::sync::OnceLock::new(),
       kit,
     }))
+  }
+
+  #[cfg(feature = "testing")]
+  pub fn gathers_through(&self, gathering: Arc<Gathering>) {
+    let _ = self.gathering.set(gathering);
   }
 
   pub fn chat(&self) -> &Arc<Chat> {

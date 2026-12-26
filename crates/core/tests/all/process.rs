@@ -190,17 +190,28 @@ async fn process_that_is_cut_off_is_gone_when_that_is_over_and_leaves_what_it_wr
 
 #[tokio::test]
 async fn process_keeps_a_half_read_line() {
-  let script = "[Console]::Out.Write('first '); Start-Sleep -Milliseconds 700; [Console]::Out.WriteLine('second')";
-  let mut running = powershell(script).start().unwrap();
-  let mut given_up = 0;
-  let line = loop {
-    match timeout(Duration::from_millis(50), running.next_line()).await {
-      Ok(line) => break line.unwrap().unwrap(),
-      Err(_) => given_up += 1,
-    }
-    assert!(given_up < 600, "no line in 30 seconds");
-  };
-  assert!(given_up > 0);
+  let folder = tempfile::tempdir().unwrap();
+  let (ready, go) = (folder.path().join("ready"), folder.path().join("go"));
+  let script = format!(
+    "[Console]::Out.Write('first '); [IO.File]::WriteAllText('{}', ''); \
+     while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 5 }}; [Console]::Out.WriteLine('second')",
+    ready.display(),
+    go.display()
+  );
+  let mut running = powershell(&script).start().unwrap();
+  let deadline = Instant::now() + Duration::from_secs(60);
+  while !ready.exists() {
+    assert!(Instant::now() < deadline, "it did not begin");
+    sleep(Duration::from_millis(5)).await;
+  }
+  assert!(timeout(Duration::from_millis(50), running.next_line()).await.is_err());
+  assert!(timeout(Duration::from_millis(50), running.next_line()).await.is_err());
+  std::fs::write(&go, "").unwrap();
+  let line = timeout(Duration::from_secs(30), running.next_line())
+    .await
+    .unwrap()
+    .unwrap()
+    .unwrap();
   assert_eq!(line, "first second");
 }
 

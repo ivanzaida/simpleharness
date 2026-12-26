@@ -107,6 +107,8 @@ async fn worktree_on_a_full_disk_is_none_at_all() {
       let full = stand_in(desk.folder.path(), "reset", then, true);
       desk.again(Some(full)).await;
       assert!(desk.restore(id).await.is_err());
+      let expected = if is_moved { Stage::Made } else { Stage::Removed };
+      assert_eq!(desk.row(id).await.stage, expected, "{is_moved}");
       assert_eq!(desk.branches(), branches);
     }
     desk.again(None).await;

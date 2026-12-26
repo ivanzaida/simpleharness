@@ -627,7 +627,11 @@ impl Work {
       Ask::LooksAt(chat) => self.windows.looks_at(window, chat),
 
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
-      Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
+      Ask::PageWaits {
+        call,
+        for_person,
+        until,
+      } => self.parts.pages.waits(window, call, for_person, until),
 
       Ask::StopAll => self.stop_everything(window).await,
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),

@@ -216,6 +216,8 @@ mod tests {
       mode: Mode::Write,
       now: Now::Idle,
       ended: None,
+      over_before: 0,
+      still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
       missed: None,

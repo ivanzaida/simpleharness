@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -368,6 +369,8 @@ pub struct Request {
   special: Vec<Option<shown::Special>>,
   pub changes: Arc<Vec<FileChange>>,
   pub offers: Vec<Grant>,
+  /// Keys-holding files named by the call, so a retry after the decision still leaves them out of the log.
+  pub keys: BTreeSet<String>,
   works_in: PathBuf,
 }
 
@@ -387,7 +390,13 @@ impl Request {
       needs,
       changes,
       offers,
+      keys: BTreeSet::new(),
     }
+  }
+
+  pub fn with_keys(mut self, keys: BTreeSet<String>) -> Self {
+    self.keys = keys;
+    self
   }
 
   /// What hides in it is [written out](written_out), but not in the texts of files.
@@ -452,6 +461,14 @@ impl Room {
   }
 
   fn change(&mut self, change: &FileChange) -> shown::FileChange {
+    let unread = (change.before.is_none() && change.place.outside)
+      .then(|| {
+        std::fs::metadata(&change.place.full)
+          .ok()
+          .filter(|found| !found.is_dir())
+      })
+      .flatten()
+      .map(|found| found.len());
     let sides = [&change.before, &change.after].map(|side| side.as_ref().map(|text| &*text.whole));
     let fits = self.takes(&sides);
     let [before, after] = sides.map(|side| {
@@ -462,6 +479,10 @@ impl Room {
         },
       })
     });
+    let before = match (before, unread) {
+      (None, Some(bytes)) => Some(shown::Part::LeftOut { bytes }),
+      (before, _) => before,
+    };
     shown::FileChange {
       path: name_written_out(&change.place.shown),
       before,
