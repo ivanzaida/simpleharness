@@ -16,9 +16,11 @@ use simpleharness_link::task::Printed;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Failure, FailureKind, Image};
 use simpleharness_link::visible::seen;
+use simpleharness_link::worktree::{Stage, Worktrees};
 
 use super::conversation::{Conversation, MOST_WAIT, fits, one_line};
 use super::settings::sign_in_of;
+use super::worktrees::Tree;
 
 pub type Answer = Result<Reply, Refusal>;
 
@@ -39,6 +41,9 @@ pub struct World {
   pub quotas: BTreeMap<String, Quota>,
   pub usage: Vec<AccountUsage>,
   pub chats: Vec<Conversation>,
+  pub trees: Vec<Tree>,
+  /// One that is not in it has what its branch says.
+  pub can_have: BTreeMap<String, Worktrees>,
   pub standings: BTreeMap<String, Result<Standing, Refusal>>,
   pub models: BTreeMap<String, Result<Vec<Model>, Refusal>>,
   pub surroundings: BTreeMap<String, Surroundings>,
@@ -166,17 +171,7 @@ impl World {
       }
       Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
 
-      Ask::Begin { project, mode } => {
-        if self.settings.project(project).is_none() {
-          return refused(&format!("There is no project `{project}` in the settings."));
-        }
-        self.remembers_the_numbers();
-        self.given.chats += 1;
-        let mut chat = Conversation::new(self.given.chats, project, "", now);
-        chat.listed.mode = mode.unwrap_or(self.settings.beginning(project).mode);
-        self.chats.push(chat);
-        return Ok(Reply::Begun(self.given.chats));
-      }
+      Ask::Begin { project, mode } => return self.begins(project, *mode, now, false).map(Reply::Begun),
       Ask::Rename { chat, title } => {
         let chat = self.chat_mut(*chat)?;
         let title = one_line(title);
@@ -187,7 +182,7 @@ impl World {
       Ask::PutAway { chat, away } => self.chat_mut(*chat)?.listed.put_away = *away,
       Ask::Delete(chat) => {
         self.chat_mut(*chat)?;
-        self.chats.retain(|other| other.listed.id != *chat);
+        return self.deletes(*chat, &BTreeMap::new());
       }
 
       Ask::Say {
@@ -203,9 +198,19 @@ impl World {
         self.can_be_picked(message)?;
         can_be_sent(&message.images)?;
         let by = self.begun(with)?;
-        let chat = self.chat_mut(*chat)?;
+        let id = *chat;
+        let chat = self.chat_mut(id)?;
         chat.at = now;
-        if !chat.is_working() {
+        let stage = chat.listed.worktree.as_ref().map(|worktree| worktree.stage);
+        if stage == Some(Stage::Wanted) {
+          let taken = TakenOut {
+            message: message.clone(),
+            with: with.clone(),
+            times: None,
+          };
+          chat.waits_for_its_worktree(taken, by, *place);
+          self.is_making_worktree(id);
+        } else if !chat.is_working() {
           if message.command == Some(Command::Compact) && chat.listed.ended.is_none() {
             return refused("Nothing has been said in this chat yet, so there is nothing to sum up.");
           }
@@ -348,7 +353,10 @@ impl World {
           project.trusted.extend(new);
         }
       }
-      Ask::Stop(chat) => self.chat_mut(*chat)?.stops(now),
+      Ask::Stop(chat) => match self.chat_mut(*chat)?.is_making_worktree() {
+        true => self.cannot_make_worktree(*chat, None),
+        false => self.chat_mut(*chat)?.stops(now),
+      },
       // Whoever wants these two to end has what they want if they are not there.
       Ask::StopHelper { chat, helper } => {
         if let Ok(chat) = self.chat_mut(*chat) {
@@ -381,14 +389,24 @@ impl World {
       | Ask::SignOutOfServer(_)
       | Ask::HoldPlanned { .. } => unreachable!("the runner does this itself"),
 
-      Ask::Worktrees(_)
-      | Ask::BeginInWorktree { .. }
-      | Ask::LookAtWorktree(_)
-      | Ask::RemoveWorktree { .. }
-      | Ask::RestoreWorktree(_)
-      | Ask::DeleteWithWorktrees { .. }
-      | Ask::WorktreesOfChat(_) => unreachable!("no window asks for a worktree"),
-      Ask::GoOnHelper { .. } => unreachable!("no window lets a helper go on"),
+      Ask::Worktrees(project) => {
+        self.has_project(project)?;
+        return Ok(Reply::Worktrees(self.can_have_worktrees(project)));
+      }
+      Ask::BeginInWorktree { project, mode, .. } => {
+        if let Worktrees::Impossible(_) = self.can_have_worktrees(project) {
+          return refused("No worktree can be made of this project.");
+        }
+        let begun = self.begins(project, *mode, now, true)?;
+        self.wants_worktree(begun)?;
+        return Ok(Reply::Begun(begun));
+      }
+      Ask::LookAtWorktree(id) => return self.look(*id).map(Box::new).map(Reply::Worktree),
+      Ask::WorktreesOfChat(chat) => return self.worktrees_of_chat(*chat).map(Reply::WorktreesOfChat),
+      Ask::RemoveWorktree { worktree, seen } => return self.removes(*worktree, seen),
+      Ask::RestoreWorktree(id) => return self.restores(*id),
+      Ask::DeleteWithWorktrees { chat, seen } => return self.deletes(*chat, seen),
+      Ask::GoOnHelper { chat, helper, with } => return self.lets_helper_go_on(*chat, *helper, with.as_ref()),
 
       Ask::Usage { account, again } => self.asks_for_usage(account, *again, now),
       Ask::LooksAt(_) | Ask::PageSays { .. } | Ask::PageWaits { .. } => {}
@@ -433,6 +451,20 @@ impl World {
       }
     }
     Ok(Reply::Done)
+  }
+
+  fn begins(&mut self, project: &str, mode: Option<Mode>, now: u64, in_worktree: bool) -> Result<ChatId, Refusal> {
+    let own = self.settings.projects.iter_mut().find(|own| own.folder == project);
+    let Some(own) = own else {
+      return refused(&format!("There is no project `{project}` in the settings."));
+    };
+    own.in_worktree = in_worktree;
+    self.remembers_the_numbers();
+    self.given.chats += 1;
+    let mut chat = Conversation::new(self.given.chats, project, "", now);
+    chat.listed.mode = mode.unwrap_or(self.settings.beginning(project).mode);
+    self.chats.push(chat);
+    Ok(self.given.chats)
   }
 
   fn can_be_picked(&self, message: &Message) -> Result<(), Refusal> {
@@ -674,7 +706,8 @@ impl World {
 
   fn has_project(&self, folder: &str) -> Result<(), Refusal> {
     let has_chats = || self.chats.iter().any(|chat| chat.listed.project == folder);
-    match self.settings.project(folder).is_some() || has_chats() {
+    let is_worktree = || self.trees.iter().any(|tree| tree.worktree.folder == folder);
+    match self.settings.project(folder).is_some() || has_chats() || is_worktree() {
       true => Ok(()),
       false => refused(&format!("There is no project `{folder}`.")),
     }

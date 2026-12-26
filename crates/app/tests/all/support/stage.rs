@@ -206,6 +206,10 @@ impl Stage {
     self.outside.is_in_front.store(is_in_front, Ordering::Relaxed);
   }
 
+  pub fn opened_folders(&self) -> Vec<String> {
+    lock(&self.outside.opened).clone()
+  }
+
   pub fn came_to_front(&self) -> usize {
     self.outside.fronts.load(Ordering::Relaxed)
   }
@@ -285,6 +289,7 @@ pub struct System {
   is_beside_another: AtomicBool,
   is_in_front: AtomicBool,
   fronts: AtomicUsize,
+  opened: Mutex<Vec<String>>,
 }
 
 impl System {
@@ -296,6 +301,7 @@ impl System {
       is_beside_another: AtomicBool::new(false),
       is_in_front: AtomicBool::new(true),
       fronts: AtomicUsize::new(0),
+      opened: Mutex::default(),
     }
   }
 
@@ -337,6 +343,10 @@ impl Outside for System {
 
   fn to_front(&self, _: &WindowHandle) {
     self.fronts.fetch_add(1, Ordering::Relaxed);
+  }
+
+  fn open_folder(&self, folder: &str) {
+    lock(&self.opened).push(folder.to_owned());
   }
 }
 

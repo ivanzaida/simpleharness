@@ -57,7 +57,7 @@ impl Listing {
       if let Some(listed) = &listed {
         set(&chat.project, Some(listed.chat.project.clone()));
       }
-      set(&chat.listed, listed);
+      chat.is_listed(listed);
     }
     set(chats, self.chats);
   }
@@ -120,7 +120,7 @@ impl List {
     // Nobody reads these yet, so they can be written here.
     if let Some(listed) = self.all.get(&id) {
       chat.project.set(Some(listed.chat.project.clone()));
-      chat.listed.set(Some(listed.clone()));
+      chat.is_listed(Some(listed.clone()));
     }
     if let Some(unsent) = self.unsent.remove(&id) {
       chat.draft.becomes(&unsent);
@@ -145,7 +145,7 @@ impl List {
       let is_done = |id: &ChatId| {
         self.open.get(id).is_none_or(|chat| {
           let is_edited = chat.editing.with_untracked(Option::is_some);
-          !is_edited && !chat.sending.get_untracked() && Arc::strong_count(&chat.kept_open) == 1
+          !is_edited && !chat.sending.get_untracked() && !chat.is_kept_open()
         })
       };
       let Some(at) = self.left.iter().position(is_done) else {

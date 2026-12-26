@@ -472,20 +472,6 @@ fn folding(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
 }
 
 #[test]
-fn parts_a_step_that_waits_for_the_person_counts_no_time() {
-  let runs = State::Running { since: now() - 4000 };
-  let screen = Screen::of((600, 100), move |_| {
-    let waits = |id: &str| step(id, runs, "Waiting").result(Some("harbour-office.example".to_owned()));
-    Column::new()
-      .child(waits("counts"))
-      .child(waits("waits").untimed())
-      .into()
-  });
-  assert!(screen.text("counts").ends_with("Waiting harbour-office.example, 4 s"));
-  assert!(screen.text("waits").ends_with("Waiting harbour-office.example"));
-}
-
-#[test]
 fn parts_a_step_is_opened_by_its_whole_line() {
   let (pressed, is_open) = (Pressed::default(), Signal::new(false));
   let mut screen = folding(&pressed, &is_open);
@@ -559,9 +545,11 @@ fn parts_a_time_counts_and_renders_only_itself() {
     Column::new()
       .child(tests("running", State::Running { since }))
       .child(tests("done", State::Done { after: Some(4000) }))
+      .child(tests("not-counted", State::Running { since: 0 }).counts(false))
       .into()
   });
   assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 4 s");
+  assert_eq!(says(&screen, "not-counted"), "Ran cargo test 3 passed");
   let renders = screen.renders(|screen| screen.wait(Duration::from_secs(1)));
   assert_eq!(says(&screen, "running"), "Ran cargo test 3 passed, 5 s");
   rendered(&renders, &[("Counting", 1)]);
@@ -1125,6 +1113,7 @@ fn question(pressed: &Pressed) -> Question {
     id: "question".into(),
     agent: "Codex".to_owned(),
     asked_by: None,
+    waiting_behind: 0,
     asks: "Which cases should the tests cover?".to_owned(),
     choices: ["One blank line", "Several at the end", "Only spaces"]
       .map(plain_choice)
@@ -1170,12 +1159,15 @@ fn parts_a_question_is_as_high_as_drawn() {
   assert_eq!(card.height, 269.0);
   let mut helper = ask((688, 900), |question| {
     question.choices = Arc::default();
-    question.asked_by = Some("DeepSeek, for Claude Code".to_owned());
+    question.asked_by = Some("tests · DeepSeek".to_owned());
     question.place = Some((3, 3));
   });
   let height = helper.screen.bounds("question").height;
   assert_eq!(height, 89.0);
-  assert!(says(&helper.screen, "question").contains("DeepSeek, for Claude Code Which cases"));
+  assert!(says(&helper.screen, "question").contains("tests · DeepSeek Which cases"));
+  helper.shown.update(|question| question.waiting_behind = 2);
+  helper.screen.settle();
+  assert_eq!(says(&helper.screen, "more-wait"), "2 more wait");
 }
 
 #[test]

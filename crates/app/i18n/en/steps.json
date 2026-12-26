@@ -177,7 +177,10 @@
     "tests_passed": {
       "one": "{{count}} passed",
       "other": "{{count}} passed"
-    }
+    },
+    "in_worktree": "in a worktree",
+    "only_reads": "only reads",
+    "waits_for_place": "starts when another is done"
   },
   "run": {
     "wants": "Run {{command}}",
@@ -227,6 +230,12 @@
     "does": "Starting {{command}}",
     "did": "Started {{command}}",
     "helper": "{{helper}} is starting {{command}}"
+  },
+  "start_helper": {
+    "wants": "Start {{work}} with {{agent}}",
+    "does": "Starting {{work}} with {{agent}}",
+    "did": "Started {{work}} with {{agent}}",
+    "helper": "{{helper}} is starting {{work}} with {{agent}}"
   },
   "stop": {
     "wants": "Stop {{task}}",

@@ -335,6 +335,11 @@ fn steps(ctx: &mut Ctx) -> Shown {
         true,
       ),
     )
+    .within(
+      COLUMN,
+      "Running since nobody knows when",
+      tests("step-not-counted", State::Running { since: 0 }, "Running").counts(false),
+    )
     .within(COLUMN, "Open in the chat", keeps(true, opened))
     .within(
       COLUMN,
@@ -362,7 +367,7 @@ fn more(shown: Shown) -> Shown {
         true,
       )
       .result(Some("harbour-office.example".to_owned()))
-      .untimed(),
+      .counts(false),
     )
     .within(COLUMN, "Done, with a link in it", edited("step-edited", "csv.rs", CSV))
     .within(

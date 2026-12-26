@@ -101,8 +101,8 @@ pub fn step(id: impl Into<Arc<str>>, state: State, did: &str) -> Step {
       about: Arc::default(),
       lines: None,
       result: None,
+      counts: true,
       opens: Opens::Nothing,
-      is_untimed: false,
       link_in_pane: false,
       on_press: None,
       on_link: None,
@@ -133,15 +133,16 @@ impl Step {
     self
   }
 
+  /// `false` while it runs since nobody knows when, and `since` is not heeded.
+  pub fn counts(mut self, counts: bool) -> Self {
+    self.line.counts = counts;
+    self
+  }
+
   /// `on_press` is made once, in `create`: a new one in each `render` would render the line each time.
   pub fn opens(mut self, opens: Opens, on_press: Arc<dyn Fn() + Send + Sync>) -> Self {
     self.line.opens = opens;
     self.line.on_press = (opens != Opens::Nothing).then_some(on_press);
-    self
-  }
-
-  pub fn untimed(mut self) -> Self {
-    self.line.is_untimed = true;
     self
   }
 
@@ -184,8 +185,8 @@ struct Line {
   about: Arc<[Word]>,
   lines: Option<Lines>,
   result: Option<String>,
+  counts: bool,
   opens: Opens,
-  is_untimed: bool,
   link_in_pane: bool,
   on_press: Option<Arc<dyn Fn() + Send + Sync>>,
   on_link: Option<Arc<dyn Fn(usize) + Send + Sync>>,
@@ -194,8 +195,8 @@ struct Line {
 impl PartialEq for Line {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.state, &self.did, &self.about) == (&other.id, other.state, &other.did, &other.about)
-      && (self.lines, &self.result) == (other.lines, &other.result)
-      && (self.opens, self.is_untimed, self.link_in_pane) == (other.opens, other.is_untimed, other.link_in_pane)
+      && (self.lines, &self.result, self.counts) == (other.lines, &other.result, other.counts)
+      && (self.opens, self.link_in_pane) == (other.opens, other.link_in_pane)
       && is_same(self.on_press.as_ref(), other.on_press.as_ref())
       && is_same(self.on_link.as_ref(), other.on_link.as_ref())
   }
@@ -225,7 +226,7 @@ impl Line {
 
   fn note(&self, ctx: &mut Ctx) -> Option<Element> {
     let (after, shade) = match self.state {
-      State::Running { .. } if self.is_untimed => (None, Shade::Soft),
+      State::Running { .. } if !self.counts => (None, Shade::Soft),
       State::Running { since } => {
         let counts = Counts::Up {
           since,

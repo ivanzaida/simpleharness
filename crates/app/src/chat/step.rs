@@ -33,7 +33,6 @@ const ALL: Dimension = Dimension::Pct(100.0);
 #[derive(Clone, PartialEq)]
 pub struct StepLineProps {
   pub chat: OpenChat,
-  /// `None` for the agent that the person talks to.
   pub helper: Option<u32>,
   pub line: Arc<Line>,
 }
@@ -83,7 +82,7 @@ impl Component for StepLine {
     let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
     let (key, fold) = (line.key, chat.fold(line.key));
     let line = Arc::new(Mutex::new(line));
-    let element = ElementRef::new();
+    let (element, of_link) = (ElementRef::new(), chat.clone());
     let on_press = {
       let (desk, line, fold, element) = (desk.clone(), line.clone(), fold.clone(), element.clone());
       let reading = ctx.use_context::<Reading>();
@@ -91,7 +90,7 @@ impl Component for StepLine {
         let line = now(&line);
         let Says::Step(step) = &line.says else { return };
         if let Opens::Pane(pane) = &step.opens {
-          desk.side.open(pane.clone());
+          desk.side.open(chat.pane_of(&desk.known, helper, pane));
           return;
         }
         if let Some(used) = is_beside(&desk, &chat, helper, step) {
@@ -109,13 +108,13 @@ impl Component for StepLine {
       })
     };
     let on_link = {
-      let (desk, line) = (desk.clone(), line.clone());
+      let (desk, line, chat) = (desk.clone(), line.clone(), of_link);
       Arc::new(move |_| {
         let line = now(&line);
         if let Says::Step(step) = &line.says
           && let Some(opens) = step.did.link()
         {
-          desk.side.open(opens.clone());
+          desk.side.open(chat.pane_of(&desk.known, helper, opens));
         }
       })
     };
@@ -139,16 +138,20 @@ impl Component for StepLine {
     };
     let id = format!("step-{}", line.key);
     let is_open = is_open(self.fold.get(), said);
+    let shown_as = |pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
-      Opens::Pane(pane) => match (pane, self.pane.get(&self.desk.side, pane)) {
+      Opens::Pane(pane) => match (pane, self.pane.get(&self.desk.side, &shown_as(pane))) {
         // The name of the file leads there.
         (Pane::File { .. }, false) => drawn::Opens::Nothing,
         (_, is_open) => drawn::Opens::Pane { is_open },
       },
       _ => drawn::Opens::Below { is_open },
     };
-    let link_in_pane = said.did.link().is_some_and(|pane| self.link.get(&self.desk.side, pane));
+    let link_in_pane = said
+      .did
+      .link()
+      .is_some_and(|pane| self.link.get(&self.desk.side, &shown_as(pane)));
     let words = Words::of(ctx);
     let in_page = InPage::of(&self.desk, &chat, helper, said);
     if let Some(in_page) = in_page {
@@ -175,7 +178,7 @@ impl Component for StepLine {
     if let Some(below) = below {
       shown = shown.below(below);
     }
-    let helper = match (&said.opens, said.state) {
+    let helped = match (&said.opens, said.state) {
       (Opens::Pane(Pane::Helpers { helper: Some(helper) }), State::Running { .. }) => {
         let props = HelperIsAtProps {
           chat,
@@ -191,7 +194,7 @@ impl Component for StepLine {
       .overflow_visible()
       .ref_element(self.element.clone())
       .child(shown)
-      .with_children(helper)
+      .with_children(helped)
   }
 }
 

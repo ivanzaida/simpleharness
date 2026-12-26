@@ -6,10 +6,12 @@ pub(crate) mod connection;
 mod looks;
 mod remembered;
 mod usage;
+mod worktrees;
 
 pub use busy::Busy;
 pub use changing::{Held, Is};
 pub use usage::{Room, allowances};
+pub use worktrees::{Again, Choice, makes_worktree};
 
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -34,6 +36,7 @@ use simpleharness_link::settings::{Account, AgentKind, NewAccount, Settings, dee
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{FailureKind, Image};
+use simpleharness_link::worktree::{Worktree, WorktreeId};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
@@ -70,6 +73,7 @@ struct Inner {
   line: connection::Line,
   open: chats::Open,
   asked: accounts::Asked,
+  worktrees: worktrees::OfRunner,
   looking: Mutex<Option<AbortOnDropHandle<()>>>,
   in_pages: OnceLock<HearsOfPages>,
   rules: Mutex<Vec<Effect>>,
@@ -129,6 +133,7 @@ impl Known {
         line: connection::Line::default(),
         open: chats::Open::new(first),
         asked: accounts::Asked::default(),
+        worktrees: worktrees::OfRunner::default(),
         looking: Mutex::default(),
         in_pages: OnceLock::new(),
         rules: Mutex::default(),
@@ -623,9 +628,18 @@ pub struct OpenParts {
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
+  /// No memos: of a signal that an effect writes, the effect would follow all that such a memo reads.
+  pub folder_of_worktree: Signal<Option<String>>,
+  /// `None` as well if it was being made before this window has heard of the chat.
+  pub worktree_is_made_since: Signal<Option<u64>>,
+  /// `helpers` changes with each word that one of them writes, and this hardly ever.
+  pub who_helps: Signal<Arc<[WhoHelps]>>,
+
   /// Both are `None` until the person chooses: what the next message goes with, `goes_with` and `mode` say.
   pub chosen: Signal<Option<With>>,
   pub chosen_mode: Signal<Option<Mode>>,
+  /// `None` as well until the person chooses, and then `begins_in_worktree` says where it begins.
+  pub in_worktree: Signal<Option<bool>>,
   /// What stands in the box is `in_box`: while a message is edited, this is what stood there before.
   pub draft: Draft,
   pub editing: Signal<Option<Arc<Editing>>>,
@@ -844,6 +858,23 @@ impl PartialEq for OpenChat {
   }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WhoHelps {
+  pub number: u32,
+  pub name: Arc<str>,
+  pub worktree: Option<WorktreeId>,
+}
+
+impl WhoHelps {
+  fn of(helper: &Arc<Helper>) -> Self {
+    Self {
+      number: helper.number,
+      name: helper.name.as_str().into(),
+      worktree: helper.worktree,
+    }
+  }
+}
+
 impl OpenChat {
   fn new(known: Weak<Inner>, number: Option<ChatId>) -> Self {
     let opening = match number {
@@ -853,6 +884,9 @@ impl OpenChat {
     Self(Arc::new(OpenParts {
       identity: chats::next_identity(),
       number: Signal::new(number),
+      folder_of_worktree: Signal::new(None),
+      worktree_is_made_since: Signal::new(None),
+      who_helps: Signal::new(Arc::default()),
       project: Signal::new(None),
       listed: Signal::new(None),
       opening: Signal::new(opening),
@@ -869,6 +903,7 @@ impl OpenChat {
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),
+      in_worktree: Signal::new(None),
       draft: Draft::new(String::new(), Arc::default()),
       editing: Signal::new(None),
       sending: Signal::new(false),
@@ -892,6 +927,35 @@ impl OpenChat {
 
   fn draft_with(&self, editing: Option<&Editing>) -> Draft {
     editing.map_or(&self.draft, |editing| &editing.draft).clone()
+  }
+
+  pub fn worktree(&self) -> Option<Worktree> {
+    self
+      .listed
+      .with(|listed| listed.as_ref()?.chat.worktree.as_deref().cloned())
+  }
+
+  pub fn works_in(&self) -> Option<String> {
+    let (own, project) = (self.folder_of_worktree.get(), self.project.get());
+    own.or(project)
+  }
+
+  pub fn works_in_untracked(&self) -> Option<String> {
+    let own = self.folder_of_worktree.get_untracked();
+    own.or_else(|| self.project.get_untracked())
+  }
+
+  fn is_listed(&self, listed: Option<Arc<Shown>>) {
+    let worktree = listed.as_ref().and_then(|listed| listed.chat.worktree.as_ref());
+    let folder = worktree.map(|worktree| worktree.folder.clone());
+    set(&self.folder_of_worktree, folder.filter(|folder| !folder.is_empty()));
+    let makes = |listed: &Option<Arc<Shown>>| listed.as_ref().is_some_and(|listed| makes_worktree(&listed.chat));
+    if makes(&listed) && !self.listed.with_untracked(makes) {
+      let has_seen_it_begin = self.sending.get_untracked() || self.listed.with_untracked(Option::is_some);
+      let known = self.known.upgrade().filter(|_| has_seen_it_begin);
+      set(&self.worktree_is_made_since, known.map(|known| known.clock.now()));
+    }
+    set(&self.listed, listed);
   }
 
   pub fn is_shown(&self) -> bool {
@@ -1052,6 +1116,10 @@ impl OpenChat {
   #[must_use]
   pub fn keep_open(&self) -> Arc<()> {
     self.kept_open.clone()
+  }
+
+  fn is_kept_open(&self) -> bool {
+    Arc::strong_count(&self.kept_open) > 1
   }
 
   pub fn try_again(&self) {

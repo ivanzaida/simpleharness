@@ -176,6 +176,8 @@ impl Outside for Played {
   }
 
   fn to_front(&self, _: &WindowHandle) {}
+
+  fn open_folder(&self, _: &str) {}
 }
 
 const PATIENCE: Duration = Duration::from_secs(20);

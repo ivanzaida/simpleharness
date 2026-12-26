@@ -422,6 +422,39 @@ assert_eq!(window.focus().as_deref(), Some("go-1")); // today None
 Mend: carry out these requests after the layers are brought up to date, or keep one that did not move the focus for the
 pass.
 
+### A menu gets no focus while a hover card shows on the same element
+
+A `Popup` with `takes_focus(true)`, and so `ui::Menu`, leaves the focus where it is if the `HoverCard` of its anchor is
+open as it opens. With the keyboard that is always so, for the focus on the element opens the card at once: Enter shows the
+menu, and the arrows do nothing in it. Without the card the same example passes.
+
+Where: a `HoverCard` is an overlay with `tab_after_anchor(true)` (`src/ui/hover_card.rs:859`), and that one is counted
+among `overlay_focus_movers` by its anchor alone. `opened_overlay_focus` (`src/app/runtime/overlay_layers.rs:278`) passes
+over each overlay whose anchor was there in the last layout, so the menu is taken for one that was open before.
+`focused_overlay_closed` (`:181`) compares by the anchor as well.
+
+```rust
+let (open, row) = (Signal::new(false), ElementRef::new());
+let is_open = open.clone();
+let mut window = Window::of(400, 400, move |ctx| {
+  let own = Button::new("Row").id("row").tab_index(0).ref_element(row.clone());
+  let own = ui::HoverCard::new().description("All of a long name").mount(ctx, own);
+  let go = Button::new("Go").id("go").tab_index(0);
+  let menu = Popup::new(row.clone(), go).takes_focus(true).open_when(is_open.get());
+  Column::new().child(own).child(menu).into()
+});
+window.key("Tab"); // the card opens with the focus
+open.set(true);
+window.turn();
+assert_eq!(window.focus().as_deref(), Some("go")); // today Some("row")
+```
+
+Mend: compare the overlays that take the focus with those of the last layout that took it, and not with all that Tab
+reaches; or tell them apart by the node that declares them, as `anchor_before` does.
+
+In simpleharness the menu of a branch hangs from a column around its row for this (`Handle::on_row` in
+`crates/ui/src/menu.rs`), and can hang from the row again once this is mended.
+
 ### `ctx.focus` on a container does nothing when its first control is disabled
 
 The focus should go to the first control that can take it, as Tab does. It goes nowhere.

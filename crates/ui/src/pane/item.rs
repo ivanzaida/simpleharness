@@ -35,6 +35,8 @@ pub trait Item: Clone + PartialEq + Send + Sync + 'static {
 /// Hidden characters are written out in it already.
 pub struct Says {
   pub(super) symbol: &'static str,
+  /// Without it that is the name.
+  pub(super) read_as: Option<Arc<str>>,
   pub(super) name: String,
   pub(super) is_code: bool,
   pub(super) detail: String,
@@ -44,26 +46,34 @@ pub struct Says {
   pub(super) said: Option<Arc<str>>,
   pub(super) lines: Option<Lines>,
   pub(super) runs: Option<Runs>,
+  pub(super) goes_on_with: Option<Arc<str>>,
 }
 
-#[derive(Clone, Copy)]
 pub(super) struct Runs {
-  pub state: State,
-  pub is_stopping: bool,
-  pub has_left_programs: bool,
-  pub counts: Counts,
+  pub spins: bool,
+  pub note: Note,
+  pub button: Option<Button>,
+  pub awaits_answer: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Counts {
-  Seconds,
-  /// From the first minute on. What serves for hours would else change each second.
-  Minutes,
+pub(super) enum Note {
+  Nothing,
+  Quiet(Arc<str>),
+  Trouble(Arc<str>),
+  /// In milliseconds since 1970. In seconds up to the first minute, for what goes on for hours would else change each second.
+  Since(u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Button {
+  Stop,
+  GoOn,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct File {
   pub path: Arc<str>,
+  pub instead_of_folder: Option<Arc<str>>,
   pub from: Option<Arc<str>>,
   pub how: How,
   pub lines: Option<Lines>,
@@ -75,9 +85,84 @@ pub struct Helper {
   pub number: u32,
   pub name: Arc<str>,
   pub agent: Arc<str>,
-  pub works_for: Arc<str>,
-  pub state: State,
-  pub is_stopping: bool,
+  pub stands: Stands,
+  pub lines: Option<Lines>,
+  pub goes_on: GoesOn,
+  pub awaits_answer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stands {
+  WaitsForYou,
+  /// `None` if the agent has not said it.
+  AtLimit {
+    until: Option<Arc<str>>,
+  },
+  WasAtLimit,
+  /// In milliseconds since 1970.
+  Works {
+    since: u64,
+  },
+  MakesWorktree,
+  WaitsForPlace,
+  Failed,
+  BrokeOff,
+  Done {
+    after: Option<u64>,
+  },
+  StoppedByYou,
+  StoppedBy(Arc<str>),
+  StoppedWithTheTurn,
+}
+
+impl Stands {
+  pub fn is_over(&self) -> bool {
+    !matches!(
+      self,
+      Self::WaitsForYou | Self::Works { .. } | Self::MakesWorktree | Self::WaitsForPlace
+    )
+  }
+
+  fn says(&self, room: Room, words: &Words) -> Note {
+    let quiet = |key| Note::Quiet(words.t(key));
+    let trouble = |key| Note::Trouble(words.t(key));
+    match (self, room) {
+      (Self::WaitsForYou, _) => trouble("pane.helper.waits_for_you"),
+      (Self::AtLimit { until: Some(until) }, Room::Pane) => {
+        Note::Trouble(words.t_args("pane.helper.at_limit_until", [("until", until)]))
+      }
+      (Self::AtLimit { .. }, _) => trouble("pane.helper.at_limit"),
+      (Self::WasAtLimit, _) => quiet("pane.helper.was_at_limit"),
+      (Self::Works { since }, _) => Note::Since(*since),
+      (Self::MakesWorktree, _) => quiet("pane.helper.makes_worktree"),
+      (Self::WaitsForPlace, Room::Pane) => quiet("pane.helper.waits_for_place"),
+      (Self::WaitsForPlace, Room::Card) => quiet("pane.helper.starts_later"),
+      (Self::Failed, _) => trouble("pane.helper.failed"),
+      (Self::BrokeOff, _) => quiet("pane.helper.broke_off"),
+      (Self::Done { after: Some(after) }, Room::Card) => Note::Quiet(words.took(*after)),
+      (Self::Done { .. }, _) => quiet("pane.helper.done"),
+      (Self::StoppedByYou, _) => quiet("pane.helper.stopped_by_you"),
+      (Self::StoppedBy(agent), Room::Pane) => {
+        Note::Quiet(words.t_args("pane.helper.stopped_by", [("agent", written_out(agent))]))
+      }
+      (Self::StoppedWithTheTurn, Room::Pane) => quiet("pane.helper.stopped_with_the_turn"),
+      (Self::StoppedBy(_) | Self::StoppedWithTheTurn, Room::Card) => quiet("pane.helper.stopped"),
+    }
+  }
+
+  fn read_out(&self, words: &Words) -> Arc<str> {
+    match self.says(Room::Pane, words) {
+      Note::Quiet(says) | Note::Trouble(says) => says,
+      Note::Since(_) | Note::Nothing => words.t("pane.helper.works"),
+    }
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GoesOn {
+  No,
+  AsBefore,
+  WithAccount(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,6 +203,7 @@ impl Item for File {
     };
     let taken = name.chars().count() + behind.chars().count() + 4;
     let left = LETTERS_BESIDE_LINES.saturating_sub(taken);
+    let folder = self.instead_of_folder.as_deref().unwrap_or(folder);
     let short = words::short_path(folder, left.max(LEAST_OF_A_FOLDER));
     let detail = match short.is_empty() {
       true => behind,
@@ -125,6 +211,7 @@ impl Item for File {
     };
     Says {
       symbol: words::file_symbol(&self.path),
+      read_as: None,
       name: in_one_line(name),
       is_code: false,
       detail: from_the_left(in_one_line(&detail)),
@@ -135,6 +222,7 @@ impl Item for File {
       said: None,
       lines: self.lines.filter(|lines| lines.added + lines.removed > 0),
       runs: None,
+      goes_on_with: None,
     }
   }
 }
@@ -160,25 +248,41 @@ impl Item for Helper {
   }
 
   fn says(&self, room: Room, words: &Words) -> Says {
-    let detail = match room {
-      Room::Pane => words.t_args("words.asked_by", [("helper", &self.agent), ("agent", &self.works_for)]),
-      Room::Card => self.agent.clone(),
-    };
     let (name, whole) = named(&self.name);
+    let works = matches!(self.stands, Stands::Works { .. });
+    let lines = self.lines.filter(|lines| lines.added + lines.removed > 0);
+    let lines = lines.filter(|_| room == Room::Pane || works);
+    let agent = in_one_line(&self.agent);
+    let read_as = [
+      ("helper", &*name),
+      ("agent", &*agent),
+      ("state", &*self.stands.read_out(words)),
+    ];
     Says {
       symbol: words::agent_symbol(&self.agent),
+      read_as: Some(words.t_args("pane.helper.read_as", read_as)),
       name,
       is_code: false,
-      detail: from_the_left(in_one_line(&detail)),
+      detail: from_the_left(agent),
       whole,
       said: None,
-      lines: None,
       runs: Some(Runs {
-        state: self.state,
-        is_stopping: self.is_stopping,
-        has_left_programs: false,
-        counts: Counts::Seconds,
+        // In a card its lines say that it works, and there is no room for both.
+        spins: works && (room == Room::Pane || lines.is_none()) || self.stands == Stands::MakesWorktree,
+        note: self.stands.says(room, words),
+        button: match (room, &self.goes_on) {
+          (Room::Card, _) => None,
+          (Room::Pane, _) if !self.stands.is_over() => Some(Button::Stop),
+          (Room::Pane, GoesOn::No) => None,
+          (Room::Pane, GoesOn::AsBefore | GoesOn::WithAccount(_)) => Some(Button::GoOn),
+        },
+        awaits_answer: self.awaits_answer,
       }),
+      goes_on_with: match &self.goes_on {
+        GoesOn::WithAccount(account) => Some(account.clone()),
+        GoesOn::No | GoesOn::AsBefore => None,
+      },
+      lines,
     }
   }
 }
@@ -199,8 +303,19 @@ impl Item for Task {
     };
     let (name, whole) = named(&self.command);
     let said = self.says.as_ref().map(|says| said(words, &self.agent, says));
+    let runs = matches!(self.state, State::Running { .. });
+    let quiet = |key| Note::Quiet(words.t(key));
+    let note = match self.state {
+      State::Running { .. } if self.has_left_programs => quiet("pane.programs_still_run"),
+      State::Running { since } => Note::Since(since),
+      State::Failed { .. } => Note::Trouble(words.t("pane.failed")),
+      State::Stopped { .. } => quiet("pane.stopped"),
+      State::Done { after: Some(after) } => Note::Quiet(words.took(after)),
+      State::Done { after: None } => Note::Nothing,
+    };
     Says {
       symbol: "square-terminal",
+      read_as: None,
       is_code: true,
       detail,
       whole: whole.or_else(|| said.is_some().then(|| name.clone())),
@@ -208,11 +323,12 @@ impl Item for Task {
       said,
       lines: None,
       runs: Some(Runs {
-        state: self.state,
-        is_stopping: self.is_stopping,
-        has_left_programs: self.has_left_programs,
-        counts: Counts::Minutes,
+        spins: runs,
+        note,
+        button: (runs && room == Room::Pane).then_some(Button::Stop),
+        awaits_answer: self.is_stopping,
       }),
+      goes_on_with: None,
     }
   }
 }

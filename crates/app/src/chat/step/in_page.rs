@@ -96,7 +96,7 @@ impl InPage {
       .result(at.or_else(|| of.result(words)))
       .opens(opens, on_press);
     if waits_for_page || self.asks.is_some() {
-      shown = shown.untimed();
+      shown = shown.counts(false);
     }
     match self.asks {
       Some(asks) => shown.below(Text::new(&asks).variant(Type::Body)),

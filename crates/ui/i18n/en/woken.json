@@ -6,6 +6,13 @@
     "one": "Tell {{agent}}, and let it go on up to {{count}} more time",
     "other": "Tell {{agent}}, and let it go on up to {{count}} more times"
   },
+  "helper": {
+    "cut_off": "{{helper}} was cut off",
+    "done": "{{helper}} is done",
+    "stopped": "{{helper}} has stopped",
+    "stopped_by_you": "{{helper}} was stopped by you",
+    "stopped_with_the_turn": "{{helper}} was stopped with the turn"
+  },
   "not_told": "{{agent}} hasn’t been told.",
   "printed": "{{command}} has printed “{{line}}”",
   "printed_more": {
