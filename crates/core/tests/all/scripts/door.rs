@@ -741,10 +741,9 @@ async fn script_can_only_read_while_the_person_waits_for_a_plan() {
 }
 
 impl Stage {
-  /// `far` in the project is a link to a folder that an agent was let into, and `out` to one beside it.
-  async fn with_an_agent_elsewhere(uses: &str, mode: Mode) -> Self {
+  async fn with_an_agent_let_in(uses: &str, mode: Mode) -> Self {
     let stage = Self::with(uses, mode, false, |path| {
-      for (link, folder) in [("app/far", "elsewhere"), ("app/out", "outside")] {
+      for (link, folder) in [("app/far", "let-into"), ("app/out", "outside")] {
         fs::create_dir(path(folder)).unwrap();
         fs::write(path(folder).join("a.md"), "one\ntwo").unwrap();
         fs::write(path(folder).join("bytes.bin"), b"a\0b").unwrap();
@@ -753,7 +752,7 @@ impl Stage {
     });
     let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(ReadFile)];
     let agent = Door::new(stage.desk.clone(), vec![Arc::new(tools)]);
-    let file = stage.folder.path().join("elsewhere/a.md");
+    let file = stage.folder.path().join("let-into/a.md");
     succeeds(agent.call("Codex", call("read_file", json!({"path": file}))).await);
     stage
   }
@@ -762,10 +761,10 @@ impl Stage {
 #[tokio::test]
 async fn script_is_told_nothing_of_what_only_an_agent_was_let_into_without_a_yes_whatever_it_tries() {
   for (waits_for_plan, through_a_link) in [(false, false), (false, true), (true, false), (true, true)] {
-    let stage = Stage::with_an_agent_elsewhere(EVERYTHING, Mode::Write).await;
+    let stage = Stage::with_an_agent_let_in(EVERYTHING, Mode::Write).await;
     let folder = match through_a_link {
       true => PathBuf::from("far"),
-      false => stage.folder.path().join("elsewhere"),
+      false => stage.folder.path().join("let-into"),
     };
     let path = |name: &str| folder.join(name).to_str().unwrap().to_owned();
     stage.desk.approval().set_wants_plan(waits_for_plan);
@@ -816,7 +815,7 @@ async fn script_finds_nothing_behind_a_link_to_what_it_may_not_read_and_nobody_i
   let all = [(some, "far"), (some, "out"), (EVERYTHING, "out")];
   for mode in ALL_MODES {
     for (uses, link) in all {
-      let stage = Stage::with_an_agent_elsewhere(uses, mode).await;
+      let stage = Stage::with_an_agent_let_in(uses, mode).await;
       for name in ["", "/a.md", "/none.md", "/bytes.bin"] {
         let path = format!("{link}{name}");
         let (answer, aside) = stage.calls("search", json!({"path": path, "pattern": "one"})).await;

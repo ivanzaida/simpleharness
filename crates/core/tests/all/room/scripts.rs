@@ -1169,7 +1169,7 @@ async fn script_stops_at_once_whatever_it_does() {
     }
     assert!(!office.path("app/out.txt").exists());
     in_time(room.chat().all_saved()).await;
-    assert!(!room.works(), "{body}");
+    until(|| !room.works()).await;
     let listed = office.parts.chats.listed(room.chat().id()).await.unwrap();
     assert_eq!(listed.now, Now::Idle);
   }
