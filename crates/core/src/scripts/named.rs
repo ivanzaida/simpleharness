@@ -1,5 +1,7 @@
-//! Whether a call of a tool is in the manifest. It is looked at twice: before the tool has seen anything, for already what that says
-//! of a place can be more than the command may know, and with what the tool then says it needs.
+//! Each call is looked at twice: before the tool has seen anything, for already what that says of a place can be more than the
+//! command may know, and with what the tool then says it needs.
+
+use std::path::Path;
 
 use simpleharness_link::scripts::NotNamed;
 use simpleharness_link::visible::written_out;
@@ -26,7 +28,11 @@ pub fn before(uses: &Uses, workspace: &Workspace, call: &ToolCall) -> Result<(),
     "edit_file" => may(Uses::may_read),
     tool if LOOKS_THROUGH.contains(&tool) => {
       let reads = uses.project.as_ref().is_some_and(|project| !project.read.is_empty());
-      reads && place("path").is_some()
+      // Else the answer would tell which folders are trusted.
+      let may_look = |place: Place| !Path::new(&place.shown).is_absolute() || uses.may_read(&place.shown);
+      // In a link that leads out of the project a search finds nothing, as in what is not there.
+      let is_search_in_a_link = || tool == "search" && workspace.is_written_as_inside(text("path"));
+      reads && (place("path").is_some_and(may_look) || is_search_in_a_link())
     }
     "run_command" => {
       let words = words(call);
@@ -75,7 +81,6 @@ fn not_run(uses: &Uses, words: &[&str]) -> NotNamed {
   NotNamed::Run(written_out(&shortened(&command)).into_owned())
 }
 
-/// For the one who writes the command.
 pub fn in_words(not_named: &NotNamed) -> String {
   let list = |what: &str, name: &str| format!("The manifest does not name `{what}` in `uses.project.{name}`.");
   let word = |name: &str, value: &str| format!("The manifest does not say `{name}: \"{value}\"` in `uses`.");

@@ -22,6 +22,7 @@ use super::room::refusal::fault;
 use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::scripts::find::Folder;
 use crate::scripts::new;
+use crate::scripts::trust::Allowed;
 use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
 use crate::tools::picture;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
@@ -108,22 +109,25 @@ pub async fn scripts(parts: &Parts, project: Option<String>) -> Result<ScriptFol
         why_not: Some(told!("script.file_gone")),
         wants: Vec::new(),
         allowed: Some(allowed.uses.wants()),
+        asks_again: true,
       })
       .collect();
-    let there = found.iter().map(|found| InFolder {
-      name: found.name.clone(),
-      description: found.description(),
-      file: found.file.clone(),
-      why_not: found.loaded.as_ref().err().cloned(),
-      wants: found
-        .loaded
-        .as_ref()
-        .map(|loaded| loaded.uses().wants())
-        .unwrap_or_default(),
-      allowed: {
-        let allowed = allowed.iter().find(|allowed| allowed.name == found.name);
-        allowed.map(|allowed| allowed.uses.wants())
-      },
+    let there = found.iter().map(|found| {
+      let allowed = allowed.iter().find(|allowed| allowed.name == found.name);
+      let (wants, why_not) = match &found.loaded {
+        Ok(loaded) => (loaded.uses().wants(), None),
+        Err(unusable) => (Vec::new(), Some(unusable.why.clone())),
+      };
+      let holds = |allowed: &Allowed| matches!(&found.loaded, Ok(loaded) if allowed.holds_for(loaded));
+      InFolder {
+        name: found.name.clone(),
+        description: found.description_and_input().0,
+        file: found.file.clone(),
+        why_not,
+        wants,
+        asks_again: allowed.is_some_and(|allowed| !holds(allowed)),
+        allowed: allowed.map(|allowed| allowed.uses.wants()),
+      }
     });
     Ok(ScriptFolder {
       scripts: there.chain(gone).collect(),

@@ -20,8 +20,7 @@ mod ignored;
 pub(crate) mod walk;
 
 const NAME: &str = "list_files";
-/// Files, or lines of a search.
-pub const MOST_FOR_A_SCRIPT: usize = 10_000;
+pub const MOST_FOUND_FOR_A_SCRIPT: usize = 10_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -135,7 +134,7 @@ fn find(start: &Start, files: &Files, script: Option<&Uses>, stop: &Cancellation
       let path = start.below(entry.into_path()).shown;
       if let Some(uses) = script {
         let mut paths = paths.lock().unwrap_or_else(PoisonError::into_inner);
-        if !uses.may_read(&path) || paths.len() > MOST_FOR_A_SCRIPT {
+        if !uses.may_read(&path) || paths.len() > MOST_FOUND_FOR_A_SCRIPT {
           return;
         }
         paths.push(path.clone());
@@ -164,9 +163,9 @@ fn find(start: &Start, files: &Files, script: Option<&Uses>, stop: &Cancellation
   }
   notes += &missed.notes();
   let mut paths = paths.into_inner().unwrap_or_else(PoisonError::into_inner);
-  if paths.len() > MOST_FOR_A_SCRIPT {
+  if paths.len() > MOST_FOUND_FOR_A_SCRIPT {
     return Ok(Answer::too_much_for_a_script(format!(
-      "More than {MOST_FOR_A_SCRIPT} files match. Take a pattern for fewer."
+      "More than {MOST_FOUND_FOR_A_SCRIPT} files match. Take a pattern for fewer."
     )));
   }
   paths.sort();

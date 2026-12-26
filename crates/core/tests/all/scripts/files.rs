@@ -1,5 +1,3 @@
-//! A repository that was cloned can have any file in this folder, and one that was cloned can have been made to be looked at.
-
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -95,7 +93,7 @@ fn script_is_offered_with_what_its_manifest_says_and_whose_it_is() {
 
 #[test]
 fn script_that_cannot_be_used_says_why() {
-  let newer = "export const manifest = { api: 2 }; export default () => {};";
+  let newer = "export const manifest = { api: 2, uses: { web: ['a'] } }; export default () => {};";
   let manifest = |uses: &str| with_manifest(uses);
   for (name, text, why) in [
     ("a.js", "", "it has no `export default function`"),
@@ -211,6 +209,58 @@ fn script_that_cannot_be_used_says_why() {
     assert!(said.starts_with(why), "{text}\n{said}");
     assert!(one.description.is_empty() && one.input.is_empty());
   }
+}
+
+#[test]
+fn script_that_cannot_be_used_still_says_what_it_is_for() {
+  let place = Place::new(&[
+    (
+      "elder.js",
+      "export const manifest = { api: 1, description: 'Greets', uses: { chat: 'send' } };\nimport './gone.js';\nexport \
+       default () => {};",
+    ),
+    (
+      "half.js",
+      "export const manifest = { api: 1, description: 'Greets', input: 'a name' };\nexport const a = 1;",
+    ),
+    (
+      "notes.js",
+      "export const manifest = { api: 2, description: 'Writes the notes\\nof the week', input: 'a day', uses: { agents: 3 \
+       } };\nimport { agent } from 'app';\nexport default () => {};",
+    ),
+    (
+      "odd.js",
+      "export const manifest = { api: 2, description: { en: 'Greets' }, input: ['a'] };\nexport default () => {};",
+    ),
+    (
+      "sly.js",
+      "export const manifest = { api: 2, description: 'Greets', input: `a${1}` };\nexport default () => {};",
+    ),
+  ]);
+  let offered = place.offered();
+  let said: Vec<_> = offered
+    .iter()
+    .map(|one| {
+      let why = &one.why_not.as_ref().unwrap().sentence;
+      (&*one.name, &*one.description, &*one.input, &**why)
+    })
+    .collect();
+  let newer = "made for a newer version";
+  assert_eq!(
+    said,
+    [
+      ("elder", "Greets", "", "`gone.js` is not there"),
+      ("half", "Greets", "a name", "it has no `export default function`"),
+      ("notes", "Writes the notes of the week", "a day", newer),
+      ("odd", "", "", newer),
+      (
+        "sly",
+        "",
+        "",
+        "its manifest cannot be read, line 1: only plain values can stand in it, and no code"
+      ),
+    ]
+  );
 }
 
 #[test]

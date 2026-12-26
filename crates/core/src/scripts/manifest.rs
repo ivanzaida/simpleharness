@@ -1,5 +1,4 @@
-//! What stands at the top of a command: its imports and its manifest. It is read before the person has allowed anything, so it
-//! is read as text.
+//! All of this is read before the person has allowed anything, so it is read as text.
 
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -20,12 +19,29 @@ pub struct Manifest {
 pub struct Top {
   /// `None` if the file has none, or not in its place.
   pub manifest: Option<Manifest>,
-  /// What the file imports from `"app"` above that, each with its line.
   pub parts: Vec<(String, u32)>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unusable {
+  pub why: Told,
+  /// Both are empty unless the manifest could be read so far.
+  pub description: String,
+  pub input: String,
+}
+
+impl From<Told> for Unusable {
+  fn from(why: Told) -> Self {
+    Self {
+      why,
+      description: String::new(),
+      input: String::new(),
+    }
+  }
+}
+
 impl Top {
-  pub fn read(text: &str) -> Result<Self, Told> {
+  pub fn read(text: &str) -> Result<Self, Unusable> {
     let mut top = Self::default();
     let mut reader = Reader::new(text);
     loop {
@@ -38,7 +54,7 @@ impl Top {
           None => return Ok(top),
         },
         Some("export") if begins(&mut ahead) => {
-          top.manifest = Some(manifest(&mut ahead).map_err(cannot_be_read)?);
+          top.manifest = Some(manifest(&mut ahead)?);
           return Ok(top);
         }
         // `"use strict"`, which every module is anyway.
@@ -54,15 +70,12 @@ impl Top {
   }
 }
 
-fn cannot_be_read(Wrong { line, why }: Wrong) -> Told {
-  // Nothing is wrong with one of a later version but that it is.
-  match &*why.key {
-    "script.newer" => why,
-    _ => told!("script.manifest", line = u64::from(line), why),
+impl From<Wrong> for Unusable {
+  fn from(Wrong { line, why }: Wrong) -> Self {
+    told!("script.manifest", line = u64::from(line), why).into()
   }
 }
 
-/// `None` if it is no import that can be read here.
 fn import(reader: &mut Reader) -> Option<Vec<(String, u32)>> {
   let mut parts = Vec::new();
   reader.skip();
@@ -124,23 +137,34 @@ fn begins(reader: &mut Reader) -> bool {
   is_it && reader.takes("=")
 }
 
-fn manifest(reader: &mut Reader) -> Result<Manifest, Wrong> {
+fn manifest(reader: &mut Reader) -> Result<Manifest, Unusable> {
   let value = reader.value()?;
   let end = reader.clone();
   if reader.goes_on() {
-    return Err(end.wrong(told!("script.no_plain_value")));
+    return Err(end.wrong(told!("script.no_plain_value")).into());
   }
-  // First, for a later version can have other fields.
+  // First, for a later version can have other fields, and others in these.
   if let Literal::Object(fields) = &value.value {
-    let api = fields.iter().find(|(name, _)| name == "api").map(|(_, api)| api);
-    let why = match api.map(|api| &api.value) {
-      Some(Literal::Number(API)) => None,
-      Some(Literal::Number(newer)) if *newer > API => Some(told!("script.newer")),
-      _ => Some(told!("script.no_api")),
+    let find = |wanted: &str| fields.iter().find(|(name, _)| name == wanted).map(|(_, field)| field);
+    let text = |name: &str| match find(name).map(|field| &field.value) {
+      Some(Literal::Text(text)) => text.clone(),
+      _ => String::new(),
     };
-    if let Some(why) = why {
-      let line = api.map_or(value.line, |api| api.line);
-      return Err(Wrong { line, why });
+    let api = find("api");
+    match api.map(|api| &api.value) {
+      Some(Literal::Number(API)) => {}
+      Some(Literal::Number(newer)) if *newer > API => {
+        return Err(Unusable {
+          why: told!("script.newer"),
+          description: text("description"),
+          input: text("input"),
+        });
+      }
+      _ => {
+        let line = api.map_or(value.line, |api| api.line);
+        let why = told!("script.no_api");
+        return Err(Wrong { line, why }.into());
+      }
     }
   }
   let mut fields = Fields::of(value, "manifest", &["api", "description", "input", "uses"])?;
@@ -279,7 +303,7 @@ export default async function () {}
 "#;
 
   fn read(text: &str) -> Result<Option<Manifest>, String> {
-    let top = Top::read(text).map_err(|why| why.sentence)?;
+    let top = Top::read(text).map_err(|unusable| unusable.why.sentence)?;
     Ok(top.manifest)
   }
 

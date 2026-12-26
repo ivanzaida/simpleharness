@@ -88,7 +88,7 @@ fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::
     let is_of_a_reply = match kind {
       Kind::Said | Kind::SentBy | Kind::Woken | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => false,
       // It is beside the reply, but going on until it is over would take in what comes behind the reply.
-      Kind::Runs | Kind::OfScript(..) if !found => false,
+      Kind::Runs | Kind::OfScript { .. } if !found => false,
       Kind::Begun => !found,
       _ => true,
     };
@@ -164,7 +164,7 @@ impl Copied {
       Kind::Helped(helper, kind::Helped::Begun) => _ = self.open.insert(helper),
       Kind::Helped(helper, kind::Helped::Ended) => _ = self.open.remove(&helper),
       Kind::Runs => _ = self.runs.insert(number),
-      Kind::OfScript(run, true) => _ = self.runs.remove(&run),
+      Kind::OfScript { run, ends: true } => _ = self.runs.remove(&run),
       Kind::Changed => {
         for Edited { path, from, .. } in changed(entry) {
           let names = [Some(path), from].into_iter().flatten();

@@ -1,5 +1,4 @@
-//! What the person has allowed for good, and what a command has kept for itself. Both are with the app's data and never in a
-//! project: so a repository that was cloned brings no yes with it.
+//! All of this is with the app's data and never in a project, so that a repository that was cloned brings no yes with it.
 
 use std::sync::Arc;
 
@@ -17,9 +16,8 @@ pub(crate) const TABLES: &str = "
     -- Its folder, or empty for one of the person's own.
     project TEXT NOT NULL,
     name TEXT NOT NULL,
-    -- Of the command and all that it imports.
     hash TEXT NOT NULL,
-    -- Both are JSON: what its manifest named, and the text of each file, to show later what is different.
+    -- Both are JSON. The code is only there to show later what is different.
     uses TEXT NOT NULL,
     code TEXT NOT NULL,
     PRIMARY KEY (project, name)
@@ -35,8 +33,7 @@ pub(crate) const TABLES: &str = "
   ) STRICT;
 ";
 
-/// Of one command, in bytes of its keys and values.
-pub const MOST_KEPT: usize = 1024 * 1024;
+pub const MOST_BYTES_KEPT: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
@@ -171,7 +168,7 @@ impl Trust {
       let others = "SELECT coalesce(sum(length(CAST(key AS BLOB)) + length(CAST(value AS BLOB))), 0) FROM script_kept
                     WHERE project = ? AND name = ? AND key <> ?";
       let others: i64 = change.query_row(others, [&project, &name, &key], |row| row.get(0))?;
-      if others as usize + key.len() + value.len() > MOST_KEPT {
+      if others as usize + key.len() + value.len() > MOST_BYTES_KEPT {
         return Ok(false);
       }
       let keep = "INSERT OR REPLACE INTO script_kept VALUES (?, ?, ?, ?)";
@@ -284,7 +281,7 @@ mod tests {
     assert_eq!(trust.kept(&owner, "a").await.unwrap(), value);
     assert_eq!(trust.kept(&other, "a").await.unwrap(), Json::Null);
 
-    let half = || Some(Json::from("ü".repeat(MOST_KEPT / 4 + 100)));
+    let half = || Some(Json::from("ü".repeat(MOST_BYTES_KEPT / 4 + 100)));
     assert!(trust.keep(&owner, "b", half()).await.unwrap());
     assert!(!trust.keep(&owner, "c", half()).await.unwrap());
     assert_eq!(trust.kept(&owner, "c").await.unwrap(), Json::Null);

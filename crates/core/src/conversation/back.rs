@@ -192,7 +192,7 @@ impl Gone {
       let kind = Kind::of(entry);
       match kind {
         Kind::Helped(helper, _) => _ = gone.helpers.insert(helper),
-        Kind::OfScript(run, _) => _ = gone.runs.insert(run),
+        Kind::OfScript { run, .. } => _ = gone.runs.insert(run),
         _ => {}
       }
       let tells = matches!(

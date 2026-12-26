@@ -509,8 +509,20 @@ fn runner_makes_a_first_command_shows_what_is_allowed_and_takes_it_back() {
       let mut scripts = folder.scripts.into_iter();
       scripts.find(|one| one.name == "hello").unwrap()
     };
-    assert_eq!(hello(folder(&one, Some(&project)).await).allowed, Some(Vec::new()));
-    assert_eq!(hello(folder(&one, None).await).allowed, None, "that is another one");
+    let allowed = async |one: &Screen, project| {
+      let hello = hello(folder(one, project).await);
+      (hello.allowed, hello.asks_again)
+    };
+    assert_eq!(allowed(&one, Some(&project)).await, (Some(Vec::new()), false));
+    assert_eq!(allowed(&one, None).await, (None, false), "that is another one");
+    let file = own.join(COMMANDS).join("hello.js");
+    let first = fs::read_to_string(&file).unwrap();
+    for changed in [format!("{first}\n"), "export default (".into()] {
+      fs::write(&file, changed).unwrap();
+      assert_eq!(allowed(&one, Some(&project)).await, (Some(Vec::new()), true));
+    }
+    fs::write(&file, first).unwrap();
+    assert!(!allowed(&one, Some(&project)).await.1);
 
     let take_back = Ask::TakeBackScript {
       project: Some(project.clone()),
@@ -528,7 +540,7 @@ fn runner_makes_a_first_command_shows_what_is_allowed_and_takes_it_back() {
     fs::remove_file(own.join(COMMANDS).join("hello.js")).unwrap();
     let gone = hello(folder(&one, Some(&project)).await);
     assert!(
-      gone.why_not.is_some() && gone.allowed.is_some(),
+      gone.why_not.is_some() && gone.allowed.is_some() && gone.asks_again,
       "it can still be taken back: {gone:?}"
     );
   });

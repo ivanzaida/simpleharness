@@ -39,7 +39,7 @@ use crate::scripts::count::count;
 use crate::scripts::engine::{Broke, Source};
 use crate::scripts::find::Loaded;
 use crate::scripts::named::in_words;
-use crate::scripts::trust::{Allowed, MOST_KEPT, Owner};
+use crate::scripts::trust::{Allowed, MOST_BYTES_KEPT, Owner};
 use crate::scripts::uses::{OfChat, Uses};
 use crate::skills::apart;
 use crate::tools::commands::{RunProgram, command_line};
@@ -55,12 +55,11 @@ const MOST_BYTES_SHOWN: usize = 256 * 1024;
 const MOST_NOTICES: usize = 20;
 const MOST_CHATS: usize = 10;
 const MOST_CHOICES: usize = 100;
-/// In characters.
 const LONGEST_QUESTION: usize = 2000;
 const LONGEST_LABEL: usize = 200;
 const MOST_SAID: usize = 256 * 1024;
-/// Of an answer that stands in the chat. The command has all of it.
-const MOST_OF_A_STEP: usize = 4 * 1024;
+/// The command has all of it.
+const MOST_BYTES_OF_A_STEP_IN_THE_CHAT: usize = 4 * 1024;
 
 #[derive(Default)]
 pub struct Runs {
@@ -125,6 +124,16 @@ impl Room {
 
   async fn load(&self, name: &str, file: &str) -> Result<Loaded, Told> {
     load(&self.kit, name, file).await
+  }
+
+  /// What a turn gets as well: a room that was just opened knows of no plan that the person waits for, and nobody tells one that the
+  /// chat went back or that the settings have changed.
+  async fn catches_up(&self) -> Result<(), Refusal> {
+    let _one_at_a_time = self.beginning.lock().await;
+    self.kit.renew_folders().await?;
+    // The yes to a plan could come between the look for it and what is made of that.
+    let _no_yes = self.mode.lock().await;
+    self.wants_plan_as_before().await.map_err(of_chat)
   }
 
   /// Its message begins a turn of its own, now or when the agent that works is done.
@@ -208,8 +217,15 @@ impl Begins {
       Ok(loaded) => loaded,
       Err(why) => return ScriptEnded::Unusable(told!("script.changed_meanwhile", why).whole()),
     };
+    if let Err(ended) = self.catches_up().await {
+      return ended;
+    }
     if !self.may_run(&loaded).await {
       return ScriptEnded::Denied;
+    }
+    // The question can have stood there for an hour as well.
+    if let Err(ended) = self.catches_up().await {
+      return ended;
     }
     let run = self.script.run;
     self.chat.of_run(run, ScriptNews::Starts);
@@ -226,6 +242,12 @@ impl Begins {
       Ok(()) => ScriptEnded::Done,
       Err(broke) => ScriptEnded::Failed(host.fault(broke)),
     }
+  }
+
+  async fn catches_up(&self) -> Result<(), ScriptEnded> {
+    let room = self.room.upgrade().ok_or(ScriptEnded::Stopped)?;
+    let caught_up = room.catches_up().await;
+    caught_up.map_err(|refusal| ScriptEnded::Unusable(refusal.told))
   }
 
   fn who(&self) -> Who {
@@ -338,7 +360,7 @@ fn who(script: &Script) -> Who {
   }
 }
 
-/// All that runs, and what was allowed and is not there any more.
+/// Also what was allowed and is not there any more.
 fn compared(code: &[Source], allowed: &[Source]) -> Vec<FileChange> {
   let text = |files: &[Source], name: &str| {
     let file = files.iter().find(|file| file.name == name)?;
@@ -364,7 +386,7 @@ struct Host {
   at_once: Arc<Semaphore>,
   calls: AtomicUsize,
   shown: Mutex<Shown>,
-  /// By what the error says, for whoever is told of an error that ends the command.
+  /// By what the error says.
   not_named: Mutex<HashMap<String, NotNamed>>,
 }
 
@@ -794,7 +816,7 @@ impl Host {
       true => Ok(Json::Null),
       false => Err(too_much(format!(
         "A command can keep {} MB for itself.",
-        MOST_KEPT >> 20
+        MOST_BYTES_KEPT >> 20
       ))),
     }
   }
@@ -810,8 +832,8 @@ impl Host {
     self.of_run(ScriptNews::Step(Step::ToolCall(call.clone())));
     let (mut answer, aside) = self.door.call_with_aside(call.clone()).await;
     let words = answer.text.clone();
-    if answer.text.len() > MOST_OF_A_STEP {
-      let end = answer.text.floor_char_boundary(MOST_OF_A_STEP);
+    if answer.text.len() > MOST_BYTES_OF_A_STEP_IN_THE_CHAT {
+      let end = answer.text.floor_char_boundary(MOST_BYTES_OF_A_STEP_IN_THE_CHAT);
       let missing = answer.text.len() - end;
       answer.text.truncate(end);
       answer
@@ -839,16 +861,16 @@ impl Host {
     }
   }
 
-  /// Only of a call that went through, or the command would learn more than it may know.
+  /// Of what the manifest does not name it is never said, for that is more than the command may know.
   async fn is_missing(&self, call: ToolCall) -> bool {
-    let desk = self.begins.kit.desk.clone();
+    let (desk, uses) = (self.begins.kit.desk.clone(), self.uses.clone());
     let looks = spawn_blocking(
       move || match (call.arguments["program"].as_str(), call.arguments["path"].as_str()) {
         (Some(program), _) => process::find(program).is_err(),
-        (None, Some(path)) => {
-          let place = desk.workspace().find(path);
-          place.is_ok_and(|place| matches!(place.full.try_exists(), Ok(false)))
-        }
+        (None, Some(path)) => desk.workspace().find(path).is_ok_and(|place| {
+          let is_named = uses.may_read(&place.shown) || uses.may_change(&place.shown);
+          is_named && matches!(place.full.try_exists(), Ok(false))
+        }),
         (None, None) => false,
       },
     );

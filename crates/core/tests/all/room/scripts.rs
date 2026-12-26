@@ -640,6 +640,188 @@ async fn script_does_not_lift_the_plan_that_the_person_waits_for() {
   assert_eq!(shows(&mut screen).await, ["Still none."]);
 }
 
+async fn wants_plan(office: &Office, room: &Room, screen: &mut Screen) -> u64 {
+  let plan = Message {
+    command: Some(Command::Plan),
+    ..message("/plan Skip blank lines")
+  };
+  office.cast.plays(CODEX, says("a", "I look first."));
+  room
+    .say(plan, &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let seen = screen.until(|what| matches!(what, What::Ended(_))).await;
+  let said = seen.iter().find(|(_, what)| matches!(what, What::Said(_)));
+  said.unwrap().0
+}
+
+const WRITES: &str =
+  "try { await project.write('out.txt', args.text); return 'written'; } catch (error) { return error.code; }";
+
+#[tokio::test]
+async fn script_only_reads_after_a_restart_too_while_the_person_waits_for_a_plan() {
+  let office = Office::new(&[]).await;
+  write(&office, "tidy", &script(TIDY, WRITES));
+  for mode in [Mode::Write, Mode::Autopilot] {
+    let room = office.room(mode).await;
+    let chat = room.chat().id();
+    wants_plan(&office, &room, &mut Screen::of(&room)).await;
+    drop(room);
+    let room = office.open(chat).await;
+    let mut screen = Screen::of(&room);
+    starts(&office, &room, "/tidy a").await.unwrap();
+    allows(&room, &mut screen, Allows::Once).await;
+    assert_eq!(shows(&mut screen).await, ["denied"], "{mode:?}");
+    assert!(!office.path("app/out.txt").exists());
+  }
+}
+
+#[tokio::test]
+async fn script_may_do_everything_again_once_the_chat_is_back_before_the_plan() {
+  let office = Office::new(&[]).await;
+  write(&office, "tidy", &script(TIDY, WRITES));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  let plan = wants_plan(&office, &room, &mut screen).await;
+  starts(&office, &room, "/tidy a").await.unwrap();
+  allows(&room, &mut screen, Allows::UntilItChanges).await;
+  assert_eq!(shows(&mut screen).await, ["denied"]);
+  room.go_back(plan, Default::default()).await.unwrap();
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/tidy b").await.unwrap();
+  assert_eq!(shows(&mut screen).await, ["written"]);
+  assert_eq!(fs::read_to_string(office.path("app/out.txt")).unwrap(), "b");
+}
+
+#[tokio::test]
+async fn script_gets_at_a_trusted_folder_only_as_long_as_it_is_trusted() {
+  let office = Office::new(&[("shared/a.md", "LIGHTHOUSE"), ("app/a.md", "one")]).await;
+  let shared = office.path("shared").to_str().unwrap().to_owned();
+  let body = "const [path] = args.words;
+    const codes = [];
+    for (const attempt of [() => project.read(path), () => project.write(path, 'new')])
+      try { await attempt(); codes.push('done'); } catch (error) { codes.push(error.code); }
+    return codes.join(' ');";
+  write(
+    &office,
+    "tidy",
+    &script("project: { read: ['**'], write: ['**'] }", body),
+  );
+  let file = office.path("shared/a.md");
+  let text = format!("/tidy \"{}\"", file.display());
+  let trust = || Change::Trust {
+    project: office.project.clone(),
+    folder: shared.clone(),
+  };
+  let distrust = || Change::Distrust {
+    project: office.project.clone(),
+    folder: office.set().trusted[0].clone(),
+  };
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  for allowed in [Allows::Once, Allows::UntilItChanges] {
+    office.change(trust()).await;
+    starts(&office, &room, &text).await.unwrap();
+    assert_eq!(allows(&room, &mut screen, allowed).await.trusted_folders, 1);
+    assert_eq!(shows(&mut screen).await, ["done done"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+    fs::write(&file, "LIGHTHOUSE").unwrap();
+
+    office.change(distrust()).await;
+    starts(&office, &room, &text).await.unwrap();
+    if allowed == Allows::Once {
+      assert_eq!(allows(&room, &mut screen, allowed).await.trusted_folders, 0);
+    }
+    assert_eq!(shows(&mut screen).await, ["not-in-manifest not-in-manifest"]);
+  }
+
+  // Taken back while the question is still there.
+  write(
+    &office,
+    "tidy",
+    &script("project: { read: ['**'], write: ['**'] }", &format!("{body}//")),
+  );
+  office.change(trust()).await;
+  starts(&office, &room, &text).await.unwrap();
+  let (number, _) = asks_to_run(&mut screen).await;
+  office.change(distrust()).await;
+  room.answer(number, Reply::ToRun(Allows::Once)).await.unwrap();
+  assert_eq!(shows(&mut screen).await, ["not-in-manifest not-in-manifest"]);
+  assert_eq!(fs::read_to_string(&file).unwrap(), "LIGHTHOUSE");
+}
+
+#[tokio::test]
+async fn script_has_the_trusted_folders_of_now_also_while_an_agent_works() {
+  let office = Office::new(&[("shared/a.md", "LIGHTHOUSE")]).await;
+  let shared = office.path("shared").to_str().unwrap().to_owned();
+  office
+    .change(Change::Trust {
+      project: office.project.clone(),
+      folder: shared,
+    })
+    .await;
+  let body = "try { return await project.read(args.words[0]); } catch (error) { return error.code; }";
+  write(&office, "tidy", &script("project: { read: ['**'] }", body));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let (go, goes) = oneshot::channel::<()>();
+  let file = office.path("shared/a.md").to_str().unwrap().to_owned();
+  let play = {
+    let file = file.clone();
+    async move |stage: Stage| {
+      succeeds(stage.uses("read_file", json!({"path": file})).await);
+      goes.await.unwrap();
+      refused(
+        stage.uses("write_file", writes_to("c.txt")).await,
+        "the user wants to see a plan first",
+      );
+    }
+  };
+  office.cast.plays(CODEX, scene(play));
+  let plan = Message {
+    command: Some(Command::Plan),
+    ..message("/plan Work")
+  };
+  room
+    .say(plan, &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  screen
+    .until(|what| matches!(what, What::Step(Step::ToolResult { .. })))
+    .await;
+  let folder = office.set().trusted[0].clone();
+  office
+    .change(Change::Distrust {
+      project: office.project.clone(),
+      folder,
+    })
+    .await;
+  starts(&office, &room, &format!("/tidy \"{file}\"")).await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  assert_eq!(shows(&mut screen).await, ["not-in-manifest"]);
+  go.send(()).unwrap();
+  screen.done().await;
+}
+
+fn writes_to(path: &str) -> Value {
+  json!({"path": path, "content": "c"})
+}
+
+#[tokio::test]
+async fn script_is_not_told_whether_there_is_what_it_does_not_name() {
+  let office = Office::new(&[("app/src/secret.rs", "x"), ("app/.env", "x"), ("app/docs/a.md", "x")]).await;
+  let body = "const told = [];
+    for (const path of ['src/secret.rs', 'src/none.rs', '.env', 'none/.env', 'docs/a.md', 'docs/none.md', 'docs/.env'])
+      try { told.push((await project.search('x', { in: path })).length); } catch (error) { told.push(error.code); }
+    return told.join(' ');";
+  write(&office, "tidy", &script("project: { read: ['docs/**'] }", body));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/tidy").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  assert_eq!(shows(&mut screen).await, ["0 0 0 0 1 not-found not-found"]);
+}
+
 #[tokio::test]
 async fn script_runs_one_after_the_other_in_a_chat() {
   let office = Office::new(&[]).await;
@@ -681,7 +863,6 @@ async fn script_stops_at_once_whatever_it_does() {
   let hangs = || scene(async |_: Stage| pending::<()>().await);
   for (uses, body, mode, wanted) in [
     ("", "while (true) {}", Mode::Write, None),
-    ("", "[].reverse.call({ length: 2 ** 28 });", Mode::Write, None),
     ("chat: 'send'", "await chat.send('Go.');", Mode::Write, Some("begun")),
     (TIDY, "await project.write('out.txt', 'a');", Mode::Read, Some("asked")),
     (

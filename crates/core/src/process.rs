@@ -331,7 +331,6 @@ pub fn show_no_box() {
   add_to_the_error_mode(SEM_FAILCRITICALERRORS);
 }
 
-/// For one that cannot be ended and whose work nobody wants any more.
 pub(crate) fn let_others_go_first(thread: &JoinHandle<()>) {
   // SAFETY: the handle is open for as long as `thread` is there.
   if unsafe { SetThreadPriority(thread.as_raw_handle(), THREAD_PRIORITY_IDLE) } == 0 {

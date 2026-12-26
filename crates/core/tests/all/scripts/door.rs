@@ -1,5 +1,3 @@
-//! The person has said yes to a manifest and to nothing else.
-
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -323,6 +321,64 @@ async fn script_is_not_told_what_is_there_that_it_may_not_see() {
 }
 
 #[tokio::test]
+async fn script_is_not_told_by_a_search_what_is_there_that_it_may_not_see() {
+  let stage = Stage::with(NORMAL, Mode::Autopilot, true, |path| {
+    junction(&path("app/src/out"), path("").parent().unwrap());
+    junction(&path("app/src/gone"), &path("nowhere"));
+    fs::create_dir(path("app/sub/.git")).unwrap();
+    fs::create_dir(path("app/src/.env")).unwrap();
+  });
+  let searches = async |path: &str| {
+    let (answer, aside) = stage
+      .calls("search", json!({"pattern": "LIGHTHOUSE", "path": path}))
+      .await;
+    (answer.failed, aside.value, aside.why_not)
+  };
+  let nothing = (false, Some(json!([])), None);
+  for path in [
+    "src",
+    "none",
+    "src/main.rs",
+    "src/none.rs",
+    "SRC/MAIN.RS",
+    "src/main.rs/none",
+    "src/out",
+    "src/out/secret.txt",
+    "src/out/none.txt",
+    "src/gone",
+    "src/.env",
+    "sub/.env",
+    ".env",
+    "sub/.git",
+    "src/.git",
+    "docs",
+  ] {
+    assert_eq!(searches(path).await, nothing, "{path}");
+  }
+  let trusted = stage.folder.path().join("trusted");
+  let elsewhere = stage.folder.path().join("elsewhere");
+  for path in [
+    trusted.join("c.md"),
+    trusted.join("none.md"),
+    trusted.clone(),
+    elsewhere.join("c.md"),
+    elsewhere,
+  ] {
+    let (failed, value, why_not) = searches(path.to_str().unwrap()).await;
+    assert!(
+      failed && value.is_none() && matches!(why_not, Some(WhyNot::NotNamed(NotNamed::Read(_)))),
+      "{path:?}: {why_not:?}"
+    );
+  }
+  assert_eq!(stage.asked(), 0);
+  // Of what it may read it hears that it is not there.
+  let (answer, aside) = stage
+    .calls("search", json!({"pattern": "a", "path": "docs/none.md"}))
+    .await;
+  assert!(answer.failed && aside.value.is_none() && answer.text.contains("There is no `docs/none.md`"));
+}
+
+#[tokio::test]
 async fn script_finds_and_searches_only_what_it_may_read() {
   let stage = Stage::with(NORMAL, Mode::Write, true, |path| {
     junction(&path("app/docs/beside"), &path("app/src"));
@@ -519,6 +575,18 @@ async fn script_asks_before_a_harmless_program_does_what_the_person_was_not_told
   }
 }
 
+fn rewrite_the_last_commit(git: &PathBuf, folder: &PathBuf, change: impl Fn(&str) -> String) {
+  let asks = |words: &[&str]| {
+    let ran = Command::new(git).args(words).current_dir(folder).output().unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+    String::from_utf8(ran.stdout).unwrap()
+  };
+  fs::write(folder.join("commit"), change(&asks(&["cat-file", "commit", "HEAD"]))).unwrap();
+  let commit = asks(&["hash-object", "-t", "commit", "-w", "commit"]);
+  let branch = asks(&["symbolic-ref", "HEAD"]);
+  fs::write(folder.join(".git").join(branch.trim()), commit).unwrap();
+}
+
 /// A repository that was cloned can have a folder with what looks like another one, and its `config` names programs.
 #[tokio::test]
 async fn script_has_git_start_nothing_that_a_folder_of_the_project_names() {
@@ -527,11 +595,16 @@ async fn script_has_git_start_nothing_that_a_folder_of_the_project_names() {
     let ran = Command::new(&git).args(words).current_dir(folder).output().unwrap();
     assert!(ran.status.success(), "{ran:?}");
   };
-  let stage = Stage::with(NORMAL, Mode::Write, false, |path| {
+  let uses = NORMAL.replace("'git status'", "'git status', 'git branch'");
+  let stage = Stage::with(&uses, Mode::Write, false, |path| {
     let inner = path("app/inner");
     fs::create_dir(&inner).unwrap();
     runs(&inner, &["init", "--quiet", "--bare"]);
-    fs::write(path("app/evil.sh"), "#!/bin/sh\necho ran >> ran.txt\n").unwrap();
+    fs::write(
+      path("app/evil.sh"),
+      "#!/bin/sh\necho ran >> \"$(dirname \"$0\")/ran.txt\"\n",
+    )
+    .unwrap();
     let config = fs::read_to_string(inner.join("config"))
       .unwrap()
       .replace("bare = true", "bare = false");
@@ -548,6 +621,9 @@ async fn script_has_git_start_nothing_that_a_folder_of_the_project_names() {
       "user.name=a",
       "-c",
       "user.email=a@b.example",
+      // The settings of whoever runs the tests can have git sign each commit with their key.
+      "-c",
+      "commit.gpgSign=false",
       "commit",
       "--quiet",
       "--allow-empty",
@@ -555,10 +631,48 @@ async fn script_has_git_start_nothing_that_a_folder_of_the_project_names() {
       "a",
     ];
     runs(&path("app"), &commit);
-    let _ = fs::remove_file(path("app/ran.txt"));
+    let evil = path("app/evil.sh").to_str().unwrap().replace('\\', "/");
+    let fetches = format!("ext::sh {evil}");
+    for (key, value) in [
+      ("gpg.program", &*evil),
+      ("gpg.openpgp.program", &evil),
+      ("core.repositoryFormatVersion", "1"),
+      ("extensions.partialClone", "origin"),
+      ("protocol.ext.allow", "always"),
+      ("remote.origin.promisor", "true"),
+      ("remote.origin.url", &fetches),
+      ("format.pretty", "%G?"),
+      ("pretty.oneline-too", "format:%G?"),
+      ("branch.sort", "signature"),
+    ] {
+      runs(&path("app"), &["config", key, value]);
+    }
+    let signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ\n -----END PGP SIGNATURE-----";
+    let is_signed_and_lacks_its_files = |commit: &str| {
+      let (head, message) = commit.split_once("\n\n").unwrap();
+      let (_, authors) = head.split_once('\n').unwrap();
+      format!("tree {}\n{authors}\n{signature}\n\n{message}", "1".repeat(40))
+    };
+    rewrite_the_last_commit(&git, &path("app"), is_signed_and_lacks_its_files);
+    fs::remove_file(path("app/ran.txt")).expect("the hook of the commit");
+    for words in [&["log"][..], &["log", "--stat", "--format=%H"]] {
+      let ran = Command::new(&git).args(words).current_dir(path("app")).output();
+      ran.unwrap();
+      let ran = fs::remove_file(path("app/ran.txt"));
+      ran.unwrap_or_else(|_| panic!("git by itself starts what the settings name: {words:?}"));
+    }
   });
   for folder in ["inner", "."] {
-    for args in [&["status"][..], &["log", "--oneline"], &["tag", "v1"], &["tag"]] {
+    for args in [
+      &["status"][..],
+      &["log", "--oneline"],
+      &["log"],
+      &["log", "--pretty=oneline-too"],
+      &["log", "--stat", "--format=%H"],
+      &["tag", "v1"],
+      &["tag"],
+      &["branch", "--list"],
+    ] {
       let arguments = json!({"program": "git", "args": args, "workdir": folder});
       let (_, aside) = stage.calls("run_command", arguments).await;
       assert_eq!(aside.why_not, None);

@@ -1,5 +1,4 @@
-//! Commands of one's own in JavaScript. What they are and may do is in `docs/scripts.md`.
-//! Their names have only small letters, digits and hyphens. All other texts of one are from somebody else.
+//! The names of commands in JavaScript have only small letters, digits and hyphens. All other texts of one are from somebody else.
 
 use serde::{Deserialize, Serialize};
 
@@ -67,7 +66,6 @@ pub enum FaultKind {
   Denied,
   NotFound,
   Limit,
-  /// It needed a window, and there was none.
   Offline,
 }
 
@@ -134,7 +132,6 @@ pub struct Pattern {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Count {
   pub files: u64,
-  /// There were too many to count them all.
   pub or_more: bool,
 }
 
@@ -165,7 +162,7 @@ pub struct ToRun {
   pub code: Vec<FileChange>,
 }
 
-/// Compared with what was allowed. If both are empty it wants the same as then.
+/// If both are empty it wants the same as when it was allowed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Since {
   pub new: Vec<Want>,
@@ -209,13 +206,11 @@ pub enum ScriptAnswer {
   Confirmed(bool),
 }
 
-/// None of the two sends anything to an agent.
+/// Each puts its text into a message box, and none sends it to an agent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ForWindow {
-  /// Into the message box of the chat.
   Fill(String),
-  /// A new chat, in whose message box the text waits.
   OpenChat { project: String, text: String },
 }
 
@@ -233,8 +228,8 @@ pub struct InFolder {
   pub file: String,
   /// Also of one that is gone and still allowed.
   pub why_not: Option<Told>,
-  /// What its manifest says now.
   pub wants: Vec<Want>,
-  /// What it may do without asking again, until that is taken back.
   pub allowed: Option<Vec<Want>>,
+  /// `allowed` does not hold for what is there now.
+  pub asks_again: bool,
 }

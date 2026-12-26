@@ -10,7 +10,7 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::engine::{Source, look};
-use super::manifest::{Manifest, Top};
+use super::manifest::{Manifest, Top, Unusable};
 use super::uses::{PARTS, Uses};
 use crate::instructions::project::beginning;
 use crate::skills::one_line;
@@ -19,10 +19,9 @@ use crate::tools::path::{Place, Workspace, holds_keys, plain};
 
 const FOLDER: &str = ".simpleharness/commands";
 const ENDING: &str = ".js";
-const MOST_FILES: usize = 500;
-/// Of one command with all that it imports.
-const MOST_IMPORTED: usize = 50;
-const MOST_BYTES: usize = 1024 * 1024;
+const MOST_COMMANDS: usize = 500;
+const MOST_FILES_OF_ONE: usize = 50;
+const MOST_BYTES_OF_ONE: usize = 1024 * 1024;
 const LONGEST_NAME: usize = 64;
 const LONGEST_DESCRIPTION: usize = 1000;
 
@@ -39,11 +38,14 @@ pub struct Folder {
 pub struct Loaded {
   pub name: String,
   pub whose: Whose,
-  /// As people write it.
   pub file: String,
   pub code: Vec<Source>,
-  /// `None` for a command that wants nothing and says nothing of itself.
   pub manifest: Option<Manifest>,
+}
+
+struct Read {
+  loaded: Loaded,
+  has_default: bool,
 }
 
 impl Loaded {
@@ -64,35 +66,36 @@ impl Loaded {
   }
 }
 
-/// One that is in the folder, also if it cannot be used.
 pub struct Found {
   pub name: String,
   pub file: String,
-  pub loaded: Result<Loaded, Told>,
+  pub loaded: Result<Loaded, Unusable>,
 }
 
 impl Found {
-  pub fn description(&self) -> String {
-    self.said(|manifest| &manifest.description)
-  }
-
-  fn said(&self, what: fn(&Manifest) -> &str) -> String {
-    let manifest = self.loaded.as_ref().ok().and_then(|loaded| loaded.manifest.as_ref());
-    manifest
-      .map(|manifest| one_line(what(manifest), LONGEST_DESCRIPTION))
-      .unwrap_or_default()
+  pub fn description_and_input(&self) -> (String, String) {
+    let (description, input) = match &self.loaded {
+      Ok(loaded) => match &loaded.manifest {
+        Some(manifest) => (&*manifest.description, &*manifest.input),
+        None => ("", ""),
+      },
+      Err(unusable) => (&*unusable.description, &*unusable.input),
+    };
+    let shown = |text| one_line(text, LONGEST_DESCRIPTION);
+    (shown(description), shown(input))
   }
 
   fn offered(self, whose: &Whose) -> Offered {
+    let (description, input) = self.description_and_input();
     Offered {
-      description: self.description(),
-      input: self.said(|manifest| &manifest.input),
+      description,
+      input,
       name: self.name,
       whose: whose.clone(),
       file: self.file,
       has_commands: false,
       is_script: true,
-      why_not: self.loaded.err(),
+      why_not: self.loaded.err().map(|unusable| unusable.why),
     }
   }
 }
@@ -139,7 +142,6 @@ impl Folder {
     Some(Self { whose, inside, shown })
   }
 
-  /// It need not be there.
   pub fn path(above: &Path) -> PathBuf {
     above.join(FOLDER.replace('/', "\\"))
   }
@@ -155,27 +157,27 @@ impl Folder {
       .filter(|name| name.to_ascii_lowercase().ends_with(ENDING))
       .collect();
     names.sort();
-    if names.len() > MOST_FILES {
+    if names.len() > MOST_COMMANDS {
       tracing::warn!(
         folder = self.shown,
         "not all files were looked at for commands: there are too many"
       );
-      names.truncate(MOST_FILES);
+      names.truncate(MOST_COMMANDS);
     }
     let mut imported = HashSet::new();
     let mut all = Vec::new();
     for file in names {
       let name = &file[..file.len() - ENDING.len()];
       let loaded = self.load_file(name, &file);
-      if let Ok((Loaded { code, .. }, _)) = &loaded {
-        imported.extend(code.iter().skip(1).map(|file| file.name.to_lowercase()));
+      if let Ok(Read { loaded, .. }) = &loaded {
+        imported.extend(loaded.code.iter().skip(1).map(|file| file.name.to_lowercase()));
       }
       all.push((file, loaded));
     }
     let found = all.into_iter().filter_map(|(file, loaded)| {
       let (loaded, is_command) = match loaded {
-        Ok((loaded, true)) => (Ok(loaded), true),
-        Ok((_, false)) => (Err(told!("script.no_default")), false),
+        Ok(Read { loaded, has_default }) if has_default => (Ok(loaded), true),
+        Ok(Read { loaded, .. }) => (Err(unusable(told!("script.no_default"), loaded.manifest)), false),
         Err(why) => (Err(why), false),
       };
       let is_left_out = !is_command && imported.contains(&file.to_lowercase());
@@ -190,9 +192,10 @@ impl Folder {
 
   pub fn load(&self, name: &str) -> Result<Loaded, Told> {
     let file = format!("{name}{ENDING}");
-    match self.load_file(name, &file)? {
-      (loaded, true) => Ok(loaded),
-      (_, false) => Err(told!("script.no_default")),
+    match self.load_file(name, &file) {
+      Ok(Read { loaded, has_default }) if has_default => Ok(loaded),
+      Ok(_) => Err(told!("script.no_default")),
+      Err(unusable) => Err(unusable.why),
     }
   }
 
@@ -200,23 +203,22 @@ impl Folder {
     format!("{}\\{file}", self.shown)
   }
 
-  /// And whether it is a command.
-  fn load_file(&self, name: &str, file: &str) -> Result<(Loaded, bool), Told> {
+  fn load_file(&self, name: &str, file: &str) -> Result<Read, Unusable> {
     can_be_a_name(name)?;
     if !file.ends_with(ENDING) {
-      return Err(told!("script.name"));
+      return Err(told!("script.name").into());
     }
     let mut bytes = 0;
     let mut files = 0;
     let folder = self.clone();
     let mut read = move |file: &str| -> Result<String, Told> {
       files += 1;
-      if files > MOST_IMPORTED {
-        return Err(told!("script.too_many_files", count = MOST_IMPORTED));
+      if files > MOST_FILES_OF_ONE {
+        return Err(told!("script.too_many_files", count = MOST_FILES_OF_ONE));
       }
       let text = folder.read(file)?;
       bytes += text.len();
-      match bytes > MOST_BYTES {
+      match bytes > MOST_BYTES_OF_ONE {
         true => Err(too_large()),
         false => Ok(text),
       }
@@ -226,22 +228,26 @@ impl Folder {
     let uses = top.manifest.as_ref().map(|manifest| manifest.uses.clone());
     let parts = uses.unwrap_or_default().parts();
     if let Some((part, line)) = top.parts.iter().find(|(part, _)| !parts.contains(&&**part)) {
-      return Err(match PARTS.contains(&&**part) {
+      let why = match PARTS.contains(&&**part) {
         true => told!("script.not_named_line", name = part, line = u64::from(*line)),
         false => told!(
           "script.no_such_part",
           name = one_line(part, LONGEST_NAME),
           line = u64::from(*line)
         ),
-      });
+      };
+      return Err(unusable(why, top.manifest));
     }
     let main = Source {
       name: file.into(),
       text,
     };
-    let looked = look(main, &parts, read)?;
+    let looked = match look(main, &parts, read) {
+      Ok(looked) => looked,
+      Err(why) => return Err(unusable(why, top.manifest)),
+    };
     if looked.has_manifest && top.manifest.is_none() {
-      return Err(told!("script.manifest_elsewhere"));
+      return Err(told!("script.manifest_elsewhere").into());
     }
     let loaded = Loaded {
       name: name.into(),
@@ -250,7 +256,10 @@ impl Folder {
       code: looked.files,
       manifest: top.manifest,
     };
-    Ok((loaded, looked.has_default))
+    Ok(Read {
+      loaded,
+      has_default: looked.has_default,
+    })
   }
 
   fn read(&self, file: &str) -> Result<String, Told> {
@@ -266,8 +275,17 @@ impl Folder {
   }
 }
 
+fn unusable(why: Told, manifest: Option<Manifest>) -> Unusable {
+  let Manifest { description, input, .. } = manifest.unwrap_or_default();
+  Unusable {
+    why,
+    description,
+    input,
+  }
+}
+
 fn text_of(place: &Place, file: &str) -> Result<String, Told> {
-  match beginning(place, MOST_BYTES) {
+  match beginning(place, MOST_BYTES_OF_ONE) {
     Ok((text, 0)) => Ok(text),
     Ok(_) => Err(too_large()),
     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(told!("script.not_there", file)),
@@ -277,7 +295,7 @@ fn text_of(place: &Place, file: &str) -> Result<String, Told> {
 }
 
 fn too_large() -> Told {
-  told!("script.too_large", most = MOST_BYTES >> 20)
+  told!("script.too_large", most = MOST_BYTES_OF_ONE >> 20)
 }
 
 /// So that no two look alike.
