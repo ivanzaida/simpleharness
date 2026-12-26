@@ -5,9 +5,11 @@ use std::time::Duration;
 use lurq::app::events::MouseEvent;
 
 use crate::clock::{Clock, Frame};
+use crate::sight::InPlace;
 use crate::theme::height;
 
 pub const DOUBLE: Duration = Duration::from_millis(400);
+pub const TO_SEE_IT: Duration = Duration::from_millis(500);
 pub const NEAR: f32 = height::ROW / 2.0;
 
 /// A clock knows only to a step of that of Windows when a press was made, so it can say two things of the same one.
@@ -107,6 +109,31 @@ impl Presses {
       if control.hears() {
         does();
       }
+    }
+  }
+
+  pub(crate) fn once_in_place<F>(
+    &self,
+    control: &str,
+    place: &InPlace,
+    does: F,
+  ) -> impl Fn(MouseEvent) + Send + Sync + use<F>
+  where
+    F: Fn() + Send + Sync + 'static,
+  {
+    let (control, place) = (self.control(control), place.clone());
+    move |event| {
+      if !place.hears(&event) {
+        control.presses.was_not_meant();
+      } else if control.hears() {
+        does();
+      }
+    }
+  }
+
+  pub(crate) fn was_not_meant(&self) {
+    if let Some(now) = self.lock().now.as_mut().filter(|now| now.by.is_none()) {
+      now.is_lost = true;
     }
   }
 

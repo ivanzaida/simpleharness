@@ -59,7 +59,7 @@ pub(crate) fn sign_behind(address: &str) -> Option<String> {
   Some(format!("\u{a0}[{}](<{BESIDE}{written}>)", letter("panel-right")))
 }
 
-/// In lines, for lurq makes this hint as wide as its text.
+/// In lines of ours: lurq would break an address anywhere, and one of a thousand letters would hide its server.
 pub(crate) fn shown(address: &str, app: &App) -> String {
   let leads = match leads_to(address) {
     // What is opened can be another one than the text seems to say, such as `xn--e1afmkfd.example`.

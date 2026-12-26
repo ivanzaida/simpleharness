@@ -4,7 +4,7 @@ mod files;
 mod pen;
 mod pointer;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::ops::DerefMut;
@@ -65,6 +65,7 @@ pub struct Screen {
   frames_take: Duration,
   draws_on_another_thread: bool,
   has_no_time_to_draw: bool,
+  down: HashSet<String>,
   wheel: Wheel,
   clipboard: Arc<Clipboard>,
   camera: Option<Camera>,
@@ -82,6 +83,7 @@ impl Screen {
     i18n::install(&app, &[]);
     let mut tree = Tree::new();
     tree.resize(size.0, size.1);
+    tree.window().handle().set_rounded_corners(true);
     let clipboard = Arc::new(Clipboard::default());
     tree.set_clipboard_reader(Some(clipboard.clone()));
     tree.set_clipboard_writer(Some(clipboard.clone()));
@@ -97,6 +99,7 @@ impl Screen {
       frames_take: Duration::ZERO,
       draws_on_another_thread: false,
       has_no_time_to_draw: false,
+      down: HashSet::new(),
       wheel: Wheel::default(),
       clipboard,
       camera: None,
@@ -518,6 +521,11 @@ impl Screen {
     self.turn();
   }
 
+  pub fn let_go_at(&mut self, x: f32, y: f32) {
+    self.tree.mouse_up(x, y, MouseButton::Left);
+    self.turn();
+  }
+
   pub fn leave(&mut self) {
     self.tree.mouse_leave_window();
     self.turn();
@@ -557,6 +565,17 @@ impl Screen {
     let (x, y) = self.point(id);
     self.click_at(x, y, button, times);
     (x, y)
+  }
+
+  /// As a reader of the screen does it, and `ui click`: there is no pointer that goes down.
+  #[track_caller]
+  pub fn press_without_a_pointer(&mut self, id: &str) {
+    self.turn();
+    match self.tree.get_element_by_id_mut(id) {
+      Some(mut element) => element.click(),
+      None => self.lacks(id),
+    }
+    self.turn();
   }
 
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
@@ -701,47 +720,29 @@ impl Screen {
   }
 
   pub fn key(&mut self, key: &str) {
-    let Stroke {
-      key,
-      code,
-      ctrl,
-      shift,
-      alt,
-    } = Stroke::from(key);
-    self.tree.key_down(key.clone(), code.clone(), shift, ctrl, alt);
-    self.tree.key_up(key, code, shift, ctrl, alt);
+    self.goes_down(key);
+    self.comes_up(key);
     self.turn();
   }
 
   pub fn hold(&mut self, key: &str, times: usize) {
-    let Stroke {
-      key,
-      code,
-      ctrl,
-      shift,
-      alt,
-    } = Stroke::from(key);
     for _ in 0..times {
-      self.tree.key_down(key.clone(), code.clone(), shift, ctrl, alt);
-      self.turn();
+      self.hold_key(key);
     }
-    self.tree.key_up(key, code, shift, ctrl, alt);
-    self.turn();
+    self.let_go_of(key);
   }
 
   pub fn hold_key(&mut self, key: &str) {
-    let Stroke {
-      key,
-      code,
-      ctrl,
-      shift,
-      alt,
-    } = Stroke::from(key);
-    self.tree.key_down(key, code, shift, ctrl, alt);
+    self.goes_down(key);
     self.turn();
   }
 
   pub fn let_go_of(&mut self, key: &str) {
+    self.comes_up(key);
+    self.turn();
+  }
+
+  fn goes_down(&mut self, key: &str) {
     let Stroke {
       key,
       code,
@@ -749,8 +750,22 @@ impl Screen {
       shift,
       alt,
     } = Stroke::from(key);
+    match self.down.insert(code.clone()) {
+      true => self.tree.key_down(key, code, shift, ctrl, alt),
+      false => self.tree.key_repeat(key, code, shift, ctrl, alt, false),
+    }
+  }
+
+  fn comes_up(&mut self, key: &str) {
+    let Stroke {
+      key,
+      code,
+      ctrl,
+      shift,
+      alt,
+    } = Stroke::from(key);
+    self.down.remove(&code);
     self.tree.key_up(key, code, shift, ctrl, alt);
-    self.turn();
   }
 
   pub fn copied(&self) -> Option<String> {
@@ -982,7 +997,7 @@ impl<D: Dialog> Component for Part<D> {
       .title_bar(ChromeTitleBar::new().height(0.0).draw(|_, _| Element::new()))
       .border(ChromeBorderPolicy::Hidden)
       .resize_handles(ResizeHandlePolicy::Disabled);
-    self.around.layers(ctx, chrome, false, |ctx| {
+    self.around.window(ctx, chrome, |ctx| {
       Column::new()
         .size(ALL, ALL)
         .background(Shade::Panel)

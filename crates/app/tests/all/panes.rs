@@ -18,7 +18,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::project::{self, Contents};
 use simpleharness_link::turn::{Step, ToolCall};
 use simpleharness_link::visible::name_written_out;
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use crate::support::conversation::{Conversation, helper, who};
 use crate::support::scene::{
@@ -52,6 +52,7 @@ fn page_of<'s>(stage: &'s Stage, opens: &[Pane]) -> Screen<'s> {
     screen.desk.side.open(pane.clone());
   }
   screen.settle();
+  screen.wait(TO_SEE_IT);
   screen
 }
 
@@ -390,7 +391,7 @@ fn panes_say_how_many_helpers_and_commands_run() {
 
   let stage = stage_with(csv_server_runs());
   let mut screen = page_of(&stage, &[helpers]);
-  assert!(says(&screen, "panes").starts_with("Helpers 1 finished tests"));
+  assert!(says(&screen, "panes").starts_with("Helpers 1 done tests"));
   screen.desk.side.open(tasks);
   screen.settle();
   assert!(
@@ -585,6 +586,7 @@ fn panes_say_of_a_file_that_it_is_as_it_was_again() {
   });
   screen.awaits("csv.rs is as it was again");
   screen.settle();
+  screen.wait(TO_SEE_IT);
   assert_eq!(screen.ids("changed-file-"), ["changed-file-tests/csv_rows.rs"]);
   assert!(!is_chosen(&mut screen, "changed-file-tests/csv_rows.rs"));
   screen.click("changed-file-tests/csv_rows.rs");
@@ -636,6 +638,7 @@ fn panes_keep_a_pinned_one_above_a_proposed_change() {
   screen.click("pin-changes");
   screen.desk.side.open(proposed(&stage));
   screen.settle();
+  screen.wait(TO_SEE_IT);
   assert!(screen.bounds("close-changes").y < screen.bounds("close-proposed").y);
   screen.click("changed-file-tests/csv_rows.rs");
   screen.settle();
@@ -848,6 +851,7 @@ fn panes_let_each_of_two_files_be_looked_at_whose_paths_read_the_same() {
     assert!(shown(&screen).unwrap().cut);
     opens_the_cut_line(&mut screen, "proposed-change-whole-added-1");
     assert!(!shown(&screen).unwrap().cut);
+    screen.wait(TO_SEE_IT);
     screen.click(ids[0]);
     screen.settle();
     assert!(is_chosen(&mut screen, ids[0]) && !is_chosen(&mut screen, ids[1]));
@@ -1084,6 +1088,7 @@ fn panes_hold_long_and_strange_names() {
   });
   screen.desk.side.open(proposed(&stage));
   screen.settle();
+  screen.wait(TO_SEE_IT);
   for (at, name) in names.iter().enumerate() {
     screen.click(&format!("proposed-file-{at}"));
     screen.settle();
@@ -1138,6 +1143,7 @@ fn panes_can_be_used_with_the_keyboard_alone() {
   assert_eq!(stops, all);
   screen.key("Shift+Tab");
   screen.key("Shift+Tab");
+  screen.wait(TO_SEE_IT);
   screen.key("Enter");
   screen.settle();
   assert!(is_chosen(&mut screen, "changed-file-src/file6.rs"));
@@ -1157,6 +1163,7 @@ fn panes_render_only_what_changed() {
   });
   assert_eq!(rendered.values().sum::<usize>(), 0, "nothing has changed: {rendered:?}");
 
+  screen.wait(TO_SEE_IT);
   let rendered = screen.renders(|screen| screen.click("changed-file-src/file2.rs"));
   assert!(!rendered.contains_key("HeadingView"), "{rendered:?}");
   assert_eq!(rendered.get("Changes"), Some(&1), "{rendered:?}");

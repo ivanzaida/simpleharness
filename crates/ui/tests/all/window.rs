@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::MouseButton;
-use lurq::app::window::WindowInfo;
 use lurq::components::{Column, ResizeHandlePolicy, Row};
 use lurq::core::Signal;
 use lurq::layout::quad::{Quad, QuadContent};
@@ -18,7 +17,7 @@ use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
 use simpleharness_ui::title_bar::{WindowButton, WindowButtons};
-use simpleharness_ui::window::{Around, Edge, chrome, pressable, title_bar};
+use simpleharness_ui::window::{Around, chrome, pressable, title_bar};
 
 use crate::support::Screen;
 
@@ -265,13 +264,12 @@ const BARE: (u32, u32) = (900, 600);
 struct Bare {
   around: Around<Asks>,
   can_resize: bool,
-  edge: Arc<Mutex<Option<Edge>>>,
   pressed: Arc<Mutex<Vec<WindowButton>>>,
 }
 
 impl PartialEq for Bare {
   fn eq(&self, other: &Self) -> bool {
-    Arc::ptr_eq(&self.edge, &other.edge)
+    Arc::ptr_eq(&self.pressed, &other.pressed)
   }
 }
 
@@ -286,7 +284,6 @@ impl Component for BareWindow {
   fn create(ctx: &mut Ctx) -> Self {
     let bare = ctx.props::<Bare>().clone();
     bare.around.provide(ctx);
-    *bare.edge.lock().unwrap() = Some(Edge::of(ctx));
     let pressed = bare.pressed.clone();
     let buttons = WindowButtons {
       id: "window".into(),
@@ -311,29 +308,19 @@ impl Component for BareWindow {
 
 struct Lined {
   screen: Screen<Asks>,
-  edge: Edge,
   pressed: Arc<Mutex<Vec<WindowButton>>>,
 }
 
 impl Lined {
   fn new(theme: Theme, can_resize: bool) -> Self {
-    let (edge, pressed) = (Arc::default(), Arc::default());
+    let pressed = Arc::default();
     let mut screen = Screen::of_window::<BareWindow>(theme, BARE, |around| Bare {
       around,
       can_resize,
-      edge: Arc::clone(&edge),
       pressed: Arc::clone(&pressed),
     });
     screen.settle();
-    let edge = edge.lock().unwrap().take().unwrap();
-    Self { screen, edge, pressed }
-  }
-
-  fn becomes(&mut self, change: impl FnOnce(&mut WindowInfo)) {
-    let mut window = self.screen.window().info();
-    change(&mut window);
-    self.edge.follow(&window);
-    self.screen.settle();
+    Self { screen, pressed }
   }
 
   fn corners(&self, theme: Theme) -> Option<f32> {
@@ -372,24 +359,13 @@ fn window_has_one_line_that_goes_round_its_corners() {
   for theme in [Theme::Dark, Theme::Light] {
     let mut lined = Lined::new(theme, true);
     assert_eq!(lined.corners(theme), Some(8.0));
-    lined.edge.set_rounded(false);
+    lined.screen.window().set_rounded_corners(false);
     lined.screen.settle();
-    assert_eq!(lined.corners(theme), Some(0.0), "beside another window");
-    lined.edge.set_rounded(true);
+    assert_eq!(lined.corners(theme), Some(0.0));
+    lined.screen.window().set_rounded_corners(true);
     lined.screen.settle();
     assert_eq!(lined.corners(theme), Some(8.0));
   }
-}
-
-#[test]
-fn window_that_fills_the_screen_has_no_line() {
-  let mut lined = Lined::new(Theme::Dark, true);
-  lined.becomes(|window| window.is_maximized = true);
-  assert_eq!(lined.corners(Theme::Dark), None);
-  lined.becomes(|_| {});
-  assert_eq!(lined.corners(Theme::Dark), Some(8.0));
-  lined.becomes(|window| window.is_full_screen = true);
-  assert_eq!(lined.corners(Theme::Dark), None);
 }
 
 #[test]
@@ -429,23 +405,4 @@ fn window_leaves_every_press_to_what_is_below_its_line() {
   assert_eq!(lined.corners(Theme::Dark), Some(8.0));
   assert!(!lined.screen.click_drags((right, 0.5)));
   assert_eq!(*lined.pressed.lock().unwrap(), [WindowButton::Close]);
-}
-
-#[test]
-fn window_draws_its_line_anew_only_when_that_changes() {
-  let mut lined = Lined::new(Theme::Dark, true);
-  let rendered = lined.screen.renders(|screen| {
-    screen.move_to(20, 30);
-    screen.resize(BARE.0 - 10, BARE.1);
-  });
-  assert!(
-    rendered.contains_key("Front") && !rendered.contains_key("LineAround"),
-    "{rendered:?}"
-  );
-  assert_eq!(lined.screen.bounds("line-around").width, BARE.0 as f32 - 10.0);
-  let edge = lined.edge.clone();
-  let rendered = lined.screen.renders(|_| edge.set_rounded(true));
-  assert_eq!(rendered, [].into());
-  let rendered = lined.screen.renders(|_| edge.set_rounded(false));
-  assert_eq!(rendered, [("LineAround", 1)].into());
 }

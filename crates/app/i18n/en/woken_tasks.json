@@ -1,4 +1,7 @@
 {
+  "agent_at_limit": "{{agent}} is at its limit",
+  "agent_at_limit_until": "{{agent}} is at its limit {{until}}",
+  "agent_was_at_limit": "{{agent}} was at its limit",
   "at_limit": "The account {{account}} is at its limit.",
   "at_limit_until": "The account {{account}} is at its limit {{until}}.",
   "model_at_limit": "The account {{account}} is at its limit for {{model}}.",

@@ -8,6 +8,7 @@ use simpleharness_link::approval::{Approval, Decision, FileChange, Mode, Need, O
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, ChatId, Now, Outcome, Question, Reply};
 use simpleharness_link::commands::{Offered, Whose};
+use simpleharness_link::helper::Terms;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::{Contents, Page, Surroundings};
 use simpleharness_link::question::Who;
@@ -589,7 +590,7 @@ fn begun(agent: &str, account: &str, model: &str, effort: Option<&str>) -> Begun
   }
 }
 
-fn begins(chat: &mut Conversation, by: &Begun) {
+pub fn begins(chat: &mut Conversation, by: &Begun) {
   chat.begins(by);
   chat.step(session(by));
 }
@@ -774,7 +775,10 @@ fn delegates(chat: &mut Conversation, until: Far) {
       name: "tests".to_owned(),
       task: TESTS_TASK.to_owned(),
       call: "c4".to_owned(),
-      terms: Default::default(),
+      terms: Box::new(Terms {
+        works_for: Some(claude()),
+        ..Terms::default()
+      }),
     },
   );
   chat.as_helper(1, |chat| {
@@ -869,6 +873,7 @@ pub fn runs(call: ToolCall, command: &str, background: bool) -> Question {
       command: command.to_owned(),
       shell: "PowerShell".to_owned(),
       folder: FERRY_TIMES.to_owned(),
+      is_own_folder: true,
       background,
     }],
     changes: Vec::new(),

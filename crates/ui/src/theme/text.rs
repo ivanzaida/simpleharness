@@ -139,6 +139,8 @@ fn links(look: &mut ThemeMarkdown, edge: f32) {
   look.link_focused = MarkdownLinkState::new();
   look.link_focus_ring = Some(MarkdownFocusRing::new(2.0, Shade::Focus).radius(Radius::Sm.px()));
   look.link_tooltip_delay = TOOLTIP_DELAY;
+  // It is given in lines already.
+  look.link_tooltip_max_width = None;
   look.link_tooltip = MarkdownInlineStyle {
     text: MarkdownTextStyle {
       font_size: Some(Type::Caption.size()),

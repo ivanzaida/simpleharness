@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{CollisionStrategy, Ctx, Placement};
-use lurq::components::{Column, Row, Text, TextOverflow};
+use lurq::components::{Column, Text, TextOverflow};
 use lurq::core::{ElementRef, Signal};
 use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::Element;
@@ -90,7 +90,7 @@ impl Cut {
     self
   }
 
-  pub(crate) fn drawn(&self, element: &ElementRef) -> Row {
+  pub(crate) fn drawn(&self, element: &ElementRef) -> Text {
     let mut text = Text::new(&self.text)
       .variant(self.of)
       .nowrap()
@@ -101,15 +101,13 @@ impl Cut {
     if let Some(shade) = self.shade {
       text = text.color(shade);
     }
-    // A tooltip puts a text into a row of its own, which knows nothing of the order in which the text gives way.
-    let row = Row::new().min_width(0.0).flex_shrink(1.0).child(text);
     match self.gives {
-      Gives::Alone => row,
-      Gives::First => row
+      Gives::Alone => text,
+      Gives::First => text
         .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_NAME))
         .shrink_then(2, ShrinkLimit::MinSize),
-      Gives::Second => row.shrink_order(1),
-      Gives::Last => row.shrink_order(2),
+      Gives::Second => text.shrink_order(1),
+      Gives::Last => text.shrink_order(2),
     }
   }
 }
@@ -227,8 +225,6 @@ impl Component for Card {
     }
   }
 
-  /// A `tip` around a row does not stay: lurq puts it away for that of a text in the row, even if that one shows nothing
-  /// because the text is not cut.
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let Whole {
       id,

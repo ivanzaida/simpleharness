@@ -15,6 +15,7 @@ use simpleharness_link::told::Told;
 use simpleharness_ui::approval::{self, OnPress, Press, When};
 use simpleharness_ui::i18n::Words;
 
+use crate::chat::asking::{asked_by, first};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
@@ -24,11 +25,12 @@ use crate::story::{Asked, Key};
 pub struct ApprovalRowProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
+  pub waiting_behind: usize,
 }
 
 impl PartialEq for ApprovalRowProps {
   fn eq(&self, other: &Self) -> bool {
-    self.chat == other.chat && Arc::ptr_eq(&self.asked, &other.asked)
+    self.chat == other.chat && self.waiting_behind == other.waiting_behind && Arc::ptr_eq(&self.asked, &other.asked)
   }
 }
 
@@ -71,7 +73,7 @@ impl Component for ApprovalRow {
       let chat = chat.clone();
       ctx.memo(move || {
         let (asked, tasks) = (chat.asked.get(), chat.tasks.get());
-        match &asked.first()?.question {
+        match &first(&asked)?.question {
           Question::Approval(asks) => words::said_of_its_task(asks, &tasks),
           Question::Choices(_)
           | Question::Plan(_)
@@ -99,7 +101,11 @@ impl Component for ApprovalRow {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let ApprovalRowProps { chat, asked } = ctx.props::<ApprovalRowProps>().clone();
+    let ApprovalRowProps {
+      chat,
+      asked,
+      waiting_behind,
+    } = ctx.props::<ApprovalRowProps>().clone();
     let Question::Approval(asks) = &asked.question else {
       return Element::from(Column::new());
     };
@@ -115,7 +121,7 @@ impl Component for ApprovalRow {
       None if self.desk.side.shows(&pane) => When::NotYet,
       None => When::OnceSeenAgain,
     };
-    let (project, words) = (chat.project.get(), Words::of(ctx));
+    let words = Words::of(ctx);
     // The question can come before the command that it is about.
     let of_task = self.of_task.get();
     let said = words::Said::of(asks, &asked.who, of_task.as_ref());
@@ -123,16 +129,9 @@ impl Component for ApprovalRow {
       id: "approval".into(),
       number: asked.number,
       agent: asked.who.agent.clone(),
-      asked_by: words.asked_by(&asked.who).map(|asked_by| asked_by.to_string()),
-      wants: words::wants(
-        &words,
-        asks,
-        &said,
-        project.as_deref(),
-        shown.as_ref(),
-        &self.desk.clock,
-      )
-      .into(),
+      asked_by: asked_by(&words, &chat, &asked.who),
+      waiting_behind,
+      wants: words::wants(&words, asks, &said, shown.as_ref(), &self.desk.clock).into(),
       offers: words::offers(&words, asks).into(),
       can_be_allowed,
       can_be_answered: !self.desk.known.is_away(),

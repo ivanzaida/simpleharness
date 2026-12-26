@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FocusHandle};
@@ -222,7 +221,6 @@ struct Field {
   now: Ref<Arc<str>>,
   asked: Ref<u64>,
   is_in: Signal<bool>,
-  comes_by_press: Arc<AtomicBool>,
   focus: FocusHandle,
 }
 
@@ -247,7 +245,6 @@ impl Component for Field {
       now: ctx.create_ref(address),
       asked: ctx.create_ref(0),
       is_in: ctx.signal(false),
-      comes_by_press: Arc::default(),
       focus: ctx.focus_handle(),
     }
   }
@@ -315,24 +312,13 @@ impl Component for Field {
         gives_up();
       }
     };
-    // The press that leads into it is for all of it, as in any browser, while lurq puts the caret there, and a selection.
+    // lurq moves the focus for the left button alone, and what is typed or pasted next would go to where it was.
     let pressed = {
       let (is_in, focus, field) = (self.is_in.clone(), self.focus.clone(), self.field.clone());
-      let comes = self.comes_by_press.clone();
       move |event: MouseEvent| {
-        let is_first = !is_in.get_untracked();
-        comes.store(is_first && event.button == MouseButton::Left, Ordering::Relaxed);
-        if is_first {
+        if event.button != MouseButton::Left && !is_in.get_untracked() {
           event.prevent_default();
           focus.focus(&field.element_ref());
-        }
-      }
-    };
-    let clicked = {
-      let comes = self.comes_by_press.clone();
-      move |event: MouseEvent| {
-        if comes.swap(false, Ordering::Relaxed) {
-          event.prevent_default();
         }
       }
     };
@@ -386,7 +372,6 @@ impl Component for Field {
       .on_focus(comes)
       .on_blur(leaves)
       .on_mouse_down(pressed)
-      .on_click(clicked)
       .on_key_down(on_key)
       .id("browser-address");
     let why = is_refused.then(|| words.t("browser.address.not_one"));

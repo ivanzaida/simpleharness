@@ -16,6 +16,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::visible::written_out;
 
+use crate::approval::more_wait;
 use crate::clock::Clock;
 use crate::controls::{dimmed_if, focus, growing, icon_button, split_button};
 use crate::i18n::Words;
@@ -46,6 +47,7 @@ pub struct ProposedPlan {
   pub agent: String,
   pub title: String,
   pub plan: Arc<str>,
+  pub waiting_behind: usize,
   pub can_allow_edits: bool,
   pub different: Signal<String>,
   pub can_be_answered: bool,
@@ -60,7 +62,7 @@ pub struct ProposedPlan {
 
 impl PartialEq for ProposedPlan {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.refused) == (&other.id, &other.refused)
+    (&self.id, &self.refused, self.waiting_behind) == (&other.id, &other.refused, other.waiting_behind)
       && self.asks_the_same(other)
       && (self.can_be_answered, &self.answering) == (other.can_be_answered, &other.answering)
       && self.different.id() == other.different.id()
@@ -104,9 +106,7 @@ impl ProposedPlan {
 #[derive(Clone)]
 struct Guard {
   seen: Arc<Mutex<Seen>>,
-  /// Whether the last key or press was for something in the card. An `on_focus` around it would keep `focus_visible_within` false
-  /// for all in it, and no button would show its tooltip to the keyboard.
-  is_within: Arc<AtomicBool>,
+  has_focus: Arc<AtomicBool>,
 }
 
 struct Seen {
@@ -119,7 +119,7 @@ impl Guard {
     let sight = Sight::new(clock);
     Self {
       seen: Arc::new(Mutex::new(Seen { plan, sight })),
-      is_within: Arc::default(),
+      has_focus: Arc::default(),
     }
   }
 
@@ -147,13 +147,8 @@ impl Guard {
   fn click(&self, event: &MouseEvent, does: impl FnOnce(&ProposedPlan) -> Press) {
     let is_meant = self.seen().sight.is_meant(event);
     if is_meant {
-      self.press(does);
+      self.tell(does);
     }
-  }
-
-  fn press(&self, does: impl FnOnce(&ProposedPlan) -> Press) {
-    self.is_within.store(true, Ordering::Relaxed);
-    self.tell(does);
   }
 
   fn tell(&self, does: impl FnOnce(&ProposedPlan) -> Press) {
@@ -221,7 +216,6 @@ impl Component for Card {
     let on_key = {
       let (keys, guard) = (self.keys.clone(), self.guard.clone());
       move |event: KeyboardEvent| {
-        guard.is_within.store(event.focus_within, Ordering::Relaxed);
         if event.key == "Escape" && event.focus_within && !event.composing && !keys.is_held() {
           event.stop_propagation();
           event.prevent_default();
@@ -236,8 +230,11 @@ impl Component for Card {
         .describe("a11y_role", "alert")
         .child(Text::new(why).variant(Type::Label.wrapped()).color(Shade::Attention))
     });
+    let [comes, goes] = [(); 2].map(|()| self.guard.has_focus.clone());
     Column::new()
       .id(&*plan.id)
+      .on_focus(move || comes.store(true, Ordering::Relaxed))
+      .on_blur(move || goes.store(false, Ordering::Relaxed))
       .width(ALL)
       .max_height(self.high.get() / 2.0)
       .padding(Space::Sm)
@@ -255,7 +252,7 @@ impl Component for Card {
   }
 
   fn on_unmounted(&self) {
-    if self.guard.is_within.load(Ordering::Relaxed) {
+    if self.guard.has_focus.load(Ordering::Relaxed) {
       let on_lost_focus = self.guard.seen().plan.on_lost_focus.clone();
       on_lost_focus();
     }
@@ -302,6 +299,7 @@ impl Card {
       .child(mark)
       .child(in_line().child(kind))
       .child(title)
+      .with_children((plan.waiting_behind > 0).then(|| in_line().child(more_wait(&words, plan.waiting_behind))))
       .child(dimmed_if(!plan.can_be_pressed(), close))
   }
 
@@ -433,7 +431,11 @@ impl Component for Buttons {
 fn ways_to_start(words: &Words, plan: &ProposedPlan, guard: &Guard, handle: &Handle) -> Menu {
   let starts = |allow_edits: bool| {
     let guard = guard.clone();
-    move || guard.press(|_| Press::Answer(PlanReply::Start { allow_edits }))
+    move || {
+      // The menu is closed by now, and the card can be gone before the focus is back on its button.
+      guard.has_focus.store(true, Ordering::Relaxed);
+      guard.tell(|_| Press::Answer(PlanReply::Start { allow_edits }));
+    }
   };
   let (allows, asks) = (starts(true), starts(false));
   let allow = item(&words.t("proposed_plan.start_and_allow"))

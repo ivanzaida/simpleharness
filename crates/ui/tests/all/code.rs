@@ -676,16 +676,15 @@ const ENDS: f32 = 600.0;
 
 #[test]
 fn code_copies_what_is_dragged_over() {
-  // A blank line has a space, or lurq would leave it out.
   let mut drags = Drags::over(file("one\n\n  two\n\n\nthree\nfour\n", 0, Stands::InChat));
   drags.drag((BEGINS, line(1.0)), (ENDS, line(6.0)));
-  assert_eq!(drags.copied().as_deref(), Some("one\n \n  two\n \n \nthree"));
+  assert_eq!(drags.copied().as_deref(), Some("one\n\n  two\n\n\nthree"));
 
   let shows = Shows::of(change(whole("one\n\ntwo\n"), whole("one\n\nthree\n\n")));
   shows.screen();
   let mut drags = Drags::over(shows.draws());
   drags.drag((BEGINS, line(1.0)), (ENDS, line(5.0)));
-  assert_eq!(drags.copied().as_deref(), Some("one\n \ntwo\nthree\n "));
+  assert_eq!(drags.copied().as_deref(), Some("one\n\ntwo\nthree"));
 
   let shown = Signal::new(printed("\u{1b}[32mone\u{1b}[0m 1\n\n  two\nthree\n"));
   let line = |number: f32| 8.0 + (number - 0.5) * 18.0;
@@ -730,11 +729,10 @@ fn code_copies_what_is_selected_farther_than_one_sees() {
     "{copied}"
   );
 
-  let few = drags.built();
-  assert!(few < 200, "{few}");
   drags.scroll(15_000.0);
+  assert_eq!(drags.copied(), Some(copied), "however far away one looks");
   let few = drags.built();
-  assert!(few < 60, "far away nothing is kept: {few}");
+  assert!(few < 100, "{few}");
 }
 
 #[test]

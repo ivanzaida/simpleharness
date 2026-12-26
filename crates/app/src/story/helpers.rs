@@ -2,18 +2,21 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::{Edited, Lines};
 use simpleharness_link::chat::Begun;
+use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::turn::Ended;
-use simpleharness_ui::step::State;
 
 use crate::story::lines::lane::Lane;
 use crate::story::steps::{Handed, sum};
-use crate::story::{Helper, Key, Says};
+use crate::story::{Helper, HelperIsAt, Key, Says};
 
 pub struct Helping {
   pub lane: Lane,
   now: Handed,
   by: Begun,
   works_for: String,
+  terms: Terms,
+  begun: u64,
+  stopped_by: Option<Stopper>,
   changed: Option<Lines>,
   broke_off: Option<u64>,
   told: Option<Arc<Helper>>,
@@ -24,6 +27,7 @@ pub struct Order<'a> {
   pub name: &'a str,
   pub task: &'a str,
   pub call: &'a str,
+  pub terms: &'a Terms,
 }
 
 impl Helping {
@@ -37,11 +41,18 @@ impl Helping {
         name: String::new(),
         agent: String::new(),
         since: 0,
+        stage: Stage::Works,
+        in_background: false,
+        in_worktree: false,
+        read_only: false,
         over: None,
         changed: None,
       },
       by: by.clone(),
       works_for: String::new(),
+      terms: Terms::default(),
+      begun: 0,
+      stopped_by: None,
       changed: None,
       broke_off: None,
       told: None,
@@ -61,11 +72,26 @@ impl Helping {
       name: order.name.to_owned(),
       agent: order.by.agent.clone(),
       since: at,
+      stage: Stage::Works,
+      in_background: order.terms.in_background,
+      in_worktree: order.terms.worktree.is_some(),
+      read_only: order.terms.read_only,
       over: None,
       changed: None,
     };
     self.by = order.by.clone();
     self.works_for = works_for;
+    self.terms = order.terms.clone();
+    (self.begun, self.stopped_by) = (at, None);
+  }
+
+  /// Its time counts only from where it works.
+  pub fn is_at(&mut self, stage: Stage, at: u64) {
+    (self.now.stage, self.now.since) = (stage, at);
+  }
+
+  pub fn stopped_by(&mut self, stopper: Stopper) {
+    self.stopped_by = Some(stopper);
   }
 
   pub fn now(&self) -> &Handed {
@@ -96,23 +122,27 @@ impl Helping {
   pub fn told(&mut self) -> Arc<Helper> {
     self.lane.settle();
     let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
-    let state = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
-      None => State::Running { since: self.now.since },
-      Some((at, how)) => {
-        let after = Some(at.saturating_sub(self.now.since));
-        match how {
-          Ended::Done => State::Done { after },
-          Ended::Failed(_) => State::Failed { after },
-          Ended::Stopped | Ended::Interrupted => State::Stopped { after },
-        }
-      }
+    let is_at = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
+      None => match self.now.stage {
+        Stage::WaitsForPlace => HelperIsAt::Place,
+        Stage::MakesWorktree => HelperIsAt::Worktree,
+        Stage::Works => HelperIsAt::Work { since: self.now.since },
+      },
+      Some((at, how)) => HelperIsAt::End {
+        how: how.clone(),
+        by: self.stopped_by,
+        after: at.saturating_sub(self.now.since),
+      },
     };
     let helper = Helper {
       number: self.now.helper,
       name: self.now.name.clone(),
       by: self.by.clone(),
       works_for: self.works_for.clone(),
-      state,
+      begun: self.begun,
+      is_at,
+      worktree: self.terms.worktree,
+      can_go_on: self.terms.works_for.is_some(),
       changed: self.changed,
       lines: self.lane.lines().clone(),
     };

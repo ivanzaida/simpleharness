@@ -167,15 +167,13 @@ impl Outside for Played {
     false
   }
 
-  fn rounds(&self, _: &WindowHandle) -> bool {
-    true
-  }
-
   fn is_in_front(&self, _: &WindowHandle) -> bool {
     true
   }
 
   fn to_front(&self, _: &WindowHandle) {}
+
+  fn open_folder(&self, _: &str) {}
 }
 
 const PATIENCE: Duration = Duration::from_secs(20);
