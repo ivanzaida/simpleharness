@@ -106,8 +106,8 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
   let runner = runner.restart().await;
   put_entries(&runner, id);
   let reading = reading_every_entry(&runner, id);
-  // No more than this many readings of the whole chat, when the computer does what it does now.
-  let at_once = reading * 4;
+  // Reading every entry once is the unit. Copying the rows may cost two; nothing may pay for a full read again.
+  let at_once = [reading * 2, reading, reading, reading];
 
   let mut best = [Duration::MAX; 4];
   let mut others_read = [0; 4];
@@ -140,7 +140,7 @@ async fn conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_o
       whole.others_read,
     ];
     others_read = std::array::from_fn(|work| read[work].max(others_read[work]));
-    if best.iter().all(|took| *took < at_once) && others_read.iter().all(|read| *read > 2) {
+    if best.iter().zip(at_once).all(|(took, allowed)| *took < allowed) && others_read.iter().all(|read| *read > 2) {
       return;
     }
   }

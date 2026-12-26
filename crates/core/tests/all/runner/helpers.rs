@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Now, What};
+use simpleharness_link::chat::{ChatId, Entry, Now, What};
 use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::serve::Service;
-use simpleharness_link::turn::{Ended, Step};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use simpleharness_link::worktree::{Busy, Contents, Stage as Stands, Stand, WorktreeId};
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -502,7 +502,7 @@ async fn leaves_a_helper_at_work(folder: &Path, cast: &Cast) -> ChatId {
   cast.plays(CLAUDE, hands_out(vec![order("one", true)]));
   set.says(chat, "Go.").await;
   soon(has_committed.cancelled()).await;
-  // A crash loses what was not yet written down, and the helper's last step is the one that was just done.
+  // A crash loses what was not yet written down; the helper's command is done only with its result saved.
   let db = near.data().join("simpleharness.db");
   let saved = async {
     loop {
@@ -511,14 +511,26 @@ async fn leaves_a_helper_at_work(folder: &Path, cast: &Cast) -> ChatId {
         let Ok(look) = rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
           return false;
         };
-        let count: i64 = look
-          .query_row(
-            "SELECT count(*) FROM chat_entries WHERE chat = ? AND entry LIKE '%Skip the second line%'",
-            [chat as i64],
-            |row| row.get(0),
-          )
-          .unwrap_or(0);
-        count > 0
+        let Ok(mut find) = look.prepare("SELECT entry FROM chat_entries WHERE chat = ?") else {
+          return false;
+        };
+        let Ok(rows) = find.query_map([chat as i64], |row| row.get::<_, String>(0)) else {
+          return false;
+        };
+        for entry in rows.flatten() {
+          let Ok(entry) = serde_json::from_str::<Entry>(&entry) else {
+            continue;
+          };
+          if let What::Helped(Helped {
+            helper: 1,
+            what: HelperNews::Step(Step::ToolResult { id, .. }),
+          }) = entry.what
+            && id == "call_2"
+          {
+            return true;
+          }
+        }
+        false
       });
       if written.await.unwrap_or(false) {
         return;
@@ -532,13 +544,12 @@ async fn leaves_a_helper_at_work(folder: &Path, cast: &Cast) -> ChatId {
 
 #[test]
 fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left() {
+  let mut answered_at_once = Duration::MAX;
   for answers in [true, false] {
     let folder = tempfile::tempdir().unwrap();
     let cast = Cast::default();
     let crashes = Runtime::new().unwrap();
-    let before_setting_up = Instant::now();
     let chat = crashes.block_on(leaves_a_helper_at_work(folder.path(), &cast));
-    let setting_up = before_setting_up.elapsed();
     crashes.shutdown_timeout(Duration::from_secs(10));
 
     let (reached, for_ever) = waits_for_ever(folder.path());
@@ -561,23 +572,25 @@ fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left(
         cast.plays(CLAUDE, says("c", "Good."));
       }
       let said = asks(&one, say(chat, CLAUDE, "And?"));
-      let patience = Duration::from_secs(100).max(setting_up * 60);
-      let there = async {
-        while !reached.exists() {
-          tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-      };
-      tokio::time::timeout(patience, there)
-        .await
-        .expect("git was not asked for it");
+      is_there(&reached).await;
       let stopped = asks_and_waits(&one, Ask::Stop(chat)).await;
       if answers {
         fs::write(&go, "").unwrap();
       }
       let begun = Instant::now();
       assert_eq!(stopped.reply().await, Ok(Reply::Done));
-      // Without the stop git has a minute.
-      assert!(begun.elapsed() < Duration::from_secs(8), "{:?}", begun.elapsed());
+      if answers {
+        answered_at_once = begun.elapsed();
+      } else {
+        // The stop waits its three-second grace; a stop whose git answered is the same work under this load.
+        let allowed = answered_at_once * 3 + Duration::from_secs(6);
+        assert!(
+          begun.elapsed() <= allowed,
+          "{:?} against {:?} when git answered at once",
+          begun.elapsed(),
+          answered_at_once
+        );
+      }
       assert_eq!(said.reply().await, Ok(Reply::Done));
       one.until_ended(chat, 2).await;
       one.say(chat, CLAUDE, "And now?").await;

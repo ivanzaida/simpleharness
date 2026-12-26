@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -50,6 +50,7 @@ pub(super) mod refusal;
 mod scripts;
 mod system;
 mod waking;
+pub use waking::Gathering;
 
 const LONGEST_LAST: Duration = Duration::from_secs(5);
 /// An agent that does not say so soon whether it can be used is asked with the message itself.
@@ -123,6 +124,7 @@ pub struct Room {
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
   me: Weak<Self>,
+  gathering: OnceLock<Arc<Gathering>>,
 }
 
 struct NotForHelpers {
@@ -187,8 +189,14 @@ impl Room {
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
       me: me.clone(),
+      gathering: OnceLock::new(),
       kit,
     }))
+  }
+
+  /// In a test: whoever holds this decides when the moment to gather has passed.
+  pub fn gathers_through(&self, gathering: Arc<Gathering>) {
+    let _ = self.gathering.set(gathering);
   }
 
   pub fn chat(&self) -> &Arc<Chat> {
