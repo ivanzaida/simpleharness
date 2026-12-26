@@ -64,8 +64,7 @@ impl State {
 }
 
 impl Chat {
-  /// Comes back when it is saved, or cannot be.
-  pub async fn begins_run(&self, name: String, whose: Whose, file: String, text: String) -> Result<Script, ChatError> {
+  pub fn begins_run(&self, name: String, whose: Whose, file: String, text: String) -> Result<Script, ChatError> {
     let run = self.shared.change(|state| {
       state.can_be_saved()?;
       if state.goes_back {
@@ -83,8 +82,12 @@ impl Chat {
       };
       Ok(state.append(what.into()))
     })?;
-    let _ = self.shared.saved(run).await;
     Ok(Script { run, name, whose })
+  }
+
+  /// Or cannot be.
+  pub async fn run_is_saved(&self, run: u64) {
+    let _ = self.shared.saved(run).await;
   }
 
   pub fn of_run(&self, run: u64, what: ScriptNews) {
