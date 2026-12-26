@@ -491,6 +491,9 @@ impl Work {
   /// The page is the person's until the call is given up, so this ends only if the page does.
   async fn asks(&mut self, at: &At, words: &str) -> PageAnswer {
     let address = at.page.address().get_untracked();
+    if !at.hands.is_shared_at(&address) {
+      return Err(WhyNot::OnlyTheirs);
+    }
     if site_of(&address).is_some_and(|site| site != at.allowed_site) {
       return Err(elsewhere(at, &address));
     }

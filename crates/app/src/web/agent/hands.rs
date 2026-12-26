@@ -321,6 +321,15 @@ impl Hands {
     self.truth.look(|kept| kept.shared != Shared::Not)
   }
 
+  /// Where the person sends a page of theirs its address says at once, before the page itself has gone.
+  pub fn is_shared_at(&self, address: &str) -> bool {
+    self.truth.look(|kept| match &kept.shared {
+      Shared::With => true,
+      Shared::WithAt(own) => site_of(address).as_ref() == Some(own),
+      Shared::Not => false,
+    })
+  }
+
   pub fn is_let_in(&self) -> bool {
     self.truth.look(|kept| matches!(kept.shared, Shared::WithAt(_)))
   }

@@ -200,6 +200,11 @@ impl PlayedPage {
     }
   }
 
+  /// The page is still there where it was.
+  pub fn is_on_its_way_to(&self, address: &str) {
+    set(&self.address, address.to_owned());
+  }
+
   pub fn says(&self, text: &str) {
     text.clone_into(&mut lock(&self.text));
   }

@@ -877,6 +877,13 @@ fn browser_agent_is_not_told_of_a_page_that_is_only_yours() {
   assert!(page.hands().is_shared());
   let call = window.asks(&who("Codex"), Some((number, at)), look());
   window.answers(call).unwrap();
+  // Between the person's Enter in the address and the first word of the browser.
+  page.is_on_its_way_to("https://pay.example/");
+  assert_eq!(list(&mut window), []);
+  assert_eq!(
+    window.does((number, at), Does::Ask("Is it that one?".into())),
+    Err(WhyNot::OnlyTheirs)
+  );
   page.goes_by_itself_to("https://pay.example/");
   window.screen.settle();
   assert!(window.screen.shows("Only you") && !window.screen.is_there("browser-agent"));
