@@ -32,6 +32,7 @@ pub const TEXTS: Texts = texts!(
   "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "details", "ends", "frame",
   "general", "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers",
   "sidebar", "slash", "steps", "transcript", "under_box", "usage", "woken_tasks",
+  "worktrees",
 );
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -204,20 +205,24 @@ mod driven {
       }
     }
 
-    fn write(&self, url: &Url) -> io::Result<()> {
+    fn write(&self, shown: &str) -> io::Result<()> {
       if let Some(folder) = self.shown.parent() {
         fs::create_dir_all(folder)?;
       }
       let mut file = OpenOptions::new().create(true).append(true).open(&self.shown)?;
-      writeln!(file, "{url}")
+      writeln!(file, "{shown}")
+    }
+
+    fn shows(&self, shown: &str) {
+      if let Err(error) = self.write(shown) {
+        tracing::warn!("{} cannot be written: {error}", self.shown.display());
+      }
     }
   }
 
   impl outside::Outside for Outside {
     fn show(&self, url: &Url) {
-      if let Err(error) = self.write(url) {
-        tracing::warn!("{} cannot be written: {error}", self.shown.display());
-      }
+      self.shows(url.as_str());
     }
 
     fn folder(&self, title: &str, window: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>> {
@@ -232,15 +237,15 @@ mod driven {
       System.is_on_a_screen(place)
     }
 
-    fn rounds(&self, window: &WindowHandle) -> bool {
-      System.rounds(window)
-    }
-
     /// Whoever drives it looks at it, wherever it is.
     fn is_in_front(&self, _: &WindowHandle) -> bool {
       true
     }
 
     fn to_front(&self, _: &WindowHandle) {}
+
+    fn open_folder(&self, folder: &str) {
+      self.shows(folder);
+    }
   }
 }

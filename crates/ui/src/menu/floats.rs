@@ -121,10 +121,7 @@ impl Component for Floats {
       *lock(&self.content) = self.content_that_tells_its_side();
     }
     if before.is_some_and(|before| before != menu.page) {
-      // Asked with the old one, lurq gives the focus to what is still there of the page before.
-      let content = ElementRef::new();
-      ctx.focus(menu.begins_at.as_ref().unwrap_or(&content));
-      *lock(&self.content) = content;
+      ctx.focus(menu.begins_at.as_ref().unwrap_or(&lock(&self.content)));
     }
     lock(&self.back).clone_from(&menu.back);
     let hides_the_ring = (begins && menu.back.is_some() && menu.keys.is_none()).then(|| self.hides_the_ring());
@@ -169,7 +166,6 @@ impl Component for Floats {
       });
     let free = Free::of(ctx);
     let room = self.room(free, &handle, offset.away, side).min(menu.highest);
-    // The reference of `content` is another one with each page.
     let lines = Column::new()
       .align_items(Alignment::Stretch)
       .overflow_visible()

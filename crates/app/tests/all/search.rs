@@ -22,7 +22,7 @@ use simpleharness_link::later::{Every, Times};
 use simpleharness_link::messages::{Ask, Shown, TakenOut};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
-use simpleharness_ui::i18n::Words;
+use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::message_box::{MessageBox, State};
 use simpleharness_ui::presses::DOUBLE;
@@ -453,6 +453,39 @@ fn search_says_when_there_is_nothing() {
   stage.change(|world| world.chats.retain(|chat| chat.listed.id == CSV));
   let mut screen = searching(&stage, "");
   assert!(screen.shows("No other chats yet"));
+}
+
+#[test]
+fn search_speaks_the_language_of_the_window() {
+  const GERMAN: Texts = Texts {
+    language: "de",
+    json_by_file: &[(
+      "words",
+      r#"{
+        "ago": { "days": { "one": "{{count}} Tag", "other": "{{count}} Tage" } },
+        "new_chat": "Neuer Chat"
+      }"#,
+    )],
+  };
+  let stage = Stage::drawn();
+  stage.change(|world| world.chats.clear());
+  let mut screen = Screen::of(&stage, SIZE, |ctx| ctx.mount::<Page>(()));
+  screen.desk.dialogs.open(Dialog::Search);
+  screen.settle();
+  stage.change(|world| world.chats.push(chat(40, FERRY_TIMES, "", 2)));
+  screen.until("the new one is found", |screen| found(screen) == [40]);
+  assert_eq!(words(&screen, "search-chats-40"), "New chat · ferry-times 2d");
+
+  i18n::fall_back_on_english(screen.app(), |_| {});
+  i18n::add(screen.app(), &GERMAN);
+  i18n::speak(screen.app(), GERMAN.language);
+  screen.settle();
+  assert_eq!(words(&screen, "search-chats-40"), "Neuer Chat · ferry-times 2 Tage");
+  screen.write("neuer");
+  assert_eq!(found(&screen), [40]);
+  screen.key("Ctrl+A");
+  screen.write("new");
+  assert_eq!(found(&screen), [0; 0]);
 }
 
 #[test]

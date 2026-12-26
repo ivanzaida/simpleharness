@@ -162,7 +162,7 @@ impl Need {
     }
   }
 
-  fn shown(&self, special: Option<shown::Special>, room: &mut Room) -> shown::Need {
+  fn shown(&self, special: Option<shown::Special>, works_in: &Path, room: &mut Room) -> shown::Need {
     match self {
       Self::Read(place) => shown::Need::Read {
         path: name_written_out(&place.shown),
@@ -183,6 +183,7 @@ impl Need {
         command: visible(command),
         shell: visible(shell),
         folder: name_written_out(&plain(folder)),
+        is_own_folder: folder == works_in,
         background: *background,
       },
       Self::Program {
@@ -194,6 +195,7 @@ impl Need {
         command: visible(shown),
         shell: String::new(),
         folder: name_written_out(&plain(&folder.full)),
+        is_own_folder: folder.full == works_in,
         background: *background,
       },
       Self::Input { command, text, close } => shown::Need::Input {
@@ -310,12 +312,20 @@ pub struct Request {
   special: Vec<Option<shown::Special>>,
   pub changes: Arc<Vec<FileChange>>,
   pub offers: Vec<Grant>,
+  works_in: PathBuf,
 }
 
 impl Request {
   /// It looks at the disk, so it may block.
-  pub fn new(call: ToolCall, needs: Vec<Need>, changes: Arc<Vec<FileChange>>, offers: Vec<Grant>) -> Self {
+  pub fn new(
+    call: ToolCall,
+    needs: Vec<Need>,
+    changes: Arc<Vec<FileChange>>,
+    offers: Vec<Grant>,
+    works_in: &Path,
+  ) -> Self {
     Self {
+      works_in: works_in.to_owned(),
       special: look_at(&needs).into_iter().map(|looked| looked.special).collect(),
       call,
       needs,
@@ -328,7 +338,7 @@ impl Request {
   pub fn shown(&self) -> shown::Approval {
     let mut room = Room(MOST_SHOWN);
     let needs = self.needs.iter().zip(&self.special);
-    let needs = needs.map(|(need, special)| need.shown(special.clone(), &mut room));
+    let needs = needs.map(|(need, special)| need.shown(special.clone(), &self.works_in, &mut room));
     let needs = needs.collect();
     let changes = self.changes.iter().map(|change| room.change(change)).collect();
     let arguments = all_visible(&self.call.arguments);

@@ -241,6 +241,7 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
         command: "cmd /c echo a".into(),
         shell: String::new(),
         folder: project.clone(),
+        is_own_folder: false,
         background: false,
       },
     ];

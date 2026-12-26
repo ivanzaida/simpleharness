@@ -26,9 +26,9 @@ ignore = "0.4.35"
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 imara-diff = { version = "0.2.0", default-features = false }
 jiff = "1.1.1"
-lurq = { version = "0.87.0", features = ["markdown", "tokio"] }
+lurq = { version = "0.89.0", features = ["markdown", "tokio"] }
 # Always the version of lurq. For Windows alone.
-lurq_browser = "0.87.0"
+lurq_browser = "0.89.0"
 pdf-extract = "0.12.1"
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
 # As lurq has it, so that both read a reply alike and it is built once.

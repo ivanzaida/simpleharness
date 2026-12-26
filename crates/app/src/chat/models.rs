@@ -472,7 +472,7 @@ impl Models {
     };
     let after_enter = match has_typed {
       // The next Enter takes the name with it.
-      true => AfterEnter::MenuStays,
+      true => AfterEnter::KeysBeginAnew,
       false => AfterEnter::MenuCloses,
     };
     let effort = typed_effort(ctx, &self.below_name, effort.as_deref(), after_enter, saves);

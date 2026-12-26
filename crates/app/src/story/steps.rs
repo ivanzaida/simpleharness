@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use simpleharness_link::changes::{Edited, Lines};
+use simpleharness_link::helper::Stage;
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolAnswer};
 use simpleharness_ui::sent::Sent;
@@ -50,8 +51,22 @@ pub struct Handed {
   pub name: String,
   pub agent: String,
   pub since: u64,
+  pub stage: Stage,
+  pub in_background: bool,
+  pub in_worktree: bool,
+  pub read_only: bool,
   pub over: Option<(u64, Ended)>,
   pub changed: Option<Lines>,
+}
+
+impl Handed {
+  fn terms(&self) -> impl Iterator<Item = Outcome> + use<> {
+    let terms = [
+      self.in_worktree.then_some(Outcome::InWorktree),
+      self.read_only.then_some(Outcome::OnlyReads),
+    ];
+    terms.into_iter().flatten()
+  }
 }
 
 pub enum Shown {
@@ -190,6 +205,8 @@ impl Call {
     }
     let is_done = matches!(state, State::Done { .. }) && form == Form::Did;
     let lines = match &self.handed {
+      // Its line says only that it was started, and stays so.
+      Some(handed) if handed.in_background => None,
       Some(handed) => handed.changed,
       None => sum(self.changes.iter().map(|file| file.lines)),
     };
@@ -232,15 +249,11 @@ impl Call {
     if self.is("run_command") {
       return self.command_stands(since, over);
     }
-    if let Some(handed) = &self.handed
-      && let Some((at, how)) = &handed.over
-    {
-      let after = Some(at.saturating_sub(handed.since));
-      return match how {
-        Ended::Done => Stands::done(after),
-        Ended::Failed(_) => Stands::failed(after),
-        Ended::Stopped | Ended::Interrupted => Stands::stopped(after, Some(how)),
-      };
+    if let Some(handed) = &self.handed {
+      let is_awaited = self.back.is_none() && over.is_none();
+      if handed.in_background || handed.over.is_some() || is_awaited {
+        return handed.stands();
+      }
     }
     let since = self.handed.as_ref().map_or(since, |handed| handed.since);
     match (&self.back, over) {
@@ -466,6 +479,37 @@ impl Call {
     };
     let sites = sites?.replace("https://", "").replace("http://", "");
     (!sites.is_empty()).then(|| one_line(&sites))
+  }
+}
+
+impl Handed {
+  fn stands(&self) -> Stands {
+    let mut stands = match &self.over {
+      _ if self.in_background => {
+        let is_alone = !self.in_worktree && !self.read_only;
+        Stands {
+          result: is_alone.then_some(Outcome::InBackground).into_iter().collect(),
+          ..Stands::done(None)
+        }
+      }
+      None => Stands {
+        result: (self.stage == Stage::WaitsForPlace)
+          .then_some(Outcome::WaitsForPlace)
+          .into_iter()
+          .collect(),
+        ..Stands::running(self.since)
+      },
+      Some((at, how)) => {
+        let after = Some(at.saturating_sub(self.since));
+        match how {
+          Ended::Done => Stands::done(after),
+          Ended::Failed(_) => Stands::failed(after),
+          Ended::Stopped | Ended::Interrupted => Stands::stopped(after, Some(how)),
+        }
+      }
+    };
+    stands.result.splice(..0, self.terms());
+    stands
   }
 }
 

@@ -77,6 +77,8 @@ texts! {
     "steps.search_web.wants", "steps.search_web.does", "steps.search_web.did_with", "steps.search_web.helper";
   SEND: "steps.send.wants", "steps.send.does", "steps.send.did", "steps.send.helper";
   SEND_ENTER: "steps.send_enter.wants", "steps.send_enter.does", "steps.send_enter.did", "steps.send_enter.helper";
+  START_HELPER:
+    "steps.start_helper.wants", "steps.start_helper.does", "steps.start_helper.did", "steps.start_helper.helper";
   START: "steps.start.wants", "steps.start.does", "steps.start.did", "steps.start.helper";
   STOP: "steps.stop.wants", "steps.stop.does", "steps.stop.did", "steps.stop.helper";
   TAKE_PLANNED_OUT:
@@ -312,7 +314,12 @@ fn handed(call: &Call) -> Says {
     None => (given("name"), given("agent")),
   };
   let or = |given: Option<String>, key| given.map_or(Word::Text { key }, Word::Plain);
-  DELEGATE.with([
+  let is_in_background = match &call.handed {
+    Some(handed) => handed.in_background,
+    None => call.arguments.get("background") == Some(&Value::Bool(true)),
+  };
+  let texts = if is_in_background { START_HELPER } else { DELEGATE };
+  texts.with([
     ("work", or(work, "steps.what.task")),
     ("agent", or(agent, "steps.what.helper")),
   ])

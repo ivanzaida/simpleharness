@@ -379,18 +379,19 @@ fn i18n_says_anew_what_was_worked_out_before() {
   }
 }
 
-/// Once lurq has mended this, a memo can read texts as well.
 #[test]
-fn i18n_waits_for_ever_in_a_memo_when_the_language_changes() {
+fn i18n_changes_the_language_in_a_memo_too() {
   let (done, is_done) = channel();
   thread::spawn(move || {
     let app = app();
     let words = Words::of_app(&app);
     let memo = Memo::new(move || words.t("words.thousands"));
+    let before = memo.get();
     i18n::speak(&app, "uk");
-    let _ = done.send(memo.get());
+    let _ = done.send((before, memo.get()));
   });
-  assert!(is_done.recv_timeout(Duration::from_millis(300)).is_err());
+  let says = is_done.recv_timeout(Duration::from_secs(10));
+  assert_eq!(says, Ok((",".into(), "\u{a0}".into())), "it does not wait for ever");
 }
 
 fn files<const MANY: usize>(files: [(&str, &str); MANY]) -> Files {
@@ -537,7 +538,6 @@ fn i18n_check_finds_keys_and_texts_that_do_not_belong_together() {
     "demo/src/ferry.rs:4: the text `ferries.late` has no forms for a number",
     "demo/src/ferry.rs:5: there is no text `harbour.name`",
     "demo/src/ferry.rs:6: the key `ferries.{name}` is put together, so that nobody can tell what is used",
-    "demo/src/ferry.rs:7: the text `common.stop` is read in a memo or an effect, which would wait for ever",
     "nobody uses the text `common.cancel`",
     "nobody uses the text `ferries.nobody`",
     "`ui` has a text `ferries.twice` as well",

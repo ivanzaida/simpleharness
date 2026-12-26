@@ -56,3 +56,4 @@ pub mod waiting;
 pub mod window;
 pub mod woken;
 pub mod words;
+pub mod worktree;

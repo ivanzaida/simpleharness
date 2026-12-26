@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, FutureHandle};
-use lurq::app::events::KeyboardEvent;
 use lurq::components::{Column, Row};
 use lurq::core::Signal;
 use lurq::node::Element;
@@ -71,6 +70,7 @@ impl Part {
       },
       lines: self.shown.lines(),
       applied_by: None,
+      instead_of_folder: None,
     }
   }
 }
@@ -171,13 +171,12 @@ impl Proposed {
       .with_children(all.collect::<Vec<_>>())
   }
 
-  /// The last key tells whether the focus is in here: whoever answers does it with a key, or takes the focus into the row of
-  /// the approval.
   fn around(&self, pane: impl Into<Element>) -> Column {
-    let has_focus = self.has_focus.clone();
+    let [comes, goes] = [(); 2].map(|()| self.has_focus.clone());
     Column::new()
       .size(ALL, ALL)
-      .on_key_down(move |event: KeyboardEvent| has_focus.store(event.focus_within, Ordering::Relaxed))
+      .on_focus(move || comes.store(true, Ordering::Relaxed))
+      .on_blur(move || goes.store(false, Ordering::Relaxed))
       .child(pane)
   }
 }
@@ -198,8 +197,7 @@ impl Component for Proposed {
       _ => Arc::default(),
     };
     let (all, chosen, proposing) = (ctx.signal(None), ctx.signal(None), Arc::new(desk.side.proposes()));
-    // No memo: each thread that has compared a file would work it out by itself, and the older result could come last. An effect
-    // runs once at a time, and again after whatever came meanwhile.
+    // No memo: it stops reading at the first file that is not compared yet, and a memo follows only what its first run has read.
     ctx.on_effect({
       let watched = Watched {
         of: chat.clone(),

@@ -16,16 +16,11 @@ const WHITE: [u8; 3] = [0xFF; 3];
 const BLACK: [u8; 3] = [0; 3];
 
 #[test]
-fn look_is_changed_by_the_window_itself() {
-  let mut screen = Screen::of((300, 200), |_| Column::new().into());
+fn look_changes_with_a_theme_that_another_thread_sets() {
+  let screen = Screen::of((300, 200), |_| Column::new().into());
   assert!(!screen.is_light());
   let theme = screen.theme.clone();
   thread::spawn(move || theme.set(Theme::Light)).join().unwrap();
-  assert!(
-    !screen.is_light(),
-    "nobody else changes what the window may be drawing with"
-  );
-  screen.turn();
   assert!(screen.is_light());
 }
 

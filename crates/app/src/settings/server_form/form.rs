@@ -472,7 +472,7 @@ fn site_beside(url: &Url, other: &Url) -> String {
 pub struct Time {
   pub text: Signal<String>,
   begun: (Arc<str>, Duration),
-  /// Read once, for the check runs where no text can be read.
+  /// Of the language in which `text` was put into the field, whatever is spoken by now.
   units: BTreeSet<String>,
   thousands: Arc<str>,
 }

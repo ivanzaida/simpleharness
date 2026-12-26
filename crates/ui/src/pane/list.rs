@@ -8,8 +8,8 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{Ref, Signal};
 use lurq::layout::layout_kind::{Justify, ScrollState};
-use lurq::node::Element;
 use lurq::node::padding::Padding;
+use lurq::node::{Element, FocusGroup};
 
 pub(crate) use self::listed::Listed;
 pub(crate) use self::places::Places;
@@ -30,6 +30,7 @@ const STEP: f32 = height::FIELD + Space::Xxs.px();
 pub enum Picked<K> {
   Chosen(K),
   Stop(K),
+  GoOn(K),
 }
 
 type OnPress<K> = Arc<dyn Fn(Picked<K>) + Send + Sync>;
@@ -234,11 +235,16 @@ impl<T: Item> Component for ListView<T> {
       .width(ALL)
       .spacing(Space::Xxs)
       .padding(Padding::horizontal(Space::Sm).bottom(Space::Sm))
+      .focus_group(FocusGroup::vertical())
       .describe("a11y_role", "list")
       .describe("a11y_name", list.label)
       .with_children(rows)
       .with_children(more);
-    let rows = scroll(self.places.watches(rows))
+    let rows = Column::new()
+      .width(ALL)
+      .ref_element(self.beside.content().clone())
+      .child(self.places.watches(rows));
+    let rows = scroll(rows)
       .max_height(ALL)
       .scroll_state(self.scroll.clone())
       .bar_in(ctx, Space::Sm);

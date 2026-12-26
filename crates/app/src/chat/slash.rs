@@ -146,7 +146,7 @@ pub fn knows_what_is_written(desk: &Desk, chat: &OpenChat) -> impl Fn() + Send +
   move || {
     // A list that could not be had is asked for again once the next runner is there.
     desk.known.connection().with(|_| ());
-    let (draft, project) = (chat.in_box(), chat.project.get());
+    let (draft, project) = (chat.in_box(), chat.works_in());
     let is_one = draft.text.with(|text| slash::begins_at(text).is_some());
     let is_new = !was_one.swap(is_one, Ordering::Relaxed);
     if is_one && project.is_some() {
