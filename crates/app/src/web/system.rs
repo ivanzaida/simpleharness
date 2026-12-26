@@ -1,6 +1,8 @@
 mod asks;
 pub mod commands;
+mod complaints;
 mod heard;
+mod inside;
 mod installed;
 
 use std::collections::HashMap;
@@ -11,10 +13,11 @@ use std::time::Duration;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
-  Area, Browser as Engine, Cookie, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest, PageOptions,
-  Profile, ProfileData, Reply, Request, Right, Rules, SignIn, Site, Sites, WebPage, WebView,
+  Area, Browser as Engine, Cookie, Data, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest, PageOptions,
+  Part, Profile, ProfileData, Reply, Request, Right, Rules, SignIn, Site, Sites, WebPage, WebView, What as Happens,
 };
 use serde_json::{Value, json};
+use simpleharness_link::pages::Refused;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use tokio::runtime::Handle;
@@ -22,9 +25,12 @@ use url::Url;
 
 use self::asks::Asks;
 use self::heard::{Heard, without_place};
+use self::inside::{Inside, hears_what_is_typed};
 use crate::known::lock;
+use crate::web::agent::hands::Hands;
+use crate::web::agent::words;
 use crate::web::rules::{Whose, may_go_to, may_open};
-use crate::web::{OnWindow, Page, Stands, Web};
+use crate::web::{Act, Aim, NotDone, OnWindow, Page, Read, Reading, Spot, Stands, Web, Working};
 
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
@@ -48,6 +54,35 @@ struct Running {
   pages: usize,
   opened: u64,
   is_over: bool,
+  of_agents: OfAgents,
+}
+
+/// With the last page of a profile the browser keeps an empty one for it until it ends itself. So a name is taken again once
+/// nothing is left of what was there.
+#[derive(Default)]
+struct OfAgents {
+  names: HashMap<Whose, (String, usize)>,
+  free: Vec<String>,
+}
+
+impl OfAgents {
+  fn opens(&mut self, whose: &Whose) -> String {
+    let free = &mut self.free;
+    let new = || (free.pop().unwrap_or_else(|| whose.profile()), 0);
+    let (name, pages) = self.names.entry(whose.clone()).or_insert_with(new);
+    *pages += 1;
+    name.clone()
+  }
+
+  /// The name, if that was the last page with it.
+  fn closes(&mut self, whose: &Whose) -> Option<String> {
+    let (_, pages) = self.names.get_mut(whose)?;
+    *pages -= 1;
+    match *pages {
+      0 => self.names.remove(whose).map(|(name, _)| name),
+      _ => None,
+    }
+  }
 }
 
 impl Browser {
@@ -105,9 +140,14 @@ impl Inner {
     whose: &Whose,
     on_window: &OnWindow,
   ) -> Shown {
-    let (heard, asks) = (Arc::new(Heard::going_to(address)), Arc::default());
+    let hands = Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins());
+    let (heard, asks) = (Arc::new(Heard::going_to(address, &hands)), Arc::default());
+    let profile = match whose.is_kept() {
+      true => Profile::kept(whose.profile()),
+      false => Profile::temporary(lock(&self.running).of_agents.opens(whose)),
+    };
     let options = PageOptions {
-      profile: Profile::kept(whose.profile()),
+      profile: profile.clone(),
       on_request: self.answers(own, &heard, &asks, whose, on_window),
       journal: JournalOptions {
         network: true,
@@ -118,27 +158,54 @@ impl Inner {
       ..PageOptions::default()
     };
     let page = engine.blank(options);
+    let inside = Inside::new(&page, &hands, self.runtime.clone());
     let listening = page.journal().listen({
-      let heard = heard.clone();
-      move |entry| heard.has_failed(&entry.what)
+      let (heard, own) = (heard.clone(), own.clone());
+      move |entry| {
+        heard.has_failed(&entry.what);
+        if let Happens::Crashed(crash) = &entry.what
+          && crash.of == Part::Browser
+          && let Some(own) = own.upgrade()
+        {
+          own.inside.watches_from_the_start();
+          if own.hands().is_shared() {
+            complaints::begins(&own.led.page);
+          }
+        }
+      }
     });
-    page.on_cdp("Page.frameNavigated", {
-      let heard = heard.clone();
-      move |said| heard.arrives(&said)
-    });
+    for event in ["Page.frameNavigated", "Page.frameAttached"] {
+      let (heard, own) = (heard.clone(), own.clone());
+      page.on_cdp(event, move |said| {
+        if said["frame"].is_object() {
+          heard.arrives(&said);
+        }
+        let frame = said["frame"]["id"].as_str().or(said["frameId"].as_str());
+        if let (Some(frame), Some(own)) = (frame, own.upgrade()) {
+          hears_what_is_typed(&own.led.page, frame);
+        }
+      });
+    }
     let follows = [
       follows_address(&page, &heard),
       follows_loading(&page, &heard),
       follows_life(&page, &heard),
+      complaints::are_heard(&page, &hands),
     ];
     Shown {
+      inside,
       led: Led { page, heard },
       asks,
       runtime: self.runtime.clone(),
       rules: self.rules(whose),
       _listening: listening,
       _follows: follows,
-      _counted: Counted(Arc::downgrade(self)),
+      _counted: Counted {
+        inner: Arc::downgrade(self),
+        whose: whose.clone(),
+        data: engine.data(&profile),
+        hands,
+      },
     }
   }
 
@@ -178,12 +245,31 @@ impl Inner {
     let (inner, page, heard, asks) = (Arc::downgrade(self), page.clone(), heard.clone(), asks.clone());
     let (whose, on_window, rules) = (whose.clone(), on_window.clone(), self.rules(whose));
     let own = asks.clone();
+    let hands = heard.hands().clone();
     let answer = move |request| match request {
+      // With a program it asks this first, and never for the program itself.
+      Request::Navigate { address, .. } if !may_go_to(&address) => {
+        if hands.is_acting() {
+          goes_nowhere(&hands, &address);
+        }
+        None
+      }
       Request::Navigate { address, reply } => {
-        if may_go_to(&address) {
+        if hands.goes_to(&address) {
           heard.goes_to(&address);
           reply.allow();
         }
+        None
+      }
+      Request::SignIn { .. } if hands.is_acting() => {
+        heard.asks_who_it_is();
+        drop(request);
+        heard.is_told_who_it_is();
+        hands.complains(words::ASKS_WHO_IT_IS);
+        None
+      }
+      request if hands.is_acting() => {
+        refused(&hands, &request);
         None
       }
       Request::Window {
@@ -207,7 +293,11 @@ impl Inner {
         let reply = Reply::new(move |given: Option<SignIn>| {
           heard.is_told_who_it_is();
           match given {
-            Some(given) => reply.give(given),
+            // Who a site of HTTP knows by it the browser keeps until it ends, whatever else is cleared.
+            Some(given) => {
+              heard.is_signed_in();
+              reply.give(given);
+            }
             None => reply.refuse(),
           }
         });
@@ -232,6 +322,23 @@ impl Inner {
       other => Some(other),
     };
     Arc::new(move |request| answer(request).map(|left| asks.count(left)))
+  }
+
+  /// Of an agent's page nothing is to be left, and its name is for another one only then.
+  fn ends_with_its_page(self: &Arc<Self>, whose: &Whose, data: &ProfileData, may_be_used_again: bool) {
+    let Some(name) = lock(&self.running).of_agents.closes(whose) else {
+      return;
+    };
+    lock(&self.allowed).remove(&whose.profile());
+    let own = Arc::downgrade(self);
+    data.clear(&[Data::All], None).then(move |cleared| {
+      if cleared.is_ok()
+        && may_be_used_again
+        && let Some(own) = own.upgrade()
+      {
+        lock(&own.running).of_agents.free.push(name);
+      }
+    });
   }
 
   fn rules(&self, whose: &Whose) -> Rules {
@@ -263,14 +370,44 @@ impl Inner {
   }
 }
 
-struct Counted(Weak<Inner>);
+struct Counted {
+  inner: Weak<Inner>,
+  whose: Whose,
+  data: ProfileData,
+  hands: Arc<Hands>,
+}
 
 impl Drop for Counted {
   fn drop(&mut self) {
-    if let Some(inner) = self.0.upgrade() {
+    if let Some(inner) = self.inner.upgrade() {
+      if !self.whose.is_kept() {
+        inner.ends_with_its_page(&self.whose, &self.data, !self.hands.is_signed_in());
+      }
       inner.has_one_page_less();
     }
   }
+}
+
+fn goes_nowhere(hands: &Hands, address: &str) {
+  const OF_THE_BROWSER: [&str; 6] = ["about", "blob", "data", "file", "javascript", "view-source"];
+  match Url::parse(address) {
+    Ok(url) if !OF_THE_BROWSER.contains(&url.scheme()) => hands.refuses(Refused::Program(url)),
+    _ => hands.complains(words::GOES_NOWHERE),
+  }
+}
+
+/// What an agent has set off is not for the person to answer, who did not ask for it.
+fn refused(hands: &Hands, request: &Request) {
+  let url = |address: &str| Url::parse(address).unwrap_or_else(|_| Url::parse("about:blank").expect("it is one"));
+  hands.refuses(match request {
+    Request::Dialog { text, .. } => Refused::Dialog(text.clone()),
+    Request::Files { .. } => Refused::File,
+    Request::Window { address, .. } => Refused::Window(url(address)),
+    Request::Download { address, .. } => Refused::Download(url(address)),
+    Request::OutsideApp { address, .. } => Refused::Program(url(address)),
+    Request::Permission { .. } => return hands.complains(words::ONLY_THE_USER_ALLOWS),
+    _ => return,
+  });
 }
 
 fn follows_address(page: &WebPage, heard: &Arc<Heard>) -> Effect {
@@ -354,12 +491,13 @@ fn where_a_form_led(history: &Value) -> Option<&str> {
 }
 
 struct Shown {
+  inside: Inside,
   led: Led,
   asks: Arc<Asks>,
   runtime: Handle,
   rules: Rules,
   _listening: Listening,
-  _follows: [Effect; 3],
+  _follows: [Effect; 4],
   _counted: Counted,
 }
 
@@ -483,6 +621,49 @@ impl Page for Shown {
     let view = WebView::new(&self.led.page).captures_keys(false).shows_agent(false);
     lurq::components::Row::new().size(ALL, ALL).child(view).into()
   }
+
+  fn hands(&self) -> &Arc<Hands> {
+    self.led.heard.hands()
+  }
+
+  fn finds(&self, aim: Aim) -> Working<Spot> {
+    Box::pin(self.inside.clone().finds(aim))
+  }
+
+  fn does(&self, act: Act) -> Working<()> {
+    match act {
+      Act::Key { keys, .. } if loads_again(&keys) => {
+        let (inside, led) = (self.inside.clone(), self.led.clone());
+        Box::pin(async move {
+          if !led.heard.hands().is_acting() {
+            return Err(NotDone::ByPerson);
+          }
+          inside.begins();
+          led.loads_again();
+          // It goes only once the browser has said how it came here. This is answered after that.
+          let _ = led.page.cdp("Page.getNavigationHistory", json!({})).await;
+          Ok(())
+        })
+      }
+      act => Box::pin(self.inside.clone().does(act)),
+    }
+  }
+
+  fn reads(&self, what: Reading) -> Working<Read> {
+    Box::pin(self.inside.clone().reads(what))
+  }
+
+  fn comes_to_rest(&self) -> Working<()> {
+    Box::pin(self.inside.clone().comes_to_rest())
+  }
+}
+
+/// The browser is told of keys only what a page may know, and would send a form once more.
+fn loads_again(keys: &str) -> bool {
+  matches!(
+    &*keys.to_ascii_lowercase(),
+    "f5" | "control+f5" | "shift+f5" | "control+r" | "controlormeta+r" | "control+shift+r" | "shift+control+r"
+  )
 }
 
 const ALL: lurq::node::dimension::Dimension = lurq::node::dimension::Dimension::Pct(100.0);

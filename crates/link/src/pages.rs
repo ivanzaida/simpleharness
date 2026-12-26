@@ -6,6 +6,10 @@ use url::Url;
 
 use crate::turn::Image;
 
+/// A function that reads a page and finds what is to be pressed in it, for a world of its own there: the hidden browser of the
+/// runner and the pages of a window then show an agent the same. Without an argument it is for a hidden page.
+pub const INSIDE: &str = include_str!("pages/inside.js");
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AllowedPage {
   pub number: u64,
@@ -116,6 +120,10 @@ pub struct PageNow {
   /// The person has let agents into a page of theirs, for the site where it is now. Nobody is asked about that site again.
   #[serde(default)]
   pub let_in: bool,
+  /// As in [`AllowedPage::site`]: over which other sites it has come here since it was last told of, in this order. Where the
+  /// person has led it is not among them.
+  #[serde(default)]
+  pub by_way_of: Vec<String>,
   /// Only what came up while the page was at the allowed site and was not the person's. The rest is not told later either.
   /// All of that which the window still knows, for each agent hears of it by itself. The newest 50 will do.
   #[serde(default)]
@@ -150,9 +158,13 @@ pub enum Refused {
   Window(Url),
   Download(Url),
   Program(Url),
+  /// As in [`AllowedPage::site`]: to where an agent wanted to take a page of the person, which stays at the site that they have
+  /// let agents into.
+  Site(String),
 }
 
-/// Then nothing was done. Only of [`WhyNot::Closed`] nobody knows that, for it can come in the middle of it.
+/// Then nothing was done. Only of [`WhyNot::Closed`], [`WhyNot::OnlyTheirs`] and [`WhyNot::Unclear`] nobody knows that, for they
+/// can come in the middle of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WhyNot {
@@ -161,7 +173,14 @@ pub enum WhyNot {
   Closed,
   OnlyTheirs,
   OnlyTheyClose,
-  Elsewhere(Url),
+  Elsewhere {
+    address: Url,
+    /// As in [`PageNow::by_way_of`].
+    #[serde(default)]
+    by_way_of: Vec<String>,
+  },
+  /// The person came into the page while it was done.
+  Unclear,
   TooLate,
   /// In words for the agent. Those of the page can be among them, so all of it is told as such. Of a page at another site than
   /// the allowed one nothing is in there, not even its address.

@@ -400,6 +400,7 @@ impl Layout {
     *lock(&self.0.width) = window;
     let fit = fit(window, self.view(), side.sidebar().get(), self.0.panes.get());
     set(&self.0.fit, fit);
+    set(side.has_room_beside(), window - 3.0 * GAP - NARROW_PANES >= CHAT);
     let room = Room {
       sidebar: fit.sidebar,
       details: fit.details,

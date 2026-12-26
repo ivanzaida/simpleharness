@@ -83,6 +83,7 @@ pub fn there(number: u64, address: &str) -> PageNow {
     address: Url::parse(address).unwrap(),
     title: "Ferry times".into(),
     let_in: false,
+    by_way_of: Vec::new(),
     problems: Vec::new(),
     happened: Vec::new(),
   }

@@ -1,5 +1,6 @@
-mod real;
-mod site;
+pub mod agents;
+pub mod real;
+pub mod site;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -712,7 +713,7 @@ fn browser_leads_the_buttons_and_the_menu_to_the_page() {
   assert!(page.asked().is_empty());
   chooses(&mut screen, "browser-sign-out");
   assert_eq!(page.asked(), ["sign out"]);
-  assert!(!screen.is_there("browser-who"), "no agent is here yet");
+  assert!(screen.shows("Only you"), "no agent is let in by itself");
 }
 
 #[test]

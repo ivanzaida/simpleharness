@@ -130,6 +130,14 @@ impl List {
     chat
   }
 
+  /// As one that was left, if nobody has it open.
+  pub fn beside(&mut self, id: ChatId, known: &Known) -> OpenChat {
+    if !self.open.contains_key(&id) {
+      self.left.push_back(id);
+    }
+    self.chat(id, known)
+  }
+
   pub fn turn(&mut self, from: Option<ChatId>, to: Option<ChatId>) {
     self.left.retain(|id| Some(*id) != to && Some(*id) != from);
     self.left.extend(from.filter(|id| self.open.contains_key(id)));

@@ -1,3 +1,5 @@
+mod agents;
+
 use std::env;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -25,7 +27,7 @@ const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 const WAYS: [&str; 3] = ["button", "menu", "address"];
 
 /// Each takes as many programs as a browser does.
-fn one_at_a_time() -> MutexGuard<'static, ()> {
+pub fn one_at_a_time() -> MutexGuard<'static, ()> {
   static ONE: Mutex<()> = Mutex::new(());
   static STAYS_HERE: Once = Once::new();
   STAYS_HERE.call_once(|| {
@@ -40,14 +42,14 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
   ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-struct Folder(Option<TempDir>);
+pub struct Folder(Option<TempDir>);
 
 impl Folder {
-  fn new() -> Self {
+  pub fn new() -> Self {
     Self(Some(tempfile::tempdir().unwrap()))
   }
 
-  fn path(&self) -> &Path {
+  pub fn path(&self) -> &Path {
     self.0.as_ref().unwrap().path()
   }
 
@@ -232,7 +234,7 @@ fn processes_in(folder: &Path) -> usize {
 }
 
 #[track_caller]
-fn has_ended(folder: &Path) {
+pub fn has_ended(folder: &Path) {
   let began = Instant::now();
   while processes_in(folder) > 0 {
     assert!(began.elapsed() < PATIENCE, "the browser still runs");

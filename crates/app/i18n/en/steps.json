@@ -252,17 +252,31 @@
     "did": "Used {{tool}}",
     "helper": "{{helper}} is using {{tool}}"
   },
+  "wait_for_page": {
+    "wants": "Wait for {{page}}",
+    "does": "Waiting for {{page}}",
+    "did": "Waited for {{page}}",
+    "helper": "{{helper}} is waiting for {{page}}"
+  },
+  "wait_in_browser": {
+    "wants": "Wait {{where}}",
+    "does": "Waiting {{where}}",
+    "did": "Waited {{where}}",
+    "helper": "{{helper}} is waiting {{where}}"
+  },
   "what": {
     "all_servers": "all servers",
     "browser": "the browser",
     "command": "a command",
     "file": "a file",
+    "for_you_in_browser": "for you in the browser",
     "helper": "a helper",
     "page": "a page",
     "pattern": "something",
     "resource": "a resource",
     "task": "a task",
-    "task_number": "task {{number}}"
+    "task_number": "task {{number}}",
+    "the_page": "the page"
   },
   "write_file": {
     "wants": "Write {{file}}",

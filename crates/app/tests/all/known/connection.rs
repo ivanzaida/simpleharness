@@ -405,6 +405,7 @@ fn known_opens_web_pages_and_nothing_else() {
 #[test]
 fn known_says_at_once_that_it_shows_no_pages_to_agents() {
   let stage = Stage::drawn();
+  stage.web().is_removed(true);
   let _desk = stage.desk();
   stage.tells(&News::InPage {
     call: 7,
@@ -413,7 +414,6 @@ fn known_says_at_once_that_it_shows_no_pages_to_agents() {
     page: None,
     does: Does::List,
   });
-  stage.tells(&News::LeavePage(7));
   let answers = || {
     stage.asked(|ask| match ask {
       Ask::PageSays { call, answer } => Some((*call, answer.clone())),

@@ -1,5 +1,5 @@
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use lurq::core::Signal;
 use lurq_browser::{End, What};
@@ -7,6 +7,9 @@ use serde_json::Value;
 use simpleharness_ui::signals::set;
 
 use crate::known::lock;
+use crate::web::agent::hands::Hands;
+use crate::web::agent::trace::site_of;
+use crate::web::agent::words;
 use crate::web::{Missing, Stands};
 
 /// WebView2 says why a page did not come, but `lurq_browser` only through its journal, which tells of the frames in a page in the
@@ -20,10 +23,11 @@ pub struct Heard {
   is_quiet: AtomicBool,
   has_not_begun: AtomicBool,
   asks_who_it_is: AtomicBool,
+  hands: Arc<Hands>,
 }
 
 impl Heard {
-  pub fn going_to(address: &str) -> Self {
+  pub fn going_to(address: &str, hands: &Arc<Hands>) -> Self {
     Self {
       address: Signal::new(address.to_owned()),
       loads: Signal::new(true),
@@ -33,7 +37,12 @@ impl Heard {
       is_quiet: AtomicBool::new(false),
       has_not_begun: AtomicBool::new(true),
       asks_who_it_is: AtomicBool::new(false),
+      hands: hands.clone(),
     }
+  }
+
+  pub fn hands(&self) -> &Arc<Hands> {
+    &self.hands
   }
 
   pub fn goes_to(&self, address: &str) {
@@ -78,6 +87,10 @@ impl Heard {
     self.asks_who_it_is.store(false, Ordering::Relaxed);
   }
 
+  pub fn is_signed_in(&self) {
+    self.hands.has_signed_in();
+  }
+
   fn uncovers(&self) {
     if let Stands::Covered(missing) = self.stands.get_untracked() {
       set(&self.stands, Stands::Missing(missing));
@@ -94,6 +107,8 @@ impl Heard {
       false => Stands::Missing(why),
     };
     set(&self.stands, stands);
+    let site = self.address.with_untracked(|address| site_of(address));
+    self.hands.complains(&words::missing(why, &site.unwrap_or_default()));
   }
 
   pub fn has_no_browser(&self) {
@@ -109,6 +124,7 @@ impl Heard {
     if address.starts_with("http://") || address.starts_with("https://") {
       address.clone_into(&mut lock(&self.has_come_to));
       set(&self.address, address.to_owned());
+      self.hands.is_at(address);
     }
   }
 
@@ -118,7 +134,10 @@ impl Heard {
     let has_come_to = lock(&self.has_come_to).clone();
     let goes_somewhere = self.address.with_untracked(|address| !address.is_empty());
     match has_come_to.is_empty() {
-      false => set(&self.address, has_come_to),
+      false => {
+        self.hands.is_at(&has_come_to);
+        set(&self.address, has_come_to);
+      }
       true if goes_somewhere => self.fails(Missing::Other, None),
       true => {}
     }

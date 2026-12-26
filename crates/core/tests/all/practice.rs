@@ -1325,6 +1325,7 @@ async fn practice_shows_a_page_beside_the_chat_and_asks_for_something_there() {
       address: url,
       title: "Tickets".into(),
       let_in: false,
+      by_way_of: Vec::new(),
       problems: Vec::new(),
       happened: Vec::new(),
     };
