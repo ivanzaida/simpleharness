@@ -1495,6 +1495,51 @@ fn story_a_helper_has_its_own_lines() {
   assert!(matches!(works.helpers[0].is_at, HelperIsAt::Work { .. }));
 }
 
+#[test]
+fn story_a_helper_has_the_same_time_in_the_chat_and_in_its_card() {
+  let mut chat = begun();
+  let order = Order::of("docs", claude());
+  delegates(&mut chat, 1, &order);
+  chat.wait(10);
+  chat.stage(1, At::Works);
+  chat.wait(29);
+  ended(&mut chat, 1, Ended::Done, None);
+  let at = chat.at;
+  chat.add(What::Woken(vec![
+    simpleharness_link::helper::OfHelper {
+      helper: 1,
+      name: "docs".into(),
+      by: claude(),
+      call: "d1".into(),
+      begun: at - 39_000,
+      at,
+      worked: Some(29_000),
+      ended: Ended::Done,
+      stopped_by: None,
+      left: None,
+      changed: Default::default(),
+      may_have_changed_more: false,
+      said: "Done.".into(),
+    }
+    .into(),
+  ]));
+  let told = told(&chat);
+  let helper = &told.helpers[0];
+  assert_eq!(
+    helper.is_at,
+    HelperIsAt::End {
+      how: Ended::Done,
+      by: None,
+      after: 29_000,
+    }
+  );
+  let line = read(&told.lines)
+    .into_iter()
+    .find(|line| line.starts_with("docs by"))
+    .unwrap();
+  assert!(line.contains("Done { after: 29000 }"), "{line}");
+}
+
 fn hands(chat: &mut Conversation, number: u32, call: &str, name: &str) {
   chat.helps(
     number,

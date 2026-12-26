@@ -140,6 +140,7 @@ pub struct Entry {
   has_one_gap_before_its_note: bool,
   is_heading: bool,
   is_in_sidebar: bool,
+  is_tip_disabled: bool,
   on_click: Option<EventHandler<MouseEvent>>,
   on_menu: Option<EventHandler<MouseEvent>>,
   element: Option<ElementRef>,
@@ -298,6 +299,11 @@ impl Entry {
     self
   }
 
+  pub(crate) fn tip_disabled(mut self, is_tip_disabled: bool) -> Self {
+    self.is_tip_disabled = is_tip_disabled;
+    self
+  }
+
   /// Without `on_click` it does nothing.
   pub fn ref_element(mut self, element: ElementRef) -> Self {
     self.element = Some(element);
@@ -331,6 +337,7 @@ impl From<Entry> for Element {
       said: entry.said.clone(),
       name: entry.name.as_str().into(),
       is_code: entry.is_code,
+      is_tip_disabled: entry.is_tip_disabled,
     });
     let read_as = entry.read_as.unwrap_or_else(|| entry.name.into());
     let mut inside: Vec<Element> = Vec::new();
@@ -359,19 +366,23 @@ impl From<Entry> for Element {
     values.extend(entry.mark.map(Element::from));
     let has_controls = !entry.controls.is_empty();
     if has_controls {
+      let row_place = entry.in_place.clone();
       // lurq tells the row of a press on what is in it. The arrows go from row to row.
       let mut controls = components::Row::new()
         .focus_group(FocusGroup::none())
         .spacing(Space::Xs)
         .align_items(Alignment::Center)
         .cursor(CursorIcon::Default)
-        .on_click(|event: MouseEvent| event.stop_propagation())
+        .on_click(move |event: MouseEvent| {
+          if let Some(place) = &row_place {
+            place.forget_goes_down();
+          }
+          event.stop_propagation()
+        })
         .with_children(entry.controls);
       if let Some(place) = entry.controls_in_place {
         let own = place.clone();
-        controls = controls
-          .on_mouse_down(move |_: MouseEvent| own.goes_down())
-          .on_mouse_up(move |_: MouseEvent| place.comes_up());
+        controls = controls.on_mouse_down(move |_: MouseEvent| own.goes_down());
       }
       values.push(match has_a_control_to_cut {
         true => controls.min_width(LEAST_CONTROL).flex_shrink(1.0).into(),
@@ -438,9 +449,7 @@ impl From<Entry> for Element {
         }
         if let Some(place) = entry.in_place {
           let own = place.clone();
-          row = row
-            .on_mouse_down(move |_: MouseEvent| own.goes_down())
-            .on_mouse_up(move |_: MouseEvent| place.comes_up());
+          row = row.on_mouse_down(move |_: MouseEvent| own.goes_down());
         }
         if let Some(on_menu) = entry.on_menu {
           row = row.on_mouse_click(MouseButton::Right, on_menu);

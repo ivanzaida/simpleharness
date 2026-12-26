@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use simpleharness_core::agent::{Agent, AgentError, ChatApi, Ran, Steps, Turn, start};
 use simpleharness_core::event::{End, Ended, Event, FailureKind, Step, SumsUp};
-use simpleharness_core::helpers::{Equipment, Helped, HelperNews, Helpers, Past, Seat, Staff};
+use simpleharness_core::helpers::{Equipment, Grounds, Helped, HelperNews, Helpers, Past, Seat, Staff};
 use simpleharness_core::process::ProcessError;
 use simpleharness_core::question::{Choice, Picked, Question, Questions};
 use simpleharness_core::secret::Secret;
@@ -21,9 +21,10 @@ use simpleharness_core::tools::text::Text;
 use simpleharness_core::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use simpleharness_core::tools::{Desk, Door, EditFile, ReadFile, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use simpleharness_link::chat::Begun;
-use simpleharness_link::helper::{MOST_AT_WORK, Stage, Terms};
+use simpleharness_link::helper::{Left, MOST_AT_WORK, Stage, Terms};
 use simpleharness_link::messages::With;
 use simpleharness_link::told::Told;
+use simpleharness_link::worktree::WorktreeId;
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
@@ -94,6 +95,7 @@ impl Agent for Scripted {
 struct Office {
   codex: Arc<Scripted>,
   tools: Vec<Arc<dyn Tool>>,
+  grounds: Option<Arc<dyn Grounds>>,
 }
 
 impl Staff for Office {
@@ -123,6 +125,56 @@ impl Staff for Office {
         own: None,
       })
     })
+  }
+
+  fn grounds(&self) -> Option<&dyn Grounds> {
+    self.grounds.as_deref()
+  }
+}
+
+struct FakeGrounds {
+  reached: mpsc::Sender<()>,
+  go: tokio::sync::Mutex<mpsc::Receiver<()>>,
+}
+
+impl Grounds for FakeGrounds {
+  fn wanted(&self) -> BoxFuture<'_, Result<simpleharness_core::worktrees::table::Row, String>> {
+    Box::pin(async { Ok(simpleharness_core::worktrees::table::Row::default()) })
+  }
+
+  fn give(&self, _: u32, _: simpleharness_core::worktrees::table::Row) -> BoxFuture<'_, Result<WorktreeId, String>> {
+    Box::pin(async { Ok(7) })
+  }
+
+  fn has_to_make(&self, _: WorktreeId) -> BoxFuture<'_, bool> {
+    Box::pin(async { true })
+  }
+
+  fn is_usable(&self, _: WorktreeId) -> BoxFuture<'_, Result<(), Told>> {
+    Box::pin(async { Ok(()) })
+  }
+
+  fn make<'a>(
+    &'a self,
+    _: WorktreeId,
+    _: &'a str,
+    _: &'a CancellationToken,
+    on_making: &'a (dyn Fn(&simpleharness_core::worktrees::table::Row) + Send + Sync),
+  ) -> BoxFuture<'a, Option<Result<(), Told>>> {
+    Box::pin(async move {
+      self.reached.send(()).await.unwrap();
+      self.go.lock().await.recv().await;
+      let row = simpleharness_core::worktrees::table::Row {
+        branch: "winter-2".into(),
+        ..Default::default()
+      };
+      on_making(&row);
+      Some(Ok(()))
+    })
+  }
+
+  fn left<'a>(&'a self, _: WorktreeId, _: BoxFuture<'a, ()>) -> BoxFuture<'a, Option<Left>> {
+    Box::pin(async { None })
   }
 }
 
@@ -221,13 +273,26 @@ struct Chat {
 
 impl Chat {
   fn new(scenes: impl IntoIterator<Item = Scene>) -> Self {
+    Self::new_with_grounds(scenes, None)
+  }
+
+  fn new_with_grounds(scenes: impl IntoIterator<Item = Scene>, grounds: Option<Arc<dyn Grounds>>) -> Self {
     let folder = tempfile::tempdir().unwrap();
     fs::create_dir(folder.path().join("app")).unwrap();
     fs::write(folder.path().join("app/a.txt"), "one").unwrap();
-    Self::open(folder, scenes, &[])
+    Self::open_with(folder, scenes, &[], grounds)
   }
 
   fn open(folder: TempDir, scenes: impl IntoIterator<Item = Scene>, before: &[Helped]) -> Self {
+    Self::open_with(folder, scenes, before, None)
+  }
+
+  fn open_with(
+    folder: TempDir,
+    scenes: impl IntoIterator<Item = Scene>,
+    before: &[Helped],
+    grounds: Option<Arc<dyn Grounds>>,
+  ) -> Self {
     let mut past = Past::default();
     before.iter().for_each(|helped| past.hear(helped));
     let (asked, questions) = Questions::new();
@@ -266,6 +331,7 @@ impl Chat {
       let office = Office {
         codex: codex.clone(),
         tools: all.clone(),
+        grounds,
       };
       Helpers::new(desk.clone(), Arc::new(office), sender, past)
     });
@@ -800,6 +866,39 @@ async fn delegate_lets_six_helpers_work_at_a_time() {
       .count();
   }
   assert_eq!(had_to_wait, 2);
+}
+
+#[tokio::test]
+async fn delegate_tells_of_making_a_worktree_only_after_grounds_has_made_it() {
+  let (reached, mut made) = mpsc::channel(1);
+  let (go, waiting) = mpsc::channel(1);
+  let grounds = Arc::new(FakeGrounds {
+    reached,
+    go: tokio::sync::Mutex::new(waiting),
+  });
+  let mut chat = Chat::new_with_grounds([says("s1", "It is done.")], Some(grounds));
+  let door = chat.door.clone();
+  let order = json!({"agent": "Codex", "task": "Look.", "worktree": true});
+  let work = tokio::spawn(async move { door.call("Claude Code", call("delegate", order)).await });
+  let (helper, what) = chat.next().await;
+  assert_eq!(helper, 1);
+  assert!(
+    matches!(what, HelperNews::Begun { ref terms, .. } if terms.worktree == Some(7)),
+    "{what:?}"
+  );
+  in_time(made.recv()).await.unwrap();
+  let before = chat.told();
+  assert!(
+    !before
+      .iter()
+      .any(|helped| matches!(helped.what, HelperNews::Stage(Stage::MakesWorktree))),
+    "{before:?}"
+  );
+  go.send(()).await.unwrap();
+  let (helper, what) = chat.next().await;
+  assert_eq!((helper, what), (1, HelperNews::Stage(Stage::MakesWorktree)));
+  succeeds(in_time(work).await.unwrap());
+  assert_eq!(chat.end_of(1).await, Ended::Done);
 }
 
 fn asks() -> Scene {

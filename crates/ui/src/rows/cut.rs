@@ -161,6 +161,7 @@ pub(super) struct Whole {
   pub said: Option<Arc<str>>,
   pub name: Arc<str>,
   pub is_code: bool,
+  pub is_tip_disabled: bool,
 }
 
 impl Whole {
@@ -232,12 +233,15 @@ impl Component for Card {
       said,
       name,
       is_code,
+      is_tip_disabled,
     } = ctx.props::<Whole>().clone();
     let row = ctx.children().to_vec().pop().unwrap_or_default();
     let over = said
       .as_ref()
       .map(|said| Text::new(said).variant(Type::Caption.wrapped()));
-    let card = HoverCard::new().label(&says);
+    let card = HoverCard::new()
+      .label(&says)
+      .force_open(is_tip_disabled.then_some(false));
     let (card, widest, can_be_reached) = match self.beside.as_ref().map(Beside::room) {
       Some(Room::Beside { widest }) => (card.placement(Placement::Right), widest, true),
       Some(Room::Below) | None => {
