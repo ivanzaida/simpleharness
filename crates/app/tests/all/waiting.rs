@@ -1,7 +1,9 @@
 use std::future::pending;
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use lurq::app::events::MouseButton;
+use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::chat::message_box::changing;
 use simpleharness::known::OpenChat;
@@ -11,6 +13,7 @@ use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen;
 use tokio::sync::oneshot;
 
 use crate::message_box::both;
@@ -571,6 +574,31 @@ fn waiting_message_that_nobody_is_sure_of_stays_when_the_window_closes() {
   let mut screen = opened(&stage);
   waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
   held.go();
+}
+
+#[test]
+fn waiting_message_that_goes_before_its_press_is_drawn_leaves_the_focus_to_the_box() {
+  for button in ["change", "remove"] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    two_wait(&mut screen);
+    let row = row(&mut screen, KEEP);
+    screen.wait(DOUBLE);
+    let (chat, asks) = (shown(&screen), screen.desk.places.message_box().clone());
+    let before = asks.get_untracked();
+    // It is made after the box was drawn, so the box has been asked by the time that this holds up the thread of the window.
+    let _holds_up = Effect::new(move || {
+      let began = Instant::now();
+      while asks.get() != before && chat.waiting.with_untracked(|waiting| waiting.len() > 1) {
+        assert!(began.elapsed() < screen::PATIENCE, "the row does not go");
+        thread::sleep(Duration::from_millis(1));
+      }
+    });
+    screen.click(&format!("{row}-{button}"));
+    screen.settle();
+    waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+    assert_eq!(screen.focus().as_deref(), Some(TEXT), "{button}");
+  }
 }
 
 #[test]

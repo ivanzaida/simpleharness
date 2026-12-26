@@ -104,6 +104,7 @@ impl Press {
   }
 }
 
+/// Whoever hears it also says where the focus goes on.
 pub type OnPress = Arc<dyn Fn(u64, Press) + Send + Sync>;
 
 #[derive(Clone)]
@@ -195,6 +196,8 @@ struct Rows {
   scrolled: ScrollState,
   /// Has the focus once the row that had it goes: an Enter that was meant for it must press nothing else.
   rest: ElementRef,
+  /// Until the next frame. The row can go before the focus has gone on from it, and lurq hears only who asks for the focus last.
+  is_just_pressed: Arc<AtomicBool>,
   buttons: Mutex<BTreeMap<u64, Buttons>>,
   closed: Signal<()>,
   rested: Timeout,
@@ -210,6 +213,7 @@ impl Component for Rows {
       places,
       scrolled: ScrollState::new(),
       rest: ElementRef::new(),
+      is_just_pressed: Arc::default(),
       buttons: Mutex::default(),
       closed,
       rested,
@@ -234,7 +238,7 @@ impl Component for Rows {
       true => self.rested.restart(),
       false => self.rested.cancel(),
     }
-    if self.loses_the_row_with_the_focus(&messages) {
+    if self.loses_the_row_with_the_focus(&messages) && !self.is_just_pressed.load(Ordering::Relaxed) {
       ctx.focus(&self.rest);
     }
     let rest = components::Row::new()
@@ -256,6 +260,7 @@ impl Component for Rows {
             id: id.as_str().into(),
             message: message.clone(),
             buttons: self.buttons_of(number),
+            is_just_pressed: self.is_just_pressed.clone(),
             on_press: on_press.clone(),
           };
           Element::component_keyed::<Row>(id, row)
@@ -290,6 +295,10 @@ impl Component for Rows {
         leaves();
       })
       .child(scroll(rows).max_height(MOST).scroll_state(self.scrolled.clone()))
+  }
+
+  fn after_layout(&self) {
+    self.is_just_pressed.store(false, Ordering::Relaxed);
   }
 }
 
@@ -339,6 +348,7 @@ struct RowProps {
   id: Arc<str>,
   message: Message,
   buttons: Buttons,
+  is_just_pressed: Arc<AtomicBool>,
   on_press: OnPress,
 }
 
@@ -430,6 +440,7 @@ impl Row {
       id,
       message,
       buttons,
+      is_just_pressed,
       on_press,
     } = ctx.props::<RowProps>().clone();
     let begins = match message.words.trim().is_empty() {
@@ -439,13 +450,18 @@ impl Row {
     let is_asked = matches!(message.goes, Goes::Asked { .. });
     let presses = Keys::of(ctx).presses().clone();
     let mut button = |press: Press, symbol, label, says: Arc<str>| {
-      let (id, on_press, number) = (format!("{id}-{}", press.name()), on_press.clone(), message.number);
+      let (id, number) = (format!("{id}-{}", press.name()), message.number);
+      let (is_just_pressed, on_press) = (is_just_pressed.clone(), on_press.clone());
+      let hears = presses.once(&id, move || {
+        is_just_pressed.store(true, Ordering::Relaxed);
+        on_press(number, press);
+      });
       icon_button(symbol, &words.t_args(label, [("begins", &begins)]))
         .size(ButtonSize::Xs)
         .disabled(is_asked)
         .tooltip(tip(&says))
         .ref_element(buttons[press as usize].clone())
-        .on_click(presses.once(&id, move || on_press(number, press)))
+        .on_click(hears)
         .id(id)
         .mount(ctx)
     };
