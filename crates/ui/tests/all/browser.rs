@@ -8,7 +8,7 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::browser::{
   AddressRow, AgentRow, Answer, At, Choice, Chosen, Command, Does, Fault, Given, InUse, Instead, LeftBehind, OnTab,
-  Opened, Opens, PageAsks, Picker, Picks, Place, Press, Question, Tab, Tabs, Uses, Who, Why, Wish,
+  Opened, Opens, PageAsks, Picker, Picks, PlaceInPage, Press, Question, Tab, Tabs, Uses, Who, Why, Wish,
 };
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
@@ -517,7 +517,6 @@ fn asks(asks: Question, on_press: &Answers) -> PageAsks {
   }
 }
 
-/// Beside something else, for what it does not take the focus from.
 fn asks_over_a_page(size: (u32, u32), now: &Signal<PageAsks>) -> Screen {
   let now = now.clone();
   Screen::of(size, move |_| {
@@ -675,7 +674,7 @@ fn browser_leads_the_keyboard_into_what_a_page_asks_only_when_it_is_told() {
 fn opened(opens: Opens, on_choose: &Arc<dyn Fn(u64, Option<Chosen>) + Send + Sync>) -> Opened {
   Opened {
     number: 1,
-    at: Place {
+    at: PlaceInPage {
       x: 20.0,
       y: 40.0,
       width: 160.0,
@@ -846,10 +845,14 @@ fn browser_asks_what_becomes_of_a_page_that_is_left_behind() {
   let (heard, on_press) = hears();
   let left = LeftBehind {
     project: "ferry-times\u{202e}".into(),
+    asks_for_focus: 0,
     on_press,
   };
+  let now = Signal::new(left.clone());
+  let shown = now.clone();
   let mut screen = Screen::of(PANE, move |_| {
-    Stack::new().size(ALL, ALL).child(Element::from(left.clone())).into()
+    let left = Element::from(shown.get());
+    Stack::new().size(ALL, ALL).child(left).into()
   });
   screen.settle();
   assert_eq!(screen.focus(), None);
@@ -858,6 +861,19 @@ fn browser_asks_what_becomes_of_a_page_that_is_left_behind() {
   screen.click("browser-keep-left-behind");
   screen.key("Esc");
   assert_eq!(take(&heard), [Answer::Close, Answer::Keep, Answer::Keep]);
+
+  let text = screen.bounds("browser-left-behind");
+  screen.click_at(text.x + 20.0, text.y + 20.0, lurq::app::events::MouseButton::Left, 1);
+  screen.key("Ctrl+Enter");
+  assert!(take(&heard).is_empty());
+  screen.key("Enter");
+  assert_eq!(take(&heard), [Answer::Keep], "a press anywhere in it leads there");
+  now.set(LeftBehind {
+    asks_for_focus: 1,
+    ..left
+  });
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-keep-left-behind"));
 }
 
 #[test]

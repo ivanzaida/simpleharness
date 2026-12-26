@@ -8,7 +8,9 @@ use lurq_browser::{
   Dialog, Fault, ListItem, MenuItem, MenuKind, Permission, PickerFor, PickerKind, Reply, Request, Right, Rule, Rules,
   SignIn, Site, Sites, WebPage,
 };
-use simpleharness_ui::browser::{self, Choice, Chosen, Command, Given, Opens, Picker, Picks, Place, Question, Wish};
+use simpleharness_ui::browser::{
+  self, Choice, Chosen, Command, Given, Opens, Picker, Picks, PlaceInPage, Question, Wish,
+};
 use simpleharness_ui::signals::{Truth, set};
 use simpleharness_ui::words::site;
 use url::Url;
@@ -26,7 +28,6 @@ pub struct Asking {
   waiting: Truth<Waiting, Shown>,
   rules: Rules,
   has_the_keyboard: AtomicBool,
-  /// Until another page is there, or this one stays.
   is_left: AtomicBool,
   is_hushed: AtomicBool,
   dialogs: AtomicU64,
@@ -43,7 +44,7 @@ type Shown = (Option<Asked>, Option<Opened>, Option<Saved>);
 
 enum Answers {
   Dialog(Dialog, Reply<String>),
-  SignIn(String, Vec<Reply<SignIn>>),
+  SignIn(Option<Site>, String, Vec<Reply<SignIn>>),
   Certificate(Reply<()>),
   Permission(String, Permission, Vec<Reply<()>>),
 }
@@ -112,7 +113,6 @@ impl Asking {
     self.has_the_keyboard.swap(has, Ordering::Relaxed) != has
   }
 
-  /// Gives back what somebody else has to answer.
   pub fn takes(&self, request: Request, page: Option<&WebPage>) -> Option<Request> {
     let has_the_keyboard = self.has_the_keyboard.load(Ordering::Relaxed);
     match request {
@@ -140,16 +140,17 @@ impl Asking {
         self.asks_one_more(&address, asks, can_be_hushed, Answers::Dialog(kind, reply));
       }
       Request::SignIn { address, realm, reply } => {
+        let site = Site::of(&address).ok();
         // Each picture behind it asks for the same.
         let reply = self.joins(
           |answers| match answers {
-            Answers::SignIn(own, replies) if *own == realm => Some(replies),
+            Answers::SignIn(own, of, replies) if site.is_some() && (&*own, &*of) == (&site, &realm) => Some(replies),
             _ => None,
           },
           reply,
         );
         if let Some(reply) = reply {
-          let answers = Answers::SignIn(realm, vec![reply]);
+          let answers = Answers::SignIn(site, realm, vec![reply]);
           self.asks_one_more(&address, Question::SignIn, false, answers);
         }
       }
@@ -276,7 +277,7 @@ impl Asking {
     })
   }
 
-  fn opens_one(&self, at: Option<Place>, opens: Opens, chooses: Chooses) {
+  fn opens_one(&self, at: Option<PlaceInPage>, opens: Opens, chooses: Chooses) {
     let opened = at.map(|at| Opened {
       number: next_number(),
       at,
@@ -311,7 +312,7 @@ impl Asking {
         }
         return stays;
       }
-      (Answers::SignIn(_, replies), Given::SignIn { name, password }) => {
+      (Answers::SignIn(_, _, replies), Given::SignIn { name, password }) => {
         for reply in replies {
           reply.give(SignIn {
             user: name.clone(),
@@ -343,17 +344,27 @@ impl Asking {
     false
   }
 
-  pub fn chooses(&self, number: u64, chosen: Option<Chosen>) {
+  /// Says whether something else stands in the field now.
+  pub fn chooses(&self, number: u64, chosen: Option<Chosen>) -> bool {
     let opened = self.waiting.change(|waiting| {
       let is_it = |(opened, _): &mut (Opened, Chooses)| opened.number == number;
       waiting.opens.take_if(is_it)
     });
-    match (opened.map(|(_, chooses)| chooses), chosen) {
-      (Some(Chooses::Command(reply)), Some(Chosen::Command(command))) => reply.give(command),
-      (Some(Chooses::Choice(reply)), Some(Chosen::Choice(choice))) => reply.give(choice),
-      (Some(Chooses::Value(reply)), Some(Chosen::Value(value))) => reply.give(value),
+    let (Some((Opened { opens, .. }, chooses)), Some(chosen)) = (opened, chosen) else {
+      return false;
+    };
+    let is_another = match (&opens, &chosen) {
+      (Opens::List { chosen: before, .. }, Chosen::Choice(choice)) => *before != Some(*choice),
+      (Opens::Picker(picker), Chosen::Value(value)) => picker.value != *value,
+      _ => false,
+    };
+    match (chooses, chosen) {
+      (Chooses::Command(reply), Chosen::Command(command)) => reply.give(command),
+      (Chooses::Choice(reply), Chosen::Choice(choice)) => reply.give(choice),
+      (Chooses::Value(reply), Chosen::Value(value)) => reply.give(value),
       _ => {}
     }
+    is_another
   }
 
   pub fn allows_to_save(&self, number: u64, may: bool) {
@@ -366,9 +377,9 @@ impl Asking {
     }
   }
 
-  /// Somebody has sent it away, and the engine has refused all that it had asked.
+  /// The engine refuses all that a page has asked, also to save a file, once somebody sends it away.
   pub fn is_left(&self) {
-    self.forgets(|_| false);
+    self.forgets_all();
     self.is_left.store(true, Ordering::Relaxed);
   }
 
@@ -378,26 +389,29 @@ impl Asking {
   }
 
   pub fn is_over(&self) {
-    self.forgets(|_| false);
+    self.forgets_all();
     self.is_left.store(false, Ordering::Relaxed);
   }
 
   /// Who one is, and whether a site is the one that it says, is asked before another page is there.
   pub fn is_another_page(&self) {
-    self.forgets(|answers| matches!(answers, Answers::SignIn(..) | Answers::Certificate(_)));
+    let gone = self.waiting.change(|waiting| {
+      let asked_before =
+        |(_, answers): &(Asked, Answers)| matches!(answers, Answers::SignIn(..) | Answers::Certificate(_));
+      let (stay, go) = mem::take(&mut waiting.asks)
+        .into_iter()
+        .partition::<Vec<_>, _>(asked_before);
+      waiting.asks = stay;
+      (go, waiting.opens.take())
+    });
+    drop(gone);
     self.is_left.store(false, Ordering::Relaxed);
     self.is_hushed.store(false, Ordering::Relaxed);
     self.dialogs.store(0, Ordering::Relaxed);
   }
 
-  fn forgets(&self, stays: impl Fn(&Answers) -> bool) {
-    let gone = self.waiting.change(|waiting| {
-      let (stay, go) = mem::take(&mut waiting.asks)
-        .into_iter()
-        .partition::<Vec<_>, _>(|(_, answers)| stays(answers));
-      waiting.asks = stay;
-      (go, waiting.opens.take())
-    });
+  fn forgets_all(&self) {
+    let gone = self.waiting.change(mem::take);
     drop(gone);
   }
 }
@@ -440,11 +454,11 @@ fn wish(what: Permission) -> Wish {
   }
 }
 
-/// It is told in the pixels of the screen.
-fn place(page: &WebPage, [x, y, width, height]: [f64; 4]) -> Place {
+fn place(page: &WebPage, in_pixels: [f64; 4]) -> PlaceInPage {
+  let [x, y, width, height] = in_pixels;
   let at = |x: f64, y: f64| page.in_window((x.round() as i32, y.round() as i32));
   let (origin, begin, end) = (at(0.0, 0.0), at(x, y), at(x + width, y + height));
-  Place {
+  PlaceInPage {
     x: begin.0 - origin.0,
     y: begin.1 - origin.1,
     width: end.0 - begin.0,

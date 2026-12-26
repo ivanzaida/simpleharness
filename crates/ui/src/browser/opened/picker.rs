@@ -60,6 +60,7 @@ impl Chooses {
       Picks::Color => {
         let suggested = picker.suggested.iter().filter_map(|color| Color::parse(color));
         let colors = ColorPicker::new(self.color.clone())
+          .id("browser-picker-color")
           .alpha(false)
           .bare(true)
           .swatches(suggested);
@@ -190,7 +191,6 @@ impl Chooses {
   }
 }
 
-/// The others bring one of their own.
 fn panel(holds: impl Into<Element>) -> Column {
   Column::new()
     .padding(Space::Md)
@@ -227,7 +227,6 @@ fn date(picks: Picks, text: &str) -> Option<Date> {
   }
 }
 
-/// With seconds only where there are some.
 fn written(time: Time) -> String {
   let text = time.to_string();
   text.strip_suffix(":00").map(str::to_owned).unwrap_or(text)

@@ -6,10 +6,11 @@ use lurq::core::{ElementRef, Signal};
 
 use crate::known::lock;
 
-/// The one rule for whatever a page does by itself: the keyboard comes to it only with a press or a key of a person.
 #[derive(Default)]
 pub struct Keyboard {
   is_in: [AtomicBool; 3],
+  pane: ElementRef,
+  was_last_in_the_pane: AtomicBool,
   view: Mutex<ElementRef>,
   end_of_address: ElementRef,
   way_out: ElementRef,
@@ -52,6 +53,11 @@ impl Asked {
   }
 }
 
+fn holds(element: &ElementRef, (x, y): (f32, f32)) -> bool {
+  let at = element.bounds();
+  x >= at.x && y >= at.y && x < at.x + at.width && y < at.y + at.height
+}
+
 impl Keyboard {
   pub fn comes_into(&self, part: Part) {
     self.is_in[part as usize].store(true, Ordering::Relaxed);
@@ -83,10 +89,31 @@ impl Keyboard {
     *lock(&self.view) = ElementRef::new();
   }
 
-  pub fn goes_with_a_press_at(&self, (x, y): (f32, f32)) -> bool {
-    let view = self.view().bounds();
-    let is_beside = x < view.x || y < view.y || x >= view.x + view.width || y >= view.y + view.height;
-    is_beside && self.is_in_any_part()
+  pub fn pane(&self) -> &ElementRef {
+    &self.pane
+  }
+
+  pub fn comes_into_the_pane(&self) {
+    self.was_last_in_the_pane.store(true, Ordering::Relaxed);
+  }
+
+  pub fn goes_on_in_the_chat(&self) {
+    self.was_last_in_the_pane.store(false, Ordering::Relaxed);
+  }
+
+  /// A button that is gone or off now, such as the way back, leaves the focus nowhere.
+  pub fn was_last_in_the_pane(&self) -> bool {
+    self.was_last_in_the_pane.load(Ordering::Relaxed)
+  }
+
+  pub fn hears_a_press_at(&self, at: (f32, f32)) {
+    // One that was closed still says where it was.
+    let is_in_the_pane = self.pane.is_attached() && holds(&self.pane, at);
+    self.was_last_in_the_pane.store(is_in_the_pane, Ordering::Relaxed);
+  }
+
+  pub fn goes_with_a_press_at(&self, at: (f32, f32)) -> bool {
+    !holds(&self.view(), at) && self.is_in_any_part()
   }
 
   pub fn end_of_address(&self) -> &ElementRef {
@@ -97,7 +124,7 @@ impl Keyboard {
     &self.way_out
   }
 
-  /// Until the next key it is on the way out of the page. Says whether it was before.
+  /// Says whether it was before.
   pub fn is_led_out(&self, is_led_out: bool) -> bool {
     self.is_led_out.swap(is_led_out, Ordering::Relaxed)
   }
@@ -115,7 +142,6 @@ impl Keyboard {
     self.to_page.is_new().is_some()
   }
 
-  /// With another number each time.
   pub fn is_led_to_the_address(&self) -> Option<u64> {
     self.to_address.is_new()
   }

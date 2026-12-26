@@ -1,3 +1,4 @@
+mod asks;
 mod keyboard;
 mod real;
 mod site;
@@ -641,6 +642,12 @@ fn browser_offers_only_what_has_a_meaning_in_the_pane() {
     ]),
     ["Copy", "", "Reload"]
   );
+  let clipboard: Vec<_> = ["cut", "copy", "paste", "pasteAndMatchStyle", "selectAll"]
+    .into_iter()
+    .zip(1..)
+    .map(|(name, id)| MenuItem { id, ..command(name) })
+    .collect();
+  assert_eq!(commands::that_write(&clipboard), [1, 3, 4]);
   let of_a_video = ["loop", "showAllControls", "saveMediaAs", "copyMediaLocation"].map(command);
   assert!(
     ours(

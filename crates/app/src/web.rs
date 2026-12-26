@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::settings::Theme;
-use simpleharness_ui::browser::{Chosen, Given, Opens, Place, Question};
+use simpleharness_ui::browser::{Chosen, Given, Opens, PlaceInPage, Question};
 use url::Url;
 
 use crate::web::rules::Whose;
@@ -22,7 +22,6 @@ pub trait Web: Send + Sync + 'static {
   /// `None` where nothing can be started that shows it.
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>>;
 
-  /// Also those that are open.
   fn tells_the_theme(&self, theme: Theme);
 
   /// Returns once nothing of it runs any more, if all pages are let go of.
@@ -53,10 +52,10 @@ pub trait Page: Send + Sync {
   /// The first of all that it asks. It waits until somebody answers, also while nobody sees the page.
   fn asks(&self) -> &Signal<Option<Asked>>;
 
-  /// With whether the answer is to last. One that is answered already, or has gone, hears nothing of it.
+  /// One that is answered already, or has gone, hears nothing of it.
   fn answers(&self, number: u64, given: Given, lasts: bool);
 
-  /// What it opens beside a field or the pointer. Without the keyboard it can open none.
+  /// Without the keyboard it can open none.
   fn opens(&self) -> &Signal<Option<Opened>>;
 
   /// `None` for one that was closed.
@@ -66,10 +65,9 @@ pub trait Page: Send + Sync {
 
   fn allows_to_save(&self, number: u64, may: bool);
 
-  /// To be told whenever the keyboard comes to it, by a press or in another way, and whenever it leaves.
   fn has_the_keyboard(&self, has: bool);
 
-  /// The key goes through the page. Where that has no more stops, `leaves` is called instead, on any thread.
+  /// Where it has no more stops, `leaves` is called, on any thread.
   fn tab(&self, is_back: bool, leaves: Box<dyn FnOnce() + Send>);
 
   /// Where nothing in it has the focus yet, it goes to the first stop, or from behind to the last one.
@@ -78,7 +76,6 @@ pub trait Page: Send + Sync {
   /// Many a page keeps what is typed in a field as if it had always stood there.
   fn hears_typing(&self);
 
-  /// By a person, since it was loaded.
   fn is_written_in(&self) -> BoxFuture<'static, bool>;
 
   fn go(&self, address: &Url);
@@ -114,7 +111,7 @@ pub struct Asked {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
   pub number: u64,
-  pub at: Place,
+  pub at: PlaceInPage,
   pub opens: Opens,
 }
 

@@ -1,4 +1,5 @@
 mod keyboard;
+mod moves;
 
 use std::env;
 use std::io::{BufRead, BufReader};
@@ -228,15 +229,21 @@ fn of_chat(screen: &Screen<'_>) -> Arc<OfChat> {
   screen.desk.pages.of(&chat)
 }
 
-fn processes_in(folder: &Path) -> usize {
-  let asks = "(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\").CommandLine";
+fn all_processes_in(folder: &Path) -> Vec<String> {
+  let asks = "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | \
+    ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }";
   let said = Command::new("powershell")
     .args(["-NoProfile", "-NonInteractive", "-Command", asks])
     .output()
     .unwrap();
   let folder = folder.file_name().unwrap().to_str().unwrap().to_owned();
   let said = String::from_utf8_lossy(&said.stdout);
-  said.lines().filter(|line| line.contains(&folder)).count()
+  let own = said.lines().filter(|line| line.contains(&folder));
+  own.map(str::to_owned).collect()
+}
+
+fn processes_in(folder: &Path) -> usize {
+  all_processes_in(folder).len()
 }
 
 #[track_caller]

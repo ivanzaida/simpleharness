@@ -14,6 +14,7 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::Stroke;
 use simpleharness_ui::pane::{Heading, pane};
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::{address, is_on_this_pc, site};
@@ -136,7 +137,10 @@ impl Component for Browser {
     let (hears, is_in) = (self.of.clone(), self.is_in.clone());
     let (places, keys) = (self.desk.places.clone(), self.desk.keys.clone());
     let begins = move |event: KeyboardEvent| {
-      is_in.store(event.focus_within, Ordering::Relaxed);
+      is_in.store(
+        event.focus_within || hears.keyboard().was_last_in_the_pane(),
+        Ordering::Relaxed,
+      );
       let is_ours = event.focus_within && !hears.keyboard().is_in_any_part();
       if is_ours && event.key == "F6" && is_plain(&event) && !keys.is_held() {
         event.stop_propagation();
@@ -154,8 +158,11 @@ impl Component for Browser {
           event.prevent_default();
         }
       });
+    let comes = self.of.clone();
     Column::new()
       .size(ALL, ALL)
+      .ref_element(keyboard.pane().clone())
+      .on_focus(move || comes.keyboard().comes_into_the_pane())
       .on_key_down(begins)
       .child(pane(heading).below(holds))
       .child(ends)
@@ -169,6 +176,14 @@ fn key_of(event: &KeyboardEvent) -> &str {
 
 fn is_plain(event: &KeyboardEvent) -> bool {
   !(event.ctrl || event.alt || event.shift || event.meta)
+}
+
+fn writes(event: &KeyboardEvent) -> bool {
+  const COMMANDS: [&str; 4] = ["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"];
+  let is_letter = event.key.chars().count() == 1 && event.ctrl == event.alt && !event.meta;
+  is_letter
+    || matches!(event.key.as_str(), "Backspace" | "Delete")
+    || COMMANDS.iter().any(|keys| Stroke::from(*keys).is(event))
 }
 
 #[derive(Clone)]
@@ -334,7 +349,7 @@ impl Component for Address {
 struct Shown {
   desk: Desk,
   is_in: Arc<AtomicBool>,
-  /// The keys that went down here. One that is held since before has another meaning, such as Enter in the address.
+  /// One that is held since before has another meaning here, such as Enter in the address.
   down: Arc<Mutex<HashSet<String>>>,
   focus: FocusHandle,
 }
@@ -446,9 +461,8 @@ impl Shown {
           }
         }
         "Escape" if is_plain && is_in_view && page.leaves_full_screen() => {}
-        key => {
-          let is_letter = key.chars().count() == 1 && event.ctrl == event.alt && !event.meta;
-          if is_in_view && (is_letter || matches!(key, "Backspace" | "Delete")) {
+        _ => {
+          if is_in_view && writes(&event) {
             page.hears_typing();
           }
           return;

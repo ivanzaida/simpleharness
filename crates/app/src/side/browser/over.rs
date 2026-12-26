@@ -30,11 +30,16 @@ pub(super) struct Over {
   on_left_behind: Arc<dyn Fn(Answer) + Send + Sync>,
 }
 
-/// By the number of what is asked.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OverThePage {
+  Asks(u64),
+  LeftBehind,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Led {
-  shown: Option<u64>,
-  into: Option<u64>,
+  shown: Option<OverThePage>,
+  into: Option<OverThePage>,
   times: u64,
 }
 
@@ -80,10 +85,17 @@ impl Component for Over {
     let of = of_chat.of;
     let keyboard = of.keyboard();
     let asked = page.asks().get();
-    let shown = asked.as_ref().map(|asked| asked.number);
+    let shown = match &asked {
+      Some(asked) => Some(OverThePage::Asks(asked.number)),
+      None => left_behind.is_some().then_some(OverThePage::LeftBehind),
+    };
     let is_led = keyboard.is_led_to_the_page();
     let mut led = self.led.get();
     let loses_its_box = keyboard.is_in(Part::Asks) && led.shown != shown;
+    // It can be left behind once more.
+    if shown.is_none() {
+      led.into = None;
+    }
     // What comes by itself takes the keyboard only from the page, and not in the middle of a word.
     let is_owed = shown.is_some() && led.into != shown && keyboard.is_in_any_part();
     led.shown = shown;
@@ -95,6 +107,7 @@ impl Component for Over {
     }
     self.led.set(led);
     let waits = (is_owed && led.into != shown).then(|| ctx.mount_keyed::<Waits>("waits", Rests(self.rests.clone())));
+    let asks_for_focus = if led.into == shown { led.times } else { 0 };
     let holds: Option<Element> = match (asked, left_behind) {
       (Some(asked), _) => {
         let asks = PageAsks {
@@ -102,7 +115,7 @@ impl Component for Over {
           site: asked.site,
           asks: asked.asks,
           can_be_hushed: asked.can_be_hushed,
-          asks_for_focus: if led.into == shown { led.times } else { 0 },
+          asks_for_focus,
           on_press: self.on_press.clone(),
         };
         Some(asks.into())
@@ -115,6 +128,7 @@ impl Component for Over {
         };
         let left = LeftBehind {
           project: name.into(),
+          asks_for_focus,
           on_press: self.on_left_behind.clone(),
         };
         Some(left.into())
@@ -204,6 +218,7 @@ impl Component for Waits {
 
 pub(super) struct Beside {
   desk: Desk,
+  drawn: Ref<Option<u64>>,
   on_choose: Arc<dyn Fn(u64, Option<Chosen>) + Send + Sync>,
 }
 
@@ -219,6 +234,7 @@ impl Component for Beside {
     };
     Self {
       desk: Desk::of(ctx),
+      drawn: ctx.create_ref(None),
       on_choose: Arc::new(on_choose),
     }
   }
@@ -237,13 +253,16 @@ impl Component for Beside {
       }
       return holds;
     };
-    // The keyboard can have gone while it was on its way here.
-    if !keyboard.is_with_the_page() {
-      let closes = async move { page.chooses(opened.number, None) };
-      drop(self.desk.runtime().spawn(closes));
-      return holds;
+    if self.drawn.get() != Some(opened.number) {
+      // The keyboard can have gone while it was on its way here.
+      if !keyboard.is_with_the_page() {
+        let closes = async move { page.chooses(opened.number, None) };
+        drop(self.desk.runtime().spawn(closes));
+        return holds;
+      }
+      self.drawn.set(Some(opened.number));
+      keyboard.comes_into(Part::Opened);
     }
-    keyboard.comes_into(Part::Opened);
     holds.child(browser::Opened {
       number: opened.number,
       at: opened.at,

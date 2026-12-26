@@ -129,7 +129,6 @@ impl Places {
     &self.0.entry
   }
 
-  /// From here the focus goes on to the first stop of the window.
   pub fn beginning(&self) -> &ElementRef {
     &self.0.beginning
   }
