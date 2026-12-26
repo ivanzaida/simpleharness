@@ -360,7 +360,8 @@
     "search_web": "Wants to search the web for {{query}}",
     "start": "Wants to start {{command}} in the background",
     "type": "Wants to type into {{command}}",
-    "use": "Wants to use {{tool}}"
+    "use": "Wants to use {{tool}}",
+    "use_mouse": "Wants to use your mouse and keyboard"
   },
   "usage": {
     "not_known": "{{agent}} didn’t say how much of this account is used",

@@ -145,6 +145,8 @@ fn wants(approval: &Approval) -> Told {
     } => told!("notice.read_from", resource, server),
     Need::ServerResource { server, uri: None } => told!("notice.list_resources", server),
     Need::Later { message, .. } => told!("notice.later", message),
+    Need::App { name, .. } => told!("notice.use", tool = name),
+    Need::MouseAndKeyboard { .. } => told!("notice.use_mouse"),
   }
 }
 

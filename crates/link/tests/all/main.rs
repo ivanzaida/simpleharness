@@ -6,6 +6,7 @@ mod diff;
 mod helper;
 mod messages;
 mod on_screen;
+mod programs;
 mod runner;
 mod scripts;
 mod told;

@@ -81,7 +81,7 @@ impl Open {
       },
       What::Woken(_) | What::WokenMeanwhile(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
-      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } => {}
+      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } | What::Program(_) => {}
     }
   }
 

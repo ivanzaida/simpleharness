@@ -649,6 +649,7 @@ fn tools() -> Vec<ToolSays> {
     ),
     ("schedule", json!({}), "Using `schedule`", "Used `schedule`"),
     ("helpers", json!({}), "Using `helpers`", "Used `helpers`"),
+    ("computer", json!({}), "Using `computer`", "Used `computer`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]
 }

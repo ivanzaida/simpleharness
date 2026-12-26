@@ -158,7 +158,7 @@ impl From<Entry> for Event {
       What::Ended(how) => (None, News::Ended(how)),
       What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
       What::Compacted(became) => (None, News::Compacted(became)),
-      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } => (None, News::Quiet),
+      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } | What::Program(_) => (None, News::Quiet),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {
