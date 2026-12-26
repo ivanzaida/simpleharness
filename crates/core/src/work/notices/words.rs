@@ -2,6 +2,8 @@ use jiff::{Timestamp, ZonedDateTime};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use simpleharness_link::approval::{Approval, Need, Part};
 use simpleharness_link::chat::{Listed, Question};
+use simpleharness_link::commands::Whose;
+use simpleharness_link::scripts::{Script, ScriptAsks};
 use simpleharness_link::settings::{Project, Settings};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -33,8 +35,15 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
       told!("notice.not_summed_up", agent),
       self::why(why, account, settings, now).sentence,
     ),
+    Subject::OfScript { script, title, text } => {
+      let command = command(script, project).sentence;
+      (told!("notice.from_command", command, title), text.clone())
+    }
     Subject::Asks { who, question } => {
-      let agent = &who.agent;
+      let agent = match &who.script {
+        Some(script) => &command(script, project).sentence,
+        None => &who.agent,
+      };
       match question {
         Question::Approval(approval) => (told!("notice.needs_yes", agent), wants(approval).sentence),
         Question::Choices(choices) => {
@@ -43,6 +52,19 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
         }
         Question::Plan(plan) => (told!("notice.plans", agent), plan.title.clone()),
         Question::InPage(asked) => (told!("notice.waits_in_browser", agent), asked.words.clone()),
+        Question::ToRun(to_run) => {
+          let why = match to_run.since {
+            Some(_) => told!("notice.command_changed"),
+            None => told!("notice.command_first_run"),
+          };
+          (told!("notice.needs_yes", agent), why.sentence)
+        }
+        Question::OfScript(asks) => {
+          let (ScriptAsks::Words { question, .. }
+          | ScriptAsks::Choice { question, .. }
+          | ScriptAsks::Confirm { question, .. }) = asks;
+          (told!("notice.asks", agent), question.clone())
+        }
       }
     }
   };
@@ -51,6 +73,15 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
     what: short(&what.sentence),
     of: short(&of.sentence),
     words: Some(short(&words)).filter(|words| !words.is_empty()),
+  }
+}
+
+/// None may look like the app itself, whatever it says.
+fn command(script: &Script, project: &str) -> Told {
+  let name = &script.name;
+  match script.whose {
+    Whose::Person => told!("notice.command_of_person", name),
+    Whose::Project | Whose::Above(_) => told!("notice.command_of_project", name, project),
   }
 }
 
@@ -223,6 +254,7 @@ mod tests {
       agent: agent.into(),
       helper_of: None,
       helper: None,
+      script: None,
     };
     of("Last CSV row missing", &Subject::Asks { who, question })
   }

@@ -3,6 +3,7 @@ use std::mem;
 
 use simpleharness_link::chat::{ChatId, Compacted, Now, Question, What};
 use simpleharness_link::question::Who;
+use simpleharness_link::scripts::{Script, ScriptNews};
 use simpleharness_link::settings::Notify;
 use simpleharness_link::turn::{Ended, Failure, Step};
 
@@ -34,12 +35,17 @@ pub enum Subject {
     account: String,
     why: Failure,
   },
+  OfScript {
+    script: Script,
+    title: String,
+    text: String,
+  },
 }
 
 impl Subject {
   fn about(&self) -> About {
     match self {
-      Self::Done { .. } => About::Done,
+      Self::Done { .. } | Self::OfScript { .. } => About::Done,
       Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } => About::Needs,
     }
   }
@@ -66,6 +72,7 @@ struct Own {
   /// Until it is sure that nothing follows at once.
   over: Option<Subject>,
   shown: Shown,
+  scripts: HashMap<u64, Script>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -193,6 +200,23 @@ impl Own {
           why: why.clone(),
         });
       }
+      What::Runs { name, whose, .. } => {
+        let (name, whose) = (name.clone(), whose.clone());
+        let run = entry.number;
+        self.scripts.insert(run, Script { run, name, whose });
+      }
+      What::OfScript { run, what } => match what {
+        ScriptNews::Notice { title, text } if is_told(About::Done) => {
+          let says = Subject::OfScript {
+            script: self.scripts.get(run)?.clone(),
+            title: title.clone(),
+            text: text.clone(),
+          };
+          return Some(self.shows(chat, Shown::End, says));
+        }
+        ScriptNews::Ended(_) => _ = self.scripts.remove(run),
+        _ => {}
+      },
       _ => {}
     }
     None
@@ -295,6 +319,7 @@ mod tests {
       agent: "Codex".into(),
       helper_of: None,
       helper: None,
+      script: None,
     }
   }
 

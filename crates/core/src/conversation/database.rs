@@ -6,6 +6,7 @@ use serde::Serialize;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Compacted, Entry, Listed, Now, Outcome, Picture, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use simpleharness_link::visible::seen;
 
@@ -14,6 +15,7 @@ use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
 use super::later::{self, Plan};
 use super::pieces;
+use super::scripts;
 use super::turns::{self, Turn};
 use super::waiting::{self, Slot, ToSave};
 use super::woken;
@@ -249,7 +251,7 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   for entry in &batch.entries {
     insert(change, batch.chat, entry)?;
     // The person finds a chat by their own words.
-    if let What::Said(text) = &entry.what
+    if let What::Said(text) | What::Runs { text, .. } = &entry.what
       && entry.planned_by.is_none()
     {
       let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
@@ -599,7 +601,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     .collect::<Result<_, _>>()?;
   for (chat, open) in chats {
     let (mut last, mut heard, mut turn) = (open, now, None);
-    let (mut questions, mut helpers) = (BTreeSet::new(), BTreeMap::new());
+    let (mut questions, mut helpers, mut runs) = (BTreeSet::new(), BTreeMap::new(), BTreeSet::new());
     walk(change, chat, open.saturating_sub(1), |number, _, entry| {
       last = number;
       let Some(entry) = entry else { return true };
@@ -611,6 +613,11 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
         What::Asked { .. } => {
           questions.insert(number);
         }
+        What::Runs { .. } => _ = runs.insert(number),
+        What::OfScript {
+          run,
+          what: ScriptNews::Ended(_),
+        } => _ = runs.remove(&run),
         What::Answered { question, .. } | What::Withdrawn { question } => {
           questions.remove(&question);
         }
@@ -649,6 +656,10 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       let what = HelperNews::Ended(Ended::Interrupted);
       (heard, What::Helped(Helped { helper, what }))
     });
+    let runs = runs.into_iter().map(|run| What::OfScript {
+      run,
+      what: ScriptNews::Ended(ScriptEnded::Interrupted),
+    });
     let given = given.into_iter().map(|letter| {
       let planned_by = letter.planned_by();
       let what = What::SaidMeanwhile(letter.text);
@@ -658,6 +669,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
     let with_time = |what| (heard, what, Vec::new(), None);
     let before_helpers = calls.chain(questions).chain(woken).map(with_time).chain(given);
     let ends = before_helpers.chain(helpers.map(alone)).chain(turn.map(with_time));
+    let ends = ends.chain(runs.map(with_time));
     for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
       let entry = Entry {
         number,
@@ -672,6 +684,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
   }
   change.execute("UPDATE chats SET open = NULL", [])?;
   change.execute("DELETE FROM chat_notes", [])?;
+  scripts::forget_what_waits(change)?;
   Ok(base)
 }
 

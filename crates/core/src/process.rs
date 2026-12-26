@@ -5,6 +5,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::ptr;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use process_wrap::tokio::{ChildWrapper, CommandWrap, CommandWrapper, CreationFlags, JobObject, KillOnDrop};
@@ -20,7 +21,7 @@ use windows_sys::Win32::System::JobObjects::{
   AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
-use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetThreadPriority, THREAD_PRIORITY_IDLE};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// In units of UTF-16. Windows starts no program in a longer one, as measured on Windows 11.
@@ -328,6 +329,13 @@ pub fn leave_no_crash_report() {
 pub fn show_no_box() {
   const SEM_FAILCRITICALERRORS: u32 = 1;
   add_to_the_error_mode(SEM_FAILCRITICALERRORS);
+}
+
+pub(crate) fn let_others_go_first(thread: &JoinHandle<()>) {
+  // SAFETY: the handle is open for as long as `thread` is there.
+  if unsafe { SetThreadPriority(thread.as_raw_handle(), THREAD_PRIORITY_IDLE) } == 0 {
+    tracing::warn!(error = %io::Error::last_os_error(), "a thread that nobody waits for keeps its place");
+  }
 }
 
 fn add_to_the_error_mode(flag: u32) {

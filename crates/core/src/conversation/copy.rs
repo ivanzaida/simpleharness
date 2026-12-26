@@ -4,6 +4,7 @@ use rusqlite::{Connection, Transaction, params};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Changed, ChatId, Entry, Listed, Message, Outcome, What};
 use simpleharness_link::messages::Until;
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 
 use super::back::Said;
@@ -53,7 +54,11 @@ pub(super) fn begin_from(
     chat: old,
     title: chat.title,
   };
-  let ends = stopped.chain((copied.last > 0).then_some(from));
+  let runs = copied.runs.iter().map(|run| What::OfScript {
+    run: *run,
+    what: ScriptNews::Ended(ScriptEnded::Stopped),
+  });
+  let ends = stopped.chain(runs).chain((copied.last > 0).then_some(from));
   let mut next = copied.last + 1;
   for what in ends {
     let entry = Entry {
@@ -81,7 +86,9 @@ fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::
   raw(look, chat, number.saturating_sub(1), |at, entry| {
     let kind = Kind::of(entry);
     let is_of_a_reply = match kind {
-      Kind::Said | Kind::Woken | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => false,
+      Kind::Said | Kind::SentBy | Kind::Woken | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => false,
+      // It is beside the reply, but going on until it is over would take in what comes behind the reply.
+      Kind::Runs | Kind::OfScript { .. } if !found => false,
       Kind::Begun => !found,
       _ => true,
     };
@@ -109,6 +116,7 @@ struct Copied {
   /// If two chats had the same session, each agent would know what is said in the other, and lose it with the other.
   sessions: Vec<u64>,
   open: BTreeSet<u32>,
+  runs: BTreeSet<u64>,
   pictures: BTreeSet<String>,
   files_in_small_letters: HashSet<String>,
   outcome: Option<Outcome>,
@@ -155,6 +163,8 @@ impl Copied {
       Kind::Session | Kind::Helped(_, kind::Helped::Session) => self.sessions.push(number),
       Kind::Helped(helper, kind::Helped::Begun) => _ = self.open.insert(helper),
       Kind::Helped(helper, kind::Helped::Ended) => _ = self.open.remove(&helper),
+      Kind::Runs => _ = self.runs.insert(number),
+      Kind::OfScript { run, ends: true } => _ = self.runs.remove(&run),
       Kind::Changed => {
         for Edited { path, from, .. } in changed(entry) {
           let names = [Some(path), from].into_iter().flatten();
