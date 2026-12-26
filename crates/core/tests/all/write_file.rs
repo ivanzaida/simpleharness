@@ -101,6 +101,19 @@ async fn write_file_with_the_same_content_changes_nothing() {
   assert_eq!(project.log().len(), 2);
 }
 
+#[tokio::test]
+async fn write_file_with_the_same_content_logs_ordinary_text() {
+  let text = "The `.env` holds keys.\n";
+  let project = project(&[("a.txt", text)]);
+  succeeds(project.read("a.txt").await);
+  let answer = succeeds(write(&project, "a.txt", text).await);
+  assert_eq!(answer, "`a.txt` already has exactly this text. Nothing was changed.");
+  let log = project.log();
+  assert_eq!(log.len(), 2);
+  assert_eq!(log[1].arguments, json!({"path": "a.txt", "content": text}));
+  assert_eq!(log[1].answer, answer);
+}
+
 /// Our paths begin with `\\?\`, and with that Windows would make all of them.
 pub const NOT_FOR_WINDOWS: [(&str, &str); 10] = [
   ("b.txt.", "the name `b.txt.` ends with a dot or a space"),
