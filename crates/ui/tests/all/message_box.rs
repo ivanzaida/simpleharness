@@ -609,6 +609,42 @@ fn message_box_goes_on_in_the_text_when_the_clock_goes() {
 }
 
 #[test]
+fn message_box_goes_on_in_the_text_when_the_clock_was_dimmed_under_its_menu() {
+  for by_key in [false, true] {
+    for is_at_another in [false, true] {
+      let draft = Draft::new("Look at the log.", 0);
+      let mut screen = draft.screen();
+      let presses = |screen: &mut Screen, id: &str| {
+        while by_key && screen.focus().as_deref() != Some(id) {
+          screen.key("Down");
+        }
+        match by_key {
+          true => screen.key("Enter"),
+          false => screen.click(id),
+        }
+        screen.settle();
+      };
+      screen.click("message-text");
+      while by_key && screen.focus().as_deref() != Some("message-later") {
+        screen.key("Tab");
+      }
+      presses(&mut screen, "message-later");
+      if is_at_another {
+        presses(&mut screen, "message-later-another");
+      }
+      draft.state.set(State::CannotSend);
+      screen.settle();
+      assert!(screen.is_there("message-later-menu"));
+      screen.key("Esc");
+      screen.settle();
+      let how = format!("by a key: {by_key}, at another time: {is_at_another}");
+      assert!(!screen.is_there("message-later-menu"), "{how}");
+      assert_eq!(screen.focus().as_deref(), Some("message-text"), "{how}");
+    }
+  }
+}
+
+#[test]
 fn message_box_has_stop_alone_until_something_is_in_it() {
   let _alone = alone();
   let draft = Draft::new("", 0);
