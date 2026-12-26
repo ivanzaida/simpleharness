@@ -255,6 +255,53 @@ fn instructions_follow_the_mode_and_tell_a_helper_what_it_is() {
 }
 
 #[test]
+fn instructions_say_to_write_what_you_can_and_that_a_command_asks_the_user() {
+  let place = Place::new(&[]);
+  let folder = place.path("repo/packages/app");
+  let told = |mode, helper, tools: &[String], only_reads| {
+    instructions::write(&About {
+      mode,
+      helper,
+      tools,
+      only_reads,
+      ..about(&folder)
+    })
+  };
+  let writes = "What you can answer by writing, write: run no command only to count, format or check what you wrote \
+                yourself, unless the user wants it exact.";
+  let asks = "A command asks the user first.";
+  let commands = ["read_file", "run_command"].map(String::from);
+  let reads = ["read_file"].map(String::from);
+  let none: [String; 0] = [];
+  for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
+    for helper in [false, true] {
+      for tools in [&commands[..], &reads[..], &none[..]] {
+        let prompt = told(mode, helper, tools, false);
+        assert!(
+          prompt.contains(writes),
+          "{mode:?}, helper={helper}, {tools:?}: {prompt}"
+        );
+        let asking = matches!(mode, Mode::Read | Mode::Write) && tools.iter().any(|tool| tool == "run_command");
+        assert_eq!(
+          prompt.contains(asks),
+          asking,
+          "{mode:?}, helper={helper}, {tools:?}: {prompt}"
+        );
+        if mode == Mode::Autopilot {
+          assert!(
+            !prompt.contains("the user is asked") && !prompt.contains(asks),
+            "{prompt}"
+          );
+        }
+      }
+    }
+  }
+  let only_reads = told(Mode::Write, true, &commands, true);
+  assert!(only_reads.contains(writes), "{only_reads}");
+  assert!(!only_reads.contains(asks), "{only_reads}");
+}
+
+#[test]
 fn instructions_ask_for_a_plan_before_a_change_only_in_workspace_read() {
   let place = Place::new(&[]);
   let folder = place.path("repo/packages/app");
