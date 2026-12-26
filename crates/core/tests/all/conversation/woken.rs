@@ -4,7 +4,7 @@ use simpleharness_core::secret::Secret;
 use simpleharness_link::chat::Goes;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::task::{Task, TaskState};
-use simpleharness_link::woken::{Held, OfTask, TaskEnd};
+use simpleharness_link::woken::{Became, Held, OfTask, TaskEnd};
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, number, said};
@@ -27,6 +27,7 @@ fn who(agent: &str) -> Who {
     agent: agent.into(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 
@@ -59,7 +60,7 @@ fn tasks(what: &What) -> Option<(&'static str, Vec<u32>)> {
     What::WokenMeanwhile(all) => ("woken meanwhile", all),
     _ => return None,
   };
-  Some((name, all.iter().map(|of| of.task).collect()))
+  Some((name, all.iter().filter_map(Became::task).map(|of| of.task).collect()))
 }
 
 pub(super) fn kinds(entries: &[Entry]) -> Vec<String> {
@@ -75,7 +76,8 @@ pub(super) fn kinds(entries: &[Entry]) -> Vec<String> {
 
 pub(super) async fn until_untold(shown: &mut Shown, all: &[(u32, Option<Held>)]) {
   let is_so = |shown: &Shown| {
-    let untold = shown.untold.iter().map(|untold| (untold.of.task, untold.held.clone()));
+    let untold = shown.untold.iter();
+    let untold = untold.map(|untold| (untold.of.task().unwrap().task, untold.held.clone()));
     shown.waiting.is_some() && untold.eq(all.iter().cloned())
   };
   shown.until(is_so).await;
@@ -141,7 +143,7 @@ async fn woken_agent_reads_of_all_that_has_ended_in_one_turn() {
   else {
     panic!("{:?}", shown.entries)
   };
-  assert_eq!(told[..], all);
+  assert_eq!(told[..], all.map(Became::from));
   assert_eq!(agent.sessions(), [None, Some("a".into())]);
   let turn = agent.turns().pop().unwrap();
   assert!(turn.prompt.starts_with(FROM_APP), "{}", turn.prompt);
@@ -457,7 +459,7 @@ async fn woken_is_nobody_who_has_read_it_or_whose_task_was_stopped() {
   };
   tells(&chat, "Codex", &both);
   until_untold(&mut shown, &[(2, None), (4, None)]).await;
-  let of = &shown.untold[1].of;
+  let of = shown.untold[1].of.task().unwrap();
   assert_eq!((of.lines.len(), of.more_lines, &*of.printed), (20, 10, "all"));
   assert!(of.ended.is_some());
   in_time(chat.stop()).await;
@@ -497,7 +499,7 @@ async fn woken_agent_reads_of_an_end_and_of_a_line_that_came_after_it() {
     lines: vec!["Listening on 8080".into()],
     ..ended
   };
-  assert_eq!(shown.untold[0].of, both);
+  assert_eq!(shown.untold[0].of, Became::from(both.clone()));
   played.sends(read("1")).await;
   let all = played.takes().await;
   assert_eq!(all.len(), 1, "{all:?}");
@@ -516,7 +518,7 @@ async fn woken_agent_reads_of_an_end_and_of_a_line_that_came_after_it() {
     What::WokenMeanwhile(all) => Some(all.clone()),
     _ => None,
   });
-  assert_eq!(entered, Some(vec![both]));
+  assert_eq!(entered, Some(vec![both.into()]));
 }
 
 #[tokio::test]
@@ -545,7 +547,7 @@ async fn woken_agent_is_untold_again_of_an_end_and_of_lines_in_their_order() {
     lines: vec!["error 1".into(), "error 2".into()],
     ..ended
   };
-  assert_eq!(shown.untold[0].of, all);
+  assert_eq!(shown.untold[0].of, all.into());
 }
 
 #[tokio::test]

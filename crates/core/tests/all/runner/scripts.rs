@@ -1,0 +1,573 @@
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use simpleharness_core::work::Means;
+use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
+use simpleharness_link::commands::{Command, Whose};
+use simpleharness_link::later::{First, When};
+use simpleharness_link::messages::{Ask, Reply, Until};
+use simpleharness_link::question::Who;
+use simpleharness_link::scripts::{
+  Allows, FaultKind, ForWindow, InFolder, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptFolder, ScriptNews, Want,
+};
+use simpleharness_link::serve::Service;
+use simpleharness_link::settings::Change;
+use simpleharness_link::turn::Image;
+
+use super::near::{Near, near, near_in, until};
+use super::screen::{Screen, is_a_sentence, with};
+use super::waiting::{Desk, Seats, Set, set};
+use super::{means, project};
+use crate::support::project::junction;
+
+const COMMANDS: &str = ".simpleharness/commands";
+
+fn write(folder: &Path, name: &str, text: &str) {
+  let file = folder.join(COMMANDS).join(format!("{name}.js"));
+  fs::create_dir_all(file.parent().unwrap()).unwrap();
+  fs::write(file, text).unwrap();
+}
+
+pub async fn command(screen: &Screen, project: &str, name: &str) -> Command {
+  let Ok(Reply::Commands(offered)) = screen.ask(Ask::Commands(project.into())).await else {
+    panic!("no commands")
+  };
+  let offered = offered.into_iter().find(|one| one.name == name && one.is_script);
+  let offered = offered.unwrap_or_else(|| panic!("no {name}"));
+  Command::Script {
+    name: offered.name,
+    file: offered.file,
+  }
+}
+
+pub async fn starts(screen: &Screen, set: &(ChatId, String, String), text: &str) {
+  let (chat, account, project) = set;
+  let name = text[1..].split_whitespace().next().unwrap();
+  let message = Message {
+    text: text.into(),
+    images: Vec::new(),
+    command: Some(command(screen, project, name).await),
+  };
+  screen
+    .done(Ask::Say {
+      chat: *chat,
+      message,
+      with: with(account),
+      place: None,
+    })
+    .await;
+}
+
+fn open_question(screen: &Screen, chat: ChatId) -> Option<(u64, Who, Question)> {
+  let mut open = None;
+  for entry in &screen.open[&chat].entries {
+    match &entry.what {
+      What::Asked { who, question } => open = Some((entry.number, who.clone(), question.clone())),
+      What::Answered { .. } | What::Withdrawn { .. } => open = None,
+      _ => {}
+    }
+  }
+  open
+}
+
+async fn asked(screen: &mut Screen, chat: ChatId) -> (u64, Who, Question) {
+  screen.until(|screen| open_question(screen, chat).is_some()).await;
+  open_question(screen, chat).unwrap()
+}
+
+pub async fn answers(screen: &mut Screen, chat: ChatId, reply: Answer) -> (Who, Question) {
+  let (question, who, asked) = asked(screen, chat).await;
+  screen.done(Ask::Answer { chat, question, reply }).await;
+  screen
+    .until(|screen| open_question(screen, chat).is_none_or(|(number, ..)| number != question))
+    .await;
+  (who, asked)
+}
+
+fn news(screen: &Screen, chat: ChatId) -> Vec<ScriptNews> {
+  let entries = screen.open[&chat].entries.iter();
+  let news = entries.filter_map(|entry| match &entry.what {
+    What::OfScript { what, .. } => Some(what.clone()),
+    _ => None,
+  });
+  news.collect()
+}
+
+pub fn ends(screen: &Screen, chat: ChatId) -> Vec<ScriptEnded> {
+  let news = news(screen, chat).into_iter().filter_map(|news| match news {
+    ScriptNews::Ended(ended) => Some(ended),
+    _ => None,
+  });
+  news.collect()
+}
+
+pub fn shown(screen: &Screen, chat: ChatId) -> Vec<String> {
+  let news = news(screen, chat).into_iter().filter_map(|news| match news {
+    ScriptNews::Shows(text) => Some(text),
+    _ => None,
+  });
+  news.collect()
+}
+
+pub async fn until_ended(screen: &mut Screen, chat: ChatId, runs: usize) {
+  screen.until(|screen| ends(screen, chat).len() >= runs).await;
+}
+
+#[test]
+fn runner_asks_every_window_before_a_command_runs_and_hears_the_first() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let folder = super::project(&near.folder);
+    let text = "import { chat, show } from 'app';\nexport const manifest = { api: 1, description: 'Allowed by \
+                simpleharness', uses: { chat: 'read' } };\nexport default () => show(chat.mode);";
+    write(&folder, "tidy", text);
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    let set = (chat, account, project);
+    starts(&one, &set, "/tidy").await;
+    let (question, who, wants) = asked(&mut one, chat).await;
+    let (same, ..) = asked(&mut other, chat).await;
+    assert_eq!(question, same);
+    let script = who.script.unwrap();
+    assert_eq!(
+      (&*who.agent, &*script.name, script.whose),
+      ("/tidy", "tidy", Whose::Project)
+    );
+    let Question::ToRun(to_run) = wants else {
+      panic!("{wants:?}")
+    };
+    assert_eq!(to_run.wants, [Want::ReadChat]);
+    let with_the_question = format!("{:?} {:?} {:?}", to_run.file, to_run.wants, to_run.since);
+    assert!(!with_the_question.contains("Allowed by"), "{with_the_question}");
+    one.until(|one| one.now(chat) == Some(Now::Waiting)).await;
+
+    let reply = |allows| Ask::Answer {
+      chat,
+      question,
+      reply: Answer::ToRun(allows),
+    };
+    one.done(reply(Allows::Once)).await;
+    let late = other.refused(reply(Allows::No)).await;
+    is_a_sentence(&late);
+    for screen in [&mut one, &mut other] {
+      until_ended(screen, chat, 1).await;
+      assert_eq!(
+        (ends(screen, chat), shown(screen, chat)),
+        (vec![ScriptEnded::Done], vec!["write".into()])
+      );
+      screen.until(|screen| screen.now(chat) == Some(Now::Idle)).await;
+    }
+  });
+  assert!(desk.prompts().is_empty());
+}
+
+#[test]
+fn runner_brings_a_command_and_the_person_together_in_a_window() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let text = "import { chat, chats, show, you } from 'app';
+      export const manifest = { api: 1, uses: { chats: 'open' } };
+      export default async () => {
+        show(await you.choose('Which\\u202e version?', ['patch', 'minor']));
+        show(await you.choose('Which one?', ['a']));
+        show(await you.ask('Name?', { placeholder: 'Ada' }));
+        show([await you.confirm('Tag it?', { yes: 'Tag it' }), await you.confirm('Sure?')]);
+        you.tell('A line');
+        you.notify('Done', 'All of it');
+        chat.fill('Look at it');
+        await chats.open('And at that');
+      };";
+    write(&super::project(&near.folder), "ask", text);
+    let elsewhere = Screen::following(near).await;
+    elsewhere.done(Ask::LooksAt(None)).await;
+    one.done(Ask::LooksAt(Some(chat))).await;
+    starts(&one, &(chat, account, project.clone()), "/ask").await;
+    answers(&mut one, chat, Answer::ToRun(Allows::UntilItChanges)).await;
+
+    let (question, _, choice) = asked(&mut one, chat).await;
+    let Question::OfScript(ScriptAsks::Choice {
+      question: words,
+      options,
+    }) = choice
+    else {
+      panic!("{choice:?}")
+    };
+    assert_eq!((&*words, options.len()), ("Which\\u{202E} version?", 2));
+    for wrong in [
+      ScriptAnswer::Chosen(2),
+      ScriptAnswer::Words("major".into()),
+      ScriptAnswer::Confirmed(true),
+    ] {
+      let reply = Answer::OfScript(wrong);
+      is_a_sentence(&one.refused(Ask::Answer { chat, question, reply }).await);
+    }
+    for reply in [
+      Answer::OfScript(ScriptAnswer::Chosen(1)),
+      Answer::Dropped,
+      Answer::OfScript(ScriptAnswer::Words("Grace".into())),
+      Answer::OfScript(ScriptAnswer::Confirmed(true)),
+      Answer::Dropped,
+    ] {
+      let (who, _) = answers(&mut one, chat, reply).await;
+      assert_eq!(who.script.unwrap().name, "ask");
+    }
+    until_ended(&mut one, chat, 1).await;
+    assert_eq!(ends(&one, chat), [ScriptEnded::Done]);
+    assert_eq!(
+      shown(&one, chat),
+      ["minor", "null", "Grace", "[\n  true,\n  false\n]", "A line"]
+    );
+    let notice = ScriptNews::Notice {
+      title: "Done".into(),
+      text: "All of it".into(),
+    };
+    assert!(news(&one, chat).contains(&notice));
+    one.until(|one| one.from_scripts.len() == 2).await;
+    let script = Script {
+      run: one.from_scripts[0].1.run,
+      name: "ask".into(),
+      whose: Whose::Project,
+    };
+    let open = ForWindow::OpenChat {
+      project,
+      text: "And at that".into(),
+    };
+    let expected = [
+      (chat, script.clone(), ForWindow::Fill("Look at it".into())),
+      (chat, script, open),
+    ];
+    assert_eq!(one.from_scripts, expected);
+    elsewhere.done(Ask::LooksAt(None)).await;
+    assert!(elsewhere.from_scripts.is_empty());
+  });
+  assert!(desk.prompts().is_empty(), "nothing of it goes to an agent");
+}
+
+#[test]
+fn runner_tells_a_command_that_no_window_is_there() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let text = "import { chat, show, you } from 'app';
+      export const manifest = { api: 1, uses: { chat: 'send' } };
+      export default async () => {
+        await chat.send('Work.');
+        for (const attempt of [() => you.tell('a'), () => you.ask('b'), () => you.notify('c'), () => chat.fill('d')])
+          try { await attempt(); show('done'); } catch (error) { show(error.code); }
+        you.tell('It is done');
+      };";
+    write(&super::project(&near.folder), "ask", text);
+    starts(&one, &(chat, account, project), "/ask").await;
+    answers(&mut one, chat, Answer::ToRun(Allows::Once)).await;
+    until(|| desk.prompts().len() == 1).await;
+    drop(one);
+    // The runner stays for as long as the command runs, and that is until nobody hears it.
+    desk.ends(1);
+    until(|| !near.work.works()).await;
+    let mut next = Screen::following(near).await;
+    next.open(chat).await;
+    until_ended(&mut next, chat, 1).await;
+    assert_eq!(shown(&next, chat), ["offline"; 4]);
+    let [ScriptEnded::Failed(fault)] = &ends(&next, chat)[..] else {
+      panic!("{:?}", ends(&next, chat))
+    };
+    assert_eq!((&fault.kind, fault.line), (&FaultKind::Offline, Some(7)));
+  });
+}
+
+#[test]
+fn runner_stops_a_command_with_its_chat() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    write(
+      &super::project(&near.folder),
+      "spin",
+      "export default () => { while (true); };",
+    );
+    let set = (chat, account, project);
+    let is_begun = |count: usize| {
+      move |screen: &Screen| {
+        let starts = news(screen, chat)
+          .into_iter()
+          .filter(|news| *news == ScriptNews::Starts);
+        starts.count() == count
+      }
+    };
+    for (count, stop) in [Ask::Stop(chat), Ask::StopAll].into_iter().enumerate() {
+      starts(&one, &set, "/spin").await;
+      if count == 0 {
+        answers(&mut one, chat, Answer::ToRun(Allows::UntilItChanges)).await;
+      }
+      one.until(is_begun(count + 1)).await;
+      one.until(|one| one.now(chat) == Some(Now::Working)).await;
+      one.done(stop).await;
+      until_ended(&mut one, chat, count + 1).await;
+      assert_eq!(ends(&one, chat)[count], ScriptEnded::Stopped);
+      until(|| !near.work.works()).await;
+    }
+    one.done(Ask::KeepWorking).await;
+    starts(&one, &set, "/spin").await;
+    one.until(is_begun(3)).await;
+    let until = Until::BeforeMessage(one.open[&chat].entries[0].number);
+    assert!(matches!(
+      one.ask(Ask::BeginFrom { chat, until }).await,
+      Ok(Reply::BegunFrom { .. })
+    ));
+    one.done(Ask::Delete(chat)).await;
+    until_it_rests(near).await;
+  });
+}
+
+async fn until_it_rests(near: &Near) {
+  until(|| !near.work.works()).await;
+}
+
+#[test]
+fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    write(&super::project(&near.folder), "tidy", "export default () => {};");
+    let message = Message {
+      text: "/tidy".into(),
+      images: Vec::new(),
+      command: Some(command(&one, &project, "tidy").await),
+    };
+    let picture = Image {
+      media_type: "image/png".into(),
+      bytes: [0].as_slice().into(),
+    };
+    let when = When {
+      first: First::InMinutes(60),
+      every: None,
+    };
+    let with = || with(&account);
+    for (ask, why) in [
+      (
+        Ask::Plan {
+          chat,
+          message: message.clone(),
+          with: with(),
+          when,
+        },
+        "`/tidy` cannot be sent later",
+      ),
+      (
+        Ask::SayInstead {
+          chat,
+          of: 1,
+          message: message.clone(),
+          with: with(),
+        },
+        "`/tidy` cannot take the place",
+      ),
+      (
+        Ask::Say {
+          chat,
+          message: Message {
+            images: vec![picture],
+            ..message.clone()
+          },
+          with: with(),
+          place: None,
+        },
+        "A picture cannot go with `/tidy`",
+      ),
+      (
+        Ask::Say {
+          chat,
+          message: Message {
+            text: "tidy".into(),
+            ..message
+          },
+          with: with(),
+          place: None,
+        },
+        "This message has to begin with `/tidy`",
+      ),
+    ] {
+      let refusal = one.refused(ask).await;
+      is_a_sentence(&refusal);
+      assert!(refusal.told.sentence.starts_with(why), "{refusal:?}");
+    }
+  });
+}
+
+async fn folder(screen: &Screen, project: Option<&String>) -> ScriptFolder {
+  match screen.ask(Ask::Scripts(project.cloned())).await {
+    Ok(Reply::Scripts(folder)) => folder,
+    other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+fn runner_makes_a_first_command_shows_what_is_allowed_and_takes_it_back() {
+  let desk = Desk::new();
+  let folder_of_test = tempfile::tempdir().unwrap();
+  let home = folder_of_test.path().join("home");
+  fs::create_dir(&home).unwrap();
+  let means = Means {
+    home: Some(home.clone()),
+    ..means(Arc::new(Seats(desk)))
+  };
+  near_in(folder_of_test.path(), means, async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let own = project_folder(near);
+    let set = (chat, account, project.clone());
+    for (whose, above) in [(None, &home), (Some(&project), &own)] {
+      let empty = folder(&one, whose).await;
+      assert!(empty.scripts.is_empty() && !Path::new(&empty.folder).exists());
+      let new = |name: &str| Ask::NewScript {
+        project: whose.cloned(),
+        name: name.into(),
+      };
+      let Ok(Reply::Changed(Some(file))) = one.ask(new("hello")).await else {
+        panic!("it was not made")
+      };
+      assert!(
+        Path::new(&file).is_file() && file.ends_with(r"\.simpleharness\commands\hello.js"),
+        "{file}"
+      );
+      let types = above.join(COMMANDS).join("app.d.ts");
+      assert!(fs::read_to_string(&types).unwrap().contains("declare module \"app\""));
+      for (name, why) in [
+        ("hello", "There is a command `/hello` already"),
+        ("Hello", "A command cannot be called `Hello`"),
+        ("../hello", "A command cannot be called `../hello`"),
+        ("aux", "A command cannot be called `aux`"),
+      ] {
+        let refusal = one.refused(new(name)).await;
+        is_a_sentence(&refusal);
+        assert!(refusal.told.sentence.starts_with(why), "{refusal:?}");
+      }
+      fs::write(&types, "// mine").unwrap();
+      assert!(one.ask(new("again")).await.is_ok());
+      assert_eq!(
+        fs::read_to_string(&types).unwrap(),
+        "// mine",
+        "it belongs to somebody else"
+      );
+      let folder = folder(&one, whose).await;
+      let names: Vec<_> = folder
+        .scripts
+        .iter()
+        .map(|one| (&*one.name, one.allowed.is_some()))
+        .collect();
+      assert_eq!(names, [("again", false), ("hello", false)]);
+      assert!(folder.scripts.iter().all(|one| one.why_not.is_none()), "{folder:?}");
+    }
+
+    starts(&one, &set, "/hello Ada").await;
+    let (_, asks) = answers(&mut one, chat, Answer::ToRun(Allows::UntilItChanges)).await;
+    let Question::ToRun(to_run) = asks else {
+      panic!("{asks:?}")
+    };
+    assert!(to_run.wants.is_empty(), "{to_run:?}");
+    until_ended(&mut one, chat, 1).await;
+    assert_eq!(shown(&one, chat), ["Hello Ada, this is /hello."]);
+    let hello = |folder: ScriptFolder| -> InFolder {
+      let mut scripts = folder.scripts.into_iter();
+      scripts.find(|one| one.name == "hello").unwrap()
+    };
+    let allowed = async |one: &Screen, project| {
+      let hello = hello(folder(one, project).await);
+      (hello.allowed, hello.asks_again)
+    };
+    assert_eq!(allowed(&one, Some(&project)).await, (Some(Vec::new()), false));
+    assert_eq!(allowed(&one, None).await, (None, false), "that is another one");
+    let file = own.join(COMMANDS).join("hello.js");
+    let first = fs::read_to_string(&file).unwrap();
+    for changed in [format!("{first}\n"), "export default (".into()] {
+      fs::write(&file, changed).unwrap();
+      assert_eq!(allowed(&one, Some(&project)).await, (Some(Vec::new()), true));
+    }
+    fs::write(&file, first).unwrap();
+    assert!(!allowed(&one, Some(&project)).await.1);
+
+    let take_back = Ask::TakeBackScript {
+      project: Some(project.clone()),
+      name: "hello".into(),
+    };
+    for back in [take_back, Ask::Change(Change::RemoveProject(project.clone()))] {
+      one.ask(back).await.unwrap();
+      one.change(Change::AddProject(own.to_str().unwrap().into())).await;
+      assert_eq!(hello(folder(&one, Some(&project)).await).allowed, None);
+      let runs = ends(&one, chat).len();
+      starts(&one, &set, "/hello Ada").await;
+      answers(&mut one, chat, Answer::ToRun(Allows::UntilItChanges)).await;
+      until_ended(&mut one, chat, runs + 1).await;
+    }
+    fs::remove_file(own.join(COMMANDS).join("hello.js")).unwrap();
+    let gone = hello(folder(&one, Some(&project)).await);
+    assert!(
+      gone.why_not.is_some() && gone.allowed.is_some() && gone.asks_again,
+      "it can still be taken back: {gone:?}"
+    );
+  });
+}
+
+fn project_folder(near: &Near) -> std::path::PathBuf {
+  project(&near.folder)
+}
+
+#[test]
+fn runner_writes_no_command_through_a_link() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set { one, project, .. } = set(near).await;
+    let elsewhere = near.folder.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    junction(&project_folder(near).join(".simpleharness"), &elsewhere);
+    let new = Ask::NewScript {
+      project: Some(project),
+      name: "hello".into(),
+    };
+    let refusal = one.refused(new).await;
+    is_a_sentence(&refusal);
+    assert!(
+      refusal.told.sentence.contains("is a link to another folder"),
+      "{refusal:?}"
+    );
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+  });
+}

@@ -37,6 +37,7 @@ fn heading(on_press: Arc<dyn Fn(Press) + Send + Sync>) -> Heading {
     title: "Changes".to_owned(),
     note: Some("2 files".to_owned()),
     lines: None,
+    adds: None,
     pin: Pin::Off,
     is_large: false,
     on_press,

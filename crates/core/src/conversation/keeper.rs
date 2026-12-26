@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::future::pending;
+use std::iter;
 use std::sync::{Arc, Weak};
 
 use futures_util::StreamExt;
@@ -17,7 +18,7 @@ use super::changes::{self, COUNTING};
 use super::compacting::{Compacts, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
-use super::shared::{Instead, New, Shared, Waiting, WithFiles};
+use super::shared::{Asker, Instead, New, Shared, Waiting, WithFiles};
 use super::{Answerer, ChatError, Reason, plan_first};
 use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
 use crate::commands::SoFar;
@@ -274,7 +275,7 @@ impl Keeper {
         self.next_news = Some(helped);
         return Some(call);
       }
-      self.shared.append(What::Helped(helped));
+      self.shared.append_helped(helped);
     }
     None
   }
@@ -529,13 +530,13 @@ impl Keeper {
     while let Ok(news) = self.changes.try_recv() {
       self.tell_change(news).await;
     }
-    // Whoever asked in this turn no longer has to know. A question that is dropped means no.
-    while self.questions.try_recv().is_ok() {}
+    // Whoever asked in this turn no longer has to know, but a helper can go on. A question that is dropped means no.
+    let asked: Vec<_> = iter::from_fn(|| self.questions.try_recv().ok()).collect();
     self.shared.change(|state| {
       session.into_iter().for_each(|session| state.remember(session));
       state.end(ended);
     });
-    self.waiting.clear();
+    asked.into_iter().for_each(|question| self.ask(question));
   }
 
   fn ask(&mut self, question: Question) {
@@ -558,6 +559,15 @@ impl Keeper {
         let shown = shown::Question::InPage(asked.what.clone());
         self.wait(asked, shown, Waiting::InPage);
       }
+      Question::ToRun(asked) => {
+        let shown = shown::Question::ToRun(asked.what.clone());
+        self.wait(asked, shown, Waiting::ToRun);
+      }
+      Question::OfScript(asked) => {
+        let asks = asked.what.clone();
+        let shown = shown::Question::OfScript(asks.clone());
+        self.wait(asked, shown, |answer| Waiting::OfScript(asks, answer));
+      }
     }
   }
 
@@ -570,10 +580,11 @@ impl Keeper {
     let (answer, answered) = oneshot::channel();
     let who = asked.who.clone();
     let number = self.shared.change(|state| {
+      let asker = Asker::of(&who);
       let new = What::Asked { who, question }.into();
-      state.turn.is_some().then(|| state.ask(new, waiting(answer)))
+      state.is_at_work(asker).then(|| state.ask(asker, new, waiting(answer)))
     });
-    // It is from a turn that was stopped, and dropped here.
+    // It is from a turn or a run that was stopped, and dropped here.
     let Some(number) = number else { return };
     let shared = self.shared.clone();
     self.waiting.push(Box::pin(async move {

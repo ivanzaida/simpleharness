@@ -1,5 +1,6 @@
 mod drops;
 mod naming;
+mod slash;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +23,9 @@ use simpleharness_link::later::{Times, When};
 use simpleharness_link::visible::written_out;
 
 pub use self::drops::Drops;
-use self::naming::{Naming, names_in_blue};
+use self::naming::Naming;
+use self::slash::Counted;
+pub use self::slash::{Commands, Counts, Edit, How, Slash};
 use crate::clock::Clock;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::file_menu::Names;
@@ -169,6 +172,8 @@ fn says_something(text: &str) -> bool {
   !text.trim().is_empty()
 }
 
+type Goes = Arc<dyn Fn() + Send + Sync>;
+
 struct Whole {
   keys: Keys,
   focus: FocusHandle,
@@ -228,6 +233,12 @@ impl Component for Whole {
       number: message.focus.clone(),
       field: self.field.clone(),
     };
+    let goes = self.goes(&message);
+    self.naming.enters_if_nothing_is_found(goes.clone());
+    // With another command the text gets its colours anew.
+    if let Some(counted) = self.naming.counted(&message.text) {
+      counted.with(|_| ());
+    }
     let edge_shade = match self.drops.are_over(&message) {
       true => Shade::Focus,
       false => Shade::Line,
@@ -252,7 +263,7 @@ impl Component for Whole {
       .on_key_down(self.stops_editing(&message))
       .with_children(self.editing(ctx, &message))
       .with_children(self.pictures(&message))
-      .child(self.words(ctx, &message, &name))
+      .child(self.words(ctx, &message, &name, goes))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks))
       .with_children(message.can_name_files().then(|| self.naming.menu(&message.text)));
@@ -361,7 +372,7 @@ impl Whole {
     Some(above)
   }
 
-  fn words(&self, ctx: &Ctx, message: &MessageBox, name: &Arc<str>) -> Column {
+  fn words(&self, ctx: &Ctx, message: &MessageBox, name: &Arc<str>, goes: Goes) -> Column {
     let is_locked = message.is_locked();
     let above = match message.pictures.is_empty() {
       true => message.above_content(),
@@ -373,6 +384,7 @@ impl Whole {
       ..look.typography_style(Type::Body.wrapped())
     };
     let (edited, moved, left) = (self.naming.clone(), self.naming.clone(), self.naming.clone());
+    let (presses, focus, own) = (self.keys.presses().clone(), self.focus.clone(), self.field.clone());
     let can_name_files = message.can_name_files();
     let field = TextInput::new(message.text.clone())
       .multiline()
@@ -396,10 +408,16 @@ impl Whole {
         }
       })
       .on_caret(move |caret: &CaretInfo| moved.hears_caret(caret))
-      .on_blur(move || left.ends());
+      .on_blur(move || {
+        left.ends();
+        // The first one has led here, and what has come below the second one is not meant.
+        if presses.are_a_double_click() {
+          focus.focus(&own);
+        }
+      });
     let field = match is_locked {
       true => field,
-      false => field.tokens_with(names_in_blue),
+      false => field.tokens_with(self.naming.in_blue()),
     };
     Column::new()
       .width(ALL)
@@ -408,7 +426,7 @@ impl Whole {
       .padding_top(above - LEADING)
       .padding_bottom(Space::Md.px() - LEADING)
       .cursor(CursorIcon::Text)
-      .on_key_down(self.sends(message))
+      .on_key_down(self.sends(goes))
       .on_key_down(self.changes_the_last(message))
       .on_key_down(self.stays_after_esc())
       .on_paste(pastes(message))
@@ -416,14 +434,30 @@ impl Whole {
       .child(Element::from(field).key(message.text.id().to_string()).id(message.part("text")))
   }
 
-  fn sends(&self, message: &MessageBox) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
-    let (keys, text, has_pictures) = (self.keys.clone(), message.text.clone(), !message.pictures.is_empty());
+  fn goes(&self, message: &MessageBox) -> Goes {
+    let (naming, text, has_pictures) = (self.naming.clone(), message.text.clone(), !message.pictures.is_empty());
     let enters = match message.state {
       State::Ready => Some(Press::Send),
       State::NoAccount => Some(Press::SendWithoutAccount),
       State::CannotSend | State::NotYet | State::OnItsWay => None,
     };
-    let enters = enters.map(|press| message.on(press));
+    let (enters, is_locked) = (enters.map(|press| message.on(press)), message.is_locked());
+    let has_menu = message.can_name_files();
+    Arc::new(move || {
+      let has_something = has_pictures || text.with_untracked(|text| says_something(text));
+      if is_locked || !has_something || naming.has_acted(&text) {
+        return;
+      }
+      if naming.can_go(&text) {
+        enters.iter().for_each(|enters| enters());
+      } else if has_menu {
+        naming.says_why_not(&text);
+      }
+    })
+  }
+
+  fn sends(&self, goes: Goes) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+    let keys = self.keys.clone();
     move |event: KeyboardEvent| {
       let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
       if event.key != "Enter" || !is_plain || !event.focus_within || event.composing {
@@ -431,8 +465,8 @@ impl Whole {
       }
       event.stop_propagation();
       event.prevent_default();
-      if !keys.is_held() && (has_pictures || text.with_untracked(|text| says_something(text))) {
-        enters.iter().for_each(|enters| enters());
+      if !keys.is_held() {
+        goes();
       }
     }
   }
@@ -472,7 +506,7 @@ impl Whole {
     let later = message.can_be_planned().then(|| {
       let later = SendsLaterProps {
         message: message.clone(),
-        above: self.naming.anchor().clone(),
+        naming: self.naming.clone(),
         field: self.field.clone(),
         clock: self.clock.clone(),
         on_send: self.on_later.clone(),
@@ -489,8 +523,9 @@ impl Whole {
       .child(plus)
       .with_children(later)
       .with_children(note);
-    let goes = Goes {
+    let goes = GoProps {
       message: message.clone(),
+      naming: self.naming.clone(),
       field: self.field.clone(),
     };
     // The components have keys, or they would be made anew and lose the focus as pictures come and go before them.
@@ -651,7 +686,7 @@ impl Component for ForItsTime {
 #[derive(Clone)]
 struct SendsLaterProps {
   message: MessageBox,
-  above: ElementRef,
+  naming: Naming,
   field: ElementRef,
   clock: Handle,
   on_send: Arc<dyn Fn(When) + Send + Sync>,
@@ -681,20 +716,22 @@ impl Component for SendsLater {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let SendsLaterProps {
       message,
-      above,
+      naming,
       field,
       clock,
       on_send,
     } = ctx.props::<SendsLaterProps>().clone();
     let has_something = !message.pictures.is_empty() || self.has_words.get();
-    let is_disabled = message.state != State::Ready;
+    let counted = naming.counted_in_render(&message.text);
+    let can_wait = counted.is_none_or(|counted| counted.can_go && !counted.acts());
+    let is_disabled = message.state != State::Ready || !can_wait;
     // lurq takes the focus from what is dimmed, but not from its menu.
     if !has_something || is_disabled && !clock.is_open() {
       goes_on_without_the_clock(ctx, &clock, &field);
     }
     let later = has_something.then(|| SendLater {
       id: message.part("later").into(),
-      above,
+      above: naming.anchor().clone(),
       handle: clock,
       times: match &message.edits {
         Some(Edits::Planned(times)) => Some(times.clone()),
@@ -708,12 +745,13 @@ impl Component for SendsLater {
 }
 
 #[derive(Clone)]
-struct Goes {
+struct GoProps {
   message: MessageBox,
+  naming: Naming,
   field: ElementRef,
 }
 
-impl PartialEq for Goes {
+impl PartialEq for GoProps {
   fn eq(&self, other: &Self) -> bool {
     self.message == other.message
   }
@@ -739,10 +777,10 @@ struct Go {
 }
 
 impl Component for Go {
-  type Props = Goes;
+  type Props = GoProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let text = ctx.props::<Goes>().message.text.clone();
+    let text = ctx.props::<GoProps>().message.text.clone();
     let rested = ctx.signal(());
     let mut renders_after = |time| {
       let rested = rested.clone();
@@ -761,7 +799,7 @@ impl Component for Go {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Goes { message, field } = ctx.props::<Goes>().clone();
+    let GoProps { message, naming, field } = ctx.props::<GoProps>().clone();
     let has_something = !message.pictures.is_empty() || self.has_words.get();
     let last = match message.agent_works {
       true if !has_something => Last::Stop,
@@ -782,14 +820,24 @@ impl Component for Go {
       ctx.focus(if last == Last::Stop { &self.button } else { &field });
     }
     let rests = self.after_a_press.is_active() || self.after_its_end.is_active();
-    let can = !sends || message.state == State::Ready && !rests && has_something;
+    let counted = naming.counted_in_render(&message.text);
+    let why_not = counted.as_ref().filter(|_| sends);
+    let why_not = why_not.and_then(|counted| naming.why_not(ctx, &counted.counts));
+    let can_go = counted.as_ref().is_none_or(|counted| counted.can_go);
+    let acts = sends && counted.as_ref().is_some_and(Counted::acts);
+    let is_ready = acts || message.state == State::Ready;
+    let can = !sends || is_ready && !rests && has_something && can_go;
     let (name, label, press) = match last {
       Last::Send => ("send", "message_box.send", Press::Send),
       Last::Stop => ("stop", "common.stop", Press::Stop),
       Last::TakeBack => ("take-back", "message_box.take_back", Press::TakeBack),
     };
     let (id, words) = (message.part(name), Words::of(ctx));
-    let (control, on_press) = (self.keys.presses().control(&id), message.on(press));
+    let (control, on_press, text) = (
+      self.keys.presses().control(&id),
+      message.on(press),
+      message.text.clone(),
+    );
     let is_square_pressed = self.is_square_pressed.clone();
     let button = round(&words.t(label))
       .id(&*id)
@@ -799,15 +847,18 @@ impl Component for Go {
       .on_click(move |_| {
         if control.hears() {
           is_square_pressed.store(!sends, Ordering::Relaxed);
-          on_press();
+          if !(sends && naming.has_acted(&text)) {
+            on_press();
+          }
         }
       });
     let button = match sends {
       true => button.icon("arrow-up"),
       false => with_a_square(button, Shade::OnStrong),
     };
-    let button = match message.state {
-      State::NoAccount if sends => button.tooltip(tip(&words.t("common.add_account_first"))),
+    let button = match (why_not, message.state) {
+      (Some(why_not), _) => button.tooltip(tip(&why_not)),
+      (None, State::NoAccount) if sends => button.tooltip(tip(&words.t("common.add_account_first"))),
       _ => button,
     };
     // It comes and goes, and is mounted after the one that is always there.
@@ -860,6 +911,7 @@ impl Go {
 /// Not asked by the clock as it goes: with the whole page, that would take the focus from where the next one has just put it.
 fn goes_on_without_the_clock(ctx: &Ctx, clock: &Handle, field: &ElementRef) {
   if has_focus(clock.button()) || clock.is_open_or_still_drawn() {
+    clock.leads_back_to_its_button_no_more();
     ctx.focus(field);
   }
 }

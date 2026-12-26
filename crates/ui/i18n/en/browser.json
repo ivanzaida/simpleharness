@@ -1,0 +1,140 @@
+{
+  "address": {
+    "address": "Address",
+    "back": "Back",
+    "forward": "Forward",
+    "more": "More for this page",
+    "not_one": "Only web pages open here. Type an address such as example.com or localhost:3000.",
+    "reload": "Reload",
+    "stop": "Stop loading",
+    "who": "Who may work here: {{who}}"
+  },
+  "agent": {
+    "done": "Done",
+    "give_back": "Give back",
+    "is_out": "is out of this page",
+    "not_now": "Not now",
+    "take_over": "Take over",
+    "uses": "is using this page",
+    "waits": "waits while you use this page"
+  },
+  "download": {
+    "from": "{{size}} from {{site}}",
+    "from_unknown_size": "from {{site}}",
+    "is_there": "is in Downloads",
+    "not_now": "Not now",
+    "save": "Save",
+    "show": "Show in folder"
+  },
+  "in_use": {
+    "close": "Close anyway",
+    "keep": "Keep open",
+    "several": "Agents are using these pages.",
+    "uses": "{{agent}} is using this page."
+  },
+  "instead": {
+    "back": "Back",
+    "certificate": {
+      "back": "Its certificate was taken back.",
+      "expired": "Its certificate has run out.",
+      "other": "Its certificate is not valid.",
+      "other_site": "Its certificate is that of another site.",
+      "title": "This site cannot prove who it is",
+      "unknown": "Nobody that this PC trusts has given its certificate."
+    },
+    "crashed": "The page has crashed",
+    "crashed_says": "It was loaded again twice.",
+    "load_again": "Load again",
+    "no_answer": "{{site}} does not answer",
+    "no_answer_elsewhere": "It may be down, or the address is wrong.",
+    "no_answer_here": "The page comes as soon as the server runs.",
+    "no_answer_since": "The server that {{agent}} started has ended.",
+    "no_internet": "No internet",
+    "no_internet_says": "The page comes as soon as you are connected.",
+    "not_loaded": "The page could not be loaded",
+    "not_started": "The browser did not start",
+    "not_started_says": "It needs Microsoft’s WebView2 Runtime.",
+    "not_there": "{{site}} does not exist",
+    "not_there_says": "Check the address.",
+    "open_anyway": "Open anyway",
+    "output": "Show its output",
+    "start": "Ask {{agent}} to start it",
+    "stop": "Stop it",
+    "stuck": "The page does not react",
+    "stuck_says": "A script in it does not end."
+  },
+  "menu": {
+    "close": "Close page",
+    "copy": "Copy address",
+    "open": "Open in your browser",
+    "sign_out": "Sign out of this site",
+    "zoom": "Zoom",
+    "zoom_in": "Larger",
+    "zoom_out": "Smaller",
+    "zoom_percent": "{{percent}}%"
+  },
+  "new": {
+    "before": "Opened before",
+    "running": "Running now",
+    "sign_ins": "Your sign-ins from Edge or Chrome are not here. Where you sign in here, you stay signed in.",
+    "sign_ins_and_agents": "Your sign-ins from Edge or Chrome are not here. Where you sign in here, you stay signed in, and agents see the page only when you let them. Servers on this PC are open to agents too."
+  },
+  "new_page": "New page",
+  "tabs": {
+    "close": "Close {{page}}",
+    "more": {
+      "one": "{{count}} more page",
+      "other": "{{count}} more pages"
+    },
+    "pages": "Pages"
+  },
+  "title": "Browser",
+  "web": {
+    "agent": "An agent wants to use {{tool}} in this page",
+    "agent_asks": "An agent asks you",
+    "agent_is_out": "An agent is out of this page",
+    "agent_works": "An agent is using this page",
+    "allow": "Allow",
+    "asks": "{{site}} asks for something",
+    "autoplay": "To play sound by itself",
+    "camera": "To use your camera",
+    "deny": "Deny",
+    "download": "To save a file",
+    "files": "To change files on this PC",
+    "go_elsewhere": "To go to another page",
+    "leave": "Leave",
+    "leave_text": "What you have typed there may be lost.",
+    "leave_title": "Leave this page?",
+    "local_fonts": "To see which fonts this PC has",
+    "location": "To know where you are",
+    "many_downloads": "To save several files",
+    "microphone": "To use your microphone",
+    "midi": "To use musical instruments that are connected",
+    "no_more": "Show no more of these",
+    "not_private": "{{site}} cannot prove who it is",
+    "notifications": "To show you notifications",
+    "ok": "OK",
+    "open_app": "To open another program",
+    "open_window": "To open a window",
+    "page_says": "This page says",
+    "password": "Password",
+    "place_windows": "To place windows on your screens",
+    "read_clipboard": "To read what you have copied",
+    "remember": "Remember this for the site",
+    "risk": "Others could read and change what is sent.",
+    "says": "{{site}} says",
+    "sensors": "To read the sensors of this PC",
+    "sign_in": "Sign in",
+    "sign_in_to": "Sign in to {{site}}",
+    "something_else": "To do something that is not known here",
+    "stay": "Stay",
+    "user": "Name",
+    "wait": "Wait"
+  },
+  "who": {
+    "agents": "You and agents",
+    "agents_say": "They see it as you do and can work in it, signed in where you are.",
+    "you": "Only you",
+    "you_say": "Agents of this chat do not see the page."
+  }
+}

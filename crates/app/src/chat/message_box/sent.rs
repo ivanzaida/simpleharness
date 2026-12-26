@@ -8,7 +8,9 @@ use simpleharness_ui::signals::until;
 
 use super::just_put::comes_back;
 use crate::chat::attached::queue::{Message, Queue, change};
+use crate::chat::attached::{Attaching, Read};
 use crate::chat::refused::forget_all_refused;
+use crate::chat::slash::{cannot_go, is_unsure};
 use crate::desk::Desk;
 use crate::known::{Draft, OpenChat};
 use crate::story::Key;
@@ -48,6 +50,16 @@ pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>) {
   chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
   // What is left out after this has been read by nobody when the message goes, so it stands there until the next one.
   forget_all_refused(chat);
+  if let Some(told) = is_unsure(desk, chat) {
+    let attaching = Attaching {
+      desk: desk.clone(),
+      chat: chat.clone(),
+    };
+    attaching.reads(0, async move {
+      told.await;
+      Read::default()
+    });
+  }
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
   chat.waits(when);
@@ -62,10 +74,14 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
   let draft = chat.in_box_untracked();
   let pictures = draft.pictures.get_untracked();
   let is_empty = pictures.is_empty() && draft.text.with_untracked(|text| text.trim().is_empty());
+  let refusal = cannot_go(chat);
   // What it has waited for can have been no picture, and its account can have gone meanwhile.
-  if is_empty || chat.goes_with().is_none() {
+  if is_empty || chat.goes_with().is_none() || refusal.is_some() {
     change(&queue, |queue| queue.becomes(Message::Written));
     chat.waits_no_more();
+    if let Some(refusal) = refusal {
+      chat.refused.set(Some(refusal.into()));
+    }
     return;
   }
   let lies_over_another = chat.editing.with_untracked(Option::is_some);
@@ -123,7 +139,7 @@ pub fn takes_back(chat: &OpenChat) -> bool {
   has_waited
 }
 
-fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {
+pub(super) fn is_taken(chat: &OpenChat, sent: &Draft) -> bool {
   let is_over = match chat.draft == *sent {
     true => sent.is_empty(),
     false => chat.in_box_untracked() != *sent,

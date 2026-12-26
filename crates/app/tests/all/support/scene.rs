@@ -7,6 +7,7 @@ use simpleharness_link::agent::{Limit, Model, Standing};
 use simpleharness_link::approval::{Approval, Decision, FileChange, Mode, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, ChatId, Now, Outcome, Question, Reply};
+use simpleharness_link::commands::{Offered, Whose};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::{Contents, Page, Surroundings};
 use simpleharness_link::question::Who;
@@ -129,6 +130,7 @@ pub fn world_with(csv: Conversation) -> World {
       ),
     ]),
     pages: [
+      (".claude/skills/release/SKILL.md", RELEASE.to_owned()),
       ("src/import/csv.rs", CSV_AFTER.to_owned()),
       ("tests/csv_rows.rs", CSV_ROWS.to_owned()),
       ("src/error.rs", ERROR_RS.to_owned()),
@@ -139,6 +141,7 @@ pub fn world_with(csv: Conversation) -> World {
       contents: Contents::Text { text, missing: 0 },
     })
     .into(),
+    offered: skills(),
     seen: Some(Seen {
       all_before: now() - 2 * DAY,
       chats: [CSV, PARSER, ROUTES].map(|chat| (chat, now())).into(),
@@ -146,6 +149,47 @@ pub fn world_with(csv: Conversation) -> World {
     }),
     ..World::default()
   }
+}
+
+pub fn skill(name: &str, description: &str, whose: Whose) -> Offered {
+  let folder = match &whose {
+    Whose::Project => FERRY_TIMES,
+    Whose::Above(folder) => folder,
+    Whose::Person => r"C:\Users\Kim",
+  };
+  Offered {
+    name: name.to_owned(),
+    description: description.to_owned(),
+    file: format!(r"{folder}\.claude\skills\{name}\SKILL.md"),
+    whose,
+    has_commands: false,
+    is_script: false,
+    input: String::new(),
+    why_not: None,
+  }
+}
+
+pub fn skills() -> Vec<Offered> {
+  let project = |name: &str, says: &str| skill(name, says, Whose::Project);
+  let harbour =
+    "Compares our timetable with the pages of the harbour office, line by line, and says which departures are missing";
+  let status = Offered {
+    has_commands: true,
+    ..project("status", "Says what is going on in the project")
+  };
+  let mut all = vec![
+    project("release", "Publishes a new version with its notes"),
+    project("harbour-times", harbour),
+    skill("commit", "Writes a message for the change", Whose::Person),
+    project("deploy:site", "Build the site, then copy it to the server"),
+    status,
+  ];
+  all.extend((1..=7).map(|number| project(&format!("chore-{number}"), "Tidies up")));
+  all.push(Offered {
+    why_not: Some(Told::said("its front matter does not end with `---`")),
+    ..project("broken", "")
+  });
+  all
 }
 
 fn settings() -> Settings {
@@ -730,6 +774,7 @@ fn delegates(chat: &mut Conversation, until: Far) {
       name: "tests".to_owned(),
       task: TESTS_TASK.to_owned(),
       call: "c4".to_owned(),
+      terms: Default::default(),
     },
   );
   chat.as_helper(1, |chat| {
@@ -1026,6 +1071,8 @@ pub fn picture_of(width: u32, height: u32, paper: [u8; 3]) -> Image {
 pub fn stands(chat: &mut Conversation, now: Now, ended: Option<Outcome>) {
   (chat.listed.now, chat.listed.ended) = (now, ended);
 }
+
+const RELEASE: &str = "Write the notes, then tag it.\n";
 
 pub const CSV_BEFORE: &str = r#"//! Reads timetable files in CSV form.
 

@@ -306,6 +306,7 @@ fn who(agent: &str) -> Who {
     agent: agent.into(),
     helper_of: None,
     helper: None,
+    script: None,
   }
 }
 
@@ -1026,6 +1027,7 @@ async fn changes_of_a_helper_stand_before_its_end() {
     },
     name: "tests".into(),
     task: "Write tests.".into(),
+    terms: Default::default(),
     call: "1".into(),
   };
   let begun = Helped { helper: 3, what: begun };

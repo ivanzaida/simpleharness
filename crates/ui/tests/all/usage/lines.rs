@@ -74,6 +74,7 @@ fn under_the_box(ctx: &mut Ctx, project: &str, name: &str, says: &str) -> Elemen
     account_trouble: Some(says.into()),
     account_menu: Some(Handle::new(ctx)),
     mode: Mode::Write,
+    plans_first: false,
     mode_menu: None,
     tools_on: 45,
     tools_menu: None,

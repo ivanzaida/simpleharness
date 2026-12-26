@@ -4,11 +4,12 @@ use std::{iter, mem};
 use serde_json::Value;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
-use simpleharness_link::commands::Command;
+use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::question::{Choice, Picked};
+use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
-use simpleharness_link::woken::OfTask;
+use simpleharness_link::woken::Became;
 
 use super::later;
 use super::woken::words;
@@ -90,6 +91,8 @@ struct Item {
   refused: u32,
   retold: Option<String>,
   command: Option<Command>,
+  /// Apart, for the text of a command begins with its name.
+  said_first: Option<String>,
 }
 
 impl Item {
@@ -103,10 +106,11 @@ impl Item {
       refused: 0,
       retold: None,
       command: None,
+      said_first: None,
     }
   }
 
-  fn of_app(all: &[OfTask]) -> Self {
+  fn of_app(all: &[Became]) -> Self {
     let refs: Vec<_> = all.iter().collect();
     let retold: Vec<_> = all.iter().map(words::retold).collect();
     Self {
@@ -151,6 +155,19 @@ enum Kind {
 
 const PERSON: &str = "User";
 const APP: &str = "App";
+const GIVER: &str = "Whoever gave you the task";
+
+/// An agent takes what comes as a message for the word of the person.
+fn sent_by(script: &Script) -> String {
+  let whose = match script.whose {
+    Whose::Person => "of their own",
+    Whose::Project | Whose::Above(_) => "of this project",
+  };
+  format!(
+    "[This message comes from `/{}`, a command {whose} that the user has started. They have not written it themselves.]\n\n",
+    script.name
+  )
+}
 
 impl History {
   /// `last` is the last turn of its own conversation, and only entries after its beginning are to be added. `lost` is
@@ -186,7 +203,10 @@ impl History {
   }
 
   pub fn add(&mut self, entry: Entry) {
-    self.own &= !matches!(entry.what, What::Said(_) | What::Woken(_) | What::Begun(_));
+    self.own &= !matches!(
+      entry.what,
+      What::Said(_) | What::SentBy { .. } | What::Woken(_) | What::Begun(_)
+    );
     if self.own {
       self.silent &= match &entry.what {
         What::Step(step) => !shows_that_it_was_told(step),
@@ -229,6 +249,15 @@ impl History {
         let text = later::told(entry.planned_by.as_ref(), text);
         self.message = Some(Item::of_person(text, entry.pictures).with(entry.command));
       }
+      What::SentBy { script, text } => {
+        self.is_all_over();
+        self.app_said = self.app_said_last.take();
+        self.is_planned = true;
+        self.message = Some(Item {
+          said_first: Some(sent_by(&script)),
+          ..Item::of_person(text, entry.pictures).with(entry.command)
+        });
+      }
       What::Woken(all) => {
         // Of a chat that begins from another, the message behind it can be missing.
         self.since.extend(self.app_said_last.take());
@@ -260,7 +289,7 @@ impl History {
             use_tools(&mut self.since, &who, &step);
           }
         }
-        HelperNews::Woken(_) | HelperNews::Ended(_) => {}
+        HelperNews::Woken(_) | HelperNews::Ended(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       },
       What::Asked { question, .. } => {
         self.questions.insert(entry.number, question);
@@ -285,6 +314,8 @@ impl History {
       What::Compacts { by, .. } => self.is_summing_up = by.agent == self.name && by.account == self.account,
       What::Compacted(Compacted::Done { summary }) if self.is_summing_up => self.begins_with(summary),
       What::Compacted(_) | What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
+      // What a command shows and asks is for the person. If an agent were told, one that may not tell it anything could.
+      What::Runs { .. } | What::OfScript { .. } => {}
       What::Ended(ended) => {
         if self.is_own_turn {
           self.count(&ended);
@@ -307,6 +338,15 @@ impl History {
       helpers: mem::take(&mut self.helpers),
       ..anew
     };
+  }
+
+  /// What it was asked for came from an agent. It has to be known by then.
+  pub fn is_of_a_helper(&mut self) {
+    self.is_planned = true;
+    let all = self.before.iter_mut().chain(&mut self.message).chain(&mut self.since);
+    all
+      .filter(|item| item.who == PERSON)
+      .for_each(|item| item.who = GIVER.into());
   }
 
   pub fn asks_for_summary(&mut self, request: String) {
@@ -375,6 +415,11 @@ impl History {
     for item in self.before.iter_mut().chain(&mut self.since) {
       if let Some(retold) = item.retold.take() {
         item.text = retold;
+      }
+    }
+    for item in self.before.iter_mut().chain(&mut self.message) {
+      if let Some(first) = item.said_first.take() {
+        item.text.insert_str(0, &first);
       }
     }
     let mut room = Room {
@@ -773,7 +818,7 @@ mod tests {
   use simpleharness_link::question::Who;
   use simpleharness_link::told::Told;
   use simpleharness_link::turn::Failure;
-  use simpleharness_link::woken::TaskEnd;
+  use simpleharness_link::woken::{OfTask, TaskEnd};
 
   use super::*;
 
@@ -879,6 +924,7 @@ mod tests {
         agent: "Codex".into(),
         helper_of: None,
         helper: None,
+        script: None,
       },
       question: Question::Choices(Vec::new()),
     };
@@ -896,6 +942,7 @@ mod tests {
       name: "tests".into(),
       task: "Run the tests.".into(),
       call: "1".into(),
+      terms: Default::default(),
     });
     for done in [asked, changed, handed_on, What::Step(Step::Text("Hello.".into()))] {
       let told = told_again(done);
@@ -905,24 +952,27 @@ mod tests {
 
   #[test]
   fn conversation_history_has_the_app_beside_the_person_and_never_as_them() {
-    let of = |task| OfTask {
-      task,
-      who: Who {
-        agent: "Codex".into(),
-        helper_of: None,
-        helper: None,
-      },
-      call: "1".into(),
-      command: format!("test {task}"),
-      begun: 0,
-      ended: Some(TaskEnd {
-        code: 1,
-        at: 2000,
-        left_running: false,
-      }),
-      lines: Vec::new(),
-      more_lines: 0,
-      printed: format!("prints {task}"),
+    let of = |task| {
+      Became::from(OfTask {
+        task,
+        who: Who {
+          agent: "Codex".into(),
+          helper_of: None,
+          helper: None,
+          script: None,
+        },
+        call: "1".into(),
+        command: format!("test {task}"),
+        begun: 0,
+        ended: Some(TaskEnd {
+          code: 1,
+          at: 2000,
+          left_running: false,
+        }),
+        lines: Vec::new(),
+        more_lines: 0,
+        printed: format!("prints {task}"),
+      })
     };
     let failed = || {
       What::Ended(Ended::Failed(Failure {

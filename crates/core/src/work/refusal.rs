@@ -8,6 +8,7 @@ use crate::event::{Failure, FailureKind};
 use crate::mcp::SignInError;
 use crate::settings::SettingsError;
 use crate::store::StoreError;
+use crate::worktrees::WorktreeError;
 
 impl From<ChatError> for Refusal {
   fn from(error: ChatError) -> Self {
@@ -23,6 +24,12 @@ impl From<SettingsError> for Refusal {
 
 impl From<StoreError> for Refusal {
   fn from(error: StoreError) -> Self {
+    refused(error.told())
+  }
+}
+
+impl From<WorktreeError> for Refusal {
+  fn from(error: WorktreeError) -> Self {
     refused(error.told())
   }
 }

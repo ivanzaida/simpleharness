@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
@@ -217,6 +218,33 @@ fn keys_that_were_for_something_over_the_page_are_not_heard() {
   assert_eq!(heard.take(), [""; 0]);
   screen.key("Enter");
   assert_eq!(heard.take(), ["Enter"]);
+}
+
+#[test]
+fn keys_are_not_heard_while_another_has_them() {
+  let heard = Heard::new();
+  let mut screen = listens(&heard);
+  let has = Arc::new(AtomicBool::new(true));
+  let yields = screen.keys.yields_while({
+    let has = has.clone();
+    move |_| has.load(Ordering::Relaxed)
+  });
+  screen.key("Ctrl+N");
+  assert_eq!(heard.take(), [""; 0]);
+  has.store(false, Ordering::Relaxed);
+  screen.key("Ctrl+N");
+  assert_eq!(heard.take(), ["Ctrl+N"]);
+  has.store(true, Ordering::Relaxed);
+  drop(yields);
+  screen.key("Ctrl+N");
+  assert_eq!(heard.take(), ["Ctrl+N"]);
+
+  let _yields = screen.keys.yields_while(|has_ours_the_focus| !has_ours_the_focus);
+  screen.key("Ctrl+N");
+  assert_eq!(heard.take(), [""; 0]);
+  screen.click("message");
+  screen.key("Ctrl+N");
+  assert_eq!(heard.take(), ["Ctrl+N"]);
 }
 
 #[test]

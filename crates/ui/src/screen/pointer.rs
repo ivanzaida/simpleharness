@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use lurq::core::{ElementRect, ElementRef as Element, NodeId};
 use lurq::mcp::rmcp::serve_server;
-use lurq::mcp::{McpConfig, McpService};
+use lurq::mcp::{McpConfig, McpHandle, McpService};
 use lurq::node::{CursorIcon, ElementRef};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, duplex, split};
@@ -41,21 +41,28 @@ impl Screen {
   pub fn controls(&mut self) -> Vec<Control> {
     self.turn();
     let tools = self.tree.enable_mcp(McpConfig::new().hosted());
-    let asked = self.backstage.runtime().spawn(inspect(tools.service()));
-    let began = Instant::now();
-    while !asked.is_finished() {
-      self.tree.drain_mcp_requests(&mut self.app);
-      self.backstage.is_patient(began, "lurq says what is on the screen");
-      thread::sleep(Duration::from_millis(1));
-    }
+    let all = json!({"max_depth": 1000, "max_nodes": 5000});
+    let told = self.asks_lurq(&tools, "lurq_inspect", all);
     self.tree.shutdown_mcp();
-    let told = self.backstage.block_on(asked).expect("lurq says what is on the screen");
     assert_eq!(told["truncated"], false, "there is more on the screen than lurq tells");
     let mut controls = Vec::new();
     if let Some(root) = self.tree.root() {
       gather(root, root.node_id(), &told["tree"], &mut controls);
     }
     controls
+  }
+
+  #[track_caller]
+  pub(super) fn asks_lurq(&mut self, tools: &McpHandle, tool: &'static str, arguments: Value) -> Value {
+    let call = json!({"name": tool, "arguments": arguments});
+    let asked = self.backstage.runtime().spawn(calls(tools.service(), call));
+    let began = Instant::now();
+    while !asked.is_finished() {
+      self.tree.drain_mcp_requests(&mut self.app);
+      self.backstage.is_patient(began, tool);
+      thread::sleep(Duration::from_millis(1));
+    }
+    self.backstage.block_on(asked).expect("lurq answers")
   }
 
   /// Without the places that belong to another control in it, are cut off or lie under something.
@@ -73,19 +80,37 @@ impl Screen {
 
   fn points_at_place(&mut self, control: &Control, x: f32, y: f32) -> Option<Pointed> {
     self.hover_at(x, y);
+    let [is_hovered, is_around_hovered] = self.are_hovered([control.element, control.around], (x, y));
+    // What is disabled leaves the pointer to what it stands in.
+    (is_hovered || is_around_hovered).then(|| Pointed {
+      cursor: self.cursor(),
+      is_disabled: !is_hovered,
+    })
+  }
+
+  fn are_hovered<const N: usize>(&mut self, elements: [NodeId; N], (x, y): (f32, f32)) -> [bool; N] {
     // Only what somebody has asked for hears that it is hovered, and forgets it when it is rendered again.
-    for element in [control.element, control.around] {
+    for element in elements {
       self.part(element);
     }
     self.tree.mouse_leave_window();
     self.tree.mouse_move(x, y);
-    let mut is_hovered = |element| self.part(element).is_some_and(|element| element.hovered());
-    // What is disabled leaves the pointer to what it stands in.
-    let is_disabled = !is_hovered(control.element);
-    (!is_disabled || is_hovered(control.around)).then(|| Pointed {
-      cursor: self.cursor(),
-      is_disabled,
-    })
+    elements.map(|element| self.part(element).is_some_and(|element| element.hovered()))
+  }
+
+  /// Not while it is dimmed, or while something lies over it.
+  #[track_caller]
+  pub fn takes_a_press(&mut self, id: &str) -> bool {
+    if !self.is_there(id) {
+      return false;
+    }
+    self.hover(id);
+    let at = self.bounds(id).center();
+    let Some(element) = self.found(id).map(|element| element.node_id()) else {
+      return false;
+    };
+    let [is_hovered] = self.are_hovered([element], at);
+    is_hovered
   }
 
   fn part(&mut self, element: NodeId) -> Option<Element> {
@@ -97,7 +122,7 @@ fn is_in(bounds: &ElementRect, x: f32, y: f32) -> bool {
   (bounds.x..bounds.x + bounds.width).contains(&x) && (bounds.y..bounds.y + bounds.height).contains(&y)
 }
 
-async fn inspect(tools: McpService) -> Value {
+async fn calls(tools: McpService, call: Value) -> Value {
   let (own, other) = duplex(1 << 16);
   tokio::spawn(async move {
     let serving = serve_server(tools, other).await.expect("the tools begin");
@@ -107,7 +132,6 @@ async fn inspect(tools: McpService) -> Value {
   let mut hears = BufReader::new(hears).lines();
   let client =
     json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "screen", "version": "0"}});
-  let call = json!({"name": "lurq_inspect", "arguments": {"max_depth": 1000, "max_nodes": 5000}});
   let mut told = Value::Null;
   for (id, method, params) in [
     (Some(1), "initialize", client),

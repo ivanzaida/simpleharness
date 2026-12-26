@@ -2,8 +2,9 @@ use simpleharness_core::tools::log::Record;
 use simpleharness_link::approval::{Decision, Need, Special};
 use simpleharness_link::chat::{Compacted, Entry, Question, Reply as Answer, What};
 use simpleharness_link::question::PlanReply;
+use simpleharness_link::scripts::ScriptNews;
 use simpleharness_link::turn::{Ended, HelperNews, Step};
-use simpleharness_link::woken::OfTask;
+use simpleharness_link::woken::{Became, OfTask};
 
 const HELPER: &str = "  | ";
 
@@ -20,8 +21,20 @@ impl Printer {
       return;
     }
     match &entry.what {
-      What::Woken(all) | What::WokenMeanwhile(all) => self.of_tasks("", all),
-      What::Said(text) | What::SaidMeanwhile(text) => self.line("", &format!("\n> {}", short(text))),
+      What::Woken(all) | What::WokenMeanwhile(all) => {
+        for of in all {
+          match of {
+            Became::Task(of) => self.of_tasks("", [&**of]),
+            Became::Helper(of) => self.line(
+              "",
+              &format!("> helper {}, `{}`: {}", of.helper, of.name, over(&of.ended)),
+            ),
+          }
+        }
+      }
+      What::Said(text) | What::SaidMeanwhile(text) | What::SentBy { text, .. } => {
+        self.line("", &format!("\n> {}", short(text)));
+      }
       What::Begun(begun) => {
         let model = begun
           .model
@@ -40,6 +53,8 @@ impl Printer {
         HelperNews::Step(step) => self.step(HELPER, step, entry.at),
         HelperNews::Woken(all) => self.of_tasks(HELPER, all),
         HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
+        HelperNews::Stage(stage) => self.line(HELPER, &format!("({stage:?})")),
+        HelperNews::StoppedBy(stopper) => self.line(HELPER, &format!("(stopped by {stopper:?})")),
       },
       What::Asked { who, question } => {
         let helping = who
@@ -64,10 +79,16 @@ impl Printer {
       What::Compacts { by, .. } => self.line("", &format!("({} sums up the chat for itself)", by.agent)),
       What::Compacted(Compacted::Done { summary }) => self.line("", &format!("(summed up: {})", short(summary))),
       What::Compacted(_) => self.line("", "(not summed up)"),
+      What::Runs { text, .. } => self.line("", &format!("\n> {}", short(text))),
+      What::OfScript { what, .. } => match what {
+        ScriptNews::Step(step) => self.step(HELPER, step, entry.at),
+        ScriptNews::Shows(text) => self.line(HELPER, &short(text)),
+        other => self.line(HELPER, &format!("({other:?})")),
+      },
     }
   }
 
-  fn of_tasks(&mut self, whose: &str, all: &[OfTask]) {
+  fn of_tasks<'a>(&mut self, whose: &str, all: impl IntoIterator<Item = &'a OfTask>) {
     for of in all {
       let what = if of.ended.is_some() {
         "has ended"
@@ -150,6 +171,8 @@ fn asked(question: &Question) -> String {
     }
     Question::Plan(plan) => format!("shows a plan: {}", plan.title),
     Question::InPage(asked) => format!("at {}: {}", asked.site, short(&asked.words)),
+    Question::ToRun(asks) => format!("may it run? {:?}", asks.wants),
+    Question::OfScript(asks) => format!("{asks:?}"),
   }
 }
 
@@ -197,6 +220,8 @@ fn answered(reply: &Answer) -> String {
     Answer::Plan(PlanReply::SendBack { different }) => format!("sent back: {}", short(different)),
     Answer::InPage { done: true } => "done".into(),
     Answer::InPage { done: false } => "not now".into(),
+    Answer::ToRun(allows) => format!("{allows:?}"),
+    Answer::OfScript(answer) => format!("{answer:?}"),
     Answer::Dropped => "closed without an answer".into(),
   }
 }

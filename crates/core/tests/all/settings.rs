@@ -382,6 +382,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
     trusted: vec![shared.clone()],
     start_with: Some("codex".into()),
     mode: Some(Mode::Autopilot),
+    ..Project::default()
   };
   assert_eq!(settings.projects, [project]);
   desk.again().await;

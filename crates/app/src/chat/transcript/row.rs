@@ -16,6 +16,7 @@ use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::sums_up;
 use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
+use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
@@ -25,6 +26,7 @@ use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers::{AnswersLine, AnswersLineProps};
+use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
 use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
@@ -50,7 +52,9 @@ pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
 pub fn leads_there(desk: Desk) -> OnPress {
   Arc::new(move |pressed| match pressed {
+    Pressed::Page(url) if is_on_this_pc(&url) => desk.show_beside(&url),
     Pressed::Page(url) => desk.show(&url),
+    Pressed::PageBeside(url) => desk.show_beside(&url),
     Pressed::File(path) => desk.side.open(Pane::File { path }),
   })
 }
@@ -105,6 +109,7 @@ pub fn about(says: &Says) -> f32 {
     | Says::Unanswered(_)
     | Says::SumsUp { .. }
     | Says::SummedUp { .. }
+    | Says::Compacts(_)
     | Says::End(_) => ROW,
     Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
     Says::Woken(woken) => {
@@ -263,12 +268,22 @@ impl LineRow {
   fn said(&self, ctx: &mut Ctx, props: &RowProps, line: &Arc<Line>) -> Element {
     let (chat, key) = (props.of.chat.clone(), line.key);
     match &line.says {
-      Says::You { text, pictures, .. } => {
+      Says::You {
+        text,
+        pictures,
+        command,
+        ..
+      } => {
         let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
         // Without words an empty bubble would stand there.
         let message = (!text.is_empty()).then(|| {
-          let text = text.as_str().into();
-          ctx.mount_keyed::<Yours>("yours", YoursProps { chat, key, text })
+          let yours = YoursProps {
+            chat,
+            key,
+            text: text.as_str().into(),
+            command: command.clone(),
+          };
+          ctx.mount_keyed::<Yours>("yours", yours)
         });
         Column::new()
           .align_items(Alignment::End)
@@ -329,6 +344,10 @@ impl LineRow {
       }
       Says::SumsUp { since } => sums_up(&Words::of(ctx), *since),
       Says::SummedUp { agent } => summed_up(&Words::of(ctx), agent),
+      Says::Compacts(compacts) => {
+        let compacts = compacts.clone();
+        ctx.mount_keyed::<CompactsLine>("compacts", CompactsLineProps { chat, key, compacts })
+      }
       Says::End(end) => {
         let end = end.clone();
         ctx.mount_keyed::<EndLine>("end", EndLineProps { chat, key, end })

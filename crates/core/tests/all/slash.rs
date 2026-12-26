@@ -60,6 +60,7 @@ impl Place {
       trusted: self.trusted.clone(),
       data: self.path("data"),
       home: Some(self.path("home")),
+      worktree: None,
     }
   }
 
@@ -475,6 +476,7 @@ fn slash_review_names_what_the_chat_has_changed() {
       agent: "Codex".into(),
       helper_of: None,
       helper: None,
+      script: None,
     },
   };
   let told = |changed: &[Edited]| {

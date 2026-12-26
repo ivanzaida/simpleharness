@@ -7,8 +7,12 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
-use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, to_the_end, your_message};
+use simpleharness_ui::chat::{
+  WithCommand, begins, byline, changes_line, goes_on_from, not_summed_up, summed_up, summed_up_all, sums_up_all,
+  to_the_end, your_message, your_message_with_command,
+};
 use simpleharness_ui::clock::Clock;
+use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
@@ -71,6 +75,7 @@ fn draw(ctx: &mut Ctx) -> Element {
           r"Compare it with @E:\shared\harbour-office\timetables\2026\winter\checked-by-hand\winter-2026.csv please.",
         ),
       ),
+    with_command(),
     under_message(ctx),
     component("chat::byline")
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
@@ -84,12 +89,60 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("chat::summed_up")
       .within(COLUMN, "At rest", summed_up(&words, "DeepSeek"))
       .within(NARROW, "With little room", summed_up(&words, "Claude Code")),
+    component("chat::sums_up_all").within(COLUMN, "At rest", sums_up_all(&words, "Codex")),
+    component("chat::summed_up_all").within(COLUMN, "At rest", summed_up_all(&words, "Codex")),
+    not_done(ctx),
     goes_on(ctx),
     component("chat::to_the_end").state(
       "At rest",
       to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
     ),
   ])
+}
+
+fn with_command() -> Shown {
+  let of = |id: &str, text: &str, name: &str, file: Option<&str>| {
+    let command = WithCommand {
+      name: name.into(),
+      file: file.map(Arc::from),
+    };
+    let (folds, opens) = (Arc::new(|| {}), Arc::new(|_: &str| {}));
+    at_the_right(your_message_with_command(id, text, Some(command), false, folds, opens))
+  };
+  let release = "/release only a patch, for the fix of the last row";
+  component("chat::your_message_with_command")
+    .within(
+      COLUMN,
+      "A skill, whose file can be opened",
+      of(
+        "message-skill",
+        release,
+        "release",
+        Some(r"E:\code\ferry-times\.claude\skills\release\SKILL.md"),
+      ),
+    )
+    .within(
+      COLUMN,
+      "One of ours, with a file that is named",
+      of(
+        "message-plan",
+        "/plan Skip blank lines in @src/import/csv.rs",
+        "plan",
+        None,
+      ),
+    )
+}
+
+fn not_done(ctx: &mut Ctx) -> Shown {
+  let mut of = |id: &str, why: &str| {
+    let again = quiet("Try again").id(id).on_click(|_| {});
+    not_summed_up(ctx, why, Some(again))
+  };
+  let limit = "Codex could not sum up this chat: its account is at its limit until 20:00";
+  let long = "Claude Code could not sum up this chat. Claude Code was asked for a summary and has written none that can be used.";
+  component("chat::not_summed_up")
+    .within(COLUMN, "It can be tried again", of("sums-up-again", limit))
+    .within(NARROW, "With little room", of("sums-up-again-narrow", long))
 }
 
 fn goes_on(ctx: &mut Ctx) -> Shown {

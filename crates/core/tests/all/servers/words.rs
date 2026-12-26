@@ -45,6 +45,8 @@ fn written(chat: &Chat, tools: &[String], called: &dyn Fn(&str) -> String) -> St
     servers: &chat.servers.words(),
     data: None,
     helper: false,
+    only_reads: false,
+    worktree: None,
   })
 }
 

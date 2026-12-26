@@ -49,6 +49,8 @@ The first word of a message says what the agent does, in every chat and with eve
 |---|---|
 | `read` | lists, searches and reads files, and a picture |
 | `edit` | the first time it repairs `src/import/csv.rs` and writes `tests/csv_rows.rs`; after that, and in any other project, it changes `practice.md` |
+| `commit` | changes `practice.md`, and asks for a command that commits all that is changed with git: in a chat with a worktree it is on the branch of that |
+| `project` | changes `practice.md` in the project's own folder; from a worktree it asks for that |
 | `command` | asks for a command of one line, which prints for two seconds and passes |
 | `long` | asks for a command of thirty lines |
 | `failing` | asks for a command in which one test fails, with exit code 101 |
@@ -62,6 +64,10 @@ The first word of a message says what the agent does, in every chat and with eve
 | `plan` | goes through a plan of ten steps in about ten seconds |
 | `propose` | shows a plan and waits for the yes; what should be different is in the next one; then it does the same as `edit` |
 | `delegate` | gives a task to DeepSeek, or as DeepSeek to Claude Code; the helper asks for a command |
+| `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten |
+| `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
+| `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
+| `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |
@@ -75,15 +81,33 @@ The first word of a message says what the agent does, in every chat and with eve
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
 
+There are commands in JavaScript as well, in the menu of `/` from task 110 on. Each asks before it runs for the first time:
+
+| Command | What there is to see |
+|---|---|
+| `/changelog 0.5.0` | runs git, gives the agent something to do that begins with `read`, and writes `CHANGELOG.md`. Without a version it asks for one |
+| `/standup` | has no manifest, so it wants nothing: asks for words and for a choice, and fills the message box |
+| `/build` | shows a line, and fails because it wants `npm`, which it has not named |
+| `/endless` | shows a line and goes on until Stop |
+| `/tally` | one of the person's own: reads the code and says how many lines are new since the last time |
+
+They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, and it asks again.
+
 - What was planned for later goes at once with a clock that is ahead: write the minutes, such as `61`, into
   `target/practice/data/practice/clock`. Do that between `stop` and the next `run`, with some hours, and it was missed. The window itself
   goes on by the real time.
 - Anything else is answered with this list. Whatever asks can be denied, and the agent says so.
-- What the app tells an agent of its commands, that one repeats first: "The app has told me this". After Stop it is not told until
+- What the app tells an agent of its commands and its helpers, that one repeats first: "The app has told me this". After Stop it is not told until
   you write again.
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
+- A helper does what the first word of its task says. After a stop, its limit or a fault it can go on, by itself or with its agent. The project has
+  the role `reviewer`, in whose file something is not followed, and one that is broken.
+- A skill that is picked with `/` is repeated as the agent is told it. The project has `release`, `harbour-times`, `status`, `deploy:site` and one
+  that is broken, and you have `commit`, `greet` and a `plan` of your own. Behind `/plan` a word of this list does what it does otherwise, but only
+  reading is allowed; anything else shows a plan. `/compact` takes four seconds, and with `limit`, `broken`, `nothing` or `slow` behind it it
+  fails or takes longer.
 - An agent that is chosen in the middle of a chat first repeats what was said before. So does one that has worked on what
   somebody has gone back behind, and the first one in a chat that begins from another.
 - `page`, `browser`, `link`, and the page that `search` reads at the end, need Edge or Chrome on this computer. It is started without a window

@@ -8,6 +8,7 @@ pub struct Task {
   pub who: Who,
   pub call: String,
   pub command: String,
+  /// Empty if it was started without one.
   pub shell: String,
   pub folder: String,
   #[serde(default)]

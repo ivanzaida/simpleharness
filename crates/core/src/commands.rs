@@ -1,10 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use simpleharness_link::changes::{Edited, How};
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
+use crate::scripts::find::{self, Folder, Loaded};
 use crate::skills;
 
 const MOST_NAMED: usize = 200;
@@ -45,17 +46,51 @@ pub trait Commands: Send + Sync + 'static {
   fn told(&self, command: &Command, message: &str, chat: &SoFar) -> Result<String, Told>;
 }
 
+pub struct InWorktree {
+  pub repository: PathBuf,
+  pub top: PathBuf,
+}
+
 pub struct OfProject {
   pub project: PathBuf,
   pub trusted: Vec<PathBuf>,
   pub data: PathBuf,
   pub home: Option<PathBuf>,
+  pub worktree: Option<InWorktree>,
 }
 
 impl OfProject {
-  /// It blocks.
+  /// The message with which a chat begins names a file of the project, for the worktree is not there yet.
+  fn here(&self, file: &str) -> PathBuf {
+    let moved = self.worktree.as_ref().and_then(|InWorktree { repository, top }| {
+      let file = Path::new(file);
+      let below = file.strip_prefix(repository).ok().filter(|_| !file.starts_with(top))?;
+      Some(top.join(below))
+    });
+    moved.unwrap_or_else(|| file.into())
+  }
+
+  /// It blocks, like the next one.
   pub fn offered(&self) -> Vec<Offered> {
-    self.all().into_iter().map(|own| own.offered).collect()
+    let skills = self.all().into_iter().map(|own| own.offered);
+    let scripts = find::offered(&self.project, Some(&self.data), self.home.as_deref());
+    skills.chain(scripts).collect()
+  }
+
+  /// Only one that is offered now: a window could name any file.
+  pub fn script(&self, name: &str, file: &str) -> Result<Loaded, Told> {
+    let folders = [
+      Folder::of_project(&self.project, Some(&self.data)),
+      self.home.as_deref().and_then(Folder::of_person),
+    ];
+    let here = self.here(file);
+    let mut folders = folders.into_iter().flatten();
+    let folder = folders.find(|folder| Path::new(&folder.shown(&format!("{name}.js"))) == here);
+    let folder = folder.ok_or_else(|| told!("command.gone", name, file))?;
+    folder.load(name).map_err(|why| match &*why.key {
+      "script.not_there" => told!("command.gone", name, file),
+      _ => told!("command.unusable", name, why),
+    })
   }
 
   fn all(&self) -> Vec<skills::Own> {
@@ -73,10 +108,11 @@ impl Commands for OfProject {
         PlanFirst::NotWanted => words.into(),
       }),
       Command::Review => Ok(review(message, &chat.changed_files)),
-      Command::Compact => Ok(message.into()),
+      Command::Compact | Command::Script { .. } => Ok(message.into()),
       // Only one that is offered now: a window could name any file.
       Command::Skill { name, file } => {
-        let own = self.all().into_iter().find(|own| own.offered.file == *file);
+        let here = self.here(file);
+        let own = self.all().into_iter().find(|own| Path::new(&own.offered.file) == here);
         own
           .ok_or_else(|| told!("command.gone", name, file))?
           .told(message, words)

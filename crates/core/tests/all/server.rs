@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::support::meeting::Meeting;
 use futures_util::future::BoxFuture;
 use reqwest::{Method, Response};
 use serde_json::{Value, json};
@@ -497,4 +498,16 @@ async fn server_waits_ten_minutes_for_a_call() {
     client.call(8, "echo", json!({"word": "on"})).await["result"]["content"][0]["text"],
     "on"
   );
+}
+
+#[tokio::test]
+async fn server_says_which_tools_run_beside_each_other() {
+  let server = ToolServer::start(Arc::new(Meeting::new()), "the agent").await.unwrap();
+  let client = Client::connect(server.access(), "2025-11-25").await;
+  let listed = read(client.post(2, "tools/list", json!({})).await).await;
+  let [delegate, edit] = &listed["result"]["tools"].as_array().unwrap()[..] else {
+    panic!("{listed}")
+  };
+  assert_eq!(delegate["annotations"], json!({"readOnlyHint": true}));
+  assert_eq!(edit.get("annotations"), None);
 }

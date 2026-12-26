@@ -73,7 +73,37 @@ impl<'a> FrontMatter<'a> {
     }
   }
 
-  pub(super) fn get(&self, name: &'static str) -> Result<Option<String>, Told> {
+  pub(super) fn names(&self) -> impl Iterator<Item = &'a str> {
+    self.0.iter().map(|(name, _)| *name)
+  }
+
+  /// With commas between them, in brackets, or one in each line. `None` if nothing stands there.
+  pub(super) fn list(&self, name: &str) -> Result<Option<Vec<String>>, Told> {
+    let Some(whole) = self.get(name)? else {
+      return Ok(None);
+    };
+    let lines = self
+      .0
+      .iter()
+      .find(|(given, _)| *given == name)
+      .map(|(_, lines)| &lines[1..]);
+    let in_lines = lines.unwrap_or_default().iter().map(|line| before_comment(line).trim());
+    let in_lines: Vec<_> = in_lines.filter_map(|line| line.strip_prefix("- ")).collect();
+    let items = match in_lines.is_empty() {
+      true => {
+        let inside = whole.strip_prefix('[').and_then(|whole| whole.strip_suffix(']'));
+        between_commas(inside.unwrap_or(&whole))
+      }
+      false => in_lines,
+    };
+    let items = items
+      .into_iter()
+      .map(|item| item.trim().trim_matches(['"', '\'']).trim());
+    let items = items.filter(|item| !item.is_empty()).map(ToOwned::to_owned);
+    Ok(Some(items.collect()))
+  }
+
+  pub(super) fn get(&self, name: &str) -> Result<Option<String>, Told> {
     let Some((_, lines)) = self.0.iter().find(|(given, _)| *given == name) else {
       return Ok(None);
     };
@@ -91,6 +121,20 @@ impl<'a> FrontMatter<'a> {
     let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(Some(value).filter(|value| !value.is_empty()))
   }
+}
+
+/// But for those in round brackets, as in `Bash(git diff:*, git log:*)`.
+fn between_commas(text: &str) -> Vec<&str> {
+  let mut open = 0_usize;
+  let is_between = |letter: char| {
+    match letter {
+      '(' => open += 1,
+      ')' => open = open.saturating_sub(1),
+      _ => {}
+    }
+    letter == ',' && open == 0
+  };
+  text.split(is_between).collect()
 }
 
 #[derive(Default)]

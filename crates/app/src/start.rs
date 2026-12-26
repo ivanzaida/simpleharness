@@ -9,7 +9,7 @@ use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree, Window};
 use simpleharness_link::local::Local;
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::i18n::{self, Texts};
+use simpleharness_ui::i18n::{self, Texts, Words};
 use simpleharness_ui::{signals, texts, theme};
 use tokio::runtime::Builder;
 use tokio::sync::Notify;
@@ -23,14 +23,15 @@ use crate::frame::{Frame, size};
 use crate::icon;
 use crate::outside::{Outside, System};
 use crate::registered;
+use crate::web::system::Browser;
 
 const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
 
 pub const TEXTS: Texts = texts!(
-  "en": "accounts", "agent_menu", "agents", "approvals", "busy", "closing", "details", "ends", "frame", "general",
-  "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers",
-  "sidebar", "steps", "transcript", "under_box", "usage", "woken_tasks",
+  "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "details", "ends", "frame",
+  "general", "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers",
+  "sidebar", "slash", "steps", "transcript", "under_box", "usage", "woken_tasks",
 );
 
 const PATIENCE: Duration = Duration::from_secs(1);
@@ -66,10 +67,18 @@ pub fn window() -> ExitCode {
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
 
+  // Beside the runner's own, and of this program alone: no other browser of the person has its profiles there.
+  let web = Browser::new(
+    data.join("web"),
+    Clock::real(),
+    Words::of_app(&app),
+    runtime.handle().clone(),
+  );
   let desk = Desk::new(
     Arc::new(Local::new(runner(is_driven), &data)),
     Clock::real(),
     outside(is_driven, &data),
+    Arc::new(web),
     tree.window().handle(),
     runtime.handle().clone(),
   );
@@ -99,6 +108,8 @@ pub fn window() -> ExitCode {
   // Whoever comes now finds another window, or becomes one.
   drop(listening);
   let _ = runtime.block_on(async { timeout(FAREWELL, desk.known.leave()).await });
+  desk.pages.end();
+  desk.pages.end_the_browser();
   drop(desk);
   runtime.shutdown_background();
   ExitCode::SUCCESS

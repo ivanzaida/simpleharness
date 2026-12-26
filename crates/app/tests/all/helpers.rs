@@ -50,6 +50,7 @@ fn page_with(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
         title: title.to_owned(),
         note: None,
         lines: None,
+        adds: None,
         pin: Pin::Off,
         is_large: false,
         on_press: Arc::new(|_| {}),
@@ -110,6 +111,7 @@ fn hands_over(chat: &mut Conversation, number: u32, name: &str) {
       name: name.to_owned(),
       task: format!("Do what {name} says."),
       call,
+      terms: Default::default(),
     },
   );
 }

@@ -25,6 +25,7 @@ use crate::store::{Store, StoreError};
 use crate::times::Wrong;
 use crate::tools::change::Changes;
 use crate::tools::{Image, Toolbox};
+use crate::worktrees::table::{self, Row};
 use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
@@ -37,6 +38,7 @@ mod changes;
 mod compacting;
 mod copy;
 mod database;
+mod helpers;
 mod history;
 mod keeper;
 mod kind;
@@ -44,6 +46,7 @@ mod later;
 mod list;
 mod pieces;
 mod plan_first;
+mod scripts;
 mod shared;
 mod turns;
 mod waiting;
@@ -57,14 +60,15 @@ pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
+pub(crate) use helpers::{Again, MailOfHelpers, Retold};
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
+pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
-pub(crate) use woken::MailOfHelpers;
 pub(crate) use woken::TABLES as UNTOLD;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
@@ -97,6 +101,10 @@ pub enum ChatError {
   TooManyWait,
   #[error("{}", self.told())]
   TooManyPlanned,
+  #[error("{}", self.told())]
+  TooManyRuns,
+  #[error("{}", self.told())]
+  Runs,
   #[error("{}", self.told())]
   NotPlanned,
   #[error("{}", self.told())]
@@ -132,6 +140,8 @@ impl ChatError {
       Self::ReplyGoesOn => told!("chat.reply_goes_on"),
       Self::TooManyWait => told!("chat.too_many_wait", count = waiting::MOST),
       Self::TooManyPlanned => told!("later.too_many", count = later::MOST),
+      Self::TooManyRuns => told!("chat.too_many_runs", count = scripts::MOST),
+      Self::Runs => told!("chat.runs"),
       Self::NotPlanned => told!("later.gone"),
       Self::PlanHeld => told!("later.held"),
       Self::Later(wrong) => wrong.told(),
@@ -170,6 +180,10 @@ impl Answerer {
   }
 }
 
+pub fn title(message: &Message) -> String {
+  database::title(&message.text, message.command.as_ref())
+}
+
 /// There may be only one for a database: opening it ends every turn that is open there.
 pub struct Chats {
   store: Arc<Store>,
@@ -201,12 +215,19 @@ impl Chats {
   }
 
   pub async fn begin(&self, project: &str, mode: Mode) -> Result<Arc<Chat>, ChatError> {
+    self.begin_in(project, mode, None).await
+  }
+
+  pub async fn begin_in(&self, project: &str, mode: Mode, worktree: Option<Row>) -> Result<Arc<Chat>, ChatError> {
     let (project, now) = (project.to_owned(), since_1970());
     let found = Found {
       project: project.clone(),
       ..Found::default()
     };
-    let begin = move |change: &Transaction| database::begin(change, &project, mode, now).map(Some);
+    let begin = move |change: &Transaction| {
+      let worktree = worktree.map(|worktree| table::add(change, &worktree)).transpose()?;
+      database::begin(change, &project, mode, worktree, now).map(Some)
+    };
     let id = self.list.write(begin).await?;
     Ok(self.enter(id, || Shared::new(id, self.list.clone(), 0, found)))
   }
@@ -261,6 +282,10 @@ impl Chats {
   pub async fn put_away(&self, id: ChatId, away: bool) -> Result<(), ChatError> {
     let put_away = self.list.write(move |change| database::put_away(change, id, away));
     put_away.await.map(drop)
+  }
+
+  pub fn mark(&self, id: ChatId) {
+    self.list.mark(id);
   }
 
   pub async fn listed(&self, id: ChatId) -> Result<Listed, ChatError> {
@@ -359,6 +384,18 @@ impl Chat {
     self.shared.state().works()
   }
 
+  pub fn has_helpers_at_work(&self) -> bool {
+    self.shared.state().has_helpers()
+  }
+
+  pub fn is_asking(&self, helper: u32) -> bool {
+    self.shared.state().is_asking(helper)
+  }
+
+  pub fn hears_the_person(&self) {
+    self.shared.change(State::hears_the_person);
+  }
+
   /// What is asked while no turn runs is dropped, which means no.
   pub fn questions(&self) -> Questions {
     self.questions.clone()
@@ -391,22 +428,23 @@ impl Chat {
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
   /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
-    self.begin(Some(New::said(message)), by).await
+    self.begin(Some(New::said(message)), by, Reason::Person).await.map(drop)
   }
 
   pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
-    self.begin(None, by).await
+    self.begin(None, by, Reason::TryAgain).await.map(drop)
   }
 
-  async fn begin(&self, said: Option<New>, by: Answerer) -> Result<(), ChatError> {
+  async fn begin(&self, said: Option<New>, by: Answerer, reason: Reason) -> Result<u64, ChatError> {
     let begun = self.shared.change(|state| {
       state.can_begin()?;
-      let reason = match (&said, state.outcome) {
-        (Some(_), _) => Reason::Person,
+      match (&said, state.outcome) {
+        (Some(_), _) if state.alone.lets(reason) => {}
+        (Some(_), _) => return Err(ChatError::Alone),
         (None, None) => return Err(ChatError::NothingSaid),
         (None, Some(Outcome::Done)) => return Err(ChatError::NothingToTry),
-        (None, Some(_)) => Reason::TryAgain,
-      };
+        (None, Some(_)) => {}
+      }
       state.tell_first(&by.name);
       if let Some(said) = said {
         state.append(said);
@@ -415,7 +453,7 @@ impl Chat {
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
-    Ok(())
+    Ok(begun)
   }
 
   fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason) -> u64 {
@@ -437,7 +475,16 @@ impl Chat {
 
   /// Comes back when the message is saved. `false` if nobody works in the chat: here it would wait for ever.
   pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
-    self.shared.wait(message, by, place).await
+    self
+      .shared
+      .wait(message, by, place, None)
+      .await
+      .map(|waits| waits.is_some())
+  }
+
+  /// Also if nobody works. Somebody has to send it then, as after [`Self::follows`].
+  pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
+    self.shared.wait_first(message, by, place).await
   }
 
   /// `None` if it does not wait any more. While an agent is about to get it, this waits until that is sure. When `gone` is
@@ -473,8 +520,9 @@ impl Chat {
     self.shared.next_to_send()
   }
 
-  pub fn is_planned_by_an_agent(&self, waiting: u64) -> bool {
-    self.shared.state().queue.reason(waiting) == Reason::Plan
+  /// Then it changes nothing about a plan that the person waits for.
+  pub fn is_no_word_of_the_person(&self, waiting: u64) -> bool {
+    matches!(self.shared.state().queue.reason(waiting), Reason::Plan | Reason::Script)
   }
 
   pub fn hold_back(&self) {

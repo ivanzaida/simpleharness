@@ -118,6 +118,7 @@ fn message_of_going_back_and_its_answer_arrive_whole() {
     next_planned: None,
     agent_has_planned: false,
     missed: None,
+    worktree: None,
   };
   let lines = Some(Lines { added: 1, removed: 2 });
   let files = [
@@ -410,6 +411,7 @@ fn message_to_a_page_arrives_whole() {
     agent: "Codex".into(),
     helper_of: Some("Claude Code".into()),
     helper: Some(1),
+    script: None,
   };
   let mut all = vec![News::LeavePage(u64::MAX)];
   for does in all_that_is_done_in_a_page() {

@@ -1,10 +1,11 @@
 use std::mem;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use jiff::tz::TimeZone;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::is_synthetic_input;
 use lurq::core::Signal;
 use tokio::sync::watch;
 
@@ -24,6 +25,7 @@ struct Inner {
   time: Time,
   minute: Signal<u64>,
   next_frame: Mutex<Frame>,
+  gathering: AtomicUsize,
 }
 
 enum Time {
@@ -77,6 +79,7 @@ impl Clock {
       time,
       minute: Signal::new(0),
       next_frame: Mutex::default(),
+      gathering: AtomicUsize::new(0),
     }));
     clock.0.minute.set(clock.now() / MINUTE);
     clock
@@ -103,6 +106,8 @@ impl Clock {
 
   pub(crate) fn press_was_made(&self) -> Duration {
     let waited = match &self.0.time {
+      // It comes with no message of Windows, and the last of those can be from long before.
+      _ if is_synthetic_input() => 0,
       Time::Real { .. } => waited(),
       Time::Standing { waited, .. } => waited.load(Ordering::Relaxed),
     };
@@ -141,21 +146,30 @@ impl Clock {
     }
   }
 
-  pub async fn after(&self, time: Duration) {
-    match &self.0.time {
-      Time::Real { .. } => tokio::time::sleep(time).await,
-      Time::Standing { moment, .. } => {
-        let mut moved = moment.subscribe();
-        let until = self.now() + millis(time);
-        // It ends only with its clock, which is borrowed here.
-        let _ = moved.wait_for(|moment| moment.now >= until).await;
+  /// The time counts from this call on, and not from when a busy thread comes to wait for its end.
+  pub fn after(&self, time: Duration) -> impl Future<Output = ()> + Send + use<> {
+    let (clock, until, now) = (self.clone(), tokio::time::Instant::now() + time, self.now());
+    async move {
+      match &clock.0.time {
+        Time::Real { .. } => tokio::time::sleep_until(until).await,
+        Time::Standing { moment, .. } => {
+          let until = now + millis(time);
+          // It ends only with its clock, which is held here.
+          let _ = moment.subscribe().wait_for(|moment| moment.now >= until).await;
+        }
       }
     }
   }
 
   /// It takes real time in a test too, where the clock stands still.
   pub async fn gather(&self) {
+    let _gathering = Gathering::begin(&self.0.gathering);
     tokio::time::sleep(GATHER).await;
+  }
+
+  #[cfg(feature = "driven")]
+  pub(crate) fn is_gathering(&self) -> bool {
+    self.0.gathering.load(Ordering::Acquire) > 0
   }
 
   pub async fn tick(&self) {
@@ -191,6 +205,21 @@ impl Clock {
   }
 }
 
+struct Gathering<'c>(&'c AtomicUsize);
+
+impl<'c> Gathering<'c> {
+  fn begin(gathering: &'c AtomicUsize) -> Self {
+    gathering.fetch_add(1, Ordering::Relaxed);
+    Self(gathering)
+  }
+}
+
+impl Drop for Gathering<'_> {
+  fn drop(&mut self) {
+    self.0.fetch_sub(1, Ordering::Release);
+  }
+}
+
 fn waited() -> u64 {
   // Both go on in steps of up to 16 ms, so what is told at once can seem to have waited for one.
   const STEP: u32 = 16;
@@ -217,6 +246,7 @@ fn millis(time: Duration) -> u64 {
 mod tests {
   use std::thread;
 
+  use lurq::app::events::with_synthetic_input;
   use windows_sys::Win32::System::Threading::GetCurrentThreadId;
   use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, PostThreadMessageW, WM_APP};
 
@@ -245,5 +275,8 @@ mod tests {
       (before.saturating_sub(STEPS)..=after + STEPS).contains(&made),
       "it was made from {before:?} to {after:?} and not at {made:?}"
     );
+    let before = clock.passed();
+    let made = with_synthetic_input(|| clock.press_was_made());
+    assert!(made >= before, "it comes with no message, and was made at {made:?}");
   }
 }
