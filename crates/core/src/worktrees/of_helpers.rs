@@ -1,9 +1,12 @@
 //! A helper can have a worktree of its own. It belongs to the chat as well, and goes with that.
 
+use std::time::Duration;
+
 use rusqlite::{Connection, Transaction, params};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::helper::Left;
-use simpleharness_link::worktree::{Names, Stand, WorktreeId};
+use simpleharness_link::worktree::{Names, Stand, Worktree, WorktreeId};
+use tokio::time::timeout;
 
 use super::repository::Repository;
 use super::table::{self, Row, Stage, sql};
@@ -66,6 +69,33 @@ impl Worktrees {
     Ok(self.store.read(move |look| find(look, "worktree", worktree)).await?)
   }
 
+  /// Whoever waits for the helper has to hear at least where its work is.
+  pub async fn left_within(&self, id: WorktreeId, patience: Duration) -> Option<Left> {
+    let looked = timeout(patience, self.left(id)).await;
+    let why = match looked {
+      Ok(Ok(left)) => return left,
+      Ok(Err(error)) => error.to_string(),
+      Err(_) => "git takes too long".into(),
+    };
+    tracing::warn!(
+      why,
+      worktree = id,
+      "nobody knows what a helper has left in its worktree"
+    );
+    let row = self.row(id).await.ok().filter(|row| row.stage == Stage::Made)?;
+    let Worktree { folder, branch, .. } = row.shown();
+    Some(Left {
+      worktree: id,
+      folder,
+      branch: Some(branch),
+      is_unknown: true,
+      commits: Names::default(),
+      unmerged: 0,
+      lines: None,
+      uncommitted: Names::default(),
+    })
+  }
+
   /// `None` if it was never made, or is gone.
   pub async fn left(&self, id: WorktreeId) -> Result<Option<Left>, WorktreeError> {
     let row = self.row(id).await?;
@@ -87,6 +117,7 @@ impl Worktrees {
       worktree: id,
       folder: row.shown().folder,
       branch: contents.branch,
+      is_unknown: false,
       commits: Names {
         count: contents.commits,
         first,

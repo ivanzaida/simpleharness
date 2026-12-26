@@ -96,6 +96,8 @@ pub struct Left {
   pub folder: String,
   /// `None` if it is at none, as in the middle of a rebase.
   pub branch: Option<String>,
+  /// Git could not say what is in it. Then `branch` is the one that it was made with, and all below this is empty.
+  pub is_unknown: bool,
   /// Since the worktree was made, the newest first: a short number and the first line.
   pub commits: Names,
   /// Of all that are on it, those that are nowhere else.

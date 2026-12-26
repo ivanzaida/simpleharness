@@ -17,7 +17,6 @@ use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
-use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
@@ -491,12 +490,11 @@ impl Kit {
   /// Of those that the last runner has cut off, for the one that is told of them.
   pub async fn looks_at(&self, helper: OfHelper) -> OfHelper {
     let worktrees = &self.parts.worktrees;
-    let look = async {
-      let all = worktrees.of_helpers(self.chat).await.ok()?;
-      let own = all.into_iter().find(|own| own.helper == Some(helper.helper))?;
-      worktrees.left(own.worktree).await.ok()?
+    let all = worktrees.of_helpers(self.chat).await.unwrap_or_default();
+    let left = match all.into_iter().find(|own| own.helper == Some(helper.helper)) {
+      Some(own) => worktrees.left_within(own.worktree, LONGEST_LOOK).await.map(Box::new),
+      None => None,
     };
-    let left = timeout(LONGEST_LOOK, look).await.ok().flatten().map(Box::new);
     OfHelper { left, ..helper }
   }
 }
@@ -548,13 +546,8 @@ impl Grounds for Kit {
     })
   }
 
-  fn left(&self, worktree: WorktreeId) -> BoxFuture<'_, Option<Left>> {
-    Box::pin(async move {
-      let left = self.parts.worktrees.left(worktree).await;
-      left
-        .inspect_err(|error| tracing::warn!(%error, worktree, "nobody knows what a helper has left in its worktree"))
-        .ok()?
-    })
+  fn left(&self, worktree: WorktreeId, patience: Duration) -> BoxFuture<'_, Option<Left>> {
+    Box::pin(self.parts.worktrees.left_within(worktree, patience))
   }
 }
 
