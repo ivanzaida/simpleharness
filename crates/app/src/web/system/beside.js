@@ -45,7 +45,9 @@
       },
       remembersTheFocus() {
         const front = of.whatHasFocus();
-        leftAt = front && front !== of.bodyOf(front.ownerDocument) ? new WeakRef(front) : null;
+        // A body has the focus also where nothing has it, but in many an editor it is what one writes in.
+        const isAPlace = front && (front !== of.bodyOf(front.ownerDocument) || takesLetters(front));
+        leftAt = isAPlace ? new WeakRef(front) : null;
         return { done: true };
       },
       leadsTheFocusBack() {

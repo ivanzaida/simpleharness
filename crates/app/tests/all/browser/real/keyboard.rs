@@ -283,6 +283,29 @@ fn browser_real_page_is_gone_through_with_tab() {
 }
 
 #[test]
+fn browser_real_page_that_is_one_editor_is_come_back_to_with_tab() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&format!("{}/editors?page", site.address()), "Editors");
+  window.presses_once((60.0, 60.0), "it has the keyboard", |screen| {
+    of_chat(screen).keyboard().is_with_the_page()
+  });
+  window.rests();
+  window.screen.write("Har");
+  window.is_called("Written Har");
+  window.screen.click("browser-more");
+  window.screen.key("Esc");
+  window.screen.settle();
+  window.screen.key("Tab");
+  window.rests();
+  window.screen.write("bour");
+  window.is_called("Written Harbour");
+  window.ends();
+}
+
+#[test]
 fn browser_real_page_looks_like_the_window() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());

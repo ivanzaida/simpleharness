@@ -47,6 +47,14 @@ const KINDS_OF_FIELD: &str = "<title>Fields</title><style>body{margin:0}body>*{p
   <input readonly style='top:400px' value=Harbour><p style='top:450px;margin:0'>Words</p><script>\
   box.attachShadow({mode:'closed'}).innerHTML='<input style=\"width:190px;height:30px\">';\
   other.src=`http://${location.search.slice(1)}/leaky`</script>";
+/// The query says what is edited: the body of a frame, by its attribute or by the older way, or that of the page itself.
+const EDITORS: &str = "<title>Editors</title><style>body{margin:0}</style>\
+  <input aria-label=Name style='position:absolute;left:0;top:0;width:200px;height:40px'>\
+  <iframe id=frame style='position:absolute;left:0;top:50px;width:200px;height:100px;border:0'></iframe><script>\
+  const what=location.search.slice(1),edited=what==='page'?document:frame.contentDocument;\
+  if(what==='page')frame.remove();\
+  if(what==='design')edited.designMode='on';else edited.body.contentEditable=true;\
+  edited.addEventListener('input',()=>document.title=`Written ${edited.body.innerText.trim()}`)</script>";
 const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box style='width:200px;height:60px'></div><script>\
   box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"width:200px;height:60px\">'</script>";
 const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button style='width:200px;height:60px' \
@@ -258,6 +266,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/import" => ("200 OK", include_str!("agents.html").to_owned()),
     "/leaky" => ("200 OK", LEAKY.to_owned()),
     "/kinds-of-field" => ("200 OK", KINDS_OF_FIELD.to_owned()),
+    "/editors" => ("200 OK", EDITORS.to_owned()),
     "/closed" => ("200 OK", CLOSED.to_owned()),
     "/presses" => ("200 OK", PRESSES.to_owned()),
     "/way" | "/around" => {

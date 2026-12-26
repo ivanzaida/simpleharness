@@ -241,6 +241,31 @@ fn browser_real_agent_leaves_you_the_password_that_you_are_writing() {
 }
 
 #[test]
+fn browser_real_agent_leaves_you_the_editor_that_is_a_whole_body() {
+  let _one = one_at_a_time();
+  let (site, folder) = (Site::new(), Folder::new());
+  for edited in ["frame", "design"] {
+    let stage = super::super::super::stage();
+    let mut real = Real::shows(&stage, &folder, &site.page(&format!("/editors?{edited}")));
+    assert!(real.look().contains(r#"[1 text field "Name" empty]"#), "{edited}");
+    real.presses(60.0, 60.0);
+    real.types("Har");
+    real.own.screen.click(TEXT);
+    real.is_done(Does::Fill {
+      on: On::Number(1),
+      text: "Ada".into(),
+    });
+    real.own.screen.key("F6");
+    real.rests();
+    real.types("bour");
+    let title = real.page().title().get_untracked();
+    assert_eq!(title, "Written Harbour", "{edited}: {}", real.look());
+    drop(real);
+  }
+  has_ended(folder.path());
+}
+
+#[test]
 fn browser_real_page_says_whether_you_write_in_it() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::super::stage(), Site::new(), Folder::new());
