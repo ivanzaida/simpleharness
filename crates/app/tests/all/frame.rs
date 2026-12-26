@@ -386,7 +386,8 @@ fn frame_lets_everything_go_in_its_order() {
   }
   let new = |window, panes| fit(window, View::NewChat, true, panes);
   assert_eq!(new(1064.0, Panes::Open).panes, beside(480.0));
-  assert_eq!(new(1063.0, Panes::Open), new(1063.0, Panes::Closed));
+  assert_eq!(new(1063.0, Panes::Open).panes, over);
+  assert_eq!(new(1000.0, Panes::Open).panes, over);
   assert_eq!(new(1536.0, Panes::Large).panes, beside(952.0));
   assert_eq!(new(1063.0, Panes::Large), new(1063.0, Panes::Closed));
   assert!(
