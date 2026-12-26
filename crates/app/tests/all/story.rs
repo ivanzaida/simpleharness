@@ -14,7 +14,7 @@ use simpleharness::story::{
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
-use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
+use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
 use simpleharness_link::turn::{
@@ -2392,6 +2392,7 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
         media_type: "image/png".to_owned(),
       })
       .collect(),
+    asks: None,
   };
   let mut chat = begun();
   chat.calls("a", "browser", json!({"code": code}));
@@ -2472,6 +2473,61 @@ fn story_the_browser_asks_on_its_way_and_can_go_on_after_a_no() {
   assert_eq!(
     after_the_byline(&chat),
     ["failed: Used the browser (ferries.example, denied, 2 s)"]
+  );
+}
+
+#[test]
+fn story_the_browser_waits_for_the_person_in_a_page() {
+  let words = "Please sign in to the harbour office.";
+  let code = "const shown = await browser.show(\"https://harbour-office.example/berths\");\nawait shown.ask(\"…\");";
+  let mut chat = begun();
+  let asks = AskedInPage {
+    call: 9,
+    site: "https://harbour-office.example".to_owned(),
+    words: words.to_owned(),
+  };
+  // The answers of a model can come later than what its tool has asked.
+  let mut before = chat.clone();
+  before.asks(who("Codex"), Question::InPage(asks.clone()));
+  chat.calls("a", "browser", json!({"code": code}));
+  assert_eq!(
+    after_the_byline(&chat),
+    ["running: Using the browser (harbour-office.example)"]
+  );
+  chat.calls("b", "read_file", json!({"path": "src/import/csv.rs"}));
+  let mut stopped = chat.clone();
+  let question = chat.asks(who("Codex"), Question::InPage(asks.clone()));
+  before.calls("a", "browser", json!({"code": code}));
+
+  let waits = "running: Waiting for you in the browser (harbour-office.example)";
+  for chat in [&chat, &before] {
+    let step = after_the_byline(chat).remove(0);
+    assert_eq!(step, waits);
+  }
+  let asked = |step: &Shown| match &step.opens {
+    Opens::Used { asks, .. } => asks.clone(),
+    other => panic!("{other:?}"),
+  };
+  let asked_there = asked(&last_step(&before)).unwrap();
+  assert_eq!((asked_there.call, &*asked_there.words), (9, words));
+
+  chat.answered(question, Reply::InPage { done: true });
+  assert_eq!(
+    after_the_byline(&chat)[0],
+    "running: Using the browser (harbour-office.example)"
+  );
+  chat.wait(3);
+  chat.gives("a", "It has a berth.");
+  assert_eq!(
+    after_the_byline(&chat)[0],
+    "Used the browser (harbour-office.example, 3 s)"
+  );
+
+  stopped.asks(who("Codex"), Question::InPage(asks));
+  stopped.ends(Ended::Stopped);
+  assert_eq!(
+    after_the_byline(&stopped)[0],
+    "stopped: Used the browser (harbour-office.example, stopped)"
   );
 }
 

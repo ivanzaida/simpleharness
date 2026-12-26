@@ -518,6 +518,11 @@ impl Screen {
     self.turn();
   }
 
+  pub fn let_go_at(&mut self, x: f32, y: f32) {
+    self.tree.mouse_up(x, y, MouseButton::Left);
+    self.turn();
+  }
+
   pub fn leave(&mut self) {
     self.tree.mouse_leave_window();
     self.turn();

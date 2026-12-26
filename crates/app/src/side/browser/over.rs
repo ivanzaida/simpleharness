@@ -53,6 +53,8 @@ impl Component for Over {
     let desk = Desk::of(ctx);
     let on_press = move |number, given, lasts| {
       if let Some(page) = &page {
+        // What comes of it, such as another page, the person has set off.
+        page.hands().is_touched();
         page.answers(number, given, lasts);
       }
     };
@@ -229,6 +231,7 @@ impl Component for Beside {
     let page = ctx.props::<OnePage>().page.clone();
     let on_choose = move |number, chosen: Option<Chosen>| {
       if let Some(page) = &page {
+        page.hands().is_touched();
         page.chooses(number, chosen);
       }
     };

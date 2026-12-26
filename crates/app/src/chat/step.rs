@@ -1,4 +1,5 @@
 mod helper;
+mod in_page;
 pub mod output;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,6 +19,7 @@ use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
 use self::helper::{HelperIsAt, HelperIsAtProps};
+use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
 use crate::chat::picture::small;
 use crate::chat::transcript::reading::Reading;
@@ -31,6 +33,8 @@ const ALL: Dimension = Dimension::Pct(100.0);
 #[derive(Clone, PartialEq)]
 pub struct StepLineProps {
   pub chat: OpenChat,
+  /// `None` for the agent that the person talks to.
+  pub helper: Option<u32>,
   pub line: Arc<Line>,
 }
 
@@ -76,7 +80,7 @@ impl Component for StepLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let StepLineProps { chat, line } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
     let (key, fold) = (line.key, chat.fold(line.key));
     let line = Arc::new(Mutex::new(line));
     let element = ElementRef::new();
@@ -88,6 +92,11 @@ impl Component for StepLine {
         let Says::Step(step) = &line.says else { return };
         if let Opens::Pane(pane) = &step.opens {
           desk.side.open(pane.clone());
+          return;
+        }
+        if let Some(used) = is_beside(&desk, &chat, helper, step) {
+          desk.pages.bring_to_front(&chat, used.tab);
+          desk.side.open(Pane::Browser);
           return;
         }
         let was_open = is_open(fold.get_untracked(), step);
@@ -123,7 +132,7 @@ impl Component for StepLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let StepLineProps { chat, line } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
     *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
     let Says::Step(said) = &line.says else {
       return Column::new();
@@ -141,6 +150,14 @@ impl Component for StepLine {
     };
     let link_in_pane = said.did.link().is_some_and(|pane| self.link.get(&self.desk.side, pane));
     let words = Words::of(ctx);
+    let in_page = InPage::of(&self.desk, &chat, helper, said);
+    if let Some(in_page) = in_page {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .ref_element(self.element.clone())
+        .child(in_page.step(&id, said, &words, &self.desk.clock, self.on_press.clone()));
+    }
     let (did, about) = said.did.says(&words, &self.desk.clock);
     let named = name(&about);
     let mut shown = step(&*id, said.state, &did)
@@ -152,7 +169,7 @@ impl Component for StepLine {
       .on_link(self.on_link.clone());
     let below = match &said.opens {
       Opens::Used { .. } => used(&chat, said, &id, is_open),
-      _ if is_open => below(ctx, &chat, &line, said, (&id, &named)),
+      _ if is_open => below(ctx, (&chat, helper), &line, said, (&id, &named)),
       _ => None,
     };
     if let Some(below) = below {
@@ -191,6 +208,7 @@ fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element
     script: code,
     back,
     pictures,
+    ..
   } = &step.opens
   else {
     return None;
@@ -209,7 +227,13 @@ fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element
   })
 }
 
-fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (&str, &str)) -> Option<Element> {
+fn below(
+  ctx: &mut Ctx,
+  (chat, helper): (&OpenChat, Option<u32>),
+  line: &Line,
+  step: &Step,
+  (id, name): (&str, &str),
+) -> Option<Element> {
   match &step.opens {
     Opens::Nothing | Opens::Pane(_) | Opens::Used { .. } => None,
     Opens::Output { task, answer } => {
@@ -241,6 +265,7 @@ fn below(ctx: &mut Ctx, chat: &OpenChat, line: &Line, step: &Step, (id, name): (
       let lines = lines.iter().map(|line| {
         let props = StepLineProps {
           chat: chat.clone(),
+          helper,
           line: line.clone(),
         };
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)

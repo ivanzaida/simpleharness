@@ -54,7 +54,7 @@ pub(super) const MOST_WAIT: usize = 50;
 
 #[derive(Clone, Default)]
 struct Open {
-  turn: bool,
+  turn: Option<u64>,
   helpers: BTreeSet<u32>,
   questions: BTreeSet<u64>,
 }
@@ -62,8 +62,8 @@ struct Open {
 impl Open {
   fn take(&mut self, number: u64, what: &What) {
     match what {
-      What::Begun(_) | What::Compacts { .. } => self.turn = true,
-      What::Ended(_) | What::Compacted(_) => self.turn = false,
+      What::Begun(_) | What::Compacts { .. } => self.turn = Some(number),
+      What::Ended(_) | What::Compacted(_) => self.turn = None,
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
@@ -80,7 +80,7 @@ impl Open {
   fn now(&self) -> Now {
     if !self.questions.is_empty() {
       Now::Waiting
-    } else if self.turn || !self.helpers.is_empty() {
+    } else if self.turn.is_some() || !self.helpers.is_empty() {
       Now::Working
     } else {
       Now::Idle
@@ -101,6 +101,8 @@ impl Conversation {
         mode: Mode::default(),
         now: Now::Idle,
         ended: None,
+        over_before: 0,
+        still_open: Vec::new(),
         next_planned: None,
         agent_has_planned: false,
         missed: None,
@@ -178,6 +180,9 @@ impl Conversation {
     self.open.take(number, &what);
     self.listed.now = self.open.now();
     self.listed.changed = self.at;
+    if matches!(what, What::Ended(_) | What::Compacted(_)) {
+      self.listed.over_before = number;
+    }
     // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
     if let Some(last) = self.entries.last_mut()
       && last.number + length == number
@@ -348,6 +353,10 @@ impl Conversation {
     self.add(What::Asked { who, question })
   }
 
+  pub fn turn(&self) -> Option<u64> {
+    self.open.turn
+  }
+
   pub fn open_questions(&self) -> Vec<u64> {
     self.open.questions.iter().copied().collect()
   }
@@ -395,7 +404,7 @@ impl Conversation {
   }
 
   fn works(&self) -> Option<&Begun> {
-    let begun = self.entries.iter().rev().filter(|_| self.open.turn);
+    let begun = self.entries.iter().rev().filter(|_| self.open.turn.is_some());
     let mut begun = begun.filter_map(|entry| match &entry.what {
       What::Begun(by) => Some(by),
       _ => None,
@@ -714,7 +723,7 @@ impl Conversation {
     for helper in self.open.helpers.clone() {
       self.helps(helper, HelperNews::Ended(Ended::Interrupted));
     }
-    if self.open.turn {
+    if self.open.turn.is_some() {
       self.add(What::Ended(Ended::Interrupted));
     }
     if was_working {

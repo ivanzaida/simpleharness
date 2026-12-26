@@ -16,7 +16,7 @@ use url::{Origin, Url};
 use super::calls::{Clicking, Given, Hands, LastSeenAt, Looking, State, Waiting, address_of, milliseconds, one_part};
 use crate::browser::{Button, Choice, Fault, Host, Pressed, Target, is_same_site, says_it_is_here};
 use crate::question::Questions;
-use crate::work::pages::{Heard, Pages as Windows};
+use crate::work::pages::{Asking, Heard, Pages as Windows};
 
 const MOST_OPENED_BY_AGENTS: usize = 5;
 const MOST_LISTED: usize = 50;
@@ -25,6 +25,7 @@ const LISTING: Duration = Duration::from_secs(5);
 const WAITING: Duration = Duration::from_secs(10);
 /// A page can lead from one site to the next, and that one on again.
 const MOST_SITES: usize = 5;
+const MOST_ON_THE_WAY: usize = 10;
 const MOST_TEXT: usize = 3 * 1024 * 1024;
 const MOST_PROBLEMS: usize = 50;
 const LONGEST_PROBLEM: usize = 500;
@@ -46,9 +47,12 @@ const ONLY_THEY_CLOSE: &str = "This page is the user's own, and only they close 
 const ONLY_THESE: &str = "A page beside the chat takes a number from its last `look()`, or `text=` with words that stand \
                           there. Other selectors are only for `page`.";
 
+type TurnOf = Box<dyn Fn(&Who) -> Option<u64> + Send + Sync>;
+
 pub struct Pane {
   windows: Arc<Windows>,
   chat: ChatId,
+  turn_of: TurnOf,
   questions: Questions,
   known: Mutex<AllKnown>,
 }
@@ -72,10 +76,19 @@ struct Known {
   may_have_moved: bool,
   /// Also by way of other sites of this computer, as long as nobody has allowed one of them.
   comes_from_the_web: bool,
+  /// On its way from the site that was allowed to where it is now. Nobody was asked about these yet.
+  came_over: Vec<OnTheWay>,
   /// Agents may be in it as long as it stays at this site. `None` if nobody was asked yet.
   allowed: Option<Url>,
   is_an_agents: bool,
   is_open: bool,
+  one_question_at_a_time: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(Clone)]
+struct OnTheWay {
+  site: Url,
+  comes_from_the_web: bool,
 }
 
 pub struct Mine {
@@ -106,12 +119,26 @@ pub struct Shown {
 struct Nothing {}
 
 impl Pane {
-  pub fn new(windows: Arc<Windows>, chat: ChatId, questions: Questions) -> Self {
+  pub fn new(
+    windows: Arc<Windows>,
+    chat: ChatId,
+    turn_of: impl Fn(&Who) -> Option<u64> + Send + Sync + 'static,
+    questions: Questions,
+  ) -> Self {
     Self {
       windows,
       chat,
+      turn_of: Box::new(turn_of),
       questions,
       known: Mutex::default(),
+    }
+  }
+
+  fn asking<'a>(&self, who: &'a Who) -> Asking<'a> {
+    Asking {
+      chat: self.chat,
+      who,
+      turn: (self.turn_of)(who),
     }
   }
 
@@ -176,7 +203,7 @@ impl Pane {
       pages.map(|page| page.number).collect()
     };
     let asks = async {
-      let mut call = self.windows.ask(window, self.chat, who, None, Does::List).await?;
+      let mut call = self.windows.ask(window, self.asking(who), None, Does::List).await?;
       loop {
         match call.next().await? {
           Heard::Says(answer) => return Some(*answer),
@@ -217,9 +244,11 @@ impl Pane {
             title: String::new(),
             may_have_moved: false,
             comes_from_the_web: false,
+            came_over: Vec::new(),
             allowed: None,
             is_an_agents: false,
             is_open: true,
+            one_question_at_a_time: Arc::default(),
           };
           page.is_at(listed);
           known.pages.push(page);
@@ -240,21 +269,41 @@ impl Known {
     (self.window, self.number)
   }
 
-  fn goes_to(&mut self, address: &Url) {
-    self.comes_from_the_web = is_in_the_web(&self.address) || (self.comes_from_the_web && !self.is_allowed());
-    self.address = without_sign_in(address);
+  fn goes_to(&mut self, address: &Url, by_way_of: &[String]) {
+    for site in by_way_of.iter().filter_map(|site| Url::parse(site).ok()) {
+      self.goes_on_to(site);
+      let is_known = |known: &OnTheWay| is_same_site(&known.site, &self.address);
+      if !self.is_allowed() && self.came_over.len() < MOST_ON_THE_WAY && !self.came_over.iter().any(is_known) {
+        self.came_over.push(OnTheWay {
+          site: self.address.clone(),
+          comes_from_the_web: self.comes_from_the_web,
+        });
+      }
+    }
+    self.goes_on_to(without_sign_in(address));
     self.title.clear();
     self.may_have_moved = false;
   }
 
+  fn goes_on_to(&mut self, address: Url) {
+    self.comes_from_the_web = is_in_the_web(&self.address) || (self.comes_from_the_web && !self.is_allowed());
+    self.address = address;
+  }
+
   fn is_at(&mut self, now: &PageNow) {
-    self.goes_to(&now.address);
+    self.goes_to(&now.address, &now.by_way_of);
     if now.let_in {
-      self.allowed = Some(self.address.clone());
+      self.is_now_allowed();
     }
     if self.is_allowed() {
+      self.came_over.clear();
       self.title = cut(now.title.trim(), LONGEST_SAID);
     }
+  }
+
+  fn is_now_allowed(&mut self) {
+    self.allowed = Some(self.address.clone());
+    self.came_over.clear();
   }
 
   fn is_allowed(&self) -> bool {
@@ -354,9 +403,11 @@ impl Hands<'_> {
           title: String::new(),
           may_have_moved: false,
           comes_from_the_web: false,
+          came_over: Vec::new(),
           allowed: Some(url),
           is_an_agents: true,
           is_open: true,
+          one_question_at_a_time: Arc::default(),
         });
         let id = self.mine(window, now.number);
         self.hears(id, now);
@@ -436,8 +487,9 @@ impl Hands<'_> {
     let (pane, guard) = (self.pane, self.guard);
     let id = page.as_ref().map(|page| self.mine(window, page.number));
     self.shown.unanswered = Some(name);
+    let mut person_had_it = false;
     let answer = async {
-      let call = pane.windows.ask(window, pane.chat, guard.who(), page, does).await;
+      let call = pane.windows.ask(window, pane.asking(guard.who()), page, does).await;
       let mut call = call.ok_or_else(|| gone_before_it_heard(name))?;
       let mut stands_still = None;
       loop {
@@ -446,6 +498,7 @@ impl Hands<'_> {
           Heard::Waits { for_person: false } => stands_still = None,
           Heard::Waits { for_person: true } => {
             stands_still.get_or_insert_with(|| guard.clock().stop());
+            person_had_it = true;
             if let Some(id) = id {
               self.person_has_it(id);
             }
@@ -455,6 +508,14 @@ impl Hands<'_> {
     };
     let answer = answer.await;
     self.shown.unanswered = None;
+    let says_where_it_is = matches!(
+      answer,
+      Ok(Ok(Said::Done(_) | Said::Text { .. } | Said::Picture { .. }) | Err(WhyNot::Elsewhere { .. }))
+    );
+    if let Some(id) = id.filter(|_| person_had_it && !says_where_it_is) {
+      // Another agent can have had it listed while the person had it, and it has gone on since.
+      self.person_has_it(id);
+    }
     answer
   }
 
@@ -494,6 +555,23 @@ impl Hands<'_> {
   async fn may_be_in(&self, id: u64) -> Result<Known, Fault> {
     let page = self.page_of_the_web(id)?;
     if !page.is_allowed() {
+      let at = page.address_for_agents();
+      for OnTheWay {
+        site,
+        comes_from_the_web,
+      } in &page.came_over
+      {
+        let asked = self.guard.may_open(site, is_here(site) && !comes_from_the_web).await;
+        asked.map_err(|no| {
+          Fault::with(
+            format!("The page has gone on by way of another site, and nothing was done there. {no}"),
+            format!(
+              "It came by way of {}\nIt is at {at}",
+              site.origin().ascii_serialization()
+            ),
+          )
+        })?;
+      }
       // As with a hidden page: one from the web that leads to this computer asks also where its own pages do not.
       let within_this_computer = is_here(&page.address) && !page.comes_from_the_web;
       let asked = self.guard.may_open(&page.address, within_this_computer).await;
@@ -501,12 +579,16 @@ impl Hands<'_> {
         Some(_) => "The page has gone on to another site, and nothing was done there.",
         None => "Nothing was done in this page.",
       };
-      let at = page.address_for_agents();
       asked.map_err(|no| Fault::with(format!("{went_on} {no}"), format!("It is at {at}")))?;
     }
-    let allowed = Some(page.address.clone());
-    self.pane.with(page.place(), |known| known.allowed = allowed.clone());
-    Ok(Known { allowed, ..page })
+    let mut page = page;
+    page.is_now_allowed();
+    let allowed = page.allowed.clone();
+    self.pane.with(page.place(), |known| {
+      known.allowed = allowed;
+      known.came_over.clear();
+    });
+    Ok(page)
   }
 
   async fn does(&mut self, id: u64, name: &'static str, does: Does) -> Result<Said, Fault> {
@@ -526,12 +608,15 @@ impl Hands<'_> {
         .asks(page.window, name, Some(page.at_its_site()), does.clone())
         .await?
       {
-        Err(WhyNot::Elsewhere(address)) => {
+        Err(WhyNot::Elsewhere { address, by_way_of }) => {
           self.pane.with(place, |page| {
-            page.goes_to(&address);
+            page.goes_to(&address, &by_way_of);
             // While the person was asked about a site, the page can have gone back to where the agent was allowed already.
             if !page.is_allowed() {
               page.allowed = before;
+            }
+            if page.is_allowed() {
+              page.came_over.clear();
             }
           });
         }
@@ -781,6 +866,12 @@ impl Hands<'_> {
         "Say in 1 to {MOST_CHARACTERS_ASKED} characters what the user is to do in the page. These are {length}."
       )));
     }
+    let one_question_at_a_time = self.page(id)?.one_question_at_a_time;
+    let _only_this_one = {
+      // It is the person who is waited for, who has the question of another agent before them.
+      let _stands_still = guard.clock().stop();
+      one_question_at_a_time.lock().await
+    };
     self.learns_where_it_is(id, name).await?;
     for _ in 0..MOST_SITES {
       // Without a yes for its site: what is shown there is only the agent's own words, and what comes back is the person's.
@@ -791,7 +882,7 @@ impl Hands<'_> {
       self.shown.unanswered = Some(name);
       let does = Does::Ask(words.clone());
       let begins = async {
-        let call = pane.windows.ask(place.0, pane.chat, guard.who(), Some(page), does);
+        let call = pane.windows.ask(place.0, pane.asking(guard.who()), Some(page), does);
         let mut call = call.await.ok_or_else(|| gone_before_it_heard(name))?;
         loop {
           match call.next().await.ok_or_else(|| gone(name))? {
@@ -805,8 +896,8 @@ impl Hands<'_> {
       self.shown.unanswered = None;
       let mut call = match begins? {
         (call, None) => call,
-        (_, Some(Err(WhyNot::Elsewhere(address)))) => {
-          pane.with(place, |page| page.goes_to(&address));
+        (_, Some(Err(WhyNot::Elsewhere { address, by_way_of }))) => {
+          pane.with(place, |page| page.goes_to(&address, &by_way_of));
           continue;
         }
         (_, Some(Err(why))) => return Err(pane.why_not(place, name, why)),
@@ -824,13 +915,20 @@ impl Hands<'_> {
         tokio::select! {
           // First: whoever has pressed "Done" and then closes the window has done it.
           biased;
-          done = &mut done => return Ok(json!({"value": done.unwrap_or(false)})),
+          done = &mut done => {
+            // A helper can have had it listed meanwhile, and the person has gone on since.
+            self.person_has_it(id);
+            return Ok(json!({"value": done.unwrap_or(false)}));
+          }
           heard = call.next() => match heard {
             Some(Heard::Waits { .. }) => {}
-            Some(Heard::Says(answer)) => return Err(match *answer {
-              Err(why) => pane.why_not(place, name, why),
-              Ok(_) => not_understood(),
-            }),
+            Some(Heard::Says(answer)) => {
+              self.person_has_it(id);
+              return Err(match *answer {
+                Err(why) => pane.why_not(place, name, why),
+                Ok(_) => not_understood(),
+              });
+            }
             None => return Err(gone(name)),
           },
         }
@@ -923,10 +1021,17 @@ fn why_not(name: &str, why: WhyNot) -> Fault {
     WhyNot::NoPages => Fault::new(NO_PAGES),
     WhyNot::Closed if changes(name) => Fault::new(format!("{CLOSED} It isn't known whether `{name}` was still done.")),
     WhyNot::Closed => Fault::new(CLOSED),
+    WhyNot::OnlyTheirs if changes(name) => {
+      Fault::new(format!("{ONLY_THEIRS} It isn't known whether `{name}` was still done."))
+    }
     WhyNot::OnlyTheirs => Fault::new(ONLY_THEIRS),
     WhyNot::OnlyTheyClose => Fault::new(ONLY_THEY_CLOSE),
     WhyNot::TooLate => Fault::new(format!("`{name}` could not be done in time, so nothing was done.")),
-    WhyNot::Elsewhere(_) => Fault::new("The page has gone on to another site, and nothing was done there."),
+    WhyNot::Elsewhere { .. } => Fault::new("The page has gone on to another site, and nothing was done there."),
+    WhyNot::Unclear => Fault::new(format!(
+      "The user came into the page while `{name}` ran. It isn't known whether that was still done, so look at the page \
+       before you do it again."
+    )),
     WhyNot::Failed(why) => Fault::with(format!("`{name}` did not work."), cut(&why, LONGEST_FAULT)),
   }
 }
@@ -961,6 +1066,11 @@ fn noted(refused: &Refused) -> String {
     Refused::Download(url) => format!(
       "The page led to a file, {}. Nothing was downloaded.",
       said(url.as_str())
+    ),
+    Refused::Site(site) => format!(
+      "The page wanted to go on to another site, {}. This page is the user's own, and they have let you into it only for the \
+       site where it is, so it has stayed there.",
+      said(site)
     ),
     Refused::Program(url) => format!(
       "The page wanted to start another program with the address {}, which was not done.",

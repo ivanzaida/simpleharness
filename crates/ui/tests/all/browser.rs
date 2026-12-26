@@ -883,6 +883,7 @@ fn browser_lets_one_take_a_page_over_and_give_it_back() {
   let of = |at| AgentRow {
     agent: "Codex".into(),
     at,
+    end: ElementRef::new(),
     on_press: on_press.clone(),
   };
   let now = Signal::new(of(At::Works));

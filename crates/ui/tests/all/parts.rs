@@ -472,6 +472,20 @@ fn folding(pressed: &Pressed, is_open: &Signal<bool>) -> Screen {
 }
 
 #[test]
+fn parts_a_step_that_waits_for_the_person_counts_no_time() {
+  let runs = State::Running { since: now() - 4000 };
+  let screen = Screen::of((600, 100), move |_| {
+    let waits = |id: &str| step(id, runs, "Waiting").result(Some("harbour-office.example".to_owned()));
+    Column::new()
+      .child(waits("counts"))
+      .child(waits("waits").untimed())
+      .into()
+  });
+  assert!(screen.text("counts").ends_with("Waiting harbour-office.example, 4 s"));
+  assert!(screen.text("waits").ends_with("Waiting harbour-office.example"));
+}
+
+#[test]
 fn parts_a_step_is_opened_by_its_whole_line() {
   let (pressed, is_open) = (Pressed::default(), Signal::new(false));
   let mut screen = folding(&pressed, &is_open);

@@ -10,6 +10,7 @@ use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
 use simpleharness_link::later::{Planned, Times, When};
 use simpleharness_link::messages::{Refusal, Until};
+use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::Helped;
@@ -394,6 +395,11 @@ impl Chat {
 
   pub fn hears_the_person(&self) {
     self.shared.change(State::hears_the_person);
+  }
+
+  /// The entry with which began what `who` works in. A helper of a turn that was stopped can ask later, and has none.
+  pub fn turn_of(&self, who: &Who) -> Option<u64> {
+    self.shared.state().turn_of(who.helper)
   }
 
   /// What is asked while no turn runs is dropped, which means no.

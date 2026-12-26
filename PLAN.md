@@ -760,9 +760,17 @@ is drawn on the page `Side Pane`.
   F6 leads from the message box to the page, to its address and back, and Ctrl+Enter in the pane allows nothing in the chat.
 - An address that you type stays in its tab as long as it is the same kind of page. From a server on this PC to the web or back it gets a
   tab of its own beside it. A page of a new chat goes with it into another project, with the sign-ins of that one.
-- An agent in a page waits while you click, type or scroll there. "Take over" puts it out until you give the page back.
-- Closing the pane or a tab while an agent is using a page asks first, in the pane. If it is closed anyway, the agent is told and goes on
-  without the page. Where no agent is using one, closing the pane only puts it away, and its pages stay on the card `Browser`.
+- An agent in a page waits while you click, type or scroll there, and for two seconds after it. "Take over" puts it out until you give
+  the page back. Meanwhile it neither does nor reads anything there.
+- What you type into a field for a password or a code gets to no agent, however readable the page makes it. While something stands in
+  such a field, an agent gets no picture of it.
+- A page of yours is open to agents only for the site where you have let them in. They cannot take it elsewhere, and once it goes there
+  they are out.
+- A page that an agent opens comes to the front beside the chat. It never takes the focus, leaves you in the page that you are just using,
+  and does not lay itself over the chat in a narrow window: there the step leads to it.
+- Closing the pane or a tab with its cross while an agent is using a page asks first, in the pane: "Close anyway" or "Keep open". If it is
+  closed anyway, the agent is told and goes on without the page. Where no agent is using one, closing the pane only puts it away, and its
+  pages stay on the card `Browser`. So does Esc in a narrow window.
 - For what is yours to do, such as signing in, it asks you and waits. No script of an agent runs in a page of the pane, for it could read
   a password while you type it.
 - An agent has two kinds of page and says which it wants: hidden ones of its own, as before, for its checks, and those in the pane for what

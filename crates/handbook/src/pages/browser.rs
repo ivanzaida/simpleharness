@@ -303,6 +303,7 @@ fn agents() -> Shown {
   let of = |agent: &str, at| AgentRow {
     agent: agent.into(),
     at,
+    end: ElementRef::new(),
     on_press: Arc::new(|| {}),
   };
   component("browser::AgentRow")
@@ -323,6 +324,7 @@ fn asks() -> Shown {
       note: "harbour-office.example. Codex sees this page once you are signed in. The sign-in is forgotten when you \
              close the page."
         .into(),
+      end: ElementRef::new(),
       on_press: Arc::new(|_| {}),
     },
   )

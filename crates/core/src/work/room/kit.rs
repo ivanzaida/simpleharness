@@ -12,6 +12,7 @@ use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::helper::{Left, OfHelper, Terms};
 use simpleharness_link::messages::{Refusal, With};
+use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
@@ -118,6 +119,7 @@ impl Kit {
     questions: Questions,
     changes: Changes,
     works: impl Fn() -> bool + Send + Sync + 'static,
+    turn_of: impl Fn(&Who) -> Option<u64> + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
     let worktree = chat.worktree.as_deref().cloned();
     let folder = folder_of(&chat).to_owned();
@@ -144,7 +146,7 @@ impl Kit {
       let tasks = Tasks::keeping_in(&parts.outputs);
       let shells = Shells::find();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
+      let pane = Pane::new(parts.pages.clone(), chat.id, turn_of, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
       let tools = tools(&parts, questions.clone(), &tasks, shells.clone(), &browser, &skill);
       Ok(Arc::new(Self {

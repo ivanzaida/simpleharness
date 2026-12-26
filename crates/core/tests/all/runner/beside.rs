@@ -5,7 +5,7 @@ use serde_json::json;
 use simpleharness_core::browser;
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::OfSettings;
-use simpleharness_link::chat::{ChatId, Now, Question, Reply, What};
+use simpleharness_link::chat::{ChatId, Entry, Now, Question, Reply, What};
 use simpleharness_link::messages::{Ask, News};
 use simpleharness_link::pages::{Does, PageAnswer, PageNow, Said, WhyNot};
 use simpleharness_link::turn::{Ended, Step, ToolAnswer};
@@ -39,6 +39,7 @@ fn page() -> PageNow {
     address: Url::parse(HOME).unwrap(),
     title: "Ferry times".into(),
     let_in: false,
+    by_way_of: Vec::new(),
     problems: Vec::new(),
     happened: Vec::new(),
   }
@@ -51,7 +52,20 @@ async fn in_page(screen: &mut Screen) -> News {
 
 async fn is_asked(screen: &mut Screen) -> (u64, Does) {
   match in_page(screen).await {
-    News::InPage { call, does, .. } => (call, does),
+    News::InPage {
+      call, chat, turn, does, ..
+    } => {
+      let is_begun = |entry: &&Entry| matches!(entry.what, What::Begun(_));
+      let begun = |screen: &Screen| {
+        screen.open[&chat]
+          .entries
+          .iter()
+          .rfind(is_begun)
+          .map(|entry| entry.number)
+      };
+      screen.until(|screen| turn.is_some() && begun(screen) == turn).await;
+      (call, does)
+    }
     other => panic!("{other:?}"),
   }
 }
