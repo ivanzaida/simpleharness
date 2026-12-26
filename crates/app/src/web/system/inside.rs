@@ -138,7 +138,7 @@ impl Inside {
 
   fn script(&self, call: &str) -> String {
     let next = self.0.next.load(Ordering::Relaxed);
-    let typed = json!(self.0.hands.secrets.as_written());
+    let typed = json!(self.0.hands.secrets.by_telling_beginning());
     format!(
       "(globalThis.harness ??= {INSIDE}({BESIDE})).begin({next}, {typed});\
        Promise.resolve(globalThis.harness.{call}).then((said) => ({{said, now: globalThis.harness.now()}}))"

@@ -60,8 +60,7 @@ impl Secrets {
       .collect()
   }
 
-  /// Each with its beginning, which is enough to tell it by.
-  pub fn as_written(&self) -> Vec<(String, String)> {
+  pub fn by_telling_beginning(&self) -> Vec<(String, String)> {
     let mut values = self.in_texts();
     // One can be a part of another.
     values.sort_unstable_by_key(|value| Reverse(value.len()));
@@ -72,7 +71,7 @@ impl Secrets {
   }
 
   pub fn hide(&self, text: &str) -> String {
-    let written = self.as_written();
+    let written = self.by_telling_beginning();
     written
       .iter()
       .fold(text.to_owned(), |text, (_, written)| without(&text, written))
