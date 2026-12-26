@@ -58,6 +58,7 @@ const MOST_CHOICES: usize = 100;
 const LONGEST_QUESTION: usize = 2000;
 const LONGEST_LABEL: usize = 200;
 const MOST_SAID: usize = 256 * 1024;
+const RUN_DURING_A_PLAN: [&str; 3] = ["read_file", "list_files", "search"];
 /// The command has all of it.
 const MOST_BYTES_OF_A_STEP_IN_THE_CHAT: usize = 4 * 1024;
 
@@ -90,9 +91,8 @@ impl Runs {
 impl Room {
   /// Comes back when the run is in the chat. From there on it says itself what becomes of it.
   pub(super) async fn runs(&self, name: String, file: String, message: Message, with: &With) -> Result<(), Refusal> {
-    if !message.images.is_empty() {
-      return Err(refused(told!("script.with_pictures", name)));
-    }
+    super::takes_no_pictures(&message)?;
+    self.kit.has_its_folder().await?;
     let loaded = self.load(&name, &file).await.map_err(refused)?;
     // In a worktree this can be another one than the window has named.
     let file = loaded.file;
@@ -131,8 +131,21 @@ impl Room {
   /// What a turn gets as well: a room that was just opened knows of no plan that the person waits for, and nobody tells one that the
   /// chat went back or that the settings have changed.
   async fn catches_up(&self) -> Result<(), Refusal> {
-    let _one_at_a_time = self.beginning.lock().await;
+    let one_at_a_time = self.beginning.lock().await;
     self.kit.renew_folders().await?;
+    self.looks_for_plan(&one_at_a_time).await
+  }
+
+  /// Nobody tells a command that runs when the turn with the plan is over.
+  async fn plan_may_be_over(&self) -> Result<(), Refusal> {
+    if !self.kit.desk.approval().wants_plan() || self.chat.is_answering() {
+      return Ok(());
+    }
+    let one_at_a_time = self.beginning.lock().await;
+    self.looks_for_plan(&one_at_a_time).await
+  }
+
+  async fn looks_for_plan(&self, _: &tokio::sync::MutexGuard<'_, ()>) -> Result<(), Refusal> {
     // The yes to a plan could come between the look for it and what is made of that.
     let _no_yes = self.mode.lock().await;
     let wants = self.chat.still_wants_plan().await.map_err(of_chat)?;
@@ -146,7 +159,7 @@ impl Room {
   /// Its message begins a turn of its own, now or when the agent that works is done.
   async fn says_for_run(&self, script: &Script, message: Message, with: &With) -> Result<Sent, Refusal> {
     let _one_at_a_time = self.beginning.lock().await;
-    super::can_be_used(self.kit.commands(), &message).await?;
+    self.can_be_used(&message).await?;
     loop {
       let by = begun(&self.kit.settings(), with)?;
       if self.chat.is_answering() {
@@ -219,14 +232,14 @@ impl Begins {
   }
 
   async fn run(self) -> ScriptEnded {
+    if let Err(ended) = self.catches_up().await {
+      return ended;
+    }
     // Only now, for the one before it can have run for an hour. From here on nobody looks at the files again.
     let loaded = match load(&self.kit, &self.script.name, &self.file).await {
       Ok(loaded) => loaded,
       Err(why) => return ScriptEnded::Unusable(told!("script.changed_meanwhile", why).whole()),
     };
-    if let Err(ended) = self.catches_up().await {
-      return ended;
-    }
     if !self.may_run(&loaded).await {
       return ScriptEnded::Denied;
     }
@@ -264,14 +277,14 @@ impl Begins {
   async fn may_run(&self, loaded: &Loaded) -> bool {
     let owner = Owner::of(&loaded.whose, &self.kit.project, &loaded.name);
     let trust = self.kit.trust();
-    let allowed = trust.find(&owner).await.unwrap_or_else(|error| {
+    let allowed = trust.all_of(&owner).await.unwrap_or_else(|error| {
       tracing::error!(%error, "what was allowed of a command cannot be read, and it is asked about again");
-      None
+      Vec::new()
     });
-    if allowed.as_ref().is_some_and(|allowed| allowed.holds_for(loaded)) {
+    if allowed.iter().any(|allowed| allowed.holds_for(loaded)) {
       return true;
     }
-    let to_run = self.to_run(loaded, allowed).await;
+    let to_run = self.to_run(loaded, allowed.into_iter().next()).await;
     match self.chat.questions().may_run(&self.who(), to_run).await {
       Some(Allows::Once) => true,
       Some(Allows::UntilItChanges) => {
@@ -289,7 +302,7 @@ impl Begins {
     let code = compared(&loaded.code, allowed.as_ref().map_or(&[], |allowed| &allowed.code));
     let since = allowed.map(|allowed| (uses.new_since(&allowed.uses), allowed.uses.new_since(&uses)));
     let desk = self.kit.desk.clone();
-    let trusted_folders = desk.workspace().trusted().len() as u64;
+    let trusted_folders = desk.workspace().trusted_in_settings().len() as u64;
     let mut since = since.map(|(new, gone)| Since {
       new: new.wants(),
       gone: gone.wants(),
@@ -836,6 +849,12 @@ impl Host {
       tool: tool.into(),
       arguments,
     };
+    if !RUN_DURING_A_PLAN.contains(&tool)
+      && let Some(room) = self.begins.room.upgrade()
+      && let Err(refusal) = room.plan_may_be_over().await
+    {
+      return Err(failed(&refusal.told));
+    }
     self.of_run(ScriptNews::Step(Step::ToolCall(call.clone())));
     let (mut answer, aside) = self.door.call_with_aside(call.clone()).await;
     let words = answer.text.clone();
@@ -868,15 +887,16 @@ impl Host {
     }
   }
 
-  /// Of what the manifest does not name it is never said, for that is more than the command may know.
+  /// Of what the manifest does not name it is never said, for that is more than the command may know. A search gets this far also
+  /// with a file that is only named for changing, or with one outside, behind a link.
   async fn is_missing(&self, call: ToolCall) -> bool {
     let (desk, uses) = (self.begins.kit.desk.clone(), self.uses.clone());
     let looks = spawn_blocking(
       move || match (call.arguments["program"].as_str(), call.arguments["path"].as_str()) {
         (Some(program), _) => process::find(program).is_err(),
         (None, Some(path)) => desk.workspace().find(path).is_ok_and(|place| {
-          let is_named = uses.may_read(&place.shown) || uses.may_change(&place.shown);
-          is_named && matches!(place.full.try_exists(), Ok(false))
+          let is_named = uses.may_read(&place.shown) || call.tool != "search" && uses.may_change(&place.shown);
+          !place.outside && is_named && matches!(place.full.try_exists(), Ok(false))
         }),
         (None, None) => false,
       },

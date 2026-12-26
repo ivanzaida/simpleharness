@@ -191,8 +191,16 @@ impl Folder {
   }
 
   pub fn load(&self, name: &str) -> Result<Loaded, Told> {
-    let file = format!("{name}{ENDING}");
-    match self.load_file(name, &file) {
+    let folder = self.clone();
+    self.load_as_read_by(name, move |file| folder.read(file))
+  }
+
+  pub fn load_as_read_by(
+    &self,
+    name: &str,
+    read: impl FnMut(&str) -> Result<String, Told> + 'static,
+  ) -> Result<Loaded, Told> {
+    match self.load_with(name, &format!("{name}{ENDING}"), read) {
       Ok(Read { loaded, has_default }) if has_default => Ok(loaded),
       Ok(_) => Err(told!("script.no_default")),
       Err(unusable) => Err(unusable.why),
@@ -204,19 +212,28 @@ impl Folder {
   }
 
   fn load_file(&self, name: &str, file: &str) -> Result<Read, Unusable> {
+    let folder = self.clone();
+    self.load_with(name, file, move |file| folder.read(file))
+  }
+
+  fn load_with(
+    &self,
+    name: &str,
+    file: &str,
+    mut from: impl FnMut(&str) -> Result<String, Told> + 'static,
+  ) -> Result<Read, Unusable> {
     can_be_a_name(name)?;
     if !file.ends_with(ENDING) {
       return Err(told!("script.name").into());
     }
     let mut bytes = 0;
     let mut files = 0;
-    let folder = self.clone();
     let mut read = move |file: &str| -> Result<String, Told> {
       files += 1;
       if files > MOST_FILES_OF_ONE {
         return Err(told!("script.too_many_files", count = MOST_FILES_OF_ONE));
       }
-      let text = folder.read(file)?;
+      let text = from(file)?;
       bytes += text.len();
       match bytes > MOST_BYTES_OF_ONE {
         true => Err(too_large()),
@@ -271,7 +288,8 @@ impl Folder {
     if holds_keys(&place.full) {
       return Err(told!("skill.holds_keys"));
     }
-    text_of(&place, file)
+    // Git changes the ends of the lines on the way into a worktree, and for JavaScript they are the same.
+    text_of(&place, file).map(|text| text.replace("\r\n", "\n"))
   }
 }
 

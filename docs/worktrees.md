@@ -16,6 +16,11 @@ git that is installed.
 - The first message makes it, for its name comes from the title that the chat gets from that. Meanwhile the message waits in the
   chat. Stop ends the making and leaves nothing of it. If it cannot be made, the message stands there with the reason, and can be sent
   again.
+- A [command in JavaScript](scripts.md) cannot wait in the chat. If the worktree cannot be made for it, or is stopped, it is refused with
+  the reason: nothing of it is in the chat, and its text stays in the message box.
+- Nothing is made in vain. A command of the project that is not committed, or not in the commit that you chose, is refused first, for a
+  worktree would not have it. So is one that imports such a file, one that comes with a picture, a skill of the project that is not
+  committed, and everything for an account that is gone. If it waits in the chat already, it stands there with the reason.
 - A name has small letters and numbers of ASCII, and at most 40 of them: a shell of Windows gives an agent others back wrongly. If
   nothing is left of a title, it is `chat-12`. One that a branch, a tag, a branch of a remote or a folder has already gets a number, also
   if the two differ only in their capitals.
@@ -33,9 +38,13 @@ settings of git helps with that.
 ## Working in one
 
 - It is a chat of its project like any other. Its workspace is the worktree with the trusted folders. A change in the project's own
-  folder [asks](tools/approval.md), by whatever path. If you trust that folder from such a question, it holds for this chat only.
+  folder [asks](tools/approval.md), by whatever path. If you trust that folder from such a question, it holds for this chat only, and
+  there for the agents: a command in JavaScript still asks each time.
 - Rules, skills and commands of the project are those that are committed in the worktree. A [command in JavaScript](scripts.md) works
-  there as well, and what you allowed it in the project holds for the same code. As the first message it runs once the worktree is made.
+  there as well. As the first message it runs once the worktree is made. A command or a skill of your own that you pick is the one in your
+  user folder as it is now, also if that is itself the repository around the project and the worktree has a copy of it.
+- What you allowed a command holds for the same code in the project and in all its worktrees, whichever of them you were asked in. Another
+  version of it on another branch asks, and [each keeps its yes](scripts.md#trust). What you take back asks again in all of them.
 - Changes and commands wait for each other by folder: two chats in one folder take turns, whatever name each has for it, and a chat in a
   worktree waits for none of them. While one waits for your answer it holds up only its own chat.
 - "Undo", and going back with files, puts back files in the worktree and nowhere else, so not in a trusted folder either. Once the
@@ -68,7 +77,8 @@ Nothing goes by itself, also not when a chat is archived. "Remove worktree", and
 - The worktrees of its helpers go with a chat too, each with what is lost in it. If something was added to one of them since you were told, all
   of them stay. That of one helper can be removed while the agent or other helpers work, but not while that helper does.
 
-If the folder has gone some other way, the chat can still be read, and "Restore" makes it again from its branch, with the commits but
+If the folder has gone some other way, the chat can still be read, and whatever you send there is refused with that as the reason, a
+command too. "Restore" makes it again from its branch, with the commits but
 without what was not committed. If the branch is in use somewhere else by then, because somebody has moved the worktree, the new one gets a
 branch of its own from the same commit. The same if its branch is gone and somebody else has made one of that name: then it goes on from
 its last commit. Where git has cleared the log of the branch, it goes on with that if its last commit is in it. If something else lies in
