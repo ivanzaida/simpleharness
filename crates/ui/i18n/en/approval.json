@@ -21,6 +21,10 @@
     "one": "{{count}} more line",
     "other": "{{count}} more lines"
   },
+  "more_wait": {
+    "one": "{{count}} more waits",
+    "other": "{{count}} more wait"
+  },
   "nothing": "nothing",
   "show_the_change": "Show the change",
   "spaces": {

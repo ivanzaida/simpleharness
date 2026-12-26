@@ -21,16 +21,14 @@ use simpleharness_link::chat::Now;
 use simpleharness_ui::controls::spinner;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice;
-use simpleharness_ui::step::State;
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::Lines;
-use self::row::stands;
-pub use self::row::{OnPress, leads_there};
+pub use self::row::{OnPress, leads_there, stands};
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
-use crate::story::{Helper, Line};
+use crate::story::{Helper, Line, last_turn_is_over};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -56,13 +54,16 @@ impl TranscriptProps {
   fn goes_on(&self) -> bool {
     let (listed, asked) = (self.chat.listed.get(), self.chat.asked.get());
     match self.helper {
-      None => listed.is_some_and(|listed| listed.chat.now == Now::Working),
+      // Its helpers can work on when its turn is over.
+      None => {
+        listed.is_some_and(|listed| listed.chat.now == Now::Working)
+          && !self.chat.lines.with(|lines| last_turn_is_over(lines))
+      }
       Some(_) => {
-        let works = |helper: &Helper| matches!(helper.state, State::Running { .. });
         let works = self
           .chat
           .helpers
-          .with(|helpers| self.helper(helpers).is_some_and(works));
+          .with(|helpers| self.helper(helpers).is_some_and(Helper::works));
         works && !asked.iter().any(|asked| asked.who.helper == self.helper)
       }
     }

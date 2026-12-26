@@ -21,11 +21,12 @@ use crate::story::{Asked, Key};
 pub struct PlanCardProps {
   pub chat: OpenChat,
   pub asked: Arc<Asked>,
+  pub more: usize,
 }
 
 impl PartialEq for PlanCardProps {
   fn eq(&self, other: &Self) -> bool {
-    self.chat == other.chat && Arc::ptr_eq(&self.asked, &other.asked)
+    self.chat == other.chat && self.more == other.more && Arc::ptr_eq(&self.asked, &other.asked)
   }
 }
 
@@ -59,7 +60,7 @@ impl Component for PlanCard {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let PlanCardProps { chat, asked } = ctx.props::<PlanCardProps>().clone();
+    let PlanCardProps { chat, asked, .. } = ctx.props::<PlanCardProps>().clone();
     let key = Key::Entry(asked.number);
     let answer = chat.own::<Answer>(key);
     let different = chat
@@ -69,6 +70,7 @@ impl Component for PlanCard {
       let chat = chat.clone();
       ctx.memo(move || chat.mode() == Mode::Read)
     };
+    let on_link = leads_there(desk.clone(), chat.clone(), None);
     let on_press = {
       let (desk, answer) = (desk.clone(), answer.clone());
       Arc::new(move |press| pressed(&desk, &chat, asked.number, &answer, press))
@@ -83,7 +85,7 @@ impl Component for PlanCard {
       })
     };
     Self {
-      on_link: leads_there(desk.clone()),
+      on_link,
       desk,
       asks_before_edits,
       answer,
@@ -94,7 +96,7 @@ impl Component for PlanCard {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let asked = ctx.props::<PlanCardProps>().asked.clone();
+    let PlanCardProps { asked, more, .. } = ctx.props::<PlanCardProps>().clone();
     let Question::Plan(plan) = &asked.question else {
       return Element::from(Column::new());
     };
@@ -105,6 +107,7 @@ impl Component for PlanCard {
       agent: asked.who.agent.clone(),
       title: plan.title.clone(),
       plan: plan.plan.as_str().into(),
+      more,
       can_allow_edits: self.asks_before_edits.get(),
       different: self.different.clone(),
       can_be_answered: !self.desk.known.is_away(),

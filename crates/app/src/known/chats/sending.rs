@@ -232,7 +232,16 @@ impl Sending {
       list(&known).change(|list| list.begin());
       let another = another(&known);
       let project = project.clone();
-      (another, asking(&known, Ask::Begin { project, mode }))
+      let begin = match chat.begins_in_worktree(&known) {
+        // Where the project is at when the first message makes it.
+        true => Ask::BeginInWorktree {
+          project,
+          mode,
+          from: None,
+        },
+        false => Ask::Begin { project, mode },
+      };
+      (another, asking(&known, begin))
     };
     let begun = begun.await.map(|reply| match reply {
       Reply::Begun(id) => id,
@@ -267,32 +276,37 @@ impl Sending {
   }
 
   fn takes_back(&self, known: &Known) -> bool {
-    let chat = &self.chat;
-    let Some(id) = self.begun else {
-      return false;
-    };
-    if !list(known).change(|list| list.take_back(chat)) {
-      return false;
-    }
-    let project = chat.project.get_untracked();
-    let begins_with = {
-      let settings = known.0.settings.get_untracked();
-      settings.beginning(project.as_deref().unwrap_or_default()).mode
-    };
-    // It could be changed while the chat had begun.
-    let mode = chat.listed.get_untracked().map(|listed| listed.chat.mode);
-    if let Some(mode) = mode
-      && mode != chat.chosen_mode.get_untracked().unwrap_or(begins_with)
-    {
-      chat.chosen_mode.set(Some(mode));
-    }
-    known.0.places.becomes(&Place::Chat(id), &Place::NewChat { project });
-    chat.number.set(None);
-    list(known).change(|list| list.is_new_again(id));
-    stand(chat).change(Stand::begin_anew);
-    delete(known, [id]);
-    true
+    self.begun.is_some_and(|id| is_new_again(known, &self.chat, id))
   }
+}
+
+/// `false` if there is another new chat meanwhile in which somebody has written: then this one stays as it has begun.
+pub fn is_new_again(known: &Known, chat: &OpenChat, id: ChatId) -> bool {
+  if !list(known).change(|list| list.take_back(chat)) {
+    return false;
+  }
+  let project = chat.project.get_untracked();
+  let begins_with = {
+    let settings = known.0.settings.get_untracked();
+    settings.beginning(project.as_deref().unwrap_or_default()).mode
+  };
+  let listed = chat.listed.get_untracked();
+  // It could be changed while the chat had begun.
+  let mode = listed.as_ref().map(|listed| listed.chat.mode);
+  if let Some(mode) = mode
+    && mode != chat.chosen_mode.get_untracked().unwrap_or(begins_with)
+  {
+    chat.chosen_mode.set(Some(mode));
+  }
+  if let Some(listed) = &listed {
+    set(&chat.in_worktree, Some(listed.chat.worktree.is_some()));
+  }
+  known.0.places.becomes(&Place::Chat(id), &Place::NewChat { project });
+  chat.number.set(None);
+  list(known).change(|list| list.is_new_again(id));
+  stand(chat).change(Stand::begin_anew);
+  delete(known, [id]);
+  true
 }
 
 /// The runner may have begun it before it went. Only the next one says so, and nothing tells it apart but that it is empty.

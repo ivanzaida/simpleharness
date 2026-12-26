@@ -21,7 +21,7 @@ use crate::pane::joined;
 use crate::signals::set;
 use crate::step::{Frame, Opens, can_hold_a_card, cut, marks, whole_if_one_is_cut, whole_under_the_pointer};
 use crate::theme::{Shade, Space, Type, icon};
-use crate::words::beginning_that_fits;
+use crate::words::{agent_symbol, beginning_that_fits};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const SYMBOL: f32 = 14.0;
@@ -30,6 +30,7 @@ pub(crate) const BEFORE_WORDS: f32 = SYMBOL + Space::Sm.px();
 pub(crate) const AROUND_TEXTS: f32 = BEFORE_WORDS + 2.0 * Space::Sm.px() + CHEVRON + Space::Xs.px();
 const READABLE: f32 = 176.0;
 const LEAST: f32 = 64.0;
+const BETWEEN_NOTES: &str = " · ";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Happened {
@@ -43,6 +44,56 @@ pub enum Happened {
     line: String,
     more: usize,
   },
+  /// Only of a helper.
+  Became {
+    how: Became,
+    commits: usize,
+    not_committed: usize,
+  },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Became {
+  /// In milliseconds.
+  Done {
+    after: u64,
+  },
+  /// Such as "Codex is at its limit until 16:00".
+  Stopped {
+    why: Arc<str>,
+  },
+  StoppedByYou,
+  StoppedWithTheTurn,
+  CutOff,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Subject {
+  Command(Arc<str>),
+  Helper { name: Arc<str>, agent: Arc<str> },
+}
+
+impl Subject {
+  fn name(&self) -> &str {
+    match self {
+      Self::Command(name) | Self::Helper { name, .. } => name,
+    }
+  }
+
+  fn is_code(&self) -> bool {
+    matches!(self, Self::Command(_))
+  }
+
+  fn drawn_as(&self) -> Type {
+    if self.is_code() { Type::Code } else { Type::Label }
+  }
+
+  fn symbol(&self) -> &'static str {
+    match self {
+      Self::Command(_) => "square-terminal",
+      Self::Helper { agent, .. } => agent_symbol(agent),
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,7 +138,7 @@ pub enum Press {
 #[derive(Clone)]
 pub struct Woken {
   pub id: Arc<str>,
-  pub command: Arc<str>,
+  pub of: Subject,
   pub happened: Happened,
   pub opens: Opens,
   pub untold: Option<Untold>,
@@ -97,7 +148,7 @@ pub struct Woken {
 
 impl PartialEq for Woken {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.command, &self.happened, self.opens) == (&other.id, &other.command, &other.happened, other.opens)
+    (&self.id, &self.of, &self.happened, self.opens) == (&other.id, &other.of, &other.happened, other.opens)
       && self.untold == other.untold
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
@@ -130,11 +181,11 @@ impl Component for Line {
     let woken = ctx.props::<Woken>().clone();
     let words = Words::of(ctx);
     let mut happened = Said::of(&words, &woken.happened);
-    let (room, command) = (self.width.get(), written_out(&joined(&woken.command)).into_owned());
-    let (app, command) = (ctx.app_ref(), wide(ctx.app_ref(), &command, Type::Code));
-    let needs = AROUND_TEXTS + command + happened.wide(app);
+    let (room, name) = (self.width.get(), written_out(&joined(woken.of.name())).into_owned());
+    let (app, name) = (ctx.app_ref(), wide(ctx.app_ref(), &name, woken.of.drawn_as()));
+    let needs = AROUND_TEXTS + name + happened.wide(app);
     if room > 0.0 && needs > room {
-      happened.cut_what_was_printed(app, room - AROUND_TEXTS - command.min(READABLE));
+      happened.cut_what_was_printed(app, room - AROUND_TEXTS - name.min(READABLE));
     }
     let line = line(ctx, &woken, &happened);
     let whole = Column::new()
@@ -214,6 +265,11 @@ impl Said {
         };
         (parts, Shade::Soft, places)
       }
+      Happened::Became {
+        how,
+        commits,
+        not_committed,
+      } => return Self::of_helper(words, how, *commits, *not_committed),
     };
     let mut pieces: Vec<Piece> = Vec::new();
     for part in parts {
@@ -243,6 +299,47 @@ impl Said {
     Self {
       pieces,
       whole,
+      is_cut: false,
+    }
+  }
+
+  fn of_helper(words: &Words, how: &Became, commits: usize, not_committed: usize) -> Self {
+    let (key, why, after) = match how {
+      Became::Done { after } => ("woken.helper.done", None, Some(*after)),
+      Became::Stopped { why } => ("woken.helper.stopped", Some(why), None),
+      Became::StoppedByYou => ("woken.helper.stopped_by_you", None, None),
+      Became::StoppedWithTheTurn => ("woken.helper.stopped_with_the_turn", None, None),
+      Became::CutOff => ("woken.helper.cut_off", None, None),
+    };
+    let said = words.t_parts(key).into_iter().map(|part| match part {
+      Part::Text(text) => text,
+      Part::Place(_) => String::new(),
+    });
+    let piece = |text: &str, shade| Piece {
+      text: text.to_owned(),
+      shade,
+      is_printed: false,
+    };
+    let count = |key, many: usize| (many > 0).then(|| words.t_count(key, many));
+    let left = [
+      count("worktree.commits", commits),
+      count("worktree.not_committed", not_committed),
+      after.map(|after| words.took(after)),
+    ];
+    let mut pieces = vec![piece(said.collect::<String>().trim(), Shade::Soft)];
+    let why = why.map(|why| piece(&written_out(why), Shade::Attention));
+    let left = left.into_iter().flatten().map(|note| piece(&note, Shade::Soft));
+    let mut add = |note: Piece| match pieces.last_mut().filter(|last| last.shade == note.shade) {
+      Some(last) => last.text.push_str(&note.text),
+      None => pieces.push(note),
+    };
+    for note in why.into_iter().chain(left) {
+      add(piece(BETWEEN_NOTES, Shade::Soft));
+      add(note);
+    }
+    Self {
+      whole: pieces.iter().map(|piece| piece.text.as_str()).collect(),
+      pieces,
       is_cut: false,
     }
   }
@@ -284,24 +381,30 @@ impl Said {
 }
 
 fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
-  let shown = written_out(&joined(&woken.command)).into_owned();
+  let (name, is_code) = (woken.of.name(), woken.of.is_code());
+  let shown = written_out(&joined(name)).into_owned();
   let is_open = matches!(
     woken.opens,
     Opens::Below { is_open: true } | Opens::Pane { is_open: true }
   );
-  let symbol = icon("square-terminal").size(IconSize::Sm);
-  let symbol = if is_open { symbol.color(Shade::Text) } else { symbol };
-  let command_id = format!("{}-command", woken.id);
-  let command = cut(Text::new(&shown).variant(Type::Code).nowrap());
-  let command = whole_under_the_pointer(ctx, &command_id, &woken.command, true, command, |text, scrolls| {
-    let command = Row::new()
+  let symbol = icon(woken.of.symbol()).size(IconSize::Sm);
+  let symbol = if is_open || !is_code {
+    symbol.color(Shade::Text)
+  } else {
+    symbol
+  };
+  let name_id = format!("{}-{}", woken.id, if is_code { "command" } else { "helper" });
+  let text = cut(Text::new(&shown).variant(woken.of.drawn_as()).nowrap());
+  let text = if is_code { text } else { text.color(Shade::Text) };
+  let named = whole_under_the_pointer(ctx, &name_id, name, is_code, text, |text, scrolls| {
+    let named = Row::new()
       .flex_shrink(1.0)
       .shrink_limit(ShrinkLimit::ContentOr(LEAST))
       .child(text);
-    can_hold_a_card(&command_id, &shown, command, scrolls)
+    can_hold_a_card(&name_id, &shown, named, scrolls)
   });
   let note = happened.drawn(ctx, &format!("{}-note", woken.id));
-  let inside = [symbol.into(), command, note]
+  let inside = [symbol.into(), named, note]
     .into_iter()
     .chain(marks(woken.opens, false, is_open));
   let inside = inside.collect();

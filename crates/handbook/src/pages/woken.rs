@@ -11,7 +11,7 @@ use simpleharness_ui::clock::Clock;
 use simpleharness_ui::own_message::OwnMessage;
 use simpleharness_ui::step::Opens;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::woken::{Happened, Press, Tells, Untold, Why, Woken};
+use simpleharness_ui::woken::{Became, Happened, Press, Subject, Tells, Untold, Why, Woken};
 
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
@@ -112,7 +112,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   ];
   let begins = |id, command: &str, happened, why| Begins {
     id,
-    command: command.into(),
+    of: Subject::Command(command.into()),
     happened,
     why,
   };
@@ -120,6 +120,61 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("woken::Woken"),
     |shown, (word, id, command, happened, why)| shown.within(COLUMN, word, tried(begins(id, command, happened, why))),
   );
+  let helper = |id, name: &str, agent: &str, how, (commits, not_committed), why| {
+    tried(Begins {
+      id,
+      of: Subject::Helper {
+        name: name.into(),
+        agent: agent.into(),
+      },
+      happened: Happened::Became {
+        how,
+        commits,
+        not_committed,
+      },
+      why,
+    })
+  };
+  let done = |seconds: u64| Became::Done { after: seconds * 1000 };
+  let at_limit = || Became::Stopped {
+    why: "Codex is at its limit until 16:00".into(),
+  };
+  let shown = shown
+    .within(
+      COLUMN,
+      "A helper is done",
+      helper("last-row", "last-row", CODEX, done(252), (2, 0), None),
+    )
+    .within(
+      COLUMN,
+      "A helper without a worktree is done",
+      helper("review", "review of last-row", "DeepSeek", done(100), (0, 0), None),
+    )
+    .within(
+      COLUMN,
+      "A helper has met a limit",
+      helper("importer", "importer", CODEX, at_limit(), (1, 0), None),
+    )
+    .within(
+      COLUMN,
+      "You have stopped it",
+      helper("docs", "docs", CLAUDE, Became::StoppedByYou, (0, 3), Some(stopped())),
+    )
+    .within(
+      COLUMN,
+      "It ended with the turn",
+      helper("turn", "docs", CLAUDE, Became::StoppedWithTheTurn, (1, 2), None),
+    )
+    .within(
+      COLUMN,
+      "It was cut off, and has a long name",
+      helper("cut-off", LONG_FILES, CLAUDE, Became::CutOff, (1, 2), None),
+    )
+    .within(
+      NARROWEST,
+      "A helper with the least room",
+      helper("narrow-helper", "importer", CODEX, at_limit(), (1, 0), None),
+    );
   let narrow = tried(begins("narrow", TESTS, failed(), Some(limit(None))));
   all([
     shown.within(NARROWEST, "With the least room", narrow),
@@ -234,7 +289,7 @@ fn tried(begins: Begins) -> Element {
 #[derive(Clone, PartialEq)]
 struct Begins {
   id: &'static str,
-  command: Arc<str>,
+  of: Subject,
   happened: Happened,
   why: Option<Why>,
 }
@@ -271,7 +326,7 @@ impl Component for Tried {
     let why = begins.why.filter(|_| !self.is_told.get());
     let woken = Woken {
       id: format!("woken-{}", begins.id).into(),
-      command: begins.command,
+      of: begins.of,
       happened: begins.happened,
       opens: Opens::Pane {
         is_open: self.is_open.get(),

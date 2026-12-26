@@ -118,6 +118,7 @@ impl Component for ToTry {
         folder: r"E:\code\ferry-times".into(),
         trusted: 2,
         branch: Some("main".into()),
+        worktree: None,
         instructions: Some(self.instructions.get()),
         on_press: on_press(),
       }

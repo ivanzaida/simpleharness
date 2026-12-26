@@ -9,7 +9,7 @@ use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
-use simpleharness_ui::pane::{File, Heading, Helper, Item, List, Pin, Task, halves, nothing, pane};
+use simpleharness_ui::pane::{File, GoesOn, Heading, Helper, Item, List, Pin, Stands, Task, halves, nothing, pane};
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::{Shade, Space};
 
@@ -135,13 +135,24 @@ fn list<T: Item>(id: &str, label: &str, items: Vec<T>, chosen: usize) -> List<T>
 
 fn lists(now: u64) -> Shown {
   let files = || -> Vec<File> { fourteen().iter().map(|edited| edited.row(true)).collect() };
-  let helper = |number, name: &str, agent: &str, state| Helper {
+  let helper = |number, name: &str, agent: &str, stands: Stands| Helper {
     number,
     name: name.into(),
     agent: agent.into(),
-    works_for: "Claude Code".into(),
-    state,
-    is_stopping: number == 2,
+    lines: None,
+    goes_on: match &stands {
+      Stands::AtLimit(_) | Stands::StoppedByYou | Stands::Failed => GoesOn::AsBefore,
+      _ => GoesOn::No,
+    },
+    stands,
+    is_awaited: number == 20,
+  };
+  let changed = |added, removed, helper: Helper| Helper {
+    lines: Some(Lines { added, removed }),
+    ..helper
+  };
+  let works = |seconds: u64| Stands::Works {
+    since: now - seconds * SECOND,
   };
   let runs = |seconds: u64| State::Running {
     since: now - seconds * SECOND,
@@ -150,17 +161,48 @@ fn lists(now: u64) -> Shown {
     after: Some(seconds * SECOND),
   };
   let two = vec![
-    helper(1, "tests", "DeepSeek", runs(48)),
-    helper(7, "arrivals", "Codex", runs(12)),
+    helper(1, "tests", "DeepSeek", works(48)),
+    helper(7, "arrivals", "Codex", works(12)),
   ];
   let refused = Arc::from([(1, Arc::from("The background program has not answered in time"))]);
+  let long = "skip-duplicate-imports-from-two-cameras";
+  let limit = || Stands::AtLimit(Some("until 16:00".into()));
   let helpers = vec![
-    helper(1, "tests", "DeepSeek", runs(48)),
-    helper(2, "review", "Codex", runs(125)),
-    helper(3, "docs", "OpenRouter", State::Failed { after: None }),
-    helper(4, "changelog", "DeepSeek", State::Stopped { after: None }),
-    helper(5, "error texts", "Claude Code", took(52)),
-    helper(6, "routes", "המודל של עדה", took(31)),
+    changed(38, 12, helper(1, "routes", "DeepSeek", Stands::WaitsForYou)),
+    changed(9, 2, helper(2, "importer", "Codex", limit())),
+    changed(212, 40, helper(3, "winter", "Claude Code", works(6 * 60))),
+    helper(4, "review of last-row", "DeepSeek", works(48)),
+    changed(6, 0, helper(5, "changelog", "Codex", works(22))),
+    changed(71, 8, helper(6, long, "Claude Code", works(3 * 60))),
+    changed(31, 0, helper(7, "tests", "DeepSeek", works(60))),
+    helper(8, "error texts", "Codex", Stands::WaitsForPlace),
+    changed(
+      23,
+      1,
+      helper(
+        9,
+        "last-row",
+        "Codex",
+        Stands::Done {
+          after: Some(252 * SECOND),
+        },
+      ),
+    ),
+    changed(4, 4, helper(10, "docs", "Claude Code", Stands::StoppedByYou)),
+  ];
+  let over = vec![
+    Helper {
+      goes_on: GoesOn::WithAccount("Work".into()),
+      ..helper(11, "importer", "Codex", limit())
+    },
+    Helper {
+      goes_on: GoesOn::WithAccount("Northwind client with a very long name".into()),
+      ..helper(12, "winter", "Codex", Stands::AtLimit(None))
+    },
+    helper(20, "routes", "DeepSeek", works(8)),
+    helper(13, "arrivals", "Codex", Stands::MakesWorktree),
+    helper(14, "docs", "OpenRouter", Stands::Failed),
+    helper(15, "routes", "המודל של עדה", Stands::BrokeOff),
   ];
   let task = |id, command: &str, state| Task {
     id,
@@ -193,7 +235,8 @@ fn lists(now: u64) -> Shown {
       "The chosen one is among the others",
       high(300.0, list("later", "Changed files", files(), 11)),
     )
-    .within(PANE, "Helpers", list("a-helper", "Helpers", helpers, 0))
+    .within(PANE, "Helpers side by side", list("a-helper", "Helpers", helpers, 2))
+    .within(PANE, "In other states", list("other", "Helpers", over, 0))
     .within(
       PANE,
       "One was not stopped",
