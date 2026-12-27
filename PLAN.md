@@ -1,5 +1,7 @@
 # simpleharness: plan
 
+This working plan records design decisions and proposed features, some of which are still to be built.
+
 Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code, Codex and DeepSeek, each with a
 real account, repaired a file through our tools and could not write any other way. Step 2 was finished on 2026-12-23: all that
 works without the window. With real accounts each of the three used all twenty-one tools, handed work to another one while no window
