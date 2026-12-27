@@ -830,10 +830,7 @@ impl Service for Served {
   }
 
   fn is_large(ask: &Ask) -> bool {
-    matches!(
-      ask,
-      Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. } | Ask::ReplyPicture { .. }
-    )
+    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
   }
 
   fn works(&self) -> bool {

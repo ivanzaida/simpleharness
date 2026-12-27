@@ -246,6 +246,7 @@ impl Component for Tells {
       Arc::new(move |on| pressed.set(Some(on)))
     };
     ctx.provide(simpleharness_ui::reply::ReplyPictures {
+      known: Arc::new(|_| None),
       load: Arc::new(|address, show, response| {
         use simpleharness_link::messages::ReplyPicture;
         let got = if address.starts_with("https:") && !show {

@@ -23,16 +23,20 @@ use self::block::KnownColours;
 pub use self::leads::Pressed;
 use self::leads::{leads_to, shown};
 use self::pieces::Pieces;
-use self::written::{Illustration, Section, Written};
-
-enum Part {
-  Text(Box<MarkdownProps>),
-  Pictures(Vec<Illustration>),
-}
+use self::written::{Illustration, Section, Written, plain_end};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Control;
 use crate::theme::{Shade, Space, text};
+
+enum Part {
+  Text {
+    document: Box<MarkdownProps>,
+    /// As [`plain_end`] gives it.
+    ends: String,
+  },
+  Pictures(Vec<Illustration>),
+}
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -126,8 +130,10 @@ impl Component for ReplyText {
     }
     let pictures = ctx.use_context::<ReplyPictures>().is_some();
     pieces.follow(&text, grows, &names.unnamed_picture, |written, source, defined| {
-      let document =
-        |part: &Written| Part::Text(Box::new(self.document(&id, part, &names).state(text::SMALL, is_small)));
+      let document = |part: &Written| Part::Text {
+        document: Box::new(self.document(&id, part, &names).state(text::SMALL, is_small)),
+        ends: plain_end(&part.source),
+      };
       if pictures && source.contains("![") {
         let parts = written::illustrated(source, defined, written.codes_before, &names.unnamed_picture);
         if !parts.is_empty() {
@@ -145,10 +151,12 @@ impl Component for ReplyText {
     let mut documents = Vec::new();
     let mut next = 0;
     let mut group = Vec::new();
+    let mut above = "";
     for (number, parts) in pieces.iter() {
       for (at, part) in parts.iter().enumerate() {
         match part {
-          Part::Text(document) => {
+          Part::Text { document, ends } => {
+            above = ends;
             if !group.is_empty() {
               documents.push(pictures::row(mem::take(&mut group)));
             }
@@ -160,7 +168,9 @@ impl Component for ReplyText {
           Part::Pictures(pictures) => {
             for picture in pictures {
               next += 1;
-              group.push(pictures::tile(format!("{id}-picture-{next}"), picture.clone()));
+              let is_named_above = group.is_empty() && plain_end(&picture.name) == above;
+              let id = format!("{id}-picture-{next}");
+              group.push(pictures::tile(id, picture.clone(), is_named_above));
             }
           }
         }

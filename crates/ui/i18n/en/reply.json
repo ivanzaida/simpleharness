@@ -3,6 +3,7 @@
   "code": "Code",
   "picture": "Picture",
   "show": "Show",
+  "show_name": "Show {{name}}",
   "folder": "Open folder",
   "missing": "File not found",
   "large": "Picture too large",

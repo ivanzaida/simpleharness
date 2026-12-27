@@ -32,8 +32,6 @@ impl Talk for Messages {
   type News = News;
 }
 
-/// A text on its own names an account by its id, a server by its name and a project by its folder. Where a question is about files
-/// or commands, the folder of a [`Worktree`](crate::worktree::Worktree) will do as well.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplyPicture {
   Loaded(Image),
@@ -47,7 +45,7 @@ pub enum ReplyPicture {
   Full,
 }
 
-pub fn picture_path(address: &str) -> Option<String> {
+pub fn without_percents(address: &str) -> Option<String> {
   let mut bytes = Vec::new();
   let mut rest = address.as_bytes();
   while let Some((&first, tail)) = rest.split_first() {
@@ -64,7 +62,12 @@ pub fn picture_path(address: &str) -> Option<String> {
       rest = tail;
     }
   }
-  let decoded = String::from_utf8(bytes).ok()?.replace('\\', "/");
+  String::from_utf8(bytes).ok()
+}
+
+/// `None` for what is no path on a disk of the runner's computer: another scheme, a share, a device or a stream.
+pub fn picture_path(address: &str) -> Option<String> {
+  let decoded = without_percents(address)?.replace('\\', "/");
   let mut path = decoded.as_str();
   if path.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("file:///")) {
     path = &path[7..];
@@ -78,6 +81,8 @@ pub fn picture_path(address: &str) -> Option<String> {
     .then(|| path.to_owned())
 }
 
+/// A text on its own names an account by its id, a server by its name and a project by its folder. Where a question is about files
+/// or commands, the folder of a [`Worktree`](crate::worktree::Worktree) will do as well.
 /// What a window asks begins in the order in which it asks, but the replies come in any order.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

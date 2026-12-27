@@ -592,13 +592,8 @@ impl Work {
         address,
         show,
       } => {
-        let fresh = self.windows.fresh(window, chat, entry);
-        return while_there(window, async {
-          Ok(Reply::ReplyPicture(
-            self.reply_picture(chat, address, fresh, show).await,
-          ))
-        })
-        .await;
+        let picture = self.reply_picture(chat, entry, address, show).await;
+        return Ok(Reply::ReplyPicture(picture));
       }
       Ask::Picture { chat, name } => {
         let picture = chats.chat(chat).await?.picture(&name).await?;
@@ -822,11 +817,8 @@ impl Service for Work {
   }
 
   fn is_large(ask: &Ask) -> bool {
-    // Not a piece of what a command prints: that can take long to come.
-    matches!(
-      ask,
-      Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. } | Ask::ReplyPicture { .. }
-    )
+    // Neither a piece of what a command prints nor a picture from the web: these can take long to come.
+    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
   }
 
   fn works(&self) -> bool {

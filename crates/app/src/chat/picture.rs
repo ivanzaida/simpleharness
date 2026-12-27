@@ -10,14 +10,14 @@ use lurq::core::Signal;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use simpleharness_link::chat::Picture;
-use simpleharness_link::messages::{Ask, Reply, ReplyPicture};
+use simpleharness_link::messages::ReplyPicture;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::{self as drawn, Got, Large, Whose, over};
 use simpleharness_ui::reply::{OnPress, ReplyPictures};
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
-use self::bytes::{Bytes, look_up};
+use self::bytes::{Bytes, look_up, look_up_for_reply};
 use crate::desk::Desk;
 use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Opened, Seen};
@@ -25,24 +25,32 @@ use crate::story::Key;
 
 pub fn replies(desk: Desk, chat: OpenChat, entry: u64, link: OnPress) -> ReplyPictures {
   let viewing = desk.clone();
+  let bytes = chat.own::<Bytes>(Key::Entry(0)).get_untracked();
+  let kept_as = move |address: &str| format!("{entry} {address}");
+  let known = {
+    let bytes = bytes.clone();
+    move |address: &str| {
+      let (image, folder) = bytes.with_folder(&kept_as(address))?;
+      Some(match folder {
+        Some(folder) => ReplyPicture::Local { image, folder },
+        None => ReplyPicture::Loaded(image),
+      })
+    }
+  };
   ReplyPictures {
+    known: Arc::new(known),
     load: Arc::new(move |address, show, response| {
-      let known = desk.known.clone();
+      let (desk, bytes) = (desk.clone(), bytes.clone());
       let number = chat.number.get_untracked();
-      Box::new(AbortOnDropHandle::new(desk.runtime().spawn(async move {
+      Box::new(AbortOnDropHandle::new(desk.clone().runtime().spawn(async move {
         let Some(chat) = number else { return };
-        let got = match known
-          .ask(Ask::ReplyPicture {
-            chat,
-            entry,
-            address,
-            show,
-          })
-          .await
-        {
-          Ok(Reply::ReplyPicture(got)) => got,
-          _ => ReplyPicture::Failed,
-        };
+        let name = kept_as(&address);
+        let got = look_up_for_reply(&desk, chat, entry, address, show).await;
+        match &got {
+          ReplyPicture::Loaded(image) => bytes.keep(&name, image, None),
+          ReplyPicture::Local { image, folder } => bytes.keep(&name, image, Some(folder.clone())),
+          _ => {}
+        }
         response.set(Some(got));
       })))
     }),

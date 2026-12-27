@@ -1668,6 +1668,7 @@ fn reply_picture_only_asks_for_those_in_view() {
     let mut screen = Screen::in_theme(theme, (370, 360), move |ctx| {
       let seen = seen.clone();
       ctx.provide(ReplyPictures {
+        known: Arc::new(|_| None),
         load: Arc::new(move |path, _, _| {
           seen.lock().unwrap().push(path);
           Box::new(())

@@ -19,6 +19,7 @@ use url::Url;
 use crate::accounts;
 use crate::agent::{Agent, Browser};
 use crate::keys::Keys;
+use crate::mcp::servers::Hidden;
 use crate::mcp::{Client, ServerPlace, SignIn};
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
@@ -142,6 +143,19 @@ impl SettingsStore {
 
   pub fn now(&self) -> Arc<Settings> {
     self.now.borrow().clone()
+  }
+
+  /// Whether a key of an account or of a server is in there. It blocks.
+  pub(crate) fn has_key_in(&self, text: &str) -> bool {
+    let hidden = Hidden::default();
+    for loose in Loose::all_of(&self.now()) {
+      if let Loose::Key(name) = loose
+        && let Ok(Some(key)) = self.outside.keys.read(&name)
+      {
+        hidden.add(&key);
+      }
+    }
+    hidden.has_key(text)
   }
 
   /// Whoever is slow gets the latest.

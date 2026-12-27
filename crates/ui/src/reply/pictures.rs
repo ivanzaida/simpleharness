@@ -9,16 +9,24 @@ use lurq::components::{Column, Row, Text};
 use lurq::core::{ElementRef, Signal, VisibilityObserver, VisibilityOptions};
 use lurq::layout::Alignment;
 use lurq::node::{Element, dimension::Dimension};
+use lurq::ui::Recipe;
 use simpleharness_link::messages::ReplyPicture;
 use simpleharness_link::turn::Image;
 use simpleharness_link::visible::written_out;
 use std::sync::{Arc, Mutex};
 
+/// An address can be a whole file, as `data:` has it.
+const LONGEST_SHOWN: usize = 500;
+
+pub type KnownPicture = Arc<dyn Fn(&str) -> Option<ReplyPicture> + Send + Sync>;
+/// It ends when what it gives back is dropped.
 pub type LoadPicture = Arc<dyn Fn(String, bool, Signal<Option<ReplyPicture>>) -> Box<dyn Send + Sync> + Send + Sync>;
 type Open = Arc<dyn Fn(Image, String, Option<String>) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct ReplyPictures {
+  /// What was loaded before, so that nothing flickers when it comes back into view.
+  pub known: KnownPicture,
   pub load: LoadPicture,
   pub open: Open,
   pub link: OnPress,
@@ -33,15 +41,23 @@ pub(super) fn row(group: Vec<Element>) -> Element {
     .into()
 }
 
-pub(super) fn tile(id: String, picture: Illustration) -> Element {
+pub(super) fn tile(id: String, picture: Illustration, is_named_above: bool) -> Element {
   let key = format!("{id}:{}:{}", picture.address.len(), picture.address);
-  Element::component_keyed::<Tile>(key, TileProps { id, picture })
+  Element::component_keyed::<Tile>(
+    key,
+    TileProps {
+      id,
+      picture,
+      is_named_above,
+    },
+  )
 }
 
 #[derive(Clone, PartialEq)]
 struct TileProps {
   id: String,
   picture: Illustration,
+  is_named_above: bool,
 }
 
 struct Tile {
@@ -60,13 +76,13 @@ impl Component for Tile {
       .expect("only a reply with pictures makes a tile");
     let picture = ctx.props::<TileProps>().picture.clone();
     let element = ElementRef::new();
-    let response = Signal::new(None);
+    let response = Signal::new((service.known)(&picture.address));
     let ask = {
       let response = response.clone();
       let task = Mutex::new(None);
       Arc::new(move |show: bool| {
         let mut task = lock(&task);
-        if !show && task.is_some() {
+        if !show && (task.is_some() || response.with_untracked(Option::is_some)) {
           return;
         }
         if show {
@@ -104,7 +120,11 @@ impl Component for Tile {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let TileProps { id, picture } = ctx.props::<TileProps>().clone();
+    let TileProps {
+      id,
+      picture,
+      is_named_above,
+    } = ctx.props::<TileProps>().clone();
     let words = Words::of(ctx);
     let state = self.response.get();
     let name = written_out(&picture.name);
@@ -130,7 +150,7 @@ impl Component for Tile {
         };
         return column
           .child(Column::new().height(120.).align_items(Alignment::Center).child(small))
-          .child(caption);
+          .with_children((!is_named_above).then_some(caption));
       }
       Some(ReplyPicture::Ask(address)) => {
         let show = self.show.clone();
@@ -140,6 +160,7 @@ impl Component for Tile {
           .selectable(true);
         let button = quiet(&words.t("reply.show"))
           .id(format!("{id}-show"))
+          .rules(&Recipe::new().describe("a11y_name", words.t_args("reply.show_name", [("name", &*name)])))
           .on_click(move |_| show())
           .mount(ctx);
         return column
@@ -166,7 +187,11 @@ impl Component for Tile {
     } else {
       column = column.child(caption)
     }
-    let path = Text::new(&written_out(address)).variant(Type::Caption).selectable(true);
+    let shown = match address.char_indices().nth(LONGEST_SHOWN) {
+      Some((end, _)) => format!("{}…", &address[..end]),
+      None => address.clone(),
+    };
+    let path = Text::new(&written_out(&shown)).variant(Type::Caption).selectable(true);
     column = column.child(scroll(path).height(64.).id(format!("{id}-path")));
     if let Some(key) = reason {
       column = column.child(Text::new(&words.t(key)).variant(Type::Caption).color(Shade::Soft))

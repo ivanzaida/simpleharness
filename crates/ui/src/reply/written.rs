@@ -409,8 +409,13 @@ impl Edits {
   }
 
   pub fn made(&mut self, source: &str) -> String {
-    let mut text = String::with_capacity(source.len());
-    let mut taken = 0;
+    self.made_of(source, 0..source.len())
+  }
+
+  /// Nothing outside of `part` may have been changed.
+  fn made_of(&mut self, source: &str, part: Range<usize>) -> String {
+    let mut text = String::with_capacity(part.len());
+    let mut taken = part.start;
     self.made.sort_by_key(|(range, _)| range.start);
     for (range, put) in self.made.drain(..) {
       if range.start < taken {
@@ -420,7 +425,7 @@ impl Edits {
       text.push_str(&put);
       taken = range.end;
     }
-    text.push_str(&source[taken..]);
+    text.push_str(&source[taken..part.end]);
     text
   }
 }
@@ -481,76 +486,215 @@ pub(super) enum Section {
   Pictures(Vec<Illustration>),
 }
 
-pub(super) fn illustrated(source: &str, defined: &AddressesByName, mut codes: usize, unnamed: &str) -> Vec<Section> {
+/// Empty if there is no picture in it.
+pub(super) fn illustrated(source: &str, defined: &AddressesByName, codes: usize, unnamed: &str) -> Vec<Section> {
   let resolve = |link: BrokenLink<'_>| Some((defined.0.get(&key(&link.reference))?.clone().into(), "".into()));
   let parser = Parser::new_with_broken_link_callback(source, options(), Some(resolve));
-  let mut depth = 0;
-  let mut edits = Edits::default();
-  let mut pictures = Vec::new();
-  let mut current = None;
-  let mut sections = Vec::new();
-  let mut start = 0;
-  let mut add = |sections: &mut Vec<Section>, text: &str| {
-    if !text.trim().is_empty() {
-      let safe = written(text, text, defined, codes, unnamed);
-      if read(&safe.source).next().is_some() {
-        codes += safe.codes.len();
-        sections.push(Section::Text(safe));
-      }
-    }
+  let mut sections = Sections {
+    source,
+    defined,
+    codes,
+    unnamed,
+    begins: 0,
+    edits: Edits::default(),
+    made: Vec::new(),
   };
+  let (mut deep, mut links) = (0, 0);
+  let mut block = Block::default();
+  let mut current: Option<(Words, String)> = None;
   for (event, range) in parser.into_offset_iter() {
     if let Some((words, _)) = &mut current {
-      let words: &mut Words = words;
       if words.ends_with(&event)
         && let Some((words, address)) = current.take()
       {
         let name = match words.text.trim() {
-          "" => unnamed.to_string(),
-          name => name.to_owned(),
+          "" => unnamed.to_owned(),
+          name => name.replace('\n', " "),
         };
-        let mut at = words.range;
-        let before = &source[..at.start];
-        if before[line_of(before, before.len())..].trim().is_empty() {
-          let above = before.trim_end();
-          let line = line_of(above, above.len());
-          if line >= start && above[line..].trim().trim_matches(['*', '#', ' ']) == name {
-            at.start = line;
-          }
-        }
-        edits.put(at.start - start..at.end - start, "");
-        pictures.push(Illustration { name, address });
+        block.pictures.push(Found {
+          range: words.range,
+          shows: Illustration { name, address },
+          is_in_link: links > 0,
+          is_marked: deep > 1,
+        });
       }
       continue;
     }
     match event {
       Event::Start(Tag::Image { dest_url, .. }) => {
-        current = Some((
-          Words {
-            range,
-            ..Words::default()
-          },
-          dest_url.into_string(),
-        ));
+        let words = Words {
+          range,
+          ..Words::default()
+        };
+        current = Some((words, dest_url.into_string()));
       }
-      Event::Start(_) => depth += 1,
-      Event::End(_) => {
-        depth -= 1;
-        if depth == 0 && !pictures.is_empty() {
-          add(&mut sections, &edits.made(&source[start..range.end]));
-          if let Some(Section::Pictures(previous)) = sections.last_mut() {
-            previous.append(&mut pictures);
-          } else {
-            sections.push(Section::Pictures(mem::take(&mut pictures)));
-          }
-          start = range.end;
+      Event::Start(tag) => {
+        if deep == 0 {
+          block = Block {
+            begins: range.start,
+            is_paragraph: matches!(tag, Tag::Paragraph),
+            ..Block::default()
+          };
+        }
+        let is_link = matches!(tag, Tag::Link { .. });
+        links += usize::from(is_link);
+        block.has_words |= is_link || matches!(tag, Tag::CodeBlock(_));
+        deep += 1;
+      }
+      Event::End(tag) => {
+        links -= usize::from(matches!(tag, TagEnd::Link));
+        deep -= 1;
+        if deep == 0 {
+          sections.add(mem::take(&mut block), range.end);
         }
       }
-      _ => {}
+      Event::SoftBreak | Event::HardBreak => {}
+      Event::Text(text) => block.has_words |= !text.trim().is_empty(),
+      _ => block.has_words = true,
     }
   }
-  if !sections.is_empty() {
-    add(&mut sections, &source[start..]);
+  if !sections.made.is_empty() {
+    sections.text_until(source.len());
   }
-  sections
+  sections.made
+}
+
+#[derive(Default)]
+struct Block {
+  begins: usize,
+  is_paragraph: bool,
+  has_words: bool,
+  pictures: Vec<Found>,
+}
+
+struct Found {
+  range: Range<usize>,
+  shows: Illustration,
+  is_in_link: bool,
+  /// Within bold words or a list, which cannot be cut in two.
+  is_marked: bool,
+}
+
+struct Sections<'a> {
+  source: &'a str,
+  defined: &'a AddressesByName,
+  codes: usize,
+  unnamed: &'a str,
+  begins: usize,
+  edits: Edits,
+  made: Vec<Section>,
+}
+
+impl Sections<'_> {
+  fn add(&mut self, block: Block, ends: usize) {
+    if block.pictures.is_empty() {
+      return;
+    }
+    if !block.has_words {
+      self.text_until(block.begins);
+      self.begins = ends;
+      self.pictures(block.pictures.into_iter().map(|found| found.shows).collect());
+      return;
+    }
+    let source = self.source;
+    let alone = alone_in_their_lines(&source[..ends], &block);
+    let mut below = Vec::new();
+    for (found, is_alone) in block.pictures.into_iter().zip(alone) {
+      let Range { start, end } = found.range;
+      if is_alone {
+        self.text_until(start);
+        let rest = &source[end..ends];
+        let rest = rest.strip_prefix('\\').unwrap_or(rest).trim_start();
+        self.begins = ends - rest.len();
+        below.push(found.shows);
+        self.pictures(mem::take(&mut below));
+        continue;
+      }
+      let is_said =
+        !found.is_in_link && plain_end(&source[self.begins.max(block.begins)..start]) == plain_end(&found.shows.name);
+      let name = match is_said {
+        true => String::new(),
+        false => escaped(&found.shows.name),
+      };
+      self.edits.put(start..end, name);
+      below.push(found.shows);
+    }
+    self.text_until(ends);
+    self.pictures(below);
+  }
+
+  fn text_until(&mut self, end: usize) {
+    let text = self.edits.made_of(self.source, self.begins..end);
+    self.begins = end;
+    // What broke the line before a picture would be a character of its own at the end.
+    let whole = text.trim_end();
+    let text = match whole.strip_suffix('\\') {
+      Some(before) if !is_escaped(whole, before.len()) => before,
+      _ => &*text,
+    };
+    if text.trim().is_empty() {
+      return;
+    }
+    let safe = written(text, text, self.defined, self.codes, self.unnamed);
+    if read(&safe.source).next().is_some() {
+      self.codes += safe.codes.len();
+      self.made.push(Section::Text(safe));
+    }
+  }
+
+  fn pictures(&mut self, mut more: Vec<Illustration>) {
+    match self.made.last_mut() {
+      _ if more.is_empty() => {}
+      Some(Section::Pictures(before)) => before.append(&mut more),
+      _ => self.made.push(Section::Pictures(more)),
+    }
+  }
+}
+
+/// Nothing but other pictures stands beside them. There a paragraph is cut.
+fn alone_in_their_lines(source: &str, block: &Block) -> Vec<bool> {
+  let pictures = &block.pictures;
+  let mut alone: Vec<bool> = pictures
+    .iter()
+    .map(|found| block.is_paragraph && !found.is_marked)
+    .collect();
+  let mut is_free = true;
+  let mut ends = block.begins;
+  for (found, alone) in pictures.iter().zip(&mut alone) {
+    let between = &source[ends..found.range.start];
+    is_free = match between.rsplit_once('\n') {
+      Some((_, line)) => line.trim().is_empty(),
+      None => is_free && between.trim().is_empty(),
+    };
+    *alone &= is_free;
+    ends = found.range.end;
+  }
+  let mut is_free = true;
+  let mut begins = source.len();
+  for (found, alone) in pictures.iter().zip(&mut alone).rev() {
+    let between = &source[found.range.end..begins];
+    is_free = match between.split_once('\n') {
+      Some((line, _)) => matches!(line.trim(), "" | "\\"),
+      None => is_free && between.trim().is_empty(),
+    };
+    *alone &= is_free;
+    begins = found.range.start;
+  }
+  alone
+}
+
+/// The last line without its marks, to tell whether it says the same as another one.
+pub(super) fn plain_end(text: &str) -> String {
+  let line = text
+    .lines()
+    .rev()
+    .find(|line| !line.trim().is_empty())
+    .unwrap_or_default();
+  let words: String = line.chars().filter(|char| !"*_#\\`~|>:".contains(*char)).collect();
+  let words = words.trim();
+  let number = words.trim_start_matches(|char: char| char.is_ascii_digit());
+  let after_number = number.strip_prefix(['.', ')']).filter(|_| number.len() < words.len());
+  let after = after_number.or_else(|| words.strip_prefix(['-', '+']));
+  let after = after.and_then(|rest| rest.strip_prefix(' '));
+  after.unwrap_or(words).trim().to_lowercase()
 }
