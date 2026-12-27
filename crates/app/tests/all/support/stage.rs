@@ -70,7 +70,7 @@ impl Stage {
     Self {
       here,
       outside: Arc::new(System::new(&backstage)),
-      web: Arc::default(),
+      web: Arc::new(Played::new(backstage.clock.clone(), backstage.runtime())),
       backstage: Arc::new(backstage),
     }
   }

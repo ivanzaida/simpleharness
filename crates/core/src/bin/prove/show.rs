@@ -3,6 +3,7 @@ use simpleharness_link::approval::{Decision, Need, Special};
 use simpleharness_link::chat::{Compacted, Entry, Question, Reply as Answer, What};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::scripts::ScriptNews;
+use simpleharness_link::tools::OfProgram;
 use simpleharness_link::turn::{Ended, HelperNews, Step};
 use simpleharness_link::woken::{Became, OfTask};
 
@@ -70,6 +71,7 @@ impl Printer {
         let files: Vec<_> = changed.files.iter().map(|file| file.path.as_str()).collect();
         self.line("", &format!("(changed {})", files.join(", ")));
       }
+      What::Program(OfProgram { name, became, .. }) => self.line("", &format!("({name}: {became:?})")),
       What::Ended(ended) => {
         let holds = self.holds.take();
         let holds = holds.map(|holds| format!(", and the conversation holds {holds} tokens"));
@@ -187,6 +189,8 @@ fn need(need: &Need) -> String {
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
     Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
     Need::Later { message, .. } => format!("goes on later with {}", short(message)),
+    Need::App { name, file, .. } => format!("uses {} ({})", short(name), short(file)),
+    Need::MouseAndKeyboard { .. } => "uses the mouse and the keyboard".into(),
   }
 }
 

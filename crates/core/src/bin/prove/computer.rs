@@ -33,7 +33,8 @@ const LIMIT_OF_TESTS: &str = "SIMPLEHARNESS_SECONDS";
 
 const NOTICE: &str = "\
 The agent works in real apps on this computer now, and may use the mouse and the keyboard for that.
-Leave them alone meanwhile: when you touch them it waits. Esc ends it, and Ctrl+C in this window does too.";
+Leave them alone meanwhile: when you touch them it waits. A sign at the lower left says what it does, and Stop there ends
+it. While it has the mouse Esc does too, and Ctrl+C in this window always.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terms {

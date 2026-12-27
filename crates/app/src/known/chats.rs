@@ -164,6 +164,10 @@ pub fn project_of_draft(known: &Known) -> Option<String> {
   written_in(known, &chat)
 }
 
+pub fn chat(known: &Known, id: ChatId) -> OpenChat {
+  list(known).change(|list| list.beside(id, known))
+}
+
 pub fn new_chat(known: &Known) -> OpenChat {
   list(known).change(|list| list.new_chat())
 }

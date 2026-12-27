@@ -14,9 +14,9 @@ use simpleharness_core::hands::Wish;
 use simpleharness_core::question::Who as Asker;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
-use simpleharness_core::tools::computer::{Allow, Computer, Form, Named, Setup};
+use simpleharness_core::tools::computer::{self, Allow, Form, Named, Proof, Start};
 use simpleharness_core::work::notices::Nobody;
-use simpleharness_core::work::room::{Agents, NewTool, OfSettings};
+use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::Local;
@@ -27,6 +27,7 @@ use super::keys::MemoryKeys;
 use super::model::Model;
 
 pub const RUNNER: &str = "runner";
+pub const SCREEN: &str = "screen";
 const CLAUDE: &str = "--claude";
 const CODEX: &str = "--codex";
 const SEARCH: &str = "--search";
@@ -135,30 +136,37 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     searchers: instead
       .search
       .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
-    more_tools: instead.computer.map(computer).transpose()?.into_iter().collect(),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
     clock: Arc::new(WindowsClock::default()),
     git: None,
+    computer: instead
+      .computer
+      .map_or_else(|| Ok(computer::Means::default()), computer)?,
   })
 }
 
-fn computer(terms: Terms) -> io::Result<NewTool> {
-  let program = std::env::current_exe()?.with_file_name("simpleharness-hands.exe");
-  Ok(Box::new(move || {
-    let named = Named(terms.apps.clone());
-    Arc::new(Computer::new(Setup {
-      program: program.clone(),
-      arguments: Vec::new(),
-      allow: if terms.without_input {
-        Arc::new(WithoutInput(named))
-      } else {
-        Arc::new(named)
+fn computer(terms: Terms) -> io::Result<computer::Means> {
+  let usual = computer::Means::default();
+  let named = Named(terms.apps);
+  let allow: Arc<dyn Allow> = match terms.without_input {
+    true => Arc::new(WithoutInput(named)),
+    false => Arc::new(named),
+  };
+  let form = if terms.list { Form::List } else { Form::Script };
+  let sees = terms.sees;
+  Ok(computer::Means {
+    // Its windows are where nobody sees them, and nothing is to be drawn on the screen for them.
+    screen: match terms.without_input {
+      true => Start {
+        program: std::env::current_exe()?,
+        arguments: vec![SCREEN.into()],
       },
-      form: if terms.list { Form::List } else { Form::Script },
-      sees: terms.sees,
-    }))
-  }))
+      false => usual.screen,
+    },
+    proof: Some(Proof { allow, form, sees }),
+    ..usual
+  })
 }
 
 struct WithoutInput(Named);
@@ -251,7 +259,7 @@ mod tests {
 
   use super::*;
 
-  fn tools(computer: Option<Terms>) -> Vec<String> {
+  fn read_again(computer: Option<Terms>) -> computer::Means {
     let folder = tempfile::tempdir().unwrap();
     let instead = StandIns {
       computer,
@@ -265,14 +273,13 @@ mod tests {
     let given = given.chain([folder.path().into()]).collect();
     let (data, read) = read(given).unwrap();
     assert_eq!((&*data, &read), (folder.path(), &instead));
-    let new = means(&data, read).unwrap().more_tools;
-    new.iter().map(|new| new().definition().name).collect()
+    means(&data, read).unwrap().computer
   }
 
   #[test]
   fn prove_gives_its_runner_the_tool_for_apps_only_on_its_terms() {
-    assert!(tools(None).is_empty());
-    let terms = Terms {
+    assert!(read_again(None).proof.is_none());
+    let terms = |without_input| Terms {
       apps: vec![
         Program::File(r"C:\Windows\a form.exe".into()),
         Program::AppId("Contoso.Notes_8wekyb3d8bbwe!App".into()),
@@ -282,9 +289,14 @@ mod tests {
         side: 1300,
         pixels: 1300 * 1300,
       }),
-      without_input: false,
+      without_input,
     };
-    assert_eq!(tools(Some(terms)), ["computer"]);
+    let computer = read_again(Some(terms(false)));
+    let proof = computer.proof.unwrap();
+    assert_eq!((proof.form, proof.sees.unwrap().side), (Form::List, 1300));
+    assert!(computer.screen.program.ends_with("simpleharness.exe"));
+    let unseen = read_again(Some(terms(true)));
+    assert_eq!(unseen.screen.arguments, [SCREEN]);
   }
 
   #[tokio::test]

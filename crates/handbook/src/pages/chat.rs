@@ -356,7 +356,19 @@ fn steps(ctx: &mut Ctx) -> Shown {
 
 fn more(shown: Shown) -> Shown {
   let took = |millis| State::Done { after: Some(millis) };
+  // Whenever it has begun: no time stands there.
+  let runs = State::Running { since: 0 };
   shown
+    .within(
+      COLUMN,
+      "Waiting for the person",
+      pane(
+        step("step-waiting", runs, "Waiting").about([plain("for you in the browser")]),
+        true,
+      )
+      .result(Some("harbour-office.example".to_owned()))
+      .counts(false),
+    )
     .within(COLUMN, "Done, with a link in it", edited("step-edited", "csv.rs", CSV))
     .within(
       COLUMN,

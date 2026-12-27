@@ -11,7 +11,7 @@ use lurq::ui::MenuEntry;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::server::{Server, ServerState, ServerStatus};
 use simpleharness_link::settings::{Change, Settings};
-use simpleharness_link::tools::BUILT_IN;
+use simpleharness_link::tools;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::tipped;
 use simpleharness_ui::i18n::Words;
@@ -65,12 +65,12 @@ impl Component for ServersMenu {
       return menu;
     }
     let words = Words::of(ctx);
+    let settings = self.desk.known.settings().get();
     let built_in = row(&words.t("under_box.built_in_tools"))
       .id("built-in-tools")
       .symbol("wrench")
-      .detail(words.number(BUILT_IN.len()))
+      .detail(words.number(tools::on(&settings.general).count()))
       .note(&*words.t("under_box.always_on"));
-    let settings = self.desk.known.settings().get();
     let lines: Vec<MenuEntry> = settings
       .servers
       .iter()

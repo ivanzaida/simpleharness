@@ -92,6 +92,13 @@ pub fn first(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {
   shown(asked).next().cloned()
 }
 
+pub fn first_in_a_page(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {
+  let mut asked = asked.iter();
+  asked
+    .find(|asked| matches!(asked.question, Question::InPage(_)))
+    .cloned()
+}
+
 /// `None` for the agent of the chat itself.
 pub fn name_of(chat: &OpenChat, who: &Who) -> Option<Arc<str>> {
   let number = who.helper?;

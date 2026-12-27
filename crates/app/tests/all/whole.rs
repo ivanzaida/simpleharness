@@ -7,6 +7,7 @@ mod computer;
 mod ends;
 mod hands;
 mod later;
+mod pages;
 mod settings;
 mod slash;
 mod stops;
@@ -55,17 +56,17 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
   for (file, name, count) in [
     ("messages.rs", "Ask", 63),
     ("messages.rs", "News", 15),
-    ("settings.rs", "Change", 24),
+    ("settings.rs", "Change", 25),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
-    // The page in which an agent waits for the person is task 101, which takes this line out.
-    all.retain(|variant| variant != "PageWaits");
     // The runner remembers it by itself with each chat that begins.
     all.retain(|variant| variant != "ProjectInWorktree");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));
     // The settings that ask for these are task 110, which takes this line out.
     all.retain(|variant| !["Scripts", "NewScript", "TakeBackScript"].contains(&&**variant));
+    // The switch for the programs of this PC is task 105, which takes this line out.
+    all.retain(|variant| variant != "Programs");
     assert!(all.is_empty(), "nobody uses {all:?} of `{name}`");
   }
 }

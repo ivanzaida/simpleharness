@@ -13,12 +13,14 @@ use simpleharness_core::agent::{self, Agent, AgentError, Meanwhile, Ran, Standin
 use simpleharness_core::browser::{Browser, Options};
 use simpleharness_core::conversation::{Chat, Chats, Watch};
 use simpleharness_core::event::{Ended, Step};
+use simpleharness_core::hands::Largest;
 use simpleharness_core::mcp::{ServerState, Servers};
 use simpleharness_core::scripts::trust::Trust;
 use simpleharness_core::settings::{Change, Project, SettingsError, SettingsStore};
 use simpleharness_core::store::Store;
 use simpleharness_core::tasks::Outputs;
 use simpleharness_core::tools::approval::Mode;
+use simpleharness_core::tools::computer::{Computer, Means};
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::tools::web_search::WebSearch;
 use simpleharness_core::tools::{ToolAnswer, ToolCall};
@@ -35,11 +37,19 @@ use tempfile::TempDir;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::computer::tool::{SCRIPTS, made_up};
 use crate::support::clock::Played;
+use crate::support::computer::Drawn;
 use crate::support::keys::MemoryKeys;
 
 pub const CLAUDE: &str = "claude-code";
 pub const CODEX: &str = "codex";
+/// A model that sees nothing.
+pub const BLIND: &str = "blind";
+pub const LARGEST: Largest = Largest {
+  side: 300,
+  pixels: 300 * 200,
+};
 
 pub async fn in_time<T>(work: impl Future<Output = T>) -> T {
   timeout(Duration::from_secs(60), work).await.expect("in time")
@@ -228,6 +238,10 @@ impl Agent for Player {
   fn keeps_what_was_cut_off(&self) -> bool {
     self.account != CLAUDE
   }
+
+  fn sight(&self, model: Option<&str>) -> Option<Largest> {
+    (model != Some(BLIND)).then_some(LARGEST)
+  }
 }
 
 struct AtLimit(SystemTime, Option<&'static str>);
@@ -256,6 +270,7 @@ pub struct Office {
   pub keys: Arc<MemoryKeys>,
   pub project: String,
   pub clock: Arc<Played>,
+  pub drawn: Drawn,
   folder: TempDir,
 }
 
@@ -266,6 +281,15 @@ impl Office {
   }
 
   pub async fn with(agents: Arc<dyn Agents>, cast: Cast, files: &[(&str, &str)]) -> Self {
+    Self::with_apps(agents, cast, files, false).await
+  }
+
+  pub async fn with_unsigned_app() -> Self {
+    let cast = Cast::default();
+    Self::with_apps(Arc::new(cast.clone()), cast, &[("app/Unsigned.exe", "first")], true).await
+  }
+
+  async fn with_apps(agents: Arc<dyn Agents>, cast: Cast, files: &[(&str, &str)], on_disk: bool) -> Self {
     let folder = tempfile::tempdir().unwrap();
     let path = |path: &str| folder.path().join(path);
     fs::create_dir(path("app")).unwrap();
@@ -294,19 +318,32 @@ impl Office {
       NOT_TWICE_WITHIN,
     );
     let usage = Arc::new(usage.await.unwrap());
+    let chats = Arc::new(Chats::open(store.clone()).await.unwrap());
+    let drawn = Drawn::in_folder(folder.path());
+    let mut hands = made_up(SCRIPTS);
+    let unsigned = path("app/Unsigned.exe");
+    if on_disk {
+      hands.arguments.push(format!("unsigned:{}", unsigned.display()).into());
+    }
+    let means = Means {
+      simulated_apps: !on_disk,
+      hands,
+      screen: drawn.start(),
+      ..Means::default()
+    };
+    let (computer, _) = Computer::new(means, chats.clone(), settings.clone());
     let searching = Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let parts = Parts {
       limits,
       usage,
       worktrees: Arc::new(Worktrees::new(store.clone(), folder.path().join("data"), None)),
-      chats: Arc::new(Chats::open(store.clone()).await.unwrap()),
+      chats,
       settings,
       agents,
       servers: Arc::new(Servers::new(keys.clone())),
       browser: Browser::with(options),
       pages: Arc::default(),
       search: Arc::new(WebSearch::new(Arc::new(searching))),
-      more_tools: Vec::new(),
       data: folder.path().join("data"),
       logs: path("logs"),
       home: Some(path("home")),
@@ -314,6 +351,7 @@ impl Office {
       lists: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock: clock.clone(),
+      computer,
     };
     Self {
       parts: Arc::new(parts),
@@ -321,6 +359,7 @@ impl Office {
       keys,
       project,
       clock,
+      drawn,
       folder,
     }
   }

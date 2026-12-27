@@ -26,6 +26,7 @@ use crate::desk;
 use crate::known::chats::{OfList, OfLook};
 use crate::known::remembered::{Kept, Saver};
 use crate::known::{Connection, Inner, Known, accounts, chats, lock, remembered};
+use crate::web::agent::{InPage, Wanted};
 
 const PATIENCE: Duration = Duration::from_secs(1);
 const LOOKS_AGAIN: Duration = Duration::from_secs(3);
@@ -395,6 +396,9 @@ async fn reach(
 /// How the connection stands is up to `carry`: the second after which it is `Again` counts over all attempts.
 fn lose(known: &Known) {
   *lock(&known.0.line.here) = None;
+  if let Some(hears) = known.0.in_pages.get() {
+    hears(Wanted::LeavesAll);
+  }
 }
 
 /// `None` if the runner has gone once more.
@@ -492,7 +496,7 @@ async fn together(heard: &mut Heard<Messages>) -> Option<Vec<News>> {
 fn hear(known: &Known, all: Vec<News>) {
   let Known(inner) = known;
   let (mut settings, mut servers, mut limits, mut usage) = (None, None, None, None);
-  let mut list = Vec::new();
+  let (mut list, mut in_pages) = (Vec::new(), Vec::new());
   let mut looks: BTreeMap<(ChatId, u64), Vec<OfLook>> = BTreeMap::new();
   let mut of_look = |chat, look, news| looks.entry((chat, look)).or_default().push(news);
   for news in all {
@@ -509,11 +513,22 @@ fn hear(known: &Known, all: Vec<News>) {
       News::Changes { chat, look, files } => of_look(chat, look, OfLook::Files(files)),
       News::Lost { chat, look, why } => of_look(chat, look, OfLook::Lost(why)),
       News::Show(url) => desk::show(&*inner.outside, &url),
-      News::InPage { call, .. } => {
-        let answer = Err(WhyNot::NoPages);
-        inner.runtime.spawn(asking(known, Ask::PageSays { call, answer }));
-      }
-      News::LeavePage(_) => {}
+      News::InPage {
+        call,
+        chat,
+        who,
+        turn,
+        page,
+        does,
+      } => in_pages.push(Wanted::Does(Box::new(InPage {
+        call,
+        chat,
+        who,
+        turn,
+        page,
+        does,
+      }))),
+      News::LeavePage(call) => in_pages.push(Wanted::Leaves(call)),
       News::FromScript { chat, what, .. } => chats::from_script(known, chat, what),
     }
   }
@@ -534,5 +549,16 @@ fn hear(known: &Known, all: Vec<News>) {
   }
   for ((chat, look), news) in looks {
     chats::heard(known, chat, look, news);
+  }
+  // Once it is known whose turn it is.
+  for wanted in in_pages {
+    match (inner.in_pages.get(), wanted) {
+      (Some(hears), wanted) => hears(wanted),
+      (None, Wanted::Does(wanted)) => known.tells(Ask::PageSays {
+        call: wanted.call,
+        answer: Err(WhyNot::NoPages),
+      }),
+      (None, _) => {}
+    }
   }
 }

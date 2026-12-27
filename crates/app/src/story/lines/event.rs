@@ -174,6 +174,7 @@ impl From<Entry> for Event {
         ),
       ),
       What::OfScript { run, what } => (None, News::OfScript(run, Box::new(what))),
+      What::Program(_) => (None, News::Quiet),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {

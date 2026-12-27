@@ -17,6 +17,8 @@ use crate::worktrees::of_helpers::forget_helpers;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Forgotten {
+  /// In milliseconds since 1970, when the first of what is gone was in the chat.
+  pub since: u64,
   pub gone: Vec<u32>,
   pub still_there: Vec<u32>,
 }
@@ -145,7 +147,11 @@ pub(super) fn go_back(
   let (still_there, gone): (_, Vec<_>) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   forget_helpers(change, chat, &json(&gone)?)?;
   Ok(Left {
-    helpers: Forgotten { gone, still_there },
+    helpers: Forgotten {
+      since: undone_time.start,
+      gone,
+      still_there,
+    },
     back_to,
     ends,
     outcome,
