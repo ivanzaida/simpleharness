@@ -69,6 +69,14 @@ fn draw(ctx: &mut Ctx) -> Element {
       )
       .within(
         COLUMN,
+        "With a web address and a local server",
+        message(
+          "message-pages",
+          "Compare https://ferries.example/routes with http://localhost:3000.",
+        ),
+      )
+      .within(
+        COLUMN,
         "With a file whose path is long",
         message(
           "message-long-name",
@@ -106,7 +114,7 @@ fn with_command() -> Shown {
       name: name.into(),
       file: file.map(Arc::from),
     };
-    let (folds, opens) = (Arc::new(|| {}), Arc::new(|_: &str| {}));
+    let (folds, opens) = (Arc::new(|| {}), Arc::new(|_| {}));
     at_the_right(your_message_with_command(id, text, Some(command), false, folds, opens))
   };
   let release = "/release only a patch, for the fix of the last row";
@@ -286,8 +294,8 @@ pub fn message(id: &str, text: &str) -> Element {
   keeps(begins, |_, kept| {
     let ((id, text, is_open), kept) = (kept.get(), kept.clone());
     let folds = move || kept.update(|(.., is_open)| *is_open = !*is_open);
-    let on_file = Arc::new(|_: &str| {});
-    at_the_right(your_message(&id, &text, is_open, Arc::new(folds), on_file)).into()
+    let on_press = Arc::new(|_| {});
+    at_the_right(your_message(&id, &text, is_open, Arc::new(folds), on_press)).into()
   })
 }
 

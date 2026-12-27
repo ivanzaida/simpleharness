@@ -794,8 +794,9 @@ Decided on 2026-12-25, but for the messages between agents. All are drawn before
 **A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine of Edge that Windows has. It
 is drawn on the page `Side Pane`.
 
-- An address in a chat that is a server on this PC opens in the pane, any other in your own browser, for there you are signed in; a small
-  button beside it opens it in the pane.
+- An address beginning with `http://` or `https://` is blue as you write it. In your messages, including those waiting or set for
+  later, it works as it does in a reply. A server on this PC opens in the pane. Other pages open in your browser, where you are
+  signed in. The small button beside such an address opens it in the pane.
 - Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
   Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.

@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::CopyEvent;
 use lurq::app::theme::{IconSize, ShadowStyle};
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::{ElementRef, RectObserver, Ref, Signal};
@@ -16,16 +17,17 @@ use lurq::node::{CursorIcon, Element};
 use lurq::ui::{Button, ButtonPart, ButtonSize, ButtonVariant, Icon};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
+use url::Url;
 
 use crate::controls::{focus, icon_button, spinner, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::notice::object_among;
+use crate::reply::{OnPress, Pressed, leads};
 use crate::rows::{changed, cut};
 use crate::sent::folds;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, icon};
-use crate::words::named::names_in;
 use crate::words::{self, path_that_fits, slash};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -108,16 +110,16 @@ fn shorter(ctx: &Ctx, words: &Words, project: &str, room: f32) -> Option<String>
   Some(format!("{}…", project[..end].trim_end()))
 }
 
-/// It is only as wide as it needs, and whatever holds it puts it at the right. `on_fold` and `on_file` have to be made once: with
+/// It is only as wide as it needs, and whatever holds it puts it at the right. `on_fold` and `on_press` have to be made once: with
 /// others the message renders again.
 pub fn your_message(
   id: &str,
   text: &str,
   is_open: bool,
   on_fold: Arc<dyn Fn() + Send + Sync>,
-  on_file: Arc<dyn Fn(&str) + Send + Sync>,
+  on_press: OnPress,
 ) -> Element {
-  your_message_with_command(id, text, None, is_open, on_fold, on_file)
+  your_message_with_command(id, text, None, is_open, on_fold, on_press)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,7 +134,7 @@ pub fn your_message_with_command(
   command: Option<WithCommand>,
   is_open: bool,
   on_fold: Arc<dyn Fn() + Send + Sync>,
-  on_file: Arc<dyn Fn(&str) + Send + Sync>,
+  on_press: OnPress,
 ) -> Element {
   let message = Message {
     id: id.into(),
@@ -140,7 +142,7 @@ pub fn your_message_with_command(
     command,
     is_open,
     on_fold,
-    on_file,
+    on_press,
   };
   Element::component_keyed::<YourMessage>(message.id.clone(), message)
 }
@@ -152,14 +154,14 @@ struct Message {
   command: Option<WithCommand>,
   is_open: bool,
   on_fold: Arc<dyn Fn() + Send + Sync>,
-  on_file: Arc<dyn Fn(&str) + Send + Sync>,
+  on_press: OnPress,
 }
 
 impl PartialEq for Message {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, &self.text, &self.command, self.is_open) == (&other.id, &other.text, &other.command, other.is_open)
       && Arc::ptr_eq(&self.on_fold, &other.on_fold)
-      && Arc::ptr_eq(&self.on_file, &other.on_file)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
 
@@ -167,7 +169,7 @@ struct Blue {
   id: String,
   at: Range<usize>,
   /// No pane shows what is in a folder.
-  opens: Option<String>,
+  opens: Option<Pressed>,
 }
 
 impl Message {
@@ -176,30 +178,37 @@ impl Message {
       Some(Blue {
         id: format!("{}-command", self.id),
         at: slash::written(&self.text, &command.name)?,
-        opens: command.file.as_deref().map(str::to_owned),
+        opens: command.file.as_deref().map(|file| Pressed::File(file.to_owned())),
       })
     });
     let behind = command.as_ref().map_or(0, |command| command.at.end);
-    let names = names_in(&self.text).into_iter();
-    let mut files = 0;
-    let names = names.filter(|name| name.with_sign.start >= behind).map(|name| {
-      let opens = (!name.path.ends_with(['/', '\\'])).then(|| {
-        let path = name.path.strip_prefix("./").unwrap_or(&name.path);
-        path.to_owned()
-      });
-      let id = format!("{}-file-{files}", self.id);
-      files += usize::from(opens.is_some());
-      Blue {
-        id,
-        at: name.with_sign,
-        opens,
-      }
+    let (mut files, mut pages) = (0, 0);
+    let mentions = leads::mentions(&self.text, behind).into_iter().map(|(at, what)| {
+      let (id, opens) = match what {
+        leads::Mention::File(path) => {
+          let opens = (!path.ends_with(['/', '\\'])).then(|| {
+            let path = path.strip_prefix("./").unwrap_or(&path);
+            Pressed::File(path.to_owned())
+          });
+          let id = format!("{}-file-{files}", self.id);
+          files += usize::from(opens.is_some());
+          (id, opens)
+        }
+        leads::Mention::Page(page) => {
+          let id = format!("{}-page-{pages}", self.id);
+          pages += 1;
+          (id, Some(Pressed::Page(page)))
+        }
+      };
+      Blue { id, at, opens }
     });
-    command.into_iter().chain(names).collect()
+    command.into_iter().chain(mentions).collect()
   }
 }
 
 struct YourMessage {
+  bubble: ElementRef,
+  width: Signal<f32>,
   text: ElementRef,
   is_long: Signal<bool>,
   is_open: Ref<bool>,
@@ -221,7 +230,14 @@ impl Component for YourMessage {
         }
       }
     });
+    let (bubble, width) = (ElementRef::new(), Signal::new(WIDEST));
+    bubble.observe_rect_before_paint({
+      let width = width.clone();
+      move |rect| set(&width, rect.width)
+    });
     Self {
+      bubble,
+      width,
       text,
       is_long,
       is_open,
@@ -243,11 +259,25 @@ impl Component for YourMessage {
     self.is_open.set(is_open);
     let (blue, written) = (message.blue(), written_out(text));
     let needs = ctx.app_ref().measure_text(&written, &Type::Body.style()).width;
-    let bubble = Column::new().id(id.clone());
+    let mut bubble = Column::new().id(id.clone());
+    let pages = blue.iter().filter_map(|name| match &name.opens {
+      Some(Pressed::Page(page)) => Some(page),
+      _ => None,
+    });
+    let has_page = pages.clone().next().is_some();
+    let signs = pages.filter(|page| !words::is_on_this_pc(page)).count();
+    let room_for_link = if has_page {
+      bubble = bubble.ref_element(self.bubble.clone());
+      self.width.get().max(80.0) - 2.0 * Space::Md.px()
+    } else {
+      0.0
+    };
     // lurq makes what wraps only as wide as the longest of its lines.
-    let bubble = match needs > WIDEST - 2.0 * Space::Md.px() {
-      true => bubble.width(WIDEST).max_width(ALL),
-      false => bubble.max_width(WIDEST),
+    let width = needs.ceil() + signs as f32 * SIGN_WIDTH + 2.0 * Space::Md.px();
+    let bubble = if has_page || width > WIDEST {
+      bubble.width(width.min(WIDEST)).max_width(ALL)
+    } else {
+      bubble.max_width(WIDEST)
     };
     let lines = match is_open {
       true => 0,
@@ -258,7 +288,7 @@ impl Component for YourMessage {
     let is_whole = is_open || !is_long;
     let shown = match blue.is_empty() {
       true => Text::new(&written).variant(Type::Body.wrapped()).max_lines(lines),
-      false => with_blue(ctx, &message, &blue, is_whole).flex_shrink(0.0),
+      false => with_blue(ctx, &message, &blue, is_whole, room_for_link).flex_shrink(0.0),
     };
     let room = Column::new().padding_horizontal(Space::Md);
     // lurq counts no lines of a text that holds elements.
@@ -296,7 +326,7 @@ fn lines_high(lines: u32) -> f32 {
 }
 
 /// Of a message that is cut Tab reaches no link, for it could be one that nobody sees.
-fn with_blue(ctx: &mut Ctx, message: &Message, all: &[Blue], is_whole: bool) -> Text {
+fn with_blue(ctx: &mut Ctx, message: &Message, all: &[Blue], is_whole: bool, room: f32) -> Text {
   let text = &*message.text;
   let letters = |shade: Shade| TextStyle {
     color: ctx.theme().palette_color(shade),
@@ -304,24 +334,145 @@ fn with_blue(ctx: &mut Ctx, message: &Message, all: &[Blue], is_whole: bool) -> 
   };
   let (plain, blue) = (letters(Shade::Text), letters(Shade::Link));
   let mut spans = Vec::new();
+  let mut links = Vec::new();
   let mut from = 0;
   for name in all {
     spans.push(RichTextSpan::new(
       written_out(&text[from..name.at.start]),
       plain.clone(),
     ));
-    spans.push(match name.opens {
-      None => RichTextSpan::new(written_out(&text[name.at.clone()]), blue.clone()),
-      Some(_) => RichTextSpan::object(object_among(&plain)),
-    });
+    let whole = written_out(&text[name.at.clone()]);
+    match &name.opens {
+      None => spans.push(RichTextSpan::new(whole, blue.clone())),
+      Some(Pressed::File(path)) => {
+        spans.push(RichTextSpan::object(object_among(&plain)));
+        links.push(link(ctx, message, name, path.clone(), is_whole));
+      }
+      Some(Pressed::Page(page)) => {
+        let page = Page::new(ctx, &name.id, page, &whole, &message.on_press);
+        let parts = leads::parts(ctx.app_ref(), &whole, room - page.beside_width());
+        for (index, part) in parts.iter().enumerate() {
+          spans.push(RichTextSpan::object(object_among(&plain)));
+          links.push(page.draw(ctx, part, index, index + 1 == parts.len(), is_whole, Type::Body));
+        }
+      }
+      Some(Pressed::PageBeside(_)) => unreachable!(),
+    }
     from = name.at.end;
   }
   spans.push(RichTextSpan::new(written_out(&text[from..]), plain));
-  let links = all.iter().filter_map(|name| Some((name, name.opens.clone()?)));
-  let links: Vec<Element> = links
-    .map(|(name, opens)| link(ctx, message, name, opens, is_whole))
-    .collect();
   Text::rich(spans).objects(links)
+}
+
+const SIGN_WIDTH: f32 = 20.0;
+
+pub(crate) struct Page<'a> {
+  id: &'a str,
+  page: Arc<Url>,
+  whole: Arc<str>,
+  address: Arc<str>,
+  open: ElementRef,
+  beside: ElementRef,
+  on_press: &'a OnPress,
+}
+
+impl<'a> Page<'a> {
+  pub fn new(ctx: &mut Ctx, id: &'a str, page: &Url, whole: &str, on_press: &'a OnPress) -> Self {
+    Self {
+      id,
+      page: Arc::new(page.clone()),
+      whole: whole.into(),
+      address: leads::shown(page.as_str(), ctx.app_ref()).into(),
+      // The pane button moves to a different row when the address wraps. Its ref must follow it.
+      open: ctx.element_ref(),
+      beside: ctx.element_ref(),
+      on_press,
+    }
+  }
+
+  fn beside_width(&self) -> f32 {
+    if words::is_on_this_pc(&self.page) {
+      0.0
+    } else {
+      SIGN_WIDTH
+    }
+  }
+
+  pub fn draw(&self, ctx: &mut Ctx, part: &str, index: usize, last: bool, is_whole: bool, of: Type) -> Element {
+    let address = &self.address;
+    let id = if index == 0 {
+      self.id.to_owned()
+    } else {
+      format!("{}-part-{index}", self.id)
+    };
+    let says = Text::new(part)
+      .variant(of)
+      .nowrap()
+      .text_overflow(TextOverflow::Elipsis)
+      .min_width(0.0)
+      .flex_shrink(1.0);
+    let opens = self
+      .button(ctx, &id, false, is_whole && index == 0)
+      .foreground(Shade::Link)
+      .hovered(|style| style.border_bottom(Border::inside(1.0, Shade::Link)))
+      .min_width(0.0)
+      .flex_shrink(1.0)
+      .child(says);
+    let mut row = Row::new()
+      .max_width(ALL)
+      .min_width(0.0)
+      .flex_shrink(1.0)
+      .align_items(Alignment::Center)
+      .copy_text(part)
+      .child(tip(address).mount(ctx, Element::from(opens).id(id.clone())));
+    if last && !words::is_on_this_pc(&self.page) {
+      let beside = Words::of(ctx).t("reply.beside");
+      let id = format!("{}-beside", self.id);
+      let button = self
+        .button(ctx, &id, true, is_whole)
+        .foreground(Shade::Soft)
+        .hovered(|style| style.foreground(Shade::Text))
+        .padding_left(Space::Xs)
+        .child(icon("panel-right").size(IconSize::Sm));
+      row = row.child(tip(&format!("{beside}\n{address}")).mount(ctx, Element::from(button).id(id)));
+    }
+    Element::from(row).key(id)
+  }
+
+  fn button(&self, ctx: &mut Ctx, id: &str, beside: bool, tab: bool) -> components::Button {
+    let on_press = self.on_press.clone();
+    let page = self.page.clone();
+    let whole = self.whole.clone();
+    let label = if beside {
+      format!("{}\n{whole}", Words::of(ctx).t("reply.beside")).into()
+    } else {
+      whole.clone()
+    };
+    let button = components::Button::empty()
+      .rounded(Radius::Sm)
+      .focus_visible(|style| style.outline(focus().offset(0.0)))
+      .cursor(CursorIcon::Pointer)
+      .tab_index(if tab { 0 } else { -1 })
+      .describe("a11y_role", "link")
+      .describe("a11y_name", label)
+      .on_click(Keys::of(ctx).presses().once(id, move || {
+        on_press(if beside {
+          Pressed::PageBeside((*page).clone())
+        } else {
+          Pressed::Page((*page).clone())
+        })
+      }));
+    if !tab {
+      return button;
+    }
+    let focus = if beside { &self.beside } else { &self.open }.clone();
+    button.ref_element(focus.clone()).on_copy(move |event: CopyEvent| {
+      // A drag leaves the button focused but takes away its keyboard focus ring.
+      if focus.focus_visible() && !event.is_cut() {
+        event.set_text(whole.to_string());
+      }
+    })
+  }
 }
 
 fn link(ctx: &mut Ctx, message: &Message, Blue { id, at, .. }: &Blue, opens: String, is_whole: bool) -> Element {
@@ -329,7 +480,7 @@ fn link(ctx: &mut Ctx, message: &Message, Blue { id, at, .. }: &Blue, opens: Str
   let app = ctx.app_ref();
   let wide = |text: &str| app.measure_text(text, &Type::Body.style()).width;
   let short = path_that_fits(&whole, |short| wide(short) <= WIDEST - 2.0 * Space::Md.px());
-  let on_file = message.on_file.clone();
+  let on_press = message.on_press.clone();
   let says = Text::new(&short)
     .variant(Type::Body.wrapped())
     .color(Shade::Link)
@@ -346,7 +497,11 @@ fn link(ctx: &mut Ctx, message: &Message, Blue { id, at, .. }: &Blue, opens: Str
     .tab_index(if is_whole { 0 } else { -1 })
     .describe("a11y_role", "link")
     .describe("a11y_name", &*whole)
-    .on_click(Keys::of(ctx).presses().once(id, move || on_file(&opens)))
+    .on_click(
+      Keys::of(ctx)
+        .presses()
+        .once(id, move || on_press(Pressed::File(opens.clone()))),
+    )
     .child(says);
   let link = Element::from(link).id(id.clone());
   let link = match short == whole {
