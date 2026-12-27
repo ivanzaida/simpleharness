@@ -128,13 +128,22 @@ impl Drawn {
       .await;
   }
 
-  /// Of the last agent that has begun.
-  pub fn who(&self) -> Who {
-    let begun = self.all_orders().into_iter().rev().find_map(|order| match order {
+  fn begun(&self) -> Option<Who> {
+    self.all_orders().into_iter().rev().find_map(|order| match order {
       Order::Begins(at_work) => Some(at_work.who),
       _ => None,
-    });
-    begun.expect("somebody is at work")
+    })
+  }
+
+  /// Of the last agent that has begun.
+  pub fn who(&self) -> Who {
+    self.begun().expect("somebody is at work")
+  }
+
+  /// It can still be on its way when the window knows of it.
+  pub async fn who_begins(&self) -> Who {
+    self.until("somebody is at work", |drawn| drawn.begun().is_some()).await;
+    self.who()
   }
 }
 
@@ -175,6 +184,9 @@ fn computer_helper_that_draws_nothing() {
   };
   let wanted = drawn.wanted();
   thread::spawn(move || {
+    if begins == "slow" {
+      thread::sleep(Duration::from_millis(1500));
+    }
     says(Said::Ready);
     let mut done = 0;
     loop {
@@ -223,6 +235,7 @@ impl Bench {
     let chats = Arc::new(Chats::open(store).await.unwrap());
     let drawn = Drawn::in_folder(folder.path());
     let means = Means {
+      simulated_apps: hands.program == env::current_exe().unwrap(),
       hands,
       screen: drawn.start(),
       pace,
@@ -242,7 +255,7 @@ impl Bench {
   }
 
   pub fn tool(&self, sees: Option<Largest>) -> Arc<dyn Tool> {
-    self.chat.tool(sees).unwrap()
+    self.chat.tool(sees, self.chat.access()).unwrap()
   }
 
   pub async fn close(&self) {

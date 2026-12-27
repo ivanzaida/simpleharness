@@ -1,12 +1,14 @@
 use std::env;
+use std::fs::OpenOptions;
 use std::io;
+use std::os::windows::fs::OpenOptionsExt;
 use std::process;
 use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
 use futures_util::future::BoxFuture;
-use simpleharness_core::hands::{Did, Done, News, Program, Way, Wish, serve_with};
+use simpleharness_core::hands::{Did, Done, News, Order, Program, Way, Wish, serve_with};
 use simpleharness_core::tools::computer::{Allow, Form, Named, Proof, Start};
 use simpleharness_core::tools::log::ToolLog;
 use simpleharness_core::tools::{ToolAnswer, Toolbox};
@@ -25,10 +27,12 @@ use crate::support::project::{self, Project, call, refused};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_simpleharness-hands");
 const HELPER: &str = "computer::tool::computer_helper_that_serves";
 pub const SCRIPTS: &str = "scene:scripts";
+pub const SLOW_HANDS: &str = "scene:slow-hands";
 const SCRIPTS_THAT_NAME_THEIR_PROCESS: &str = "scene:scripts-that-name-their-process";
 const NAMES_ITS_PROCESS: &str = "scene:names-its-process";
 const ACTS_AFTER_A_STOP: &str = "scene:acts-after-a-stop";
 pub const ENDS_BY_ESC: &str = "scene:ends-by-esc";
+pub const HOLDS_THE_MOUSE: &str = "scene:holds-the-mouse";
 /// It hears nothing, not even that its input is closed.
 const DEAF: &str = "scene:deaf";
 const SLOW_TO_LET_GO: Duration = Duration::from_millis(500);
@@ -40,7 +44,10 @@ fn computer_helper_that_serves() {
   // What the test program itself has printed by now is on a line without an end.
   println!();
   match scene.as_deref() {
-    Some(SCRIPTS) => serve_with(|| {
+    Some(SCRIPTS | SLOW_HANDS) => serve_with(move || {
+      if scene.as_deref() == Some(SLOW_HANDS) {
+        thread::sleep(Duration::from_millis(800));
+      }
       let (world, app) = notes();
       world.has_app(App {
         name: "Notes too".into(),
@@ -52,8 +59,24 @@ fn computer_helper_that_serves() {
         program: Program::File(r"C:\Windows\explorer.exe".into()),
         signer: None,
       });
+      if let Some(path) = env::args().find_map(|arg| arg.strip_prefix("unsigned:").map(String::from)) {
+        let unsigned = App {
+          name: "Unsigned".into(),
+          program: Program::File(path),
+          signer: None,
+        };
+        world.has_app(unsigned.clone());
+        world.when_started(&unsigned.clone(), move |world| {
+          world.window(&unsigned, "draft", [button("Send")]);
+        });
+      }
       world.window(&world.app("Paint"), "drawing", [button("Break")]);
       world.needs_input(&app);
+      if let Some(folder) = env::args().find_map(|arg| arg.strip_prefix("handoff:").map(std::path::PathBuf::from)) {
+        let marker = folder.join(process::id().to_string());
+        world.when_given_back(move |_| std::fs::write(&marker, "restored").unwrap());
+        world.when_typed(move |_| std::fs::write(folder.join("typing"), "").unwrap());
+      }
       world.when_pressed("Break", |_| panic!("this stands in a window"));
       let mut scripts = Scripts::new(Box::new(world));
       Box::new(move |run, call| scripts.run(run, call))
@@ -95,8 +118,35 @@ fn computer_helper_that_serves() {
         }
       })
     }),
+    Some(HOLDS_THE_MOUSE) => {
+      let code = script_once_it_has_the_mouse();
+      let (does, file) = code.split_once(' ').unwrap();
+      let alone = || {
+        OpenOptions::new()
+          .write(true)
+          .create(true)
+          .truncate(true)
+          .share_mode(0)
+          .open(file)
+      };
+      if does == "holds" {
+        let _held = alone().unwrap();
+        thread::sleep(60 * MINUTE);
+      }
+      // Windows can take a moment to clear up after a program that was ended.
+      let began = Instant::now();
+      while alone().is_err() {
+        assert!(began.elapsed() < MINUTE / 60, "another one still has the mouse");
+        thread::yield_now();
+      }
+      let end = End {
+        failed: false,
+        ..End::failed("")
+      };
+      says(&News::End(end));
+      thread::sleep(MINUTE);
+    }
     Some(DEAF) => {
-      let says = |news: &News| println!("{}", serde_json::to_string(news).unwrap());
       says(&News::Ready);
       io::stdin().read_line(&mut String::new()).unwrap();
       says(&News::Did(did("press 2")));
@@ -105,6 +155,32 @@ fn computer_helper_that_serves() {
     }
     _ => {}
   }
+}
+
+fn says(news: &News) {
+  println!("{}", serde_json::to_string(news).unwrap());
+}
+
+fn script_once_it_has_the_mouse() -> String {
+  let app = MadeUp::new().app("Notes");
+  let mut code = String::new();
+  let mut wishes = vec![Wish::MouseAndKeyboard(app.clone()), Wish::App(app)];
+  says(&News::Ready);
+  for line in io::stdin().lines() {
+    match serde_json::from_str(&line.unwrap()).unwrap() {
+      Order::Watched(_) => continue,
+      Order::Run(run) => match run.work {
+        Work::Script(script) => code = script,
+        Work::List(_) => panic!("it is a script"),
+      },
+      Order::Answer(answer) => answer.unwrap(),
+    }
+    match wishes.pop() {
+      Some(wish) => says(&News::Asks(wish)),
+      None => return code,
+    }
+  }
+  panic!("nobody has given it the mouse")
 }
 
 pub fn did(what: &str) -> Did {
@@ -253,6 +329,11 @@ async fn computer_goes_from_a_call_to_the_window_and_back() {
 
   let log = chat.project.log();
   assert_eq!(log[1].actions, [did("set 2")]);
+  assert!(log.iter().all(|record| record.answer.is_empty()));
+  let logged = serde_json::to_string(&log).unwrap();
+  for private in ["a.txt", "Name", "old", "Save", "Word"] {
+    assert!(!logged.contains(private), "{logged}");
+  }
   assert_eq!(log[1].arguments["description"], "a test");
 
   // The program is the same one, for it knows the numbers.

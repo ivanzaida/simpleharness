@@ -281,6 +281,15 @@ impl Office {
   }
 
   pub async fn with(agents: Arc<dyn Agents>, cast: Cast, files: &[(&str, &str)]) -> Self {
+    Self::with_apps(agents, cast, files, false).await
+  }
+
+  pub async fn with_unsigned_app() -> Self {
+    let cast = Cast::default();
+    Self::with_apps(Arc::new(cast.clone()), cast, &[("app/Unsigned.exe", "first")], true).await
+  }
+
+  async fn with_apps(agents: Arc<dyn Agents>, cast: Cast, files: &[(&str, &str)], on_disk: bool) -> Self {
     let folder = tempfile::tempdir().unwrap();
     let path = |path: &str| folder.path().join(path);
     fs::create_dir(path("app")).unwrap();
@@ -311,8 +320,14 @@ impl Office {
     let usage = Arc::new(usage.await.unwrap());
     let chats = Arc::new(Chats::open(store.clone()).await.unwrap());
     let drawn = Drawn::in_folder(folder.path());
+    let mut hands = made_up(SCRIPTS);
+    let unsigned = path("app/Unsigned.exe");
+    if on_disk {
+      hands.arguments.push(format!("unsigned:{}", unsigned.display()).into());
+    }
     let means = Means {
-      hands: made_up(SCRIPTS),
+      simulated_apps: !on_disk,
+      hands,
       screen: drawn.start(),
       ..Means::default()
     };

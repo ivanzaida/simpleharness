@@ -393,6 +393,27 @@ fn computer_asks_for_an_app_when_the_script_comes_to_it() {
 }
 
 #[test]
+fn computer_waits_for_the_screen_between_looks_at_an_open_window() {
+  let (world, _) = notes();
+  let mut hands = Hands::new(&world);
+  let listening = hands.listening.clone();
+  let seen = Rc::new(Cell::new(false));
+  let again = seen.clone();
+  world.once_looked_at(move |world| {
+    let hidden = Rc::new(Cell::new(true));
+    let loses = hidden.clone();
+    *listening.is_unseen.borrow_mut() = Some(Box::new(move || loses.replace(false)));
+    let again = again.clone();
+    world.once_looked_at(move |_| {
+      assert!(!hidden.get());
+      again.set(true);
+    });
+  });
+  hands.says(&format!("{WINDOW} win.look(); show(win.look())"));
+  assert!(seen.get());
+}
+
+#[test]
 fn computer_starts_an_app_that_does_not_run() {
   let world = MadeUp::new();
   let app = world.app("Notes");

@@ -3,12 +3,13 @@ pub mod cards;
 mod controls;
 mod installed;
 mod picture;
-mod signature;
+pub(crate) mod signature;
 pub mod text;
 mod tree;
 mod whose;
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use std::{iter, mem, thread};
@@ -66,6 +67,13 @@ const SAYS_WHICH_IT_IS: [&str; 11] = [
 const NAMED_AFTER_WHAT_IT_HOLDS: [&str; 2] = ["list item", "tree item"];
 const FILLED_IN: [&str; 4] = ["field", "combobox", "spinner", "slider"];
 const SAME_ALL_OVER: [&str; 7] = ["button", "checkbox", "radio button", "link", "tab", "menu item", "text"];
+
+pub(crate) fn at_original_path(path: &Path) -> bool {
+  use crate::tools::path::plain;
+  path
+    .canonicalize()
+    .is_ok_and(|real| Path::new(&plain(&real)) == Path::new(&plain(path)))
+}
 
 pub fn begin() -> Result<Box<dyn Look>, Trouble> {
   Ok(Box::new(Eyes::new(USUAL_LIMITS)?))

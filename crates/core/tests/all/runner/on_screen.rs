@@ -19,7 +19,7 @@ use super::hands::log;
 use super::near::{Near, near_in, until};
 use super::screen::{Screen, soon};
 use super::{means, project};
-use crate::computer::tool::{ENDS_BY_ESC, SCRIPTS, made_up};
+use crate::computer::tool::{ENDS_BY_ESC, HOLDS_THE_MOUSE, SCRIPTS, made_up};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
 use crate::support::computer::Drawn;
 use crate::support::project::{refused, succeeds};
@@ -43,6 +43,17 @@ impl Set {
 
   async fn runs(&self, chat: ChatId, code: &str) {
     self.cast.plays(CLAUDE, runs(code));
+    self.one.say(chat, CLAUDE, "Go.").await;
+  }
+
+  async fn hands_out(&self, chat: ChatId, code: &str) {
+    self.cast.plays(CODEX, runs(code));
+    let hands_out = async |stage: Stage| {
+      let order = json!({"agent": "Codex", "name": "notes", "task": "Do it.", "background": true});
+      succeeds(stage.uses("delegate", order).await);
+      pending::<()>().await;
+    };
+    self.cast.plays(CLAUDE, scene(hands_out));
     self.one.say(chat, CLAUDE, "Go.").await;
   }
 
@@ -87,6 +98,7 @@ fn with_patience(patience: Duration, hands: Start, test: impl AsyncFnOnce(&Near,
   let drawn = Drawn::in_folder(beside.path());
   let means = Means {
     computer: computer::Means {
+      simulated_apps: true,
       hands,
       screen: drawn.start(),
       patience,
@@ -173,7 +185,7 @@ fn runner_stops_the_turn_of_whoever_is_stopped_by_esc() {
     set.runs(chat, "1").await;
     set.one.until_ended(chat, 1).await;
     assert_eq!(set.one.open[&chat].ends(), [Ended::Stopped]);
-    let who = set.drawn.who();
+    let who = set.drawn.who_begins().await;
     set.drawn.hears(&Order::Stopped { who }).await;
   });
 }
@@ -182,14 +194,7 @@ fn runner_stops_the_turn_of_whoever_is_stopped_by_esc() {
 fn runner_stops_only_the_helper_that_is_stopped_on_the_screen() {
   with_programs(made_up(SCRIPTS), async |_, mut set| {
     let chat = set.begin(Mode::Autopilot).await;
-    set.cast.plays(CODEX, runs(&format!("{NOTES} {WAITS}")));
-    let hands_out = async |stage: Stage| {
-      let order = json!({"agent": "Codex", "name": "notes", "task": "Do it.", "background": true});
-      succeeds(stage.uses("delegate", order).await);
-      pending::<()>().await;
-    };
-    set.cast.plays(CLAUDE, scene(hands_out));
-    set.one.say(chat, CLAUDE, "Go.").await;
+    set.hands_out(chat, &format!("{NOTES} {WAITS}")).await;
     let who = set.at_work(chat).await;
     let begun =
       |order: &Order| matches!(order, Order::Begins(at_work) if at_work.who == who && at_work.agent == "Codex");
@@ -200,6 +205,22 @@ fn runner_stops_only_the_helper_that_is_stopped_on_the_screen() {
       .until(|one| ends_of_helpers(&one.open[&chat]) == [Ended::Stopped])
       .await;
     assert!(set.one.open[&chat].ends().is_empty());
+    set.one.done(Ask::Stop(chat)).await;
+  });
+}
+
+#[test]
+fn runner_stops_only_the_helper_that_is_stopped_by_esc() {
+  with_programs(made_up(ENDS_BY_ESC), async |_, mut set| {
+    let chat = set.begin(Mode::Autopilot).await;
+    set.hands_out(chat, "1").await;
+    set
+      .one
+      .until(|one| ends_of_helpers(&one.open[&chat]) == [Ended::Stopped])
+      .await;
+    assert!(set.one.open[&chat].ends().is_empty());
+    let who = set.drawn.who_begins().await;
+    set.drawn.hears(&Order::Stopped { who }).await;
     set.one.done(Ask::Stop(chat)).await;
   });
 }
@@ -258,6 +279,26 @@ fn runner_gives_the_mouse_to_one_chat_after_the_other() {
 }
 
 #[test]
+fn runner_gives_the_mouse_to_nobody_before_the_hands_that_had_it_have_ended() {
+  with_programs(made_up(HOLDS_THE_MOUSE), async |near, mut set| {
+    let first = set.begin(Mode::Autopilot).await;
+    let second = set.begin(Mode::Autopilot).await;
+    let held = near.folder.join("held");
+    set.runs(first, &format!("holds {}", held.display())).await;
+    until(|| held.exists()).await;
+    set.runs(second, &format!("looks {}", held.display())).await;
+    let waits = |order: &Order| matches!(order, Order::WaitsForTheMouse { .. });
+    set
+      .drawn
+      .until("the second waits", |drawn| drawn.orders().iter().any(waits))
+      .await;
+    set.one.done(Ask::Stop(first)).await;
+    set.one.until_ended(second, 1).await;
+    assert_eq!(set.one.open[&second].ends(), [Ended::Done]);
+  });
+}
+
+#[test]
 fn runner_tells_an_agent_who_has_the_mouse_and_does_not_give_it_back() {
   with_patience(Duration::from_secs(1), made_up(SCRIPTS), async |_, mut set| {
     let first = set.begin(Mode::Autopilot).await;
@@ -297,6 +338,71 @@ fn runner_tells_an_agent_who_has_the_mouse_and_does_not_give_it_back() {
     set.one.say(second, CLAUDE, "Go on.").await;
     set.one.until_ended(second, 2).await;
     set.one.done(Ask::Stop(first)).await;
+  });
+}
+
+#[test]
+fn runner_releases_the_mouse_on_opening_an_approved_program_without_a_question() {
+  with_patience(Duration::from_secs(2), made_up(SCRIPTS), async |_, mut set| {
+    let first = set.begin(Mode::Autopilot).await;
+    let second = set.begin(Mode::Autopilot).await;
+    set.runs(first, "computer.open('Paint');").await;
+    set.one.until_ended(first, 1).await;
+    set
+      .runs(
+        first,
+        &format!("{NOTES} {SETS} computer.open('Paint').window(); {WAITS}"),
+      )
+      .await;
+    set
+      .drawn
+      .until("the first chat has switched to Paint", |drawn| {
+        drawn
+          .all_orders()
+          .iter()
+          .any(|order| matches!(order, Order::Does { act: Act::Uses { app, .. }, .. } if app == "Paint"))
+      })
+      .await;
+    set.runs(second, &format!("{NOTES} {SETS}")).await;
+    set.one.until_ended(second, 1).await;
+    assert_eq!(set.one.open[&second].ends(), [Ended::Done]);
+    assert_eq!(set.one.open[&first].ends(), [Ended::Done]);
+    set.one.done(Ask::Stop(first)).await;
+    set.one.until_ended(first, 2).await;
+  });
+}
+
+#[test]
+fn runner_restores_the_first_hand_before_another_chat_can_take_the_mouse() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut hands = made_up(SCRIPTS);
+  hands
+    .arguments
+    .push(format!("handoff:{}", folder.path().display()).into());
+  with_programs(hands, async |_, mut set| {
+    let first = set.begin(Mode::Write).await;
+    let second = set.begin(Mode::Autopilot).await;
+    set
+      .runs(first, &format!("{NOTES} {SETS} computer.open('Paint');"))
+      .await;
+    for about in ["Notes", "the mouse"] {
+      let question = set.one.until_asked(first).await;
+      assert_eq!(is_about(&set.one, first, question), about);
+      set.one.allow(first, question).await;
+      set.one.until(|one| one.open[&first].asked().is_empty()).await;
+    }
+    let question = set.one.until_asked(first).await;
+    assert_eq!(is_about(&set.one, first, question), "Paint");
+    let restored = || folder.path().read_dir().unwrap().count();
+    assert_eq!(restored(), 1);
+    set.runs(second, &format!("{NOTES} win.type('x'); {WAITS}")).await;
+    until(|| folder.path().join("typing").exists()).await;
+    set.one.done(Ask::Stop(first)).await;
+    set.one.until_ended(first, 1).await;
+    assert_eq!(restored(), 2);
+    assert!(set.one.open[&second].ends().is_empty());
+    set.one.done(Ask::Stop(second)).await;
+    set.one.until_ended(second, 1).await;
   });
 }
 

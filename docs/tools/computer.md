@@ -72,7 +72,9 @@ program. They are there without a window of simpleharness too, for a program of 
 
 - The question comes when the script gets to that app, and the script waits for your answer.
 - There is no "only this time": your yes holds for the rest of the chat, for every agent and helper in it. It ends when you go back in the
-  chat to before it, and with the runner. A chat that begins from this one asks anew. It is for this program with this signature.
+  chat to before it, and with the runner. A chat that begins from this one asks anew.
+- For an app opened by file, a yes covers the contents of that file, even when it is unsigned. If the file changes while you
+  are deciding, the call stops there. A replacement needs a new yes.
 - The question names the app as it calls itself, who has signed it, and else its file. Who allows an app allows what it can do: a command
   typed into the address line of Explorer, or of a box for opening a file, is run.
 - simpleharness is refused because an agent could press "Allow" in it, and a terminal because commands have a tool and a question of their

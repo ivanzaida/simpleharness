@@ -72,7 +72,7 @@ pub fn serve_with(begin: impl FnOnce() -> Play + Send + 'static) -> ! {
     match serde_json::from_str(&line) {
       Ok(Order::Run(run)) => drop(runs.send(*run)),
       Ok(Order::Answer(answer)) => talk.answer(answer),
-      Ok(Order::Watched(is_watched)) => talk.state().is_watched = Some(is_watched),
+      Ok(Order::Watched(is_watched)) => talk.watched(is_watched),
       Err(error) => end_with(&format!("It got an order that it does not know: {error}.")),
     }
   }
@@ -175,8 +175,17 @@ impl Talk {
 
   fn begin(&self, stop: &Stop) -> bool {
     let mut state = self.state();
+    stop.watched(state.is_watched != Some(false));
     state.stop = Some(stop.clone());
     !state.hung_up
+  }
+
+  fn watched(&self, watched: bool) {
+    let mut state = self.state();
+    if let Some(stop) = &state.stop {
+      stop.watched(watched);
+    }
+    state.is_watched = Some(watched);
   }
 
   fn ask(&self) -> Option<Receiver<Result<(), String>>> {

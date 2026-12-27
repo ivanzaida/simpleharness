@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::on_screen::ARGUMENT;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
 use super::text::arguments;
@@ -62,6 +63,7 @@ impl Start {
 
 pub struct Means {
   pub hands: Start,
+  pub simulated_apps: bool,
   pub screen: Start,
   pub pace: Pace,
   /// An agent waits so long for the mouse of another one, or for another one of its chat.
@@ -72,6 +74,7 @@ pub struct Means {
 impl Default for Means {
   fn default() -> Self {
     Self {
+      simulated_apps: false,
       hands: Start::beside_this_one("simpleharness-hands.exe"),
       screen: Start {
         arguments: vec![ARGUMENT.into()],
@@ -136,6 +139,7 @@ pub enum Form {
 /// What all chats of a runner share: there is one screen, and one mouse.
 pub struct Computer {
   hands: Start,
+  simulated_apps: bool,
   on_screen: Arc<OnScreen>,
   mouse: Arc<Mouse>,
   patience: Duration,
@@ -152,6 +156,7 @@ impl Computer {
   ) -> (Arc<Self>, mpsc::UnboundedReceiver<Stopped>) {
     let Means {
       hands,
+      simulated_apps,
       screen,
       pace,
       patience,
@@ -160,6 +165,7 @@ impl Computer {
     let (on_screen, stopped) = OnScreen::begin(chats, settings.clone(), screen, pace);
     let computer = Self {
       hands,
+      simulated_apps,
       on_screen,
       mouse: Arc::default(),
       patience,
@@ -173,37 +179,43 @@ impl Computer {
     self.proof.is_some() || self.settings.now().general.programs
   }
 
-  async fn is_switched_off(&self) {
-    let mut settings = self.settings.follow();
-    let off = settings.wait_for(|settings| self.proof.is_none() && !settings.general.programs);
-    if off.await.is_err() {
-      std::future::pending().await
-    }
-  }
-
   pub async fn close(&self) {
     self.on_screen.close().await;
   }
 }
 
 pub struct UseComputer {
+  switched_off: CancellationToken,
   chat: Arc<Chat>,
   form: Form,
   sees: Option<Largest>,
 }
 
+#[derive(Clone)]
+pub struct Access(CancellationToken);
+
 impl Chat {
-  /// For a model that takes pictures of this size, or none. There is no tool while the use of programs is switched off.
-  pub fn tool(self: &Arc<Self>, sees: Option<Largest>) -> Option<Arc<dyn Tool>> {
+  pub fn access(&self) -> Option<Access> {
     let computer = self.computer();
-    let (form, sees) = match &computer.proof {
+    Some(Access(match computer.proof {
+      Some(_) => CancellationToken::new(),
+      None => computer.settings.programs()?,
+    }))
+  }
+
+  /// For a model that takes pictures of this size, or none. There is no tool while the use of programs is switched off.
+  pub fn tool(self: &Arc<Self>, sees: Option<Largest>, access: Option<Access>) -> Option<Arc<dyn Tool>> {
+    let Access(switched_off) = access.filter(|access| !access.0.is_cancelled())?;
+    let (form, sees) = match &self.computer().proof {
       Some(proof) => (proof.form, proof.sees),
       None => (Form::Script, sees),
     };
-    let chat = self.clone();
-    computer
-      .is_on()
-      .then(|| Arc::new(UseComputer { chat, form, sees }) as Arc<dyn Tool>)
+    Some(Arc::new(UseComputer {
+      chat: self.clone(),
+      form,
+      sees,
+      switched_off,
+    }))
   }
 }
 
@@ -295,11 +307,12 @@ impl Tool for UseComputer {
       memory: Value::Null,
       last_number: 0,
     };
+    let switched_off = self.switched_off.clone();
     let (chat, actions) = (self.chat.clone(), call.actions.clone());
     Ok(Plan {
       // Each app is asked for when the script comes to it.
       needs: Vec::new(),
-      act: Act::asking(async move |asks| chat.play(run, actions, asks).await),
+      act: Act::asking(async move |asks| chat.play(run, actions, asks, switched_off).await),
     })
   }
 }

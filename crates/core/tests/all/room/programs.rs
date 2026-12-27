@@ -8,6 +8,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::messages::Until;
 use simpleharness_link::on_screen::{Asks, Order};
 use simpleharness_link::question::ProposedPlan;
+use simpleharness_link::settings::{NewAccount, deepseek};
 use simpleharness_link::tools::{Became, OfProgram};
 
 use super::office::BLIND;
@@ -45,7 +46,10 @@ struct Using {
 
 impl Using {
   async fn new(mode: Mode) -> Self {
-    let office = Office::new(&[]).await;
+    Self::with_office(Office::new(&[]).await, mode).await
+  }
+
+  async fn with_office(office: Office, mode: Mode) -> Self {
     office.change(Change::Programs(true)).await;
     let room = office.room(mode).await;
     Self {
@@ -139,10 +143,21 @@ async fn room_asks_once_for_a_program_and_once_for_the_mouse() {
     assert_eq!(programs(&seen), [("call_3", "Notes", None, Became::Used)]);
     using.all_went_well();
 
-    // Another agent of the chat, and a helper.
-    using.begins(CODEX, "Go on.", &[SETS]).await;
-    using.done().await;
-    using.all_went_well();
+    // The other agents of the chat, and a helper.
+    let account = NewAccount {
+      name: "Team".into(),
+      agent: deepseek(),
+      key: None,
+      model: None,
+      effort: None,
+    };
+    let settings = &using.office.parts.settings;
+    let deepseek = settings.change(Change::AddAccount(account)).await.unwrap().unwrap();
+    for account in [CODEX, &deepseek] {
+      using.begins(account, "Go on.", &[SETS]).await;
+      using.done().await;
+      using.all_went_well();
+    }
     using
       .office
       .cast
@@ -178,6 +193,48 @@ async fn room_asks_once_for_a_program_and_once_for_the_mouse() {
     ];
     assert_eq!(decided.take(5).collect::<Vec<_>>(), expected);
   }
+}
+
+#[tokio::test]
+async fn room_checks_an_unsigned_program_after_approval_and_between_calls() {
+  const OPEN: &str = "show(computer.open('Unsigned').window().title)";
+  let mut using = Using::with_office(Office::with_unsigned_app().await, Mode::Write).await;
+  let file = using.office.path("app/Unsigned.exe");
+  using.begins(CLAUDE, "Open.", &[OPEN]).await;
+  let (number, approval) = using.screen.approval().await;
+  assert!(matches!(&approval.needs[..], [Need::App { maker: None, .. }]));
+  fs::write(&file, "other").unwrap();
+  using
+    .room
+    .answer(number, Reply::Decision(Decision::Allow { offer: None }))
+    .await
+    .unwrap();
+  assert_eq!(programs(&using.done().await)[0].3, Became::NeverAllowed);
+  refused(using.heard().remove(0), "program changed");
+  assert!(
+    using
+      .office
+      .log(using.room.chat().id())
+      .iter()
+      .all(|record| record.actions.is_empty())
+  );
+
+  using.begins(CLAUDE, "Again.", &[OPEN, OPEN]).await;
+  using.allows().await;
+  using.done().await;
+  using.all_went_well();
+  fs::write(&file, "third").unwrap();
+  using.begins(CLAUDE, "Once more.", &[OPEN]).await;
+  let (number, _) = using.screen.approval().await;
+  fs::copy(r"C:\Windows\System32\cmd.exe", &file).unwrap();
+  using
+    .room
+    .answer(number, Reply::Decision(Decision::Allow { offer: None }))
+    .await
+    .unwrap();
+  let seen = using.done().await;
+  assert_eq!(programs(&seen)[0].3, Became::NeverAllowed);
+  assert!(using.heard()[0].failed);
 }
 
 #[tokio::test]
@@ -297,10 +354,12 @@ async fn room_offers_programs_from_the_next_message_on_and_ends_them_at_once() {
   assert_eq!(told.recv().await, Some(false));
   screen.done().await;
 
+  let (back_on, waits_for_on) = gate();
   let second = async move |stage: Stage| {
     tell.send(offers(&stage)).unwrap();
     let waits = format!("{LOOKS} computer.open('Notes').window().waitFor({{ text: 'never' }}, 50)");
     refused(stage.uses("computer", script(&waits)).await, "has switched off");
+    waits_for_on.await;
     refused(stage.uses("computer", script(LOOKS)).await, "has switched off");
   };
   office.cast.plays(CLAUDE, scene(second));
@@ -311,7 +370,73 @@ async fn room_offers_programs_from_the_next_message_on_and_ends_them_at_once() {
   assert_eq!(told.recv().await, Some(true));
   screen.until(|what| matches!(what, What::Program(_))).await;
   office.change(Change::Programs(false)).await;
-  screen.done().await;
+  office.change(Change::Programs(true)).await;
+  back_on.send(()).unwrap();
+  assert!(programs(&screen.done().await).is_empty());
+}
+
+#[tokio::test]
+async fn room_switching_programs_back_on_does_not_revive_a_helpers_tool() {
+  let mut using = Using::new(Mode::Autopilot).await;
+  let settings = using.office.parts.settings.clone();
+  let (tell, answer) = oneshot::channel();
+  let helper = async move |stage: Stage| {
+    assert!(stage.offered().contains(&"computer".to_owned()));
+    settings.change(Change::Programs(false)).await.unwrap();
+    settings.change(Change::Programs(true)).await.unwrap();
+    tell.send(stage.uses("computer", script(LOOKS)).await).unwrap();
+  };
+  using.office.cast.plays_for(CODEX, "Look.", scene(helper));
+  using.office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("delegate", json!({"agent": "Codex", "task": "Look."})).await);
+    }),
+  );
+  using
+    .room
+    .say(message("Go."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  assert!(programs(&using.done().await).is_empty());
+  refused(answer.await.unwrap(), "has switched off");
+  using.begins(CLAUDE, "Again.", &[LOOKS]).await;
+  using.done().await;
+  using.all_went_well();
+}
+
+#[tokio::test]
+async fn room_gives_a_new_helper_only_the_programs_of_the_turn_that_delegated() {
+  let mut using = Using::new(Mode::Autopilot).await;
+  let settings = using.office.parts.settings.clone();
+  let (tell, answer) = oneshot::channel();
+  using.office.cast.plays_for(
+    CODEX,
+    "Look.",
+    scene(async move |stage: Stage| {
+      let offered = stage.offered().contains(&"computer".to_owned());
+      tell
+        .send((offered, stage.uses("computer", script(LOOKS)).await))
+        .unwrap();
+    }),
+  );
+  using.office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      settings.change(Change::Programs(false)).await.unwrap();
+      settings.change(Change::Programs(true)).await.unwrap();
+      succeeds(stage.uses("delegate", json!({"agent": "Codex", "task": "Look."})).await);
+    }),
+  );
+  using
+    .room
+    .say(message("Go."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  assert!(programs(&using.done().await).is_empty());
+  let (offered, answer) = answer.await.unwrap();
+  assert!(!offered);
+  refused(answer, "There is no tool");
 }
 
 #[tokio::test]
@@ -393,7 +518,7 @@ async fn room_tells_the_screen_what_the_person_is_asked() {
   let is_asked = |what| {
     let drawn = &drawn;
     async move {
-      let who = drawn.who();
+      let who = drawn.who_begins().await;
       let last = |drawn: &Drawn| {
         let orders = drawn.orders().into_iter().rev();
         orders.into_iter().find(|order| matches!(order, Order::Asks { .. })) == Some(Order::Asks { who, what })
@@ -402,7 +527,6 @@ async fn room_tells_the_screen_what_the_person_is_asked() {
     }
   };
   let (number, _) = using.screen.approval().await;
-  drawn.until("it has begun", |drawn| !drawn.orders().is_empty()).await;
   is_asked(Some(Asks::Yes)).await;
   let allow = Reply::Decision(Decision::Allow { offer: None });
   using.room.answer(number, allow).await.unwrap();

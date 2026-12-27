@@ -511,6 +511,37 @@ fn hands_do_not_wait_for_a_cursor_that_jumps() {
 }
 
 #[test]
+fn hands_aim_again_if_the_screen_goes_away_before_the_pointer_moves() {
+  let (own, room) = takes_only_real_input();
+  let draws = own.child("draws");
+  let target = room.at(draws);
+  let Target::Control(number) = target else {
+    unreachable!()
+  };
+  let mut moved = middle(draws);
+  moved.x += 4;
+  let new = own::aim(own.handle, None, moved);
+  let (world, desk) = (room.world.clone(), room.desk.clone());
+  let listening = Rc::downgrade(&room.listening);
+  room.when_told(move |act| {
+    if *act == Act::HasTheMouse(true) {
+      let (world, desk, new) = (world.clone(), desk.clone(), new.clone());
+      let lost = Cell::new(true);
+      *listening.upgrade().unwrap().is_unseen.borrow_mut() = Some(Box::new(move || {
+        if lost.replace(false) {
+          assert!(desk.sent().is_empty());
+          world.aims(number, new.clone());
+          return true;
+        }
+        false
+      }));
+    }
+  });
+  room.act(click(target)).unwrap();
+  assert_eq!(room.desk.sent()[0], [Event::Move(moved)]);
+}
+
+#[test]
 fn hands_do_nothing_while_nobody_sees_it() {
   const TIMES: usize = 5;
   let made = Rc::new(Made::forms());

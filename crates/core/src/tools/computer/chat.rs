@@ -68,6 +68,7 @@ enum Over {
   Late,
   Gone,
   Unheard,
+  Unseen(String),
   Unwanted(Watched),
   SwitchedOff,
 }
@@ -109,10 +110,16 @@ impl Chat {
   }
 
   /// To drop it stops the script. It runs in a task of its own, so that the hands still get the time to lift what they hold.
-  pub async fn play(self: Arc<Self>, run: Run, actions: Actions, asks: Asks) -> Result<Answer, String> {
+  pub(super) async fn play(
+    self: Arc<Self>,
+    run: Run,
+    actions: Actions,
+    asks: Asks,
+    switched_off: CancellationToken,
+  ) -> Result<Answer, String> {
     let stop = CancellationToken::new();
     let _guard = stop.clone().drop_guard();
-    let played = tokio::spawn(async move { self.play_until(run, actions, asks, &stop).await }).await;
+    let played = tokio::spawn(async move { self.play_until(run, actions, asks, &stop, &switched_off).await }).await;
     let played = played.unwrap_or_else(|error| match error.try_into_panic() {
       Ok(broken) => resume_unwind(broken),
       Err(_) => Played::from(Err(GIVEN_UP.into())),
@@ -123,18 +130,24 @@ impl Chat {
     played.answer
   }
 
-  async fn play_until(&self, mut run: Run, actions: Actions, asks: Asks, stop: &CancellationToken) -> Played {
+  async fn play_until(
+    &self,
+    mut run: Run,
+    actions: Actions,
+    asks: Asks,
+    stop: &CancellationToken,
+    switched_off: &CancellationToken,
+  ) -> Played {
     let given_up = || Played::from(Err(GIVEN_UP.into()));
-    if !self.computer.is_on() {
-      return Played::from(Err(SWITCHED_OFF.into()));
-    }
-    let mut place = match stop
-      .run_until_cancelled(timeout(self.computer.patience, self.hands.lock()))
-      .await
-    {
-      None => return given_up(),
-      Some(Err(_)) => return Played::from(Err(in_use(self.computer.patience))),
-      Some(Ok(place)) => place,
+    let off = || Played::from(Err(SWITCHED_OFF.into()));
+    let mut place = tokio::select! {
+      biased;
+      () = switched_off.cancelled() => return off(),
+      () = stop.cancelled() => return given_up(),
+      place = timeout(self.computer.patience, self.hands.lock()) => match place {
+        Err(_) => return Played::from(Err(in_use(self.computer.patience))),
+        Ok(place) => place,
+      }
     };
     let Who { agent, helper, .. } = asks.who();
     let showing = self.computer.on_screen.begins(self.id, *helper, agent).await;
@@ -155,6 +168,7 @@ impl Chat {
         Some(hands) => (hands, true),
         None => {
           let started = tokio::select! {
+            () = switched_off.cancelled() => return off(),
             () = stop.cancelled() => return given_up(),
             over = permit.showing.over() => {
               return Played {
@@ -162,11 +176,11 @@ impl Chat {
                 was_stopped_by_the_person: over == Watched::Stopped,
               };
             }
-            started = self.start() => started,
+            started = async { tokio::try_join!(biased; permit.showing.can_be_seen(), self.start()) } => started,
           };
           match started {
             Err(why) => return Played::from(Err(why)),
-            Ok(hands) => {
+            Ok(((), hands)) => {
               self.programs_started.fetch_add(1, Ordering::Relaxed);
               (hands, false)
             }
@@ -174,11 +188,18 @@ impl Chat {
         }
       };
       run.last_number = (self.programs_started.load(Ordering::Relaxed) - 1) * NUMBERS_OF_ONE;
-      let over = stop
-        .run_until_cancelled(self.listen(&mut hands, &run, &permit, &mut notes))
-        .await;
+      let over = tokio::select! {
+        biased;
+        () = switched_off.cancelled() => Some(Over::SwitchedOff),
+        () = stop.cancelled() => None,
+        over = self.listen(&mut hands, &run, &permit, &mut notes) => Some(over),
+      };
       let was_stopped_by_the_person = matches!(over, Some(Over::Unwanted(Watched::Stopped)));
       let why = match over {
+        Some(Over::Unseen(why)) => {
+          *place = Some(hands);
+          return Played::from(Err(why));
+        }
         Some(Over::Ended(end)) => {
           *place = Some(hands);
           let was_stopped_by_the_person = end.by_esc;
@@ -241,6 +262,12 @@ impl Chat {
   }
 
   async fn listen(&self, hands: &mut Hands, run: &Run, permit: &Permit, notes: &mut Notes) -> Over {
+    tokio::select! {
+      over = permit.showing.over() => return Over::Unwanted(over),
+      ready = permit.showing.can_be_seen() => if let Err(why) = ready {
+        return Over::Unseen(why);
+      },
+    }
     let mut late = Instant::now() + run.limit + GRACE;
     let mut is_there = permit.showing.is_there();
     // Before the script: hands that are kept from an earlier call know only how it was then.
@@ -255,7 +282,6 @@ impl Chat {
       tokio::select! {
         biased;
         over = permit.showing.over() => return Over::Unwanted(over),
-        () = self.computer.is_switched_off() => return Over::SwitchedOff,
         // Before an answer that has waited for it.
         Ok(()) = is_there.changed() => hands.hear(&Order::Watched(*is_there.borrow_and_update())),
         answer = answer_to(&mut waits) => {

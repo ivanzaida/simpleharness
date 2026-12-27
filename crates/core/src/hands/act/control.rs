@@ -21,6 +21,7 @@ use super::automation::{ANCESTORS, Automation};
 use super::{NAMES_TOLD, OFF, ONLY_A_NUMBER, READ_ONLY, Went, lines, not_among, out_of_range};
 use crate::hands::Trouble;
 use crate::hands::patience::Free;
+use crate::hands::stop::View;
 
 const NO_VALUE: &str = "Its value cannot be set. Use `press`, `click` or `type` for it.";
 const AT_ITS_END: &str = "It is at its end already, so nothing scrolls further that way.";
@@ -49,6 +50,27 @@ enum Progress {
 }
 
 impl Leave {
+  fn scroll(&self, view: &View, mut line: impl FnMut() -> Result<(), Failed>) -> Result<(), Failed> {
+    for _ in 0..LINES {
+      self.run(view, &mut line)??;
+    }
+    Ok(())
+  }
+
+  fn run<T>(&self, view: &View, deed: impl FnOnce() -> T) -> Result<T, Failed> {
+    view.check().map_err(|why| {
+      if self.has_begun() {
+        Failed::Halfway(why)
+      } else {
+        Failed::NothingDone(why)
+      }
+    })?;
+    if !self.begin() {
+      return Err(refused(GIVEN_UP));
+    }
+    Ok(deed())
+  }
+
   pub fn begin(&self) -> bool {
     let mut progress = self.progress();
     if *progress != Progress::GivenUp {
@@ -81,6 +103,7 @@ pub enum GaveUp {
 
 #[derive(Clone)]
 pub struct Asked {
+  pub view: View,
   pub element: Free<IUIAutomationElement>,
   pub automation: Automation,
   pub app: String,
@@ -252,7 +275,7 @@ impl Asked {
       }
       let close = || {
         if let (true, Some(opens)) = (has_opened, &opens) {
-          let _ = opens.Collapse();
+          let _ = self.does(|| opens.Collapse());
         }
       };
       let Some(item) = item else {
@@ -334,15 +357,15 @@ impl Asked {
       )
     };
     let before = place();
-    for _ in 0..LINES {
+    self.leave.scroll(&self.view, || {
       // SAFETY: only calls of COM.
-      let turned = self.does(|| unsafe { scroll.Scroll(amount(right), amount(down)) });
+      let turned = self.result(unsafe { scroll.Scroll(amount(right), amount(down)) });
       turned.map_err(|failed| match failed {
         // It says that it scrolls, and does not.
         Failed::Halfway(Trouble::Refused(_)) if place() == before => refused(NOT_BY_CONTROL),
         failed => failed,
-      })?;
-    }
+      })
+    })?;
     Ok(Went::arrived_if(place() != before))
   }
 
@@ -403,10 +426,11 @@ impl Asked {
   }
 
   fn does<T>(&self, deed: impl FnOnce() -> core::Result<T>) -> Result<T, Failed> {
-    if !self.leave.begin() {
-      return Err(refused(GIVEN_UP));
-    }
-    deed().map_err(|error| match error.code().0 as u32 == UIA_E_ELEMENTNOTENABLED {
+    self.result(self.leave.run(&self.view, deed)?)
+  }
+
+  fn result<T>(&self, result: core::Result<T>) -> Result<T, Failed> {
+    result.map_err(|error| match error.code().0 as u32 == UIA_E_ELEMENTNOTENABLED {
       true => refused(OFF),
       false => Failed::Halfway(self.trouble(&error)),
     })
@@ -444,6 +468,43 @@ fn amount(notch: i32) -> ScrollAmount {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn hands_stop_scrolling_a_control_when_the_sign_disappears_or_esc_is_pressed() {
+    use crate::hands::{Stop, Why};
+
+    for after in [1, LINES] {
+      let stop = Stop::never();
+      let view = stop.view();
+      let mut count = 0;
+      let mut scroll = || {
+        count += 1;
+        if count == after {
+          stop.watched(false);
+        }
+        Ok(())
+      };
+      let result = super::super::notches(80, 0).try_for_each(|_| {
+        let leave = Leave::default();
+        leave.scroll(&view, &mut scroll)
+      });
+      assert!(matches!(
+        result,
+        Err(Failed::NothingDone(Trouble::Changed) | Failed::Halfway(Trouble::Changed))
+      ));
+      assert_eq!(count, after);
+      stop.watched(true);
+      let leave = Leave::default();
+      assert!(leave.run(&view, || count += 1).is_err());
+      let fresh = stop.view();
+      stop.now(Why::Esc);
+      assert!(matches!(
+        leave.run(&fresh, || count += 1),
+        Err(Failed::NothingDone(Trouble::Stopped(Why::Esc)))
+      ));
+      assert_eq!(count, after);
+    }
+  }
 
   #[test]
   fn hands_do_nothing_more_once_they_have_given_up() {

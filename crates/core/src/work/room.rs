@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
@@ -130,20 +129,20 @@ pub struct Room {
 struct NotForHelpers {
   present_plan: Arc<dyn Tool>,
   schedule: Arc<dyn Tool>,
-  delegate: Arc<dyn Tool>,
-  list_helpers: Arc<dyn Tool>,
-  delegates: AtomicBool,
-  /// As it is for the model of this turn. Helpers have their own.
-  computer: RwLock<Option<Arc<dyn Tool>>>,
+  for_turn: RwLock<Vec<Arc<dyn Tool>>>,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
     let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
-    if self.delegates.load(Ordering::Relaxed) {
-      tools.extend([self.delegate.clone(), self.list_helpers.clone()]);
-    }
-    tools.extend(self.computer.read().unwrap_or_else(PoisonError::into_inner).clone());
+    tools.extend(
+      self
+        .for_turn
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .cloned(),
+    );
     tools
   }
 }
@@ -181,10 +180,7 @@ impl Room {
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
-      delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
-      list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
-      delegates: AtomicBool::new(false),
-      computer: RwLock::default(),
+      for_turn: RwLock::default(),
     });
     Ok(Arc::new_cyclic(|me| Self {
       chat,
@@ -464,14 +460,18 @@ impl Room {
     let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
-    let delegates = &self.not_for_helpers.delegates;
-    delegates.store(settings.general.delegation, Ordering::Relaxed);
-    let computer = self.kit.computer.tool(agent.sight(model.as_deref()));
+    let access = self.kit.computer.access();
+    let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
+    if settings.general.delegation {
+      tools.push(Arc::new(Delegate(Arc::downgrade(&self.helpers), access.clone())));
+      tools.push(Arc::new(ListHelpers(Arc::downgrade(&self.helpers))));
+    }
+    tools.extend(self.kit.computer.tool(agent.sight(model.as_deref()), access));
     *self
       .not_for_helpers
-      .computer
+      .for_turn
       .write()
-      .unwrap_or_else(PoisonError::into_inner) = computer;
+      .unwrap_or_else(PoisonError::into_inner) = tools;
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
     let instructions = self.kit.instructions(agent.clone(), offered).await?;
     Ok(Answerer {
@@ -562,7 +562,11 @@ impl Room {
     if !self.chat.is_answering() {
       self.kit.renew().await?;
     }
-    self.helpers.clone().give_again(helper, with.cloned()).await?;
+    self
+      .helpers
+      .clone()
+      .give_again(helper, with.cloned(), self.kit.computer.access())
+      .await?;
     self.chat.hears_the_person();
     Ok(())
   }

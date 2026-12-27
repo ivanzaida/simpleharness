@@ -79,6 +79,7 @@ pub enum Need {
   },
   App {
     app: App,
+    digest: Option<[u8; 32]>,
     far_reaching: Option<shown::FarReaching>,
     script: String,
   },
@@ -144,7 +145,8 @@ impl Need {
   /// Without an offer: of these a yes is not for one call.
   fn granted_by_a_yes(&self) -> Option<Grant> {
     match self {
-      Self::App { app, .. } => Some(Grant::App {
+      Self::App { app, digest, .. } => Some(Grant::App {
+        digest: *digest,
         program: app.program.clone(),
         signer: app.signer.clone(),
       }),
@@ -264,6 +266,7 @@ impl Need {
         app,
         far_reaching,
         script,
+        ..
       } => shown::Need::App {
         name: name_of(app),
         maker: app.signer.as_deref().map(on_one_line),
@@ -528,8 +531,8 @@ pub enum Grant {
   /// With the port, `example.com:443`.
   Site(String),
   Folder(PathBuf),
-  /// The signature too, for another program can come to lie where this one was.
   App {
+    digest: Option<[u8; 32]>,
     program: Program,
     signer: Option<String>,
   },
@@ -569,9 +572,16 @@ impl Grant {
         allowed == server
       }
       (Self::Site(allowed), Need::Page { url } | Need::Open { url, .. }) => site(url).as_ref() == Some(allowed),
-      (Self::App { program, signer }, Need::App { app, .. }) => {
-        *signer == app.signer && is_same_program(program, &app.program)
-      }
+      (
+        Self::App {
+          program,
+          signer,
+          digest,
+        },
+        Need::App {
+          app, digest: current, ..
+        },
+      ) => digest == current && *signer == app.signer && is_same_program(program, &app.program),
       (Self::MouseAndKeyboard, Need::MouseAndKeyboard { .. }) => true,
       _ => false,
     }

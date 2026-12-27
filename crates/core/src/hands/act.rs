@@ -190,6 +190,7 @@ impl Act for Hand {
     self.call.stop.check()?;
     self.desk.is_free()?;
     self.notice(look, app);
+    self.call.waits_to_be_seen()?;
     self.shown.starts(app);
     let has_shown = start::start(app).and_then(|()| {
       self.did(app, "start", None);
@@ -233,10 +234,12 @@ impl Hand {
   fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
     self.call.stop.check()?;
     let ends = Instant::now() + limit;
+    self.call.waits_to_be_seen()?;
     look.has_moved(window)?;
     let mut since = Instant::now();
     while since.elapsed() < QUIET && Instant::now() < ends {
       self.call.stop.wait(BEAT)?;
+      self.call.waits_to_be_seen()?;
       if look.has_moved(window)? {
         since = Instant::now();
       }
@@ -248,6 +251,7 @@ impl Hand {
     let ends = Instant::now() + self.pace.app_shows_window;
     loop {
       // One that has only begun may not answer yet.
+      self.call.waits_to_be_seen()?;
       let windows = look.windows(app).unwrap_or_default();
       for window in &windows {
         self.uses(window);
@@ -549,6 +553,7 @@ impl Hand {
 
   fn asked(&self, window: &Window, aim: &Aim) -> Result<Asked, Trouble> {
     Ok(Asked {
+      view: self.call.stop.view(),
       element: Free::new(aim.element.clone().ok_or_else(|| refused(NO_CONTROL))?),
       automation: self.automation.clone(),
       app: window.app.name.clone(),
@@ -563,6 +568,10 @@ impl Hand {
     once_begun: impl FnOnce(&mut Shown),
     work: impl FnOnce(&Asked) -> Result<Went, Failed> + Send + 'static,
   ) -> Result<Went, Trouble> {
+    if self.call.has_lost_sight() {
+      return Err(Trouble::Changed);
+    }
+    asked.view.check()?;
     let leave = Leave::default();
     let asked = Asked {
       leave: leave.clone(),
@@ -1042,6 +1051,9 @@ impl Hand {
       self.shown.goes(start);
       self.shown.waits()?;
       self.waited_for_the_sign(start)?;
+      if self.call.waits_to_be_seen()? {
+        continue;
+      }
       let ends = self.both_ends(look, window, (from, start.at), to);
       if self.person_came_between()? {
         continue;
@@ -1162,8 +1174,8 @@ impl Hand {
       if self.person_came_between()? {
         continue;
       }
-      let aim = stands?;
-      if self.waited_for_the_sign(seen_spot(&aim))? {
+      let Some(aim) = stands? else { continue };
+      if self.waited_for_the_sign(seen_spot(&aim))? || self.call.waits_to_be_seen()? {
         continue;
       }
       self.lands(look, window, aim.point)?;
@@ -1178,20 +1190,26 @@ impl Hand {
     mut aim: Aim,
     aims: &impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
     goes_along: bool,
-  ) -> Result<Aim, Trouble> {
+  ) -> Result<Option<Aim>, Trouble> {
     for _ in 0..MOST_MOVES {
+      if self.call.waits_to_be_seen()? {
+        return Ok(None);
+      }
       self.go_to(aim.point)?;
       if self.sent == Some(Way::Real) {
-        return Ok(aim);
+        return Ok(Some(aim));
       }
       self.mark_before_input(look, window)?;
       // That has taken its time, and by now something else can be there.
       let now = self.aim_also_without_the_mouse(look, window, aims, true)?;
+      if self.call.waits_to_be_seen()? {
+        return Ok(None);
+      }
       if now.point == aim.point {
         if self.desk.pointer() != Some(now.point) {
           self.go_to(now.point)?;
         }
-        return Ok(now);
+        return Ok(Some(now));
       }
       aim = now;
       if goes_along {
@@ -1359,12 +1377,18 @@ impl Hand {
   }
 
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
+    if self.call.has_lost_sight() {
+      return Err(Trouble::Changed);
+    }
     self.sent = Some(Way::Real);
     self.front.sends_input();
     self.desk.send(events)
   }
 
   fn move_to(&mut self, point: Point) -> Result<(), Trouble> {
+    if self.call.has_lost_sight() {
+      return Err(Trouble::Changed);
+    }
     let last = Instant::now();
     let now = self.desk.pointer();
     let from = self.their_pointer().or(now);
