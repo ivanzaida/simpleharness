@@ -712,7 +712,10 @@ async fn practice_takes_a_message_after_a_step() {
     rows.map(|row| row.goes.clone()).collect()
   };
   chatting.say("slow").await;
-  chatting.screen.done(screen::steer(chat, &account, "And quickly.")).await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "And quickly."))
+    .await;
   chatting.screen.until(|screen| goes(screen) == [Goes::Unread]).await;
   // It writes for half a minute and calls nothing.
   chatting.screen.done(Ask::Stop(chat)).await;
@@ -723,7 +726,10 @@ async fn practice_takes_a_message_after_a_step() {
     .await;
 
   chatting.say("plan").await;
-  chatting.screen.done(screen::steer(chat, &account, "Leave out the README.")).await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "Leave out the README."))
+    .await;
   assert_eq!(chatting.end().await, Ended::Done);
   let since = chatting.since();
   let said = What::SaidMeanwhile("Leave out the README.".into());
@@ -746,7 +752,10 @@ async fn practice_takes_a_message_only_once_its_question_is_answered() {
   chatting.screen.done(Ask::Mode { chat, mode: Mode::Read }).await;
   chatting.say("edit").await;
   let question = chatting.screen.until_asked(chat).await;
-  chatting.screen.done(screen::steer(chat, &account, "Leave out the README.")).await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "Leave out the README."))
+    .await;
   let waits = |screen: &Screen| {
     let rows = screen.open[&chat].waiting.iter().flatten();
     rows.map(|row| row.goes.clone()).eq([Goes::Unread])

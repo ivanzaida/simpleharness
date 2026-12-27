@@ -91,9 +91,9 @@ impl Component for MessageBox {
         chat: chat.clone(),
       };
       Arc::new(move |press| match press {
-        Press::Send if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
-        Press::Send => sent::send(&attaching.desk, &attaching.chat, None),
-        Press::SendLater(when) => sent::send(&attaching.desk, &attaching.chat, Some(when)),
+        Press::Send | Press::Steer if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
+        Press::Send | Press::Steer => sent::send(&attaching.desk, &attaching.chat, None, press == Press::Steer),
+        Press::SendLater(when) => sent::send(&attaching.desk, &attaching.chat, Some(when), false),
         Press::SendWithoutAccount => {
           set(&add.is_needed, true);
           focus.focus(&add.button);
@@ -142,6 +142,7 @@ impl Component for MessageBox {
     let pictures = self.pictures.drawn(&words, &draft);
     let message = drawn::MessageBox {
       id: ID.into(),
+      delivery: self.delivery(works, &edits),
       edits,
       text: draft.text,
       hint: self.hint(&words, works).to_string(),
@@ -165,6 +166,39 @@ impl Component for MessageBox {
 }
 
 impl MessageBox {
+  fn delivery(&self, works: bool, edits: &Option<Edits>) -> drawn::Delivery {
+    let chat = &self.chat;
+    let card_has_enter = first(&chat.asked.get()).is_some();
+    let by = chat.answers.get();
+    let active = by
+      .as_ref()
+      .filter(|_| works && !matches!(edits, Some(Edits::Planned(_) | Edits::Earlier)));
+    let can_steer = !card_has_enter
+      && chat.takes_messages.get()
+      && active.is_some_and(|by| {
+        let Some(with) = chat.goes_with() else { return false };
+        let settings = self.desk.known.settings().get();
+        let Some(account) = settings.account(&with.account) else {
+          return false;
+        };
+        let effort = if with.model.is_none() {
+          with.effort.or_else(|| account.effort.clone())
+        } else {
+          with.effort
+        };
+        by.account == with.account && by.model == with.model.or_else(|| account.model.clone()) && by.effort == effort
+      });
+    let unread = chat.editing.with(|edit| {
+      matches!(edit.as_deref().map(|edit| &edit.what),
+      Some(known::Edits::Waiting { row, .. }) if row.goes == simpleharness_link::chat::Goes::Unread)
+    });
+    drawn::Delivery {
+      queue_after: active.filter(|_| !unread).map(|by| by.agent.clone()),
+      can_steer,
+      card_has_enter,
+    }
+  }
+
   fn works(&self) -> bool {
     if self.desk.known.is_away() {
       return false;

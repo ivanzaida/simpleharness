@@ -353,7 +353,14 @@ impl Work {
         return Ok(Reply::Opened(last));
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
-      Ask::Steer { thinking_since, chat, message, with, place } | Ask::Say {
+      Ask::Steer {
+        thinking_since,
+        chat,
+        message,
+        with,
+        place,
+      }
+      | Ask::Say {
         thinking_since,
         chat,
         message,
@@ -373,7 +380,9 @@ impl Work {
           }
           door.called = title(&message);
           let say = async |room: &Room, given_up: &CancellationToken| {
-            room.say_at(message, &with, place, steer, thinking_since, given_up).await
+            room
+              .say_at(message, &with, place, steer, thinking_since, given_up)
+              .await
           };
           self.rooms.begin_at(door, say).await?;
         }

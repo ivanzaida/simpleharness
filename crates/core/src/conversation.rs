@@ -489,7 +489,13 @@ impl Chat {
     self.wait_for_turn(message, by, place, false).await
   }
 
-  pub async fn wait_for_turn(&self, message: Message, by: Begun, place: Option<u64>, steer: bool) -> Result<bool, ChatError> {
+  pub async fn wait_for_turn(
+    &self,
+    message: Message,
+    by: Begun,
+    place: Option<u64>,
+    steer: bool,
+  ) -> Result<bool, ChatError> {
     self
       .shared
       .wait(message, by, place, None, steer)

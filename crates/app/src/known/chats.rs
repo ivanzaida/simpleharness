@@ -56,6 +56,7 @@ pub struct Keeping {
   moves_to: Option<String>,
   waits_on: Option<Place>,
   pub goes_at: Option<When>,
+  steer: bool,
   is_tried_again: bool,
   comes_back: bool,
   stays_begun: bool,

@@ -63,8 +63,15 @@ impl Component for WaitingRows {
     let (chat, words) = (ctx.props::<WaitingRowsProps>().chat.clone(), Words::of(ctx));
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
     let (asked_back, makes_worktree) = (chat.asked_back.get(), self.makes_worktree.get());
-    let waiting = waiting.iter().map(|waiting| {
-      let message = message(&words, &chat, waiting, works.as_deref(), makes_worktree);
+    let takes_messages = chat.takes_messages.get();
+    let waiting = waiting.iter().filter(|row| row.goes != Goes::Unread).map(|waiting| {
+      let message = message(
+        &words,
+        &chat,
+        waiting,
+        works.as_deref().filter(|_| takes_messages),
+        makes_worktree,
+      );
       match asked_back.contains(&waiting.number) {
         true => asked(message),
         false => message,
@@ -111,10 +118,11 @@ fn message(words: &Words, chat: &OpenChat, waiting: &Waiting, works: Option<&Beg
   let (goes, can_go_now) = match &waiting.goes {
     Goes::Now if makes_worktree => (drawn::Goes::OnceItHasAWorktree, false),
     Goes::Now => (drawn::Goes::Now, false),
+    Goes::Unread => unreachable!("unread messages stand in the transcript"),
     Goes::AfterStep => (drawn::Goes::AfterStep, false),
     Goes::AfterTurn(agent) => (
       drawn::Goes::AfterTurn { agent: agent.clone() },
-      is_for_the_agent_at_work(),
+      is_for_the_agent_at_work() && waiting.command.is_none() && waiting.script.is_none() && waiting.was_for.is_none(),
     ),
     Goes::NotSent(refusal) => {
       let why = refusal.as_ref().map(|refusal| words.told(&refusal.told));

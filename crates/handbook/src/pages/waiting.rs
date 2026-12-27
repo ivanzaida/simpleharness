@@ -11,7 +11,7 @@ use simpleharness_link::later::{End, Every, Times};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Waiting};
+use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, UnreadLine, Waiting};
 
 use crate::pages::Page;
 use crate::show::{all, component};
@@ -31,7 +31,7 @@ const MINUTE: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MINUTE;
 
 fn draw(ctx: &mut Ctx) -> Element {
-  let step = || Goes::AfterStep;
+  let step = || Goes::AfterTurn { agent: CLAUDE.into() };
   let turn = |agent: &str| Goes::AfterTurn {
     agent: agent.to_owned(),
   };
@@ -47,11 +47,11 @@ fn draw(ctx: &mut Ctx) -> Element {
       "address",
       vec![message(CODEX, "Check https://ferries.example/routes", step())],
     ),
-    ("One, for the agent at work", "one", vec![crlf(step())]),
+    ("One, for the agent at work", "one", vec![sent_at_will(crlf(step()))]),
     (
       "Another one for another agent",
       "two",
-      vec![crlf(step()), review(turn(CLAUDE))],
+      vec![sent_at_will(crlf(step())), review(turn(CLAUDE))],
     ),
     (
       "More than three scroll, and the newest is in view",
@@ -172,7 +172,23 @@ fn draw(ctx: &mut Ctx) -> Element {
     .fold(component("waiting::Waiting"), |shown, (word, id, messages)| {
       shown.within(COLUMN, word, tried(begins(id, messages)))
     });
-  all([shown.within(NARROWEST, "With the least room", tried(begins("narrow", narrow)))])
+  let mut unread = |number, asking| {
+    Column::new().width(ALL).align_items(Alignment::End).child(
+      UnreadLine {
+        number,
+        agent: CLAUDE.into(),
+        asking,
+        on_press: Arc::new(|_, _| {}),
+      }
+      .draw(ctx),
+    )
+  };
+  all([
+    shown.within(NARROWEST, "With the least room", tried(begins("narrow", narrow))),
+    component("waiting::UnreadLine")
+      .within(COLUMN, "Before the next step", unread(1, false))
+      .within(COLUMN, "Waiting for the agent", unread(2, true)),
+  ])
 }
 
 fn message(agent: &str, words: &str, goes: Goes) -> Message {

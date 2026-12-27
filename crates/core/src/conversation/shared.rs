@@ -108,7 +108,10 @@ pub(super) struct ToldOfQueue {
 impl ToldOfQueue {
   /// Each window is told once, also that nothing waits.
   pub fn is_news_after(&self, told: Option<&Self>) -> bool {
-    told.is_none_or(|told| told.takes_messages != self.takes_messages || (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned))
+    told.is_none_or(|told| {
+      told.takes_messages != self.takes_messages
+        || (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned)
+    })
   }
 }
 

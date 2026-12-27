@@ -565,7 +565,11 @@ async fn woken_turn_that_was_stopped_is_told_to_a_new_agent_with_the_pictures_of
     images: vec![image(b"red")],
     ..message("Should it look like this?")
   };
-  assert!(in_time(chat.wait_for_turn(with_picture, begun_by("Codex"), None, true)).await.unwrap());
+  assert!(
+    in_time(chat.wait_for_turn(with_picture, begun_by("Codex"), None, true))
+      .await
+      .unwrap()
+  );
   played.sends(read("1")).await;
   played.takes().await;
   let is_said = |entry: &Entry| matches!(entry.what, What::SaidMeanwhile(_));

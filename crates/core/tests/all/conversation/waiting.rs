@@ -42,7 +42,7 @@ impl Shown {
     Self {
       watch: chat.watch(0),
       entries: Vec::new(),
-      takes_messages:false,
+      takes_messages: false,
       waiting: None,
       untold: Vec::new(),
       planned: Vec::new(),
@@ -58,10 +58,14 @@ impl Shown {
             entries,
             waiting,
             untold,
-            planned, takes_messages,
+            planned,
+            takes_messages,
           } => {
             self.entries.extend(entries);
-            let is_same = self.takes_messages == takes_messages && self.waiting.as_ref() == Some(&waiting) && self.untold == untold && self.planned == planned;
+            let is_same = self.takes_messages == takes_messages
+              && self.waiting.as_ref() == Some(&waiting)
+              && self.untold == untold
+              && self.planned == planned;
             self.takes_messages = takes_messages;
             assert!(!is_same, "it is no news");
             (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);

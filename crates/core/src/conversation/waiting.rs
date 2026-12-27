@@ -294,7 +294,15 @@ impl Queue {
     self.slots.iter().rposition(|slot| slot.steers).map_or(0, |at| at + 1)
   }
 
-  fn add(&mut self, message: Message, by: Begun, place: Option<u64>, script: Option<Script>, steer: bool, works: Option<&Begun>) -> u64 {
+  fn add(
+    &mut self,
+    message: Message,
+    by: Begun,
+    place: Option<u64>,
+    script: Option<Script>,
+    steer: bool,
+    works: Option<&Begun>,
+  ) -> u64 {
     let taken_out = |slot: &Slot| slot.is_taken_out && Some(slot.number) == place;
     let at = self.slots.iter().position(taken_out);
     let was_steering = at.is_some_and(|at| self.slots.remove(at).steers);
@@ -360,7 +368,11 @@ impl Queue {
     let (at, is_sent, steers, why, planned, script) = match at {
       Some(at) => {
         let Slot {
-          is_sent, steers, why, letter, ..
+          is_sent,
+          steers,
+          why,
+          letter,
+          ..
         } = self.slots.remove(at);
         (at, is_sent, steers, why, letter.planned.clone(), letter.script.clone())
       }
@@ -440,7 +452,11 @@ impl Queue {
     };
     let shown = |slot: &Slot, goes| Waiting {
       number: slot.number,
-      words: if goes == Goes::Unread { slot.letter.text.clone() } else { slot.letter.text.chars().take(SHOWN).collect() },
+      words: if goes == Goes::Unread {
+        slot.letter.text.clone()
+      } else {
+        slot.letter.text.chars().take(SHOWN).collect()
+      },
       pictures: slot.letter.pictures.clone(),
       by: slot.letter.by.clone(),
       goes,
@@ -608,7 +624,9 @@ impl Shared {
     script: Option<Script>,
     steer: bool,
   ) -> Result<Option<u64>, ChatError> {
-    self.wait_if(State::is_answering, message, by, place, script, steer).await
+    self
+      .wait_if(State::is_answering, message, by, place, script, steer)
+      .await
   }
 
   pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
@@ -639,8 +657,14 @@ impl Shared {
       if message.command != Some(Command::Compact) && script.is_none() {
         state.hears_the_person();
       }
-      let works = state.turn.as_ref().filter(|turn| turn.takes_messages).map(|turn| turn.by.clone());
-      Ok(Some(state.change_queue(|queue| queue.add(message, by, place, script, steer, works.as_ref()))))
+      let works = state
+        .turn
+        .as_ref()
+        .filter(|turn| turn.takes_messages)
+        .map(|turn| turn.by.clone());
+      Ok(Some(state.change_queue(|queue| {
+        queue.add(message, by, place, script, steer, works.as_ref())
+      })))
     })?;
     if waits.is_some() {
       self.queue_saved().await;

@@ -253,7 +253,12 @@ fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
       with.model = Some("large".into());
     }
     one.done(large).await;
-    let rows = [("Two", Goes::Unread), ("Queued", after_it()), ("Three", after_it()), ("Four", after_it())];
+    let rows = [
+      ("Two", Goes::Unread),
+      ("Queued", after_it()),
+      ("Three", after_it()),
+      ("Four", after_it()),
+    ];
     for screen in [&mut one, &mut other] {
       until_rows(screen, chat, &rows).await;
     }

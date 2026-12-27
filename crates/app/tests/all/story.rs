@@ -3030,6 +3030,7 @@ fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
 
 fn waiting(entries: Vec<Entry>, untold: Vec<Untold>) -> Next {
   Next::Waiting {
+    takes_messages: false,
     entries,
     waiting: Vec::new(),
     untold,

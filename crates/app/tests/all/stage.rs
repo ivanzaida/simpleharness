@@ -760,7 +760,7 @@ fn short(note: &Note) -> String {
         };
         let waiting = waiting.iter().map(|waiting| match &waiting.goes {
           Goes::Now => format!("{} goes now", waiting.number),
-          Goes::AfterStep => format!("{} waits", waiting.number),
+          Goes::Unread | Goes::AfterStep => format!("{} waits", waiting.number),
           Goes::AfterTurn(agent) => format!("{} waits for {agent}", waiting.number),
           Goes::NotSent(_) => format!("{} is not sent", waiting.number),
         });
@@ -1650,7 +1650,26 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     },
     other => other,
   };
-  assert_eq!(line.asks(say("One.")), ["1: 1 waits", "answer"]);
+  let Ask::Say {
+    chat,
+    message,
+    with,
+    place,
+    thinking_since,
+  } = say("One.")
+  else {
+    unreachable!()
+  };
+  assert_eq!(
+    line.asks(Ask::Steer {
+      chat,
+      message,
+      with,
+      place,
+      thinking_since
+    }),
+    ["1: 1 waits", "answer"]
+  );
   assert_eq!(line.asks(of_claude("Two.")), ["1: 1 waits 2 waits for Codex", "answer"]);
   assert_eq!(
     line.asks(say("Three.")),
@@ -1676,7 +1695,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
   let send_now = |waiting| Ask::SendNow { chat: CHAT, waiting };
   assert_eq!(
     line.asks(send_now(3)),
-    ["answer", "1: 3 waits 1 waits 2 waits for Codex"]
+    ["answer", "1: 1 waits 3 waits 2 waits for Codex"]
   );
   stage.chat(CHAT, Conversation::takes_what_is_for_it);
   assert_eq!(line.heard(), ["1: 3 4 2 waits for Codex"]);

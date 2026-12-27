@@ -26,6 +26,7 @@ pub struct Stand {
   story: Story,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  takes_messages: bool,
   waiting: Arc<[Arc<Waiting>]>,
   planned: Arc<[Arc<Planned>]>,
   /// The window alone has these, until there is a runner again.
@@ -88,6 +89,7 @@ pub struct View {
   told: Told,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  takes_messages: bool,
   waiting: Arc<[Arc<Waiting>]>,
   planned: Arc<[Arc<Planned>]>,
   around: Option<Arc<Surroundings>>,
@@ -100,6 +102,7 @@ impl View {
       told: Told::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      takes_messages: false,
       waiting: Arc::default(),
       planned: Arc::default(),
       around: None,
@@ -115,6 +118,7 @@ impl View {
     set(&chat.helpers, told.helpers);
     set(&chat.context, told.context);
     set(&chat.answers, told.answers);
+    set(&chat.takes_messages, self.takes_messages);
     // Right after the lines, for one that an agent has got goes over to those.
     set(&chat.waiting, self.waiting);
     set(&chat.planned, self.planned);
@@ -142,6 +146,7 @@ impl Stand {
       story: Story::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      takes_messages: false,
       waiting: Arc::default(),
       planned: Arc::default(),
       go_back_later: Vec::new(),
@@ -194,6 +199,7 @@ impl Stand {
       }),
     });
     self.view.tasks = tasks.collect();
+    self.view.takes_messages = false;
     self.waiting = self.waiting.iter().map(not_sent).collect();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
   }
@@ -248,7 +254,14 @@ impl Stand {
             Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
           }
           self.look.as_mut()?.hears(&next);
-          if let Next::Waiting { waiting, planned, .. } = &next {
+          if let Next::Waiting {
+            waiting,
+            planned,
+            takes_messages,
+            ..
+          } = &next
+          {
+            self.takes_messages = *takes_messages;
             if !waiting.is_empty() {
               self.story.sending(None);
             }
@@ -288,6 +301,7 @@ impl Stand {
     self.view.tasks = self.tasks.clone();
     self.view.files = self.files.clone();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
+    self.view.takes_messages = self.takes_messages;
     self.view.planned = self.planned.clone();
     let has_ended = self.works.last_end > until.max(self.told_end);
     self.told_end = self.told_end.max(self.works.last_end);
@@ -377,7 +391,7 @@ impl Works {
 fn not_sent(row: &Arc<Waiting>) -> Arc<Waiting> {
   match row.goes {
     Goes::NotSent(_) => row.clone(),
-    Goes::Now | Goes::AfterStep | Goes::AfterTurn(_) => Arc::new(Waiting {
+    Goes::Now | Goes::Unread | Goes::AfterStep | Goes::AfterTurn(_) => Arc::new(Waiting {
       goes: Goes::NotSent(None),
       ..Waiting::clone(row)
     }),

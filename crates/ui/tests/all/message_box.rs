@@ -118,6 +118,10 @@ impl Draft {
       pictures: self.pictures.get().into(),
       sees_no_pictures: self.sees_none.get(),
       state: self.state.get(),
+      delivery: simpleharness_ui::message_box::Delivery {
+        card_has_enter: true,
+        ..Default::default()
+      },
       agent_works: self.works.get(),
       focus: self.focus.clone(),
       names_files: true,

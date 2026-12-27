@@ -22,7 +22,9 @@ fn whole_gives_a_message_to_the_agent_after_its_step() {
     window.awaits_id("approval");
     window.says_meanwhile(SECOND);
     let second = waiting(&mut window, SECOND);
-    window.awaits_in(&second, "after this step");
+    window.awaits_in(&second, "when Claude Code is done");
+    window.press(&format!("{second}-send"));
+    window.awaits("Claude Code hasn’t read this yet");
     window.allows();
     window.awaits_that_it_is_gone(&second);
     window.awaits("You wrote this while I worked:");
@@ -48,7 +50,7 @@ fn whole_keeps_messages_until_the_agent_can_have_them() {
     window.says_meanwhile(FIRST);
     window.says_meanwhile(SECOND);
     let (first, second) = (waiting(&mut window, FIRST), waiting(&mut window, SECOND));
-    window.awaits_in(&first, "after this step");
+    window.awaits_in(&first, "when Claude Code is done");
 
     window.press(&format!("{first}-change"));
     window.awaits_id("message-editing");

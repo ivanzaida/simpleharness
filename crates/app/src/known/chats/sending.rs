@@ -20,12 +20,13 @@ use crate::known::connection::{No, another, asking};
 use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
-pub fn waits(chat: &OpenChat, when: Option<When>) {
+pub fn waits(chat: &OpenChat, when: Option<When>, steer: bool) {
   let known = chat.known.upgrade().map(Known);
   {
     let mut keeping = lock(&chat.keeping);
     keeping.waits_on = known.map(|known| known.0.places.now().get_untracked());
     keeping.goes_at = when;
+    keeping.steer = steer;
   }
   chat.sending.set(true);
 }
@@ -33,6 +34,7 @@ pub fn waits(chat: &OpenChat, when: Option<When>) {
 pub fn waits_no_more(chat: &OpenChat) {
   {
     let mut keeping = lock(&chat.keeping);
+    keeping.steer = false;
     (keeping.waits_on, keeping.goes_at) = (None, None);
   }
   chat.sending.set(false);
@@ -60,7 +62,7 @@ pub fn send(chat: &OpenChat) {
   }
   let stop = CancellationToken::new();
   let begins_no_turn = chat.goes_later();
-  let (waited_on, when) = {
+  let (waited_on, when, steer) = {
     let mut keeping = lock(&chat.keeping);
     if keeping.sending.is_some() {
       return;
@@ -69,7 +71,11 @@ pub fn send(chat: &OpenChat) {
       stop: stop.clone(),
       begins_no_turn,
     });
-    (keeping.waits_on.take(), keeping.goes_at.take())
+    (
+      keeping.waits_on.take(),
+      keeping.goes_at.take(),
+      mem::take(&mut keeping.steer),
+    )
   };
   let thinking_since = (!begins_no_turn
     && !chat.is_at_work()
@@ -85,6 +91,7 @@ pub fn send(chat: &OpenChat) {
     known: Arc::downgrade(&known.0),
     chat: chat.clone(),
     editing,
+    steer,
     when,
     begins_no_turn,
     thinking_since,
@@ -100,6 +107,7 @@ struct Sending {
   known: Weak<Inner>,
   chat: OpenChat,
   editing: Option<Arc<Editing>>,
+  steer: bool,
   when: Option<When>,
   begins_no_turn: bool,
   thinking_since: Option<u64>,
@@ -202,6 +210,16 @@ impl Sending {
         message,
         with,
         when,
+      },
+      (Some(Edits::Waiting { .. }) | None, None) if self.steer => Ask::Steer {
+        thinking_since: self.thinking_since,
+        chat: id,
+        message,
+        with,
+        place: match edits {
+          Some(Edits::Waiting { row, .. }) => Some(row.number),
+          _ => None,
+        },
       },
       (Some(Edits::Waiting { row, .. }), None) => Ask::Say {
         thinking_since: self.thinking_since,

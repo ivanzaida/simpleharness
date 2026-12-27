@@ -16,6 +16,7 @@ use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::sums_up;
 use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
+use simpleharness_ui::waiting::{Press, UnreadLine};
 use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
@@ -28,6 +29,7 @@ use super::{ALL, TranscriptProps};
 use crate::chat::answers;
 use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
+use crate::chat::message_box::changing::{changes, removes};
 use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
@@ -171,12 +173,12 @@ impl Component for LineRow {
     let key = item.key();
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
-      Item::Under(_) | Item::Bottom(_) => 0,
+      Item::Under(_) | Item::Unread(..) | Item::Bottom(_) => 0,
     });
     let standing = Standing::of(ctx);
     let stands_at = match &item {
       Item::Under(under) => Some(under.head.key),
-      Item::Line { .. } | Item::Bottom(_) => key,
+      Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) => key,
     };
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let line = ctx.memo(move || {
@@ -222,6 +224,29 @@ impl Component for LineRow {
           .padding_right(BESIDE)
           .child(self.watched(row));
         return dims(row);
+      }
+      Item::Unread(row, asking) => {
+        let chat = props.of.chat.clone();
+        let desk = Desk::of(ctx);
+        let key = Key::Entry(row.number);
+        let message = yours(ctx, chat.clone(), key, &row.words, &row.pictures.clone().into(), None);
+        let line = UnreadLine {
+          number: row.number,
+          agent: row.by.agent.clone(),
+          asking: *asking,
+          on_press: Arc::new(move |number, press| match press {
+            Press::Change => changes(&desk, &chat, number),
+            Press::Remove => removes(&desk, &chat, number),
+            Press::SendNow => unreachable!("an unread message is already sent"),
+          }),
+        };
+        let block = column(None, 0.0)
+          .align_items(Alignment::End)
+          .spacing(Space::Sm)
+          .child(message)
+          .child(line.draw(ctx))
+          .padding_bottom(Space::Sm);
+        return around(None, block);
       }
       Item::Bottom(height) => {
         let bottom = Column::new().width(ALL).min_height(*height).overflow_visible();
@@ -286,25 +311,7 @@ impl LineRow {
         pictures,
         command,
         ..
-      } => {
-        let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
-        // Without words an empty bubble would stand there.
-        let message = (!text.is_empty()).then(|| {
-          let yours = YoursProps {
-            chat,
-            key,
-            text: text.as_str().into(),
-            command: command.clone(),
-          };
-          ctx.mount_keyed::<Yours>("yours", yours)
-        });
-        Column::new()
-          .align_items(Alignment::End)
-          .spacing(Space::Sm)
-          .with_children(pictures)
-          .with_children(message)
-          .into()
-      }
+      } => yours(ctx, chat, key, text, pictures, command.clone()),
       Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
         "script",
         StepLineProps {
@@ -403,4 +410,31 @@ impl Component for Byline {
     let model = self.desk.known.model_name(&by.account, by.model.as_deref());
     byline(&written_out(&by.agent), &model.unwrap_or_default())
   }
+}
+
+fn yours(
+  ctx: &mut Ctx,
+  chat: OpenChat,
+  key: Key,
+  text: &str,
+  pictures: &Arc<[simpleharness_link::chat::Picture]>,
+  command: Option<simpleharness_link::commands::Command>,
+) -> Element {
+  let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
+  // Without words an empty bubble would stand there.
+  let message = (!text.is_empty()).then(|| {
+    let yours = YoursProps {
+      chat,
+      key,
+      text: text.into(),
+      command,
+    };
+    ctx.mount_keyed::<Yours>("yours", yours)
+  });
+  Column::new()
+    .align_items(Alignment::End)
+    .spacing(Space::Sm)
+    .with_children(pictures)
+    .with_children(message)
+    .into()
 }

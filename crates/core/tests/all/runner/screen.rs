@@ -305,7 +305,8 @@ impl Screen {
             entries,
             waiting,
             untold,
-            planned, ..
+            planned,
+            ..
           } => {
             open.add(entries);
             (open.waiting, open.untold, open.planned) = (Some(waiting), untold, planned);
@@ -362,7 +363,14 @@ fn still_open(open: &mut BTreeMap<ChatId, Opened>, chat: ChatId, look: u64) -> O
 
 pub fn steer(chat: ChatId, account: &str, text: &str) -> Ask {
   Ask::Steer {
-    thinking_since: None, chat, message: Message { text: text.into(), ..Message::default() }, with: with(account), place: None,
+    thinking_since: None,
+    chat,
+    message: Message {
+      text: text.into(),
+      ..Message::default()
+    },
+    with: with(account),
+    place: None,
   }
 }
 

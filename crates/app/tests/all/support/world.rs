@@ -197,7 +197,14 @@ impl World {
         return self.deletes(*chat, &BTreeMap::new());
       }
 
-      Ask::Say {
+      Ask::Steer {
+        thinking_since,
+        chat,
+        message,
+        with,
+        place,
+      }
+      | Ask::Say {
         thinking_since,
         chat,
         message,
@@ -238,7 +245,7 @@ impl World {
             with: with.clone(),
             times: None,
           };
-          chat.waits(taken, by, *place);
+          chat.waits(taken, by, *place, matches!(ask, Ask::Steer { .. }));
         }
       }
       Ask::TakeOut { chat, waiting } => {
