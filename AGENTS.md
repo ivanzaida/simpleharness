@@ -17,7 +17,7 @@ agents in Multica and nowhere here. These agents reach it with the command `mult
 | `todo`, `in_progress` | the Implementer builds it on a branch of its own | `in_review` |
 | `in_review` | the Reviewer reads the branch | `testing`, or back to `todo` |
 | `testing` | the Tester tries it as a person would | `ready_to_merge`, or back to `todo` |
-| `ready_to_merge` | the user, or a session on their word, merges it into `master` | `done` |
+| `ready_to_merge` | the Merger puts it into `master`, builds and tests the two together | `done`, or back to `todo` |
 | `blocked` | the user decides something | `todo` |
 
 - **A status starts an agent**, and so do an agent as assignee, also in `backlog`, and a comment on an issue that has one. Whoever is
@@ -33,9 +33,11 @@ agents in Multica and nowhere here. These agents reach it with the command `mult
 - What an issue waits for is set as its blocker, not only written down.
 - Whoever wrote something does not review it. A review gets the request and the result, not the author's reasons.
 - `master` always passes `check` and the tests that cover its changed or created logic. It changes only by merging finished work,
-  `git merge --no-ff <branch>`, designs and documents aside. If it moved meanwhile, whoever
-  merges first merges it into the branch and runs both again.
-- Agents commit on their own branches without asking. Pushing is asked for each time. A worktree or a branch is never removed with force.
+  `git merge --no-ff <branch>`, designs and documents aside. The Merger does that,
+  one issue at a time, and pushes it. An issue that names another base goes into that one, and an issue that says "The user
+  merges" waits in `blocked` for their yes.
+- Agents commit on their own branches without asking. The Implementer pushes its own branch and the Merger what it has merged; anybody else asks
+  each time. A worktree or a branch is never removed with force.
 - A screen is drawn first, with the skill `design`; it ends with the user's yes.
 - A change of one line or a typo needs no issue.
 
