@@ -833,6 +833,23 @@ fn general_page_of_a_project_says_that_its_folder_is_gone_until_it_is_back() {
 }
 
 #[test]
+fn general_page_of_a_project_says_that_its_folder_cannot_be_opened() {
+  for told in [
+    told!("project.not_opened", folder = FERRY_TIMES, why = "no access"),
+    told!("project.not_opened_on_a_mac", folder = FERRY_TIMES, why = "no access"),
+  ] {
+    let stage = Stage::drawn();
+    let says = told.to_string().replace('`', "");
+    let refusal = Refusal {
+      kind: FailureKind::Other,
+      told,
+    };
+    stage.answers(move |ask| matches!(ask, Ask::Surroundings(_)).then(|| Err(refusal.clone())));
+    page(&stage, of(FERRY_TIMES)).awaits(&says);
+  }
+}
+
+#[test]
 fn general_asks_before_a_project_goes() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));

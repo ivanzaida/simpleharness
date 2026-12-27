@@ -98,7 +98,7 @@ fn drawn() -> (Vec<Command>, Vec<Command>) {
   let there = Ends::WhyNot("AGENTS.md is there".into());
   with_message.push(command("init", "Asks for an AGENTS.md", there, Takes::Becomes));
   let right_away = vec![
-    command("new", "Start a new chat", Ends::Keys("Ctrl+N"), Takes::Acts),
+    command("new", "Start a new chat", Ends::Keys("Ctrl N".into()), Takes::Acts),
     acts("compact", "Sum up for the agent. You keep the whole chat"),
     acts("model", "Choose agent, model and effort"),
     acts("mode", "Choose what agents may do"),

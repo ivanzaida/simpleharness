@@ -300,6 +300,7 @@ fn cannot_be_found(path: &str, why: NoPlace) -> Told {
     NoPlace::OnTheNetwork => told!("file.on_the_network", file),
     NoPlace::FromADrive => told!("file.from_a_drive", file),
     NoPlace::AStream => told!("file.a_stream", file),
+    NoPlace::ADevice if cfg!(target_os = "macos") => told!("file.a_device_on_a_mac", file),
     NoPlace::ADevice => told!("file.a_device", file),
     NoPlace::ABadLink => told!("file.a_bad_link", file),
     NoPlace::TooDeep => told!("file.too_deep", file, count = MOST_LEVELS),
@@ -315,6 +316,7 @@ fn cannot_be_read(place: &Place, error: &io::Error) -> Told {
   match error.kind() {
     _ if is_held(error) => told!("file.in_use", file),
     _ if is_nothing_there(error) => told!("file.gone", file),
+    io::ErrorKind::PermissionDenied if cfg!(target_os = "macos") => told!("file.denied_on_a_mac", file),
     io::ErrorKind::PermissionDenied => told!("file.denied", file),
     _ => told!("file.not_read", file, why = error),
   }

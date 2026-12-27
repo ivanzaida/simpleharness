@@ -65,6 +65,14 @@ pub const REDO: &str = if cfg!(target_os = "macos") {
   "Ctrl+Y"
 };
 
+pub fn written_with_ctrl(key: &str) -> String {
+  match (cfg!(target_os = "macos"), key) {
+    (true, "Enter") => "⌘↩".to_owned(),
+    (true, _) => format!("⌘{key}"),
+    (false, _) => format!("Ctrl {key}"),
+  }
+}
+
 pub struct Screen {
   backstage: Arc<Backstage>,
   app: App,

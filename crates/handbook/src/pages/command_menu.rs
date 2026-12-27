@@ -86,7 +86,7 @@ fn right_away() -> Vec<Row> {
   let says = |says: &str| Ends::Says(says.into());
   let acts = |name, symbol, about, ends| (name, symbol, about, ends, Takes::Acts);
   vec![
-    acts("new", "square-pen", "Start a new chat", Ends::Keys("Ctrl+N")),
+    acts("new", "square-pen", "Start a new chat", Ends::Keys("Ctrl N".into())),
     acts(
       "compact",
       "fold-vertical",
@@ -103,7 +103,7 @@ fn right_away() -> Vec<Row> {
     ),
     acts("changes", "file-diff", "Show what was changed", Ends::Nothing),
     acts("browser", "globe", "Open the browser beside the chat", Ends::Nothing),
-    acts("search", "search", "Find a chat", Ends::Keys("Ctrl+K")),
+    acts("search", "search", "Find a chat", Ends::Keys("Ctrl K".into())),
     acts("servers", "plug", "Open the settings of MCP servers", Ends::Nothing),
   ]
 }

@@ -61,7 +61,10 @@ pub type Guard = AbortOnDropHandle<End>;
 pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), Told> {
   let folder = match launch.folder {
     Some(folder) => PathBuf::from(folder),
-    None => std::env::home_dir().ok_or_else(|| told!("server.no_home"))?,
+    None => std::env::home_dir().ok_or_else(|| match cfg!(target_os = "macos") {
+      true => told!("server.no_home_on_a_mac"),
+      false => told!("server.no_home"),
+    })?,
   };
   if !folder.is_absolute() || !folder.is_dir() {
     return Err(told!("server.no_folder", folder = folder.display().to_string()));

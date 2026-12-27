@@ -23,7 +23,7 @@ use crate::clock::Clock;
 use crate::controls::{dimmed_if, focus, plain, split_button, tip};
 use crate::explained::Explained;
 use crate::i18n::Words;
-use crate::keys::{Keys, Listening, on_page};
+use crate::keys::{CTRL_ENTER, Keys, Listening, on_page};
 use crate::menu::{self, Handle, Line, Menu, item, note};
 use crate::question::{Height, HeightProps};
 use crate::rows::{self, changed};
@@ -757,7 +757,7 @@ impl Asking {
       }
     };
     let once = item(&words.t("approval.allow_once"))
-      .shortcut(&words.t("keys.ctrl_enter"))
+      .shortcut(&words.t(CTRL_ENTER))
       .id(approval.part("once"))
       .on_select(presses(Press::Allow));
     let mut menu = menu::menu(&self.menu)

@@ -30,6 +30,11 @@ const IS_A_MAC: bool = cfg!(target_os = "macos");
 pub const BACK: &str = if IS_A_MAC { "Ctrl+[" } else { "Alt+Left" };
 pub const FORWARD: &str = if IS_A_MAC { "Ctrl+]" } else { "Alt+Right" };
 
+/// The texts that name a shortcut.
+pub const CTRL_ENTER: &str = if IS_A_MAC { "keys.cmd_enter" } else { "keys.ctrl_enter" };
+pub const CTRL_K: &str = if IS_A_MAC { "keys.cmd_k" } else { "keys.ctrl_k" };
+pub const CTRL_N: &str = if IS_A_MAC { "keys.cmd_n" } else { "keys.ctrl_n" };
+
 impl From<&str> for Stroke {
   fn from(written: &str) -> Self {
     let mut parts: Vec<&str> = written.split('+').collect();

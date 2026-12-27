@@ -155,7 +155,7 @@ impl Teller {
     if let Ok(Err(why)) = done
       && self.refused.is_news(&why)
     {
-      tracing::warn!(error = why, "Windows does not take a notice");
+      tracing::warn!(error = why, "the system does not take a notice");
     }
   }
 }

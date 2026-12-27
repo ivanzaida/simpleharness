@@ -100,6 +100,12 @@ impl Component for ProjectPage {
   }
 }
 
+const CANNOT_BE_USED: [&str; 3] = [
+  "project.folder_gone",
+  "project.not_opened",
+  "project.not_opened_on_a_mac",
+];
+
 /// Again whenever the window comes to the front, for the folder is put back outside the app.
 fn looks_for(desk: &Desk, folder: &str, why: &Signal<Option<Refusal>>) -> impl Fn() + Send + Sync + 'static {
   let (desk, folder, why) = (desk.clone(), folder.to_owned(), why.clone());
@@ -113,7 +119,7 @@ fn looks_for(desk: &Desk, folder: &str, why: &Signal<Option<Refusal>>) -> impl F
     let looks = desk.runtime().spawn(async move {
       match known.ask(ask).await {
         Ok(_) => set(&why, None),
-        Err(refusal) if ["project.folder_gone", "project.not_opened"].contains(&&*refusal.told.key) => {
+        Err(refusal) if CANNOT_BE_USED.contains(&&*refusal.told.key) => {
           set(&why, Some(refusal));
         }
         Err(_) => {}

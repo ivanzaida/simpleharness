@@ -76,6 +76,7 @@ impl WorktreeError {
       Self::NoSuchCommit { from } => told!("worktree.no_such_commit", commit = from),
       Self::BranchGone { branch } => told!("worktree.branch_gone", branch),
       Self::Forgotten { folder } => told!("worktree.forgotten", folder),
+      Self::InUse { folder, why } if cfg!(target_os = "macos") => told!("worktree.in_use_on_a_mac", folder, why),
       Self::InUse { folder, why } => told!("worktree.in_use", folder, why),
       Self::ChangedSince => told!("worktree.changed_since"),
       Self::HoldsAnother { folder } => told!("worktree.holds_another", folder),

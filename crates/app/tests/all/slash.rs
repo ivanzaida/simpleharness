@@ -13,7 +13,7 @@ use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
-use simpleharness_ui::screen::REDO;
+use simpleharness_ui::screen::{REDO, written_with_ctrl};
 
 use crate::message_box::{both, has, reads_slowly};
 use crate::naming::finds_what_is_drawn;
@@ -194,7 +194,7 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
   assert_eq!(rows[4], "/commit Writes a message for the change yours");
   assert_eq!(says(&screen, "message-commands-more-0"), "Show more · 11");
   let right_away = [
-    "/new Start a new chat Ctrl N",
+    &format!("/new Start a new chat {}", written_with_ctrl("N")),
     "/compact Sum up for the agent. You keep the whole chat context 34%",
     "/model Choose agent, model and effort",
     "/mode Choose what agents may do",

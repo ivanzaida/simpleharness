@@ -1,4 +1,7 @@
 {
+  "cmd_enter": "⌘↩",
+  "cmd_k": "⌘K",
+  "cmd_n": "⌘N",
   "ctrl_enter": "Ctrl+Enter",
   "ctrl_k": "Ctrl K",
   "ctrl_n": "Ctrl N",

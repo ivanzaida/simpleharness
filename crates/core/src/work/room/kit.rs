@@ -665,7 +665,10 @@ pub fn is_there(project: &str) -> Result<(), Refusal> {
 }
 
 pub fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
-  refused(told!("project.not_opened", folder = project, why = error))
+  refused(match cfg!(target_os = "macos") {
+    true => told!("project.not_opened_on_a_mac", folder = project, why = error),
+    false => told!("project.not_opened", folder = project, why = error),
+  })
 }
 
 /// The last calls of a turn that was stopped can still have the log open for a moment.
@@ -685,6 +688,7 @@ fn no_log(path: &Path, error: &io::Error) -> Refusal {
   let file = path.display().to_string();
   refused(match is_held(error) {
     true => told!("chat.log_in_use", file),
+    false if cfg!(target_os = "macos") => told!("chat.log_not_written_on_a_mac", file, why = error),
     false => told!("chat.log_not_written", file, why = error),
   })
 }
