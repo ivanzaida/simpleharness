@@ -835,12 +835,17 @@ impl Hand {
   fn place(&mut self, look: &mut dyn Look, window: &Window) -> Result<Place, Trouble> {
     loop {
       self.come_to_front(look, window)?;
-      self.wait_for_highlight(look, window)?;
       let since = Instant::now();
       let focus = self.desk.focus();
+      self.wait_for_highlight(look, window)?;
       let aim = self.aim(look, window, Target::Focus)?;
       self.goes_to(&aim, Target::Focus);
-      if !self.shown.waits()? {
+      let waited = self.shown.waits()?;
+      if self.have_they_left(since) {
+        self.person_came_between()?;
+        return Err(refused(MOVED));
+      }
+      if !waited {
         if self.sent != Some(Way::Real) {
           self.mark_aim(look, window)?;
         }
@@ -851,13 +856,13 @@ impl Hand {
     }
   }
 
-  fn have_they_left(&mut self, place: &Place) -> bool {
+  fn have_they_left(&mut self, since: Instant) -> bool {
     let touches = self.desk.touches();
     let clicked = touches.click.map(|click| click.when);
     clicked
       .max(touches.key)
       .max(touches.window_switch)
-      .is_some_and(|when| when >= place.since)
+      .is_some_and(|when| when >= since)
   }
 
   /// A look into a window can take seconds, and the person can begin in each of them. So they are asked for last.
@@ -868,7 +873,7 @@ impl Hand {
       if came_between {
         let now = self.place(look, window)?;
         // They may only have moved the mouse, while an Enter of ours led to the next field.
-        if now.field != place.field && self.have_they_left(place) {
+        if now.field != place.field && self.have_they_left(place.since) {
           return Err(refused(MOVED));
         }
         *place = now;

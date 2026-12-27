@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use windows::Foundation::TypedEventHandler;
+use windows::Graphics::SizeInt32;
 use windows::Graphics::Capture::{
   Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind,
   GraphicsCaptureItem, GraphicsCaptureSession,
@@ -67,7 +68,8 @@ pub(super) struct Watching {
 
 struct Capture {
   window: Handle,
-  _item: GraphicsCaptureItem,
+  item: GraphicsCaptureItem,
+  size: SizeInt32,
   pool: Direct3D11CaptureFramePool,
   session: GraphicsCaptureSession,
   _handler: TypedEventHandler<Direct3D11CaptureFramePool, IInspectable>,
@@ -256,7 +258,8 @@ impl Gpu {
     // SAFETY: a window that is gone is an error like any other.
     let item: GraphicsCaptureItem = unsafe { makes.CreateForWindow(window.into()) }?;
     let format = DirectXPixelFormat::B8G8R8A8UIntNormalized;
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&self.shared, format, 1, item.Size()?)?;
+    let size = item.Size()?;
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&self.shared, format, 1, size)?;
     let session = pool.CreateCaptureSession(&item)?;
     // Windows 10 has no such setting, and there the border shows for a moment.
     let _ = session.SetIsBorderRequired(false);
@@ -269,7 +272,8 @@ impl Gpu {
     pool.FrameArrived(&handler)?;
     let capture = Capture {
       window,
-      _item: item,
+      item,
+      size,
       pool,
       session,
       _handler: handler,
@@ -293,6 +297,7 @@ impl Gpu {
       let drawn: ID3D11Texture2D = access.GetInterface()?;
       let mut about = D3D11_TEXTURE2D_DESC::default();
       drawn.GetDesc(&mut about);
+      let (width, height) = frame_dimensions(size, &about)?;
       let copy = D3D11_TEXTURE2D_DESC {
         Usage: D3D11_USAGE_STAGING,
         BindFlags: 0,
@@ -306,8 +311,6 @@ impl Gpu {
       self.context.CopyResource(&to, &drawn);
       let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
       self.context.Map(&to, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-      let width = about.Width.min(size.Width.max(0) as u32) as usize;
-      let height = about.Height.min(size.Height.max(0) as u32) as usize;
       let mut pixels = Vec::with_capacity(width * height);
       for row in 0..height {
         let start = mapped.pData.cast::<u8>().add(row * mapped.RowPitch as usize);
@@ -317,6 +320,13 @@ impl Gpu {
       Ok(Shot { pixels, width, height })
     }
   }
+}
+
+fn frame_dimensions(size: SizeInt32, texture: &D3D11_TEXTURE2D_DESC) -> Result<(usize, usize)> {
+  if size.Width <= 0 || size.Height <= 0 || size.Width as u32 > texture.Width || size.Height as u32 > texture.Height {
+    return Err(E_FAIL.into());
+  }
+  Ok((size.Width as usize, size.Height as usize))
 }
 
 fn first_frame<T>(
@@ -352,7 +362,8 @@ impl Capture {
 
 impl Watching {
   pub(super) fn current(&mut self, stop: &Stop) -> std::result::Result<Option<Rc<Tiles>>, Trouble> {
-    if is_kept(self.capture.window) || !is_all_on_the_screen(self.capture.window) {
+    if self.capture.item.Size().ok() != Some(self.capture.size)
+      || is_kept(self.capture.window) || !is_all_on_the_screen(self.capture.window) {
       return Ok(None);
     }
     let mut any = false;
@@ -731,6 +742,20 @@ mod tests {
 
   const RED: u32 = 0xffff_0000;
   const BLACK: u32 = 0xff00_0000;
+
+  #[test]
+  fn look_rejects_a_frame_clipped_by_the_old_pool_when_the_window_grows() {
+    let old = D3D11_TEXTURE2D_DESC { Width: 300, Height: 200, ..Default::default() };
+    let wider = SizeInt32 { Width: 500, Height: 200 };
+    assert!(frame_dimensions(wider, &old).is_err());
+    assert!(frame_dimensions(SizeInt32 { Width: 300, Height: 201 }, &old).is_err());
+    let new = D3D11_TEXTURE2D_DESC { Width: 500, ..old };
+    assert_eq!(frame_dimensions(wider, &new).unwrap(), (500, 200));
+    let before = plain(RED, 500, 200);
+    let mut after = before.clone();
+    after.pixels[300..500].fill(BLACK);
+    assert!(scene(before).tiles().differ(&scene(after).tiles()));
+  }
 
   #[test]
   fn look_reads_a_single_frame_that_arrives_during_the_wait() {

@@ -126,3 +126,25 @@ fn hands_read_a_window_at_most_three_times_for_one_input() {
   assert!(room.world.reads() <= 3, "{} reads of the controls", room.world.reads());
   assert_eq!(own::text(field_handle), "Grace");
 }
+
+#[test]
+fn hands_refuse_a_key_or_text_if_the_person_clicks_during_foreground_settling() {
+  for action in [super::write("a"), super::key("ctrl+s")] {
+    let own = Own::new(vec![super::child("A", own::FIELD, 0, 0), super::child("B", own::FIELD, 0, 1)]);
+    let room = Room::new(own.handle);
+    let (first, other) = (own.handle, own.child("B"));
+    room.desk.focuses(own.child("A"), false);
+    let desk = room.desk.clone();
+    let clicked = std::cell::Cell::new(false);
+    room.world.watch(&room.window, move || {
+      if desk.is_in_front() == Some(first) && !clicked.replace(true) {
+        desk.person_clicks(first);
+        desk.focuses(other, false);
+      }
+      String::new()
+    });
+    let why = super::why(room.act(action));
+    assert!(why.contains("another place"), "{why}");
+    assert!(room.desk.sent().is_empty());
+  }
+}
