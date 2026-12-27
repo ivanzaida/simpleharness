@@ -18,10 +18,10 @@ use crate::command_menu::{self, Command, Offers, Row, Shown, Takes, Unfolded, co
 use crate::file_menu::{Names, file_menu};
 use crate::keys::SignalId;
 use crate::menu::{Handle, menu};
-use crate::reply::leads::pages;
+use crate::reply::leads::{Mention, mentions};
 use crate::signals::set;
 use crate::theme::Shade;
-use crate::words::named::{Word, names_in, word_at, written};
+use crate::words::named::{Word, word_at, written};
 use crate::words::slash;
 
 /// lurq ends a step of Ctrl+Z after such a pause.
@@ -208,7 +208,13 @@ impl Naming {
       .as_ref()
       .and_then(|_| slash::name_at(text, caret, behind))
       .map(|word| (Sign::Command, word));
-    command.or_else(|| Some((Sign::File, word_at(text, caret)?)))
+    command.or_else(|| {
+      let word = word_at(text, caret)?;
+      let in_page = mentions(text, 0).into_iter().any(|(at, what)| {
+        matches!(what, Mention::Page(_)) && at.contains(&word.with_sign.start)
+      });
+      (!in_page).then_some((Sign::File, word))
+    })
   }
 
   /// lurq tells of an edit before it is made, and of the caret only once all is laid out.
@@ -583,14 +589,8 @@ impl Naming {
       let counts = slash.as_ref().and_then(|Slash(commands)| commands.counts(text));
       let command = counts.and_then(|counts| Some(slash::begins_at(text)?..counts.until_byte));
       let behind = command.as_ref().map_or(0, |command| command.end);
-      let names = names_in(text);
-      let names = names
-        .iter()
-        .map(|name| name.with_sign.clone())
-        .filter(|name| name.start >= behind);
       let blue = InputTokenStyle::new(Shade::Link, Color::new(0, 0, 0, 0));
-      let web = pages(text, behind, names.clone()).map(|(at, _)| at);
-      let all = command.into_iter().chain(names).chain(web);
+      let all = command.into_iter().chain(mentions(text, behind).into_iter().map(|(at, _)| at));
       let all = all.map(|name| InputToken::new(name, blue.clone())).collect();
       InputTokens::new(text, all).expect("names follow one another, each within its line")
     }

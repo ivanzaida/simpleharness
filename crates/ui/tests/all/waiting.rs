@@ -8,6 +8,7 @@ use simpleharness_link::later::{End, Every, Times};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::reply::{self, Pressed};
 use simpleharness_ui::screen::time;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Press, Waiting};
@@ -44,6 +45,7 @@ fn after_claude() -> Goes {
 struct List {
   messages: Signal<Vec<Message>>,
   pressed: Arc<Mutex<Vec<(u64, Press)>>>,
+  links: Arc<Mutex<Vec<Pressed>>>,
   is_removed_at_once: bool,
 }
 
@@ -52,6 +54,7 @@ impl List {
     Self {
       messages: Signal::new(messages),
       pressed: Arc::default(),
+      links: Arc::default(),
       is_removed_at_once: false,
     }
   }
@@ -67,7 +70,8 @@ impl List {
 
   fn drawn(&self) -> impl Fn() -> Element + Send + Sync + 'static {
     let (messages, on_press) = (self.messages.clone(), self.on_press());
-    let on_link: simpleharness_ui::reply::OnPress = Arc::new(|_| {});
+    let links = self.links.clone();
+    let on_link: reply::OnPress = Arc::new(move |link| links.lock().unwrap().push(link));
     move || {
       let waiting = Waiting {
         id: "waiting".into(),
@@ -253,7 +257,7 @@ fn planned(next: &str, every: Option<Every>, end: Option<End>) -> Goes {
 #[test]
 fn waiting_and_planned_messages_keep_their_addresses() {
   let list = List::of(vec![
-    message(1, CLAUDE, "See https://example.org/route.", Goes::AfterStep),
+    message(1, CLAUDE, "See https://example.org/(@src/a.rs). @src/b.rs", Goes::AfterStep),
     message(
       2,
       CODEX,
@@ -262,10 +266,17 @@ fn waiting_and_planned_messages_keep_their_addresses() {
     ),
   ]);
   let mut screen = list.screen(WIDTH);
-  assert_eq!(screen.label("waiting-1-page-0"), "https://example.org/route");
+  let page = "https://example.org/(@src/a.rs)";
+  assert_eq!(screen.label("waiting-1-page-0"), page);
   assert_eq!(screen.label("waiting-2-page-0"), "http://localhost:3000");
+  screen.click("waiting-1-page-0");
   screen.click("waiting-1-page-0-beside");
   screen.click("waiting-2-page-0");
+  assert_eq!(*list.links.lock().unwrap(), [
+    Pressed::Page(page.parse().unwrap()),
+    Pressed::PageBeside(page.parse().unwrap()),
+    Pressed::Page("http://localhost:3000/".parse().unwrap()),
+  ]);
   assert!(list.pressed.lock().unwrap().is_empty());
   assert!(!screen.is_there("waiting-2-page-0-beside"));
   let mut screen = list.screen(320);

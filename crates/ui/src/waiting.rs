@@ -431,8 +431,10 @@ impl Component for Row {
 
 fn linked(ctx: &mut Ctx, id: &str, text: &str, line: &str, on_link: &reply::OnPress) -> Element {
   let text = joined(text);
-  let names = words::named::names_in(&text).into_iter().map(|name| name.with_sign);
-  let mut pages = leads::pages(&text, 0, names).peekable();
+  let mut pages = leads::mentions(&text, 0).into_iter().filter_map(|(at, what)| match what {
+    leads::Mention::Page(page) => Some((at, page)),
+    leads::Mention::File(_) => None,
+  }).peekable();
   let plain = |s: &str| cut(s, Type::Label).name().color(Shade::Text);
   if pages.peek().is_none() {
     return plain(line).into();

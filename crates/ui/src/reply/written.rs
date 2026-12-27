@@ -173,6 +173,7 @@ impl<'a> Round<'a> {
     let mut lines: Vec<Range<usize>> = Vec::new();
     let mut links: Vec<(LinkType, String)> = Vec::new();
     let mut read_until = 0;
+    let mut scanned = 0;
     for (event, range) in parser.into_offset_iter() {
       let is_start = matches!(event, Event::Start(_));
       let words_end = mem::replace(&mut read_until, if is_start { range.start } else { range.end });
@@ -245,7 +246,11 @@ impl<'a> Round<'a> {
         Event::Text(_) => {
           if links.is_empty() {
             let most = ends_of_open_tags.last().copied().unwrap_or(source.len());
-            self.addresses(range.clone(), most);
+            // An address can extend beyond the Markdown text event that started it.
+            scanned = scanned.max(self.edits.done);
+            for (at, plain, _) in addresses(source, range.clone(), &mut scanned, most, true) {
+              self.edits.put(at, format!("<{plain}>"));
+            }
           }
           if !links.last().is_some_and(|(link, _)| is_address(*link)) {
             self.dollars(range);
@@ -336,12 +341,6 @@ impl<'a> Round<'a> {
     }
     if source[..block.end].ends_with('\n') && block.end < source.len() {
       self.edits.put(block.end..block.end, empty);
-    }
-  }
-
-  fn addresses(&mut self, text: Range<usize>, most: usize) {
-    for (range, plain, _) in addresses(self.source, text, self.edits.done, most, true) {
-      self.edits.put(range, format!("<{plain}>"));
     }
   }
 

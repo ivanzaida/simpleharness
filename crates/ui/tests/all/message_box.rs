@@ -1201,6 +1201,21 @@ fn message_box_is_gone_through_with_tab() {
 }
 
 #[test]
+fn message_box_keeps_a_file_inside_an_address_as_part_of_the_address() {
+  let _alone = alone();
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  let url = "https://example.org/(@src/a.rs)";
+  screen.write(url);
+  assert!(draft.taken().is_empty());
+  screen.paste(ClipboardContent::text(" @src/b.rs"));
+  screen.hold_still();
+  assert_eq!(crate::coloured::painted_in(&screen, Shade::Link), url.len() + "@src/b.rs".len());
+  assert_eq!(draft.written(), format!("{url} @src/b.rs"));
+}
+
+#[test]
 fn message_box_marks_only_addresses_without_rendering_while_typing() {
   let _alone = alone();
   let draft = Draft::new("", 0);

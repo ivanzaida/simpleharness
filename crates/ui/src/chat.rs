@@ -28,7 +28,6 @@ use crate::rows::{changed, cut};
 use crate::sent::folds;
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, icon};
-use crate::words::named::names_in;
 use crate::words::{self, path_that_fits, slash};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -183,36 +182,27 @@ impl Message {
       })
     });
     let behind = command.as_ref().map_or(0, |command| command.at.end);
-    let names = names_in(&self.text).into_iter();
-    let mut files = 0;
-    let names = names.filter(|name| name.with_sign.start >= behind).map(|name| {
-      let opens = (!name.path.ends_with(['/', '\\'])).then(|| {
-        let path = name.path.strip_prefix("./").unwrap_or(&name.path);
-        Pressed::File(path.to_owned())
-      });
-      let id = format!("{}-file-{files}", self.id);
-      files += usize::from(opens.is_some());
-      Blue {
-        id,
-        at: name.with_sign,
-        opens,
-      }
+    let (mut files, mut pages) = (0, 0);
+    let mentions = leads::mentions(&self.text, behind).into_iter().map(|(at, what)| {
+      let (id, opens) = match what {
+        leads::Mention::File(path) => {
+          let opens = (!path.ends_with(['/', '\\'])).then(|| {
+            let path = path.strip_prefix("./").unwrap_or(&path);
+            Pressed::File(path.to_owned())
+          });
+          let id = format!("{}-file-{files}", self.id);
+          files += usize::from(opens.is_some());
+          (id, opens)
+        }
+        leads::Mention::Page(page) => {
+          let id = format!("{}-page-{pages}", self.id);
+          pages += 1;
+          (id, Some(Pressed::Page(page)))
+        }
+      };
+      Blue { id, at, opens }
     });
-    let mut blue: Vec<_> = command.into_iter().chain(names).collect();
-    let pages = leads::pages(&self.text, behind, blue.iter().map(|name| name.at.clone()));
-    let pages: Vec<_> = pages
-      .enumerate()
-      .map(|(number, (at, page))| Blue {
-        id: format!("{}-page-{number}", self.id),
-        at,
-        opens: Some(Pressed::Page(page)),
-      })
-      .collect();
-    if !pages.is_empty() {
-      blue.extend(pages);
-      blue.sort_unstable_by_key(|name| name.at.start);
-    }
-    blue
+    command.into_iter().chain(mentions).collect()
   }
 }
 
@@ -448,6 +438,7 @@ impl<'a> Page<'a> {
     let on_press = self.on_press.clone();
     let page = self.page.clone();
     let whole = self.whole.clone();
+    let button = ctx.element_ref();
     let label = if beside {
       format!("{}\n{whole}", Words::of(ctx).t("reply.beside")).into()
     } else {
@@ -460,7 +451,13 @@ impl<'a> Page<'a> {
       .tab_index(if tab { 0 } else { -1 })
       .describe("a11y_role", "link")
       .describe("a11y_name", label)
-      .on_copy(move |event: CopyEvent| event.set_text(whole.to_string()))
+      .ref_element(button.clone())
+      .on_copy(move |event: CopyEvent| {
+        // A drag leaves the button focused but takes away its keyboard focus ring.
+        if button.focus_visible() && !event.is_cut() {
+          event.set_text(whole.to_string());
+        }
+      })
       .on_click(Keys::of(ctx).presses().once(id, move || {
         on_press(if beside {
           Pressed::PageBeside((*page).clone())

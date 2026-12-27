@@ -362,6 +362,39 @@ fn naming(text: &str, opened: &Pressed) -> Screen {
 }
 
 #[test]
+fn parts_your_message_copies_a_selection_over_a_focused_address() {
+  let _alone = alone();
+  let text = "https://example.org/ next";
+  let mut screen = naming(text, &Pressed::default());
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("message-page-0"));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some("https://example.org/"));
+  let link = screen.bounds("message-page-0");
+  let bubble = screen.bounds("message");
+  let y = link.center().1;
+  screen.drag((link.x + 1.0, y), (bubble.x + bubble.width - 4.0, y));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(text));
+}
+
+#[test]
+fn parts_your_message_takes_the_first_of_overlapping_addresses_and_files() {
+  let _alone = alone();
+  let opened = Pressed::default();
+  let page = "https://example.org/(@src/a.rs)";
+  let text = format!("{page} @src/b.rs @\"notes https://example.org/other\"");
+  let mut screen = naming(&text, &opened);
+  assert_eq!(screen.label("message-page-0"), page);
+  assert!(!screen.is_there("message-page-1"));
+  assert_eq!(screen.label("message-file-0"), "@src/b.rs");
+  screen.click("message-page-0");
+  screen.click("message-file-0");
+  screen.click("message-file-1");
+  assert_eq!(opened.take(), [page, "src/b.rs", "notes https://example.org/other"]);
+}
+
+#[test]
 fn parts_your_message_shows_a_single_address_alone() {
   let _alone = alone();
   let url = "https://github.com/ivanzaida/shipmap/issues/1";

@@ -9,6 +9,7 @@ use url::Url;
 use crate::approval::runs_to_the_left;
 use crate::theme::{Space, Type, letter};
 use crate::words::is_on_this_pc;
+use crate::words::named::names_in;
 
 const WIDEST: f32 = 480.0;
 const ROOM: f32 = WIDEST - 2.0 * Space::Sm.px();
@@ -252,51 +253,72 @@ pub(crate) struct Address {
   pub bytes_written: usize,
 }
 
-pub(crate) fn addresses<'a>(
-  source: &'a str,
-  text: Range<usize>,
-  mut from: usize,
-  most: usize,
-  markdown: bool,
-) -> impl Iterator<Item = (Range<usize>, Cow<'a, str>, Url)> {
-  from = from.max(text.start);
-  std::iter::from_fn(move || {
-    loop {
-      let at = from + source.get(from..text.end)?.find("://")?;
-      from = at + 3;
-      let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
-      let begin = at - scheme;
-      // Chinese and Japanese put no space before an address.
-      if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
-        continue;
-      }
-      // What looks like Markdown in an address can have parted the text of it.
-      if let Some((written, plain, page)) = at_start(&source[begin..most], markdown) {
-        from = begin + written;
-        return Some((begin..from, plain, page));
-      }
+fn candidates(source: &str, text: Range<usize>, from: &mut usize, most: usize) -> impl Iterator<Item = Range<usize>> {
+  *from = (*from).max(text.start);
+  std::iter::from_fn(move || loop {
+    let at = *from + source.get(*from..text.end)?.find("://")?;
+    *from = at + 3;
+    let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
+    let begin = at - scheme;
+    // Chinese and Japanese put no space before an address.
+    if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
+      continue;
+    }
+    // Even an invalid host can have thousands of further schemes in its path.
+    if let Some(written) = candidate(&source[begin..most]) {
+      *from = begin + written.len();
+      return Some(begin..*from);
     }
   })
 }
 
-pub(crate) fn pages(
-  source: &str,
-  behind: usize,
-  names: impl Iterator<Item = Range<usize>>,
-) -> impl Iterator<Item = (Range<usize>, Url)> {
-  let mut names = names.peekable();
-  addresses(source, behind..source.len(), behind, source.len(), false).filter_map(move |(at, _, page)| {
-    while names.next_if(|name| name.end <= at.start).is_some() {}
-    names
-      .peek()
-      .is_none_or(|name| name.start >= at.end)
-      .then_some((at, page))
+fn candidate(source: &str) -> Option<&str> {
+  let begins = |scheme: &str| source.get(..scheme.len()).is_some_and(|begin| begin.eq_ignore_ascii_case(scheme));
+  if !begins("http://") && !begins("https://") {
+    return None;
+  }
+  let end = source.find(ends_address).unwrap_or(source.len());
+  Some(&source[..end])
+}
+
+pub(super) fn addresses<'a>(
+  source: &'a str, text: Range<usize>, from: &mut usize, most: usize, markdown: bool,
+) -> impl Iterator<Item = (Range<usize>, Cow<'a, str>, Url)> {
+  candidates(source, text, from, most).filter_map(move |at| {
+    let (len, plain, page) = parse(&source[at.clone()], markdown)?;
+    Some((at.start..at.start + len, plain, page))
   })
+}
+
+pub(crate) enum Mention {
+  File(String),
+  Page(Url),
+}
+
+pub(crate) fn mentions(source: &str, behind: usize) -> Vec<(Range<usize>, Mention)> {
+  let mut from = behind;
+  let mut pages = addresses(source, behind..source.len(), &mut from, source.len(), false)
+    .map(|(at, _, page)| (at, Mention::Page(page)))
+    .peekable();
+  let mut files = names_in(source).into_iter().map(|name| (name.with_sign, Mention::File(name.path))).peekable();
+  let ordered = std::iter::from_fn(|| {
+    let next = pages.peek().map_or(source.len(), |(at, _)| at.start);
+    files.next_if(|(at, _)| at.start < next).or_else(|| pages.next())
+  });
+  // A page can contain (@src/a.rs), and a quoted file name can contain a page.
+  let mut end = behind;
+  ordered.filter(|(at, _)| {
+    if at.start < end {
+      return false;
+    }
+    end = at.end;
+    true
+  }).collect()
 }
 
 impl Address {
   pub fn at_start(markdown: &str) -> Option<Self> {
-    let (bytes_written, plain, _) = at_start(markdown, true)?;
+    let (bytes_written, plain, _) = parse(candidate(markdown)?, true)?;
     Some(Self {
       plain: plain.into_owned(),
       bytes_written,
@@ -304,17 +326,8 @@ impl Address {
   }
 }
 
-fn at_start(source: &str, markdown: bool) -> Option<(usize, Cow<'_, str>, Url)> {
-  let begins = |scheme: &str| {
-    source
-      .get(..scheme.len())
-      .is_some_and(|begin| begin.eq_ignore_ascii_case(scheme))
-  };
-  if !begins("http://") && !begins("https://") {
-    return None;
-  }
-  let end = source.find(ends_address).unwrap_or(source.len());
-  let written = &source[..end_in_sentence(&source[..end])];
+fn parse(candidate: &str, markdown: bool) -> Option<(usize, Cow<'_, str>, Url)> {
+  let written = &candidate[..end_in_sentence(candidate)];
   let plain = if markdown {
     unescaped(written)
   } else {
@@ -375,4 +388,21 @@ fn unescaped(address: &str) -> Cow<'_, str> {
     plain.push(chars.next_if(|_| escapes).unwrap_or(char));
   }
   Cow::Owned(plain.replace("&amp;", "&"))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn message_box_scans_each_malformed_address_only_once() {
+    let mut text = "http://[".repeat(2500);
+    for (suffix, valid) in [("", 0), ("a", 0), (" https://example.org/", 1)] {
+      text.push_str(suffix);
+      let mut from = 0;
+      let bytes: usize = candidates(&text, 0..text.len(), &mut from, text.len()).map(|at| at.len()).sum();
+      assert_eq!(bytes, text.len() - valid);
+      assert_eq!(mentions(&text, 0).len(), valid);
+    }
+  }
 }
