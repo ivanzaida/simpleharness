@@ -7,7 +7,7 @@ use std::sync::Arc;
 use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use simpleharness_link::visible::written_out;
 
-use super::leads::{Address, sign_behind};
+use super::leads::{addresses, sign_behind};
 use super::meant::meant;
 
 /// Each round reads what the one before has written. No agent writes so many tags into each other.
@@ -340,25 +340,8 @@ impl<'a> Round<'a> {
   }
 
   fn addresses(&mut self, text: Range<usize>, most: usize) {
-    let source = self.source;
-    let mut from = text.start.max(self.edits.done);
-    while let Some(at) = source
-      .get(from..text.end)
-      .and_then(|rest| rest.find("://"))
-      .map(|at| from + at)
-    {
-      from = at + 3;
-      let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
-      let begin = at - scheme;
-      // Chinese and Japanese put no space before an address.
-      if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
-        continue;
-      }
-      // What looks like Markdown in an address has parted the text of it.
-      if let Some(Address { plain, bytes_written }) = Address::at_start(&source[begin..most]) {
-        from = begin + bytes_written;
-        self.edits.put(begin..from, format!("<{plain}>"));
-      }
+    for (range, plain, _) in addresses(self.source, text, self.edits.done, most, true) {
+      self.edits.put(range, format!("<{plain}>"));
     }
   }
 

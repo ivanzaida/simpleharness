@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::ops::Range;
 
 use lurq::app::App;
 use lurq::layout::text_style::TextStyle;
@@ -230,24 +231,52 @@ pub(crate) struct Address {
   pub bytes_written: usize,
 }
 
+pub(crate) fn addresses<'a>(
+  source: &'a str, text: Range<usize>, mut from: usize, most: usize, markdown: bool,
+) -> impl Iterator<Item = (Range<usize>, Cow<'a, str>, Url)> {
+  from = from.max(text.start);
+  std::iter::from_fn(move || loop {
+    let at = from + source.get(from..text.end)?.find("://")?;
+    from = at + 3;
+    let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
+    let begin = at - scheme;
+    // Chinese and Japanese put no space before an address.
+    if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
+      continue;
+    }
+    // What looks like Markdown in an address can have parted the text of it.
+    if let Some((written, plain, page)) = at_start(&source[begin..most], markdown) {
+      from = begin + written;
+      return Some((begin..from, plain, page));
+    }
+  })
+}
+
+pub(crate) fn pages(source: &str, behind: usize, names: impl Iterator<Item = Range<usize>>) -> impl Iterator<Item = (Range<usize>, Url)> {
+  let mut names = names.peekable();
+  addresses(source, behind..source.len(), behind, source.len(), false).filter_map(move |(at, _, page)| {
+    while names.next_if(|name| name.end <= at.start).is_some() {}
+    names.peek().is_none_or(|name| name.start >= at.end).then_some((at, page))
+  })
+}
+
 impl Address {
   pub fn at_start(markdown: &str) -> Option<Self> {
-    let begins = |scheme: &str| {
-      let begin = markdown.get(..scheme.len());
-      begin.is_some_and(|begin| begin.eq_ignore_ascii_case(scheme))
-    };
-    if !begins("http://") && !begins("https://") {
-      return None;
-    }
-    let end = markdown.find(ends_address).unwrap_or(markdown.len());
-    let written = &markdown[..end_in_sentence(&markdown[..end])];
-    let plain = unescaped(written).into_owned();
-    let page = Url::parse(&plain).ok()?;
-    page.has_host().then_some(Self {
-      plain,
-      bytes_written: written.len(),
-    })
+    let (bytes_written, plain, _) = at_start(markdown, true)?;
+    Some(Self { plain: plain.into_owned(), bytes_written })
   }
+}
+
+fn at_start(source: &str, markdown: bool) -> Option<(usize, Cow<'_, str>, Url)> {
+  let begins = |scheme: &str| source.get(..scheme.len()).is_some_and(|begin| begin.eq_ignore_ascii_case(scheme));
+  if !begins("http://") && !begins("https://") {
+    return None;
+  }
+  let end = source.find(ends_address).unwrap_or(source.len());
+  let written = &source[..end_in_sentence(&source[..end])];
+  let plain = if markdown { unescaped(written) } else { Cow::Borrowed(written) };
+  let page = web_page(&plain)?;
+  Some((written.len(), plain, page))
 }
 
 fn ends_address(char: char) -> bool {
@@ -259,11 +288,13 @@ fn ends_address(char: char) -> bool {
 /// A bracket behind an address belongs to it only if it was opened in it.
 fn end_in_sentence(address: &str) -> usize {
   let mut end = address.len();
+  let excess = |close, open| address.matches(close).count().saturating_sub(address.matches(open).count());
+  let mut round = excess(')', '(');
+  let mut square = excess(']', '[');
   while let Some(last) = address[..end].chars().next_back() {
-    let many = |char: char| address[..end].matches(char).count();
     let belongs = match last {
-      ')' => many(')') <= many('('),
-      ']' => many(']') <= many('['),
+      ')' if round > 0 => { round -= 1; false },
+      ']' if square > 0 => { square -= 1; false },
       _ => !matches!(
         last,
         '?' | '!' | '.' | ',' | ':' | ';' | '*' | '_' | '~' | '\'' | '’' | '\\' | '|'

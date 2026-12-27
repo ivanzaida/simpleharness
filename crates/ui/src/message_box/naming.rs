@@ -18,6 +18,7 @@ use crate::command_menu::{self, Command, Offers, Row, Shown, Takes, Unfolded, co
 use crate::file_menu::{Names, file_menu};
 use crate::keys::SignalId;
 use crate::menu::{Handle, menu};
+use crate::reply::leads::pages;
 use crate::signals::set;
 use crate::theme::Shade;
 use crate::words::named::{Word, names_in, word_at, written};
@@ -585,7 +586,8 @@ impl Naming {
       let names = names_in(text).into_iter().map(|name| name.with_sign);
       let names = names.filter(|name| name.start >= behind);
       let blue = InputTokenStyle::new(Shade::Link, Color::new(0, 0, 0, 0));
-      let all = command.into_iter().chain(names);
+      let web = pages(text, behind, names.clone()).map(|(at, _)| at);
+      let all = command.into_iter().chain(names).chain(web);
       let all = all.map(|name| InputToken::new(name, blue.clone())).collect();
       InputTokens::new(text, all).expect("names follow one another, each within its line")
     }

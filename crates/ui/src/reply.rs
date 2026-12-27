@@ -1,5 +1,5 @@
 pub(crate) mod block;
-mod leads;
+pub(crate) mod leads;
 mod meant;
 mod pieces;
 mod unfinished;
@@ -27,7 +27,7 @@ use crate::keys::Keys;
 use crate::presses::Control;
 use crate::theme::{Shade, Space, text};
 
-type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
+pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Reply {
