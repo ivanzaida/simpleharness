@@ -46,11 +46,7 @@ impl Component for WaitingRows {
       ctx.memo(move || is_made_a_worktree(&chat))
     };
     let on_link = leads_there(desk.clone(), chat.clone(), None);
-    let on_press = Arc::new(move |number, press| match press {
-      Press::Change => changes(&desk, &chat, number),
-      Press::Remove => removes(&desk, &chat, number),
-      Press::SendNow => sends_now(&desk, &chat, number),
-    });
+    let on_press = on_waiting(desk, chat);
     Self {
       on_press,
       on_link,
@@ -89,6 +85,14 @@ impl Component for WaitingRows {
       on_link: self.on_link.clone(),
     }
   }
+}
+
+pub fn on_waiting(desk: Desk, chat: OpenChat) -> OnPress {
+  Arc::new(move |number, press| match press {
+    Press::Change => changes(&desk, &chat, number),
+    Press::Remove => removes(&desk, &chat, number),
+    Press::SendNow => sends_now(&desk, &chat, number),
+  })
 }
 
 fn at_its_time(planned: &Planned, can_go_now: bool) -> Message {

@@ -284,7 +284,7 @@ async fn conversation_message_that_no_agent_takes_any_more_begins_the_next_turn(
     set.is_done().await;
     set.shown.until_ended(1).await;
     assert!(in_time(set.chat.follows()).await, "{name}");
-    set.shown.until_waiting(&[(WORDS, Goes::Now)]).await;
+    set.shown.until_waiting(&[(WORDS, Goes::Unread)]).await;
     assert_eq!(entries_with_it(&set.shown), 0, "{name}");
     assert_eq!(
       set.shown.entries.last().unwrap().what,

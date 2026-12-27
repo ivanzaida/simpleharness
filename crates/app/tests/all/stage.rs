@@ -1653,7 +1653,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
   let Ask::Say {
     chat,
     message,
-    with,
+    with: account,
     place,
     thinking_since,
   } = say("One.")
@@ -1664,7 +1664,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     line.asks(Ask::Steer {
       chat,
       message,
-      with,
+      with: account,
       place,
       thinking_since
     }),

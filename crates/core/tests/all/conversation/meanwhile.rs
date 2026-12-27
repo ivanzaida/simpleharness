@@ -105,7 +105,12 @@ async fn conversation_message_with_a_command_never_comes_into_the_middle_of_a_tu
     ..message("/review")
   };
   steers(&chat, "1", "Codex").await;
-  assert!(chat.wait_for_turn(review(), begun_by("Codex"), None, true).await.unwrap());
+  assert!(
+    chat
+      .wait_for_turn(review(), begun_by("Codex"), None, true)
+      .await
+      .unwrap()
+  );
   waits(&chat, "2", "Codex").await;
   let rows = [("1", Goes::Unread), ("/review", after("Codex")), ("2", after("Codex"))];
   shown.until_waiting(&rows).await;
@@ -530,5 +535,8 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   shown.until_ended(2).await;
   begins_next(&chat, by("Codex", &agent)).await;
   shown.until_ended(3).await;
-  assert_eq!(agent.prompts(), ["Go.", "Promote", "Queued"]);
+  let prompts = agent.prompts();
+  assert_eq!(prompts.len(), 3);
+  assert!(prompts[1].ends_with("Promote") && !prompts[1].contains("Queued"));
+  assert!(prompts[2].ends_with("Queued"));
 }

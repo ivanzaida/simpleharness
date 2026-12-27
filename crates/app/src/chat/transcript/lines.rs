@@ -214,6 +214,7 @@ pub struct Lines {
   items: Memo<Arc<Vec<Item>>>,
   growing: Memo<Option<Key>>,
   on_press: OnPress,
+  on_waiting: simpleharness_ui::waiting::OnPress,
   on_end: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -261,6 +262,7 @@ impl Component for Lines {
         }
       });
     }
+    let on_waiting = crate::chat::waiting::on_waiting(desk.clone(), of.chat.clone());
     let on_press = leads_there(desk, of.chat.clone(), of.helper);
     let on_end = {
       let (reading, focus) = (reading.clone(), ctx.focus_handle());
@@ -276,6 +278,7 @@ impl Component for Lines {
       items,
       growing,
       on_press,
+      on_waiting,
       on_end,
     }
   }
@@ -288,6 +291,7 @@ impl Component for Lines {
       reading: self.reading.clone(),
       growing: self.growing.clone(),
       on_press: self.on_press.clone(),
+      on_waiting: self.on_waiting.clone(),
     };
     let items = self.items.get();
     let list = self

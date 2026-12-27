@@ -176,17 +176,11 @@ impl MessageBox {
     let can_steer = !card_has_enter
       && chat.takes_messages.get()
       && active.is_some_and(|by| {
-        let Some(with) = chat.goes_with() else { return false };
-        let settings = self.desk.known.settings().get();
-        let Some(account) = settings.account(&with.account) else {
-          return false;
-        };
-        let effort = if with.model.is_none() {
-          with.effort.or_else(|| account.effort.clone())
-        } else {
-          with.effort
-        };
-        by.account == with.account && by.model == with.model.or_else(|| account.model.clone()) && by.effort == effort
+        chat
+          .goes_with()
+          .and_then(|with| with.begun(&self.desk.known.settings().get()))
+          .as_ref()
+          == Some(by.as_ref())
       });
     let unread = chat.editing.with(|edit| {
       matches!(edit.as_deref().map(|edit| &edit.what),

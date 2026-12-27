@@ -600,23 +600,9 @@ impl Room {
 }
 
 pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> {
-  let Some(account) = settings.account(&with.account) else {
-    return Err(refused(told!("account.gone_take_another")));
-  };
-  let (model, effort) = match &with.model {
-    Some(model) => (Some(model.clone()), with.effort.clone()),
-    // The effort that is set for the account goes with the model that is.
-    None => (
-      account.model.clone(),
-      with.effort.clone().or_else(|| account.effort.clone()),
-    ),
-  };
-  Ok(Begun {
-    agent: account.agent.name().into(),
-    account: account.id.clone(),
-    model,
-    effort,
-  })
+  with
+    .begun(settings)
+    .ok_or_else(|| refused(told!("account.gone_take_another")))
 }
 
 pub(super) fn takes_no_pictures(message: &Message) -> Result<(), Refusal> {

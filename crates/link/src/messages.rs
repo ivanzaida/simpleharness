@@ -7,7 +7,7 @@ use url::Url;
 use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
-use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
+use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
 use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
@@ -357,6 +357,26 @@ pub struct With {
   pub model: Option<String>,
   #[serde(default)]
   pub effort: Option<String>,
+}
+
+impl With {
+  pub fn begun(&self, settings: &Settings) -> Option<Begun> {
+    let account = settings.account(&self.account)?;
+    let (model, effort) = match &self.model {
+      Some(model) => (Some(model.clone()), self.effort.clone()),
+      // The effort that is set for the account goes with the model that is.
+      None => (
+        account.model.clone(),
+        self.effort.clone().or_else(|| account.effort.clone()),
+      ),
+    };
+    Some(Begun {
+      agent: account.agent.name().into(),
+      account: account.id.clone(),
+      model,
+      effort,
+    })
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

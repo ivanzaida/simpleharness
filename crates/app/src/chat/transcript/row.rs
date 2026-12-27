@@ -16,7 +16,7 @@ use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::sums_up;
 use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
-use simpleharness_ui::waiting::{Press, UnreadLine};
+use simpleharness_ui::waiting::{OnPress as OnWaiting, UnreadLine};
 use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
@@ -29,7 +29,6 @@ use super::{ALL, TranscriptProps};
 use crate::chat::answers;
 use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
-use crate::chat::message_box::changing::{changes, removes};
 use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
@@ -138,6 +137,7 @@ pub struct RowProps {
   pub reading: Reading,
   pub growing: Memo<Option<Key>>,
   pub on_press: OnPress,
+  pub on_waiting: OnWaiting,
 }
 
 impl PartialEq for RowProps {
@@ -145,6 +145,7 @@ impl PartialEq for RowProps {
     (&self.of, &self.item, &self.reading) == (&other.of, &other.item, &other.reading)
       && self.growing.id() == other.growing.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && Arc::ptr_eq(&self.on_waiting, &other.on_waiting)
   }
 }
 
@@ -227,24 +228,19 @@ impl Component for LineRow {
       }
       Item::Unread(row, asking) => {
         let chat = props.of.chat.clone();
-        let desk = Desk::of(ctx);
         let key = Key::Entry(row.number);
-        let message = yours(ctx, chat.clone(), key, &row.words, &row.pictures.clone().into(), None);
+        let message = yours(ctx, chat, key, &row.words, &row.pictures.clone().into(), None);
         let line = UnreadLine {
           number: row.number,
           agent: row.by.agent.clone(),
           asking: *asking,
-          on_press: Arc::new(move |number, press| match press {
-            Press::Change => changes(&desk, &chat, number),
-            Press::Remove => removes(&desk, &chat, number),
-            Press::SendNow => unreachable!("an unread message is already sent"),
-          }),
+          on_press: props.on_waiting.clone(),
         };
         let block = column(None, 0.0)
           .align_items(Alignment::End)
           .spacing(Space::Sm)
           .child(message)
-          .child(line.draw(ctx))
+          .child(line)
           .padding_bottom(Space::Sm);
         return around(None, block);
       }

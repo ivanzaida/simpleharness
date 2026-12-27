@@ -560,22 +560,9 @@ impl World {
   }
 
   pub fn begun(&self, with: &With) -> Result<Begun, Refusal> {
-    let account = self.settings.account(&with.account);
-    let account = account.ok_or_else(|| refusal("This account is no longer there. Take another one."))?;
-    let (model, effort) = match &with.model {
-      // The effort of the account is for the account's model.
-      Some(model) => (Some(model.clone()), with.effort.clone()),
-      None => (
-        account.model.clone(),
-        with.effort.clone().or_else(|| account.effort.clone()),
-      ),
-    };
-    Ok(Begun {
-      agent: account.agent.name().to_owned(),
-      account: account.id.clone(),
-      model,
-      effort,
-    })
+    with
+      .begun(&self.settings)
+      .ok_or_else(|| refusal("This account is no longer there. Take another one."))
   }
 
   fn standing(&self, id: &str) -> Result<Standing, Refusal> {

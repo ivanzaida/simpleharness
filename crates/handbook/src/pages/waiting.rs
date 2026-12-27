@@ -172,16 +172,13 @@ fn draw(ctx: &mut Ctx) -> Element {
     .fold(component("waiting::Waiting"), |shown, (word, id, messages)| {
       shown.within(COLUMN, word, tried(begins(id, messages)))
     });
-  let mut unread = |number, asking| {
-    Column::new().width(ALL).align_items(Alignment::End).child(
-      UnreadLine {
-        number,
-        agent: CLAUDE.into(),
-        asking,
-        on_press: Arc::new(|_, _| {}),
-      }
-      .draw(ctx),
-    )
+  let unread = |number, asking| {
+    Column::new().width(ALL).align_items(Alignment::End).child(UnreadLine {
+      number,
+      agent: CLAUDE.into(),
+      asking,
+      on_press: Arc::new(|_, _| {}),
+    })
   };
   all([
     shown.within(NARROWEST, "With the least room", tried(begins("narrow", narrow))),

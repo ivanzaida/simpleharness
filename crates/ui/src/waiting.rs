@@ -564,6 +564,7 @@ impl Row {
   }
 }
 
+#[derive(Clone)]
 pub struct UnreadLine {
   pub number: u64,
   pub agent: String,
@@ -571,20 +572,46 @@ pub struct UnreadLine {
   pub on_press: OnPress,
 }
 
-impl UnreadLine {
-  pub fn draw(self, ctx: &mut Ctx) -> components::Row {
+impl PartialEq for UnreadLine {
+  fn eq(&self, other: &Self) -> bool {
+    (self.number, &self.agent, self.asking) == (other.number, &other.agent, other.asking)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<UnreadLine> for Element {
+  fn from(line: UnreadLine) -> Self {
+    Element::component_keyed::<Unread>(format!("unread-{}", line.number), line)
+  }
+}
+
+struct Unread;
+
+impl Component for Unread {
+  type Props = UnreadLine;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let UnreadLine {
+      number,
+      agent,
+      asking,
+      on_press,
+    } = ctx.props::<UnreadLine>().clone();
     let words = Words::of(ctx);
-    let key = if self.asking { "waiting.asked" } else { "waiting.unread" };
-    let says = words.t_args(key, [("agent", written_out(&self.agent))]);
+    let key = if asking { "waiting.asked" } else { "waiting.unread" };
+    let says = words.t_args(key, [("agent", written_out(&agent))]);
     let presses = Keys::of(ctx).presses().clone();
-    let number = self.number;
     let id = format!("unread-{number}");
     let mut button = |press: Press, symbol, label| {
       let id = format!("{id}-{}", press.name());
-      let on_press = self.on_press.clone();
+      let on_press = on_press.clone();
       let label = words.t(label);
       crate::under_message::button_under_message(symbol, &label, &label)
-        .disabled(self.asking)
+        .disabled(asking)
         .on_click(presses.once(&id, move || on_press(number, press)))
         .id(id)
         .mount(ctx)
