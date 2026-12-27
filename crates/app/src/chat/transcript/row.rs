@@ -101,9 +101,10 @@ pub fn about(says: &Says) -> f32 {
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
     Says::Answers(card) => {
-      let pairs = card.answers.iter().map(|pair| {
-        rows(&pair.question).min(2.0 * ROW) + Space::Xxs.px() + pair.said.as_deref().map_or(ROW, rows)
-      });
+      let pairs = card
+        .answers
+        .iter()
+        .map(|pair| rows(&pair.question).min(2.0 * ROW) + Space::Xxs.px() + pair.said.as_deref().map_or(ROW, rows));
       pairs.sum::<f32>() + (card.answers.len() + 1) as f32 * Space::Md.px()
     }
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),

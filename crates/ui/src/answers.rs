@@ -27,7 +27,10 @@ impl Answer {
       (false, true) => Some(labels),
       (false, false) => Some(format!("{labels}\n{words}")),
     };
-    Self { question: question.to_owned(), said }
+    Self {
+      question: question.to_owned(),
+      said,
+    }
   }
 }
 
@@ -41,7 +44,11 @@ impl From<Answers> for Element {
   fn from(card: Answers) -> Self {
     let pairs = card.answers.iter().enumerate().map(|(at, answer)| {
       let id = format!("{}-{at}", card.id);
-      let pair = Pair { id: id.clone(), answer: answer.clone(), closed: card.closed };
+      let pair = Pair {
+        id: id.clone(),
+        answer: answer.clone(),
+        closed: card.closed,
+      };
       Element::component_keyed::<QuestionAndAnswer>(id, pair)
     });
     Column::new()
@@ -85,7 +92,12 @@ impl Component for QuestionAndAnswer {
         }
       }
     });
-    Self { question, is_long, is_open, _measuring: measuring }
+    Self {
+      question,
+      is_long,
+      is_open,
+      _measuring: measuring,
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -130,6 +142,11 @@ impl Component for QuestionAndAnswer {
       .describe("a11y_role", "group")
       .describe("a11y_name", &*name)
       .child(prompt)
-      .child(Text::new(&said).variant(Type::Label.wrapped()).color(shade).selectable(true))
+      .child(
+        Text::new(&said)
+          .variant(Type::Label.wrapped())
+          .color(shade)
+          .selectable(true),
+      )
   }
 }

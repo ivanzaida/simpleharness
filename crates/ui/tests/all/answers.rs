@@ -20,7 +20,13 @@ fn card(theme: Theme) -> Screen {
       Answer::for_card(LONG, &picked),
       Answer::for_card("When?", &Picked::default()),
     ];
-    Column::new().child(Answers { id: "answers".into(), answers: answers.into(), closed: false }).into()
+    Column::new()
+      .child(Answers {
+        id: "answers".into(),
+        answers: answers.into(),
+        closed: false,
+      })
+      .into()
   });
   screen.settle();
   screen
@@ -38,10 +44,14 @@ fn answers_cut_only_the_question_and_read_each_pair_in_full() {
     assert_eq!(screen.label(prompt), pair);
     let two = screen.bounds(prompt).height;
     assert!((38.0..=40.0).contains(&two), "{two}");
-    let texts: Vec<_> = screen.painted().into_iter().filter_map(|quad| match quad.content {
-      QuadContent::Text { text, .. } => Some(text.to_string()),
-      _ => None,
-    }).collect();
+    let texts: Vec<_> = screen
+      .painted()
+      .into_iter()
+      .filter_map(|quad| match quad.content {
+        QuadContent::Text { text, .. } => Some(text.to_string()),
+        _ => None,
+      })
+      .collect();
     assert!(texts.iter().any(|text| text.ends_with('…')), "{texts:?}");
     assert!(texts.iter().any(|text| text == SAID), "{texts:?}");
     screen.picture(&format!("answers-{theme:?}"));

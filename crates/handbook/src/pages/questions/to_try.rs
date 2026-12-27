@@ -9,8 +9,8 @@ use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::question::{Choice, ChoiceOption, Picked};
-use simpleharness_ui::controls::{focus, quiet};
 use simpleharness_ui::answers::Answers;
+use simpleharness_ui::controls::{focus, quiet};
 use simpleharness_ui::keys::{self, Listening};
 use simpleharness_ui::question::{Answer, End, Press, Question, Round};
 use simpleharness_ui::theme::{Radius, Space};
@@ -75,7 +75,10 @@ impl Stage {
       let chosen = picked.and_then(|all| all.get(at)).unwrap_or(&nothing);
       Answer::for_card(&asked.question, chosen)
     });
-    Self::Over { answers: answers.collect(), closed: picked.is_none() }
+    Self::Over {
+      answers: answers.collect(),
+      closed: picked.is_none(),
+    }
   }
 }
 
@@ -185,7 +188,13 @@ impl Component for ToTry {
           stage.set(Stage::Asks);
           focus.goes_to(&focus.begins);
         });
-      return place.child(Answers { id: "to-try-asked".into(), answers, closed }).child(again);
+      return place
+        .child(Answers {
+          id: "to-try-asked".into(),
+          answers,
+          closed,
+        })
+        .child(again);
     }
     place.child(Question {
       is_busy: stage != Stage::Asks,

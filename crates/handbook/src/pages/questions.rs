@@ -216,14 +216,42 @@ fn choices() -> Shown {
 fn answer_cards() -> Shown {
   let long = Answer {
     question: "SH-10 and SH-5 are being worked on, SH-25 waits for Claude, and SH-11 and SH-12 wait for SH-10, \
-      which you have to merge. DeepSeek is free, and only one of the remaining issues can start now. Should I start it?".into(),
+      which you have to merge. DeepSeek is free, and only one of the remaining issues can start now. Should I start it?"
+      .into(),
     said: Some("Yes, but with Codex, and all that is ready tonight".into()),
   };
-  let closed = Answer { question: questions()[0].question.clone(), said: None };
+  let closed = Answer {
+    question: questions()[0].question.clone(),
+    said: None,
+  };
   component("answers::Answers")
-    .within(COLUMN, "Answered and left out", Answers { id: "answered".into(), answers: answered().into(), closed: false })
-    .within(COLUMN, "Closed without an answer", Answers { id: "closed".into(), answers: [closed].into(), closed: true })
-    .within(500.0, "A long question", Answers { id: "long-answered".into(), answers: [long].into(), closed: false })
+    .within(
+      COLUMN,
+      "Answered and left out",
+      Answers {
+        id: "answered".into(),
+        answers: answered().into(),
+        closed: false,
+      },
+    )
+    .within(
+      COLUMN,
+      "Closed without an answer",
+      Answers {
+        id: "closed".into(),
+        answers: [closed].into(),
+        closed: true,
+      },
+    )
+    .within(
+      500.0,
+      "A long question",
+      Answers {
+        id: "long-answered".into(),
+        answers: [long].into(),
+        closed: false,
+      },
+    )
 }
 
 fn answered() -> [Answer; 3] {

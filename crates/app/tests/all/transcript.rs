@@ -14,8 +14,8 @@ use simpleharness::story::Key;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Question, Reply as Answer, What};
-use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::turn::{Ended, Step, SumsUp, ToolAnswer};
 
@@ -264,13 +264,20 @@ fn transcript_waits_quietly_for_a_chat_and_says_why_one_is_lost() {
 fn transcript_keeps_answers_between_other_steps_after_reopening() {
   let mut chat = begun("Check it.");
   let question = "Which cases should the tests cover? ".repeat(9);
-  let choices = vec![Choice { question, options: vec![], several: false }];
+  let choices = vec![Choice {
+    question,
+    options: vec![],
+    several: false,
+  }];
   for at in 0..3 {
     chat.uses(&format!("read-{at}"), "read_file", json!({"path": "a.rs"}), "contents");
   }
   chat.calls("q", "ask_user", json!({"questions": choices}));
   let asked = chat.asks(who("Codex"), Question::Choices(choices));
-  let picked = Picked { labels: vec![], words: Some("Empty files\nand blank lines".into()) };
+  let picked = Picked {
+    labels: vec![],
+    words: Some("Empty files\nand blank lines".into()),
+  };
   chat.answered(asked, Answer::Picked(vec![picked]));
   chat.gives("q", "The user answered.");
   for at in 3..6 {

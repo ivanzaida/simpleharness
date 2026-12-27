@@ -391,7 +391,12 @@ fn handbook_lets_one_answer_three_questions_with_the_keys() {
   screen.picture("handbook-questions-to-try-again");
   screen.key("Esc");
   screen.settle();
-  assert_eq!(says(&screen, "to-try-asked").matches("Closed without an answer").count(), 3);
+  assert_eq!(
+    says(&screen, "to-try-asked")
+      .matches("Closed without an answer")
+      .count(),
+    3
+  );
   assert_eq!(screen.focus().as_deref(), Some("ask-again"));
   screen.key("Space");
   screen.settle();
@@ -412,7 +417,12 @@ fn handbook_closes_three_questions_without_an_answer() {
   screen.click("to-try-close");
   screen.settle();
   assert!(!screen.is_there("to-try"));
-  assert_eq!(says(&screen, "to-try-asked").matches("Closed without an answer").count(), 3);
+  assert_eq!(
+    says(&screen, "to-try-asked")
+      .matches("Closed without an answer")
+      .count(),
+    3
+  );
   screen.picture("handbook-questions-closed");
   screen.wait(SECOND);
   assert!(!says(&screen, "to-try-asked").contains("Not answered"));
