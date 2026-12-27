@@ -209,7 +209,8 @@ impl Call {
         if self.is("browser") && text.starts_with("There is no browser to read the web with.") {
           result[0] = Outcome::NeedsBrowser;
         } else if self.is("web_fetch") || self.is("browser") || self.is("web_search") {
-          if text.starts_with("No connection to the internet.") || text.contains("ERR_INTERNET_DISCONNECTED") {
+          let reason = in_frame(text).map_or(text.as_str(), |frame| frame.after).trim_end();
+          if reason.ends_with("No connection to the internet.") || reason.contains("ERR_INTERNET_DISCONNECTED") {
             result[0] = Outcome::Offline;
           } else if text.starts_with("Could not reach ") || text.starts_with("There is no host ") {
             result[0] = Outcome::Unreachable;

@@ -51,6 +51,7 @@ pub struct Way {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
+  Offline,
   NotFound,
   Near(IpAddr),
   Moved(IpAddr),
@@ -153,7 +154,10 @@ async fn find(host: &str, port: u16, net: Option<&dyn Net>) -> Result<Vec<Socket
     return Err(Failure::NotFound);
   }
   let found = timeout(LOOKING_UP, lookup_host((host, port))).await;
-  let found = found.map_err(|_| Failure::TooSlow)?.map_err(|_| Failure::NotFound)?;
+  let found = found.map_err(|_| Failure::TooSlow)?.map_err(|error| match error.kind() {
+    ErrorKind::NetworkDown | ErrorKind::NetworkUnreachable => Failure::Offline,
+    _ => Failure::NotFound,
+  })?;
   Ok(found.collect())
 }
 
@@ -302,6 +306,9 @@ impl Rules {
       while let Some(tried) = tries.next().await {
         match tried {
           Ok(stream) => return Ok(stream),
+          Err(error) if matches!(error.kind(), ErrorKind::NetworkDown | ErrorKind::NetworkUnreachable) => {
+            failure = Failure::Offline;
+          }
           Err(error) if error.kind() == ErrorKind::ConnectionRefused => failure = Failure::Refused,
           Err(error) if error.kind() == ErrorKind::TimedOut => failure = Failure::TooSlow,
           Err(error) => failure = Failure::Other(error.to_string()),

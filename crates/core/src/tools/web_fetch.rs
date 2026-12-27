@@ -246,9 +246,6 @@ fn not_there(url: &Url, error: &PageError) -> String {
       with_words(fault, &short(url), &leads_to(to))
     }
     PageError::NoSuchHost(_) => format!("{error} Check the internet connection and try again."),
-    PageError::Unreachable { why, .. } if why.contains("INTERNET_DISCONNECTED") => {
-      format!("No connection to the internet. {error}")
-    }
     PageError::Empty { status, .. } => fault(url, *status),
     error => error.to_string(),
   }
@@ -511,6 +508,12 @@ mod tests {
   use crate::question::Who;
   use crate::tools::path::Workspace;
   use crate::tools::tool::Actions;
+
+  #[test]
+  fn empty_pc_web_fetch_keeps_the_offline_reason() {
+    let url = Url::parse("https://ferries.example/").unwrap();
+    assert_eq!(not_there(&url, &PageError::Offline), "No connection to the internet.");
+  }
 
   #[tokio::test]
   async fn web_page_is_named_for_the_person_every_time() {

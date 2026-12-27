@@ -2614,7 +2614,13 @@ fn empty_pc_web_steps_name_what_was_missing() {
   );
   chat.uses("plain", "web_fetch", json!({"url":address}), &answer);
   assert!(after_the_byline(&chat)[0].contains("without a browser"));
+  let offline = simpleharness_link::told!("connection.offline").whole().sentence;
+  let script = format!("{}\n\nThe script ended at line 1, `await page.goto(url)`. {offline}", framed(address, "Ferries"));
+  let quoted = format!("{}\n\nThe script ended. The script failed.", framed(address, &offline));
   for (tool, error, note) in [
+    ("browser", script.as_str(), "no connection to the internet"),
+    ("browser", quoted.as_str(), "failed"),
+    ("web_search", offline.as_str(), "no connection to the internet"),
     (
       "browser",
       "There is no browser to read the web with. Tell the user to install Microsoft Edge or Google Chrome.",
@@ -2622,7 +2628,7 @@ fn empty_pc_web_steps_name_what_was_missing() {
     ),
     (
       "web_fetch",
-      "No connection to the internet.",
+      offline.as_str(),
       "no connection to the internet",
     ),
   ] {
