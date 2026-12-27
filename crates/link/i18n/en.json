@@ -170,6 +170,8 @@
   },
   "helper": {
     "gone": "This helper is no longer there.",
+    "cancelled": "The helper was stopped before it could go on.",
+    "already_resumed": "A newer turn of `{{name}}` has already ended.",
     "works": "`{{name}}` still works.",
     "done": "`{{name}}` is done. Tell its agent what else it should do.",
     "worktree_in_hand": "The worktree of `{{name}}` is just being removed or restored. Try again in a moment.",

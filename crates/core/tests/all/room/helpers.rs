@@ -867,15 +867,15 @@ async fn helper_keeps_the_text_of_its_role_whatever_becomes_of_the_file() {
   let changed = REVIEWER.replace("You review.", "You look.").replace("Grep", "Bash");
   fs::write(&file, changed).unwrap();
   office.cast.plays(CODEX, never_begins());
-  room.go_on_helper(1, None).await.unwrap();
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   until(|| turns().len() == 2).await;
-  let works = room.go_on_helper(1, None).await.unwrap_err();
+  let works = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err();
   assert_eq!(works.told.sentence, "`review` still works.");
   in_time(room.stop_helper(1)).await;
 
   fs::remove_file(&file).unwrap();
   office.cast.plays(CODEX, never_begins());
-  room.go_on_helper(1, None).await.unwrap();
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   until(|| turns().len() == 3).await;
   in_time(room.stop_helper(1)).await;
   is_quiet(&room).await;
@@ -926,14 +926,14 @@ async fn helper_go_on_refuses_a_missing_model_or_effort_before_another_turn() {
   until(|| given_to(&office, CODEX).len() == 1).await;
   in_time(room.stop_helper(1)).await;
   office.cast.lists(CODEX, vec![model("b", "B", &["high"])]);
-  let why = room.go_on_helper(1, None).await.unwrap_err().told;
+  let why = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err().told;
   assert_eq!(why.key, "helper.no_model");
   assert!(
     why.sentence.contains("`a`") && why.sentence.contains("Available models: b"),
     "{why:?}"
   );
   office.cast.lists(CODEX, vec![model("a", "A", &["low"])]);
-  let why = room.go_on_helper(1, None).await.unwrap_err().told;
+  let why = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err().told;
   assert_eq!(why.key, "helper.no_effort");
   assert!(
     why.sentence.contains("`high`") && why.sentence.contains("Available efforts: low"),
@@ -953,7 +953,7 @@ async fn helper_without_an_account_is_refused_in_words_for_the_person() {
   until(|| given_to(&office, CODEX).len() == 1).await;
   in_time(room.stop_helper(1)).await;
   office.change(Change::RemoveAccount(CODEX.into())).await;
-  let refused = room.go_on_helper(1, None).await.unwrap_err();
+  let refused = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err();
   assert_eq!(refused.told.key, "helper.no_account");
   assert_eq!(
     refused.told.sentence,
@@ -1163,7 +1163,7 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
   };
   let settings = office.parts.settings.change(Change::AddAccount(other)).await;
   let other = settings.unwrap().unwrap();
-  let of_another = room.go_on_helper(1, Some(&with(CLAUDE))).await.unwrap_err();
+  let of_another = room.go_on_helper(1, Some(&with(CLAUDE)), &CancellationToken::new()).await.unwrap_err();
   assert!(
     of_another.told.sentence.contains("take an account of its own agent"),
     "{of_another:?}"
@@ -1171,7 +1171,7 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
   office.cast.lists(&other, vec![model("small", "Small", &[])]);
   office.cast.plays(&other, says("h2", "It is imported."));
   office.cast.plays(CLAUDE, says("c", "Good."));
-  room.go_on_helper(1, Some(&with(&other))).await.unwrap();
+  room.go_on_helper(1, Some(&with(&other)), &CancellationToken::new()).await.unwrap();
   let told = of_helpers(&screen.done().await);
   assert_eq!(
     (told[0].ended.clone(), &*told[0].said, &*told[0].by.account),
@@ -1187,9 +1187,9 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
     assert!(given.prompt.contains(part), "{part}\n\n{}", given.prompt);
   }
   is_quiet(&room).await;
-  let done = room.go_on_helper(1, None).await.unwrap_err();
+  let done = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err();
   assert!(done.told.sentence.contains("`importer` is done"), "{done:?}");
-  assert!(room.go_on_helper(9, None).await.is_err());
+  assert!(room.go_on_helper(9, None, &CancellationToken::new()).await.is_err());
 }
 
 #[tokio::test]
@@ -1384,7 +1384,7 @@ async fn helper_that_the_person_lets_go_on_is_told_of_its_commands_too() {
   for _ in 0..2 {
     office.cast.plays(CLAUDE, says("c", "Good."));
   }
-  room.go_on_helper(1, None).await.unwrap();
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   assert_eq!(ends(&mut screen, 2).await, [(1, Ended::Stopped), (1, Ended::Done)]);
   fs::write(end, "").unwrap();
   is_quiet(&room).await;

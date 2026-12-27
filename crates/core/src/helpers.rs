@@ -152,6 +152,7 @@ struct Helper {
   name: String,
   terms: Terms,
   last: With,
+  turn: u64,
   session: Option<String>,
   /// Only from then on an agent has surely kept its last task: a session alone can be that of an earlier one.
   has_begun: bool,
@@ -200,6 +201,7 @@ pub(crate) enum GivenBy {
   Agent,
   /// It goes on with the task that it had.
   Person {
+    after: u64,
     with: Option<With>,
   },
 }
@@ -221,6 +223,13 @@ impl From<Told> for NotGiven {
 }
 
 impl NotGiven {
+  fn cancelled() -> Self {
+    Self {
+      to_agent: GIVEN_UP.into(),
+      to_person: told!("helper.cancelled"),
+    }
+  }
+
   fn to_agent(why: impl Into<String>) -> Self {
     Self {
       to_agent: why.into(),
@@ -390,6 +399,7 @@ impl Helpers {
         // What it has done since is gone, and it is told the rest of its conversation if it goes on.
         *helper = Helper {
           terms: helper.terms.clone(),
+          turn: helper.turn + 1,
           ended: Some(Ended::Stopped),
           ..Helper::new(&helper.agent, &helper.name)
         };
@@ -485,12 +495,11 @@ impl Helpers {
   }
 
   pub(crate) async fn give(self: Arc<Self>, order: Order) -> Result<Answer, String> {
-    self.begin(order).await.map_err(|why| why.to_agent)
+    self.begin(order, CancellationToken::new()).await.map_err(|why| why.to_agent)
   }
 
   /// If it is dropped, the helper is stopped with all that it has started, but for one that works in the background already.
-  async fn begin(self: Arc<Self>, order: Order) -> Result<Answer, NotGiven> {
-    let nobody_waits = CancellationToken::new();
+  async fn begin(self: Arc<Self>, order: Order, nobody_waits: CancellationToken) -> Result<Answer, NotGiven> {
     let waits = nobody_waits.clone().drop_guard();
     let (tell, has_begun) = oneshot::channel();
     let in_background = order.in_background;
@@ -509,7 +518,7 @@ impl Helpers {
   }
 
   /// The person lets it go on with the task that it had, or begin with it. Comes back once it does.
-  pub(crate) async fn give_again(self: Arc<Self>, number: u32, with: Option<With>) -> Result<(), Refusal> {
+  pub(crate) async fn give_again(self: Arc<Self>, number: u32, with: Option<With>, given_up: &CancellationToken) -> Result<(), Refusal> {
     let refused = |told: Told| Refusal {
       kind: FailureKind::Other,
       told: told.whole(),
@@ -540,10 +549,10 @@ impl Helpers {
         read_only: None,
         role: None,
         role_file: None,
-        from: GivenBy::Person { with },
+        from: GivenBy::Person { with, after: helper.turn },
       }
     };
-    let begun = self.begin(order).await;
+    let begun = self.begin(order, given_up.child_token()).await;
     begun.map(drop).map_err(|why| refused(why.to_person))
   }
 
@@ -554,7 +563,7 @@ impl Helpers {
     has_begun: oneshot::Sender<Answer>,
   ) -> Result<Answer, NotGiven> {
     let Some(ready) = nobody_waits.run_until_cancelled(self.ready(&order)).await else {
-      return Err(NotGiven::to_agent(GIVEN_UP));
+      return Err(NotGiven::cancelled());
     };
     let mut ready = ready?;
     let stop = match order.in_background {
@@ -678,7 +687,7 @@ impl Helpers {
     let own_account = known.as_ref().map(|(_, last, ..)| last.clone());
     let (is_from_person, with) = match &order.from {
       GivenBy::Agent => (false, own_account),
-      GivenBy::Person { with } => (true, with.clone().or(own_account)),
+      GivenBy::Person { with, .. } => (true, with.clone().or(own_account)),
     };
     let mut seat = self.staff.seat(&order.agent, with.as_ref()).await.map_err(|why| {
       let why = NotGiven::from(why);
@@ -789,7 +798,7 @@ impl Helpers {
     let mut known = self.known();
     // With the lock, so that whoever stops all of them either finds this one or was here before it.
     if nobody_waits.is_cancelled() {
-      return Err(NotGiven::to_agent(GIVEN_UP));
+      return Err(NotGiven::cancelled());
     }
     let is_new = order.helper.is_none();
     let next = known.last_key_value().map_or(1, |(last, _)| last + 1);
@@ -808,6 +817,10 @@ impl Helpers {
     };
     // Of two calls that let the same one go on, one is too late.
     helper.is_free(number)?;
+    if let GivenBy::Person { after, .. } = order.from && after != helper.turn {
+      return Err(told!("helper.already_resumed", name = &helper.name).into());
+    }
+    helper.turn += 1;
     let terms = &mut helper.terms;
     terms.in_background = order.in_background;
     terms.read_only |= order.read_only == Some(true);
@@ -1288,6 +1301,7 @@ impl Helper {
       agent: agent.into(),
       name: name.into(),
       terms: Terms::default(),
+      turn: 0,
       last: With {
         account: String::new(),
         model: None,

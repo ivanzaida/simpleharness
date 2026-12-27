@@ -32,6 +32,7 @@ use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, 
 use simpleharness_link::messages::With;
 use simpleharness_link::woken::Untold;
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -135,6 +136,7 @@ pub struct Cast(Arc<Mutex<Script>>);
 #[derive(Default)]
 struct Script {
   models: HashMap<String, Vec<agent::Model>>,
+  held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
   given: Vec<Given>,
 }
@@ -146,6 +148,13 @@ struct Player {
 }
 
 impl Cast {
+  pub fn hold_next_list(&self, account: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+    let (asks, asked) = oneshot::channel();
+    let (release, released) = oneshot::channel();
+    self.0.lock().unwrap().held.insert(account.into(), (asks, released));
+    (asked, release)
+  }
+
   pub fn lists(&self, account: &str, models: Vec<agent::Model>) {
     self.0.lock().unwrap().models.insert(account.into(), models);
   }
@@ -189,17 +198,12 @@ impl Agents for Cast {
 impl Agent for Player {
   fn models(&self) -> BoxFuture<'_, Result<Vec<agent::Model>, AgentError>> {
     Box::pin(async {
-      Ok(
-        self
-          .cast
-          .0
-          .lock()
-          .unwrap()
-          .models
-          .get(&self.account)
-          .cloned()
-          .unwrap_or_default(),
-      )
+      let held = self.cast.0.lock().unwrap().held.remove(&self.account);
+      if let Some((asks, released)) = held {
+        asks.send(()).unwrap();
+        let _ = released.await;
+      }
+      Ok(self.cast.0.lock().unwrap().models.get(&self.account).cloned().unwrap_or_default())
     })
   }
 

@@ -570,7 +570,7 @@ impl Work {
         }
       }
       Ask::GoOnHelper { chat, helper, with } => {
-        let go_on = async |room: &Room, _: &CancellationToken| room.go_on_helper(helper, with.as_ref()).await;
+        let go_on = async |room: &Room, given_up: &CancellationToken| room.go_on_helper(helper, with.as_ref(), given_up).await;
         self.rooms.begin(chat, go_on).await?;
       }
       Ask::StopTask { chat, task } => {
