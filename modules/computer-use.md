@@ -357,7 +357,7 @@ write): the same run gives **34 s** for the form (was 51) and **25 s** for the t
 After settling watched one open capture session (and answered `has_changed` from its latest frame), and the `Look` reads
 of settling no longer read the controls: **30 s** for the form and **19 s** for the table in a quiet run (another gave
 32 and 23). An input now reads the controls three times: the script's look, `aim`, and the reading that answers
-`has_changed`; `hands_act::hands_read_a_window_at_most_three_times_for_one_input` holds it.
+`has_changed`; `hands_act::reads::hands_read_a_window_at_most_three_times_for_one_input` holds it.
 
 Each script look now asks about its one window (`Look::window`) instead of listing every window of the app. On the busy
 PC the later runs vary between about 30 and 39 s for the form and 19 and 24 s for the table; all are well below the

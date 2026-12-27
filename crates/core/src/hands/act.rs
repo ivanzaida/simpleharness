@@ -238,12 +238,12 @@ impl Hand {
     self.call.stop.check()?;
     let ends = Instant::now() + limit;
     self.call.waits_to_be_seen()?;
-    look.has_moved(window)?;
+    look.has_moved_in_pixels(window)?;
     let mut since = Instant::now();
     while since.elapsed() < QUIET && Instant::now() < ends {
       self.call.stop.wait(BEAT)?;
       self.call.waits_to_be_seen()?;
-      if look.has_moved(window)? {
+      if look.has_moved_in_pixels(window)? {
         since = Instant::now();
       }
     }

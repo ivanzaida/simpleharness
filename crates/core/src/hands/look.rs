@@ -96,6 +96,7 @@ struct Eyes {
   numbers: Numbers,
   who: Who,
   marked: u64,
+  last_at_rest: Option<Moment>,
   last_rest: Option<(Handle, Rc<Tiles>)>,
   attached: HashMap<Handle, Vec<Handle>>,
   last_aim: Option<(Handle, Mark)>,
@@ -222,8 +223,8 @@ impl Look for Eyes {
     Ok(whose::windows(app))
   }
 
-  fn window(&mut self, app: &Allowed, handle: Handle) -> Option<Window> {
-    whose::window_of(app, handle)
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Result<Option<Window>, Trouble> {
+    Ok(whose::window_of(app, handle))
   }
 
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble> {
@@ -314,6 +315,16 @@ impl Look for Eyes {
   }
 
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble> {
+    let _part = timing::start("moved");
+    let now = self.glance(window)?;
+    let now = self.moment(&now)?;
+    let then = self.last_at_rest.take().filter(|then| then.window == now.window);
+    let has_moved = then.as_ref().is_some_and(|then| then.has_changed_to(&now));
+    self.last_at_rest = then.filter(|_| !has_moved).or(Some(now));
+    Ok(has_moved)
+  }
+
+  fn has_moved_in_pixels(&mut self, window: &Window) -> Result<bool, Trouble> {
     let _part = timing::start("moved");
     self.is_still_wanted()?;
     let handle = window.handle;
@@ -435,6 +446,7 @@ impl Eyes {
       numbers: Numbers::default(),
       who: nobody(),
       marked: 0,
+      last_at_rest: None,
       last_rest: None,
       attached: HashMap::new(),
       last_aim: None,

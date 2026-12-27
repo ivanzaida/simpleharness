@@ -255,12 +255,8 @@ pub trait Look {
   fn windows(&mut self, app: &Allowed) -> Result<Vec<Window>, Trouble>;
 
   /// One window of the app as it is now, without listing all of them.
-  fn window(&mut self, app: &Allowed, handle: Handle) -> Option<Window> {
-    self
-      .windows(app)
-      .ok()?
-      .into_iter()
-      .find(|window| window.handle == handle)
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Result<Option<Window>, Trouble> {
+    Ok(self.windows(app)?.into_iter().find(|window| window.handle == handle))
   }
 
   /// Asked before every key, so it has to be quick. `window` can be any on the screen, also one inside another.
@@ -281,6 +277,11 @@ pub trait Look {
 
   /// The same since it was last asked this, several times a second, and of no use the first time. It makes no mark.
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble>;
+
+  /// Whether the pixels of `window` changed since the last time it was asked, while settling.
+  fn has_moved_in_pixels(&mut self, window: &Window) -> Result<bool, Trouble> {
+    self.has_moved(window)
+  }
 
   /// Before an action that writes. Gives the [`Aim::which`] of the field, for [what comes after it](Self::has_written).
   fn will_write(&mut self, window: &Window, target: Target) -> Result<Option<u32>, Trouble>;
