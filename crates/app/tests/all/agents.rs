@@ -347,10 +347,12 @@ fn empty_pc_first_start_and_update_instructions() {
   let mut screen = first(&stage);
   assert!(screen.shows("One is enough. With a key for DeepSeek or another API there is nothing to install."));
   assert!(screen.is_there("add-key-agent-DeepSeek"));
+  screen.picture("empty-pc-first-start");
   screen.click("how-to-install-agent-Claude Code");
   screen.awaits("Install Claude Code");
   assert!(screen.shows("irm https://claude.ai/install.ps1 | iex"));
   assert!(screen.is_there("agent-copy-command"));
+  screen.picture("empty-pc-install");
   assert!(stage.shown().is_empty());
 
   let stage = Stage::new();
@@ -376,9 +378,11 @@ fn empty_pc_first_start_and_update_instructions() {
     "{}",
     screen.texts()
   );
+  screen.picture("empty-pc-too-old");
   screen.click("how-to-update-agent-Codex");
   screen.awaits("Update Codex");
   assert!(screen.shows("codex update"));
+  screen.picture("empty-pc-update");
 }
 
 #[test]

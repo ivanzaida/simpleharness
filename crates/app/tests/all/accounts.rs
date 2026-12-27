@@ -155,6 +155,8 @@ fn empty_pc_add_account_sends_the_login_method_that_was_chosen() {
   screen.awaits("Anthropic Console");
   types(&mut screen, "account-name", "Freelance");
   screen.click("account-login-method-segment-3");
+  screen.settle();
+  screen.picture("empty-pc-login");
   presses(&mut screen, "account-add");
   screen.awaits("Waiting for your browser");
   assert_eq!(
