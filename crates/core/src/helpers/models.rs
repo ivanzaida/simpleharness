@@ -4,17 +4,63 @@ use std::sync::{Arc, Mutex, PoisonError};
 use simpleharness_link::agent::Model;
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
 
-use super::Seat;
+use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
+use super::{NotGiven, Order, Seat};
+use crate::agent::chat::Maker;
+
 impl Seat {
+  pub(super) async fn choose(&mut self, order: &Order) -> Result<(), NotGiven> {
+    let model = order.model.as_deref();
+    let same = model.is_none() || model == self.model.as_deref();
+    let mut effort = order.effort.clone();
+    if order.helper.is_some() && same && effort.is_none() {
+      effort.clone_from(&self.effort);
+    }
+    let validate = model.is_some() || effort.is_some() || (order.helper.is_some() && self.model.is_some());
+    let kind = self.listing.as_ref().map(|list| &list.kind);
+    if self.model.is_none()
+      && model.is_none()
+      && let Some(AgentKind::Api { address, .. }) = kind
+    {
+      self.model = Maker::at(address.as_str()).default_model().map(String::from);
+      if self.model.is_none() && validate {
+        return Err(told!("chat_api.no_default_model", name = &order.agent).into());
+      }
+    }
+    if !validate && (self.model.is_some() || matches!(kind, Some(AgentKind::Api { .. }))) {
+      return Ok(());
+    }
+    let choices = match self.models().await {
+      Ok(choices) => choices,
+      Err(_) if !validate => return Ok(()),
+      Err(why) => return Err(why.into()),
+    };
+    if self.model.is_none() && model.is_none() {
+      let default = match kind {
+        Some(AgentKind::ClaudeCode { .. }) => choices.models.iter().find(|own| own.id == "default"),
+        _ => choices.models.first(),
+      };
+      self.model = default.map(|own| own.id.clone());
+    }
+    if validate {
+      choices.select(self, &order.agent, model, effort.as_deref())?;
+    }
+    Ok(())
+  }
+
   pub(super) async fn models(&self) -> Result<Choices, Told> {
     let result = self.agent.models().await;
     let Some(list) = &self.listing else {
       return result.map(Choices::listed).map_err(|error| error.told());
     };
     match result {
-      Ok(models) => Ok(list.update(Some(models)).expect("a successful query has a list, even if empty")),
+      Ok(models) => Ok(
+        list
+          .update(Some(models))
+          .expect("a successful query has a list, even if empty"),
+      ),
       Err(error) => {
         list.update(None);
         Err(error.told())
@@ -38,10 +84,15 @@ impl Lists {
   // A query keeps its own slot. Once forgotten, even a late reply can only fill that old slot.
   pub fn for_account(&self, account: &Account) -> Arc<Listing> {
     let mut lists = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(list) = lists.get(&account.id) && list.kind == account.agent {
+    if let Some(list) = lists.get(&account.id)
+      && list.kind == account.agent
+    {
       return list.clone();
     }
-    let list = Arc::new(Listing { kind: account.agent.clone(), choices: Mutex::default() });
+    let list = Arc::new(Listing {
+      kind: account.agent.clone(),
+      choices: Mutex::default(),
+    });
     lists.insert(account.id.clone(), list.clone());
     list
   }
@@ -51,7 +102,11 @@ impl Lists {
   }
 
   pub fn forget_api(&self, name: &str) {
-    self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, list| list.kind.name() != name);
+    self
+      .0
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .retain(|_, list| list.kind.name() != name);
   }
 
   pub fn get(&self, account: &Account) -> Option<Choices> {
@@ -141,42 +196,46 @@ impl Choices {
     agent: &str,
     model: Option<&str>,
     effort: Option<&str>,
-  ) -> Result<(), String> {
-    let id = model.or(seat.model.as_deref());
-    let chosen = match id {
-      Some(id) => self.models.iter().find(|own| own.id == id),
-      None => self.models.first(),
-    };
-    if self.models.is_empty() && self.api {
-      if id.is_none() {
-        return Err("Give the API model id with `model`.".into());
-      }
-    } else {
-      let Some(chosen) = chosen else {
-        return Err(format!(
-          "{} has no model `{}`. {}",
-          agent,
-          id.unwrap_or_default(),
-          self.page(agent, 0)
-        ));
+  ) -> Result<(), NotGiven> {
+    let id = model.or(seat.model.as_deref()).unwrap_or_default();
+    if !self.models.is_empty() || !self.api {
+      let Some(chosen) = self.models.iter().find(|own| own.id == id) else {
+        let models = self
+          .models
+          .iter()
+          .take(PAGE)
+          .map(|own| own.id.as_str())
+          .collect::<Vec<_>>()
+          .join(", ");
+        let to_person = if models.is_empty() {
+          told!("helper.no_models", agent)
+        } else {
+          told!("helper.no_model", agent, model = id, models)
+        };
+        return Err(NotGiven {
+          to_agent: format!("{agent} has no model `{id}`. {}", self.page(agent, 0)),
+          to_person,
+        });
       };
       if let Some(effort) = effort {
         if !self.accepts(chosen, effort) {
-          let available = if chosen.efforts.is_empty() {
-            "none (omit effort)".into()
+          let why = if chosen.efforts.is_empty() {
+            told!("helper.no_efforts", model = id, effort)
           } else {
-            chosen.efforts.join(", ")
+            told!(
+              "helper.no_effort",
+              model = id,
+              effort,
+              efforts = chosen.efforts.join(", ")
+            )
           };
-          return Err(format!(
-            "Model `{}` has no effort `{effort}`. Available efforts: {available}.",
-            chosen.id
-          ));
+          return Err(why.into());
         }
       } else if model.is_some() {
         seat.effort = seat.effort.take().filter(|old| self.accepts(chosen, old));
       }
     }
-    seat.model = id.map(str::to_owned).or_else(|| chosen.map(|model| model.id.clone()));
+    seat.model = Some(id.to_owned());
     if let Some(effort) = effort {
       seat.effort = Some(effort.into());
     }
@@ -227,9 +286,17 @@ mod tests {
       images: false,
     };
     let mut account = Account {
-      id: "one".into(), name: "One".into(), agent: api("v1"), key: None, model: None, effort: None,
+      id: "one".into(),
+      name: "One".into(),
+      agent: api("v1"),
+      key: None,
+      model: None,
+      effort: None,
     };
-    let other = Account { id: "two".into(), ..account.clone() };
+    let other = Account {
+      id: "two".into(),
+      ..account.clone()
+    };
     let old = lists.for_account(&account);
     old.update(Some(vec![]));
     lists.for_account(&other).update(Some(vec![]));

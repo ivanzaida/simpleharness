@@ -329,6 +329,57 @@ async fn delegate_lists_validates_and_remembers_the_model_of_each_helper() {
 }
 
 #[tokio::test]
+async fn helper_keeps_the_default_it_started_with_when_the_settings_change() {
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office
+    .cast
+    .lists(CODEX, vec![model("a", "A", &[]), model("b", "B", &[])]);
+  office.cast.plays(
+    CODEX,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+      stage.step(Step::Text("Read.".into())).await;
+    }),
+  );
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let answer = succeeds(stage.uses("delegate", gives("Codex", "review", json!({}))).await);
+      assert!(answer.contains("model `a`"), "{answer}");
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  let news = helped(&screen.done().await);
+  let HelperNews::Begun { by, .. } = &news[0].what else {
+    panic!()
+  };
+  assert_eq!(by.model.as_deref(), Some("a"));
+  let log = office.log(room.chat().id());
+  assert!(
+    log
+      .iter()
+      .any(|record| record.tool == "read_file" && record.model.as_deref() == Some("a"))
+  );
+  office
+    .change(Change::AccountModel {
+      account: CODEX.into(),
+      model: Some("b".into()),
+      effort: None,
+    })
+    .await;
+  office.cast.plays(CODEX, says("h", "Done."));
+  office
+    .cast
+    .plays(CLAUDE, hands_out(vec![gives("Codex", "again", json!({"helper":1}))]));
+  say(&room, "Continue.", CLAUDE).await;
+  screen.done().await;
+  let turns = given_to(&office, CODEX);
+  assert_eq!(turns.len(), 2);
+  assert!(turns.iter().all(|turn| turn.model.as_deref() == Some("a")));
+}
+
+#[tokio::test]
 async fn helper_can_no_longer_use_a_model_that_has_gone_from_the_account() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
@@ -859,6 +910,39 @@ async fn helper_keeps_the_text_of_its_role_whatever_becomes_of_the_file() {
 }
 
 #[tokio::test]
+async fn helper_go_on_refuses_a_missing_model_or_effort_before_another_turn() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(CODEX, vec![model("a", "A", &["high"])]);
+  office.cast.plays(CODEX, never_begins());
+  let order = gives(
+    "Codex",
+    "review",
+    json!({"background":true,"model":"a","effort":"high"}),
+  );
+  office.cast.plays(CLAUDE, hands_out(vec![order]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+  office.cast.lists(CODEX, vec![model("b", "B", &["high"])]);
+  let why = room.go_on_helper(1, None).await.unwrap_err().told;
+  assert_eq!(why.key, "helper.no_model");
+  assert!(
+    why.sentence.contains("`a`") && why.sentence.contains("Available models: b"),
+    "{why:?}"
+  );
+  office.cast.lists(CODEX, vec![model("a", "A", &["low"])]);
+  let why = room.go_on_helper(1, None).await.unwrap_err().told;
+  assert_eq!(why.key, "helper.no_effort");
+  assert!(
+    why.sentence.contains("`high`") && why.sentence.contains("Available efforts: low"),
+    "{why:?}"
+  );
+  assert_eq!(given_to(&office, CODEX).len(), 1);
+}
+
+#[tokio::test]
 async fn helper_without_an_account_is_refused_in_words_for_the_person() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
@@ -1084,6 +1168,7 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
     of_another.told.sentence.contains("take an account of its own agent"),
     "{of_another:?}"
   );
+  office.cast.lists(&other, vec![model("small", "Small", &[])]);
   office.cast.plays(&other, says("h2", "It is imported."));
   office.cast.plays(CLAUDE, says("c", "Good."));
   room.go_on_helper(1, Some(&with(&other))).await.unwrap();

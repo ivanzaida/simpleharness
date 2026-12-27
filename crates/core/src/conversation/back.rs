@@ -146,9 +146,16 @@ pub(super) fn go_back(
   let (undone_time, untold) = (gone.at..now + 1, gone.told);
   let (still_there, gone): (_, Vec<_>) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   forget_helpers(change, chat, &json(&gone)?)?;
-  let last = staying.into_iter().filter_map(|(number, helper)| Some((number, helper.last?))).collect();
+  let last = staying
+    .into_iter()
+    .filter_map(|(number, helper)| Some((number, helper.last?)))
+    .collect();
   Ok(Left {
-    helpers: Forgotten { gone, still_there, last },
+    helpers: Forgotten {
+      gone,
+      still_there,
+      last,
+    },
     back_to,
     ends,
     outcome,
@@ -286,7 +293,15 @@ fn staying(
       match news {
         kind::Helped::Begun => {
           helper.is_open = true;
-          if let Ok(Entry { what: What::Helped(Helped { what: HelperNews::Begun { by, .. }, .. }), .. }) = serde_json::from_str::<Entry>(entry) {
+          if let Ok(Entry {
+            what:
+              What::Helped(Helped {
+                what: HelperNews::Begun { by, .. },
+                ..
+              }),
+            ..
+          }) = serde_json::from_str::<Entry>(entry)
+          {
             helper.last = Some(by);
           }
         }

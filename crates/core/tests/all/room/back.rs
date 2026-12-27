@@ -36,7 +36,10 @@ async fn room_forgets_what_its_helpers_did_behind_where_one_goes_back() {
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
-  office.cast.lists(CODEX, vec![helpers::model("a", "A", &["low"]), helpers::model("b", "B", &["high"])]);
+  office.cast.lists(
+    CODEX,
+    vec![helpers::model("a", "A", &["low"]), helpers::model("b", "B", &["high"])],
+  );
   for (session, text) in [
     ("h1", "First."),
     ("h1", "Second."),

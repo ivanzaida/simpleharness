@@ -688,16 +688,7 @@ impl Helpers {
         ..why
       }
     })?;
-    let previous = with.as_ref().filter(|_| !is_from_person);
-    let model = order.model.as_deref().or_else(|| previous?.model.as_deref());
-    let same = previous.filter(|old| old.model.as_deref() == model);
-    let effort = order.effort.as_deref().or_else(|| same?.effort.as_deref());
-    if model.is_some() || effort.is_some() {
-      let choices = seat.models().await?;
-      choices
-        .select(&mut seat, &order.agent, model, effort)
-        .map_err(NotGiven::to_agent)?;
-    }
+    seat.choose(order).await?;
     let keeps = seat.agent.keeps_what_was_cut_off();
     let Some((number, last, session, has_begun, cut_off, terms)) = known else {
       let wanted = match (order.wants_worktree, self.staff.grounds()) {

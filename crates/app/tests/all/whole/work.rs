@@ -307,7 +307,10 @@ fn whole_practice_review_has_the_requested_helper_model() {
       model: Some("gpt-6.2-astra".into()),
       effort: Some("medium".into()),
     };
-    window.backstage.block_on(window.desk.known.ask(Ask::Change(settings))).unwrap();
+    window
+      .backstage
+      .block_on(window.desk.known.ask(Ask::Change(settings)))
+      .unwrap();
     window.says("astra");
     window.awaits_the_end();
     assert!(window.shows("This is what the review says"));

@@ -275,7 +275,12 @@ impl Work {
         return standing.await.map(Reply::Standing);
       }
       Ask::Models(account) => {
-        let listing = self.parts.settings.now().account(&account).map(|own| self.parts.models.for_account(own));
+        let listing = self
+          .parts
+          .settings
+          .now()
+          .account(&account)
+          .map(|own| self.parts.models.for_account(own));
         let agent = self.agent(&account, no_browser()).await?;
         let models = while_there(window, async {
           let result = agent.models().await;

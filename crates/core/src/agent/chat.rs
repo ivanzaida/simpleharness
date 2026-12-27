@@ -24,7 +24,7 @@ use crate::store::{Store, StoreError};
 use crate::tools::delegate::runs_beside_others;
 use crate::tools::{ToolCall, Toolbox};
 use message::{LeaveOut, Message};
-use models::Maker;
+pub(crate) use models::Maker;
 use session::{Session, SessionError};
 use shortening::{Context, Weight};
 use stream::{Call, Lines, Reply, StreamError, complaint, in_messages, no_money, too_long};
