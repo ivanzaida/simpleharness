@@ -1,5 +1,4 @@
-use std::fs::{self, OpenOptions};
-use std::os::windows::fs::OpenOptionsExt;
+use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -9,7 +8,14 @@ use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::question::Who;
 use tempfile::TempDir;
 
-use crate::support::project::junction;
+use crate::support::files::{junction, nobody_opens};
+
+/// What this system says to whoever may not open a file.
+const CLOSED: &str = if cfg!(windows) {
+  "another process"
+} else {
+  "Permission denied"
+};
 
 const APP: &str = "repo/packages/app";
 
@@ -414,10 +420,10 @@ fn slash_reads_a_skill_anew_when_it_goes() {
   assert!(told().unwrap().contains("\nSecond.\n"));
 
   let file = place.path(&skill("a"));
-  let held = OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+  let held = nobody_opens(&file);
   let why = told().unwrap_err();
   assert!(
-    why.starts_with("`/a` cannot be used: ") && why.contains("another process"),
+    why.starts_with("`/a` cannot be used: ") && why.contains(CLOSED),
     "{why}"
   );
   drop(held);

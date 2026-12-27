@@ -19,6 +19,7 @@ use crate::conversation::database;
 use crate::store::{Store, StoreError};
 use crate::tools::change::{Meant, patiently};
 use crate::tools::log::hash;
+use crate::tools::path::disk_of;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(in crate::conversation) struct Note {
@@ -126,7 +127,7 @@ fn is_as_before(path: &Path, before: Option<&Version>) -> io::Result<bool> {
   let found = match fs::metadata(path) {
     Err(error) if error.kind() == io::ErrorKind::NotFound => {
       // If its whole disk is not there today, this tells nothing.
-      path.ancestors().last().unwrap_or(path).metadata()?;
+      disk_of(path).metadata()?;
       return Ok(before.is_none());
     }
     found => found?,
@@ -442,8 +443,11 @@ mod tests {
     assert_eq!(there("sub/b.txt", None), Some(true));
     assert_eq!(there("b.txt", Some("one")), Some(false));
     assert_eq!(there("", Some("one")), Some(false));
-    let mut letters = ('A'..='Z').rev().map(|letter| format!(r"\\?\{letter}:\"));
-    let gone = letters.find(|disk| fs::metadata(disk).is_err()).unwrap();
+    let mut disks = ('A'..='Z').rev().map(|letter| match cfg!(windows) {
+      true => format!(r"\\?\{letter}:\"),
+      false => format!("/Volumes/no disk {letter}/"),
+    });
+    let gone = disks.find(|disk| fs::metadata(disk).is_err()).unwrap();
     assert_eq!(there(&format!("{gone}a.txt"), None), None);
   }
 }

@@ -8,8 +8,12 @@ use crate::server::{Client, read};
 use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::meeting::Meeting;
-use crate::support::model::{Asked, Model, Say};
-use crate::support::share::{LEADS, Share, git_init};
+#[cfg(windows)]
+use crate::support::model::Asked;
+use crate::support::model::{Model, Say};
+use crate::support::repository::git_init;
+#[cfg(windows)]
+use crate::support::share::{LEADS, Share};
 use crate::support::{NoCommands, passes_with};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -1889,6 +1893,7 @@ async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says()
   }
 }
 
+#[cfg(windows)]
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_does_not_look_where_the_project_leads() {

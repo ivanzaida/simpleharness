@@ -1,6 +1,5 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -37,6 +36,7 @@ use super::screen::{Opened, Screen, is_a_sentence, say, with};
 use super::{means, means_with, project, waits_for, writes};
 use crate::sign_in::World;
 use crate::support::clock::Played;
+use crate::support::files::log_in_use;
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say};
 
@@ -162,9 +162,7 @@ pub async fn begun(screen: &Screen, ask: Ask) -> Asked {
 /// Nobody else can open it, so the room of this chat is not ready before this is dropped.
 pub fn hold_log(near: &Near, chat: ChatId) -> File {
   let log = near.data().join("calls").join(format!("{chat}.jsonl"));
-  let mut open = OpenOptions::new();
-  open.write(true).create(true).truncate(false).share_mode(0);
-  open.open(log).unwrap()
+  log_in_use(&log)
 }
 
 #[test]

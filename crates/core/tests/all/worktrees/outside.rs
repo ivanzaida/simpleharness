@@ -8,12 +8,14 @@ use std::process::{Command, Stdio};
 use futures_util::future::join_all;
 use simpleharness_core::worktrees::WorktreeError;
 use simpleharness_core::worktrees::git::GitError;
+#[cfg(windows)]
 use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Obstacle, Stand, Unfiltered, Worktrees as Possible};
 
 use super::possible;
-use crate::support::project::junction;
+use crate::support::files::junction;
 use crate::support::repository::{Desk, commit, git, git_says, top, write};
+#[cfg(windows)]
 use crate::support::share::{LEADS, Share};
 
 const HOOKS: [&str; 6] = [
@@ -184,6 +186,7 @@ async fn worktree_says_which_files_a_filter_has_not_made() {
   assert_eq!(desk.contents(row.id).await.unfiltered, files(1));
 }
 
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_goes_to_no_share_that_a_repository_names() {
   let mut share = Share::open().await;
@@ -316,6 +319,7 @@ fn enter(folder: &Path, entries: &str) {
 }
 
 /// Git asks each folder with a `.git` in it what it is at, whatever it was told to leave out.
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_does_not_go_where_a_submodule_leads() {
   let mut share = Share::open().await;
@@ -368,6 +372,7 @@ async fn worktree_does_not_go_where_a_submodule_leads() {
 }
 
 /// Git looks into these whatever it was told to leave out, so nobody asks it.
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_does_not_go_where_an_ignored_folder_leads() {
   let mut share = Share::open().await;
@@ -414,6 +419,7 @@ async fn worktree_does_not_go_where_an_ignored_folder_leads() {
 }
 
 /// A junction that goes round stands for a link to a share, as above.
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_does_not_go_where_a_link_leads() {
   let mut share = Share::open().await;
@@ -449,6 +455,7 @@ async fn worktree_does_not_go_where_a_link_leads() {
 }
 
 /// What cannot be read here exactly, git still can.
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_does_not_pass_over_what_it_cannot_read() {
   let mut share = Share::open().await;
@@ -650,6 +657,7 @@ async fn worktree_does_not_begin_at_a_commit_with_a_name_that_no_file_can_have()
   }
 }
 
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_looks_for_no_file_that_the_index_has_elsewhere() {
   let mut share = Share::open().await;
@@ -728,6 +736,7 @@ async fn worktree_can_have_two_names_that_are_one_file_on_windows() {
 }
 
 /// Git takes a folder in which `.git` is damaged for a repository itself, if it looks like one.
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_takes_no_repository_that_it_has_not_looked_through() {
   let mut share = Share::open().await;
@@ -752,6 +761,7 @@ async fn worktree_takes_no_repository_that_it_has_not_looked_through() {
   }
 }
 
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_with_a_link_to_a_share_does_not_go_there() {
   let desk = Desk::new().await;

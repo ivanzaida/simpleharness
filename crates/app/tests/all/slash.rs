@@ -13,6 +13,7 @@ use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::REDO;
 
 use crate::message_box::{both, has, reads_slowly};
 use crate::naming::finds_what_is_drawn;
@@ -479,7 +480,7 @@ fn slash_name_written_over_a_picked_one_is_ours() {
       screen.shows("Plan first")
     };
     assert!(!goes("Ctrl+Z", "/plan "), "{how}: that was picked");
-    assert!(goes("Ctrl+Y", "/plan a bridge"), "{how}: and that was not");
+    assert!(goes(REDO, "/plan a bridge"), "{how}: and that was not");
     assert!(!goes("Ctrl+Z", "/plan "), "{how}");
     screen.key("Ctrl+End");
     writes(&mut screen, "to the island");
@@ -519,7 +520,7 @@ fn slash_skill_is_still_picked_after_undo_and_redo() {
   screen.settle();
   assert_eq!(screen.value(TEXT), "/plan");
   assert!(screen.shows("Plan first"), "that was written by hand");
-  screen.key("Ctrl+Y");
+  screen.key(REDO);
   screen.settle();
   assert_eq!(screen.value(TEXT), "/plan ");
   assert!(!screen.shows("Plan first"));

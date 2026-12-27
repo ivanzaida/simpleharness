@@ -858,6 +858,7 @@ async fn live_codex_goes_on_with_another_model() {
   }
 }
 
+#[cfg(windows)]
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_does_not_look_where_the_project_leads() {

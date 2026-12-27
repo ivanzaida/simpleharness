@@ -22,8 +22,9 @@ use simpleharness_link::commands::Whose;
 use simpleharness_link::scripts::{NotNamed, Script};
 use tempfile::TempDir;
 
+use crate::support::files::junction;
 use crate::support::no_chat;
-use crate::support::project::{Project, call, junction, succeeds};
+use crate::support::project::{Project, call, succeeds};
 
 const ALL_MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
 const NORMAL: &str = "chat: 'read', project: { read: ['docs/**', '*.toml', 'notes/**'], write: ['CHANGELOG.md', 'notes/**'], \

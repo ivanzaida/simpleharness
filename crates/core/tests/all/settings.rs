@@ -3,7 +3,6 @@ use std::env;
 use std::fs;
 use std::io;
 use std::ops::Range;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -33,9 +32,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::codex::Fake;
 use crate::sign_in::{World, signed_in};
+use crate::support::files::{junction, nobody_opens};
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say, serve};
-use crate::support::project::junction;
 use crate::support::turn;
 
 #[derive(Default)]
@@ -1116,12 +1115,11 @@ async fn settings_give_an_account_its_own_folder_and_take_only_that_away() {
   desk.change(Change::RemoveAccount("codex".into())).await;
   assert!(folder.join(".credentials.json").exists());
 
-  let mut in_use = fs::OpenOptions::new();
-  let in_use = in_use.read(true).share_mode(0).open(folder.join(".credentials.json"));
+  let in_use = nobody_opens(&folder.join(".credentials.json"));
   desk.change(Change::RemoveAccount(id.clone())).await;
   assert!(desk.settings.now().account(&id).is_none());
   assert!(folder.exists());
-  drop(in_use.unwrap());
+  drop(in_use);
   desk.again().await;
   assert!(!folder.exists());
   assert!(desk.own_folder(&codex).is_dir());

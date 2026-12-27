@@ -1,10 +1,17 @@
 use std::process::ExitCode;
 
-use jiff::ZonedDateTime;
-use simpleharness_core::work::notices::windows::WindowsNotices;
-use simpleharness_core::work::notices::{Notice, Notifier};
-
+#[cfg(not(windows))]
 fn main() -> ExitCode {
+  eprintln!("There are no notices on this system yet.");
+  ExitCode::FAILURE
+}
+
+#[cfg(windows)]
+fn main() -> ExitCode {
+  use jiff::ZonedDateTime;
+  use simpleharness_core::work::notices::windows::WindowsNotices;
+  use simpleharness_core::work::notices::{Notice, Notifier};
+
   let mut given = std::env::args().skip(1);
   let chat = given.next().and_then(|chat| chat.parse().ok());
   let (Some(chat), away) = (chat, given.next()) else {

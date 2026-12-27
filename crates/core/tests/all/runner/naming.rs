@@ -11,8 +11,10 @@ use tokio::time::sleep;
 
 use super::near::{Near, near};
 use super::screen::{Screen, is_a_sentence, soon};
+#[cfg(windows)]
 use crate::paths::raw_junction;
-use crate::support::project::junction;
+use crate::support::files::junction;
+#[cfg(windows)]
 use crate::support::share::Share;
 
 struct Naming {
@@ -164,12 +166,17 @@ fn runner_follows_no_link_when_it_finds_files() {
     write(&near.folder, &["app/src/csv.rs", "outside/csv.rs"]);
     junction(&app.join("circle"), &app);
     junction(&app.join("out"), &near.folder.join("outside"));
-    let mut share = Share::open().await;
     let away = app.join("away");
+    #[cfg(not(windows))]
+    junction(&away, &near.folder.join("gone"));
+    #[cfg(windows)]
+    let mut share = Share::open().await;
+    #[cfg(windows)]
     raw_junction(away.to_str().unwrap(), &format!(r"\??\UNC\{}\git", &share.path[2..]));
     let naming = Naming::new(near, "app").await;
     assert_eq!(naming.found("csv", &[]).await, ["src/csv.rs"]);
     assert_eq!(naming.found("", &[]).await, ["away/", "circle/", "out/", "src/"]);
+    #[cfg(windows)]
     assert_eq!(share.came(), [""; 0]);
   });
 }

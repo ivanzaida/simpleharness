@@ -1,5 +1,4 @@
 use std::fs::{self, File};
-use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -10,8 +9,11 @@ use simpleharness_core::tools::path::plain;
 use simpleharness_core::tools::search::Search;
 use simpleharness_core::tools::write_file::WriteFile;
 
+#[cfg(windows)]
 use crate::paths::raw_junction;
-use crate::support::project::{Project, junction, refused, succeeds};
+use crate::support::files::junction;
+use crate::support::project::{Project, refused, succeeds};
+#[cfg(windows)]
 use crate::support::share::Share;
 
 fn project(files: &[&str]) -> Project {
@@ -265,6 +267,7 @@ async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
   }
 }
 
+#[cfg(windows)]
 async fn look_everywhere(project: &Project) -> Vec<Vec<String>> {
   let mut found = Vec::new();
   for path in [".", "src"] {
@@ -280,6 +283,7 @@ async fn look_everywhere(project: &Project) -> Vec<Vec<String>> {
 }
 
 /// Windows sends the person's sign-in to a server as soon as a path on it is opened.
+#[cfg(windows)]
 #[tokio::test]
 async fn list_files_and_search_do_not_look_at_a_share_that_a_git_file_names() {
   let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
@@ -314,6 +318,7 @@ async fn list_files_and_search_do_not_look_at_a_share_that_a_git_file_names() {
 }
 
 /// A junction would not do, for Windows 11 follows none to a share.
+#[cfg(windows)]
 #[tokio::test]
 async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
   let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search)]);
@@ -331,9 +336,9 @@ async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
       let is_file = target != "git";
       let target = format!(r"{}\{target}", share.path);
       match if is_file {
-        symlink_file(&target, &link)
+        link_to_file(&link, target.as_ref())
       } else {
-        symlink_dir(&target, &link)
+        link_to_folder(&link, target.as_ref())
       } {
         // ERROR_PRIVILEGE_NOT_HELD
         Err(error) if error.raw_os_error() == Some(1314) => {
@@ -355,6 +360,7 @@ async fn list_files_and_search_do_not_follow_what_git_reads_to_a_share() {
 }
 
 /// Whoever only looks where the link leads finds nothing there, and then the rules around `sub` would count.
+#[cfg(windows)]
 #[tokio::test]
 async fn list_files_does_not_look_where_a_git_link_leads() {
   let project = project(&[".git/HEAD", "a.log", "sub/a.log"]);

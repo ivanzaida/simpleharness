@@ -13,6 +13,7 @@ use simpleharness_link::project::Named;
 use simpleharness_ui::command_menu::{Command, Ends, Group, Heading, Offers, Takes};
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::message_box::{Commands, Counts, Edit, Edits, How, MessageBox, Press, Slash, State};
+use simpleharness_ui::screen::REDO;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::words::slash;
@@ -518,7 +519,7 @@ fn command_menu_takes_back_a_choice_at_once() {
   assert!(!is_open(&screen));
   screen.hold_still();
   assert_eq!(painted_in(&screen, Shade::Link), 0, "half a name is none");
-  screen.key("Ctrl+Y");
+  screen.key(REDO);
   assert_eq!(writes.written(), "/release ");
   screen.hold_still();
   assert_eq!(painted_in(&screen, Shade::Link), 8);
@@ -575,7 +576,7 @@ fn command_menu_tells_what_each_edit_has_touched() {
   };
   is(&mut writes_over, "/release", 0..14, false);
   is(&mut |own| own.write(" x"), "/release x", 8..8, true);
-  for (key, after) in [("Ctrl+Z", "/release its!!"), ("Ctrl+Y", "/release x")] {
+  for (key, after) in [("Ctrl+Z", "/release its!!"), (REDO, "/release x")] {
     let edit = edits(&mut |own| own.key(key), &mut screen);
     assert_eq!(
       edit,

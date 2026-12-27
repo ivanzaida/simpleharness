@@ -1,11 +1,13 @@
 //! Whoever sits at the computer must see no box, also not when a test fails. So nothing breaks here before the runner has
 //! made sure that Windows shows none.
 
+#[cfg(windows)]
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+#[cfg(windows)]
 use serde_json::json;
 use simpleharness_core::agent::{Agent, Browser};
 use simpleharness_core::browser;
@@ -13,10 +15,15 @@ use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::work::Means;
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, What};
+use simpleharness_link::chat::ChatId;
+#[cfg(windows)]
+use simpleharness_link::chat::What;
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, Step};
+use simpleharness_link::turn::Ended;
+#[cfg(windows)]
+use simpleharness_link::turn::Step;
 
+#[cfg(windows)]
 use super::programs::RUNNER;
 use super::project;
 use super::screen::{Screen, say, soon};
@@ -32,6 +39,7 @@ pub fn means(version: usize, folder: &Path) -> Option<Means> {
     return None;
   }
   // Otherwise it has what whoever runs the tests has set.
+  #[cfg(windows)]
   SetErrorMode(0);
   let mut means = super::means(Arc::new(Breaking {
     crashes: version == CRASHES,
@@ -65,12 +73,20 @@ impl Agents for Breaking {
   }
 }
 
+/// macOS shows one only for an app with windows of its own.
+#[cfg(not(windows))]
+fn shows_no_box() -> bool {
+  true
+}
+
+#[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
   safe fn GetErrorMode() -> u32;
   safe fn SetErrorMode(mode: u32) -> u32;
 }
 
+#[cfg(windows)]
 fn shows_no_box() -> bool {
   const SEM_FAILCRITICALERRORS: u32 = 1;
   const SEM_NOGPFAULTERRORBOX: u32 = 2;
@@ -88,6 +104,7 @@ async fn up(stage: &Stage, version: usize, model: &Model) -> (Screen, ChatId, St
   (screen, chat, account)
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn runner_shows_no_box_for_programs_that_are_none() {
   let calls = [
@@ -121,6 +138,7 @@ async fn runner_shows_no_box_for_programs_that_are_none() {
   );
 }
 
+#[cfg(windows)]
 fn without_a_library(mut program: Vec<u8>) -> Vec<u8> {
   let name = b"kernel32.dll\0";
   let mut found = 0;

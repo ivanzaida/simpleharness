@@ -505,12 +505,10 @@ fn is_there(shown: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-  use std::fs::OpenOptions;
-  use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-
-  use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+  use std::fs;
 
   use super::*;
+  use crate::test_files::{junction, made_and_written, nobody_changes};
   use crate::tools::path::Workspace;
 
   struct Halfway {
@@ -606,14 +604,6 @@ mod tests {
 
   const CHANGED: &str = "has changed since you read it. Read it again, then edit it.";
 
-  fn junction(link: &Path, target: &Path) {
-    let made = std::process::Command::new("cmd")
-      .args(["/c", "mklink", "/J"])
-      .args([link, target])
-      .output();
-    assert!(made.unwrap().status.success());
-  }
-
   #[test]
   fn change_does_all_of_them() {
     let halfway = Halfway::new();
@@ -641,10 +631,7 @@ mod tests {
   #[test]
   fn change_undoes_what_was_done_when_the_last_one_fails() {
     let halfway = Halfway::new();
-    let state = |path| {
-      let found = fs::metadata(halfway.path(path)).unwrap();
-      (found.creation_time(), found.last_write_time())
-    };
+    let state = |path| made_and_written(&halfway.path(path));
     let before = [state("src/a.txt"), state("src/b.txt")];
     let ready = make(&halfway.changes).unwrap();
     fs::write(halfway.path("src/d.txt"), "by a person").unwrap();
@@ -662,9 +649,7 @@ mod tests {
     let what = meant(&halfway.changes);
     let mut ready = Ready::of(&what).unwrap();
     ready.files[0].put().unwrap();
-    let mut scanner = OpenOptions::new();
-    let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
-    let held = scanner.open(halfway.path("src/a.txt")).unwrap();
+    let held = nobody_changes(&halfway.path("src/a.txt"));
     let left = ready.files[0].undo().unwrap_err();
     drop((ready, held));
     assert!(left.contains("`src/a.txt` could not be made as it was"), "{left}");
@@ -685,8 +670,7 @@ mod tests {
     let [_, old] = what.names(0);
     // The same file under its second name, which nobody can open like this while we could write into it.
     ready.files[0].old = None;
-    let mut scanner = OpenOptions::new();
-    let held = scanner.read(true).share_mode(FILE_SHARE_READ).open(&old).unwrap();
+    let held = nobody_changes(&old);
     let left = ready.files[0].undo().unwrap_err();
     drop((ready, held));
     assert!(left.contains(&format!("beside it as `{}`.", name(&old))), "{left}");
@@ -744,9 +728,7 @@ mod tests {
     let halfway = Halfway::only([0]);
     let ready = make(&halfway.changes).unwrap();
     let new = ready.files[0].new.as_ref().unwrap().to_path_buf();
-    let mut scanner = OpenOptions::new();
-    let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
-    let held = scanner.open(&new).unwrap();
+    let held = nobody_changes(&new);
     let refusal = ready.put().unwrap_err();
     assert!(refusal.contains(&name(&new)), "{refusal}");
     drop(held);
@@ -768,6 +750,7 @@ mod tests {
     }
   }
 
+  #[cfg(windows)]
   #[test]
   fn change_keeps_others_from_saving_between_the_look_and_the_move() {
     let halfway = Halfway::only([0, 1]);
@@ -779,6 +762,21 @@ mod tests {
     assert_eq!(fs::read_to_string(halfway.path("src/a.txt")).unwrap(), "1");
     assert!(!halfway.path("src/b.txt").exists());
     fs::write(halfway.path("src/a.txt"), "saved by a person").unwrap();
+  }
+
+  /// Where nobody can be kept from saving, that is seen before anything moves.
+  #[cfg(not(windows))]
+  #[test]
+  fn change_sees_what_others_saved_between_the_look_and_the_move() {
+    for number in [0, 1] {
+      let halfway = Halfway::only([number]);
+      let file = &halfway.changes[0].place.full;
+      let ready = make(&halfway.changes).unwrap();
+      fs::write(file, "saved by a person").unwrap();
+      assert!(ready.put().unwrap_err().contains(CHANGED));
+      assert_eq!(fs::read_to_string(file).unwrap(), "saved by a person");
+      assert_eq!(halfway.files().len(), 3);
+    }
   }
 
   #[test]
@@ -826,6 +824,7 @@ mod tests {
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
   }
 
+  #[cfg(windows)]
   #[test]
   fn change_keeps_the_folders_where_they_are_until_it_is_made() {
     for number in 0..4 {

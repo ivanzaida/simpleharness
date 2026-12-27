@@ -518,6 +518,7 @@ mod tests {
   use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
   use super::*;
+  use crate::test_files::nobody_changes;
 
   #[test]
   fn web_browser_removes_only_profiles_that_nobody_uses() {
@@ -525,17 +526,11 @@ mod tests {
     let make = |name: &str, old: bool| {
       let folder = place.path().join(name);
       fs::create_dir(&folder).unwrap();
-      let file = File::create(folder.join("held")).unwrap();
+      let file = hold(&folder).unwrap();
       if old {
-        // Windows opens a folder only with this flag.
-        use std::os::windows::fs::OpenOptionsExt;
-        const BACKUP_SEMANTICS: u32 = 0x0200_0000;
-        let open = File::options()
-          .write(true)
-          .custom_flags(BACKUP_SEMANTICS)
-          .open(&folder)
+        open_folder(&folder)
+          .set_modified(SystemTime::now() - 2 * LEFT_OVER)
           .unwrap();
-        open.set_modified(SystemTime::now() - 2 * LEFT_OVER).unwrap();
       }
       file
     };
@@ -560,20 +555,28 @@ mod tests {
     drop(used);
   }
 
+  #[cfg(windows)]
+  fn open_folder(folder: &Path) -> File {
+    use std::os::windows::fs::OpenOptionsExt;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let mut open = File::options();
+    open.write(true).custom_flags(BACKUP_SEMANTICS).open(folder).unwrap()
+  }
+
+  #[cfg(not(windows))]
+  fn open_folder(folder: &Path) -> File {
+    File::open(folder).unwrap()
+  }
+
   #[tokio::test]
   async fn web_browser_removes_its_folder_also_if_that_is_let_go_late() {
     const LATER_THAN_AT_THE_END: Duration = Duration::from_secs(5);
     let place = tempfile::tempdir().unwrap();
     let profile = || {
-      use std::os::windows::fs::OpenOptionsExt;
       let profile = Profile::new(place.path()).unwrap();
-      let alone = File::options()
-        .write(true)
-        .create_new(true)
-        .share_mode(0)
-        .open(profile.path.join("cookies"))
-        .unwrap();
-      (profile.path.clone(), profile, alone)
+      let cookies = profile.path.join("cookies");
+      fs::write(&cookies, "").unwrap();
+      (profile.path.clone(), profile, nobody_changes(&cookies))
     };
     let (its_path, late, let_go_late) = profile();
     let runs = CancellationToken::new();

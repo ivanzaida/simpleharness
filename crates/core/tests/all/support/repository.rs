@@ -246,3 +246,11 @@ pub async fn is_there(file: &Path) {
     .await
     .expect("git was not asked for it");
 }
+
+pub fn git_init(folder: &Path) {
+  let git = Command::new("git")
+    .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
+    .current_dir(folder)
+    .status();
+  assert!(git.unwrap().success());
+}

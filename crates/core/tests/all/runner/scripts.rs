@@ -19,7 +19,7 @@ use super::near::{Near, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Seats, Set, set};
 use super::{means, project};
-use crate::support::project::junction;
+use crate::support::files::junction;
 
 const COMMANDS: &str = ".simpleharness/commands";
 

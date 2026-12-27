@@ -115,6 +115,7 @@ fn cursor(pressed: Option<&str>, control: &Control) -> CursorIcon {
   let of_an_open_picture = [
     "\u{e10a}",
     "\u{e06e} # of # \u{e06f} \u{e1b2}",
+    "\u{e1b2}",
     "\u{e1c0} This picture can’t be shown",
   ];
   let only_keeps_the_press_from_what_is_around_it =

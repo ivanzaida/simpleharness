@@ -1,13 +1,14 @@
 use std::fs;
 use std::iter;
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
+
+use super::repository::git_init;
 
 /// `git` follows those within `.git`. For the other two it does not go to another computer, but Claude Code 2.1.312 did.
 pub const LEADS: [(&str, &str); 5] = [
@@ -17,14 +18,6 @@ pub const LEADS: [(&str, &str); 5] = [
   (".git/commondir", "{git}\n"),
   (".git/objects/info/alternates", "{git}/objects\n"),
 ];
-
-pub fn git_init(folder: &Path) {
-  let git = Command::new("git")
-    .args(["init", "--quiet", "--initial-branch=name-of-the-branch"])
-    .current_dir(folder)
-    .status();
-  assert!(git.unwrap().success());
-}
 
 /// A pipe is reached over the network like a file, and knows whether anybody came.
 pub struct Share {

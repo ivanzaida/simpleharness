@@ -3,14 +3,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::events::{HistoryEvent, NavigationCommand, NavigationSource};
 use lurq::components::Column;
-use simpleharness_ui::keys::Listening;
+use simpleharness_ui::keys::{BACK, FORWARD, Listening};
 
 use crate::desk::Desk;
 use crate::place::{Dialog, Page, Pane, Place};
 
 pub const NEW_CHAT: &str = "Ctrl+N";
 pub const SEARCH: &str = "Ctrl+K";
-const STEPS: [&str; 4] = ["Alt+Left", "Alt+Right", "BrowserBack", "BrowserForward"];
+const STEPS: [&str; 4] = [BACK, FORWARD, "BrowserBack", "BrowserForward"];
 
 pub struct Shortcuts {
   is_for_the_page: Arc<AtomicBool>,

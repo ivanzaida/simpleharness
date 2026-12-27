@@ -14,6 +14,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{icon_button, input, plain, quiet};
 use simpleharness_ui::dialog::dialog;
 use simpleharness_ui::dialogs::{Dialog, Dialogs, Opened};
+use simpleharness_ui::screen::CORNERS;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
 use simpleharness_ui::title_bar::{WindowButton, WindowButtons};
@@ -358,13 +359,13 @@ fn in_the_colour_of_the_line_at_the_edge(screen: &Screen<Asks>, theme: Theme) ->
 fn window_has_one_line_that_goes_round_its_corners() {
   for theme in [Theme::Dark, Theme::Light] {
     let mut lined = Lined::new(theme, true);
-    assert_eq!(lined.corners(theme), Some(8.0));
+    assert_eq!(lined.corners(theme), Some(CORNERS));
     lined.screen.window().set_rounded_corners(false);
     lined.screen.settle();
     assert_eq!(lined.corners(theme), Some(0.0));
     lined.screen.window().set_rounded_corners(true);
     lined.screen.settle();
-    assert_eq!(lined.corners(theme), Some(8.0));
+    assert_eq!(lined.corners(theme), Some(CORNERS));
   }
 }
 
@@ -382,7 +383,7 @@ fn window_has_its_line_over_what_dims_it() {
     .iter()
     .position(|quad| quad.border.is_some() && quad.width == BARE.0 as f32);
   assert!(line > quads.iter().rposition(is_scrim), "{line:?}");
-  assert_eq!(lined.corners(Theme::Dark), Some(8.0));
+  assert_eq!(lined.corners(Theme::Dark), Some(CORNERS));
 }
 
 #[test]
@@ -402,7 +403,7 @@ fn window_leaves_every_press_to_what_is_below_its_line() {
 
   // As in one that fills the screen, but with the line, which is gone there.
   let mut lined = Lined::new(Theme::Dark, false);
-  assert_eq!(lined.corners(Theme::Dark), Some(8.0));
+  assert_eq!(lined.corners(Theme::Dark), Some(CORNERS));
   assert!(!lined.screen.click_drags((right, 0.5)));
   assert_eq!(*lined.pressed.lock().unwrap(), [WindowButton::Close]);
 }

@@ -107,6 +107,14 @@ pub fn is_volume_in_a_folder(folder: &Path) -> bool {
   folder == Path::new("/Volumes") || mounted().iter().any(is_it)
 }
 
+/// The folder that is gone when the disk is not there.
+pub fn disk_of(path: &Path) -> &Path {
+  let volumes = Path::new("/Volumes");
+  let mut around = path.ancestors();
+  let volume = around.find(|folder| folder.parent() == Some(volumes));
+  volume.unwrap_or(Path::new("/"))
+}
+
 /// Also a folder that brings such a disk as soon as somebody looks at it.
 pub fn is_on_the_network(full: &Path) -> bool {
   let around = mounted().into_iter().filter(|disk| below(full, &disk.at).is_some());

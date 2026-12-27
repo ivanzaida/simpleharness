@@ -34,3 +34,11 @@ pub mod times;
 pub mod tools;
 pub mod work;
 pub mod worktrees;
+
+#[cfg(test)]
+#[path = "../tests/all/support/files.rs"]
+mod test_files;
+
+#[cfg(test)]
+#[path = "../tests/all/support/port.rs"]
+mod test_port;

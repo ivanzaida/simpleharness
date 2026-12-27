@@ -15,8 +15,9 @@ use tempfile::TempDir;
 use tracing::field::{Field, Visit};
 use tracing::span;
 
+use crate::support::files::junction;
 use crate::support::no_chat;
-use crate::support::project::{Project, call, junction, refused, succeeds};
+use crate::support::project::{Project, call, refused, succeeds};
 
 struct Place(TempDir);
 

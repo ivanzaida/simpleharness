@@ -1,10 +1,7 @@
-use std::ffi::c_void;
-use std::fs::{self, OpenOptions};
-use std::os::windows::fs::{OpenOptionsExt, symlink_dir, symlink_file};
-use std::os::windows::io::AsRawHandle;
+use std::fs;
 use std::path::Path;
+#[cfg(windows)]
 use std::process::Command;
-use std::ptr;
 
 use serde_json::{Value, json};
 use simpleharness_core::tools::approval::Mode;
@@ -13,7 +10,8 @@ use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::told;
 
 use crate::approval::Chat;
-use crate::support::project::{Project, junction, refused, succeeds};
+use crate::support::files::{junction, link_to_file, link_to_folder, native};
+use crate::support::project::{Project, refused, succeeds};
 
 const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
@@ -312,6 +310,7 @@ async fn path_in_a_trusted_folder_is_like_one_in_the_project() {
 }
 
 /// Had anybody looked at the share, the answer would be another one.
+#[cfg(windows)]
 #[tokio::test]
 async fn path_through_a_link_to_a_network_share_is_refused_without_following_it() {
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
@@ -337,6 +336,7 @@ async fn path_through_a_link_to_a_network_share_is_refused_without_following_it(
   }
 }
 
+#[cfg(windows)]
 #[test]
 fn path_through_a_disk_that_is_a_folder_is_followed() {
   let project = Project::new();
@@ -359,7 +359,14 @@ fn path_through_a_disk_that_is_a_folder_is_followed() {
 }
 
 /// Windows' own `mklink /J` makes none to a share, and looks at its target.
+#[cfg(windows)]
 pub fn raw_junction(link: &str, target: &str) {
+  use std::ffi::c_void;
+  use std::fs::OpenOptions;
+  use std::os::windows::fs::OpenOptionsExt;
+  use std::os::windows::io::AsRawHandle;
+  use std::ptr;
+
   #[link(name = "kernel32")]
   unsafe extern "system" {
     fn DeviceIoControl(
@@ -516,7 +523,7 @@ async fn path_through_a_symbolic_link_is_followed() {
   let project = Project::with(&[("src/a.txt", "one\n")]);
   let secret = project.folder.path().join("secret.txt");
   fs::write(&secret, "secret\n").unwrap();
-  match symlink_file(&secret, project.path("secret.txt")) {
+  match link_to_file(&project.path("secret.txt"), &secret) {
     // ERROR_PRIVILEGE_NOT_HELD
     Err(error) if error.raw_os_error() == Some(1314) => {
       eprintln!("skipped: Windows does not let this account make symbolic links");
@@ -524,11 +531,9 @@ async fn path_through_a_symbolic_link_is_followed() {
     }
     made => made.unwrap(),
   }
-  symlink_dir(project.folder.path(), project.path("up")).unwrap();
-  symlink_file(project.folder.path().join("gone.txt"), project.path("gone.txt")).unwrap();
-  symlink_file("src/a.txt".replace('/', "\\"), project.path("inside.txt")).unwrap();
-  let share = secret.to_str().unwrap().replacen(":\\", "$\\", 1);
-  symlink_file(format!(r"\\localhost\{share}"), project.path("share.txt")).unwrap();
+  link_to_folder(&project.path("up"), project.folder.path()).unwrap();
+  link_to_file(&project.path("gone.txt"), &project.folder.path().join("gone.txt")).unwrap();
+  link_to_file(&project.path("inside.txt"), native("src/a.txt").as_ref()).unwrap();
   let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   let real = path::plain(&secret.canonicalize().unwrap());
   for path in ["secret.txt", "up/secret.txt"] {
@@ -538,7 +543,11 @@ async fn path_through_a_symbolic_link_is_followed() {
   assert!(workspace.find("up/none.txt").unwrap().outside);
   assert!(workspace.find("gone.txt").unwrap().outside);
   refused(project.read("gone.txt").await, "There is no file");
-  refused(project.read("share.txt").await, "is on a network share");
+  if cfg!(windows) {
+    let share = secret.to_str().unwrap().replacen(":\\", "$\\", 1);
+    link_to_file(&project.path("share.txt"), format!(r"\\localhost\{share}").as_ref()).unwrap();
+    refused(project.read("share.txt").await, "is on a network share");
+  }
 
   project.change("inside.txt", "one", "1").await;
   assert_eq!(project.on_disk("src/a.txt"), "1\n");
@@ -546,6 +555,7 @@ async fn path_through_a_symbolic_link_is_followed() {
   assert_eq!(project.changes()[0].path, "src/a.txt");
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn path_with_short_names_is_the_long_one() {
   let project = Project::new();

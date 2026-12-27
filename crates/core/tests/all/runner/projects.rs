@@ -25,8 +25,8 @@ use super::ends::{A_MOMENT, ends_of_helpers, running};
 use super::near::{asks, near, until};
 use super::screen::{Screen, is_a_sentence, say, with};
 use super::{waits_for, writes};
+use crate::support::files::junction;
 use crate::support::model::Say;
-use crate::support::project::junction;
 
 #[derive(Default)]
 struct HeldAgents {

@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::windows::fs::symlink_dir;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -25,9 +24,12 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+#[cfg(windows)]
 use crate::paths::raw_junction;
+use crate::support::files::{junction, whole};
 use crate::support::no_chat;
-use crate::support::project::{call, edit, junction, refused, succeeds};
+use crate::support::project::{call, edit, refused, succeeds};
+#[cfg(windows)]
 use crate::support::share::Share;
 
 const YES: Decision = Decision::Allow { offer: None };
@@ -86,8 +88,7 @@ impl Chat {
   }
 
   pub fn path(&self, path: &str) -> String {
-    let real = self.folder.path().canonicalize().unwrap().join(path);
-    real.to_str().unwrap().trim_start_matches(r"\\?\").replace('/', "\\")
+    whole(self.folder.path(), path)
   }
 
   pub fn on_disk(&self, path: &str) -> String {
@@ -1078,6 +1079,7 @@ async fn approval_is_asked_for_what_makes_a_folder_a_repository() {
   }
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn approval_is_asked_for_without_following_a_link_in_a_repository() {
   let mut share = Share::open().await;
@@ -1096,7 +1098,7 @@ async fn approval_is_asked_for_without_following_a_link_in_a_repository() {
   }
   // Windows 11 follows no junction to a share, so only these would show that somebody goes there.
   for (link, path) in links {
-    match symlink_dir(format!(r"{}\git", share.path), app.join(link)) {
+    match link_to_folder(&app.join(link), format!(r"{}\git", share.path).as_ref()) {
       // ERROR_PRIVILEGE_NOT_HELD
       Err(error) if error.raw_os_error() == Some(1314) => {
         eprintln!("skipped: Windows does not let this account make symbolic links");

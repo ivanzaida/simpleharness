@@ -11,6 +11,7 @@ use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::possible;
+use crate::support::files::nobody_changes;
 use crate::support::repository::{Desk, commit, git, is_there, stand_in, top, waits_for_ever, write};
 
 const LONG: Duration = Duration::from_secs(60);
@@ -228,10 +229,9 @@ async fn worktree_that_cannot_be_taken_back_now_goes_with_the_next_start() {
   let making = desk.makes(id, "One", chat);
   let hold = async {
     is_there(&held).await;
-    std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 1).open(&held)
+    nobody_changes(&held)
   };
   let (made, open) = tokio::join!(making, hold);
-  let open = open.unwrap();
   assert!(made.is_err());
   assert_eq!(desk.row(id).await.stage, Stage::Wanted);
   drop(open);

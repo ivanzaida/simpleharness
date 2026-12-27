@@ -58,7 +58,7 @@ mod tests {
   use reqwest::dns::{Name, Resolve, Resolving};
   use reqwest::{Certificate, Client, ClientBuilder};
   use tokio::io::{AsyncReadExt, AsyncWriteExt};
-  use tokio::net::{TcpListener, TcpSocket, TcpStream};
+  use tokio::net::{TcpListener, TcpStream};
   use tokio_util::task::AbortOnDropHandle;
 
   use super::*;
@@ -94,9 +94,8 @@ mod tests {
 
   #[tokio::test]
   async fn reach_says_in_our_words_why_nobody_was_reached() {
-    let port = TcpSocket::new_v4().unwrap();
-    port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let nobody = format!("http://{}", port.local_addr().unwrap());
+    let port = crate::test_port::Refusing::new();
+    let nobody = format!("http://127.0.0.1:{}", port.number());
     assert_eq!(fails(Client::builder(), &nobody).await, "nobody answers there");
 
     let client = Client::builder().dns_resolver(Arc::new(Nowhere));

@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::mem;
-use std::os::windows::fs::symlink_file;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,8 +38,9 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use crate::support::files::{junction, link_to_file};
 use crate::support::no_chat;
-use crate::support::project::{call, edit, junction, refused, succeeds};
+use crate::support::project::{call, edit, refused, succeeds};
 
 const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
@@ -82,8 +82,7 @@ impl Chat {
       fs::create_dir_all(path.parent().unwrap()).unwrap();
       fs::write(path, contents).unwrap();
     }
-    // `mklink` takes no `/`.
-    junction(&folder.path().join(r"app\link"), &folder.path().join("other"));
+    junction(&folder.path().join("app/link"), &folder.path().join("other"));
 
     let (asks, questions) = Questions::new();
     let desk = Desk::open(Setup {
@@ -722,7 +721,7 @@ async fn together_skills_and_rules_come_from_a_folder_once_it_is_trusted() {
   assert_eq!(chat.runs("read_file", steps).await, "1\tTag it.\n");
 
   let agents = chat.folder.path().join("app/AGENTS.md");
-  if symlink_file(chat.path("other/rules.md"), &agents).is_ok() {
+  if link_to_file(&agents, chat.path("other/rules.md").as_ref()).is_ok() {
     let rules = "Rules for all projects.\n</file>";
     assert!(chat.begin_turn(vec![chat.path("other").into()]).contains(rules));
     assert!(!chat.begin_turn(Vec::new()).contains(rules));

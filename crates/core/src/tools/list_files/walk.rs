@@ -355,6 +355,7 @@ fn brackets(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::test_files::native;
 
   fn start(folder: &Path) -> Start {
     let place = Workspace::open(folder, &[], None).unwrap().find(".").unwrap();
@@ -405,7 +406,7 @@ mod tests {
     let start = start(folder.path());
     let means = |pattern: &str, path: &str| {
       let files = Files::matching(pattern).unwrap();
-      files.contain(&start, &start.place.full.join(path))
+      files.contain(&start, &start.place.full.join(native(path)))
     };
     for (pattern, path) in [
       ("*.rs", "a.rs"),
@@ -500,7 +501,7 @@ mod tests {
   fn list_files_shows_a_path_outside_whole() {
     let folder = tempfile::tempdir().unwrap();
     let mut start = start(folder.path());
-    let file = start.place.full.join(r"src\a.rs");
+    let file = start.place.full.join("src").join("a.rs");
     assert_eq!(start.below(file.clone()).shown, "src/a.rs");
     start.place.shown = plain(&start.place.full);
     assert_eq!(start.below(file.clone()).shown, plain(&file));

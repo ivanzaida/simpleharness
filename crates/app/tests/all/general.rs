@@ -15,6 +15,7 @@ use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Notify, Project, Theme};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
+use simpleharness_ui::keys::{BACK, FORWARD};
 use simpleharness_ui::presses::DOUBLE;
 
 use crate::agents::{fails, not_installed, signed_out, stands};
@@ -990,9 +991,9 @@ fn general_page_that_is_opened_has_the_focus_in_the_sidebar() {
   };
   screen.key("Ctrl+,");
   has_focus(&mut screen, "settings-general");
-  screen.key("Alt+Left");
+  screen.key(BACK);
   has_focus(&mut screen, "message-text");
-  screen.key("Alt+Right");
+  screen.key(FORWARD);
   has_focus(&mut screen, "settings-general");
   screen.key("Shift+Tab");
   screen.key("Enter");
@@ -1001,7 +1002,7 @@ fn general_page_that_is_opened_has_the_focus_in_the_sidebar() {
   tabs_to(&mut screen, "sidebar-settings");
   screen.key("Enter");
   has_focus(&mut screen, "settings-general");
-  screen.key("Alt+Left");
+  screen.key(BACK);
   has_focus(&mut screen, "message-text");
 
   tabs_to(&mut screen, &format!("project-{PHOTO_SORTER}-more"));
@@ -1026,11 +1027,11 @@ fn general_page_keeps_the_focus_where_no_step_is_taken() {
     assert_eq!(screen.focus().as_deref(), Some(id), "{key}");
   };
   tabs_to(&mut screen, "start-with");
-  stays(&mut screen, "Alt+Right", "start-with");
+  stays(&mut screen, FORWARD, "start-with");
 
   tabs_to(&mut screen, "settings-back");
   goes(&stage, &mut screen);
-  stays(&mut screen, "Alt+Left", "settings-back");
+  stays(&mut screen, BACK, "settings-back");
 }
 
 #[test]

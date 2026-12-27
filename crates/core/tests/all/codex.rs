@@ -10,6 +10,7 @@ use crate::support::mcp::StandIn;
 use crate::support::meeting::Meeting;
 use crate::support::model::{Asked, Model, Say};
 use crate::support::passes_with;
+#[cfg(windows)]
 use crate::support::share::{LEADS, Share};
 use serde_json::{Value, json};
 use simpleharness_core::agent::{AgentError, Codex, EarlierPicturesInWords, Endpoint, ToolAccess, Turn, start};

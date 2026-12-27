@@ -13,7 +13,8 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Beginning, Obstacle, Stage as Shown, Stand, Worktrees as Possible};
 
 use crate::support::door;
-use crate::support::project::{call, junction, succeeds};
+use crate::support::files::junction;
+use crate::support::project::{call, succeeds};
 use crate::support::repository::{Desk, commit, git, git_says, top, write};
 
 mod broken_off;

@@ -5,7 +5,7 @@ use simpleharness_link::scripts::{InFolder, ScriptAnswer, ToRun, Want};
 use simpleharness_link::turn::Image;
 
 use super::*;
-use crate::support::project::junction;
+use crate::support::files::junction;
 use crate::support::repository::write;
 
 const TIDY: &str = ".simpleharness/commands/tidy.js";

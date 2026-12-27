@@ -15,7 +15,9 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::keys::{BACK, FORWARD};
 use simpleharness_ui::presses::TO_SEE_IT;
+use simpleharness_ui::screen::CORNERS;
 
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, ROUTES, SEARCH};
@@ -314,8 +316,8 @@ fn frame_goes_back_and_forward_by_every_way() {
       Box::new(|screen: &mut Screen<'_>| screen.click("title-bar-forward")) as Box<dyn Fn(&mut Screen<'_>)>,
     ),
     (
-      Box::new(|screen| screen.key("Alt+Left")),
-      Box::new(|screen| screen.key("Alt+Right")),
+      Box::new(|screen| screen.key(BACK)),
+      Box::new(|screen| screen.key(FORWARD)),
     ),
     (
       Box::new(|screen| screen.key("BrowserBack")),
@@ -333,18 +335,18 @@ fn frame_goes_back_and_forward_by_every_way() {
     forward(&mut screen);
     assert_eq!(now(&screen), chat(ROUTES));
   }
-  screen.hold("Alt+Left", 3);
+  screen.hold(BACK, 3);
   assert_eq!(now(&screen), chat(PARSER), "a key that is held is one press");
 
   screen.desk.dialogs.open(Dialog::Search);
   screen.settle();
-  screen.key("Alt+Left");
+  screen.key(BACK);
   beside(&mut screen, MouseButton::Back);
   assert_eq!(now(&screen), chat(PARSER), "behind a dialog");
   screen.desk.dialogs.close_all();
   screen.settle();
   loses_the_runner(&mut screen);
-  screen.key("Alt+Left");
+  screen.key(BACK);
   beside(&mut screen, MouseButton::Back);
   screen.click("title-bar-back");
   assert_eq!(now(&screen), chat(PARSER), "without a runner");
@@ -1091,7 +1093,7 @@ fn frame_leaves_the_focus_to_the_settings_and_leads_back_after_them() {
     }
     screen.key("Ctrl+,");
     assert_eq!(focus(&mut screen), entry, "{has_chosen}");
-    screen.key("Alt+Left");
+    screen.key(BACK);
     assert_eq!(focus(&mut screen), "message-text", "{has_chosen}");
     tabs_into(&mut screen, "place-of-panes");
     screen.key("Esc");
@@ -1436,8 +1438,8 @@ fn frame_has_its_line_round_the_corners_of_the_window() {
     assert_eq!(lines.len(), 1);
     lines[0].border_radius.map_or(0.0, |radius| radius.top_left)
   };
-  assert_eq!(line(&screen), 8.0);
-  for (is_rounded, corner) in [(false, 0.0), (true, 8.0)] {
+  assert_eq!(line(&screen), CORNERS);
+  for (is_rounded, corner) in [(false, 0.0), (true, CORNERS)] {
     screen.window().set_rounded_corners(is_rounded);
     screen.settle();
     assert_eq!(line(&screen), corner);
@@ -1513,7 +1515,7 @@ fn frame_waits_for_the_first_runner() {
     assert!(!screen.is_there(id), "{id}");
   }
   let place = now(&screen);
-  for key in ["Ctrl+N", "Ctrl+K", "Ctrl+,", "Alt+Left"] {
+  for key in ["Ctrl+N", "Ctrl+K", "Ctrl+,", BACK] {
     screen.key(key);
   }
   assert_eq!(now(&screen), place);

@@ -287,7 +287,7 @@ fn runner_asks_before_a_chat_in_a_worktree_changes_the_project() {
     let chat = set.begin(Mode::Write).await;
     set.says(chat, "Inside").await;
     let made = set.worktree(chat, Stage::Made).await;
-    crate::support::project::junction(&Path::new(&made.folder).join("link"), &set.folder);
+    crate::support::files::junction(&Path::new(&made.folder).join("link"), &set.folder);
 
     set.one.say(chat, &set.account, "Outside").await;
     for file in ["one.txt", "two.txt", "three.txt"] {

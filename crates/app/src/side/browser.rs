@@ -151,10 +151,11 @@ impl Component for Browser {
     };
     let is_in = self.is_in.clone();
     // Whoever writes an address or answers a page has not looked at what waits in the chat.
+    let allows = Stroke::from("Ctrl+Enter");
     let ends = Row::new()
       .absolute_position(0.0, 0.0)
       .on_key_down(move |event: KeyboardEvent| {
-        if is_in.load(Ordering::Relaxed) && event.ctrl && event.key == "Enter" {
+        if is_in.load(Ordering::Relaxed) && allows.is(&event) {
           event.stop_propagation();
           event.prevent_default();
         }

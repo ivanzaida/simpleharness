@@ -1,15 +1,12 @@
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use futures_util::stream;
 use simpleharness_core::tools::approval::Mode;
 use tokio::net::TcpListener;
-use windows_sys::Win32::Foundation::HANDLE;
-use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SUSPEND_RESUME};
 
 use super::{Chat, answered, call, goto, html, json, serve, shown};
+use crate::support::processes::Processes;
 use crate::support::project::{refused, succeeds};
 use crate::web::Site;
 
@@ -213,32 +210,10 @@ async fn live_browser_stops_a_script_after_its_time() {
   assert!(began.elapsed() < Duration::from_secs(30));
 }
 
-async fn with_each_process(chat: &Chat, powershell_for_each: &str) -> String {
-  let folder = chat.profiles.path().to_owned();
-  let each = format!(
-    "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe'\" | \
-     ? {{ $_.CommandLine -and $_.CommandLine.Contains($env:FOLDER) }} | % {{ {powershell_for_each} }}"
-  );
-  let done = tokio::task::spawn_blocking(move || {
-    let mut shell = Command::new("powershell");
-    shell
-      .args(["-NoProfile", "-NonInteractive", "-Command", &each])
-      .env("FOLDER", folder)
-      .output()
-  });
-  String::from_utf8(done.await.unwrap().unwrap().stdout).unwrap()
-}
-
 async fn until_asked(site: &Site, path: &str) {
   while !site.asked().iter().any(|asked| asked == path) {
     tokio::time::sleep(Duration::from_millis(50)).await;
   }
-}
-
-#[link(name = "ntdll")]
-unsafe extern "system" {
-  fn NtSuspendProcess(process: HANDLE) -> i32;
-  fn NtResumeProcess(process: HANDLE) -> i32;
 }
 
 #[tokio::test]
@@ -253,25 +228,14 @@ async fn live_browser_a_computer_that_is_slow_is_not_taken_for_a_page_without_en
        show(times > 1 && times === Number(await page.evaluate(() => n.textContent)));";
   let gets_no_time = async {
     until_asked(&site, "/used").await;
-    let processes = with_each_process(&chat, "$_.ProcessId").await;
-    let processes: Vec<_> = processes
-      .lines()
-      .map(|id| {
-        // SAFETY: the call borrows nothing, and only a handle that is open gets an owner.
-        let process = unsafe { OpenProcess(PROCESS_SUSPEND_RESUME, 0, id.trim().parse().unwrap()) };
-        assert!(!process.is_null(), "{id}");
-        unsafe { OwnedHandle::from_raw_handle(process) }
-      })
-      .collect();
-    assert!(processes.len() > 2, "the browser has several: {processes:?}");
-    // SAFETY: the handles are open until the end of this.
-    processes
-      .iter()
-      .for_each(|process| assert!(unsafe { NtSuspendProcess(process.as_raw_handle()) } >= 0));
+    let folder = chat.profiles.path().to_owned();
+    let processes = tokio::task::spawn_blocking(move || Processes::with(&folder))
+      .await
+      .unwrap();
+    assert!(processes.count() > 2, "the browser has several: {}", processes.count());
+    processes.stand_still();
     tokio::time::sleep(LONGER_THAN_A_LOOP_MAY_WORK).await;
-    processes
-      .iter()
-      .for_each(|process| assert!(unsafe { NtResumeProcess(process.as_raw_handle()) } >= 0));
+    processes.go_on();
   };
   let (answer, ()) = tokio::join!(chat.shows(&presses), gets_no_time);
   assert_eq!(shown(&answer), "true", "{answer}");
@@ -285,7 +249,10 @@ async fn live_browser_that_is_ended_from_outside_is_told_and_starts_again() {
   let code = goto(&site, "/") + "show('before'); for (;;) await page.look();";
   let ends = async {
     until_asked(&site, "/").await;
-    with_each_process(&chat, "Stop-Process -Id $_.ProcessId -Force").await
+    let folder = chat.profiles.path().to_owned();
+    tokio::task::spawn_blocking(move || Processes::with(&folder).end())
+      .await
+      .unwrap()
   };
   let (answer, _) = tokio::join!(chat.run(&code), ends);
   refused(answer, "The browser ended");

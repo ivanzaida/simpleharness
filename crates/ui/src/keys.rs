@@ -18,9 +18,17 @@ pub struct Stroke {
   /// Where the key is on an American keyboard. By this Ctrl+N is found on one with another alphabet.
   pub code: String,
   pub ctrl: bool,
+  pub cmd: bool,
   pub shift: bool,
   pub alt: bool,
 }
+
+/// What is written `Ctrl` is the key ⌘ there.
+const IS_A_MAC: bool = cfg!(target_os = "macos");
+
+/// The keys with which lurq goes back and forward by itself.
+pub const BACK: &str = if IS_A_MAC { "Ctrl+[" } else { "Alt+Left" };
+pub const FORWARD: &str = if IS_A_MAC { "Ctrl+]" } else { "Alt+Right" };
 
 impl From<&str> for Stroke {
   fn from(written: &str) -> Self {
@@ -31,6 +39,8 @@ impl From<&str> for Stroke {
       "Space" => (" ".to_owned(), "Space".to_owned()),
       "," => (",".to_owned(), "Comma".to_owned()),
       "." => (".".to_owned(), "Period".to_owned()),
+      "[" => ("[".to_owned(), "BracketLeft".to_owned()),
+      "]" => ("]".to_owned(), "BracketRight".to_owned()),
       "Up" | "Down" | "Left" | "Right" => (format!("Arrow{last}"), format!("Arrow{last}")),
       letter if letter.len() == 1 && letter.is_ascii() => {
         let place = if letter.as_bytes()[0].is_ascii_digit() {
@@ -48,7 +58,8 @@ impl From<&str> for Stroke {
     Self {
       key,
       code,
-      ctrl: parts.contains(&"Ctrl"),
+      ctrl: !IS_A_MAC && parts.contains(&"Ctrl"),
+      cmd: IS_A_MAC && parts.contains(&"Ctrl"),
       shift: parts.contains(&"Shift"),
       alt: parts.contains(&"Alt"),
     }
@@ -57,7 +68,8 @@ impl From<&str> for Stroke {
 
 impl Stroke {
   pub fn is(&self, event: &KeyboardEvent) -> bool {
-    if event.meta || (event.ctrl, event.shift, event.alt) != (self.ctrl, self.shift, self.alt) {
+    let held = [event.ctrl, event.meta, event.shift, event.alt];
+    if held != [self.ctrl, self.cmd, self.shift, self.alt] {
       return false;
     }
     let letter = event.key.chars().next().filter(|_| event.key.chars().count() == 1);

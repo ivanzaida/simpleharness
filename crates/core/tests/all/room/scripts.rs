@@ -8,7 +8,7 @@ use simpleharness_link::scripts::{Allows, Fault, FaultKind, NotNamed, Script, Sc
 
 use super::waking::goes_on_as_in_rooms;
 use super::*;
-use crate::support::project::junction;
+use crate::support::files::junction;
 
 const FOLDER: &str = "app/.simpleharness/commands";
 

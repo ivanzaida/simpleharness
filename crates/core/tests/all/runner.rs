@@ -4,6 +4,7 @@ mod breaks;
 mod changes;
 mod copy;
 mod ends;
+#[cfg(windows)]
 mod hands;
 mod helpers;
 mod later;
@@ -20,7 +21,7 @@ mod screen;
 mod scripts;
 mod slash;
 #[path = "../../../link/tests/all/runner/stage.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod stage;
 mod standstill;
 mod usage;

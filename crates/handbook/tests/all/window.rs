@@ -5,6 +5,7 @@ use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::WindowControl;
 use simpleharness_handbook::pages::Page;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::CORNERS;
 use simpleharness_ui::screen::Screen;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::theme::height::TITLE_BAR;
@@ -146,7 +147,7 @@ fn handbook_has_one_line_around_it() {
   let corners = lines
     .iter()
     .map(|line| line.border_radius.map(|corner| corner.top_left));
-  assert_eq!(corners.collect::<Vec<_>>(), [Some(8.0)]);
+  assert_eq!(corners.collect::<Vec<_>>(), [Some(CORNERS)]);
 }
 
 #[test]
@@ -170,11 +171,15 @@ fn handbook_dims_its_title_bar_with_the_page() {
     screen.key("Tab");
     assert_ne!(screen.focus().as_deref(), Some("look"));
   }
-  let (minimize, maximize, close) = (WindowControl::Minimize, WindowControl::Maximize, WindowControl::Close);
-  for (from_the_right, button) in [(115.0, minimize), (69.0, maximize), (23.0, close)] {
-    let found = screen.window_button(1200.0 - from_the_right, TITLE_BAR / 2.0);
-    assert_eq!(found, Some(button));
+  let mut found: Vec<_> = (900..1200)
+    .filter_map(|x| screen.window_button(x as f32, TITLE_BAR / 2.0))
+    .collect();
+  found.dedup();
+  let mut buttons = [WindowControl::Minimize, WindowControl::Maximize, WindowControl::Close];
+  if cfg!(target_os = "macos") {
+    buttons.rotate_right(1);
   }
+  assert_eq!(found, buttons);
 
   screen.key("Esc");
   assert_eq!(screen.ids("scrim-"), [""; 0]);

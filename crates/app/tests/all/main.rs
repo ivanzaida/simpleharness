@@ -24,6 +24,7 @@ mod general;
 mod going_back;
 mod helpers;
 mod i18n;
+#[cfg(windows)]
 mod icon;
 mod keys;
 mod known;
@@ -33,6 +34,7 @@ mod looks;
 mod message_box;
 mod naming;
 mod new_chat;
+#[cfg(windows)]
 mod on_screen;
 mod outside;
 mod panes;

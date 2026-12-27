@@ -173,6 +173,10 @@ pub fn home() -> Option<PathBuf> {
   }
 }
 
+pub fn disk_of(path: &Path) -> &Path {
+  path.ancestors().last().unwrap_or(path)
+}
+
 pub fn is_volume_in_a_folder(folder: &Path) -> bool {
   // With a `\\` at its end Windows would look behind it.
   let folder: PathBuf = folder.components().collect();

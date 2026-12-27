@@ -650,8 +650,11 @@ impl Drags {
     self.clipboard.0.lock().unwrap().clone()
   }
 
-  fn key(&mut self, key: &str, code: &str, ctrl: bool) {
-    self.tree.key_down(key.to_owned(), code.to_owned(), false, ctrl, false);
+  fn key(&mut self, key: &str, code: &str, command: bool) {
+    let is_a_mac = cfg!(target_os = "macos");
+    let (ctrl, cmd) = (command && !is_a_mac, command && is_a_mac);
+    let (key, code) = (key.to_owned(), code.to_owned());
+    self.tree.key_down_with_meta(key, code, false, ctrl, false, cmd);
     self.passes();
   }
 

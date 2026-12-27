@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::windows::fs::MetadataExt;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -90,7 +89,7 @@ async fn write_file_keeps_line_ends_and_byte_order_mark() {
 #[tokio::test]
 async fn write_file_with_the_same_content_changes_nothing() {
   let project = project(&[("a.txt", "\u{feff}one\r\ntwo\nthree\r\n")]);
-  let written = || fs::metadata(project.path("a.txt")).unwrap().last_write_time();
+  let written = || fs::metadata(project.path("a.txt")).unwrap().modified().unwrap();
   let before = written();
   succeeds(project.read("a.txt").await);
   let answer = succeeds(write(&project, "a.txt", "one\ntwo\nthree\n").await);

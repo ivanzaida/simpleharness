@@ -14,10 +14,14 @@ use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError,
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
+#[cfg(windows)]
 use simpleharness_core::tools::computer::{self, Computer, Form, Named};
 use simpleharness_core::tools::log::ToolLog;
+#[cfg(windows)]
 use simpleharness_core::work::Means;
-use simpleharness_core::work::room::{Agents, NewTool, OfSettings, Room};
+#[cfg(windows)]
+use simpleharness_core::work::room::NewTool;
+use simpleharness_core::work::room::{Agents, OfSettings, Room};
 use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::chat::{Now, Question, Reply, What};
 use simpleharness_link::messages::With;
@@ -562,6 +566,7 @@ fn gate() -> (oneshot::Sender<()>, impl Future<Output = ()> + Send) {
   (open, async move { opened.await.unwrap() })
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn room_has_the_tool_for_apps_only_where_a_proof_gives_it() {
   let offered = async |more_tools: Vec<NewTool>| {

@@ -698,16 +698,14 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> +
 
 #[cfg(test)]
 mod tests {
-  use std::os::windows::fs::OpenOptionsExt;
-
   use super::*;
+  use crate::test_files::log_in_use;
 
   #[test]
   fn room_says_what_to_do_about_its_log() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("1.jsonl");
-    let mut open = fs::OpenOptions::new();
-    let _held = open.write(true).create(true).share_mode(0).open(&file).unwrap();
+    let _held = log_in_use(&file);
     let said = |path: &Path| no_log(path, &ToolLog::open(path).err().unwrap()).told.sentence;
     let in_use = said(&file);
     assert!(

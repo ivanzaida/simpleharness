@@ -6,7 +6,7 @@ use simpleharness_core::scripts::find::{Folder, Found, Loaded, offered};
 use simpleharness_link::commands::{Offered, Whose};
 use tempfile::TempDir;
 
-use crate::support::project::junction;
+use crate::support::files::junction;
 
 const COMMANDS: &str = "app/.simpleharness/commands";
 

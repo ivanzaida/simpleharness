@@ -549,10 +549,23 @@ mod tests {
   use std::path::Path;
 
   use super::*;
-  use crate::process::find;
+
+  const TOP: &str = if cfg!(windows) { r"C:\" } else { "/" };
+  /// It prints three bytes.
+  const ECHO: &str = if cfg!(windows) { "echo x" } else { "echo xy" };
+  const WAIT: &str = if cfg!(windows) { "pause" } else { "sleep 600" };
+  const LINE_END: &str = if cfg!(windows) { "\r\n" } else { "\n" };
+
+  fn shell(script: &str) -> Launch {
+    #[cfg(windows)]
+    let (shell, runs) = (crate::process::find("cmd").unwrap(), "/c");
+    #[cfg(not(windows))]
+    let (shell, runs) = ("/bin/sh".into(), "-c");
+    Launch::new(shell, Path::new(TOP)).args([runs, script])
+  }
 
   fn start(tasks: &Tasks, script: &str, background: bool) -> Front {
-    let launch = Launch::new(find("cmd").unwrap(), Path::new("C:\\")).args(["/c", script]);
+    let launch = shell(script);
     let order = Order {
       who: Who {
         agent: "tester".into(),
@@ -563,7 +576,7 @@ mod tests {
       call: "1".into(),
       command: script.into(),
       shell: "cmd".into(),
-      folder: "C:\\".into(),
+      folder: TOP.into(),
       description: None,
       background,
     };
@@ -589,9 +602,8 @@ mod tests {
   async fn commands_of_all_chats_keep_so_much_output_together() {
     let outputs = Outputs::with_room(9);
     let [one, other] = [(); 2].map(|()| Tasks::keeping_in(&outputs));
-    let runs = start(&one, "echo x& pause", true).task.id;
-    // Each prints three bytes.
-    let echo = async |tasks: &Tasks| _ = run(tasks, "echo x").await;
+    let runs = start(&one, &format!("{ECHO} && {WAIT}"), true).task.id;
+    let echo = async |tasks: &Tasks| _ = run(tasks, ECHO).await;
     for tasks in [&other, &one, &other] {
       echo(tasks).await;
     }
@@ -609,7 +621,7 @@ mod tests {
     assert_eq!(kept(&one), [runs, 4, 5, 6]);
     let long = run(&one, "echo 0123456789").await;
     assert_eq!(kept(&one), [runs, long]);
-    assert_eq!(one.output(long, 0).await.unwrap().text, "0123456789\r\n");
+    assert_eq!(one.output(long, 0).await.unwrap().text, format!("0123456789{LINE_END}"));
     echo(&one).await;
     assert_eq!(kept(&one), [runs, long + 1]);
     one.stop(runs).await.unwrap();
@@ -618,10 +630,10 @@ mod tests {
   #[tokio::test]
   async fn commands_that_are_over_make_room_for_others() {
     let tasks = Tasks::new();
-    let server = start(&tasks, "pause", true).task.id;
+    let server = start(&tasks, WAIT, true).task.id;
     let more = KEPT_TASKS as u32 + 5;
     for _ in 0..more {
-      run(&tasks, "echo x").await;
+      run(&tasks, ECHO).await;
     }
     let last = server + more;
     let expected: Vec<_> = [server]
@@ -630,7 +642,7 @@ mod tests {
       .collect();
     assert_eq!(kept(&tasks), expected);
     assert!(tasks.output(2, 0).await.is_none());
-    assert_eq!(tasks.output(last, 0).await.unwrap().text, "x\r\n");
+    assert_eq!(tasks.output(last, 0).await.unwrap().text.trim_end(), &ECHO[5..]);
     tasks.stop(server).await.unwrap();
   }
 }

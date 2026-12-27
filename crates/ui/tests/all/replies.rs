@@ -22,8 +22,6 @@ use simpleharness_ui::rows::cut;
 use simpleharness_ui::sent::{Sent, sent};
 use simpleharness_ui::step::{State, Word, step};
 use simpleharness_ui::theme::{self, Radius, Shade, Type};
-use tokio::net::windows::named_pipe::ServerOptions;
-use tokio::time::timeout;
 
 use crate::drawn::symbols;
 use crate::support::Screen;
@@ -923,13 +921,17 @@ fn replies_ask_no_server_for_a_picture() {
 
 #[test]
 fn replies_open_no_file_for_a_picture() {
-  let name = format!("pipe/simpleharness-picture-{}", process::id());
+  let name = format!("simpleharness-picture-{}", process::id());
+  let name = match cfg!(windows) {
+    true => format!("//./pipe/{name}"),
+    false => std::env::temp_dir().join(name).display().to_string(),
+  };
   let mut shown = reply("");
   let runtime = shown.screen.backstage.runtime();
   let _within = runtime.enter();
-  let file = ServerOptions::new().create(format!("//./{name}")).unwrap();
-  let picture = format!("![x](//./{name})");
-  let tag = format!("<img src=\"//./{name}\">");
+  let file = Pipe::new(&name);
+  let picture = format!("![x]({name})");
+  let tag = format!("<img src=\"{name}\">");
   for (written, read) in [
     (picture.clone(), "x".to_owned()),
     (tag.clone(), tag.clone()),
@@ -947,8 +949,49 @@ fn replies_open_no_file_for_a_picture() {
     shown.write(&written, false);
     assert_eq!(shown.all_copied(), read, "of {written:?}");
   }
-  let asked = runtime.block_on(timeout(Duration::from_millis(100), file.connect()));
-  assert!(asked.is_err(), "somebody has opened it");
+  assert!(!runtime.block_on(file.is_opened()), "somebody has opened it");
+}
+
+/// Whoever opens it has to wait for the other side, so that is noticed.
+#[cfg(windows)]
+struct Pipe(tokio::net::windows::named_pipe::NamedPipeServer);
+
+#[cfg(windows)]
+impl Pipe {
+  fn new(name: &str) -> Self {
+    let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new();
+    Self(pipe.create(name).unwrap())
+  }
+
+  async fn is_opened(&self) -> bool {
+    let connected = tokio::time::timeout(Duration::from_millis(100), self.0.connect());
+    connected.await.is_ok()
+  }
+}
+
+#[cfg(not(windows))]
+struct Pipe(std::path::PathBuf);
+
+#[cfg(not(windows))]
+impl Drop for Pipe {
+  fn drop(&mut self) {
+    let _ = std::fs::remove_file(&self.0);
+  }
+}
+
+#[cfg(not(windows))]
+impl Pipe {
+  fn new(name: &str) -> Self {
+    let made = std::process::Command::new("mkfifo").arg(name).status();
+    assert!(made.unwrap().success());
+    Self(name.into())
+  }
+
+  async fn is_opened(&self) -> bool {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Without a reader the system refuses it.
+    tokio::net::unix::pipe::OpenOptions::new().open_sender(&self.0).is_ok()
+  }
 }
 
 fn long(times: usize) -> String {

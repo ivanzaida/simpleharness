@@ -1,6 +1,4 @@
 use std::fs;
-use std::fs::OpenOptions;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -9,7 +7,7 @@ use simpleharness_core::worktrees::table::Stage;
 use simpleharness_link::worktree::Stand;
 use tokio::time::{sleep, timeout};
 
-use crate::support::project::junction;
+use crate::support::files::{junction, nobody_changes};
 use crate::support::repository::{Desk, commit, git, top, write};
 
 /// The folder itself is gone at once, and what was in it a moment later.
@@ -354,11 +352,7 @@ async fn worktree_that_a_program_holds_stays_whole() {
   let desk = Desk::new().await;
   let row = desk.make("One").await;
   write(top(&row), &[("deep/held.txt", "1\n")]);
-  let held = OpenOptions::new()
-    .read(true)
-    .share_mode(1)
-    .open(top(&row).join("deep/held.txt"))
-    .unwrap();
+  let held = nobody_changes(&top(&row).join("deep/held.txt"));
   let refused = desk.remove(row.id).await.unwrap_err();
   assert!(matches!(refused, WorktreeError::InUse { .. }), "{refused:?}");
   assert!(

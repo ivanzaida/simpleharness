@@ -398,7 +398,6 @@ async fn pump(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, passed: &AtomicU6
 
 #[cfg(test)]
 mod tests {
-  use tokio::net::TcpSocket;
 
   use super::*;
 
@@ -687,9 +686,8 @@ mod tests {
     let gate = Gate::open(from(Zone::Here), None).await.unwrap();
     assert_eq!(through(&gate, "nobody.invalid", 80).await.1, 4);
     assert_eq!(gate.failure("nobody.invalid", 80), Some(Failure::NotFound));
-    let taken = TcpSocket::new_v4().unwrap();
-    taken.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let port = taken.local_addr().unwrap().port();
+    let taken = crate::test_port::Refusing::new();
+    let port = taken.number();
     assert_eq!(through(&gate, "127.0.0.1", port).await.1, 5);
     assert_eq!(gate.failure("127.0.0.1", port), Some(Failure::Refused));
   }

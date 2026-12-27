@@ -1,6 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -100,13 +99,4 @@ pub fn succeeds(answer: ToolAnswer) -> String {
 pub fn refused(answer: ToolAnswer, because: &str) {
   assert!(answer.failed, "{}", answer.text);
   assert!(answer.text.contains(because), "{}", answer.text);
-}
-
-pub fn junction(link: &Path, target: &Path) {
-  let made = Command::new("cmd")
-    .args(["/c", "mklink", "/J"])
-    .args([link, target])
-    .output()
-    .unwrap();
-  assert!(made.status.success(), "{made:?}");
 }
