@@ -408,10 +408,12 @@ impl Staff for Kit {
       let several = own.len() > 1;
       let first = own.first().ok_or_else(|| told!("helper.no_account", agent))?;
       let (account, label) = match (name, with) {
-        (Some(name), _) => own.iter()
+        (Some(name), _) => own
+          .iter()
           .find(|(own, label)| own.name == name || label == name)
           .ok_or_else(|| told!("helper.unknown_account", agent, name))?,
-        (None, Some(last)) => own.iter()
+        (None, Some(last)) => own
+          .iter()
           .find(|(own, _)| own.id == last.account)
           .ok_or_else(|| told!("account.gone"))?,
         (None, None) => first,

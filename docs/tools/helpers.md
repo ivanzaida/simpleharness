@@ -37,7 +37,7 @@ If the new account lacks the previous model, name a model that it has. A differe
 An API with no model list takes an exact name. Where the model menu lets you type an effort, the helper takes it as typed too.
 
 The description gives a short list for each agent, with account names where there are several. For a longer list or one the account has yet to give, call
-`helpers` with `{"models":"Codex"}` or `{"models":"Claude Code","account":"Work"}`. The model id comes first, then its display name if different and the efforts in brackets.
+`helpers` with `{"models":"Codex"}` or `{"models":"Claude Code","account":"Work"}`. The model id comes first, then its display name if different and the efforts in brackets. The lists omit private addresses from provider metadata.
 
 The agent waits, and the answer is what the helper said last, with its number and any model and effort chosen:
 

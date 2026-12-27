@@ -19,8 +19,12 @@ pub const ONLY_THE_USER: &str = "Only the user can put that right.";
 
 pub(super) fn reason(told: &Told) -> &str {
   match told.key.as_str() {
-    "chat_api.not_reached" | "chat_api.no_connections" => "The chat API could not be reached. Check the account in settings.",
-    "chat_api.no_stream" | "chat_api.no_stream_because" | "chat_api.not_understood" => "The chat API returned an unexpected response.",
+    "chat_api.not_reached" | "chat_api.no_connections" => {
+      "The chat API could not be reached. Check the account in settings."
+    }
+    "chat_api.no_stream" | "chat_api.no_stream_because" | "chat_api.not_understood" => {
+      "The chat API returned an unexpected response."
+    }
     "chat_api.refused_because" => "The chat API refused the request.",
     "chat_api.overloaded_because" => "The chat API has a fault or is overloaded. Try again later.",
     "chat_api.broke_off_because" | "chat_api.unknown_end" => "The chat API stopped before finishing its answer.",
@@ -282,12 +286,23 @@ mod tests {
 
   #[test]
   fn helper_keeps_provider_diagnostics_local_even_when_the_failure_is_retold() {
-    let diagnostic = simpleharness_link::told!("chat_api.refused_because", name = "Local", status = "400", why = "private detail");
+    let diagnostic = simpleharness_link::told!(
+      "chat_api.refused_because",
+      name = "Local",
+      status = "400",
+      why = "private detail"
+    );
     let refused = super::super::NotGiven::from(diagnostic.clone());
     assert!(refused.to_person.sentence.contains("private detail"));
-    let failed = of(Ended::Failed(Failure { kind: FailureKind::Other, told: diagnostic }));
+    let failed = of(Ended::Failed(Failure {
+      kind: FailureKind::Other,
+      told: diagnostic,
+    }));
     for reply in [refused.to_agent, told(&failed), retold(&failed), how(&failed.ended)] {
-      assert!(reply.contains("refused") && !reply.contains("private detail"), "{reply}");
+      assert!(
+        reply.contains("refused") && !reply.contains("private detail"),
+        "{reply}"
+      );
     }
   }
 

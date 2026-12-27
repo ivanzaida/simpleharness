@@ -146,13 +146,22 @@ impl Choices {
   }
 
   fn line(&self, model: &Model) -> String {
+    if private(&model.id) {
+      return "(private model id omitted)".into();
+    }
     let mut line = model.id.clone();
-    if model.name != model.id {
+    if model.name != model.id && !private(&model.name) {
       line += &format!(" ({})", model.name);
     }
-    if !model.efforts.is_empty() {
-      line += &format!(" [{}]", model.efforts.join(","));
-    } else if self.typed_effort {
+    let efforts: Vec<_> = model
+      .efforts
+      .iter()
+      .map(String::as_str)
+      .filter(|id| !private(id))
+      .collect();
+    if !efforts.is_empty() {
+      line += &format!(" [{}]", efforts.join(","));
+    } else if self.typed_effort && model.efforts.is_empty() {
       line += " [any]";
     }
     line
@@ -214,9 +223,14 @@ impl Choices {
         } else {
           told!("helper.no_model", agent, model = id, models)
         };
+        let missing = if private(id) {
+          "such model".into()
+        } else {
+          format!("model `{id}`")
+        };
         return Err(NotGiven {
           to_agent: format!(
-            "{agent} has no model `{id}`. {}",
+            "{agent} has no {missing}. {}",
             self.page(agent, seat.account_name.as_deref(), 0)
           ),
           to_person,
@@ -260,21 +274,23 @@ pub(crate) fn private(text: &str) -> bool {
 pub(crate) fn named_accounts<'a>(accounts: &'a [Account], agent: &str) -> Vec<(&'a Account, String)> {
   let own = accounts.iter().filter(|account| account.agent.name() == agent);
   let mut reserved: HashSet<_> = own.clone().map(|account| account.name.to_lowercase()).collect();
-  own.map(|account| {
-    if !private(&account.name) {
-      return (account, account.name.clone());
-    }
-    // Reordering accounts must not redirect a saved alias. Literal settings names always come first.
-    let hash = crate::tools::log::hash(account.id.as_bytes());
-    let short = &hash[..12];
-    let mut alias = format!("[private {short}]");
-    let mut suffix = 1;
-    while !reserved.insert(alias.clone()) {
-      suffix += 1;
-      alias = format!("[private {short}-{suffix}]");
-    }
-    (account, alias)
-  }).collect()
+  own
+    .map(|account| {
+      if !private(&account.name) {
+        return (account, account.name.clone());
+      }
+      // Reordering accounts must not redirect a saved alias. Literal settings names always come first.
+      let hash = crate::tools::log::hash(account.id.as_bytes());
+      let short = &hash[..12];
+      let mut alias = format!("[private {short}]");
+      let mut suffix = 1;
+      while !reserved.insert(alias.clone()) {
+        suffix += 1;
+        alias = format!("[private {short}-{suffix}]");
+      }
+      (account, alias)
+    })
+    .collect()
 }
 
 pub(super) fn names(accounts: &[Named], include_single: bool) -> String {
@@ -386,7 +402,11 @@ mod tests {
     };
     let original = named_accounts(std::slice::from_ref(&masked), "Codex")[0].1.clone();
     assert!(!original.contains("example.org"));
-    let literal = Account { id: "two".into(), name: original.clone(), ..masked.clone() };
+    let literal = Account {
+      id: "two".into(),
+      name: original.clone(),
+      ..masked.clone()
+    };
     let mut accounts = [masked, literal];
     let alias = named_accounts(&accounts, "Codex")[0].1.clone();
     assert_ne!(alias, original);
@@ -419,10 +439,12 @@ mod tests {
     assert!(text.len() <= MOST && text.contains("helpers") && text.contains("..."));
     assert!(!text.contains("Private"));
     let many = describe(&agents, |_| {
-      ["Main", "Work"].map(|name| Named {
-        name: name.into(),
-        choices: Some(list.clone()),
-      }).into()
+      ["Main", "Work"]
+        .map(|name| Named {
+          name: name.into(),
+          choices: Some(list.clone()),
+        })
+        .into()
     });
     assert!(many.len() <= MOST && many.contains("Work"));
     assert!(text.contains("One: id-0") && text.contains("Two: id-0") && !text.contains("id-99"));

@@ -87,7 +87,10 @@ impl Record {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let mut arguments = about.call.arguments.clone();
     if matches!(about.call.tool.as_str(), super::delegate::NAME | super::helpers::NAME)
-      && arguments.get("account").and_then(Value::as_str).is_some_and(crate::helpers::models::private)
+      && arguments
+        .get("account")
+        .and_then(Value::as_str)
+        .is_some_and(crate::helpers::models::private)
     {
       arguments["account"] = "[Left out]".into();
     }

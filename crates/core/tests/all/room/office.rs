@@ -209,7 +209,10 @@ impl Player {
   fn connected(&self) -> Result<(), AgentError> {
     if self.cast.0.lock().unwrap().unreachable.as_ref() == Some(&self.account) {
       return Err(AgentError::Failed(simpleharness_link::told!(
-        "chat_api.not_reached", name = &self.name, address = "http://127.0.0.1/private", why = "private diagnostic"
+        "chat_api.not_reached",
+        name = &self.name,
+        address = "http://127.0.0.1/private",
+        why = "private diagnostic"
       )));
     }
     Ok(())

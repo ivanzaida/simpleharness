@@ -662,45 +662,68 @@ async fn delegate_and_helpers_resolve_private_aliases_and_log_distinct_accounts(
   let office = Office::new(&[("app/a.txt", "one")]).await;
   let mut ids = Vec::new();
   for (name, model_id, calls) in [("Team@A", "one", 2), ("Team@B", "two", 1), ("[private]", "three", 1)] {
-    let id = office.parts.settings.change(Change::AddAccount(local_account(name))).await.unwrap().unwrap();
+    let id = office
+      .parts
+      .settings
+      .change(Change::AddAccount(local_account(name)))
+      .await
+      .unwrap()
+      .unwrap();
     office.cast.lists(&id, vec![model(model_id, model_id, &[])]);
     for _ in 0..calls {
-      office.cast.plays(&id, scene(async |stage: Stage| {
-        succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
-        stage.step(Step::Text("Read.".into())).await;
-      }));
+      office.cast.plays(
+        &id,
+        scene(async |stage: Stage| {
+          succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+          stage.step(Step::Text("Read.".into())).await;
+        }),
+      );
     }
     ids.push(id);
   }
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   let (send, labels) = tokio::sync::oneshot::channel();
-  office.cast.plays(CLAUDE, scene(async move |stage: Stage| {
-    let tools = stage.turn.tools.definitions();
-    let delegate = tools.iter().find(|tool| tool.name == "delegate").unwrap();
-    let description = delegate.parameters["properties"]["model"]["description"].as_str().unwrap();
-    assert!(!description.contains("Team@"));
-    let names: Vec<_> = description.lines().filter_map(|row| {
-      let (name, _) = row.strip_prefix("Local / `")?.split_once("`: ")?;
-      Some(name.to_owned())
-    }).collect();
-    assert_eq!(names.len(), 3, "{description}");
-    assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), 3);
-    assert_eq!(names[2], "[private]");
-    for (name, label, id) in [
-      (names[0].as_str(), &names[0], "one"),
-      (names[1].as_str(), &names[1], "two"),
-      (names[2].as_str(), &names[2], "three"),
-      ("Team@A", &names[0], "one"),
-    ] {
-      let page = succeeds(stage.uses("helpers", json!({"models":"Local","account":name})).await);
-      assert!(page.contains(&format!("account `{label}`")) && page.contains(&format!("{id} [any]")), "{page}");
-      assert!(!page.contains("Team@"));
-      let task = gives("Local", "review", json!({"account":name,"model":id}));
-      let reply = succeeds(stage.uses("delegate", task).await);
-      assert!(reply.contains(&format!("account `{label}`")) && !reply.contains("Team@"), "{reply}");
-    }
-    send.send(names).unwrap();
-  }));
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      let tools = stage.turn.tools.definitions();
+      let delegate = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+      let description = delegate.parameters["properties"]["model"]["description"]
+        .as_str()
+        .unwrap();
+      assert!(!description.contains("Team@"));
+      let names: Vec<_> = description
+        .lines()
+        .filter_map(|row| {
+          let (name, _) = row.strip_prefix("Local / `")?.split_once("`: ")?;
+          Some(name.to_owned())
+        })
+        .collect();
+      assert_eq!(names.len(), 3, "{description}");
+      assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), 3);
+      assert_eq!(names[2], "[private]");
+      for (name, label, id) in [
+        (names[0].as_str(), &names[0], "one"),
+        (names[1].as_str(), &names[1], "two"),
+        (names[2].as_str(), &names[2], "three"),
+        ("Team@A", &names[0], "one"),
+      ] {
+        let page = succeeds(stage.uses("helpers", json!({"models":"Local","account":name})).await);
+        assert!(
+          page.contains(&format!("account `{label}`")) && page.contains(&format!("{id} [any]")),
+          "{page}"
+        );
+        assert!(!page.contains("Team@"));
+        let task = gives("Local", "review", json!({"account":name,"model":id}));
+        let reply = succeeds(stage.uses("delegate", task).await);
+        assert!(
+          reply.contains(&format!("account `{label}`")) && !reply.contains("Team@"),
+          "{reply}"
+        );
+      }
+      send.send(names).unwrap();
+    }),
+  );
   say(&room, "Review.", CLAUDE).await;
   screen.done().await;
   let labels = labels.await.unwrap();
@@ -712,29 +735,89 @@ async fn delegate_and_helpers_resolve_private_aliases_and_log_distinct_accounts(
     }
   }
   assert_eq!(read_by, labels.into_iter().collect());
-  assert_eq!(ids.iter().map(|id| given_to(&office, id).len()).collect::<Vec<_>>(), [2, 1, 1]);
+  assert_eq!(
+    ids.iter().map(|id| given_to(&office, id).len()).collect::<Vec<_>>(),
+    [2, 1, 1]
+  );
 }
 
 #[tokio::test]
 async fn helpers_and_delegate_offer_other_accounts_without_disclosing_connection_details() {
   let office = Office::new(&[]).await;
-  let id = office.parts.settings.change(Change::AddAccount(local_account("Main"))).await.unwrap().unwrap();
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local_account("Main")))
+    .await
+    .unwrap()
+    .unwrap();
   office.change(Change::AddAccount(local_account("Backup"))).await;
   office.cast.unreachable(&id);
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
-  office.cast.plays(CLAUDE, scene(async |stage: Stage| {
-    for reply in [
-      stage.uses("helpers", json!({"models":"Local"})).await,
-      stage.uses("delegate", gives("Local", "review", json!({"account":"Main"}))).await,
-    ] {
-      assert!(reply.failed);
-      assert!(reply.text.contains("could not be reached") && reply.text.contains("`Main`, `Backup`"), "{}", reply.text);
-      assert!(!reply.text.contains("127.0.0.1") && !reply.text.contains("private"));
-    }
-  }));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      for reply in [
+        stage.uses("helpers", json!({"models":"Local"})).await,
+        stage
+          .uses("delegate", gives("Local", "review", json!({"account":"Main"})))
+          .await,
+      ] {
+        assert!(reply.failed);
+        assert!(
+          reply.text.contains("could not be reached") && reply.text.contains("`Main`, `Backup`"),
+          "{}",
+          reply.text
+        );
+        assert!(!reply.text.contains("127.0.0.1") && !reply.text.contains("private"));
+      }
+    }),
+  );
   say(&room, "Review.", CLAUDE).await;
   screen.done().await;
   assert!(given_to(&office, &id).is_empty());
+}
+
+#[tokio::test]
+async fn helpers_and_delegate_list_safe_model_ids_without_private_provider_metadata() {
+  let office = Office::new(&[]).await;
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local_account("Main")))
+    .await
+    .unwrap()
+    .unwrap();
+  office.cast.lists(
+    &id,
+    vec![
+      model("short", "person@example.org", &["high", "https://example.org/effort"]),
+      model("other", "https://example.org/model", &[]),
+      model("id@example.org", "Private", &[]),
+    ],
+  );
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let page = succeeds(stage.uses("helpers", json!({"models":"Local"})).await);
+      let tools = stage.turn.tools.definitions();
+      let delegate = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+      let description = delegate.parameters["properties"]["model"]["description"]
+        .as_str()
+        .unwrap();
+      let missing = stage
+        .uses("delegate", gives("Local", "review", json!({"model":"missing"})))
+        .await;
+      assert!(missing.failed);
+      for text in [page.as_str(), description, missing.text.as_str()] {
+        assert!(!text.contains("example.org"), "{text}");
+        assert!(text.contains("short [high]") && text.contains("other [any]"), "{text}");
+      }
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
 }
 
 fn local_account(name: &str) -> NewAccount {
