@@ -69,9 +69,12 @@ impl Component for MessageBox {
     let agent_that_sums_up = {
       let lines = chat.lines.clone();
       ctx.memo(move || {
-        lines.with(|lines| match &lines.last()?.says {
-          Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
-          _ => None,
+        lines.with(|lines| {
+          let last = lines.iter().rev().find(|line| matches!(line.says, Says::Agent { .. } | Says::Compacts(_)))?;
+          match &last.says {
+            Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
+            _ => None,
+          }
         })
       })
     };
@@ -137,6 +140,7 @@ impl Component for MessageBox {
     let permission = chat
       .asked
       .with(|all| all.iter().any(|a| matches!(a.question, Question::ToRun(_))))
+      && self.agent_that_sums_up.get().is_none()
       && chat.lines.with(|lines| last_turn_is_over(lines));
     let state = self.state(permission || awaits_the_runner || works && edits == Some(Edits::Earlier));
     let draft = chat.in_box();
@@ -174,7 +178,9 @@ impl MessageBox {
     let active = by
       .as_ref()
       .filter(|_| works && !matches!(edits, Some(Edits::Planned(_) | Edits::Earlier)));
+    let compacting = self.agent_that_sums_up.get();
     let can_steer = !card_has_enter
+      && compacting.is_none()
       && chat.takes_messages.get()
       && active.is_some_and(|by| {
         chat
@@ -188,7 +194,7 @@ impl MessageBox {
       Some(known::Edits::Waiting { row, .. }) if row.goes == simpleharness_link::chat::Goes::Unread)
     });
     drawn::Delivery {
-      queue_after: active.filter(|_| !unread).map(|by| by.agent.clone()),
+      queue_after: active.filter(|_| !unread).map(|by| compacting.unwrap_or_else(|| by.agent.clone())),
       can_steer,
       card_has_enter,
     }

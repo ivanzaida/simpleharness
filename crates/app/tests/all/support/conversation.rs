@@ -409,7 +409,7 @@ impl Conversation {
   fn works(&self) -> Option<&Begun> {
     let begun = self.entries.iter().rev().filter(|_| self.open.turn);
     let mut begun = begun.filter_map(|entry| match &entry.what {
-      What::Begun(by) => Some(by),
+      What::Begun(by) | What::Compacts { by, .. } => Some(by),
       _ => None,
     });
     begun.next()
