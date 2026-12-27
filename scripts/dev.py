@@ -476,6 +476,8 @@ def picture(*filters):
 
 def warm():
     seed(replaces=False)
+    # The licences are those of the Windows app, whose crates a build on a Mac does not load.
+    subprocess.run(["cargo", "fetch", "--locked"], cwd=ROOT, check=True)
     cargo("dependencies for lint", "clippy", "--workspace", "--all-targets")
     cargo("dependencies for build and test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-run")
     cargo("app", "build", "--workspace")
