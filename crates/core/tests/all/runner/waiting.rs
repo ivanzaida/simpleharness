@@ -322,6 +322,67 @@ fn runner_reopens_with_two_unread_messages_larger_together_than_one_update() {
 }
 
 #[test]
+fn runner_reopens_with_one_unread_message_near_the_wire_limit() {
+  let desk = Desk::new();
+  desk.takes.store(true, Ordering::SeqCst);
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    let size = simpleharness_link::wire::LONGEST - 256;
+    for promote in [false, true] {
+      one.say(chat, &account, "Go").await;
+      let mut text = "x".repeat(size);
+      if promote {
+        let boundary = simpleharness_link::wire::LONGEST / 8;
+        text.replace_range(boundary - 1..boundary + 2, "\u{20ac}");
+      }
+      if promote {
+        one.say(chat, &account, &text).await;
+        one
+          .until(|s| s.open[&chat].waiting.as_ref().is_some_and(|rows| !rows.is_empty()))
+          .await;
+        let row = &one.open[&chat].waiting.as_ref().unwrap()[0];
+        assert_eq!(row.goes, after_it());
+        one
+          .done(Ask::SendNow {
+            chat,
+            waiting: row.number,
+          })
+          .await;
+      } else {
+        one.done(super::screen::steer(chat, &account, &text)).await;
+      }
+      for reopen in [false, true] {
+        if reopen {
+          one.close(chat).await;
+          one.open(chat).await;
+        }
+        one
+          .until(|screen| {
+            let open = &screen.open[&chat];
+            assert_eq!(open.lost, None);
+            open
+              .waiting
+              .as_ref()
+              .is_some_and(|rows| rows.iter().any(|row| row.goes == Goes::Unread))
+          })
+          .await;
+        let rows = one.open[&chat].waiting.as_ref().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].words == text);
+      }
+      desk.ends(2);
+      let turns = if promote { 2 } else { 1 };
+      one.until_ended(chat, turns).await;
+      let received = said_meanwhile(&one, chat);
+      assert_eq!(received.len(), turns);
+      assert!(received[turns - 1] == text);
+    }
+  });
+}
+
+#[test]
 fn runner_does_not_send_what_no_agent_can_get() {
   let desk = Desk::new();
   near(Arc::new(Seats(desk.clone())), async |near| {

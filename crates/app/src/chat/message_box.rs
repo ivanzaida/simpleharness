@@ -70,7 +70,10 @@ impl Component for MessageBox {
       let lines = chat.lines.clone();
       ctx.memo(move || {
         lines.with(|lines| {
-          let last = lines.iter().rev().find(|line| matches!(line.says, Says::Agent { .. } | Says::Compacts(_)))?;
+          let last = lines
+            .iter()
+            .rev()
+            .find(|line| matches!(line.says, Says::Agent { .. } | Says::Compacts(_)))?;
           match &last.says {
             Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
             _ => None,
@@ -194,7 +197,9 @@ impl MessageBox {
       Some(known::Edits::Waiting { row, .. }) if row.goes == simpleharness_link::chat::Goes::Unread)
     });
     drawn::Delivery {
-      queue_after: active.filter(|_| !unread).map(|by| compacting.unwrap_or_else(|| by.agent.clone())),
+      queue_after: active
+        .filter(|_| !unread)
+        .map(|by| compacting.unwrap_or_else(|| by.agent.clone())),
       can_steer,
       card_has_enter,
     }

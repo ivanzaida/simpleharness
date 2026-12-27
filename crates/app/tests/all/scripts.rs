@@ -267,7 +267,10 @@ fn check_queueing_with_script_approval(mut chat: crate::support::conversation::C
   assert_eq!(queued, ["First", "Second"]);
   stage.chat(CSV, |chat| {
     let waiting = chat.waiting();
-    assert_eq!(waiting.iter().map(|row| row.words.as_str()).collect::<Vec<_>>(), ["First", "Second"]);
+    assert_eq!(
+      waiting.iter().map(|row| row.words.as_str()).collect::<Vec<_>>(),
+      ["First", "Second"]
+    );
   });
 }
 

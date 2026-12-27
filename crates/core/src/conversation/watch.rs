@@ -116,6 +116,7 @@ impl Watch {
         return Ok(Next::Waiting {
           entered,
           more: false,
+          prefix: String::new(),
           entries,
           waiting: queue.waiting.clone(),
           takes_messages: queue.takes_messages,
