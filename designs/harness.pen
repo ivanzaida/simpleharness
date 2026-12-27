@@ -80032,16 +80032,6 @@
                                           }
                                         },
                                         {
-                                          "type": "text",
-                                          "id": "MZjLu",
-                                          "name": "Turn Line",
-                                          "fill": "$soft",
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": "$size-caption",
-                                          "fontWeight": "$weight-regular",
-                                          "content": "Turn 4 of 20 for the goal"
-                                        },
-                                        {
                                           "id": "A9LGy",
                                           "type": "ref",
                                           "ref": "Tphgc",
@@ -80139,7 +80129,7 @@
                                       "fontFamily": "$font-ui",
                                       "fontSize": "$size-label",
                                       "fontWeight": "$weight-regular",
-                                      "content": "3 tests fail"
+                                      "content": "18 min · 3 tests fail"
                                     },
                                     {
                                       "type": "frame",
@@ -80167,41 +80157,6 @@
                                         {
                                           "type": "icon",
                                           "id": "Siv0O",
-                                          "name": "Open",
-                                          "width": 12,
-                                          "height": 12,
-                                          "library": "lucide",
-                                          "icon": "chevron-down",
-                                          "fill": "$soft"
-                                        }
-                                      ]
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "aK558",
-                                      "name": "Limit Choice",
-                                      "height": 24,
-                                      "cornerRadius": "$radius-md",
-                                      "gap": "$space-2xs",
-                                      "padding": [
-                                        0,
-                                        "$space-xs"
-                                      ],
-                                      "alignItems": "center",
-                                      "children": [
-                                        {
-                                          "type": "text",
-                                          "id": "PhgeM",
-                                          "name": "Value",
-                                          "fill": "$soft",
-                                          "fontFamily": "$font-ui",
-                                          "fontSize": "$size-label",
-                                          "fontWeight": "$weight-regular",
-                                          "content": "turn 4 of 20"
-                                        },
-                                        {
-                                          "type": "icon",
-                                          "id": "JHd7v",
                                           "name": "Open",
                                           "width": 12,
                                           "height": 12,
@@ -80742,7 +80697,7 @@
               "fontSize": "$size-caption",
               "fontWeight": "$weight-regular",
               "lineHeight": "$leading",
-              "content": "“/goal” and what is to hold, typed in the message box; Enter starts it, and nothing asks. The line above the box then holds it: at work, checking, paused, needs you, reached, only judged by a model, and why it ended. How it is checked and when it stops are chosen in the line, at any time: a model judges at first, or the command whose result in this chat fits, and it stops after 20 turns. The commands are those that ran in this chat. “Go on” gives it as many turns again. What you write goes first and does not end it.",
+              "content": "“/goal” and what is to hold, typed in the message box; Enter starts it, and nothing asks. The line above the box then holds it: at work, checking, paused, needs you, reached, only judged by a model, and why it stands still. It has no limit and counts nothing but the time: it goes on until it holds, you pause or end it, it needs you, an account is at its limit, or it makes no progress any more. How it is checked is chosen in the line, at any time: a model judges at first, or the command whose result in this chat fits. The commands are those that ran in this chat. What you write goes first and does not end it.",
               "textGrowth": "fixed-width"
             },
             {
@@ -80795,7 +80750,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
-                  "content": "turn 4 of 20 · 3 tests fail · 18 min"
+                  "content": "18 min · 3 tests fail"
                 },
                 {
                   "id": "c4b13i",
@@ -80967,7 +80922,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
-                  "content": "paused at turn 4"
+                  "content": "paused"
                 },
                 {
                   "id": "jevEV",
@@ -81138,7 +81093,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
-                  "content": "reached in 7 turns, 34 min"
+                  "content": "reached in 34 min"
                 },
                 {
                   "id": "jpC7q",
@@ -81230,91 +81185,6 @@
             },
             {
               "type": "frame",
-              "id": "igHA4",
-              "name": "No more turns",
-              "width": "fill_container",
-              "height": 44,
-              "stroke": "$line",
-              "strokeWidth": 1,
-              "strokeAlignment": "inner",
-              "fill": "$raised",
-              "cornerRadius": "$radius-xl",
-              "gap": "$space-sm",
-              "padding": [
-                0,
-                "$space-xs",
-                0,
-                "$space-md"
-              ],
-              "alignItems": "center",
-              "children": [
-                {
-                  "type": "icon",
-                  "id": "TmgCC",
-                  "name": "Goal Icon",
-                  "width": 14,
-                  "height": 14,
-                  "library": "lucide",
-                  "icon": "circle-alert",
-                  "fill": "$attention"
-                },
-                {
-                  "type": "text",
-                  "id": "kZooA",
-                  "name": "Goal",
-                  "width": "fill_container",
-                  "fill": "$text",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$size-label",
-                  "fontWeight": "$weight-regular",
-                  "content": "All tests pass",
-                  "textGrowth": "fixed-width"
-                },
-                {
-                  "type": "text",
-                  "id": "JZGO3",
-                  "name": "Goal Note",
-                  "fill": "$attention",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$size-label",
-                  "fontWeight": "$weight-regular",
-                  "content": "not reached in 20 turns, 1 test fails"
-                },
-                {
-                  "id": "xM335",
-                  "type": "ref",
-                  "ref": "CBoVA",
-                  "name": "Goal Button",
-                  "variant": {
-                    "kind": "quiet",
-                    "size": "sm"
-                  },
-                  "descendants": {
-                    "Lfd5y": {
-                      "content": "Go on"
-                    }
-                  }
-                },
-                {
-                  "id": "ALESl",
-                  "type": "ref",
-                  "ref": "xbWyw",
-                  "name": "Close",
-                  "variant": {
-                    "state": "off"
-                  },
-                  "descendants": {
-                    "zDZ4i": {
-                      "icon": "x",
-                      "width": 14,
-                      "height": 14
-                    }
-                  }
-                }
-              ]
-            },
-            {
-              "type": "frame",
               "id": "QEnLF",
               "name": "No progress",
               "width": "fill_container",
@@ -81363,7 +81233,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
-                  "content": "nothing changed for 3 turns"
+                  "content": "no progress any more"
                 },
                 {
                   "id": "GeQXe",
@@ -81601,166 +81471,6 @@
                           "fontSize": "$size-label",
                           "fontWeight": "$weight-regular",
                           "content": "Another command…",
-                          "textGrowth": "fixed-width"
-                        }
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "type": "frame",
-                  "id": "wsRGC",
-                  "name": "Limit Menu",
-                  "width": 200,
-                  "stroke": "$edge",
-                  "strokeWidth": 1,
-                  "strokeAlignment": "inner",
-                  "fill": "$raised",
-                  "cornerRadius": "$radius-xl",
-                  "layout": "vertical",
-                  "padding": "$space-xs",
-                  "children": [
-                    {
-                      "type": "frame",
-                      "id": "P3F6C0",
-                      "name": "10 turns",
-                      "width": "fill_container",
-                      "height": 32,
-                      "gap": "$space-sm",
-                      "padding": [
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "YKBOm",
-                          "name": "Name",
-                          "width": "fill_container",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$size-label",
-                          "fontWeight": "$weight-regular",
-                          "content": "10 turns",
-                          "textGrowth": "fixed-width"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "wHJZR",
-                      "name": "20 turns",
-                      "width": "fill_container",
-                      "height": 32,
-                      "gap": "$space-sm",
-                      "padding": [
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "L14Pb",
-                          "name": "Name",
-                          "width": "fill_container",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$size-label",
-                          "fontWeight": "$weight-regular",
-                          "content": "20 turns",
-                          "textGrowth": "fixed-width"
-                        },
-                        {
-                          "type": "icon",
-                          "id": "m0YPX",
-                          "name": "Chosen",
-                          "width": 12,
-                          "height": 12,
-                          "library": "lucide",
-                          "icon": "check",
-                          "fill": "$text"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "b8nrdJ",
-                      "name": "50 turns",
-                      "width": "fill_container",
-                      "height": 32,
-                      "gap": "$space-sm",
-                      "padding": [
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "SO8qo",
-                          "name": "Name",
-                          "width": "fill_container",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$size-label",
-                          "fontWeight": "$weight-regular",
-                          "content": "50 turns",
-                          "textGrowth": "fixed-width"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "dOwxD",
-                      "name": "2 hours",
-                      "width": "fill_container",
-                      "height": 32,
-                      "gap": "$space-sm",
-                      "padding": [
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "WIqWk",
-                          "name": "Name",
-                          "width": "fill_container",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$size-label",
-                          "fontWeight": "$weight-regular",
-                          "content": "2 hours",
-                          "textGrowth": "fixed-width"
-                        }
-                      ]
-                    },
-                    {
-                      "type": "frame",
-                      "id": "oiDIX",
-                      "name": "No limit",
-                      "width": "fill_container",
-                      "height": 32,
-                      "gap": "$space-sm",
-                      "padding": [
-                        0,
-                        "$space-sm"
-                      ],
-                      "alignItems": "center",
-                      "children": [
-                        {
-                          "type": "text",
-                          "id": "aNa2D",
-                          "name": "Name",
-                          "width": "fill_container",
-                          "fill": "$text",
-                          "fontFamily": "$font-ui",
-                          "fontSize": "$size-label",
-                          "fontWeight": "$weight-regular",
-                          "content": "No limit",
                           "textGrowth": "fixed-width"
                         }
                       ]
