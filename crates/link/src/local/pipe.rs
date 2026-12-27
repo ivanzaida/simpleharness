@@ -200,7 +200,7 @@ mod tests {
 
   fn rights(pipe: &NamedPipeClient) -> String {
     let asked = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
-    let (mut descriptor, mut text, mut length) = (null_mut(), null_mut(), 0);
+    let mut descriptor = null_mut();
     let (none, no_list) = (null_mut(), null_mut());
     unsafe {
       let pipe = pipe.as_raw_handle();
@@ -215,6 +215,15 @@ mod tests {
         &mut descriptor,
       );
       assert_eq!(done, 0);
+      as_text(descriptor)
+    }
+  }
+
+  unsafe fn as_text(descriptor: windows_sys::Win32::Security::PSECURITY_DESCRIPTOR) -> String {
+    let asked = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    let (mut text, mut length) = (null_mut(), 0);
+    // SAFETY: both callers pass a descriptor allocated by Windows and give up ownership here.
+    unsafe {
       let to_text = ConvertSecurityDescriptorToStringSecurityDescriptorW;
       check(to_text(descriptor, SDDL_REVISION_1, asked, &mut text, &mut length)).unwrap();
       let read = String::from_utf16_lossy(std::slice::from_raw_parts(text, length as usize));
@@ -237,7 +246,15 @@ mod tests {
     let folder = tempfile::tempdir().unwrap();
     let mut pipe = Pipe::claim(folder.path()).await.unwrap();
     let me = me().unwrap();
-    let expected = format!("O:{me}D:P(A;;FA;;;{me})");
+    // Windows abbreviates some SIDs, including the built-in administrator, when writing SDDL.
+    let sddl: Vec<u16> = format!("O:{me}D:P(A;;FA;;;{me})\0").encode_utf16().collect();
+    let mut descriptor = null_mut();
+    // SAFETY: sddl is zero-terminated and as_text frees the allocated descriptor.
+    let expected = unsafe {
+      let convert = ConvertStringSecurityDescriptorToSecurityDescriptorW;
+      check(convert(sddl.as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut())).unwrap();
+      as_text(descriptor)
+    };
     assert_eq!(rights(&opened(&pipe.address)), expected);
     let _first = pipe.next().await;
     assert_eq!(rights(&opened(&pipe.address)), expected);

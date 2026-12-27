@@ -251,7 +251,7 @@ fn icacls(file: &Path, arguments: &[&str]) {
   assert!(done.status.success(), "{done:?}");
 }
 
-fn rights(project: &Project, file: &Path) -> String {
+pub(super) fn rights(project: &Project, file: &Path) -> String {
   let saved = project.folder.path().join("rights");
   icacls(file, &["/save", saved.to_str().unwrap()]);
   let saved: Vec<u16> = fs::read(saved)

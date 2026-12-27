@@ -390,14 +390,17 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   fs::rename(&linked, &elsewhere).unwrap();
   junction(&linked, &elsewhere);
 
+  // TEMP can use an 8.3 alias. The runner shows the full spelling on disk.
+  let shown = simpleharness_core::tools::path::plain(&file.canonicalize().unwrap());
   let stays = |path: &str| format!("{path} stays: OutOfReach");
-  let nothing = [stays(path), stays("linked/b.rs")];
+  let mut nothing = [stays(&shown), stays("linked/b.rs")];
+  nothing.sort_by_key(|line| line.to_lowercase());
   assert_eq!(told(&room.would(one, runner.reach()).await), nothing);
   let without = in_time(room.chat.files_of_going_back(one, None)).await.unwrap();
   assert_eq!(told(&without), nothing);
   let trusted = || runner.reach_with(&[&outside]);
   let files = room.would(one, trusted()).await;
-  assert_eq!(told(&files), [stays("linked/b.rs"), format!("{path} +1 -1")]);
+  assert_eq!(told(&files), [stays("linked/b.rs"), format!("{shown} +1 -1")]);
   let went_back = room.goes_back_with(one, &files, runner.reach()).await.unwrap();
   assert_eq!(went_back.stay_after_all, nothing);
   assert_eq!(fs::read_to_string(&file).unwrap(), "2");

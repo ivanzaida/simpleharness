@@ -43,7 +43,9 @@ jobs:
       - run: python scripts/dev.py test --ci
         if: "!cancelled() && steps.fetch.outcome == 'success'"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        if: >-
+          !cancelled() && steps.fetch.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' &&
+          (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         with:
           path: ${{ env.dependencies }}
           key: ${{ steps.cache.outputs.cache-primary-key }}

@@ -56,6 +56,14 @@ AGENT_TESTS = {
     "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
     "codex": ("live_codex_", "live_changes_of_codex_"),
 }
+NEED_CAPTURE = {
+    "crates/core/src/lib.rs": ["hands::look::picture::tests::look_takes_what_a_window_has_given_to_be_drawn"],
+    "crates/app/tests/all/main.rs": [
+        "on_screen::whole::on_screen_is_drawn_over_the_windows_of_a_person",
+        "on_screen::whole::on_screen_cursor_lies_above_the_menus_of_its_window",
+        "on_screen::whole::on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it",
+    ],
+}
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
@@ -410,7 +418,7 @@ def run_tests(programs):
 def show(said, most, dull=r"$"):
     useful = [line for line in said if line.strip() and not re.match(dull, line)]
     print("\n".join(useful[:most]))
-    if len(useful) > most:
+    if most is not None and len(useful) > most:
         print(f"... {len(useful) - most} more lines")
 
 
@@ -459,6 +467,17 @@ def test_scripts(filters):
     return many
 
 
+def for_github(programs):
+    for program in programs:
+        # Starting 16 PowerShell processes alongside 16 whole-app tests starves the hosted machine.
+        program.at_once = min(program.at_once, 4)
+        if program.waits:
+            continue
+        for name in NEED_CAPTURE.get(program.name, ()):
+            print(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop")
+            program.filters = [*program.filters, "--skip", name]
+
+
 def report_skipped(programs):
     # libtest prints the #[ignore] reasons. The agent tests get their own steps.
     for program in programs:
@@ -492,6 +511,8 @@ def test(*filters, variables=None):
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
         programs = [each for one in made for each in tests_of(one, filters, env, agent) if each.may_have_one()]
+        if ci:
+            for_github(programs)
         run_tests(programs)
         if ci:
             report_skipped(programs)
@@ -500,7 +521,7 @@ def test(*filters, variables=None):
         for each in failed:
             code = each.running.returncode if each.running and not each.is_stuck else 101
             print(f"In {each.name}" + (f", which has ended with {code if code < 256 else hex(code)}:" if code != 101 else ":"))
-            show(each.said, MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
+            show(each.said, None if ci or agent else MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
         if failed:
             print(f"test: failed after {took(began, waited)}, {passed} passed")
             sys.exit(1)
