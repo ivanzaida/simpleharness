@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use simpleharness_link::approval::{Approval, FileChange, Need, Offer as Offered, Part, Special};
+use simpleharness_link::approval::{Approval, FarReaching, FileChange, Need, Offer as Offered, Part, Special};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
 use simpleharness_link::visible::name_read_back;
@@ -151,10 +151,63 @@ pub fn wants(
           want(words, "approvals.list_resources", About::Words(all.to_string()), &[])
         }
       }),
-      Need::App { name, .. } => wants.push(code(words, "approvals.use", name)),
+      Need::App {
+        name,
+        maker,
+        file,
+        far_reaching,
+        script,
+      } => {
+        let by = Some(
+          maker
+            .clone()
+            .unwrap_or_else(|| words.t("approvals.maker_unknown").to_string()),
+        );
+        let file = maker.is_none().then(|| file.clone());
+        let warning = far_reaching.map(|far| {
+          words
+            .t(match far {
+              FarReaching::Browser => "approvals.far.browser",
+              FarReaching::Editor => "approvals.far.editor",
+              FarReaching::Explorer => "approvals.far.explorer",
+              FarReaching::Settings => "approvals.far.settings",
+            })
+            .to_string()
+        });
+        let note = far_reaching
+          .is_none()
+          .then(|| words.t("approvals.app_note").to_string());
+        let (script, left_out) = match script {
+          Part::Whole(text) if !text.trim().is_empty() => (Some(text.clone()), None),
+          Part::Whole(_) => (None, None),
+          Part::LeftOut { bytes } => (None, Some(*bytes)),
+        };
+        let about = About::Program {
+          name: name.clone(),
+          by,
+          file,
+          warning,
+          note,
+          script,
+        };
+        let mut want = want(words, "approvals.use", about, &[]);
+        if let Some(bytes) = left_out {
+          want = want.without(bytes);
+        }
+        wants.push(want);
+      }
       Need::MouseAndKeyboard { .. } => {
-        let both = words.t("approvals.mouse_and_keyboard");
-        wants.push(want(words, "approvals.use", About::Words(both.to_string()), &[]));
+        let name = words.t("approvals.mouse_and_keyboard");
+        let note = words.t("approvals.mouse_note");
+        let about = About::Program {
+          name: name.to_string(),
+          by: None,
+          file: None,
+          warning: None,
+          note: Some(note.to_string()),
+          script: None,
+        };
+        wants.push(want(words, "approvals.use", about, &[]));
       }
       Need::Later { message, times } => {
         let (now, zone) = (clock.by_the_minute(), clock.zone());

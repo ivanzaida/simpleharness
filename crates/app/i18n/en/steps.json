@@ -163,6 +163,9 @@
   },
   "result": {
     "denied": "denied",
+    "denied_input": "mouse and keyboard denied",
+    "denied_program": "{{name}} denied",
+    "forbidden_program": "{{name}} not allowed for agents",
     "exit_code": "exit code {{code}}",
     "failed": "failed",
     "in_background": "in the background",
@@ -179,6 +182,7 @@
       "other": "{{count}} passed"
     },
     "in_worktree": "in a worktree",
+    "not_allowed_for_agents": "not allowed for agents",
     "only_reads": "only reads",
     "waits_for_place": "starts when another is done"
   },

@@ -193,6 +193,10 @@ pub struct Goes {
 pub enum Outcome {
   AtSite(String),
   Denied,
+  NotAllowed,
+  DeniedProgram(String),
+  DeniedInput,
+  ForbiddenProgram(String),
   Failed,
   Stopped,
   BrokeOff,
@@ -224,6 +228,7 @@ pub enum Opens {
     back: Option<Arc<ToolAnswer>>,
     pictures: Arc<[Picture]>,
     asks: Option<InBrowser>,
+    is_computer: bool,
   },
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),

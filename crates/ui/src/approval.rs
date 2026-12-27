@@ -78,6 +78,14 @@ pub enum About {
   },
   Link(String),
   Words(String),
+  Program {
+    name: String,
+    by: Option<String>,
+    file: Option<String>,
+    warning: Option<String>,
+    note: Option<String>,
+    script: Option<String>,
+  },
   /// Alone in its approval, what needs more than a line goes below the verb and the buttons, where it has the whole width.
   Message {
     words: String,
@@ -598,6 +606,27 @@ impl Asking {
         let text = Pieces::new(words).of(text);
         (spelled(&look, &text, Type::Label, Shade::Text).into(), Type::Label)
       }
+      About::Program {
+        name,
+        by,
+        file,
+        warning,
+        note,
+        script,
+      } => {
+        placed = true;
+        let block = program(
+          texts,
+          words,
+          name,
+          by.as_deref(),
+          file.as_deref(),
+          warning.as_deref(),
+          note.as_deref(),
+          script.as_deref(),
+        );
+        (block.into(), Type::Label)
+      }
       About::Message { words: text, end } => {
         return Row::new()
           .wrap()
@@ -684,7 +713,16 @@ impl Asking {
       .loading(denies);
     let (down, click, opens) = (self.guard.clone(), self.guard.clone(), self.guard.clone());
     let what_else = words.t("approval.what_else");
-    let allow = split_button(&words.t("approval.allow"), |button| {
+    let is_a_program = !approval.wants.is_empty()
+      && approval
+        .wants
+        .iter()
+        .all(|want| matches!(want.about, About::Program { .. }));
+    let allow_says = match is_a_program {
+      true => words.t("approval.allow_in_chat"),
+      false => words.t("approval.allow"),
+    };
+    let allow = split_button(&allow_says, |button| {
       button
         .id(approval.part("allow"))
         .loading(allows)
@@ -886,6 +924,41 @@ fn around(line: f32) -> f32 {
 
 fn says(look: &Theme, words: &Words, text: &str, shade: Shade) -> Column {
   spelled(look, &Pieces::from_the_left(words).of(text), Type::Label, shade)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn program(
+  texts: &mut Texts,
+  words: &Words,
+  name: &str,
+  by: Option<&str>,
+  file: Option<&str>,
+  warning: Option<&str>,
+  note: Option<&str>,
+  script: Option<&str>,
+) -> Column {
+  let look = texts.look.clone();
+  let text = |says: &str, of: Type, shade: Shade| {
+    let pieces = Pieces::from_the_left(words).of(says);
+    rich(&look, &pieces, of, shade)
+  };
+  let target = Row::new()
+    .width(ALL)
+    .wrap()
+    .align_items(Alignment::Start)
+    .spacing(Space::Sm)
+    .child(text(name, Type::Label, Shade::Text).flex_shrink(1.0).min_width(0.0))
+    .with_children(by.map(|by| text(by, Type::Label, Shade::Soft).flex_shrink(1.0).min_width(0.0)));
+  let style = look.typography_style(Type::Label.wrapped());
+  Column::new()
+    .width(ALL)
+    .padding_vertical(around(line(&style)))
+    .spacing(Space::Xxs)
+    .child(texts.unpadded(Type::Label, target))
+    .with_children(file.map(|file| texts.unpadded(Type::Label, text(file, Type::Label, Shade::Soft))))
+    .with_children(warning.map(|warning| texts.unpadded(Type::Label, text(warning, Type::Label, Shade::Attention))))
+    .with_children(note.map(|note| texts.unpadded(Type::Label, text(note, Type::Label, Shade::Soft))))
+    .with_children(script.map(|script| texts.unpadded(Type::Code, text(script, Type::Code, Shade::Soft))))
 }
 
 fn list(look: &Theme, words: &Words, letter: f32, of: &str, all: &[Listed]) -> Column {

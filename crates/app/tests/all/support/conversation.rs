@@ -13,6 +13,7 @@ use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::tools::{Became as ProgramBecame, OfProgram};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step, ToolAnswer, ToolCall};
 use simpleharness_link::visible::seen;
 use simpleharness_link::woken::Untold;
@@ -337,6 +338,15 @@ impl Conversation {
   pub fn uses(&mut self, id: &str, tool: &str, arguments: Value, gives: &str) {
     self.calls(id, tool, arguments);
     self.gives(id, gives);
+  }
+
+  pub fn program(&mut self, call: &str, name: &str, became: ProgramBecame) {
+    self.add(What::Program(OfProgram {
+      call: call.to_owned(),
+      helper: self.helper,
+      name: name.to_owned(),
+      became,
+    }));
   }
 
   pub fn edits(&mut self, call: &str, edited: Edited) {

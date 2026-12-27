@@ -15,10 +15,23 @@ use crate::tools::Image;
 pub enum Order {
   Run(Box<Run>),
   /// To the last [`News::Asks`]. The refusal is for the model.
-  Answer(Result<(), String>),
+  Answer(Result<(), Refused>),
   /// It can come at any time, also between two runs. Until the first one the hands wait for no cursor. After a `false` they do
   /// nothing until the next `true`, for nobody would see it.
   Watched(bool),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Refused {
+  pub why: String,
+  // Only for a permission decision. Waiting for the mouse or losing the overlay can fail too.
+  pub decision: Option<u32>,
+}
+
+impl From<String> for Refused {
+  fn from(why: String) -> Self {
+    Self { why, decision: None }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -88,6 +101,8 @@ pub struct End {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Image>,
   pub failed: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub refusal: Option<u32>,
   /// Esc has to do what Stop does, and this ends only the call.
   pub by_esc: bool,
   /// `None` if it is to stay as it was.
@@ -100,6 +115,7 @@ impl End {
       text: why.to_string(),
       pictures: Vec::new(),
       failed: true,
+      refusal: None,
       by_esc: false,
       memory: None,
     }

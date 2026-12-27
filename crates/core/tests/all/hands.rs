@@ -94,6 +94,7 @@ fn play(world: &MadeUp, run: &Run, call: &Call) -> Result<End, Trouble> {
     pictures: seen.picture.into_iter().map(|picture| picture.image).collect(),
     failed: false,
     by_esc: false,
+    refusal: None,
     memory: Some(json!({"before": run.memory})),
   })
 }
@@ -227,7 +228,7 @@ async fn hands_answer_a_script_and_go_on() {
 async fn hands_ask_in_the_middle_of_a_script_and_say_what_they_do() {
   let mut hands = Hands::made_up().await;
   // Nobody has asked yet, so this is no answer to the question that comes.
-  hands.tell(&Order::Answer(Err("Not that one.".into()))).await;
+  hands.tell(&Order::Answer(Err("Not that one.".to_owned().into()))).await;
   hands.run("notes").await;
   assert_eq!(hands.next().await, Some(News::Asks(Wish::App(notes()))));
   hands.tell(&Order::Answer(Ok(()))).await;
@@ -249,7 +250,9 @@ async fn hands_ask_in_the_middle_of_a_script_and_say_what_they_do() {
 
   hands.run("notes").await;
   assert_eq!(hands.next().await, Some(News::Asks(Wish::App(notes()))));
-  hands.tell(&Order::Answer(Err("The user has said no.".into()))).await;
+  hands
+    .tell(&Order::Answer(Err("The user has said no.".to_owned().into())))
+    .await;
   let refused = End::failed("The user has said no.");
   assert_eq!(hands.next().await, Some(News::End(refused)));
   assert_eq!(hands.finish().await.code, Some(0));
@@ -496,7 +499,7 @@ fn hands_say_the_same_after_a_way_through_json() {
       last_number: 1_000_000,
     })),
     Order::Answer(Ok(())),
-    Order::Answer(Err("two\nlines".into())),
+    Order::Answer(Err("two\nlines".to_owned().into())),
     Order::Watched(true),
   ] {
     let line = serde_json::to_string(&order).unwrap();

@@ -16,7 +16,7 @@ use windows::Win32::UI::HiDpi::{
 };
 
 use super::script::Scripts;
-use super::{Act, Call, Did, End, Look, News, Order, Run, Runner, Stop, Trouble, Why, Wish, World, act, look};
+use super::{Act, Call, Did, End, Look, News, Order, Refused, Run, Runner, Stop, Trouble, Why, Wish, World, act, look};
 use crate::process::leave_no_crash_report;
 
 const STACK: usize = 8 * 1024 * 1024;
@@ -128,7 +128,10 @@ impl Runner for Line {
     };
     self.0.say(&News::Asks(wish.clone()));
     match answer.recv() {
-      Ok(answer) => answer.map_err(Trouble::Refused),
+      Ok(answer) => answer.map_err(|Refused { why, decision }| match decision {
+        Some(decision) => Trouble::Denied { why, decision },
+        None => Trouble::Refused(why),
+      }),
       Err(_) => Err(Trouble::Stopped(Why::Gone)),
     }
   }
@@ -160,7 +163,7 @@ struct State {
   is_watched: Option<bool>,
   stop: Option<Stop>,
   /// Only while somebody waits for an answer. So one that nobody has asked for is not taken for that to the next question.
-  waits: Option<Sender<Result<(), String>>>,
+  waits: Option<Sender<Result<(), Refused>>>,
 }
 
 impl Talk {
@@ -188,14 +191,14 @@ impl Talk {
     state.is_watched = Some(watched);
   }
 
-  fn ask(&self) -> Option<Receiver<Result<(), String>>> {
+  fn ask(&self) -> Option<Receiver<Result<(), Refused>>> {
     let mut state = self.state();
     let (waits, answer) = mpsc::channel();
     state.waits = Some(waits);
     (!state.hung_up).then_some(answer)
   }
 
-  fn answer(&self, answer: Result<(), String>) {
+  fn answer(&self, answer: Result<(), Refused>) {
     if let Some(waits) = self.state().waits.take() {
       let _ = waits.send(answer);
     }
