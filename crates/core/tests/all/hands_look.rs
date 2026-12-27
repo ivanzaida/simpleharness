@@ -1065,6 +1065,8 @@ fn look_reads_a_window_of_windows_forms() {
       "row \"Row 0\"",
     ],
   );
+  let exit = seen.tree.nodes.iter().find(|node| node.name == "Exit").unwrap();
+  assert_ne!(exit.handle, window.handle, "Exit belongs to the drop-down window");
   assert!(!format!("{seen:?}").contains("secret"));
   assert!(seen.text.contains("= \"Person 3\""), "{}", seen.text);
   // The menu and a cell of the table have the same ID.

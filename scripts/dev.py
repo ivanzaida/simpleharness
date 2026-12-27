@@ -51,15 +51,20 @@ SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
 CORE_TESTS = "crates/core/tests/all/main.rs"
-TIMED_TEST = "conversation::long::conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_once"
-WAITING_TESTS = {CORE_TESTS: "", "crates/app/tests/all/main.rs": "whole::"}
+APP_TESTS = "crates/app/tests/all/main.rs"
+WAITING_TESTS = {CORE_TESTS: "", APP_TESTS: "whole::"}
+# Copying a database and sending 63 MiB through the runner compete with the other tests for disk and CPU.
+ALONE = {
+    CORE_TESTS: "conversation::long::conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_once",
+    APP_TESTS: "whole::waiting::whole_waiting_message_one_byte_too_long_stays_in_the_box",
+}
 AGENT_TESTS = {
     "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
     "codex": ("live_codex_", "live_changes_of_codex_"),
 }
 NEED_CAPTURE = {
     "crates/core/src/lib.rs": ["hands::look::picture::tests::look_takes_what_a_window_has_given_to_be_drawn"],
-    "crates/app/tests/all/main.rs": [
+    APP_TESTS: [
         "on_screen::whole::on_screen_is_drawn_over_the_windows_of_a_person",
         "on_screen::whole::on_screen_cursor_lies_above_the_menus_of_its_window",
         "on_screen::whole::on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it",
@@ -388,17 +393,19 @@ def tests_of(built, filters, env, agent=None, ci=False):
         if name != CORE_TESTS:
             return []
         filters = ["--ignored", "--test-threads=2", *AGENT_TESTS[agent]]
-    if ci and name == CORE_TESTS:
-        # Measure the cost of copying the database without other tests writing to the runner's disk.
-        return [
-            Tests(name, built, ["--exact", TIMED_TEST], env, waits=False),
-            Tests(name, built, ["--skip", TIMED_TEST], env, waits=True),
-        ]
     waiting = WAITING_TESTS.get(name)
-    if filters or not waiting:
+    if filters or waiting is None:
         return [Tests(name, built, filters, env, waits=waiting == "")]
+    programs = []
+    together = [waiting] if waiting else []
+    if ci and name in ALONE:
+        programs.append(Tests(name, built, ["--exact", ALONE[name]], env, waits=False))
+        together.extend(["--skip", ALONE[name]])
+    programs.append(Tests(name, built, together, env, waits=True))
     # A program begins its tests in the order of their names: those that wait would come last, with nothing beside them.
-    return [Tests(name, built, [waiting], env, waits=True), Tests(name, built, ["--skip", waiting], env, waits=False)]
+    if waiting:
+        programs.append(Tests(name, built, ["--skip", waiting], env, waits=False))
+    return programs
 
 
 def start(what):
@@ -479,6 +486,8 @@ def for_github(programs):
     for program in programs:
         # Starting 16 PowerShell processes alongside 16 whole-app tests starves the hosted machine.
         program.at_once = min(program.at_once, 4)
+        if "--exact" in program.filters:
+            continue
         for name in NEED_CAPTURE.get(program.name, ()):
             # The app runs in two parts. "whole::" also matches "on_screen::whole::".
             if name not in reported:
@@ -523,7 +532,7 @@ def test(*filters, variables=None):
         if ci:
             for_github(programs)
             for each in programs:
-                if each.filters == ["--exact", TIMED_TEST]:
+                if "--exact" in each.filters:
                     run_tests([each])
         run_tests([each for each in programs if not each.is_over])
         if ci:

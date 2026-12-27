@@ -22,7 +22,7 @@ class Github(unittest.TestCase):
             })
 
         def run(programs):
-            if any(dev.TIMED_TEST in program.filters and "--exact" in program.filters for program in programs):
+            if any("--exact" in program.filters for program in programs):
                 self.assertEqual(len(programs), 1)
             for program in programs:
                 program.running = mock.Mock(returncode=0)
@@ -51,10 +51,12 @@ class Github(unittest.TestCase):
         local, _ = self.run_suite(sources=sources)
         self.assertEqual([program.filters for program in local], [["whole::"], ["--skip", "whole::"], ()])
         programs, output = self.run_suite("--ci", sources=sources)
-        self.assertEqual(len(programs), 3)
-        for program, ordinary in zip(programs, local):
+        self.assertEqual(len(programs), 4)
+        self.assertEqual(programs[0].filters, ["--exact", dev.ALONE[dev.APP_TESTS]])
+        for program, ordinary in zip(programs[1:], local):
             skipped = dev.NEED_CAPTURE[program.name]
-            self.assertEqual(program.filters, [*ordinary.filters, *(part for name in skipped for part in ("--skip", name))])
+            separate = ["--skip", dev.ALONE[dev.APP_TESTS]] if ordinary.waits else []
+            self.assertEqual(program.filters, [*ordinary.filters, *separate, *(part for name in skipped for part in ("--skip", name))])
             for name in skipped:
                 self.assertEqual(output.count(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop"), 1)
         self.assertEqual(sum("test: skipped" in line for line in output), 4)
@@ -99,7 +101,7 @@ class Github(unittest.TestCase):
             "test claude_code::search::live_claude_code_search ... ignored, runs the installed Claude Code",
         ])
         self.assertEqual([program.filters for program in programs], [
-            ["--exact", dev.TIMED_TEST], ["--skip", dev.TIMED_TEST], (),
+            ["--exact", dev.ALONE[dev.CORE_TESTS]], ["--skip", dev.ALONE[dev.CORE_TESTS]], (),
         ])
         self.assertEqual([line for line in output if line.startswith("test: skipped")], [
             "test: skipped chat::live_deepseek: needs a key",

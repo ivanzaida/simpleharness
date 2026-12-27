@@ -390,7 +390,6 @@ $window.Left = 50; $window.Top = 50; $window.Width = 700; $window.Height = 500
 $menu = New-Object Windows.Forms.MenuStrip
 $file = $menu.Items.Add('&File')
 [void]$file.DropDownItems.Add('&Open...'); [void]$file.DropDownItems.Add('-'); [void]$file.DropDownItems.Add('E&xit')
-$file.DropDown.AutoClose = $false
 $file.DropDown.MinimumSize = New-Object Drawing.Size(180, 90)
 $window.MainMenuStrip = $menu
 $window.Controls.Add($menu)
@@ -418,5 +417,8 @@ $file.DropDown.Add_Opened({
     [Console]::Out.WriteLine('ready')
   })
 })
-$window.Add_Shown({ $file.ShowDropDown() })
+$window.Add_Shown({
+  $file.DropDown.DropShadowEnabled = $false
+  $file.ShowDropDown()
+})
 "#;
