@@ -850,7 +850,10 @@ fn not_kept_from_writing(why: Told) -> AgentError {
 fn check_network(message: &str) -> Result<(), AgentError> {
   let trouble = message.strip_prefix(WHILE_SHORTENING).unwrap_or(message);
   // Unlike a numbered retry, Codex repeats this event indefinitely, even in a one-shot search.
-  if trouble.strip_prefix(AGAIN).is_some_and(|why| why.starts_with("waiting for network")) {
+  if trouble
+    .strip_prefix(AGAIN)
+    .is_some_and(|why| why.starts_with("waiting for network"))
+  {
     return Err(AgentError::Failed(told!("connection.offline").whole()));
   }
   Ok(())

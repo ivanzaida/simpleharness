@@ -154,10 +154,12 @@ async fn find(host: &str, port: u16, net: Option<&dyn Net>) -> Result<Vec<Socket
     return Err(Failure::NotFound);
   }
   let found = timeout(LOOKING_UP, lookup_host((host, port))).await;
-  let found = found.map_err(|_| Failure::TooSlow)?.map_err(|error| match error.kind() {
-    ErrorKind::NetworkDown | ErrorKind::NetworkUnreachable => Failure::Offline,
-    _ => Failure::NotFound,
-  })?;
+  let found = found
+    .map_err(|_| Failure::TooSlow)?
+    .map_err(|error| match error.kind() {
+      ErrorKind::NetworkDown | ErrorKind::NetworkUnreachable => Failure::Offline,
+      _ => Failure::NotFound,
+    })?;
   Ok(found.collect())
 }
 

@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 
+use axum::http::Response;
 use reqwest::{Client, header, redirect};
 use tokio::task::spawn_blocking;
 use url::Url;
@@ -74,17 +75,33 @@ pub(super) async fn fetch(url: &Url, sockets: &[SocketAddr]) -> Result<Fetched, 
       return picture_at(url, bytes, false).await;
     }
     let html = matches!(kind.as_str(), "text/html" | "application/xhtml+xml");
-    if !is_text(&bytes)
-      || !(html
-        || kind.is_empty()
-        || kind.starts_with("text/")
-        || kind == "application/json"
-        || kind.ends_with("+json")
-        || kind == "application/xml")
+    if !(html
+      || kind.is_empty()
+      || kind.starts_with("text/")
+      || kind == "application/json"
+      || kind.ends_with("+json")
+      || kind.ends_with("+xml")
+      || kind == "application/xml")
     {
       return Err("Only pages, text and pictures can be read here.".into());
     }
-    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    // Give reqwest's charset and BOM decoder only the bytes that passed the size limit.
+    let fallback = if std::str::from_utf8(&bytes).is_ok() {
+      "utf-8"
+    } else {
+      "windows-1252"
+    };
+    let mut limited = Response::new(bytes);
+    if let Some(kind) = response.headers_mut().remove(header::CONTENT_TYPE) {
+      limited.headers_mut().insert(header::CONTENT_TYPE, kind);
+    }
+    let mut text = reqwest::Response::from(limited)
+      .text_with_charset(fallback)
+      .await
+      .map_err(|_| "The page could not be read.")?;
+    if !is_text(text.as_bytes()) {
+      return Err("Only pages, text and pictures can be read here.".into());
+    }
     if html {
       if text.len() > 12 * 1024 * 1024 {
         return Err("The page is larger than 12 MB.".into());
