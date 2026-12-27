@@ -572,9 +572,16 @@ impl Grant {
         allowed == server
       }
       (Self::Site(allowed), Need::Page { url } | Need::Open { url, .. }) => site(url).as_ref() == Some(allowed),
-      (Self::App { program, signer, digest }, Need::App { app, digest: current, .. }) => {
-        digest == current && *signer == app.signer && is_same_program(program, &app.program)
-      }
+      (
+        Self::App {
+          program,
+          signer,
+          digest,
+        },
+        Need::App {
+          app, digest: current, ..
+        },
+      ) => digest == current && *signer == app.signer && is_same_program(program, &app.program),
       (Self::MouseAndKeyboard, Need::MouseAndKeyboard { .. }) => true,
       _ => false,
     }

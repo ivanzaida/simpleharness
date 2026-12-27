@@ -199,7 +199,12 @@ impl Chat {
       Some(proof) => (proof.form, proof.sees, CancellationToken::new()),
       None => (Form::Script, sees, computer.settings.programs()?),
     };
-    Some(Arc::new(UseComputer { chat: self.clone(), form, sees, switched_off }))
+    Some(Arc::new(UseComputer {
+      chat: self.clone(),
+      form,
+      sees,
+      switched_off,
+    }))
   }
 }
 

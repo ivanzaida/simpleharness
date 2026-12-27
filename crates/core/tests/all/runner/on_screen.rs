@@ -341,6 +341,40 @@ fn runner_tells_an_agent_who_has_the_mouse_and_does_not_give_it_back() {
   });
 }
 
+#[test]
+fn runner_restores_the_first_hand_before_another_chat_can_take_the_mouse() {
+  let folder = tempfile::tempdir().unwrap();
+  let mut hands = made_up(SCRIPTS);
+  hands
+    .arguments
+    .push(format!("handoff:{}", folder.path().display()).into());
+  with_programs(hands, async |_, mut set| {
+    let first = set.begin(Mode::Write).await;
+    let second = set.begin(Mode::Autopilot).await;
+    set
+      .runs(first, &format!("{NOTES} {SETS} computer.open('Paint');"))
+      .await;
+    for about in ["Notes", "the mouse"] {
+      let question = set.one.until_asked(first).await;
+      assert_eq!(is_about(&set.one, first, question), about);
+      set.one.allow(first, question).await;
+      set.one.until(|one| one.open[&first].asked().is_empty()).await;
+    }
+    let question = set.one.until_asked(first).await;
+    assert_eq!(is_about(&set.one, first, question), "Paint");
+    let restored = || folder.path().read_dir().unwrap().count();
+    assert_eq!(restored(), 1);
+    set.runs(second, &format!("{NOTES} win.type('x'); {WAITS}")).await;
+    until(|| folder.path().join("typing").exists()).await;
+    set.one.done(Ask::Stop(first)).await;
+    set.one.until_ended(first, 1).await;
+    assert_eq!(restored(), 2);
+    assert!(set.one.open[&second].ends().is_empty());
+    set.one.done(Ask::Stop(second)).await;
+    set.one.until_ended(second, 1).await;
+  });
+}
+
 /// Nobody knows how long the person thinks.
 #[test]
 fn runner_gives_the_mouse_to_another_while_the_person_is_asked() {

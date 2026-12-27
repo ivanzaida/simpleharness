@@ -158,6 +158,7 @@ impl Session {
   }
 
   pub fn look(&mut self) -> Result<&mut dyn Look, Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     let held = self.marks_to_go_by();
     let look = match &mut self.kept.look {
@@ -221,6 +222,10 @@ impl Session {
 
   pub fn open(&mut self, at: Option<u32>, name: &str) -> Result<usize, Trouble> {
     let app = self.look()?.app(name)?;
+    // Asking can give the mouse to another chat. Restore the pointer and join the Esc listener first.
+    if !self.apps.iter().any(|used| *used.app == app) {
+      self.let_go();
+    }
     let app = self.call.app(app)?;
     let mut windows = self.look()?.windows(&app)?;
     if windows.is_empty() {
@@ -255,7 +260,7 @@ impl Session {
           Ok(()) | Err(Trouble::Closed) => {}
           Err(other) => return Err(other),
         }
-        let windows = look.windows(app)?;
+        let windows = self.look()?.windows(app)?;
         if !windows.is_empty() {
           return Ok(windows);
         }

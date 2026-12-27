@@ -184,9 +184,11 @@ impl Person {
 
 impl Drop for Person {
   fn drop(&mut self) {
+    self.heard.is_esc_for_us.store(false, Ordering::Relaxed);
+    let Some(listens) = self.listens.take() else { return };
     // SAFETY: the thread is ours, and it is there until it was joined.
     let told = unsafe { PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
-    if let (Ok(()), Some(listens)) = (told, self.listens.take()) {
+    if told.is_ok() {
       let _ = listens.join();
     }
   }
@@ -339,6 +341,28 @@ mod tests {
   use super::*;
 
   const LONG: Duration = Duration::from_secs(60);
+
+  #[test]
+  fn hands_leave_esc_to_the_new_owner_while_the_first_chat_is_still_open() {
+    let listening = || Person {
+      heard: Arc::new(Heard {
+        stop: Stop::after(LONG),
+        is_esc_for_us: AtomicBool::new(false),
+        since: Mutex::new(Since::new(Instant::now())),
+      }),
+      thread: 0,
+      listens: None,
+    };
+    let (first, second) = (listening(), listening());
+    first.ends_the_call_by_esc();
+    let earlier = first.heard.clone();
+    drop(first);
+    second.ends_the_call_by_esc();
+    earlier.hears(0, Touch::Esc);
+    second.heard.hears(0, Touch::Esc);
+    assert_eq!(earlier.stop.check(), Ok(()));
+    assert_eq!(second.heard.stop.check(), Err(Trouble::Stopped(Why::Esc)));
+  }
 
   #[test]
   fn hands_hear_the_person_and_not_themselves() {

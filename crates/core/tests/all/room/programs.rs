@@ -204,10 +204,24 @@ async fn room_checks_an_unsigned_program_after_approval_and_between_calls() {
   let (number, approval) = using.screen.approval().await;
   assert!(matches!(&approval.needs[..], [Need::App { maker: None, .. }]));
   fs::write(&file, "other").unwrap();
-  using.room.answer(number, Reply::Decision(Decision::Allow {offer: None})).await.unwrap();
-  assert!(programs(&using.done().await).iter().all(|entry| entry.3 == Became::NeverAllowed));
+  using
+    .room
+    .answer(number, Reply::Decision(Decision::Allow { offer: None }))
+    .await
+    .unwrap();
+  assert!(
+    programs(&using.done().await)
+      .iter()
+      .all(|entry| entry.3 == Became::NeverAllowed)
+  );
   refused(using.heard().remove(0), "program changed");
-  assert!(using.office.log(using.room.chat().id()).iter().all(|record| record.actions.is_empty()));
+  assert!(
+    using
+      .office
+      .log(using.room.chat().id())
+      .iter()
+      .all(|record| record.actions.is_empty())
+  );
 
   using.begins(CLAUDE, "Again.", &[OPEN, OPEN]).await;
   using.allows().await;
@@ -217,7 +231,11 @@ async fn room_checks_an_unsigned_program_after_approval_and_between_calls() {
   using.begins(CLAUDE, "Once more.", &[OPEN]).await;
   let (number, _) = using.screen.approval().await;
   fs::copy(r"C:\Windows\System32\cmd.exe", &file).unwrap();
-  using.room.answer(number, Reply::Decision(Decision::Allow {offer: None})).await.unwrap();
+  using
+    .room
+    .answer(number, Reply::Decision(Decision::Allow { offer: None }))
+    .await
+    .unwrap();
   let seen = using.done().await;
   assert_eq!(programs(&seen)[0].3, Became::NeverAllowed);
   assert!(using.heard()[0].failed);
@@ -373,10 +391,17 @@ async fn room_switching_programs_back_on_does_not_revive_a_helpers_tool() {
     tell.send(stage.uses("computer", script(LOOKS)).await).unwrap();
   };
   using.office.cast.plays_for(CODEX, "Look.", scene(helper));
-  using.office.cast.plays(CLAUDE, scene(async |stage: Stage| {
-    succeeds(stage.uses("delegate", json!({"agent": "Codex", "task": "Look."})).await);
-  }));
-  using.room.say(message("Go."), &with(CLAUDE), None, &CancellationToken::new()).await.unwrap();
+  using.office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("delegate", json!({"agent": "Codex", "task": "Look."})).await);
+    }),
+  );
+  using
+    .room
+    .say(message("Go."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
   assert!(programs(&using.done().await).is_empty());
   refused(answer.await.unwrap(), "has switched off");
   using.begins(CLAUDE, "Again.", &[LOOKS]).await;

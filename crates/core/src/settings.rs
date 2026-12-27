@@ -141,7 +141,12 @@ impl SettingsStore {
     let (orders, received) = mpsc::channel(16);
     // Nobody waits for this task. If it ever fell over, each change would come back as `Broken`.
     tokio::spawn(keeper.work(received));
-    Ok(Self { orders, now, programs, outside })
+    Ok(Self {
+      orders,
+      now,
+      programs,
+      outside,
+    })
   }
 
   pub(crate) fn programs(&self) -> Option<CancellationToken> {
@@ -293,7 +298,9 @@ impl Keeper {
     self.rows = rows;
     // A slow watcher can miss Off altogether when the person switches back on.
     if old.general.programs != new.general.programs
-      && let Some(previous) = self.switch.send_replace(new.general.programs.then(CancellationToken::new))
+      && let Some(previous) = self
+        .switch
+        .send_replace(new.general.programs.then(CancellationToken::new))
     {
       previous.cancel();
     }

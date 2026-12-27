@@ -1,25 +1,26 @@
 use std::fs::File;
+use std::io::Read;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sha2::{Digest, Sha256};
-use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use simpleharness_link::approval::FarReaching;
 use simpleharness_link::on_screen::Act;
 use simpleharness_link::tools::{Became, OfProgram};
 use tokio::task::spawn_blocking;
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::mouse::Held;
 use super::refused::{always_refused, far_reaching};
 use super::{Computer, app};
 use crate::conversation::Programs;
-use crate::hands::{App, Program, Wish};
 use crate::hands::look::signature;
-use crate::tools::path::plain;
+use crate::hands::{App, Program, Wish};
 use crate::tools::approval::{Need, name_of};
 use crate::tools::door::Asks;
+use crate::tools::path::plain;
 use crate::work::on_screen::Showing;
 
 pub struct Permit {
@@ -62,21 +63,38 @@ async fn check(app: &App, simulated: bool) -> Result<Checked, String> {
     let mut digest = None;
     if !simulated && let Program::File(name) = &app.program {
       let path = Path::new(name);
-      let mut opened = File::options().read(true).share_mode(FILE_SHARE_READ).open(path).map_err(|_| CHANGED)?;
+      let mut opened = File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+        .map_err(|_| CHANGED)?;
       let real = path.canonicalize().map_err(|_| CHANGED)?;
       if plain(&real) != plain(path) || signature::of_file(path) != app.signer {
         return Err(CHANGED.into());
       }
       let mut hash = Sha256::new();
-      std::io::copy(&mut opened, &mut hash).map_err(|_| CHANGED)?;
+      let mut bytes = [0; 16 * 1024];
+      loop {
+        let count = opened.read(&mut bytes).map_err(|_| CHANGED)?;
+        if count == 0 {
+          break;
+        }
+        hash.update(&bytes[..count]);
+      }
       digest = Some(hash.finalize().into());
       file = Some(opened);
     }
     if let Some(why) = always_refused(&app) {
       return Err(why);
     }
-    Ok(Checked { file, digest, warning: far_reaching(&app) })
-  }).await.map_err(|_| CHANGED)?
+    Ok(Checked {
+      file,
+      digest,
+      warning: far_reaching(&app),
+    })
+  })
+  .await
+  .map_err(|_| CHANGED)?
 }
 
 impl Permit {
@@ -175,7 +193,12 @@ impl Permit {
     }
   }
 
-  async fn ask_for(&self, wish: &Wish, far_reaching: Option<FarReaching>, digest: Option<[u8; 32]>) -> Result<(), String> {
+  async fn ask_for(
+    &self,
+    wish: &Wish,
+    far_reaching: Option<FarReaching>,
+    digest: Option<[u8; 32]>,
+  ) -> Result<(), String> {
     if let Some(proof) = &self.computer.proof {
       return proof.allow.may(self.asks.who(), wish).await;
     }

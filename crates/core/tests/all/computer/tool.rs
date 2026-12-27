@@ -56,7 +56,11 @@ fn computer_helper_that_serves() {
         signer: None,
       });
       if let Some(path) = env::args().find_map(|arg| arg.strip_prefix("unsigned:").map(String::from)) {
-        let unsigned = App { name: "Unsigned".into(), program: Program::File(path), signer: None };
+        let unsigned = App {
+          name: "Unsigned".into(),
+          program: Program::File(path),
+          signer: None,
+        };
         world.has_app(unsigned.clone());
         world.when_started(&unsigned.clone(), move |world| {
           world.window(&unsigned, "draft", [button("Send")]);
@@ -64,6 +68,11 @@ fn computer_helper_that_serves() {
       }
       world.window(&world.app("Paint"), "drawing", [button("Break")]);
       world.needs_input(&app);
+      if let Some(folder) = env::args().find_map(|arg| arg.strip_prefix("handoff:").map(std::path::PathBuf::from)) {
+        let marker = folder.join(process::id().to_string());
+        world.when_given_back(move |_| std::fs::write(&marker, "restored").unwrap());
+        world.when_typed(move |_| std::fs::write(folder.join("typing"), "").unwrap());
+      }
       world.when_pressed("Break", |_| panic!("this stands in a window"));
       let mut scripts = Scripts::new(Box::new(world));
       Box::new(move |run, call| scripts.run(run, call))

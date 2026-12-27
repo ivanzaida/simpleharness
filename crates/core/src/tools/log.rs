@@ -71,7 +71,11 @@ impl Record {
   pub(super) fn new(who: &Who, about: &About, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let mut arguments = about.call.arguments.clone();
-    let mut text = if about.call.tool == super::computer::NAME { "" } else { answer.text.as_str() };
+    let mut text = if about.call.tool == super::computer::NAME {
+      ""
+    } else {
+      answer.text.as_str()
+    };
     let note = left_out(&about.keys);
     if let Some(note) = &note {
       leave_out_texts(&mut arguments);
