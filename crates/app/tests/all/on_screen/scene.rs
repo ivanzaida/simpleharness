@@ -6,7 +6,10 @@ use simpleharness::on_screen::place::{Area, Monitor, Seen, View};
 use simpleharness::on_screen::scene::{Draws, Key, Mark, SignOf, SizesWithoutScale, Stands, Touched, scene};
 use simpleharness::on_screen::stop::StopsThatWere;
 use simpleharness_link::on_screen::{Act, Asks, AtWork, Order, Point, glide};
+use simpleharness_link::told;
 use simpleharness_ui::marks::{ChatName, Corners, Does, Line, Says};
+
+use crate::support::words;
 
 const LIST: i64 = 11;
 const NOTES: i64 = 12;
@@ -894,6 +897,18 @@ fn on_screen_sign_says_what_matters_most() {
   assert_eq!(says(&mut played), (Says::HasYourMouse, false));
   played.does(CLAUDE, Act::HasTheMouse(false));
   assert_eq!(says(&mut played), (Says::Uses("Parcel List".into()), false));
+}
+
+#[test]
+fn on_screen_asks_in_the_words_of_the_notice_of_windows() {
+  let agent = "Codex";
+  for (sign, notice) in [
+    ("marks.needs_your_yes", told!("notice.needs_yes", agent)),
+    ("marks.asks", told!("notice.asks", agent)),
+    ("marks.plans", told!("notice.plans", agent)),
+  ] {
+    assert_eq!(*words().t_args(sign, [("agent", agent)]), *notice.sentence);
+  }
 }
 
 #[test]

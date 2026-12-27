@@ -829,6 +829,10 @@ impl Asks {
     &self.visit.who
   }
 
+  pub fn call(&self) -> &str {
+    &self.call.id
+  }
+
   pub fn workspace(&self) -> &Workspace {
     &self.visit.door.desk.workspace
   }

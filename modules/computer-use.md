@@ -1,6 +1,6 @@
 # Computer use
 
-State: merged on 2026-12-26, as one commit. Only `prove` gives an agent the tool; no chat of the app has it yet, see part 3.
+State: merged on 2026-12-26, as one commit. The chats have the tool since task 104 of `modules/everyday.md`, once it is switched on.
 
 **It belongs to the first version of the app:** the user decided so on 2026-12-25. Until then it was an experiment.
 
@@ -78,7 +78,8 @@ handbook is an app like any other.
 **Each action is in the log** as a line of its own in the record of the call: the app, what was done, which way, whether it arrived. It is noted when it happens, so it is there also after a stop. Neither what a window
 shows nor what was typed or set is in it.
 
-**The runner gets the tool only from `prove`,** in `Means::more_tools`, like the other stand-ins in `bin/prove/runner.rs`. `work/room/kit.rs` does not name it for anybody else.
+**`prove` has its own yes,** in `Means::computer` with a `Proof`: the tool is then on whatever the settings say, and `Named` answers in place of the person. All else is as in a chat, also what is drawn on the screen,
+but for a proof in windows that nobody sees.
 
 **New dependencies,** in `[workspace.dependencies]`, then `warm`:
 
@@ -337,9 +338,7 @@ Filled in by whoever runs the module: a table for each agent, script against lis
 
 For the third part, found while this one was built:
 
-- A tool cannot learn yet whether the model sees, and how large a picture it takes. Here `prove` says it. Task 104.
-- `dev.py open` does not copy `simpleharness-hands`. Task 104.
 - **Going back in a chat, and `/compact`.** After either the agent does not know any more what a window has told it, and the door forgets which files it has read. The hands do not: the numbers that they have given count on,
-  each for what stood near it, and so does `memory`.
+  each for what stood near it. `memory` is empty after going back, and stays with `/compact`.
 - **An allowed app can start programs.** In Explorer, and in the box of nearly every app for opening a file, a command typed into the line with the address is run. So whoever allows an app allows more than what its
   window shows. The question has to say so, and somebody has to think about what can be done against it.

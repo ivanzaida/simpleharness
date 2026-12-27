@@ -22,6 +22,7 @@ mod input;
 mod keys;
 mod message;
 mod person;
+mod shown;
 mod start;
 
 pub use desk::{Came, Desk, Event, Focus, Hit, Touches};
@@ -32,6 +33,7 @@ use desk::ThisDesk;
 use front::Front;
 use keys::Sign;
 use message::{Taker, Takes};
+use shown::{Shown, Spot};
 
 const BEAT: Duration = Duration::from_millis(50);
 const SHORT: Duration = Duration::from_millis(10);
@@ -42,6 +44,7 @@ const SETTLES: Duration = Duration::from_secs(5);
 const LIGHTS_UP: Duration = Duration::from_secs(1);
 const PRESS_RETURNS: Duration = Duration::from_secs(1);
 const WINDOW_COMES: Duration = Duration::from_secs(2);
+const SIGN_MOVES_ASIDE: Duration = Duration::from_millis(300);
 /// Windows takes a second click this near to the first for a double click, in pixels at any scale.
 const SAME_PLACE: i32 = 12;
 const STEPS: i32 = 20;
@@ -76,6 +79,8 @@ const PERSON: &str = "The user is using the mouse and keyboard themselves, so th
                       neither, or ask the user.";
 const TAKEN: &str =
   "The user moved the mouse while something was dragged, so it was let go where it was taken. Look again.";
+const UNSEEN: &str = "What shows the user where you work was gone for a moment while something was dragged, so it was let go where it \
+                      was taken. Look again.";
 const MOVED: &str = "The focus has gone to another place in the window meanwhile. Look again.";
 
 #[derive(Clone, Copy, Debug)]
@@ -112,12 +117,14 @@ pub fn begin_on(call: &Call, desk: Box<dyn Desk>, pace: Pace) -> Result<Box<dyn 
     looks_different: false,
     sent: None,
     waited_for_them: Duration::ZERO,
+    waited_for_the_sign: Duration::ZERO,
     asked_for_them: None,
     dragged_from: None,
     front: Front::default(),
     used: Vec::new(),
     moved: None,
     clicked: None,
+    shown: Shown::new(call.clone()),
   }))
 }
 
@@ -154,13 +161,15 @@ struct Hand {
   looks_different: bool,
   sent: Option<Way>,
   waited_for_them: Duration,
+  waited_for_the_sign: Duration,
   asked_for_them: Option<Instant>,
-  dragged_from: Option<Point>,
+  dragged_from: Option<Spot>,
   front: Front,
   /// Those of all windows that were used. Without a look it is only known by them whose window is in front.
   used: Vec<u32>,
   moved: Option<Moved>,
   clicked: Option<(Point, Instant)>,
+  shown: Shown,
 }
 
 #[derive(Clone, Copy)]
@@ -177,15 +186,24 @@ struct Place {
 
 impl Act for Hand {
   fn start(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<(), Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     self.desk.is_free()?;
     self.notice(look, app);
-    start::start(app)?;
-    self.did(app, "start", None);
-    self.front.waits_for_the_app(true);
-    let has_shown = self.wait_for_a_window(look, app);
-    self.front.waits_for_the_app(false);
-    has_shown
+    self.call.waits_to_be_seen()?;
+    self.shown.starts(app);
+    let has_shown = start::start(app).and_then(|()| {
+      self.did(app, "start", None);
+      self.front.waits_for_the_app(true);
+      let has_shown = self.wait_for_a_window(look, app);
+      self.front.waits_for_the_app(false);
+      has_shown
+    });
+    match &has_shown {
+      Ok(window) => self.shown.uses(*window, app),
+      Err(_) => self.shown.rests(),
+    }
+    has_shown.map(drop)
   }
 
   fn restore(&mut self, window: &Window) -> Result<(), Trouble> {
@@ -195,6 +213,8 @@ impl Act for Hand {
   fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
     self.sent = None;
     self.waited_for_them = Duration::ZERO;
+    self.waited_for_the_sign = Duration::ZERO;
+    self.shown.begins_an_action(self.desk.has_no_animations());
     let went = self.arrives(look, window, action);
     let Some(way) = self.sent.take() else {
       return Err(went.err().unwrap_or_else(|| refused("There was nothing to do.")));
@@ -214,10 +234,12 @@ impl Hand {
   fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
     self.call.stop.check()?;
     let ends = Instant::now() + limit;
+    self.call.waits_to_be_seen()?;
     look.has_moved(window)?;
     let mut since = Instant::now();
     while since.elapsed() < QUIET && Instant::now() < ends {
       self.call.stop.wait(BEAT)?;
+      self.call.waits_to_be_seen()?;
       if look.has_moved(window)? {
         since = Instant::now();
       }
@@ -225,10 +247,11 @@ impl Hand {
     Ok(())
   }
 
-  fn wait_for_a_window(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<(), Trouble> {
+  fn wait_for_a_window(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<Handle, Trouble> {
     let ends = Instant::now() + self.pace.app_shows_window;
     loop {
       // One that has only begun may not answer yet.
+      self.call.waits_to_be_seen()?;
       let windows = look.windows(app).unwrap_or_default();
       for window in &windows {
         self.uses(window);
@@ -240,7 +263,7 @@ impl Hand {
           Err(why @ Trouble::Stopped(_)) => Err(why),
           _ => {
             self.notice(look, app);
-            Ok(())
+            Ok(window.handle)
           }
         };
       }
@@ -271,6 +294,7 @@ impl Hand {
   }
 
   fn does(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<bool, Trouble> {
+    self.sets_out(look, window, action);
     self.before = Some(look.mark(window)?);
     self.looks_different = false;
     let went = match action {
@@ -286,8 +310,81 @@ impl Hand {
       Action::Key(said) => self.key(look, window, said),
       Action::Scroll { target, down, right } => self.scroll(look, window, *target, *down, *right),
       Action::Drag { from, to } => self.drag(look, window, *from, *to),
-    }?;
-    self.has_arrived(look, window, went)
+    };
+    self.shown.rests_once_there();
+    let has_arrived = went.and_then(|went| self.has_arrived(look, window, went));
+    self.shown.rests();
+    has_arrived
+  }
+
+  /// The way takes about as long as to mark the window and to aim, so most often nobody has to wait for the cursor.
+  fn sets_out(&mut self, look: &mut dyn Look, window: &Window, action: &Action) {
+    let to = match action {
+      Action::Press(target) | Action::Drag { from: target, .. } => *target,
+      Action::Set { target, .. } | Action::Click { target, .. } | Action::Scroll { target, .. } => *target,
+      Action::Type(_) | Action::Key(_) => Target::Focus,
+    };
+    if let Some((handle, at)) = look.last_place(window, to) {
+      self.shown.goes(spot(handle, at));
+    }
+  }
+
+  /// The app and the person go on meanwhile. So what was seen before a wait counts for nothing after it.
+  fn aim_and_go_there(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    target: Target,
+    aims: impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
+  ) -> Result<Aim, Trouble> {
+    let mut is_old = false;
+    loop {
+      is_old |= self.shown.waits()?;
+      if is_old {
+        self.can_be_used(window)?;
+        if self.sent.is_none() {
+          self.before = Some(look.mark(window)?);
+        }
+      }
+      let aim = aims(self, look)?;
+      is_old = match self.goes_to(&aim, target) {
+        Some(on) => self.waited_for_the_sign(on)?,
+        None => false,
+      };
+      is_old |= self.call.waits_to_be_seen()?;
+      if !is_old && !self.shown.is_on_its_way() {
+        return Ok(aim);
+      }
+    }
+  }
+
+  /// Where only the app knows what has the focus, the cursor stays where it is in that window, as after a click.
+  fn goes_to(&mut self, aim: &Aim, target: Target) -> Option<Spot> {
+    let on = seen_spot(aim);
+    if target == Target::Focus && aim.control.is_none() && self.shown.is_in(on.window) {
+      return None;
+    }
+    self.shown.goes(on);
+    Some(on)
+  }
+
+  fn types_there(&mut self, aim: &Aim) {
+    let Spot { window, at } = seen_spot(aim);
+    self.shown.types(window, aim.control.is_some().then_some(at));
+  }
+
+  /// `false` as well if the sign has had its time and is still there.
+  fn waited_for_the_sign(&mut self, on: Spot) -> Result<bool, Trouble> {
+    let is_under_it = move |desk: &mut dyn Desk| desk.window_at(on.at).is_some_and(window::shows_an_agent);
+    let left = SIGN_MOVES_ASIDE.saturating_sub(self.waited_for_the_sign);
+    if left.is_zero() || !is_under_it(&mut *self.desk) {
+      return Ok(false);
+    }
+    self.shown.goes(on);
+    let began = Instant::now();
+    self.until(left, |desk| !is_under_it(desk))?;
+    self.waited_for_the_sign += began.elapsed();
+    Ok(true)
   }
 
   /// In front a window looks different, and so does what the mouse is over. Neither is an answer to what is sent next.
@@ -300,6 +397,7 @@ impl Hand {
   }
 
   fn can_be_used(&mut self, window: &Window) -> Result<(), Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     self.desk.is_free()?;
     if frame::is_above_us(window.handle)? {
@@ -372,13 +470,13 @@ impl Hand {
 
   fn press(&mut self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Went, Trouble> {
     loop {
-      let aim = self.aim(look, window, target)?;
+      let aim = self.aim_and_go_there(look, window, target, |hand, look| hand.aim(look, window, target))?;
       match self.press_by_message(window, &aim)? {
         ByMessage::Sent => return Ok(Went::NotTold),
         ByMessage::AimAgain => {}
         ByMessage::NotTaken => {
-          let asked = self.asked(window, &aim)?;
-          return self.by_control(window, &asked, Asked::press);
+          let (asked, on) = (self.asked(window, &aim)?, seen_spot(&aim));
+          return self.by_control(window, &asked, |shown| shown.presses(on, 1), Asked::press);
         }
       }
     }
@@ -388,7 +486,7 @@ impl Hand {
     let Some(element) = &aim.element else {
       return Ok(ByMessage::NotTaken);
     };
-    let (app, stop) = (&window.app, &self.call.stop);
+    let (app, stop, on) = (&window.app, &self.call.stop, seen_spot(aim));
     if let Some(own) = self.automation.window_of(app, element)? {
       let Some(button) = Taker::of(app, stop, own).filter(Taker::is_button) else {
         return Ok(ByMessage::NotTaken);
@@ -397,7 +495,9 @@ impl Hand {
       if self.waited_before_message()? {
         return Ok(ByMessage::AimAgain);
       }
-      return button.press().map(|()| ByMessage::Sent);
+      button.press()?;
+      self.shown.presses(on, 1);
+      return Ok(ByMessage::Sent);
     }
     let around = self.automation.window_around(app, element)?;
     let around = around.and_then(|around| Taker::of(app, stop, around));
@@ -412,11 +512,17 @@ impl Hand {
       if self.waited_before_message()? {
         return Ok(ByMessage::AimAgain);
       }
-      return around.click(aim.point, Button::Left, 1).map(|()| ByMessage::Sent);
+      around.click(aim.point, Button::Left, 1)?;
+      self.shown.presses(on, 1);
+      return Ok(ByMessage::Sent);
     }
     // One of a list that is out of sight is there by its name.
     let name = self.automation.name(app, element)?;
-    match around.set_if_it_can(&name, &mut self.sent)? {
+    let chosen = around.set_if_it_can(&name, &mut self.sent);
+    if self.sent.is_some() {
+      self.shown.presses(on, 1);
+    }
+    match chosen? {
       Some(_) => Ok(ByMessage::Sent),
       None if around.draws_itself() => Ok(ByMessage::NotTaken),
       None => Err(refused(SCROLL_TO_IT)),
@@ -424,7 +530,9 @@ impl Hand {
   }
 
   fn set(&mut self, look: &mut dyn Look, window: &Window, target: Target, value: &str) -> Result<Went, Trouble> {
-    let aim = self.aim(look, window, target)?;
+    let aim = self.aim_and_go_there(look, window, target, |hand, look| hand.aim(look, window, target))?;
+    let Spot { window: around, at } = seen_spot(&aim);
+    self.shown.types(around, Some(at));
     let own = self.own_window(window, &aim)?;
     if let Some(taker) = own.and_then(|own| Taker::of(&window.app, &self.call.stop, own))
       && let Some(went) = can_take(taker)?.set_if_it_can(value, &mut self.sent)?
@@ -433,7 +541,7 @@ impl Hand {
     }
     let asked = self.asked(window, &aim)?;
     let value = value.to_owned();
-    self.by_control(window, &asked, move |asked| asked.set(&value))
+    self.by_control(window, &asked, |_| {}, move |asked| asked.set(&value))
   }
 
   fn own_window(&self, window: &Window, aim: &Aim) -> Result<Option<Handle>, Trouble> {
@@ -445,6 +553,7 @@ impl Hand {
 
   fn asked(&self, window: &Window, aim: &Aim) -> Result<Asked, Trouble> {
     Ok(Asked {
+      view: self.call.stop.view(),
       element: Free::new(aim.element.clone().ok_or_else(|| refused(NO_CONTROL))?),
       automation: self.automation.clone(),
       app: window.app.name.clone(),
@@ -456,8 +565,13 @@ impl Hand {
     &mut self,
     window: &Window,
     asked: &Asked,
+    once_begun: impl FnOnce(&mut Shown),
     work: impl FnOnce(&Asked) -> Result<Went, Failed> + Send + 'static,
   ) -> Result<Went, Trouble> {
+    if self.call.has_lost_sight() {
+      return Err(Trouble::Changed);
+    }
+    asked.view.check()?;
     let leave = Leave::default();
     let asked = Asked {
       leave: leave.clone(),
@@ -466,8 +580,14 @@ impl Hand {
     let mut answer = aside(move || work(&asked));
     let began = Instant::now();
     let mut is_alive = false;
+    let mut once_begun = Some(once_begun);
     let went = loop {
-      match answer.wait(BEAT) {
+      let answer = answer.wait(BEAT);
+      let has_begun = leave.has_begun() && !matches!(answer, Some(Err(Failed::NothingDone(_))));
+      if let Some(tells) = once_begun.take_if(|_| has_begun) {
+        tells(&mut self.shown);
+      }
+      match answer {
         Some(Ok(went)) => break Ok(went),
         Some(Err(Failed::NothingDone(why))) => return Err(why),
         // The press has closed it.
@@ -516,7 +636,9 @@ impl Hand {
     }
     let held = keys::only_held(keys)?;
     loop {
-      let aim = self.aim_to_click(look, window, target)?;
+      let aim = self.aim_and_go_there(look, window, target, |hand, look| {
+        hand.aim_to_click(look, window, target)
+      })?;
       if !held.is_empty() {
         break;
       }
@@ -524,17 +646,21 @@ impl Hand {
         break;
       };
       if !self.waited_before_message()? {
-        return taker.click(aim.point, button, times).map(|()| Went::NotTold);
+        taker.click(aim.point, button, times)?;
+        self.shown.presses(seen_spot(&aim), times);
+        return Ok(Went::NotTold);
       }
     }
     let aims = |hand: &Self, look: &mut dyn Look| hand.aim_to_click(look, window, target);
-    let at = self.move_onto(look, window, aims)?.point;
+    let aim = self.move_onto(look, window, aims, true)?;
+    let at = aim.point;
     let mut events: Vec<_> = held.iter().map(|key| Event::Press(*key)).collect();
     events.push(Event::Move(at));
     events.extend((0..times).flat_map(|_| [Event::Down(button), Event::Up(button)]));
     events.extend(held.iter().rev().map(|key| Event::Lift(*key)));
     self.send(&events)?;
     self.clicked = Some((at, Instant::now()));
+    self.shown.presses(seen_spot(&aim), times);
     Ok(Went::NotTold)
   }
 
@@ -611,10 +737,12 @@ impl Hand {
     signs: &[Sign],
     done: &mut usize,
   ) -> Result<(), Trouble> {
-    let aim = self.aim(look, window, Target::Focus)?;
+    let to = Target::Focus;
+    let aim = self.aim_and_go_there(look, window, to, |hand, look| hand.aim(look, window, to))?;
     let Some(field) = self.taker_focused(window, &aim)? else {
       return self.write_real(look, window, signs, done);
     };
+    self.types_there(&aim);
     while let Some(sign) = signs.get(*done) {
       self.wait_in_field(look, window, &aim, &field)?;
       let key = match sign {
@@ -680,11 +808,18 @@ impl Hand {
   }
 
   fn place(&mut self, look: &mut dyn Look, window: &Window) -> Result<Place, Trouble> {
-    self.come_to_front(look, window)?;
-    let since = Instant::now();
-    let focus = self.desk.focus();
-    let field = self.field(look, window)?;
-    Ok(Place { since, field, focus })
+    loop {
+      self.come_to_front(look, window)?;
+      let since = Instant::now();
+      let focus = self.desk.focus();
+      let aim = self.aim(look, window, Target::Focus)?;
+      self.goes_to(&aim, Target::Focus);
+      if !self.shown.waits()? {
+        self.types_there(&aim);
+        let field = aim.which;
+        return Ok(Place { since, field, focus });
+      }
+    }
   }
 
   fn have_they_left(&mut self, place: &Place) -> bool {
@@ -694,10 +829,6 @@ impl Hand {
       .max(touches.key)
       .max(touches.window_switch)
       .is_some_and(|when| when >= place.since)
-  }
-
-  fn field(&self, look: &mut dyn Look, window: &Window) -> Result<Option<u32>, Trouble> {
-    Ok(self.aim(look, window, Target::Focus)?.which)
   }
 
   /// A look into a window can take seconds, and the person can begin in each of them. So they are asked for last.
@@ -719,10 +850,12 @@ impl Hand {
         // another control at each question.
         Ok(focus) if !was_led_on && Some(focus) != place.focus => {
           let since = Instant::now();
-          let field = self.field(look, window);
+          let aim = self.aim(look, window, Target::Focus);
           came_between = self.person_came_between()?;
           if !came_between {
-            let (field, focus) = (field?, Some(focus));
+            let aim = aim?;
+            self.types_there(&aim);
+            let (field, focus) = (aim.which, Some(focus));
             *place = Place { since, field, focus };
             was_led_on = true;
           }
@@ -741,11 +874,13 @@ impl Hand {
     // SAFETY: it only asks for the layout of a thread.
     let layout = unsafe { GetKeyboardLayout(window::thread_of(window.handle)) };
     let stroke = keys::stroke(said, layout)?;
-    let aim = self.aim(look, window, Target::Focus)?;
+    let to = Target::Focus;
+    let aim = self.aim_and_go_there(look, window, to, |hand, look| hand.aim(look, window, to))?;
     if let Some(taker) = self.taker_focused(window, &aim)?
       && stroke.held.is_empty()
       && stroke.key != VK_MENU
     {
+      self.types_there(&aim);
       self.wait_in_field(look, window, &aim, &taker)?;
       return taker.key(stroke.key).map(|()| Went::NotTold);
     }
@@ -768,7 +903,8 @@ impl Hand {
     down: i32,
     right: i32,
   ) -> Result<Went, Trouble> {
-    let aim = self.aim(look, window, target)?;
+    let aim = self.aim_and_go_there(look, window, target, |hand, look| hand.aim(look, window, target))?;
+    self.shown.scrolls(seen_spot(&aim));
     if aim.element.is_some() {
       match self.scroll_by_control(window, &aim, down, right) {
         // The app may still hear the wheel.
@@ -789,7 +925,12 @@ impl Hand {
     let mut all = Went::NotTold;
     for (down, right) in notches(down, right) {
       let scroller = scroller.clone();
-      match self.by_control(window, &asked, move |asked| asked.scroll(&scroller, down, right)) {
+      match self.by_control(
+        window,
+        &asked,
+        |_| {},
+        move |asked| asked.scroll(&scroller, down, right),
+      ) {
         Ok(Went::Arrived) => all = Went::Arrived,
         Ok(Went::NotTold) => break,
         Err(Trouble::Refused(why)) if why == NOT_BY_CONTROL && self.sent.is_some() => break,
@@ -812,6 +953,7 @@ impl Hand {
         // After that it has scrolled itself, and another look would take that for a change.
         if turn == 0 {
           aim = self.aim(look, window, target)?;
+          self.shown.scrolls(seen_spot(&aim));
         }
         let now = self.taker_at(window, &aim, Takes::Scroll)?;
         taker = now
@@ -840,15 +982,16 @@ impl Hand {
             true => Ok(aim.clone()),
             false => Err(Trouble::Changed),
           };
-          (self.move_onto(look, window, still)?, area)
+          (self.move_onto(look, window, still, true)?, area)
         }
         None => {
           let aims = |hand: &Self, look: &mut dyn Look| hand.aim_in_sight(look, window, target);
-          let aim = self.move_onto(look, window, aims)?;
+          let aim = self.move_onto(look, window, aims, true)?;
           (aim, window::place_with_edges(window.handle))
         }
       };
       let at = aim.point;
+      self.shown.scrolls(seen_spot(&aim));
       stands = Some((aim, area));
       self.lands(look, window, at)?;
       self.send(&[Event::Wheel { down, right }])?;
@@ -859,31 +1002,35 @@ impl Hand {
 
   fn drag(&mut self, look: &mut dyn Look, window: &Window, from: Target, to: Target) -> Result<Went, Trouble> {
     let start = loop {
-      let (start, end) = (
-        self.aim_to_press_the_mouse(look, window, from)?,
-        self.aim_to_press_the_mouse(look, window, to)?,
-      );
+      let start = self.aim_and_go_there(look, window, from, |hand, look| {
+        hand.aim_to_press_the_mouse(look, window, from)
+      })?;
+      let end = self.aim_to_press_the_mouse(look, window, to)?;
+      let on = seen_spot(&start);
       let takers = (
         self.taker_at(window, &start, Takes::Drag)?,
         self.taker_at(window, &end, Takes::Drag)?,
       );
       let (Some(first), Some(last)) = takers else {
-        break start.point;
+        break on;
       };
       if !first.is_same(&last) {
-        break start.point;
+        break on;
       }
       if !self.waited_before_message()? {
-        return first
-          .drag(start.point, &way(start.point, end.point))
-          .map(|()| Went::NotTold);
+        let over = way(start.point, end.point);
+        self
+          .shown
+          .drags_at_once(on.window, &[&[start.point], &over[..]].concat());
+        return first.drag(start.point, &over).map(|()| Went::NotTold);
       }
     };
     let (start, end) = self.stand_over_the_start(look, window, (from, start), to)?;
-    self.lands(look, window, start)?;
+    self.lands(look, window, start.at)?;
     self.dragged_from = Some(start);
+    self.shown.drags_to(start);
     let went = self
-      .send(&[Event::Move(start), Event::Down(Button::Left)])
+      .send(&[Event::Move(start.at), Event::Down(Button::Left)])
       .and_then(|()| self.pull(look, window, start, end));
     self.let_go();
     went.map(|()| Went::NotTold)
@@ -894,24 +1041,30 @@ impl Hand {
     &mut self,
     look: &mut dyn Look,
     window: &Window,
-    (from, mut start): (Target, Point),
+    (from, mut start): (Target, Spot),
     to: Target,
-  ) -> Result<(Point, Point), Trouble> {
+  ) -> Result<(Spot, Point), Trouble> {
     let mut moves = 0;
     while moves < MOST_MOVES {
       let aims = |hand: &Self, look: &mut dyn Look| hand.aim_to_press_the_mouse(look, window, to);
-      let marked = self.move_onto(look, window, aims)?.point;
-      let ends = self.both_ends(look, window, (from, start), to);
+      let marked = self.move_onto(look, window, aims, false)?.point;
+      self.shown.goes(start);
+      self.shown.waits()?;
+      self.waited_for_the_sign(start)?;
+      if self.call.waits_to_be_seen()? {
+        continue;
+      }
+      let ends = self.both_ends(look, window, (from, start.at), to);
       if self.person_came_between()? {
         continue;
       }
       let (now, end) = ends?;
       if let Some(rest) = self.until_no_double_click(now) {
         self.call.stop.wait(rest)?;
-      } else if (now, end) == (start, marked) {
+      } else if (now, end) == (start.at, marked) {
         return Ok((start, end));
       } else {
-        start = now;
+        start.at = now;
         moves += 1;
       }
     }
@@ -936,14 +1089,16 @@ impl Hand {
     Ok((start, end))
   }
 
-  fn pull(&mut self, look: &mut dyn Look, window: &Window, start: Point, end: Point) -> Result<(), Trouble> {
-    for at in way(start, end) {
+  fn pull(&mut self, look: &mut dyn Look, window: &Window, start: Spot, end: Point) -> Result<(), Trouble> {
+    for at in way(start.at, end) {
       self.call.stop.wait(SHORT)?;
       self.is_still_ours()?;
+      self.shown.drags_to(Spot { at, ..start });
       self.move_to(at)?;
     }
     // What it is dragged over has to notice that before it is let go.
     self.call.stop.wait(BEAT)?;
+    self.waited_for_the_sign(Spot { at: end, ..start })?;
     self.is_still_ours()?;
     self.is_at(end)?;
     self.lands(look, window, end)?;
@@ -955,6 +1110,9 @@ impl Hand {
 
   fn is_still_ours(&mut self) -> Result<(), Trouble> {
     self.call.stop.check()?;
+    if self.call.has_lost_sight() {
+      return Err(refused(UNSEEN));
+    }
     match self.desk.idle()? < self.pace.person_pauses {
       true => Err(refused(TAKEN)),
       false => Ok(()),
@@ -964,8 +1122,9 @@ impl Hand {
   /// Where it was taken, for elsewhere it could do something: a file would be moved into the wrong folder.
   fn let_go(&mut self) {
     if let Some(start) = self.dragged_from.take() {
-      let _ = self.move_to(start);
-      let _ = self.desk.send(&[Event::Move(start), Event::Up(Button::Left)]);
+      let _ = self.move_to(start.at);
+      let _ = self.desk.send(&[Event::Move(start.at), Event::Up(Button::Left)]);
+      self.shown.drags_to(start);
     }
   }
 
@@ -994,6 +1153,7 @@ impl Hand {
     look: &mut dyn Look,
     window: &Window,
     aims: impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
+    goes_along: bool,
   ) -> Result<Aim, Trouble> {
     self.call.input(&window.app)?;
     loop {
@@ -1003,11 +1163,21 @@ impl Hand {
         self.call.stop.wait(rest)?;
         continue;
       }
-      let stands = self.stand_over(look, window, aim, &aims);
+      let on = seen_spot(&aim);
+      if goes_along {
+        self.shown.goes(on);
+      }
+      if self.waited_for_the_sign(on)? || self.shown.waits()? {
+        continue;
+      }
+      let stands = self.stand_over(look, window, aim, &aims, goes_along);
       if self.person_came_between()? {
         continue;
       }
-      let aim = stands?;
+      let Some(aim) = stands? else { continue };
+      if self.waited_for_the_sign(seen_spot(&aim))? || self.call.waits_to_be_seen()? {
+        continue;
+      }
       self.lands(look, window, aim.point)?;
       return Ok(aim);
     }
@@ -1019,22 +1189,33 @@ impl Hand {
     window: &Window,
     mut aim: Aim,
     aims: &impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
-  ) -> Result<Aim, Trouble> {
+    goes_along: bool,
+  ) -> Result<Option<Aim>, Trouble> {
     for _ in 0..MOST_MOVES {
+      if self.call.waits_to_be_seen()? {
+        return Ok(None);
+      }
       self.go_to(aim.point)?;
       if self.sent == Some(Way::Real) {
-        return Ok(aim);
+        return Ok(Some(aim));
       }
       self.mark_before_input(look, window)?;
       // That has taken its time, and by now something else can be there.
       let now = self.aim_also_without_the_mouse(look, window, aims, true)?;
+      if self.call.waits_to_be_seen()? {
+        return Ok(None);
+      }
       if now.point == aim.point {
         if self.desk.pointer() != Some(now.point) {
           self.go_to(now.point)?;
         }
-        return Ok(now);
+        return Ok(Some(now));
       }
       aim = now;
+      if goes_along {
+        self.shown.goes(seen_spot(&aim));
+        self.shown.waits()?;
+      }
     }
     Err(Trouble::Changed)
   }
@@ -1133,12 +1314,19 @@ impl Hand {
   }
 
   fn wait_while(&mut self, is_busy: impl Fn(&mut dyn Desk) -> Result<bool, Trouble>) -> Result<bool, Trouble> {
+    let has_waited = self.wait_and_tell_while(is_busy);
+    self.shown.waits_for_the_person(false);
+    has_waited
+  }
+
+  fn wait_and_tell_while(&mut self, is_busy: impl Fn(&mut dyn Desk) -> Result<bool, Trouble>) -> Result<bool, Trouble> {
     self.call.stop.check()?;
-    let mut has_waited = false;
+    let mut has_waited = self.call.waits_to_be_seen()?;
     while is_busy(&mut *self.desk)? {
       if self.waited_for_them >= self.pace.person_may_take {
         return Err(refused(PERSON));
       }
+      self.shown.waits_for_the_person(true);
       let began = Instant::now();
       self.call.stop.wait(BEAT)?;
       self.waited_for_them += began.elapsed();
@@ -1149,6 +1337,7 @@ impl Hand {
 
   fn come_to_front(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
     self.person_came_between()?;
+    self.shown.has_the_mouse(true);
     self.look_for_pushed_back(|front| look.is_of(&window.app, front).unwrap_or(false));
     let wanted = frame::goes_in_front(window.handle);
     if self.desk.front() == Some(wanted) {
@@ -1188,12 +1377,18 @@ impl Hand {
   }
 
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
+    if self.call.has_lost_sight() {
+      return Err(Trouble::Changed);
+    }
     self.sent = Some(Way::Real);
     self.front.sends_input();
     self.desk.send(events)
   }
 
   fn move_to(&mut self, point: Point) -> Result<(), Trouble> {
+    if self.call.has_lost_sight() {
+      return Err(Trouble::Changed);
+    }
     let last = Instant::now();
     let now = self.desk.pointer();
     let from = self.their_pointer().or(now);
@@ -1241,6 +1436,29 @@ impl Drop for Hand {
     if let Some(theirs) = self.their_pointer() {
       let _ = self.desk.send(&[Event::Move(theirs)]);
     }
+    self.shown.has_the_mouse(false);
+  }
+}
+
+fn spot(handle: Handle, at: Point) -> Spot {
+  let window = window::root(handle).unwrap_or(handle);
+  Spot { window, at }
+}
+
+/// Of what is scrolled out of sight or lies beyond the window, the nearest place in it: over another app it would say that
+/// something is done in that one.
+fn seen_spot(aim: &Aim) -> Spot {
+  let Spot { window, at } = spot(aim.handle, aim.point);
+  if aim.is_in_sight {
+    return Spot { window, at };
+  }
+  let Area { x, y, width, height } = window::place_in_sight(window);
+  Spot {
+    window,
+    at: Point {
+      x: at.x.clamp(x, x + (width - 1).max(0)),
+      y: at.y.clamp(y, y + (height - 1).max(0)),
+    },
   }
 }
 

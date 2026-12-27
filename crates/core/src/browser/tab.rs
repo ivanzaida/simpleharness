@@ -8,6 +8,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use simpleharness_link::pages::INSIDE;
 use tokio::time::{Instant, sleep_until, timeout};
 use url::Url;
 
@@ -29,7 +30,6 @@ mod keys;
 mod notes;
 mod view;
 
-const INSIDE: &str = include_str!("tab/inside.js");
 /// The page's own scripts do not see it.
 const WORLD: &str = "simpleharness";
 const SETTLING: Duration = Duration::from_secs(10);
@@ -559,7 +559,7 @@ impl Tab {
   async fn run(&self, view: &View, call: &str) -> Result<Value, CallError> {
     let world = self.world(view).await?;
     let script = format!(
-      "(globalThis.harness ??= {INSIDE}).begin({}); globalThis.harness.{call}",
+      "(globalThis.harness ??= {INSIDE}()).begin({}); globalThis.harness.{call}",
       self.next_number
     );
     let ran = json!({

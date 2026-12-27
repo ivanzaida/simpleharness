@@ -214,6 +214,78 @@ async fn conversation_message_waits_until_the_turn_is_done() {
 }
 
 #[tokio::test]
+async fn conversation_list_says_that_a_turn_is_over_also_if_the_next_one_follows_at_once() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![text("One.")]), answers("Two.")]);
+  chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
+  let first = chat.turn_of(&who()).unwrap();
+  waits(&chat, "Two?", "Codex").await;
+  sidebar.see(chat.id(), |chat| chat.now == Now::Working).await;
+  assert!(sidebar.chats[&chat.id()].over_before < first);
+
+  go.cancel();
+  sidebar.see(chat.id(), |chat| chat.over_before > first).await;
+  let (over_before, now) = {
+    let listed = &sidebar.chats[&chat.id()];
+    (listed.over_before, listed.now)
+  };
+  assert_eq!(
+    (now, chat.turn_of(&who())),
+    (Now::Working, None),
+    "the next one follows"
+  );
+  begins_next(&chat, by("Codex", &agent)).await;
+  sidebar.see(chat.id(), |chat| chat.now == Now::Idle).await;
+  assert!(sidebar.chats[&chat.id()].over_before > over_before);
+
+  let said = |what: &What| *what == What::Said("Two?".into());
+  let whole = all(&chat).await;
+  let two = whole.iter().find(|entry| said(&entry.what)).unwrap().number;
+  go_back(&chat, two).await.unwrap();
+  sidebar.see_all(&runner).await;
+  let listed = &sidebar.chats[&chat.id()];
+  assert!(listed.over_before > two, "a turn that was taken away is over as well");
+}
+
+#[tokio::test]
+async fn conversation_list_names_a_helper_that_goes_on_after_its_turn() {
+  let runner = Runner::new().await;
+  let mut sidebar = Sidebar::new(&runner.chats).await;
+  let chat = runner.chat().await;
+  let go = CancellationToken::new();
+  let agent = Script::new([until(&go, vec![text("One.")])]);
+  chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
+  let helper = Who {
+    helper: Some(1),
+    ..who()
+  };
+  assert_eq!(chat.turn_of(&helper), None);
+  let [begins, _, ends] = helps(1, "1");
+  chat.helped().send(begins).await.unwrap();
+  let (chat, helper) = (&chat, &helper);
+  in_time(async {
+    while chat.turn_of(helper).is_none() {
+      tokio::task::yield_now().await;
+    }
+  })
+  .await;
+  let (turn, begun) = (chat.turn_of(&who()).unwrap(), chat.turn_of(helper).unwrap());
+  assert!(begun > turn);
+  assert!(sidebar.chats.values().all(|chat| chat.still_open.is_empty()));
+
+  go.cancel();
+  sidebar.see(chat.id(), |chat| chat.over_before > begun).await;
+  assert_eq!(sidebar.chats[&chat.id()].still_open, [begun]);
+  assert_eq!((chat.turn_of(&who()), chat.turn_of(helper)), (None, Some(begun)));
+  chat.helped().send(ends).await.unwrap();
+  sidebar.see(chat.id(), |chat| chat.still_open.is_empty()).await;
+  assert_eq!(chat.turn_of(helper), None);
+}
+
+#[tokio::test]
 async fn conversation_tells_after_whose_turn_a_message_goes() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;

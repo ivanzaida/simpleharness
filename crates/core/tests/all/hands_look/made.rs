@@ -302,6 +302,8 @@ pub fn script(script: &str) -> Script {
     .args(["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand"])
     .arg(STANDARD.encode(bytes))
     .creation_flags(CREATE_NO_WINDOW)
+    // `Add-Type` fails if a folder in it cannot be there.
+    .env_remove("LIB")
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
     .spawn()

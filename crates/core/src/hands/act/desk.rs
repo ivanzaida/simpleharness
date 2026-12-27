@@ -12,8 +12,11 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetForegroundWindow, WindowFromPoint};
-use windows::core::PWSTR;
+use windows::Win32::UI::WindowsAndMessaging::{
+  GetCursorPos, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
+  SystemParametersInfoW, WindowFromPoint,
+};
+use windows::core::{BOOL, PWSTR};
 
 use super::automation::Automation;
 use super::input;
@@ -48,6 +51,8 @@ pub trait Desk {
   fn touches(&mut self) -> Touches;
 
   fn is_modifier_held(&self) -> bool;
+
+  fn has_no_animations(&self) -> bool;
 
   /// In one piece: nothing of the person comes between.
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble>;
@@ -242,6 +247,20 @@ impl Desk for ThisDesk {
     // SAFETY: it only asks for the state of a key.
     let is_down = |key: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
     [VK_CONTROL, VK_SHIFT, VK_MENU].iter().any(is_down)
+  }
+
+  fn has_no_animations(&self) -> bool {
+    let mut moves = BOOL(1);
+    // SAFETY: Windows writes one number.
+    let asked = unsafe {
+      SystemParametersInfoW(
+        SPI_GETCLIENTAREAANIMATION,
+        0,
+        Some((&raw mut moves).cast()),
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+      )
+    };
+    asked.is_ok() && !moves.as_bool()
   }
 
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {

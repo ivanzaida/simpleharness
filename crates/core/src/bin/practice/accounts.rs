@@ -3,8 +3,11 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_core::agent::search::{Found, Query, SearchError};
-use simpleharness_core::agent::{Agent, AgentError, Browser, Model, Ran, Source, Standing, Steps, Turn};
+use simpleharness_core::agent::{
+  Agent, AgentError, Browser, Model, Ran, SIGHT_OF_CLAUDE, Source, Standing, Steps, Turn,
+};
 use simpleharness_core::event::Step;
+use simpleharness_core::hands::Largest;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::SignIn;
 use simpleharness_core::process::ProcessError;
@@ -200,6 +203,13 @@ impl Agent for Actor {
         version: Some(version.into()),
       })
     })
+  }
+
+  fn sight(&self, _: Option<&str>) -> Option<Largest> {
+    match self.account.agent {
+      AgentKind::Api { images: false, .. } => None,
+      _ => Some(SIGHT_OF_CLAUDE),
+    }
   }
 
   fn takes_messages(&self) -> bool {

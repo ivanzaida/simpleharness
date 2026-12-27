@@ -189,6 +189,10 @@ impl Top {
         }
         Press::Enlarge => side.enlarge(!side.large().get_untracked()),
         Press::Close => {
+          let is_browser = pane == Pane::Browser;
+          if is_browser && !desk.pages.may_put_away(&desk.known.shown().get_untracked()) {
+            return;
+          }
           side.close(&pane);
           // The focus was on the cross, which is gone.
           desk.places.to_message_box();

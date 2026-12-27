@@ -158,8 +158,9 @@ impl<'a> Scene<'a> {
   }
 
   pub async fn say_why(&mut self, answer: &ToolAnswer) {
-    let why = answer
-      .text
+    let inside = answer.text.split_once(" begins -----\n");
+    let why = inside
+      .map_or(&*answer.text, |(_, inside)| inside)
       .lines()
       .find(|line| !line.trim().is_empty())
       .unwrap_or("Nobody said why.");

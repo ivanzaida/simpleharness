@@ -117,7 +117,13 @@ impl Staff for Office {
     })
   }
 
-  fn equip<'a>(&'a self, _: &'a Seat, _: &'a Terms, _: Option<Arc<Desk>>) -> BoxFuture<'a, Result<Equipment, Told>> {
+  fn equip<'a>(
+    &'a self,
+    _: &'a Seat,
+    _: &'a Terms,
+    _: Option<Arc<Desk>>,
+    _: Option<simpleharness_core::tools::computer::Access>,
+  ) -> BoxFuture<'a, Result<Equipment, Told>> {
     Box::pin(async move {
       Ok(Equipment {
         shelves: vec![Arc::new(self.tools.clone())],
@@ -327,7 +333,7 @@ impl Chat {
     let (sender, news) = mpsc::channel(1000);
     let mut all = tools;
     let helpers = Arc::new_cyclic(|helpers| {
-      all.push(Arc::new(Delegate(helpers.clone())));
+      all.push(Arc::new(Delegate(helpers.clone(), None)));
       let office = Office {
         codex: codex.clone(),
         tools: all.clone(),

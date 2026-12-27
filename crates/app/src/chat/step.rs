@@ -1,4 +1,5 @@
 mod helper;
+mod in_page;
 pub mod output;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,6 +19,7 @@ use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
 use self::helper::{HelperIsAt, HelperIsAtProps};
+use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
 use crate::chat::picture::small;
 use crate::chat::transcript::reading::Reading;
@@ -91,6 +93,11 @@ impl Component for StepLine {
           desk.side.open(chat.pane_of(&desk.known, helper, pane));
           return;
         }
+        if let Some(used) = is_beside(&desk, &chat, helper, step) {
+          desk.pages.bring_to_front(&chat, used.tab);
+          desk.side.open(Pane::Browser);
+          return;
+        }
         let was_open = is_open(fold.get_untracked(), step);
         if was_open {
           forget(&chat, key);
@@ -146,6 +153,14 @@ impl Component for StepLine {
       .link()
       .is_some_and(|pane| self.link.get(&self.desk.side, &shown_as(pane)));
     let words = Words::of(ctx);
+    let in_page = InPage::of(&self.desk, &chat, helper, said);
+    if let Some(in_page) = in_page {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .ref_element(self.element.clone())
+        .child(in_page.step(&id, said, &words, &self.desk.clock, self.on_press.clone()));
+    }
     let (did, about) = said.did.says(&words, &self.desk.clock);
     let named = name(&about);
     let mut shown = step(&*id, said.state, &did)
@@ -196,6 +211,7 @@ fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element
     script: code,
     back,
     pictures,
+    ..
   } = &step.opens
   else {
     return None;
