@@ -255,6 +255,25 @@ fn planned(next: &str, every: Option<Every>, end: Option<End>) -> Goes {
 }
 
 #[test]
+fn waiting_and_planned_messages_end_file_quotes_at_line_breaks() {
+  let page = "https://example.org/";
+  let text = format!("var s = @\"first line\n{page}\";\r\n  \r\n @\"notes https://example.org/other\"");
+  let list = List::of(vec![
+    message(1, CLAUDE, &text, Goes::AfterStep),
+    message(2, CODEX, &text, planned("2026-03-12 18:30", None, None)),
+  ]);
+  let mut screen = list.screen(WIDTH);
+  for id in ["waiting-1", "waiting-2"] {
+    let link = format!("{id}-page-0");
+    assert_eq!(screen.label(&link), page);
+    assert!(!screen.is_there(&format!("{id}-page-1")));
+    screen.click(&link);
+  }
+  let pressed = Pressed::Page(page.parse().unwrap());
+  assert_eq!(*list.links.lock().unwrap(), [pressed.clone(), pressed]);
+}
+
+#[test]
 fn waiting_and_planned_messages_keep_their_addresses() {
   let list = List::of(vec![
     message(

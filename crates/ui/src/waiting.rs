@@ -430,16 +430,23 @@ impl Component for Row {
 }
 
 fn linked(ctx: &mut Ctx, id: &str, text: &str, line: &str, on_link: &reply::OnPress) -> Element {
-  let text = joined(text);
-  let mut pages = leads::mentions(&text, 0)
-    .into_iter()
-    .filter_map(|(at, what)| match what {
-      leads::Mention::Page(page) => Some((at, page)),
-      leads::Mention::File(_) => None,
-    })
-    .peekable();
+  let mut joined = String::new();
+  let mut pages = Vec::new();
+  // A quoted file name cannot extend across a line break, even when the row shows a space there.
+  for part in text.lines().map(str::trim).filter(|part| !part.is_empty()) {
+    if !joined.is_empty() {
+      joined.push(' ');
+    }
+    let start = joined.len();
+    for (at, what) in leads::mentions(part, 0) {
+      if let leads::Mention::Page(page) = what {
+        pages.push((start + at.start..start + at.end, page));
+      }
+    }
+    joined.push_str(part);
+  }
   let plain = |s: &str| cut(s, Type::Label).name().color(Shade::Text);
-  if pages.peek().is_none() {
+  if pages.is_empty() {
     return plain(line).into();
   }
   let mut row = components::Row::new()
@@ -447,18 +454,18 @@ fn linked(ctx: &mut Ctx, id: &str, text: &str, line: &str, on_link: &reply::OnPr
     .flex_shrink(1.0)
     .align_items(Alignment::Center);
   let mut from = 0;
-  for (number, (at, page)) in pages.enumerate() {
+  for (number, (at, page)) in pages.into_iter().enumerate() {
     if from < at.start {
-      row = row.child(plain(&written_out(&text[from..at.start])));
+      row = row.child(plain(&written_out(&joined[from..at.start])));
     }
     let id = format!("{id}-page-{number}");
-    let whole = written_out(&text[at.clone()]);
+    let whole = written_out(&joined[at.clone()]);
     let page = Page::new(ctx, &id, &page, &whole, on_link);
     row = row.child(page.draw(ctx, &whole, 0, true, true, Type::Label));
     from = at.end;
   }
-  if from < text.len() {
-    row = row.child(plain(&written_out(&text[from..])));
+  if from < joined.len() {
+    row = row.child(plain(&written_out(&joined[from..])));
   }
   row.into()
 }
