@@ -105,8 +105,18 @@ impl Record {
       agent: public(&who.agent).into(),
       helper_of: who.helper_of.as_deref().map(public).map(str::to_owned),
       account: about.with.as_ref().and_then(|with| with.name.clone()),
-      model: about.with.as_ref().and_then(|with| with.model.as_deref()).map(public).map(str::to_owned),
-      effort: about.with.as_ref().and_then(|with| with.effort.as_deref()).map(public).map(str::to_owned),
+      model: about
+        .with
+        .as_ref()
+        .and_then(|with| with.model.as_deref())
+        .map(public)
+        .map(str::to_owned),
+      effort: about
+        .with
+        .as_ref()
+        .and_then(|with| with.effort.as_deref())
+        .map(public)
+        .map(str::to_owned),
       tool: about.call.tool.clone(),
       through_call_tool: about.through_call_tool,
       arguments,

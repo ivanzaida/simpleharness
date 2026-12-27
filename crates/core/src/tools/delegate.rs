@@ -56,13 +56,12 @@ fn of_roles(roles: &[(String, String)]) -> String {
 impl Tool for Delegate {
   fn definition(&self) -> ToolDefinition {
     let helpers = self.0.upgrade();
-    let agents = helpers.as_ref().map(|helpers| helpers.agents()).unwrap_or_default();
-    let models = helpers
+    let (agents, models) = helpers
       .as_ref()
-      .map(|helpers| helpers.description(&agents))
+      .map(|helpers| helpers.description())
       .unwrap_or_default();
     let roles = helpers.map(|helpers| helpers.roles()).unwrap_or_default();
-    let mut agent = json!({"type": "string", "description": "Who gets the task."});
+    let mut agent = json!({"type": "string", "description": "Who gets the task. Use the listed name or alias."});
     // Some APIs refuse the whole request over an empty list.
     if !agents.is_empty() {
       agent["enum"] = json!(agents);
@@ -139,7 +138,7 @@ impl Tool for Delegate {
       _ => None,
     };
     let wants_worktree = worktree.unwrap_or_else(|| role_file.as_ref().is_some_and(|role| role.wants_worktree));
-    let order = Order {
+    let mut order = Order {
       agent,
       account,
       model,
@@ -158,7 +157,7 @@ impl Tool for Delegate {
       role_file,
       from: GivenBy::Agent,
     };
-    helpers.check(&order)?;
+    helpers.check(&mut order)?;
     for (name, value) in [
       ("account", &order.account),
       ("model", &order.model),

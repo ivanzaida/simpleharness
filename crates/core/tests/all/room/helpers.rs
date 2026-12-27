@@ -842,6 +842,89 @@ fn local_account(name: &str) -> NewAccount {
 }
 
 #[tokio::test]
+async fn delegate_and_helpers_resolve_private_api_and_account_addresses() {
+  let office = Office::new(&[]).await;
+  let api = AgentKind::Api {
+    name: "https://private.example.org".into(),
+    address: "http://127.0.0.1/".parse().unwrap(),
+    images: false,
+  };
+  let first = NewAccount {
+    agent: api.clone(),
+    ..local_account("192.0.2.81:8080")
+  };
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(first))
+    .await
+    .unwrap()
+    .unwrap();
+  office
+    .change(Change::AddAccount(NewAccount {
+      agent: api,
+      ..local_account("Backup")
+    }))
+    .await;
+  office.cast.lists(&id, vec![model("review", "Review", &["high"])]);
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(&id, says("h", "Reviewed."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let definition = || {
+        stage
+          .turn
+          .tools
+          .definitions()
+          .into_iter()
+          .find(|tool| tool.name == "delegate")
+          .unwrap()
+          .parameters
+      };
+      let clean = |text: &str| assert!(!text.contains("example.org") && !text.contains("192.0.2.81"), "{text}");
+      let before = definition();
+      clean(&before.to_string());
+      let properties = &before["properties"];
+      let agent = properties["agent"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|name| name.starts_with("[private "))
+        .unwrap();
+      let description = properties["model"]["description"].as_str().unwrap();
+      let prefix = format!("{agent} / `");
+      let (account, _) = description
+        .lines()
+        .find_map(|row| row.strip_prefix(&prefix)?.split_once("`: "))
+        .unwrap();
+      assert_ne!(account, "Backup");
+      let page = succeeds(stage.uses("helpers", json!({"models":agent, "account":account})).await);
+      clean(&page);
+      assert!(
+        page.contains(agent) && page.contains(account) && page.contains("review (Review) [high]"),
+        "{page}"
+      );
+      let cached = definition().to_string();
+      clean(&cached);
+      assert!(cached.contains("review (Review) [high]"));
+      let order = |id| gives(agent, "review", json!({"account":account,"model":id}));
+      let missing = stage.uses("delegate", order("missing")).await;
+      clean(&missing.text);
+      refused(missing, "review (Review) [high]");
+      let reply = succeeds(stage.uses("delegate", order("review")).await);
+      clean(&reply);
+      assert!(reply.contains(agent) && reply.contains(account), "{reply}");
+      clean(&succeeds(stage.uses("helpers", json!({})).await));
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 1);
+}
+
+#[tokio::test]
 async fn helper_keeps_private_defaults_for_execution_only() {
   const MODEL: &str = "id@example.org";
   const EFFORT: &str = "https://example.org/effort";
@@ -851,34 +934,56 @@ async fn helper_keeps_private_defaults_for_execution_only() {
     effort: Some(EFFORT.into()),
     ..local_account("Main")
   };
-  let id = office.parts.settings.change(Change::AddAccount(account)).await.unwrap().unwrap();
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(account))
+    .await
+    .unwrap()
+    .unwrap();
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   office.cast.lists(&id, vec![model(MODEL, MODEL, &[EFFORT])]);
-  office.cast.plays(&id, scene(async |stage: Stage| {
-    succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
-    stage.step(Step::Text("Read.".into())).await;
-  }));
+  office.cast.plays(
+    &id,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+      stage.step(Step::Text("Read.".into())).await;
+    }),
+  );
   let go = CancellationToken::new();
   office.cast.plays(&id, waits_for(&go, "Reviewed.".into()));
-  office.cast.plays(CLAUDE, scene(async |stage: Stage| {
-    let review = gives("Local", "review", json!({}));
-    let again = gives("Local", "check", json!({"background":true,"model":MODEL,"effort":EFFORT}));
-    for reply in [
-      stage.uses("delegate", review).await,
-      stage.uses("delegate", again).await,
-      stage.uses("helpers", json!({})).await,
-    ] {
-      let answer = succeeds(reply);
-      assert!(answer.contains("model `[private]`, effort `[private]`") && !answer.contains("example.org"), "{answer}");
-    }
-  }));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let review = gives("Local", "review", json!({}));
+      let again = gives(
+        "Local",
+        "check",
+        json!({"background":true,"model":MODEL,"effort":EFFORT}),
+      );
+      for reply in [
+        stage.uses("delegate", review).await,
+        stage.uses("delegate", again).await,
+        stage.uses("helpers", json!({})).await,
+      ] {
+        let answer = succeeds(reply);
+        assert!(
+          answer.contains("model `[private]`, effort `[private]`") && !answer.contains("example.org"),
+          "{answer}"
+        );
+      }
+    }),
+  );
   office.cast.plays(CLAUDE, says("c", "Done."));
   say(&room, "Review.", CLAUDE).await;
   screen.done().await;
   go.cancel();
   screen.done().await;
   let notice = &given_to(&office, CLAUDE)[1].prompt;
-  assert!(notice.contains("model `[private]`, effort `[private]`") && !notice.contains("example.org"), "{notice}");
+  assert!(
+    notice.contains("model `[private]`, effort `[private]`") && !notice.contains("example.org"),
+    "{notice}"
+  );
   let turns = given_to(&office, &id);
   assert_eq!(turns.len(), 2);
   for turn in turns {

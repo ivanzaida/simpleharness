@@ -29,15 +29,15 @@ approvals, log and Stop.
 A new helper uses the first account of its agent unless the call names another. Only the call can select an account.
 Project files and roles cannot select one. A role's `model` line is still ignored. The same approvals apply to all accounts.
 For example, `{"agent":"Claude Code","account":"Work","task":"Review the parser."}` uses the account called Work.
-Both tools accept the exact settings name or the alias they show for an account whose name contains an address.
-Helper replies and the tool log use the same alias.
+Both tools accept the exact settings name or the alias they show for an agent or account whose name contains an address.
+Helper replies and the tool log use the account alias. They hide addresses in model and effort ids while the helper uses the actual ids.
 An unavailable account is refused before work starts. The agent can choose another by name.
 A helper that goes on keeps its account, model and effort, even after the chat is reopened. On an account switch it is told its history.
 If the new account lacks the previous model, name a model that it has. A different model keeps the old effort if it takes it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.
 An API with no model list takes an exact name. Where the model menu lets you type an effort, the helper takes it as typed too.
 
 The description gives a short list for each agent, with account names where there are several. For a longer list or one the account has yet to give, call
-`helpers` with `{"models":"Codex"}` or `{"models":"Claude Code","account":"Work"}`. The model id comes first, then its display name if different and the efforts in brackets. The lists omit private addresses from provider metadata.
+`helpers` with `{"models":"Codex"}` or `{"models":"Claude Code","account":"Work"}`. The model id comes first, then its display name if different and the efforts in brackets. The lists omit private addresses from provider metadata. If the API echoes its key in a display name, the list shows just the model id. A key in a model or effort id makes the list unusable.
 
 The agent waits, and the answer is what the helper said last, with its number and any model and effort chosen:
 

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use simpleharness_link::agent::Model;
@@ -10,7 +11,7 @@ use super::{NotGiven, Order, Seat};
 use crate::agent::ModelDefault;
 
 impl Seat {
-  pub(super) async fn choose(&mut self, order: &Order) -> Result<(), NotGiven> {
+  pub(super) async fn choose(&mut self, order: &Order, label: &str) -> Result<(), NotGiven> {
     let model = order.model.as_deref();
     let same = model.is_none() || model == self.model.as_deref();
     let mut effort = order.effort.clone();
@@ -42,7 +43,7 @@ impl Seat {
       self.model = find(&choices.models).map(|own| own.id.clone());
     }
     if validate && (model.is_some() || self.model.is_some() || effort.is_some()) {
-      choices.select(self, &order.agent, model, effort.as_deref())?;
+      choices.select(self, label, model, effort.as_deref())?;
     }
     Ok(())
   }
@@ -274,33 +275,93 @@ pub struct Named {
 }
 
 pub(crate) fn private(text: &str) -> bool {
-  text.contains('@') || text.contains("://") || text.contains(['\n', '\r'])
+  if text.contains(['@', '\n', '\r']) || text.contains("://") {
+    return true;
+  }
+  if !text.contains(['.', ':']) {
+    return false;
+  }
+  text
+    .split(|c: char| !c.is_ascii_hexdigit() && !matches!(c, '.' | ':' | '[' | ']'))
+    .any(|word| {
+      let word = word.trim_matches('.');
+      word.parse::<SocketAddr>().is_ok() || word.trim_matches(['[', ']']).parse::<IpAddr>().is_ok()
+    })
 }
 
 pub(crate) fn public(text: &str) -> &str {
   if private(text) { "[private]" } else { text }
 }
 
+// Reserve literal names first, so even a user who names an account like an alias can select it.
+fn label(name: &str, id: &str, reserved: &mut HashSet<String>) -> String {
+  if !private(name) {
+    return name.to_owned();
+  }
+  let hash = crate::tools::log::hash(id.as_bytes());
+  let short = &hash[..12];
+  let mut alias = format!("[private {short}]");
+  let mut suffix = 1;
+  while !reserved.insert(alias.clone()) {
+    suffix += 1;
+    alias = format!("[private {short}-{suffix}]");
+  }
+  alias
+}
+
 pub(crate) fn named_accounts<'a>(accounts: &'a [Account], agent: &str) -> Vec<(&'a Account, String)> {
   let own = accounts.iter().filter(|account| account.agent.name() == agent);
-  let mut reserved: HashSet<_> = own.clone().map(|account| account.name.to_lowercase()).collect();
+  let mut reserved = own.clone().map(|account| account.name.to_lowercase()).collect();
   own
-    .map(|account| {
-      if !private(&account.name) {
-        return (account, account.name.clone());
-      }
-      // Reordering accounts must not redirect a saved alias. Literal settings names always come first.
-      let hash = crate::tools::log::hash(account.id.as_bytes());
-      let short = &hash[..12];
-      let mut alias = format!("[private {short}]");
-      let mut suffix = 1;
-      while !reserved.insert(alias.clone()) {
-        suffix += 1;
-        alias = format!("[private {short}-{suffix}]");
-      }
-      (account, alias)
-    })
+    .map(|account| (account, label(&account.name, &account.id, &mut reserved)))
     .collect()
+}
+
+pub(super) struct Agents(Vec<(String, String)>);
+
+impl Agents {
+  pub(super) fn new(names: Vec<String>) -> Self {
+    let mut reserved = names.iter().map(|name| name.to_lowercase()).collect();
+    Self(
+      names
+        .into_iter()
+        .map(|name| {
+          let shown = label(&name, &name, &mut reserved);
+          (name, shown)
+        })
+        .collect(),
+    )
+  }
+
+  pub(super) fn names(&self) -> Vec<String> {
+    self.0.iter().map(|(_, shown)| shown.clone()).collect()
+  }
+
+  pub(super) fn resolve(&self, given: &str) -> Result<&str, String> {
+    self
+      .0
+      .iter()
+      .find(|(name, shown)| name == given || shown == given)
+      .map(|(name, _)| name.as_str())
+      .ok_or_else(|| {
+        if self.0.is_empty() {
+          "No agent can be given work now. Do the task yourself.".into()
+        } else {
+          format!(
+            "There is no such agent. `agent` has to be one of {}.",
+            super::listed(&self.names())
+          )
+        }
+      })
+  }
+
+  pub(super) fn shown<'a>(&'a self, agent: &'a str) -> &'a str {
+    self
+      .0
+      .iter()
+      .find(|(name, _)| name == agent)
+      .map_or_else(|| public(agent), |(_, shown)| shown)
+  }
 }
 
 pub(super) fn names(accounts: &[Named], include_single: bool) -> String {
@@ -315,13 +376,13 @@ pub(super) fn names(accounts: &[Named], include_single: bool) -> String {
   format!(" Accounts in order: {names}.")
 }
 
-pub(crate) fn describe(agents: &[String], accounts: impl Fn(&str) -> Vec<Named>) -> String {
+pub(super) fn describe(agents: &Agents, accounts: impl Fn(&str) -> Vec<Named>) -> String {
   let mut text = String::from(
     "Exact model id. For all names, ids and [efforts], call helpers with models set to the agent name and optionally account. First account is the default.\n",
   );
-  let room = (MOST - text.len()) / agents.len().max(1);
-  for agent in agents {
-    let mut own = accounts(agent);
+  let room = (MOST - text.len()) / agents.0.len().max(1);
+  for (name, agent) in &agents.0 {
+    let mut own = accounts(name);
     if own.is_empty() {
       own.push(Named {
         name: String::new(),
@@ -401,6 +462,25 @@ mod tests {
   }
 
   #[test]
+  fn delegate_resolves_private_agents_without_shadowing_literal_names() {
+    let api = "https://example.org/";
+    let first = Agents::new(vec![api.into()]);
+    let literal = first.shown(api);
+    let agents = Agents::new(vec![api.into(), literal.into(), "[2001:db8::1]:8080".into()]);
+    assert_ne!(agents.shown(api), literal);
+    assert_eq!(agents.resolve(literal).unwrap(), literal);
+    for actual in [api, "[2001:db8::1]:8080"] {
+      let alias = agents.shown(actual);
+      assert_ne!(alias, actual);
+      assert_eq!(agents.resolve(alias).unwrap(), actual);
+    }
+    assert!(private("Review (127.0.0.1:8080)"));
+    assert!(private("192.0.2.80"));
+    assert!(private("2001:db8::1"));
+    assert!(!private("GPT-6.3-Astra"));
+  }
+
+  #[test]
   fn delegate_reserves_literal_account_names_before_assigning_private_aliases() {
     let masked = Account {
       id: "one".into(),
@@ -439,7 +519,7 @@ mod tests {
       })
       .collect();
     let list = Choices::listed(models);
-    let agents = ["One".into(), "Two".into()];
+    let agents = Agents::new(vec!["One".into(), "Two".into()]);
     let text = describe(&agents, |_| {
       vec![Named {
         name: "Private".into(),

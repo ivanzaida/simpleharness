@@ -2090,7 +2090,9 @@ async fn helper_model_discovery_never_caches_a_key_echoed_by_the_api() {
     let (url, _asked, _server) = lists(200, &body).await;
     ChatApi::new("Local", &url, Secret::new(TOKEN)).models().await
   };
-  let listed = models(json!({"id":"short", "name":format!("Review {TOKEN}"), "effort":{"supported_levels":["high"]}})).await.unwrap();
+  let listed = models(json!({"id":"short", "name":format!("Review {TOKEN}"), "effort":{"supported_levels":["high"]}}))
+    .await
+    .unwrap();
   assert_eq!(listed[0].id, "short");
   assert_eq!(listed[0].name, "short");
   assert_eq!(listed[0].efforts, ["high"]);
