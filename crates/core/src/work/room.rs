@@ -178,7 +178,10 @@ impl Room {
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
-    let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    let mut past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    kit
+      .name_helpers(&kit.settings(), std::mem::take(&mut past.labels))
+      .await?;
     kit.tasks.tell(chat.bell());
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);

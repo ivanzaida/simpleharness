@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -8,6 +8,7 @@ use simpleharness_link::told;
 
 use super::{NotGiven, Order, Seat};
 use crate::agent::ModelDefault;
+use crate::tools::log::hash;
 
 impl Seat {
   pub(super) async fn choose(&mut self, order: &Order, label: &str) -> Result<(), NotGiven> {
@@ -296,45 +297,137 @@ pub(super) fn choice(field: &str, id: &str) -> String {
   }
 }
 
-// Reserve literal names first, so even a user who names an account like an alias can select it.
-fn label(kind: &str, name: &str, id: &str, reserved: &mut HashSet<String>) -> String {
-  if !private(name) && name != "[private]" {
-    return name.to_owned();
-  }
-  let hash = crate::tools::log::hash(id.as_bytes());
-  let short = &hash[..12];
-  let mut alias = format!("{kind} {short}");
-  let mut suffix = 1;
-  while !reserved.insert(alias.to_lowercase()) {
-    suffix += 1;
-    alias = format!("{kind} {short}-{suffix}");
-  }
-  alias
+#[derive(Default)]
+pub(crate) struct Labels {
+  pub bindings: Vec<Binding>,
 }
 
-pub(crate) fn named_accounts<'a>(accounts: &'a [Account], agent: &str) -> Vec<(&'a Account, String)> {
-  let own = accounts.iter().filter(|account| account.agent.name() == agent);
-  let mut reserved = own.clone().map(|account| account.name.to_lowercase()).collect();
-  own
-    .map(|account| (account, label("Account", &account.name, &account.id, &mut reserved)))
-    .collect()
+pub(crate) struct Binding {
+  pub scope: String,
+  pub name: String,
+  pub owner: String,
+}
+
+impl Labels {
+  fn owner(&self, scope: &str, name: &str) -> Option<&str> {
+    self
+      .bindings
+      .iter()
+      .find(|row| row.scope == scope && row.name == name)
+      .map(|row| row.owner.as_str())
+  }
+
+  pub(crate) fn reserve(&mut self, scope: &str, name: &str, owner: &str) {
+    if !private(name) && self.owner(scope, name).is_none() {
+      self.bindings.push(Binding {
+        scope: scope.into(),
+        name: name.into(),
+        owner: owner.into(),
+      });
+    }
+  }
+
+  fn shown(&self, scope: &str, name: &str, owner: &str) -> Option<&str> {
+    if let Some(row) = self
+      .bindings
+      .iter()
+      .find(|row| row.scope == scope && row.owner == owner && row.name == name)
+    {
+      return Some(&row.name);
+    }
+    self
+      .bindings
+      .iter()
+      .find(|row| row.scope == scope && row.owner == owner)
+      .map(|row| row.name.as_str())
+  }
+
+  fn assign(&mut self, scope: &str, owner: &str, prefix: &str, digest: &str) {
+    if self.bindings.iter().any(|row| row.scope == scope && row.owner == owner) {
+      return;
+    }
+    let base = format!("{prefix} {}", &digest[..12]);
+    let mut alias = base.clone();
+    let mut suffix = 1;
+    while self
+      .bindings
+      .iter()
+      .any(|row| row.scope == scope && row.name.to_lowercase() == alias.to_lowercase())
+    {
+      suffix += 1;
+      alias = format!("{base}-{suffix}");
+    }
+    self.reserve(scope, &alias, owner);
+  }
+
+  pub(crate) fn include(&mut self, accounts: &[Account]) {
+    // Previously issued names win, then current literal names, then new aliases.
+    for account in accounts {
+      let agent = account.agent.name();
+      let scope = hash(agent.as_bytes());
+      self.reserve("", agent, &scope);
+      self.reserve(&scope, &account.name, &account.id);
+    }
+    for account in accounts {
+      let scope = hash(account.agent.name().as_bytes());
+      self.assign("", &scope, "API", &scope);
+      self.assign(&scope, &account.id, "Account", &hash(account.id.as_bytes()));
+    }
+  }
+
+  pub(crate) fn agents(&self, accounts: &[Account]) -> Agents {
+    let mut names = Vec::new();
+    for account in accounts {
+      let name = account.agent.name();
+      if !names.iter().any(|(known, _)| known == name)
+        && let Some(shown) = self.shown("", name, &hash(name.as_bytes()))
+      {
+        names.push((name.to_owned(), shown.to_owned()));
+      }
+    }
+    Agents(names)
+  }
+
+  pub(crate) fn accounts<'a>(&self, accounts: &'a [Account], agent: &str) -> Vec<(&'a Account, String)> {
+    let scope = hash(agent.as_bytes());
+    accounts
+      .iter()
+      .filter(|a| a.agent.name() == agent)
+      .filter_map(|a| self.shown(&scope, &a.name, &a.id).map(|name| (a, name.to_owned())))
+      .collect()
+  }
+
+  pub(crate) fn matches(&self, account: &Account, name: &str) -> bool {
+    if private(name) {
+      return account.name == name;
+    }
+    self.owner(&hash(account.agent.name().as_bytes()), name) == Some(&account.id)
+  }
 }
 
 pub(crate) fn agent_name(name: &str, alias: Option<&str>) -> String {
-  // Old notices did not keep the alias.
-  alias.map_or_else(|| label("API", name, name, &mut HashSet::new()), str::to_owned)
+  match alias {
+    Some(alias) => alias.into(),
+    None if private(name) => format!("API {}", &hash(name.as_bytes())[..12]),
+    None => name.into(),
+  }
 }
 
-pub(super) struct Agents(Vec<(String, String)>);
+pub struct Agents(Vec<(String, String)>);
 
 impl Agents {
-  pub(super) fn new(names: Vec<String>) -> Self {
-    let mut reserved = names.iter().map(|name| name.to_lowercase()).collect();
+  pub fn new(names: Vec<String>) -> Self {
+    let mut labels = Labels::default();
+    for name in &names {
+      labels.reserve("", name, &hash(name.as_bytes()));
+    }
     Self(
       names
         .into_iter()
         .map(|name| {
-          let shown = label("API", &name, &name, &mut reserved);
+          let scope = hash(name.as_bytes());
+          labels.assign("", &scope, "API", &scope);
+          let shown = labels.shown("", &name, &scope).expect("just assigned").to_owned();
           (name, shown)
         })
         .collect(),
@@ -349,7 +442,7 @@ impl Agents {
     self
       .0
       .iter()
-      .find(|(name, shown)| name == given || shown == given)
+      .find(|(name, shown)| shown == given || (private(given) && name == given))
       .map(|(name, _)| name.as_str())
       .ok_or_else(|| {
         if self.0.is_empty() {
@@ -502,7 +595,16 @@ mod tests {
       model: None,
       effort: None,
     };
-    let original = named_accounts(std::slice::from_ref(&masked), "Codex")[0].1.clone();
+    let named_accounts = |accounts: &[Account]| {
+      let mut labels = Labels::default();
+      labels.include(accounts);
+      labels
+        .accounts(accounts, "Codex")
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect::<Vec<_>>()
+    };
+    let original = named_accounts(std::slice::from_ref(&masked))[0].clone();
     assert!(!original.contains("example.org"));
     let literal = Account {
       id: "two".into(),
@@ -510,12 +612,12 @@ mod tests {
       ..masked.clone()
     };
     let mut accounts = [masked, literal];
-    let alias = named_accounts(&accounts, "Codex")[0].1.clone();
+    let alias = named_accounts(&accounts)[0].clone();
     assert_ne!(alias, original);
     accounts.reverse();
-    let names = named_accounts(&accounts, "Codex");
-    assert_eq!(names[0].1, original);
-    assert_eq!(names[1].1, alias);
+    let names = named_accounts(&accounts);
+    assert_eq!(names[0], original);
+    assert_eq!(names[1], alias);
   }
 
   #[test]

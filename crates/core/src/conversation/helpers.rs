@@ -1,21 +1,70 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
-use rusqlite::Transaction;
+use rusqlite::{Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Outcome, What};
 use simpleharness_link::helper::OfHelper;
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use simpleharness_link::woken::Became;
 use simpleharness_link::worktree::Names;
 
-use super::database::{json, raw};
+use super::database::{json, raw, sql};
 use super::history::History;
 use super::kind::{self, Kind};
 use super::shared::{Shared, State};
 use super::woken::{self, MailOfHelper};
-use super::{Chat, ChatError};
+use super::{Chat, ChatError, Chats};
 use crate::agent::{Mail, Part};
+use crate::helpers::models::{Binding, Labels};
+use crate::settings::Settings;
 use crate::worktrees::of_helpers;
+
+pub(crate) const LABELS: &str = "
+  CREATE TABLE helper_labels (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    name TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    PRIMARY KEY (chat, scope, name)
+  ) STRICT;
+";
+
+impl Chats {
+  pub(crate) async fn helper_labels(
+    &self,
+    chat: ChatId,
+    past: Labels,
+    settings: Arc<Settings>,
+  ) -> Result<Labels, ChatError> {
+    let update = move |change: &Transaction| {
+      let mut read = change.prepare("SELECT scope, name, owner FROM helper_labels WHERE chat = ? ORDER BY rowid")?;
+      let rows = read.query_map([sql(chat)], |row| {
+        Ok(Binding {
+          scope: row.get(0)?,
+          name: row.get(1)?,
+          owner: row.get(2)?,
+        })
+      })?;
+      let mut labels = Labels {
+        bindings: rows.collect::<rusqlite::Result<_>>()?,
+      };
+      let saved = labels.bindings.len();
+      // Older chats only kept the names on the turns of their helpers.
+      if saved == 0 {
+        labels = past;
+      }
+      labels.include(&settings.accounts);
+      for row in &labels.bindings[saved..] {
+        change.execute(
+          "INSERT INTO helper_labels VALUES (?, ?, ?, ?)",
+          params![sql(chat), row.scope, row.name, row.owner],
+        )?;
+      }
+      Ok(labels)
+    };
+    Ok(self.store.write(update).await?)
+  }
+}
 
 pub(crate) struct Retold {
   pub task: String,
@@ -257,6 +306,10 @@ impl Open {
 
 /// Those that a copy of the chat has got share theirs with the ones that they come from.
 pub(super) fn copy_worktrees(change: &Transaction, old: ChatId, new: ChatId) -> rusqlite::Result<()> {
+  change.execute(
+    "INSERT INTO helper_labels SELECT ?, scope, name, owner FROM helper_labels WHERE chat = ? ORDER BY rowid",
+    params![sql(new), sql(old)],
+  )?;
   let mut helpers = BTreeSet::new();
   raw(change, new, 0, |_, entry| {
     if let Kind::Helped(helper, kind::Helped::Begun) = Kind::of(entry) {

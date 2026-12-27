@@ -57,7 +57,7 @@ pub(crate) async fn looks_too_long(longest: Duration, stop: &CancellationToken) 
 
 pub trait Staff: Send + Sync + 'static {
   /// Asked with every request to a model, so it has to answer at once.
-  fn agents(&self) -> Vec<String>;
+  fn agents(&self) -> models::Agents;
 
   fn accounts(&self, _agent: &str) -> Vec<models::Named> {
     Vec::new()
@@ -154,7 +154,10 @@ pub struct Helpers {
 
 /// It has to hear all that the helpers of a chat have ever sent, or a number would be given twice.
 #[derive(Default)]
-pub struct Past(BTreeMap<u32, Helper>);
+pub struct Past {
+  known: BTreeMap<u32, Helper>,
+  pub(crate) labels: models::Labels,
+}
 
 struct Helper {
   agent: String,
@@ -311,7 +314,7 @@ impl Drop for WorktreeInHand {
 impl Helpers {
   /// `news` has to be received also after the turn: a helper can go on after it, and the end of one that was stopped with it can come
   /// a moment later.
-  pub fn new(desk: Arc<Desk>, staff: Arc<dyn Staff>, news: mpsc::Sender<Helped>, Past(known): Past) -> Self {
+  pub fn new(desk: Arc<Desk>, staff: Arc<dyn Staff>, news: mpsc::Sender<Helped>, Past { known, .. }: Past) -> Self {
     Self {
       desk,
       staff,
@@ -435,7 +438,7 @@ impl Helpers {
   }
 
   fn agents(&self) -> models::Agents {
-    models::Agents::new(self.staff.agents())
+    self.staff.agents()
   }
 
   pub(crate) fn description(&self) -> (Vec<String>, String) {
@@ -493,7 +496,7 @@ impl Helpers {
     if helper.agent != order.agent {
       return Err(format!(
         "Helper {number} is `{}`. Give that as `agent`, or leave out `helper` for a new one.",
-        self.agents().shown(&helper.agent)
+        models::agent_name(&helper.agent, helper.terms.agent_alias.as_deref())
       ));
     }
     helper.is_free(number).map_err(|why| why.to_agent)?;
@@ -575,7 +578,7 @@ impl Helpers {
       Order {
         account: None,
         agent: helper.agent.clone(),
-        agent_alias: self.agents().alias(&helper.agent),
+        agent_alias: helper.terms.agent_alias.clone(),
         model: None,
         effort: None,
         name: None,
@@ -1220,7 +1223,6 @@ impl Helpers {
   }
 
   pub(crate) fn told_all(&self) -> String {
-    let agents = self.agents();
     let known = self.known();
     if known.is_empty() {
       return "This chat has no helpers yet.".into();
@@ -1268,7 +1270,7 @@ impl Helpers {
       format!(
         "- Helper {number}, `{}`, `{}`{beside}: {stands}.",
         helper.name,
-        agents.shown(&helper.agent)
+        models::agent_name(&helper.agent, helper.terms.agent_alias.as_deref())
       )
     };
     known.iter().map(line).collect::<Vec<_>>().join("\n")
@@ -1408,10 +1410,20 @@ fn no_other_has(known: &BTreeMap<u32, Helper>, name: String) -> String {
 impl Past {
   pub fn hear(&mut self, Helped { helper, what }: &Helped) {
     if let HelperNews::Begun { by, name, terms, .. } = what {
-      let known = self.0.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
+      let scope = crate::tools::log::hash(by.agent.as_bytes());
+      self
+        .labels
+        .reserve("", terms.agent_alias.as_ref().unwrap_or(&by.agent), &scope);
+      if let Some(name) = &terms.account_name {
+        self.labels.reserve(&scope, name, &by.account);
+      }
+      let known = self
+        .known
+        .entry(*helper)
+        .or_insert_with(|| Helper::new(&by.agent, name));
       known.chosen(&by.account, &by.model, &by.effort);
       (known.terms, known.has_begun, known.ended) = ((**terms).clone(), false, None);
-    } else if let Some(helper) = self.0.get_mut(helper) {
+    } else if let Some(helper) = self.known.get_mut(helper) {
       helper.hear(what);
     }
   }

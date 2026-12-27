@@ -952,6 +952,58 @@ fn offered_review(stage: &Stage) -> (String, String) {
 }
 
 #[tokio::test]
+async fn delegate_keeps_names_from_discovery_even_without_a_helper_turn() {
+  let office = Office::new(&[]).await;
+  let id = review_account(&office, "Local", "Studio").await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      assert_eq!(offered_review(&stage), ("Local".into(), "Studio".into()));
+    }),
+  );
+  say(&room, "List.", CLAUDE).await;
+  screen.done().await;
+  is_quiet(&room).await;
+  let chat = room.chat().id();
+  drop((room, screen, goes_on));
+
+  office
+    .change(Change::RenameAccount {
+      account: id.clone(),
+      name: "First".into(),
+    })
+    .await;
+  let replacement = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local_account("Studio")))
+    .await
+    .unwrap()
+    .unwrap();
+  office
+    .cast
+    .lists(&replacement, vec![model("review", "Replacement", &[])]);
+  let room = office.open(chat).await;
+  let mut screen = Screen::of(&room);
+  screen.done().await;
+  office.cast.plays(&id, says("h", "Done."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      assert_eq!(offered_review(&stage), ("Local".into(), "First".into()));
+      let task = gives("Local", "review", json!({"account":"Studio","model":"review"}));
+      let reply = succeeds(stage.uses("delegate", task).await);
+      assert!(reply.contains("account `First`"), "{reply}");
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 1);
+  assert!(given_to(&office, &replacement).is_empty());
+}
+
+#[tokio::test]
 async fn helper_can_resume_by_the_alias_in_its_background_notice_after_reopening() {
   let office = Office::new(&[]).await;
   let id = review_account(&office, "https://private.example.org", "team@example.org").await;
@@ -977,32 +1029,86 @@ async fn helper_can_resume_by_the_alias_in_its_background_notice_after_reopening
   screen.done().await;
   is_quiet(&room).await;
   let chat = room.chat().id();
-  drop((room, screen, goes_on));
   let prompt = &given_to(&office, CLAUDE)[1].prompt;
   let (_, names) = prompt.split_once("(`API ").unwrap();
   let (agent, names) = names.split_once("`, account `").unwrap();
   let agent = format!("API {agent}");
   let account = names.split_once('`').unwrap().0.to_owned();
+
+  let settings = office.parts.settings.now();
+  let backup = settings.accounts.iter().find(|a| a.name == "Backup").unwrap();
+  office
+    .change(Change::RenameAccount {
+      account: backup.id.clone(),
+      name: account.clone(),
+    })
+    .await;
+  office
+    .cast
+    .lists(&backup.id, vec![model("review", "Backup model", &["high"])]);
+  let other = office
+    .parts
+    .settings
+    .change(Change::AddAccount(NewAccount {
+      agent: AgentKind::Api {
+        name: agent.clone(),
+        address: "http://127.0.0.1/".parse().unwrap(),
+        images: false,
+      },
+      ..local_account(&account)
+    }))
+    .await
+    .unwrap()
+    .unwrap();
+  office.cast.lists(&other, vec![model("review", "Other API", &["high"])]);
+  let resume = |agent: String, account: String| {
+    scene(async move |stage: Stage| {
+      assert_eq!(offered_review(&stage), (agent.clone(), account.clone()));
+      let page = succeeds(stage.uses("helpers", json!({"models":agent,"account":account})).await);
+      assert!(page.contains("review (Review)") && page.contains("`Backup`"), "{page}");
+      let status = succeeds(stage.uses("helpers", json!({})).await);
+      assert!(status.contains(&agent) && status.contains(&account), "{status}");
+      let task = gives(&agent, "again", json!({"account":account, "helper":1}));
+      succeeds(stage.uses("delegate", task).await);
+    })
+  };
+  office.cast.plays(&id, says("h", "Again."));
+  office.cast.plays(CLAUDE, resume(agent.clone(), account.clone()));
+  say(&room, "Continue.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 2);
+  is_quiet(&room).await;
+  drop((room, screen, goes_on));
+
   let room = office.open(chat).await;
   let mut screen = Screen::of(&room);
   screen.done().await;
   let notices = of_helpers(&screen.done().await);
   assert_eq!(notices[0].agent_alias.as_ref(), Some(&agent));
   assert_eq!(notices[0].account_name.as_ref(), Some(&account));
-  office.cast.plays(&id, says("h", "Again."));
+  screen.done().await;
+  office.cast.plays(&id, says("h", "Once more."));
+  office.cast.plays(CLAUDE, resume(agent.clone(), account.clone()));
+  say(&room, "Again.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 3);
+
+  office.change(Change::RemoveAccount(id)).await;
   office.cast.plays(
     CLAUDE,
     scene(async move |stage: Stage| {
-      assert_eq!(offered_review(&stage), (agent.clone(), account.clone()));
-      let status = succeeds(stage.uses("helpers", json!({})).await);
-      assert!(status.contains(&agent) && status.contains(&account), "{status}");
-      let task = gives(&agent, "again", json!({"account":account, "helper":1}));
-      succeeds(stage.uses("delegate", task).await);
+      let task = gives(&agent, "missing", json!({"account":account, "helper":1}));
+      refused(stage.uses("delegate", task).await, "no account with that name");
+      refused(
+        stage.uses("helpers", json!({"models":agent,"account":account})).await,
+        "no account with that name",
+      );
     }),
   );
-  say(&room, "Again.", CLAUDE).await;
+  say(&room, "Do not switch.", CLAUDE).await;
   screen.done().await;
-  assert_eq!(given_to(&office, &id).len(), 2);
+  assert!(given_to(&office, &backup.id).is_empty());
+  assert!(given_to(&office, &other).is_empty());
 }
 
 fn check_failure(text: &str, agent: &str, account: &str, reason: &str) {
@@ -1069,7 +1175,12 @@ async fn delegate_explains_helper_failures_for_named_and_aliased_accounts() {
       AgentError::Failed(told!("codex.no_such_model", model = "retired@v1"))
     }),
     ("effort is unavailable", |_| {
-      AgentError::Failed(told!("codex.no_such_effort", model = "m", effort = "retired@v1", efforts = "high"))
+      AgentError::Failed(told!(
+        "codex.no_such_effort",
+        model = "m",
+        effort = "retired@v1",
+        efforts = "high"
+      ))
     }),
     ("no longer available", |_| AgentError::Failed(told!("account.gone"))),
     ("at its limit", |agent| AgentError::AtLimit {

@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -19,12 +19,12 @@ use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
-use super::refusal::{fault, of_settings, refused};
+use super::refusal::{fault, of_chat, of_settings, refused};
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Reach};
-use crate::helpers::models::{Named, named_accounts};
+use crate::helpers::models::{Agents, Labels, Named};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
 use crate::instructions::{self, About, Worktree as InWorktree};
@@ -107,6 +107,7 @@ pub struct Kit {
   pub browser: Arc<UseBrowser>,
   skill: Arc<Skill>,
   roles: RwLock<Roles>,
+  labels: RwLock<(Weak<Settings>, Arc<Labels>)>,
   tools: Arc<dyn Shelf>,
   /// The same ones for a helper with a folder of its own: what they keep is kept for the chat.
   more_tools: Vec<Arc<dyn Tool>>,
@@ -164,6 +165,7 @@ impl Kit {
         browser,
         skill,
         roles: RwLock::default(),
+        labels: RwLock::default(),
         tools: Arc::new(tools),
         more_tools,
         saved: Mutex::default(),
@@ -171,6 +173,33 @@ impl Kit {
       }))
     })
     .await
+  }
+
+  pub(super) async fn name_helpers(&self, settings: &Arc<Settings>, past: Labels) -> Result<Arc<Labels>, Refusal> {
+    let current = Arc::downgrade(settings);
+    {
+      let saved = self.labels.read().unwrap_or_else(PoisonError::into_inner);
+      if saved.0.ptr_eq(&current) {
+        return Ok(saved.1.clone());
+      }
+    }
+    let labels = self
+      .parts
+      .chats
+      .helper_labels(self.chat, past, settings.clone())
+      .await
+      .map_err(of_chat)?;
+    let labels = Arc::new(labels);
+    let mut saved = self.labels.write().unwrap_or_else(PoisonError::into_inner);
+    // A later settings change can finish before the caller of an older write resumes.
+    if labels.bindings.len() >= saved.1.bindings.len() {
+      *saved = (current, labels.clone());
+    }
+    Ok(labels)
+  }
+
+  fn labels(&self) -> Arc<Labels> {
+    self.labels.read().unwrap_or_else(PoisonError::into_inner).1.clone()
   }
 
   pub fn settings(&self) -> Arc<Settings> {
@@ -229,6 +258,7 @@ impl Kit {
   /// Only between two turns: an agent at work was told of the folders and skills that this replaces.
   pub async fn renew(&self) -> Result<(), Refusal> {
     self.renew_folders().await?;
+    self.name_helpers(&self.settings(), Labels::default()).await?;
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
     let home = self.parts.home.clone();
@@ -360,18 +390,14 @@ impl Kit {
 }
 
 impl Staff for Kit {
-  fn agents(&self) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for account in &self.settings().accounts {
-      if !names.iter().any(|name| name == account.agent.name()) {
-        names.push(account.agent.name().into());
-      }
-    }
-    names
+  fn agents(&self) -> Agents {
+    self.labels().agents(&self.settings().accounts)
   }
 
   fn accounts(&self, agent: &str) -> Vec<Named> {
-    named_accounts(&self.settings().accounts, agent)
+    self
+      .labels()
+      .accounts(&self.settings().accounts, agent)
       .into_iter()
       .map(|(own, name)| Named {
         name,
@@ -404,13 +430,17 @@ impl Staff for Kit {
   ) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       let settings = self.settings();
-      let own = named_accounts(&settings.accounts, agent);
+      let labels = self
+        .name_helpers(&settings, Labels::default())
+        .await
+        .map_err(|why| why.told)?;
+      let own = labels.accounts(&settings.accounts, agent);
       let several = own.len() > 1;
       let first = own.first().ok_or_else(|| told!("helper.no_account", agent))?;
       let (account, label) = match (name, with) {
         (Some(name), _) => own
           .iter()
-          .find(|(own, label)| own.name == name || label == name)
+          .find(|(own, _)| labels.matches(own, name))
           .ok_or_else(|| told!("helper.unknown_account", agent, name))?,
         (None, Some(last)) => own
           .iter()

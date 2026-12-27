@@ -33,7 +33,7 @@ impl Tool for ListHelpers {
         "type": "object",
         "properties": {
           "models": {"type":"string", "description":"List this agent's account names and model ids with efforts."},
-          "account": {"type":"string", "description":"With models, the exact account name or listed alias. Defaults to the first."},
+          "account": {"type":"string", "description":"With models, the account name listed in this chat. Defaults to the first."},
           "offset": {"type":"integer", "minimum":0, "description":"Skip this many models."},
           "stop": {
             "type": "integer",

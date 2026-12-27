@@ -115,8 +115,8 @@ struct Office {
 }
 
 impl Staff for Office {
-  fn agents(&self) -> Vec<String> {
-    vec!["Codex".into(), "DeepSeek".into()]
+  fn agents(&self) -> simpleharness_core::helpers::models::Agents {
+    simpleharness_core::helpers::models::Agents::new(vec!["Codex".into(), "DeepSeek".into()])
   }
 
   fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a str>, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {

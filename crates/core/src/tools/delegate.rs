@@ -70,7 +70,7 @@ impl Tool for Delegate {
       "type": "object",
       "properties": {
         "agent": agent,
-        "account": {"type": "string", "description": "Exact settings name or listed alias. Omit for the first on a new task or keep the previous one."},
+        "account": {"type": "string", "description": "Use the name listed in this chat. Omit for the first on a new task or keep the previous one."},
         "model": {"type": "string", "description": models},
         "effort": {"type": "string", "description": "An effort id for this model. Omit both to keep the previous choice or the account defaults."},
         "name": {
