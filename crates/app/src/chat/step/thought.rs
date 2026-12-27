@@ -66,15 +66,14 @@ impl Component for LiveThought {
     };
     if thought.end.is_none() {
       let clock = self.clock.clone();
-      let since = thought.since;
-      let immediate = thought.immediate;
+      let show_at = thought.gap_since.map_or(0, |at| at.saturating_add(300));
+      let count_at = thought.since.saturating_add(3000);
       ctx.stream(
-        (since, immediate),
-        move |(since, immediate), told: StreamEmitter<(), Infallible>| {
+        (show_at, count_at),
+        move |(show_at, count_at), told: StreamEmitter<(), Infallible>| {
           let clock = clock.clone();
           async move {
-            for delay in [if immediate { 0 } else { 300 }, 3000] {
-              let at = since.saturating_add(delay);
+            for at in [show_at, count_at] {
               let left = at.saturating_sub(clock.now());
               if left > 0 {
                 clock.after(Duration::from_millis(left)).await;
@@ -84,7 +83,7 @@ impl Component for LiveThought {
           }
         },
       );
-      if !immediate && self.clock.now().saturating_sub(since) < 300 {
+      if self.clock.now() < show_at {
         return empty();
       }
     }

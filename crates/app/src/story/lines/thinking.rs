@@ -19,12 +19,12 @@ pub(super) struct Activity {
   pub lost: Option<u64>,
 }
 
-fn begins(turn: u64, first: u64, since: u64, immediate: bool) -> Thinking {
+fn begins(turn: u64, first: u64, since: u64, gap_since: Option<u64>) -> Thinking {
   Thinking {
     turn,
     first,
     since,
-    immediate,
+    gap_since,
     words: "".into(),
     end: None,
   }
@@ -39,6 +39,7 @@ impl Activity {
 
   pub fn take(&mut self, event: &Event, lane: &mut Lane) {
     let at = event.at;
+    let was_blocked = !self.unblocked();
     let mut since = at;
     let mut end = ThoughtEnd::Done;
     match &event.news {
@@ -95,19 +96,22 @@ impl Activity {
       }
       _ => return,
     }
-    // Calls can overlap a stream of thoughts. Keep the words even while the step owns the line.
-    let idle = self.turn.filter(|_| {
-      !self.waiting
-        && !self.writing
-        && (self.unblocked() || self.current.is_some() || matches!(event.news, News::Thought(_)))
-    });
-    let Some(turn) = idle else {
+    let Some(turn) = self.turn.filter(|_| !self.waiting && !self.writing) else {
       self.finish(at, end, lane);
       return;
     };
+    // Calls can overlap a stream of thoughts. Keep the words even while the step owns the line.
+    let blocked = !self.unblocked();
+    if blocked && !matches!(event.news, News::Thought(_)) {
+      return;
+    }
+    let gap = (turn != event.number).then_some(at);
     let now = self
       .current
-      .get_or_insert_with(|| begins(turn, event.first(), since, turn == event.number));
+      .get_or_insert_with(|| begins(turn, event.first(), since, gap));
+    if was_blocked && !blocked {
+      now.gap_since = gap;
+    }
     if let News::Thought(piece) = &event.news {
       if self.words.is_empty() {
         now.first = event.first();
@@ -133,7 +137,7 @@ impl Activity {
 
   pub fn shown(&self) -> Option<Thinking> {
     if let Some(since) = self.pending {
-      return Some(begins(0, 0, since, true));
+      return Some(begins(0, 0, since, None));
     }
     let mut thought = self.current.clone()?;
     if let Some(at) = self.lost {

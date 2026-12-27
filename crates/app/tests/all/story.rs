@@ -3296,7 +3296,12 @@ fn thought_during_a_call_is_kept_after_the_call_live_and_on_replay() {
   chat.step(Step::Thought("Check ".into()));
   chat.step(Step::Thought("the result.".into()));
   assert!(told_of(&chat.entries, 1, &[]).thinking.is_none());
+  let since = chat.at;
+  chat.wait(5);
   chat.gives("a", "1");
+  let resumed = told(&chat).thinking.unwrap();
+  assert_eq!(resumed.since, since);
+  assert_eq!(resumed.gap_since, Some(chat.at));
   chat.ends(Ended::Done);
   assert_eq!(after_the_byline(&chat), ["Explored 1 file", "Check the result."]);
   assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
@@ -3365,7 +3370,7 @@ fn thought_clock_follows_calls_retries_and_runner_loss() {
   assert!(told(&chat).thinking.is_none());
   chat.gives("b", "2");
   let gap = told(&chat).thinking.unwrap();
-  assert!(!gap.immediate);
+  assert_eq!(gap.gap_since, Some(chat.at));
   assert_eq!(gap.since, chat.at);
   chat.step(Step::Retry {
     attempt: 2,

@@ -113,7 +113,7 @@ pub struct Thinking {
   pub turn: u64,
   pub first: u64,
   pub since: u64,
-  pub immediate: bool,
+  pub gap_since: Option<u64>,
   pub words: Arc<str>,
   pub end: Option<(u64, ThoughtEnd)>,
 }
