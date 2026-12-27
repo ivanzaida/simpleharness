@@ -224,7 +224,11 @@ async fn compare(wanted: Wanted, shown: Shown) -> Result<(), ()> {
   if last.as_ref() == Some(&wanted) {
     return Ok(());
   }
-  let prepare = if shown.source_only { Compared::source } else { Compared::of };
+  let prepare = if shown.source_only {
+    Compared::source
+  } else {
+    Compared::of
+  };
   let compared = spawn_blocking(move || (prepare(wanted), last)).await;
   let (compared, mut last) = compared.map_err(|_| ())?;
   *last = Some(compared.wanted.clone());

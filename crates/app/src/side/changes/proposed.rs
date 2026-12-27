@@ -209,16 +209,24 @@ impl Component for Proposed {
     let (preview, parts): (_, Arc<[Part]>) = match asked.map(|asked| &asked.question) {
       Some(Question::Approval(asks)) => (Preview::Edit, Part::all_of(asks).into()),
       Some(Question::ToRun(request)) => {
-        let preview = if request.since.is_none() { Preview::Code } else { Preview::CodeChanges };
+        let preview = if request.since.is_none() {
+          Preview::Code
+        } else {
+          Preview::CodeChanges
+        };
         let parts = request
-        .code
-        .iter()
-        .map(|change| Part {
-          change: Arc::new(change.clone()),
-          is_special: false,
-          shown: if preview == Preview::Code { Shown::source() } else { Shown::default() },
-        })
-        .collect();
+          .code
+          .iter()
+          .map(|change| Part {
+            change: Arc::new(change.clone()),
+            is_special: false,
+            shown: if preview == Preview::Code {
+              Shown::source()
+            } else {
+              Shown::default()
+            },
+          })
+          .collect();
         (preview, parts)
       }
       _ => (Preview::Edit, Arc::default()),

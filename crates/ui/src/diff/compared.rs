@@ -79,7 +79,11 @@ impl Compared {
     let block = match left_out(&wanted.change.after) {
       Some(bytes) => Block::Note(Note::LeftOut { bytes }),
       None if text.is_empty() => Block::Note(Note::EmptyFile),
-      None => Block::Same(Same { before: 0, after: 0, many: after.len() - 1 }),
+      None => Block::Same(Same {
+        before: 0,
+        after: 0,
+        many: after.len() - 1,
+      }),
     };
     Self {
       wanted,

@@ -244,9 +244,12 @@ fn script_code_and_changes_are_beside_the_chat_and_a_click_remembers() {
     screen.until("shown code", |s| s.desk.side.shown().get_untracked().is_some());
     assert!(screen.desk.side.shows(&Pane::Proposed { question: number }));
     screen.awaits_id("proposed-change");
-    let pane = screen.text("panes");
+    let pane = screen.text("place-of-panes");
     assert!(pane.contains("tidy.js") && pane.contains("newCode()"), "{pane}");
-    assert!(!pane.contains("not applied yet") && !pane.contains("New file"), "{pane}");
+    assert!(
+      !pane.contains("not applied yet") && !pane.contains("New file"),
+      "{pane}"
+    );
     let lines = screen.desk.side.shown().get_untracked().unwrap().lines;
     if since.is_some() {
       assert!(pane.contains("old()"), "{pane}");
@@ -276,12 +279,16 @@ fn script_first_run_shows_imports_as_existing_files() {
   ask(&mut screen, Question::ToRun(run));
   screen.click("approval-link-0");
   screen.awaits_id("proposed-file-1");
+  screen.wait(Duration::from_millis(600));
   screen.click("proposed-file-1");
   screen.settle();
   assert_eq!(screen.label("proposed-change"), "lib/empty.js");
-  let pane = screen.text("panes");
+  let pane = screen.text("place-of-panes");
   assert!(pane.contains("Empty file") && pane.contains("lib"), "{pane}");
-  assert!(!pane.contains("not applied yet") && !pane.contains("New file"), "{pane}");
+  assert!(
+    !pane.contains("not applied yet") && !pane.contains("New file"),
+    "{pane}"
+  );
   assert!(answers(&stage).is_empty());
 }
 
