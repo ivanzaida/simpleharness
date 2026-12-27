@@ -96,6 +96,6 @@ fn runner_helper_that_serves() {
   };
   stage::hold_on_to_the_test(port);
   let means = breaks::means(version, &folder).unwrap_or_else(|| means(Arc::new(OfSettings)));
-  let code = program::run(&folder, means);
+  let code = program::run(&folder, means, Ok(()));
   exit(if code == std::process::ExitCode::SUCCESS { 0 } else { 1 });
 }

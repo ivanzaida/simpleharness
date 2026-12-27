@@ -935,7 +935,7 @@ with agents that only practise. Not yet tried there: the real agents. lurq 0.89 
 14.4. When something new is tied to Windows, it gets its line here.
 
 **Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
-in to Claude Code; names of files; Cmd in place of Ctrl, but not yet in the words on the screen.
+in to Claude Code; the PATH of your shell for an app that was opened from the Dock; names of files; Cmd in place of Ctrl, but not yet in the words on the screen.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
 the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
@@ -945,7 +945,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 
 | Feature | What changes |
 |---|---|
-| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so it has to be asked for |
+| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so the shell is asked for it. Other variables that you set there are not taken |
 | Signing in to Claude Code | a small script of the shell in place of a `.cmd` |
 | Shortcuts | Cmd in place of Ctrl, also in the words on the screen |
 | Files that run by themselves or hold keys | a list of the Mac's own, such as `LaunchAgents` and `.command` |

@@ -27,6 +27,8 @@ mod hands_look;
 mod instructions;
 mod list_files;
 mod outside;
+#[cfg(target_os = "macos")]
+mod path_of_shell;
 mod paths;
 mod practice;
 mod process;

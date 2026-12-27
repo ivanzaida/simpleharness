@@ -83,7 +83,7 @@ pub fn run(arguments: Vec<OsString>) -> ExitCode {
     return ExitCode::from(2);
   };
   match means(&folder, instead) {
-    Ok(means) => program::run(&folder, means),
+    Ok(means) => program::run(&folder, means, Ok(())),
     Err(error) => {
       eprintln!("The folders of this proof cannot be made: {error}.");
       ExitCode::FAILURE
