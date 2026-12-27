@@ -249,7 +249,7 @@ impl Stand {
     for news in news {
       match news {
         OfLook::Next(next) => {
-          let Some(next) = self.look.as_mut()?.parts.join(next) else {
+          let Some(mut next) = self.look.as_mut()?.parts.join(next) else {
             continue;
           };
           match &next {
@@ -265,16 +265,16 @@ impl Stand {
             entered,
             takes_messages,
             ..
-          } = &next
+          } = &mut next
           {
             chat.read_messages(entered);
             self.takes_messages = *takes_messages;
             if !waiting.is_empty() {
               self.story.sending(None);
             }
-            self.planned = as_before(&self.planned, planned.clone());
-            self.waiting = as_before(&self.waiting, waiting.clone());
-            let is_told = |row: &Arc<Waiting>| waiting.iter().any(|told| told.number == row.number);
+            self.planned = as_before(&self.planned, std::mem::take(planned));
+            self.waiting = as_before(&self.waiting, std::mem::take(waiting));
+            let is_told = |row: &Arc<Waiting>| self.waiting.iter().any(|told| told.number == row.number);
             self.go_back_later.retain(|row| !is_told(row));
           }
           self.story.take(next);

@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use lurq::app::events::MouseButton;
+use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::chat::message_box::changing;
@@ -1358,12 +1358,14 @@ fn waiting_steering_stays_expanded_when_read_or_taken_as_the_next_turn() {
     let mut screen = opened(&stage);
     let text = (1..=30).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
     shown(&screen).chosen.set(Some(with_the_same()));
-    screen.write(&text);
+    screen.paste(ClipboardContent::text(text.clone()));
+    assert_eq!(screen.value(TEXT), text);
     screen.awaits("Ctrl+Enter to steer");
     screen.key("Ctrl+Enter");
     screen.awaits(UNREAD);
     let more = "message-1-unread-more";
-    screen.awaits_id(more);
+    screen.settle();
+    assert!(screen.is_there(more), "{:?}", screen.ids("message-"));
     screen.click(more);
     screen.settle();
     let height = screen.bounds("message-1-unread").height;

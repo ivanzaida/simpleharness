@@ -461,12 +461,13 @@ impl Conversation {
   pub fn waits(&mut self, taken: TakenOut, by: Begun, place: Option<u64>, steer: bool) {
     let is_its_place = |letter: &Letter| letter.is_taken_out && Some(letter.number) == place;
     let at = self.letters.iter().position(is_its_place);
-    let was = at.is_some_and(|at| self.letters.remove(at).steers);
+    let previous = at.map(|at| self.letters.remove(at)).filter(|letter| letter.steers);
+    let was = previous.as_ref().is_some_and(|letter| letter.by == by);
     let steers = (was || steer && self.works() == Some(&by)) && taken.message.command.is_none();
-    let at = if steers && !was {
-      Some(self.letters.partition_point(|letter| letter.steers))
-    } else {
-      at
+    let at = match (previous.is_some(), steers) {
+      (false, true) => Some(self.letters.partition_point(|letter| letter.steers)),
+      (true, false) => None,
+      _ => at,
     };
     self.last_letter += 1;
     let letter = Letter {

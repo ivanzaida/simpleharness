@@ -309,14 +309,15 @@ impl Queue {
   ) -> u64 {
     let taken_out = |slot: &Slot| slot.is_taken_out && Some(slot.number) == place;
     let at = self.slots.iter().position(taken_out);
-    let previous = at.map(|at| self.slots.remove(at));
-    let was_steering = previous.as_ref().is_some_and(|slot| slot.steers);
+    let previous = at.map(|at| self.slots.remove(at)).filter(|slot| slot.steers);
     self.last += 1;
     let letter = self.keep(message, by, None, script);
     // Another agent may have begun a turn while this message was in the box.
-    let keeps_place = previous.is_some_and(|slot| slot.steers && letter.goes_into_a_turn_of(&slot.letter.by));
+    let keeps_place = previous
+      .as_ref()
+      .is_some_and(|slot| letter.goes_into_a_turn_of(&slot.letter.by));
     let steers = keeps_place || steer && works.is_some_and(|by| letter.goes_into_a_turn_of(by));
-    let at = match (was_steering, steers) {
+    let at = match (previous.is_some(), steers) {
       (false, true) => self.after_steering(),
       (true, false) => self.slots.len(),
       _ => at.unwrap_or(self.slots.len()),
