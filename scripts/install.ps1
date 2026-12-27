@@ -17,7 +17,7 @@ if (-not (Get-Command cargo -ErrorAction Ignore)) { throw 'Rust is missing. Inst
 
 Write-Host 'Building. The first time takes some minutes.'
 $bins = $programs | ForEach-Object { '--bin', $_ }
-Push-Location $root
+Push-Location -LiteralPath $root
 try {
   cargo build --release --locked --no-default-features --package simpleharness --package simpleharness-core @bins
   if ($LASTEXITCODE) { throw 'It cannot be built; see above. Nothing was installed.' }
@@ -46,19 +46,19 @@ $done = @()
 try {
   foreach ($name in $files.Keys) {
     $place = Join-Path $to $name
-    if (Test-Path $place) { Move-Item -Force $place "$place.old" }
+    if (Test-Path -LiteralPath $place) { Move-Item -Force -LiteralPath $place -Destination "$place.old" }
     $done += $place
     Copy-Item -LiteralPath $files[$name] -Destination $place
   }
 } catch {
   # All of the old version or all of the new one, never some of each.
   foreach ($place in $done) {
-    Remove-Item -Force $place -ErrorAction Ignore
-    if (Test-Path "$place.old") { Move-Item -Force "$place.old" $place }
+    Remove-Item -Force -LiteralPath $place -ErrorAction Ignore
+    if (Test-Path -LiteralPath "$place.old") { Move-Item -Force -LiteralPath "$place.old" -Destination $place }
   }
   throw
 }
-foreach ($place in $done) { Remove-Item -Force "$place.old" -ErrorAction Ignore }
+foreach ($place in $done) { Remove-Item -Force -LiteralPath "$place.old" -ErrorAction Ignore }
 
 $program = Join-Path $to 'simpleharness.exe'
 $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'simpleharness.lnk'))
