@@ -34,9 +34,10 @@ agents in Multica and nowhere here. These agents reach it with the command `mult
 - Whoever wrote something does not review it. A review gets the request and the result, not the author's reasons.
 - `master` always passes `check` and the tests that cover its changed or created logic. It changes only by merging finished work,
   `git merge --no-ff <branch>`, designs and documents aside. The Merger does that,
-  one issue at a time, and pushes nothing. An issue that names another base goes into that one, and an issue that says "The user
+  one issue at a time, and pushes it. An issue that names another base goes into that one, and an issue that says "The user
   merges" waits in `blocked` for their yes.
-- Agents commit on their own branches without asking. Pushing is asked for each time. A worktree or a branch is never removed with force.
+- Agents commit on their own branches without asking. The Implementer pushes its own branch and the Merger what it has merged; anybody else asks
+  each time. A worktree or a branch is never removed with force.
 - A screen is drawn first, with the skill `design`; it ends with the user's yes.
 - A change of one line or a typo needs no issue.
 
