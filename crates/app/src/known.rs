@@ -997,11 +997,17 @@ impl OpenChat {
     let known = Known(self.known.upgrade()?);
     let settings = known.0.settings.get();
     let is_there = |with: &With| settings.account(&with.account).is_some();
-    let last = self.answers.get().map(|last| With {
-      account: last.account.clone(),
-      model: last.model.clone(),
-      effort: last.effort.clone(),
+    let sent = |by: &Begun| With {
+      account: by.account.clone(),
+      model: by.model.clone(),
+      effort: by.effort.clone(),
+    };
+    let answered = self.answers.get();
+    let first = || self.waiting.with(|waiting| {
+      let row = waiting.iter().find(|row| row.was_for.is_none() && row.script.is_none())?;
+      Some(sent(&row.by))
     });
+    let last = answered.as_deref().map(sent).or_else(first);
     let chosen = self.chosen.get().filter(is_there).or(last.filter(is_there));
     chosen.or_else(|| {
       let project = self.project.get().unwrap_or_default();

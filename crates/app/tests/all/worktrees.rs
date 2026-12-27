@@ -8,13 +8,13 @@ use std::time::Duration;
 use simpleharness::known::{Again, OpenChat};
 use simpleharness::place::{Dialog, Pane, Place};
 use simpleharness_link::chat::{ChatId, Now};
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::settings::Change;
 use simpleharness_link::worktree::{Obstacle, Stage as At, Stand, Worktrees};
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use crate::support::helping::{asks_to_run, folder_of, in_a_worktree};
-use crate::support::scene::{CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER, ROUTES, attached};
+use crate::support::scene::{CLAUDE, CODEX, CSV, FERRY_TIMES, NOTES_SITE, PHOTO_SORTER, ROUTES, attached};
 use crate::support::screen::Screen;
 use crate::support::stage::{Reach, Stage};
 use crate::support::worktrees::contents;
@@ -218,6 +218,46 @@ fn worktrees_a_place_is_chosen_with_the_keyboard() {
   screen.settle();
   assert_eq!(says(&screen, "under-box-works"), "New worktree");
   assert_eq!(screen.focus().as_deref(), Some("message-text"));
+}
+
+#[test]
+fn worktrees_keep_the_first_recipient_while_the_folder_is_being_made() {
+  let stage = Stage::drawn();
+  let first = With {
+    account: CLAUDE.into(),
+    model: Some("claude-opus-5-6".into()),
+    effort: Some("low".into()),
+  };
+  stage.change(|world| {
+    world.settings.general.start_with_last = true;
+    world.settings.general.last = Some(first.clone());
+  });
+  let mut screen = in_a_new_chat(&stage, FERRY_TIMES);
+  chooses(&mut screen, "in-worktree");
+  sends(&mut screen, TEXT);
+  let id = is_being_made(&mut screen);
+  screen.until("the first message waits", |screen| shown(screen).waiting.get().len() == 1);
+  assert!(shown(&screen).answers.get().is_none());
+  let mut other = Screen::on(&stage);
+  other.open(id);
+  stage.change(|world| {
+    world.settings.general.last = Some(With {
+      account: CODEX.into(),
+      model: Some("gpt-6.3-astra".into()),
+      effort: Some("medium".into()),
+    });
+  });
+  for window in [&mut screen, &mut other] {
+    window.settle();
+    assert_eq!(window.desk.known.settings().get().general.last.as_ref().unwrap().account, CODEX);
+    assert_eq!(shown(window).goes_with().as_ref(), Some(&first));
+  }
+  sends(&mut screen, "And say why.");
+  let sent = stage.asked(|ask| match ask {
+    Ask::Say { chat, with, .. } if *chat == id => Some(with.clone()),
+    _ => None,
+  });
+  assert_eq!(sent, [first.clone(), first]);
 }
 
 #[test]
