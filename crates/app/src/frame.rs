@@ -16,7 +16,7 @@ use simpleharness_ui::menu::OnPage;
 use simpleharness_ui::sidebar;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::{NOT_NOW, Radius, Shade, Space};
-use simpleharness_ui::window::{Around, chrome, title_bar};
+use simpleharness_ui::window::{Around, chrome, title_bar, with_buttons};
 
 use crate::chat::{Chat, ChatProps};
 use crate::desk::Desk;
@@ -62,8 +62,8 @@ impl Component for Frame {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let title_bar =
-      title_bar::<Dialog>(Element::component::<TitleBar>(())).trailing(Element::component::<ButtonsOfWindow>(()));
+    let title_bar = title_bar::<Dialog>(Element::component::<TitleBar>(()));
+    let title_bar = with_buttons(title_bar, Element::component::<ButtonsOfWindow>(()));
     let page = |ctx: &mut Ctx| {
       let (measure, keep) = (ctx.mount::<Measure>(()), ctx.mount::<Keep>(()));
       let middle = ctx.mount::<Middle>(());

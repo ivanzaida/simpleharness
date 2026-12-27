@@ -970,7 +970,8 @@ with agents that only practise. Claude Code and Codex have each read a file, cha
 14.4. When something new is tied to Windows, it gets its line here.
 
 **Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
-in to Claude Code; the PATH of your shell for an app that was opened from the Dock; names of files; Cmd in place of Ctrl, also in the words on the screen.
+in to Claude Code; the PATH of your shell for an app that was opened from the Dock; names of files; Cmd in place of Ctrl, also in the words on the screen; the
+system's three lights at the left of the title bar.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
 the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and

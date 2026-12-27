@@ -24,7 +24,7 @@ pub struct Stroke {
 }
 
 /// What is written `Ctrl` is the key ⌘ there.
-const IS_A_MAC: bool = cfg!(target_os = "macos");
+pub const IS_A_MAC: bool = cfg!(target_os = "macos");
 
 /// The keys with which lurq goes back and forward by itself.
 pub const BACK: &str = if IS_A_MAC { "Ctrl+[" } else { "Alt+Left" };

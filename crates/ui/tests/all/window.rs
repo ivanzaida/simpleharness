@@ -289,6 +289,7 @@ impl Component for BareWindow {
     let buttons = WindowButtons {
       id: "window".into(),
       is_maximized: !bare.can_resize,
+      are_lights: false,
       on_press: Arc::new(move |button| pressed.lock().unwrap().push(button)),
     };
     Self { bare, buttons }

@@ -443,6 +443,8 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
       fn text() -> &'static str { "Not a text" }
     }
     const LAST: &str = "Können";
+    #[test]
+    fn alone() { Text::new("Not a text"); }
   "##;
   let demo = Crate {
     code_by_path: files([("demo/src/ferry.rs", source)]),

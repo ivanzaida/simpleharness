@@ -124,12 +124,18 @@ fn cursor(pressed: Option<&str>, control: &Control) -> CursorIcon {
   let cannot_be_chosen = pressed == Some("working-menu") && name == "Archive";
   // The button in the field of a clock whose hours stand below it.
   let has_opened_already = pressed == Some("opened-time") && name == "Choose time";
+  // On a Mac the system draws them, and shows the arrow over them.
+  let is_a_light = id.starts_with("window-lights-");
   let leads_nowhere = is("link") && name == "settings" || has_opened_already;
   if control.is_field {
     CursorIcon::Text
   } else if is_larger_than_shown {
     CursorIcon::ZoomIn
-  } else if closes_what_stands_in_it || only_keeps_the_press_from_what_is_around_it || cannot_be_chosen || leads_nowhere
+  } else if closes_what_stands_in_it
+    || only_keeps_the_press_from_what_is_around_it
+    || cannot_be_chosen
+    || leads_nowhere
+    || is_a_light
   {
     CursorIcon::Default
   } else {

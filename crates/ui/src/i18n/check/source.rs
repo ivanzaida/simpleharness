@@ -364,7 +364,8 @@ fn without_attributes_and_tests<'s>(tokens: &[(usize, Token<'s>)]) -> Vec<(usize
       names.any(|(_, token)| matches!(token, Token::Name(other) if *other == name))
     };
     at = end + 1;
-    if has("cfg") && has("test") {
+    let is_one_word = end == begin + 2;
+    if has("test") && (has("cfg") || is_one_word) {
       at = end_of_item(tokens, at) + 1;
     }
   }

@@ -15,9 +15,11 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::{Project, Theme};
 use simpleharness_ui::controls::quiet;
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::keys::{BACK, FORWARD};
 use simpleharness_ui::presses::TO_SEE_IT;
 use simpleharness_ui::screen::CORNERS;
+use simpleharness_ui::window::HasLights;
 
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CSV, FERRY_TIMES, HEIC, PARSER, ROUTES, SEARCH};
@@ -297,6 +299,32 @@ fn frame_moves_the_window_wherever_no_button_is() {
     }
   }
   assert!(has_dialog(&screen, &Dialog::Closing), "no press there closes it");
+}
+
+#[test]
+fn frame_has_the_buttons_of_the_window_where_the_system_has_them() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let middles = OF_WINDOW.map(|(id, _)| screen.bounds(id).center().0);
+  let sidebar = screen.bounds("title-bar-sidebar").x;
+  let details = at(&mut screen, "title-bar-details").unwrap().1;
+  if IS_A_MAC {
+    assert_eq!((middles, sidebar), ([45.0, 68.0, 22.0], 86.0));
+    assert_eq!(details, SIZE.0 as f32 - 8.0);
+  } else {
+    assert!(middles.iter().all(|middle| *middle > details), "{middles:?}");
+    assert_eq!(sidebar, 8.0);
+  }
+}
+
+#[test]
+fn frame_has_no_lights_in_full_screen() {
+  let stage = Stage::drawn();
+  let mut window = stage.desk().window.info();
+  assert_eq!(HasLights::are_over(&window), IS_A_MAC);
+  window.is_full_screen = true;
+  assert!(!HasLights::are_over(&window));
 }
 
 #[test]
