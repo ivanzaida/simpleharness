@@ -1352,6 +1352,37 @@ fn waiting_steering_stands_under_the_work_until_read_in_both_windows() {
 }
 
 #[test]
+fn waiting_steering_stays_expanded_when_read_or_taken_as_the_next_turn() {
+  for next_turn in [false, true] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    let text = (1..=30).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+    shown(&screen).chosen.set(Some(with_the_same()));
+    screen.write(&text);
+    screen.awaits("Ctrl+Enter to steer");
+    screen.key("Ctrl+Enter");
+    screen.awaits(UNREAD);
+    let more = "message-1-unread-more";
+    screen.awaits_id(more);
+    screen.click(more);
+    screen.settle();
+    let height = screen.bounds("message-1-unread").height;
+    assert!(height > 30.0 * 18.0);
+    stage.chat(CSV, |chat| {
+      if next_turn {
+        chat.ends(Ended::Done);
+      } else {
+        chat.takes_what_is_for_it();
+      }
+    });
+    screen.until("read", |s| !s.shows(UNREAD));
+    screen.settle();
+    let more = screen.ids("message-").into_iter().find(|id| id.ends_with("-more")).unwrap();
+    assert_eq!(screen.bounds(more.trim_end_matches("-more")).height, height);
+  }
+}
+
+#[test]
 fn waiting_steering_can_be_changed_cancelled_and_taken_back() {
   let stage = working();
   let mut screen = opened(&stage);

@@ -35,6 +35,7 @@ pub struct Conversation {
   base: u64,
   letters: Vec<Letter>,
   last_letter: u64,
+  pub(super) entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub(super) plans: Vec<Plan>,
   pub(super) last_plan: u64,
@@ -128,6 +129,7 @@ impl Conversation {
       base: 0,
       letters: Vec::new(),
       last_letter: 0,
+      entered: Vec::new(),
       untold: Vec::new(),
       plans: Vec::new(),
       last_plan: 0,
@@ -460,7 +462,7 @@ impl Conversation {
     let is_its_place = |letter: &Letter| letter.is_taken_out && Some(letter.number) == place;
     let at = self.letters.iter().position(is_its_place);
     let was = at.is_some_and(|at| self.letters.remove(at).steers);
-    let steers = (steer || was) && self.works() == Some(&by) && taken.message.command.is_none();
+    let steers = (was || steer && self.works() == Some(&by)) && taken.message.command.is_none();
     let at = if steers && !was {
       Some(self.letters.partition_point(|letter| letter.steers))
     } else {
@@ -632,8 +634,11 @@ impl Conversation {
 
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
-      let Letter { taken, by, .. } = self.letters.remove(at);
+      let Letter { number, taken, by, steers, .. } = self.letters.remove(at);
       self.begins_with(&taken.message, &by, None);
+      if steers {
+        self.entered.push((number, self.entries[self.entries.len() - 2].number));
+      }
     }
   }
 
@@ -648,14 +653,14 @@ impl Conversation {
   }
 
   pub fn takes_what_is_for_it(&mut self) {
-    while let Some(at) = self.next_letter()
-      && self.letters[at].steers
-      && self.works() == Some(&self.letters[at].by)
-      && self.letters[at].taken.message.command.is_none()
-    {
-      let message = self.letters.remove(at).taken.message;
+    while let Some(at) = self.letters.iter().position(|letter| {
+      !letter.is_taken_out && letter.steers && self.works() == Some(&letter.by)
+    }) {
+      let Letter { number, taken, .. } = self.letters.remove(at);
+      let message = taken.message;
       let pictures = message.images.iter().map(|image| self.keep(image)).collect();
-      self.add_with(What::SaidMeanwhile(message.text), pictures);
+      let entry = self.add_with(What::SaidMeanwhile(message.text), pictures);
+      self.entered.push((number, entry));
     }
   }
 

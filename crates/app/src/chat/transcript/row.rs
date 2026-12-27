@@ -228,7 +228,7 @@ impl Component for LineRow {
       }
       Item::Unread(row, asking) => {
         let chat = props.of.chat.clone();
-        let key = Key::Entry(row.number);
+        let key = Key::Unread(row.number);
         let message = yours(ctx, chat, key, &row.words, &row.pictures.clone().into(), None);
         let line = UnreadLine {
           number: row.number,

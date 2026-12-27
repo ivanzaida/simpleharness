@@ -1113,6 +1113,16 @@ impl OpenChat {
     chats::compact(self, keep, with);
   }
 
+  fn read_messages(&self, entered: &[(u64, u64)]) {
+    let mut own = lock(&self.own);
+    let fold = TypeId::of::<Fold>();
+    for &(waiting, entry) in entered {
+      if let Some(state) = own.remove(&(fold, Key::Unread(waiting))) {
+        own.insert((fold, Key::Entry(entry)), state);
+      }
+    }
+  }
+
   pub fn fold(&self, line: Key) -> Signal<Fold> {
     self.own(line)
   }

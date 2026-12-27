@@ -60,6 +60,7 @@ impl Shown {
             untold,
             planned,
             takes_messages,
+            ..
           } => {
             self.entries.extend(entries);
             let is_same = self.takes_messages == takes_messages

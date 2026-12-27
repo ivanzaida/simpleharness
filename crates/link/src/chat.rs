@@ -232,6 +232,12 @@ pub enum Next {
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
+    // A large snapshot only replaces the previous one with its last piece.
+    #[serde(default)]
+    more: bool,
+    // Waiting number and entry number, even when several messages have the same words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    entered: Vec<(u64, u64)>,
     #[serde(default)]
     takes_messages: bool,
     #[serde(default)]

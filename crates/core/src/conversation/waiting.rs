@@ -533,6 +533,12 @@ impl Queue {
       .is_some_and(|slot| slot.letter.command == Some(Command::Compact))
   }
 
+  pub fn entered_between(&self, after: u64, through: u64) -> Vec<(u64, u64)> {
+    let start = self.entered.partition_point(|item| item.entry <= after);
+    self.entered[start..].iter().take_while(|item| item.entry <= through)
+      .map(|item| (item.waited_as, item.entry)).collect()
+  }
+
   pub fn has_entered(&self, number: u64, up_to: u64) -> bool {
     let mut entered = self.entered.iter();
     entered.any(|entered| entered.waited_as == number && entered.entry <= up_to)

@@ -241,7 +241,7 @@ impl Stand {
     }
   }
 
-  pub fn hear(&mut self, number: u64, news: Vec<OfLook>) -> Option<Happened> {
+  pub fn hear(&mut self, chat: &OpenChat, number: u64, news: Vec<OfLook>) -> Option<Happened> {
     self.look.as_ref().filter(|look| look.number == number)?;
     let mut happened = Happened::default();
     for news in news {
@@ -257,10 +257,12 @@ impl Stand {
           if let Next::Waiting {
             waiting,
             planned,
+            entered,
             takes_messages,
             ..
           } = &next
           {
+            chat.read_messages(entered);
             self.takes_messages = *takes_messages;
             if !waiting.is_empty() {
               self.story.sending(None);
