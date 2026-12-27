@@ -450,7 +450,7 @@ impl Look for Eyes {
       .find(|(_, mark)| mark.window == handle && Rc::ptr_eq(&tree, &mark.tree))?;
     let before = last.tiles.as_ref()?;
     let attached = popups(window).ok()?;
-    if !attached.is_empty() || !whose::is_of(&window.app, handle) || target == Target::Focus {
+    if !attached.is_empty() || target == Target::Focus {
       return None;
     }
     let current = self.camera.take(window, &attached, &self.asker.stop).ok()?.tiles();
@@ -1922,7 +1922,7 @@ mod tests {
       child(window, w!("BUTTON"), "Keep", WINDOW_STYLE(0), [10, 10, 120, 40])
     });
     let mut looking = Looking::new(window);
-    looking.look(None);
+    let seen = looking.look_with_a_picture().mark;
     let target = Target::Control(looking.number("Keep").unwrap());
     let [from, to] = ["Start", "End"].map(|name| Target::Control(looking.number(name).unwrap()));
     let Looking { mut eyes, window } = looking;
@@ -1955,6 +1955,21 @@ mod tests {
         keys: String::new(),
       },
       Action::Drag { from, to },
+      Action::Drag {
+        from: Target::Point {
+          at: Point { x: 70, y: 90 },
+          seen,
+        },
+        to: Target::Point {
+          at: Point { x: 220, y: 90 },
+          seen,
+        },
+      },
+      Action::Scroll {
+        target: to,
+        down: 1,
+        right: 0,
+      },
     ] {
       eyes.readings = 0;
       let done = hand.act(&mut eyes, &window, &action).unwrap();

@@ -362,9 +362,15 @@ The last control read now falls inside `settle` and is also timed as `changed`.
 | 6. Form | 28 | 20.51 | 4.27 | 0.40 | 0 | 7.66 | 9.14 | 12.16 | 2.03 | 0.00 |
 | 7. Table | 20 | 13.63 | 5.08 | 0.81 | 0 | 3.92 | 3.08 | 8.51 | 3.82 | 0.00 |
 
-With the production reader and a simulated mouse, an unchanged message click reads the controls twice and
-Ctrl+click three times, including the final comparison. Both wait a second for a reply. If the person intervenes
-or the target moves, the hands aim again. A field set takes at most three reads including the script's look.
+A second off-screen run after the capture and focus fixes took 22 s on the form and 18 s on the table.
+Both finished in one call with no real input. The form saved 29 s and the table 21 s against the first run.
+These times vary between runs. The visible desktop still needs its own measurement.
+
+With the production reader and a simulated mouse, an unchanged message click reads the controls twice.
+Ctrl+click, a plain click on a control that takes no message, and a drag each take three reads including the
+final comparison. A drag checks both ends against one picture and one control tree just before pressing.
+If the person intervenes or the target moves, the hands aim again. A field set takes at most three reads
+including the script's look.
 
 The test window used to be covered before it painted. `made::colour` now requests a paint immediately.
 Both `look_does_not_take_an_old_picture_of_a_covered_window` and `hands_look::covered` saw the new colour
