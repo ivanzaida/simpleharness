@@ -83,6 +83,8 @@ pub fn begin() -> Result<Box<dyn Look>, Trouble> {
 struct Eyes {
   #[cfg(test)]
   readings: usize,
+  #[cfg(test)]
+  during_read: Option<Box<dyn FnOnce()>>,
   asker: Asker,
   apps: Apps,
   camera: Camera,
@@ -462,11 +464,11 @@ impl Look for Eyes {
       tree,
       attached,
     };
-    let moment = Moment {
+    let mut moment = Moment {
       tiles: Some(Rc::new(current)),
       ..Moment::of(&now)
     };
-    self.aim_in(&now, target, &moment, &mut false).ok()
+    self.aim_in(&now, target, &mut moment, &mut false).ok()
   }
 }
 
@@ -490,24 +492,39 @@ impl Eyes {
         }
         Target::Focus => Some(Sought::Focus),
       };
-      // Capture can take seconds. Even the foreground exception must check the controls afterwards.
       let attached = popups(window)?;
-      let tiles = self
-        .camera
-        .take(window, &attached, &self.asker.stop)
-        .ok()
-        .map(|scene| Rc::new(scene.tiles()));
-      self.is_still_wanted()?;
+      let front = is_front(window.handle, &attached);
+      let mut needs_controls = false;
+      for target in targets {
+        needs_controls |= match target {
+          Target::Point { seen, .. } => self.then(window, seen)?.is_front != front,
+          _ => true,
+        };
+      }
+      // A number or a foreground colour exception needs the controls checked after capture.
+      let before = if needs_controls {
+        let scene = self.camera.take(window, &attached, &self.asker.stop);
+        self.is_still_wanted()?;
+        scene.ok().map(|scene| Rc::new(scene.tiles()))
+      } else {
+        None
+      };
       let now = self.read(window, Depth::AndAllLookedInside, sought)?;
-      if attached != now.attached && targets.iter().any(|target| matches!(target, Target::Point { .. })) {
+      let mut moment = Moment::of(&now);
+      let has_point = targets.iter().any(|target| matches!(target, Target::Point { .. }));
+      if has_point && (attached != now.attached || moment.is_front != front) {
         return Err(Trouble::Changed);
       }
-      let moment = Moment {
-        tiles,
-        ..Moment::of(&now)
-      };
       let mut may_blink = false;
-      let aims = targets.map(|target| self.aim_in(&now, target, &moment, &mut may_blink));
+      let aims = targets.map(|target| self.aim_in(&now, target, &mut moment, &mut may_blink));
+      if has_point && (popups(window)? != attached || now.is_front() != front || place_in_sight(window.handle) != now.window.place) {
+        return Err(Trouble::Changed);
+      }
+      // Both ends of a mixed drag must still belong to the same scene.
+      if let (Some(before), Some(after)) = (&before, &moment.tiles) && before != after {
+        return Err(Trouble::Changed);
+      }
+      moment.tiles = moment.tiles.or(before);
       self.is_still_wanted()?;
       if may_blink {
         // SAFETY: it only asks for a setting.
@@ -535,7 +552,7 @@ impl Eyes {
     }
   }
 
-  fn aim_in(&mut self, now: &Now, target: Target, moment: &Moment, may_blink: &mut bool) -> Result<Aim, Trouble> {
+  fn aim_in(&mut self, now: &Now, target: Target, moment: &mut Moment, may_blink: &mut bool) -> Result<Aim, Trouble> {
     match target {
       Target::Point { at, seen } => {
         let then = self.then(&now.window, seen)?;
@@ -556,6 +573,8 @@ impl Eyes {
     Ok(Self {
       #[cfg(test)]
       readings: 0,
+      #[cfg(test)]
+      during_read: None,
       asker,
       apps: Apps::default(),
       camera: Camera::default(),
@@ -700,6 +719,10 @@ impl Eyes {
     }
     self.is_still_wanted()?;
     let now = self.grow(window, &reading);
+    #[cfg(test)]
+    if let Some(change) = self.during_read.take() {
+      change();
+    }
     let Depth::AndInside(control) = depth else {
       return Ok(now);
     };
@@ -1011,7 +1034,7 @@ impl Eyes {
     then: &Moment,
     now: &Now,
     point: Point,
-    moment: &Moment,
+    moment: &mut Moment,
     may_blink: &mut bool,
   ) -> Result<Aim, Trouble> {
     let (Some(tiles), Some(size)) = (&then.tiles, then.picture_size) else {
@@ -1039,7 +1062,7 @@ impl Eyes {
     let was = before.first().map(|before| &then.tree.nodes[*before]);
     // A window that comes to the front draws what is chosen or has the focus in other colours, and each real click brings it
     // there first. Where a control or its row says which one it is, or all that is in it, that is enough then.
-    let is_drawn_anew = same == Same::Yes && then.is_front != now.is_front();
+    let is_drawn_anew = same == Same::Yes && then.is_front != moment.is_front;
     let says_the_same = match (was, at) {
       (Some(_), Some(at)) if is_drawn_anew && says_which_it_is(&now.tree, at) => Same::Yes,
       (Some(was), Some(at)) if is_drawn_anew => says_the_same(was, &now.tree.nodes[at], now.window.scale),
@@ -1048,18 +1071,24 @@ impl Eyes {
     let is_it = match (same, says_the_same) {
       (Same::No, _) | (_, Same::No) => false,
       (_, Same::Yes) => true,
-      _ => match moment
-        .tiles
-        .as_ref()
-        .map(|current| tiles.compare(current, around(place, node)))
-      {
-        Some(Compared::Same) => true,
-        Some(Compared::MayBlink) => {
-          *may_blink = true;
-          false
+      _ => {
+        // A canvas can repaint without changing a single control during the read.
+        let current = match &moment.tiles {
+          Some(tiles) => tiles,
+          None => {
+            let scene = self.scene(now).and_then(Result::ok).ok_or(Trouble::Changed)?;
+            moment.tiles.insert(Rc::new(scene.tiles()))
+          }
+        };
+        match tiles.compare(current, around(place, node)) {
+          Compared::Same => true,
+          Compared::MayBlink => {
+            *may_blink = true;
+            false
+          }
+          Compared::Other => false,
         }
-        _ => false,
-      },
+      }
     };
     if is_it {
       let numbered = self.numbered(now);
@@ -1681,12 +1710,16 @@ mod tests {
       }
     });
     let (handle, filled) = told.recv().unwrap();
+    (test_window(handle), filled)
+  }
+
+  fn test_window(handle: Handle) -> Window {
     let app = App {
       name: "Test".into(),
       program: Program::File(whose::real_path(&env::current_exe().unwrap())),
       signer: None,
     };
-    (whose::window(handle, &app), filled)
+    whose::window(handle, &app)
   }
 
   fn window_with_lists(all: &'static [(&'static str, usize)]) -> (Window, Vec<Handle>) {
@@ -1838,6 +1871,29 @@ mod tests {
     fn aim_at(&mut self, number: u32) -> Result<Aim, Trouble> {
       self.aim(Target::Control(number))
     }
+  }
+
+  #[allow(dead_code)]
+  mod made {
+    use crate as simpleharness_core;
+    include!("../../tests/all/hands_look/made.rs");
+  }
+
+  #[test]
+  fn look_rejects_a_canvas_repaint_during_the_control_read() {
+    if !apart::on_a_desktop_of_its_own("hands::look::tests::look_rejects_a_canvas_repaint_during_the_control_read") {
+      return;
+    }
+    let canvas = made::made(|| made::window("canvas", Point { x: 100, y: 100 }, (400, 300), None));
+    made::colour(canvas, made::RED);
+    let mut looking = Looking::new(test_window(canvas));
+    let seen = looking.look_with_a_picture();
+    let target = Target::Point { at: Point { x: 80, y: 120 }, seen: seen.mark };
+    looking.aim(target).unwrap();
+    let tree = looking.eyes.read[&canvas].tree.clone();
+    looking.eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
+    assert!(matches!(looking.aim(target), Err(Trouble::LooksDifferent(_))));
+    assert!(Rc::ptr_eq(&tree, &looking.eyes.read[&canvas].tree));
   }
 
   #[test]
