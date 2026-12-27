@@ -931,7 +931,7 @@ Parallel comparison, a sandbox for commands.
 ## Version 2: the Mac
 
 The first version is for Windows only. Since 2026-12-27 our crates build on a Mac as well and pass their tests there, and the app runs
-with agents that only practise. Not yet tried there: the real agents. lurq 0.89 runs on the latest macOS, web pages with it from macOS
+with agents that only practise. Claude Code and Codex have each read a file, changed it and run a command there. lurq 0.89 runs on the latest macOS, web pages with it from macOS
 14.4. When something new is tied to Windows, it gets its line here.
 
 **Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
