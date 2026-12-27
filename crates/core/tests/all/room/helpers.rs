@@ -810,6 +810,13 @@ async fn helpers_and_delegate_list_safe_model_ids_without_private_provider_metad
         .uses("delegate", gives("Local", "review", json!({"model":"missing"})))
         .await;
       assert!(missing.failed);
+      let order = gives("Local", "review", json!({"model":"short","effort":"missing"}));
+      let effort = stage.uses("delegate", order).await;
+      assert!(
+        effort.failed && effort.text.contains("short [high]") && !effort.text.contains("example.org"),
+        "{}",
+        effort.text
+      );
       for text in [page.as_str(), description, missing.text.as_str()] {
         assert!(!text.contains("example.org"), "{text}");
         assert!(text.contains("short [high]") && text.contains("other [any]"), "{text}");

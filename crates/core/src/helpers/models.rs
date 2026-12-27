@@ -248,6 +248,12 @@ impl Choices {
               efforts = chosen.efforts.join(", ")
             )
           };
+          if private(&why.sentence) {
+            return Err(NotGiven {
+              to_agent: format!("The requested effort is unavailable. {}", self.line(chosen)),
+              to_person: why,
+            });
+          }
           return Err(why.into());
         }
       } else if model.is_some() {
