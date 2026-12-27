@@ -146,12 +146,12 @@ fn counted(total: Value, last: Value) -> String {
 }
 
 fn writes_down(file: &str) -> String {
-  let day = "%CODEX_HOME%\\sessions\\2026\\12\\22";
-  format!("type \"%~dp0{file}\">>\"{day}\\rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl\"\r\n")
-}
-
-fn waits_for(file: &str) -> String {
-  format!(":{file}\r\nif not exist \"%~dp0{file}\" (ping -n 1 127.0.0.1 >nul & goto {file})\r\n")
+  let written = format!("rollout-2026-12-22T19-06-37-{CONVERSATION}.jsonl");
+  here(
+    &format!("type \"%~dp0{file}\">>\"%CODEX_HOME%\\sessions\\2026\\12\\22\\{written}\"\r\n"),
+    &format!("cat \"$here/{file}\" >>\"$CODEX_HOME/sessions/2026/12/22/{written}\"\n"),
+  )
+  .to_owned()
 }
 
 #[tokio::test]
@@ -186,8 +186,8 @@ async fn codex_says_how_full_the_conversation_is() {
   ] {
     let fake = Fake::new().with("more", &written).with("said", SECOND_TURN);
     for script in [
-      writes_down("more") + "type \"%~dp0said\"\r\n",
-      "type \"%~dp0said\"\r\n".to_owned() + &writes_down("more"),
+      writes_down("more") + &types("said"),
+      types("said") + &writes_down("more"),
     ] {
       let home = home_with(SAVED);
       fake.script(&script, 0);
@@ -212,7 +212,7 @@ async fn codex_says_that_it_has_summed_up() {
   ] {
     let home = home_with(before);
     let fake = Fake::new().with("more", written).with("said", SECOND_TURN);
-    fake.script(&(writes_down("more") + "type \"%~dp0said\"\r\n"), 0);
+    fake.script(&(writes_down("more") + &types("said")), 0);
     let (steps, end) = run(fake.agent_of(home.path()), next_turn(fake.folder.path())).await;
     assert!(matches!(end, End::Done), "{end:?}");
     let [first, said @ .., last, Step::Usage(_)] = &steps[..] else {
@@ -241,15 +241,15 @@ async fn codex_says_how_full_the_conversation_is_while_it_works() {
     .with("two", &format!("{}\n", says("Two.")))
     .with("ends", &format!("{}\n", lines.last().unwrap()));
   let script = [
-    "type \"%~dp0begins\"\r\n".to_owned(),
+    types("begins"),
     writes_down("first"),
-    "type \"%~dp0one\"\r\n".into(),
+    types("one"),
     waits_for("heard-one"),
     writes_down("half"),
-    "type \"%~dp0two\"\r\n".into(),
+    types("two"),
     waits_for("heard-two"),
     writes_down("rest"),
-    "type \"%~dp0ends\"\r\n".into(),
+    types("ends"),
   ];
   fake.script(&script.concat(), 0);
 
@@ -316,9 +316,9 @@ async fn codex_names_a_conversation_once_the_message_is_in_it() {
     }
     let fake = Fake::new().with("begins", &begins).with("goes-on", goes_on);
     let script = [
-      "type \"%~dp0begins\"\r\n".to_owned(),
+      types("begins"),
       waits_for("heard-it"),
-      "type \"%~dp0goes-on\"\r\n".into(),
+      types("goes-on"),
     ];
     fake.script(&script.concat(), 0);
     let turn = Turn {

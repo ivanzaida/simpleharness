@@ -37,6 +37,10 @@ pub(crate) fn program_at(file: &Path) -> Option<PathBuf> {
   can_be_run.then(|| file.to_owned())
 }
 
+pub(crate) fn allow_to_run(script: &Path) -> io::Result<()> {
+  fs::set_permissions(script, fs::Permissions::from_mode(0o700))
+}
+
 pub(crate) fn too_deep(_: &Path, _: &io::Error) -> Option<ProcessError> {
   None
 }

@@ -10,6 +10,7 @@ use crate::support::mcp::StandIn;
 use crate::support::meeting::Meeting;
 use crate::support::model::{Asked, Model, Say};
 use crate::support::passes_with;
+use crate::support::program::{HANGS, here, install, is_running, types, waits_for};
 #[cfg(windows)]
 use crate::support::share::{LEADS, Share};
 use serde_json::{Value, json};
@@ -55,9 +56,12 @@ impl Fake {
       "login.txt",
       "WARNING: something that always comes\nLogged in using ChatGPT\n",
     );
-    fake.put(
-      "login.cmd",
-      "@echo %*>\"%~dp0login-arguments.txt\"\r\n@type \"%~dp0login.txt\" 1>&2\r\n@exit /b 0\r\n",
+    fake.install(
+      "login",
+      here(
+        "@echo %*>\"%~dp0login-arguments.txt\"\r\n@type \"%~dp0login.txt\" 1>&2\r\n@exit /b 0\r\n",
+        "all \"$@\" >\"$here/login-arguments.txt\"\ncat \"$here/login.txt\" >&2\n",
+      ),
     );
     fake.put("features.txt", &features());
     fake.put("models.json", &models().to_string());
@@ -70,7 +74,8 @@ impl Fake {
     let mut lines = String::new();
     for (number, piece) in pieces.iter().enumerate() {
       std::fs::write(self.file(&format!("said-{number}")), piece).unwrap();
-      lines += &format!("cmd /c rem & type \"%~dp0said-{number}\"\r\n");
+      lines += here("cmd /c rem & ", "sleep 0.02; ");
+      lines += &types(&format!("said-{number}"));
     }
     self.script(&lines, code);
     self
@@ -78,7 +83,7 @@ impl Fake {
 
   pub fn hangs_after(self, said: &str) -> Self {
     std::fs::write(self.file("said-0"), said).unwrap();
-    self.script("type \"%~dp0said-0\"\r\nping -n 60 127.0.0.1 >nul\r\n", 0);
+    self.script(&(types("said-0") + HANGS + "\r\n"), 0);
     self
   }
 
@@ -88,7 +93,7 @@ impl Fake {
   }
 
   pub fn script(&self, exec: &str, code: i32) {
-    let script = format!(
+    let in_cmd = format!(
       "@echo off\r\n\
        if \"%~1\"==\"--version\" type \"%~dp0version.txt\" & exit /b 0\r\n\
        if \"%~1\"==\"login\" \"%~dp0login.cmd\" %*\r\n\
@@ -102,7 +107,23 @@ impl Fake {
        {exec}type \"%~dp0errors.txt\" 1>&2\r\n\
        exit /b {code}\r\n"
     );
-    self.put("codex.cmd", &script);
+    let in_sh = format!(
+      "case $1 in\n\
+       --version) cat \"$here/version.txt\"; exit ;;\n\
+       login) exec \"$here/login\" \"$@\" ;;\n\
+       app-server) exec \"$here/app-server\" \"$@\" ;;\n\
+       features) cat \"$here/features.txt\"; exit ;;\n\
+       debug) all \"$@\" >\"$here/debug-arguments.txt\"; cat \"$here/models.json\"; exit ;;\n\
+       esac\n\
+       all \"$@\" >\"$here/arguments.txt\"\n\
+       printf '%s\\n' \"[$HARNESS_TOKEN][$CODEX_HOME][$CODEX_API_KEY][$GIT_DIR][$NO_PROXY]\" >\"$here/environment.txt\"\n\
+       cat >\"$here/prompt.txt\"\n\
+       grep -q '[^ \t]' \"$here/prompt.txt\" || {{ echo No prompt provided via stdin. >&2; exit 1; }}\n\
+       {}cat \"$here/errors.txt\" >&2\n\
+       exit {code}\n",
+      exec.replace("\r\n", "\n")
+    );
+    self.install("codex", here(&in_cmd, &in_sh));
   }
 
   pub fn file(&self, name: &str) -> PathBuf {
@@ -111,6 +132,15 @@ impl Fake {
 
   pub fn put(&self, name: &str, text: &str) {
     std::fs::write(self.file(name), text).unwrap();
+  }
+
+  fn install(&self, name: &str, does: &str) {
+    install(self.folder.path(), name, does);
+  }
+
+  fn with_program(self, name: &str, does: &str) -> Self {
+    self.install(name, does);
+    self
   }
 
   pub fn agent(&self) -> Codex {
@@ -1241,19 +1271,22 @@ async fn live_codex_calls_our_tools_from_a_script() {
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
 async fn live_codex_starts_through_a_script_like_npms() {
-  let npm = script_for_codex("@\"{codex}\" %*\r\n");
+  let npm = script_for_codex(here("@\"{codex}\" %*\r\n", "exec \"{codex}\" \"$@\"\n"));
   reads_and_edits(direct_calls(), 0, Some(npm.path())).await;
 }
 
 fn script_for_codex(script: &str) -> TempDir {
   let folder = tempfile::tempdir().unwrap();
   let codex = find("codex").unwrap().display().to_string();
-  std::fs::write(folder.path().join("codex.cmd"), script.replace("{codex}", &codex)).unwrap();
+  install(folder.path(), "codex", &script.replace("{codex}", &codex));
   folder
 }
 
-const WITH_ANOTHER_SETTING: &str = "@if \"%~1\"==\"exec\" \"{codex}\" %* -c no_such_setting=1\r\n\
-                                    @if not \"%~1\"==\"exec\" \"{codex}\" %*\r\n";
+const WITH_ANOTHER_SETTING: &str = if cfg!(windows) {
+  "@if \"%~1\"==\"exec\" \"{codex}\" %* -c no_such_setting=1\r\n@if not \"%~1\"==\"exec\" \"{codex}\" %*\r\n"
+} else {
+  "[ \"$1\" = exec ] && set -- \"$@\" -c no_such_setting=1\nexec \"{codex}\" \"$@\"\n"
+};
 
 #[tokio::test]
 #[ignore = "runs the installed Codex"]
@@ -1488,13 +1521,6 @@ fn processes(server: &str) -> Vec<(String, String)> {
       .map(|(number, name)| (number.to_owned(), name.to_owned()))
   };
   listed.lines().filter_map(split).collect()
-}
-
-fn is_running(process: &str) -> bool {
-  let listed = Command::new("tasklist")
-    .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
-    .output();
-  String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\""))
 }
 
 #[tokio::test]

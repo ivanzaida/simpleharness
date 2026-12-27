@@ -48,6 +48,10 @@ pub(crate) fn end_as_one(command: &mut CommandWrap, memory_of_each: Option<usize
   command.wrap(JobObject);
 }
 
+pub(crate) fn allow_to_run(_: &Path) -> io::Result<()> {
+  Ok(())
+}
+
 pub(crate) fn too_deep(folder: &Path, error: &io::Error) -> Option<ProcessError> {
   let length = folder.as_os_str().encode_wide().count();
   let is_it = error.raw_os_error() == Some(ERROR_DIRECTORY as i32) && length > LONGEST_FOLDER;

@@ -14,9 +14,12 @@ pub struct Played {
 impl Played {
   pub async fn new() -> Self {
     let programs = Programs::new().await;
-    let commands = "copy \"%~dp9*\" \"%~dp0\" >nul\n>\"%~dp0token\" echo %HARNESS_TOKEN%\n";
+    let commands = here(
+      "copy \"%~dp9*\" \"%~dp0\" >nul\n>\"%~dp0token\" echo %HARNESS_TOKEN%\n",
+      "cp \"$given\"/* \"$here\"\necho \"$HARNESS_TOKEN\" >\"$here/token\"\n",
+    );
     let [talks, stays] = [programs.line(), programs.line_without_input()];
-    let ends = "if not exist \"%~dp0stays\" exit /b 0";
+    let ends = here("if not exist \"%~dp0stays\" exit /b 0", "[ -e \"$here/stays\" ] || exit 0");
     Self {
       folder: fake(&format!("{commands}{}\n{ends}\n{}", talks.trim_end(), stays.trim_end())),
       programs,
