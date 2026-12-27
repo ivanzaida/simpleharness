@@ -563,8 +563,6 @@ What the screens share:
   - What you answered stays in the chat as a plain card with a thin border: each question small and grey, your answer below it, no line
     "Asked" above and no ground of its own. It does not fold when the turn is over. A question is cut after two lines and opens with a
     press; an answer is never cut. What you left out says "Not answered", and questions that you closed "Closed without an answer".
-  - Answered questions stand in the chat under "Asked 3 questions", each with what you said. They are open while the turn goes on
-    and fold when it is over.
 - Plan that waits for your yes: a card in the place of an approval, with its title, the plan and a line "Or say what should be
   different". In "Workspace read" the button says "Start and allow edits" and sets the chat to "Workspace write"; behind its arrow
   stands "Start and ask before each edit". In the other modes it says "Start", and with words in the line "Send back". Ctrl+Enter
