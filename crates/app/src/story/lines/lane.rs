@@ -431,9 +431,10 @@ impl Lane {
           None => self.ahead.permits.entry(id.clone()).or_default(),
         };
         permit.asks(asked.number, approval);
-        if let Some((name, names)) = own.and_then(|place| self.call(place)).and_then(|call| {
-          Some((call.tool_name().to_owned(), call.permit.server_tool.clone()?))
-        }) {
+        if let Some((name, names)) = own
+          .and_then(|place| self.call(place))
+          .and_then(|call| Some((call.tool_name().to_owned(), call.permit.server_tool.clone()?)))
+        {
           self.tool_names.insert(name, names);
         }
         self.notes_question(asked.number, own);

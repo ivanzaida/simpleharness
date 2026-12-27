@@ -18,17 +18,22 @@ pub(crate) fn keep_open(chat: &OpenChat, told: &Told) {
 }
 
 fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>) {
-  if Arc::ptr_eq(old, new) { return; }
+  if Arc::ptr_eq(old, new) {
+    return;
+  }
   let same = |(a, b): &(&Arc<Line>, &Arc<Line>)| Arc::ptr_eq(a, b);
   let start = old.iter().zip(new.iter()).take_while(same).count();
   let (old, new) = (&old[start..], &new[start..]);
   let end = old.iter().rev().zip(new.iter().rev()).take_while(same).count();
-  let new = &new[..new.len()-end];
-  if !new.iter().any(|line| matches!(line.says, Says::Step(_) | Says::Script(_))) {
+  let new = &new[..new.len() - end];
+  if !new
+    .iter()
+    .any(|line| matches!(line.says, Says::Step(_) | Says::Script(_)))
+  {
     return;
   }
   let mut opened = HashSet::new();
-  collect(chat, &old[..old.len()-end], &mut opened);
+  collect(chat, &old[..old.len() - end], &mut opened);
   if !opened.is_empty() {
     for line in new {
       restore(chat, line, &opened);
@@ -40,10 +45,14 @@ fn collect(chat: &OpenChat, lines: &[Arc<Line>], opened: &mut HashSet<Key>) {
   for line in lines {
     if let Says::Script(run) = &line.says {
       collect(chat, &run.steps, opened);
-    } else if matches!(line.says, Says::Step(_) | Says::Thought(_))
-      && chat.fold(line.key).get_untracked() == Fold::Open {
+    } else if matches!(line.says, Says::Step(_) | Says::Thought(_)) && chat.fold(line.key).get_untracked() == Fold::Open
+    {
       opened.insert(line.key);
-      if let Says::Step(Step { opens: Opens::Steps(children), .. }) = &line.says {
+      if let Says::Step(Step {
+        opens: Opens::Steps(children),
+        ..
+      }) = &line.says
+      {
         collect(chat, children, opened);
       }
     }
@@ -57,7 +66,13 @@ fn restore(chat: &OpenChat, line: &Line, opened: &HashSet<Key>) {
     }
     return;
   }
-  let Says::Step(Step { opens: Opens::Steps(steps), .. }) = &line.says else { return };
+  let Says::Step(Step {
+    opens: Opens::Steps(steps),
+    ..
+  }) = &line.says
+  else {
+    return;
+  };
   let mut reveal_group = false;
   let mut reveal = |step: &Arc<Line>| {
     let Key::Entry(n) = step.key else { return false };
@@ -67,16 +82,26 @@ fn restore(chat: &OpenChat, line: &Line, opened: &HashSet<Key>) {
     inside
   };
   for step in steps.iter() {
-    if let Says::Step(Step { opens: Opens::Steps(calls), .. }) = &step.says {
-      if calls.iter().any(&mut reveal) { open(chat, step.key); }
+    if let Says::Step(Step {
+      opens: Opens::Steps(calls),
+      ..
+    }) = &step.says
+    {
+      if calls.iter().any(&mut reveal) {
+        open(chat, step.key);
+      }
     } else {
       reveal(step);
     }
   }
-  if reveal_group { open(chat, line.key); }
+  if reveal_group {
+    open(chat, line.key);
+  }
 }
 
 fn open(chat: &OpenChat, key: Key) {
   let fold = chat.fold(key);
-  if fold.get_untracked() != Fold::Open { fold.set(Fold::Open); }
+  if fold.get_untracked() != Fold::Open {
+    fold.set(Fold::Open);
+  }
 }

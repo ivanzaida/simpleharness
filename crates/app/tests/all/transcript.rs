@@ -2288,22 +2288,22 @@ fn transcript_keeps_output_in_view_when_it_gains_a_parent() {
       let group = step(&mut screen, "Ran 3 commands");
       screen.click(&group);
     }
-    let id = step(&mut screen,&format!("Ran test {count}"));
+    let id = step(&mut screen, &format!("Ran test {count}"));
     screen.click(&id);
     let output = format!("{id}-output");
     let report = format!("report {count}");
     screen.awaits(&report);
     screen.settle();
     let y = screen.bounds(&output).y;
-    stage.chat(CSV, |chat| over(chat, count+1, 0));
-    let group = step(&mut screen, &format!("Ran {} commands",count+1));
+    stage.chat(CSV, |chat| over(chat, count + 1, 0));
+    let group = step(&mut screen, &format!("Ran {} commands", count + 1));
     screen.settle();
-    assert!(screen.shows(&report) && screen.in_view(&output), "{}",screen.texts());
+    assert!(screen.shows(&report) && screen.in_view(&output), "{}", screen.texts());
     assert_eq!(screen.bounds(&output).y, y);
-    assert_eq!(screen.said(&group,"a11y_expanded").as_deref(),Some("true"));
+    assert_eq!(screen.said(&group, "a11y_expanded").as_deref(), Some("true"));
     if count == 3 {
       let twice = step(&mut screen, "2 times");
-      assert_eq!(screen.said(&twice,"a11y_expanded").as_deref(),Some("true"));
+      assert_eq!(screen.said(&twice, "a11y_expanded").as_deref(), Some("true"));
     }
     screen.click(&group);
     screen.settle();
@@ -2315,11 +2315,11 @@ fn transcript_keeps_output_in_view_when_it_gains_a_parent() {
 
 #[test]
 fn transcript_keeps_an_open_group_when_an_earlier_call_joins_or_merges_it() {
-  for earlier in [0,3] {
+  for earlier in [0, 3] {
     let mut chat = before_group();
-    for i in 1..=earlier+4 {
+    for i in 1..=earlier + 4 {
       runs(&mut chat, i, &format!("test {i}"));
-      if i != earlier+1 {
+      if i != earlier + 1 {
         chat.prints(i, &format!("report {i}\n"));
         over(&mut chat, i, 0);
       }
@@ -2329,23 +2329,29 @@ fn transcript_keeps_an_open_group_when_an_earlier_call_joins_or_merges_it() {
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
     let running = step(&mut screen, "Running test");
-    let group = all(&screen, "step-").into_iter().find(|id| {
-      screen.text(id).contains("Ran 3 commands") && screen.bounds(id).y > screen.bounds(&running).y
-    }).unwrap();
+    let group = all(&screen, "step-")
+      .into_iter()
+      .find(|id| screen.text(id).contains("Ran 3 commands") && screen.bounds(id).y > screen.bounds(&running).y)
+      .unwrap();
     screen.click(&group);
-    let id = step(&mut screen,&format!("Ran test {}",earlier+3));
+    let id = step(&mut screen, &format!("Ran test {}", earlier + 3));
+    screen.settle();
     if earlier == 3 {
+      // The command has moved under the pointer. A second click there too soon is ignored.
+      screen.wait(Duration::from_secs(1));
       screen.click(&id);
       screen.awaits("report 6");
     }
     screen.settle();
     let y = screen.bounds(&id).y;
-    stage.chat(CSV, |chat| over(chat, earlier+1, 0));
-    let merged = step(&mut screen, &format!("Ran {} commands",earlier+4));
+    stage.chat(CSV, |chat| over(chat, earlier + 1, 0));
+    let merged = step(&mut screen, &format!("Ran {} commands", earlier + 4));
     screen.settle();
-    assert_eq!(screen.said(&merged,"a11y_expanded").as_deref(),Some("true"));
+    assert_eq!(screen.said(&merged, "a11y_expanded").as_deref(), Some("true"));
     assert!(screen.in_view(&id));
     assert_eq!(screen.bounds(&id).y, y);
-    if earlier == 3 { assert!(screen.shows("report 6")); }
+    if earlier == 3 {
+      assert!(screen.shows("report 6"));
+    }
   }
 }

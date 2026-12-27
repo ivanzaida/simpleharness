@@ -23,7 +23,7 @@ struct Inner {
 
 struct Kept {
   heights: HashMap<Key, f32>,
-  steps: HashMap<Key, ElementRef>,
+  steps: HashMap<Key, (ElementRef, bool)>,
   moved: Option<Moved>,
   y: f32,
   is_at_end: bool,
@@ -40,7 +40,7 @@ struct Opened {
 struct Moved {
   step: ElementRef,
   was_at: f32,
-  open: bool,
+  priority: (bool, bool),
 }
 
 struct Folded {
@@ -133,22 +133,36 @@ impl Reading {
   }
 
   pub fn step(&self, key: Key, step: &ElementRef, nested: bool, open: bool) {
-    if !matches!(key, Key::Entry(_)) { return; }
+    if !matches!(key, Key::Entry(_)) {
+      return;
+    }
     let mut kept = self.lock();
-    let Some(old) = kept.steps.insert(key, step.clone()) else { return };
-    if !nested || kept.moved.as_ref().is_some_and(|moved| moved.open || !open) { return; }
+    let Some((old, was_nested)) = kept.steps.insert(key, (step.clone(), nested)) else {
+      return;
+    };
+    // Prefer the output being read, then a step already inside the group over the call that just joined it.
+    let priority = (open, was_nested);
+    if !nested || kept.moved.as_ref().is_some_and(|moved| moved.priority >= priority) {
+      return;
+    }
     let view = self.scrolled().region.bounds();
     let was = old.bounds();
     if was.y < view.y + view.height && was.y + was.height > view.y {
-      kept.moved = Some(Moved {step: step.clone(), was_at: was.y, open});
+      kept.moved = Some(Moved {
+        step: step.clone(),
+        was_at: was.y,
+        priority,
+      });
     }
   }
 
   fn keep_step_in_view(&self) -> bool {
     let mut kept = self.lock();
-    kept.steps.retain(|_, step| step.is_attached());
+    kept.steps.retain(|_, (step, _)| step.is_attached());
     let Some(moved) = kept.moved.take() else { return false };
-    if !moved.step.is_attached() { return false; }
+    if !moved.step.is_attached() {
+      return false;
+    }
     let by = moved.step.y() - moved.was_at;
     let scroll = &self.scrolled().scroll;
     if by != 0.0 {

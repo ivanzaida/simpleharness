@@ -7,7 +7,7 @@ use simpleharness_ui::step::State;
 
 use super::words::{one_line, text, wanted};
 use super::{Call, sum};
-use crate::story::{Did, Line, Opens, Outcome, Step, Word};
+use crate::story::{Did, Line, Opens, Outcome, Says, Step, Word};
 
 pub enum Looks {
   At(String),
@@ -208,7 +208,10 @@ impl Summary {
     }
     let did = match repeated {
       Some((call, first)) if !self.only_reads() && self.edits.is_empty() => {
-        if inside.iter().all(|line| matches!(&line.says, Says::Step(step) if step.did == first.did)) {
+        if inside
+          .iter()
+          .all(|line| matches!(&line.says, Says::Step(step) if step.did == first.did))
+        {
           first.did.clone()
         } else {
           Did::used(call)
