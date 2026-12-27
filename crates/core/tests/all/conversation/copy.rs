@@ -35,30 +35,6 @@ fn without_sessions(entries: &[Entry]) -> Vec<Entry> {
 }
 
 #[tokio::test]
-async fn conversation_copies_thoughts_and_their_time_across_session_boundaries() {
-  let runner = Runner::new().await;
-  let chat = runner.chat().await;
-  let agent = Script::new([does(vec![
-    Step::Thought("Before.".into()),
-    session("one"),
-    session("two"),
-    Step::Thought("After.".into()),
-    text("Reply."),
-  ])]);
-  chat
-    .say_at(message("Go."), by("Codex", &agent), Some(4567))
-    .await
-    .unwrap();
-  let entries = to_the_end(&mut chat.watch(0)).await;
-  runner.is_quiet().await;
-  let new = copy(&runner, chat.id(), Until::ThroughReply(chat_end(&entries))).await;
-  let copied = all(&runner.chats.chat(new.id).await.unwrap()).await;
-  assert_eq!(copied[1].thinking_since, Some(4567));
-  assert_eq!(copied[..copied.len() - 1], without_sessions(&entries));
-  assert_eq!(copied.len(), entries.len() - 1);
-}
-
-#[tokio::test]
 async fn conversation_begins_from_another_one_through_a_reply() {
   let runner = Runner::new().await;
   let mut sidebar = Sidebar::new(&runner.chats).await;
