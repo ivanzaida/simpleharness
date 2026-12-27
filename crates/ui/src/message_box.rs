@@ -419,12 +419,33 @@ impl Whole {
       true => field,
       false => field.tokens_with(self.naming.in_blue()),
     };
-    let hint=self.naming.counted_in_render(&message.text).and_then(|c|c.counts.hint).map(|hint|{
-      let width=message.text.with_untracked(|text|ctx.app_ref().measure_text(text,&look.typography_style(Type::Body)).width);
-      Row::new().width(ALL).padding_left(width+Space::Xs.px()).pointer_events_none()
-        .child(Text::new(&written_out(&hint)).id(message.part("command-hint")).variant(Type::Body).color(Shade::Soft).nowrap().flex_shrink(1.0))
-    });
-    let input=Element::from(field).key(message.text.id().to_string()).id(message.part("text"));
+    let hint = self
+      .naming
+      .counted_in_render(&message.text)
+      .and_then(|c| c.counts.hint)
+      .map(|hint| {
+        let width = message.text.with_untracked(|text| {
+          ctx
+            .app_ref()
+            .measure_text(text, &look.typography_style(Type::Body))
+            .width
+        });
+        Row::new()
+          .width(ALL)
+          .padding_left(width + Space::Xs.px())
+          .pointer_events_none()
+          .child(
+            Text::new(&written_out(&hint))
+              .id(message.part("command-hint"))
+              .variant(Type::Body)
+              .color(Shade::Soft)
+              .nowrap()
+              .flex_shrink(1.0),
+          )
+      });
+    let input = Element::from(field)
+      .key(message.text.id().to_string())
+      .id(message.part("text"));
     Column::new()
       .width(ALL)
       .flex_shrink(1.0)

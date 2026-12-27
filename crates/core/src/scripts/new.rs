@@ -36,7 +36,7 @@ export default async function () {{
 /// It blocks.
 pub fn write(project: Option<&str>, home: Option<&Path>, name: &str) -> Result<String, Told> {
   can_be_a_name(name).map_err(|why| told!("script.no_new_name", name, why))?;
-  let folder=prepare(project,home)?;
+  let folder = prepare(project, home)?;
   let not_written = |error: &io::Error| told!("script.not_written", why = error);
   let file = folder.join(format!("{name}.js"));
   let made = OpenOptions::new().write(true).create_new(true).open(&file);
@@ -67,18 +67,8 @@ fn write_types(file: &Path) -> io::Result<()> {
   fs::write(file, TYPES)
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn script_types_are_known_as_ours() {
-    assert!(TYPES.starts_with(FIRST_LINE), "{}", &TYPES[..60]);
-  }
-}
-
-pub fn prepare(project:Option<&str>,home:Option<&Path>)->Result<std::path::PathBuf,Told>{
-  let above=project.map(Path::new).or(home);
+pub fn prepare(project: Option<&str>, home: Option<&Path>) -> Result<std::path::PathBuf, Told> {
+  let above = project.map(Path::new).or(home);
   let above = above.ok_or_else(|| told!("script.no_home"))?;
   let not_written = |error: &io::Error| told!("script.not_written", why = error);
   let folder = Folder::path(above);
@@ -92,4 +82,14 @@ pub fn prepare(project:Option<&str>,home:Option<&Path>)->Result<std::path::PathB
   }
   fs::create_dir_all(&folder).map_err(|error| not_written(&error))?;
   Ok(folder)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn script_types_are_known_as_ours() {
+    assert!(TYPES.starts_with(FIRST_LINE), "{}", &TYPES[..60]);
+  }
 }

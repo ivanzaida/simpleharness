@@ -196,7 +196,8 @@ impl Commands for OfChat {
           Some(_) => Takes::Stands,
           None => ours.takes(),
         },
-        needs_words: ours == Ours::Plan, hint:None,
+        needs_words: ours == Ours::Plan,
+        hint: None,
         is_possible: stands.why_not(ours).is_none(),
       },
       What::Skill(skill) => Counts {
@@ -204,9 +205,17 @@ impl Commands for OfChat {
         until_byte,
         takes: Takes::Stands,
         needs_words: false,
-        hint: if matches!(&skill,Command::Script{..}) && text[until_byte..]==" " && picked.as_ref()==Some(&skill){
-          skills.iter().find(|s|s.command()==skill && !s.offered.input.is_empty()).map(|s|s.offered.input.as_str().into())
-        }else{None},
+        hint: if matches!(&skill, Command::Script { .. })
+          && &text[until_byte..] == " "
+          && picked.as_ref() == Some(&skill)
+        {
+          skills
+            .iter()
+            .find(|s| s.command() == skill && !s.offered.input.is_empty())
+            .map(|s| s.offered.input.as_str().into())
+        } else {
+          None
+        },
         is_possible: true,
       },
     })
@@ -240,7 +249,7 @@ impl Commands for OfChat {
 
 /// By its file, for two can be called the same.
 fn id_of(skill: &Command) -> Arc<str> {
-  let (Command::Skill { file, .. } | Command::Script {file,..}) = skill else {
+  let (Command::Skill { file, .. } | Command::Script { file, .. }) = skill else {
     return skill.name().into();
   };
   format!("skill:{file}").into()

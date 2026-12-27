@@ -44,7 +44,10 @@ impl Skill {
 
   pub fn command(&self) -> Command {
     if self.offered.is_script {
-      return Command::Script { name:self.offered.name.clone(),file:self.offered.file.clone() };
+      return Command::Script {
+        name: self.offered.name.clone(),
+        file: self.offered.file.clone(),
+      };
     }
     Command::Skill {
       name: self.offered.name.clone(),

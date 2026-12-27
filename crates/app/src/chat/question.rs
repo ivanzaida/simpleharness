@@ -9,9 +9,9 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{self, Reply};
 use simpleharness_link::messages::{Ask, Refusal};
-use simpleharness_link::told::Told;
-use simpleharness_link::scripts::{ScriptAnswer, ScriptAsks};
 use simpleharness_link::question::{Choice, ChoiceOption};
+use simpleharness_link::scripts::{ScriptAnswer, ScriptAsks};
+use simpleharness_link::told::Told;
 use simpleharness_ui::controls::focus;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::{self, Listening};
@@ -94,10 +94,12 @@ impl Component for Answering {
     if round.with_untracked(Option::is_none) {
       let questions = match &asked.question {
         chat::Question::Choices(choices) => choices.clone(),
-        chat::Question::OfScript(asks) => vec![from_script(&Words::of(ctx),asks)],
-        _=>vec![]
+        chat::Question::OfScript(asks) => vec![from_script(&Words::of(ctx), asks)],
+        _ => vec![],
       };
-      if !questions.is_empty(){round.set(Some(Round::new(&questions)));}
+      if !questions.is_empty() {
+        round.set(Some(Round::new(&questions)));
+      }
     }
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
       let (desk, round, sending) = (desk.clone(), round.clone(), sending.clone());
@@ -110,14 +112,16 @@ impl Component for Answering {
         let reply = match end {
           Some(End::Answered(picked)) => match &asked.question {
             chat::Question::OfScript(asks) => {
-              let chosen=round.with_untracked(|r|r.as_ref()?.chosen());
+              let chosen = round.with_untracked(|r| r.as_ref()?.chosen());
               Reply::OfScript(match asks {
-                ScriptAsks::Words{..}=> ScriptAnswer::Words(picked.into_iter().next().and_then(|p|p.words).unwrap_or_default()),
-                ScriptAsks::Choice{..}=> ScriptAnswer::Chosen(chosen.expect("a choice has been picked")),
-                ScriptAsks::Confirm{..}=> ScriptAnswer::Confirmed(chosen==Some(0)),
+                ScriptAsks::Words { .. } => {
+                  ScriptAnswer::Words(picked.into_iter().next().and_then(|p| p.words).unwrap_or_default())
+                }
+                ScriptAsks::Choice { .. } => ScriptAnswer::Chosen(chosen.expect("a choice has been picked")),
+                ScriptAsks::Confirm { .. } => ScriptAnswer::Confirmed(chosen == Some(0)),
               })
             }
-            _=>Reply::Picked(picked),
+            _ => Reply::Picked(picked),
           },
           Some(End::Closed) => Reply::Dropped,
           None => return,
@@ -167,9 +171,9 @@ impl Component for Answering {
     });
     let question = question.map(|question| Question {
       placeholder: match &asked.question {
-        chat::Question::OfScript(ScriptAsks::Words{placeholder,..})=>Some(placeholder.clone()),
-        chat::Question::OfScript(_)=>Some(String::new()),
-        _=>None
+        chat::Question::OfScript(ScriptAsks::Words { placeholder, .. }) => Some(placeholder.clone()),
+        chat::Question::OfScript(_) => Some(String::new()),
+        _ => None,
       },
       asked_by: asked_by(&words, &chat, &asked.who),
       waiting_behind,
@@ -220,14 +224,21 @@ fn send(desk: &Desk, sending: &Signal<Sending>, answer: Ask) {
   });
 }
 
-fn from_script(words:&Words, asks:&ScriptAsks)->Choice {
-  let (question,options)=match asks {
-    ScriptAsks::Words{question,..}=>(question,vec![]),
-    ScriptAsks::Choice{question,options}=>(question,options.clone()),
-    ScriptAsks::Confirm{question,yes,no}=>{
-      let option=|label:&Option<String>,key:&str| ChoiceOption{label:label.clone().unwrap_or_else(||words.t(key).to_string()),description:String::new()};
-      (question,vec![option(yes,"scripts.yes"),option(no,"scripts.no")])
+fn from_script(words: &Words, asks: &ScriptAsks) -> Choice {
+  let (question, options) = match asks {
+    ScriptAsks::Words { question, .. } => (question, vec![]),
+    ScriptAsks::Choice { question, options } => (question, options.clone()),
+    ScriptAsks::Confirm { question, yes, no } => {
+      let option = |label: &Option<String>, key: &str| ChoiceOption {
+        label: label.clone().unwrap_or_else(|| words.t(key).to_string()),
+        description: String::new(),
+      };
+      (question, vec![option(yes, "scripts.yes"), option(no, "scripts.no")])
     }
   };
-  Choice{question:question.clone(),options,several:false}
+  Choice {
+    question: question.clone(),
+    options,
+    several: false,
+  }
 }

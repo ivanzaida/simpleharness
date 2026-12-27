@@ -134,7 +134,9 @@ impl Component for MessageBox {
     let awaits_the_runner = chat
       .editing
       .with(|editing| editing.as_ref().is_some_and(|editing| editing.awaits_the_runner()));
-    let permission = chat.asked.with(|all| all.iter().any(|a| matches!(a.question, Question::ToRun(_))));
+    let permission = chat
+      .asked
+      .with(|all| all.iter().any(|a| matches!(a.question, Question::ToRun(_))));
     let state = self.state(permission || awaits_the_runner || works && edits == Some(Edits::Earlier));
     let draft = chat.in_box();
     let pictures = self.pictures.drawn(&words, &draft);

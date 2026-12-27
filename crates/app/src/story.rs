@@ -115,7 +115,12 @@ pub enum Says {
   },
   OwnMessage(OwnMessage),
   Script(Arc<Run>),
-  FromScript { script:simpleharness_link::scripts::Script, title:Option<String>,text:String,sent:bool },
+  FromScript {
+    script: simpleharness_link::scripts::Script,
+    title: Option<String>,
+    text: String,
+    sent: bool,
+  },
   Agent {
     by: Begun,
     /// `None` while its turn goes on, and also once the runner is gone, for its end is told later. Of a turn that a message
@@ -146,11 +151,11 @@ pub enum Says {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Run {
- pub script:simpleharness_link::scripts::Script,
- pub text:String,
- pub began:Option<u64>,
- pub end:Option<(u64,simpleharness_link::scripts::ScriptEnded)>,
- pub steps:Arc<[Arc<Line>]>,
+  pub script: simpleharness_link::scripts::Script,
+  pub text: String,
+  pub began: Option<u64>,
+  pub end: Option<(u64, simpleharness_link::scripts::ScriptEnded)>,
+  pub steps: Arc<[Arc<Line>]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

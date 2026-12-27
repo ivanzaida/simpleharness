@@ -166,7 +166,7 @@ impl Component for Card {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let state = ctx.props::<State>();
     let shown = Question {
-      placeholder:None,
+      placeholder: None,
       asked_by: state.asked_by.map(str::to_owned),
       waiting_behind: state.waiting_behind,
       place: state.place,

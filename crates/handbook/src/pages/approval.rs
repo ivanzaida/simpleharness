@@ -42,7 +42,7 @@ struct Asks {
   agent: &'static str,
   asked_by: Option<&'static str>,
   waiting_behind: usize,
-  permissions:Option<simpleharness_ui::approval::Permissions>,
+  permissions: Option<simpleharness_ui::approval::Permissions>,
   wants: Arc<[Want]>,
   offers: Arc<[Offer]>,
   can_be_allowed: When,
@@ -59,7 +59,8 @@ impl Asks {
   }
 
   fn approval(&self, number: u64, on_press: &OnPress, on_lost_focus: &Arc<dyn Fn(u64) + Send + Sync>) -> Approval {
-    Approval { permissions:self.permissions.clone(),
+    Approval {
+      permissions: self.permissions.clone(),
       id: self.id.into(),
       number,
       agent: self.agent.to_owned(),
@@ -87,7 +88,7 @@ fn asks<const WANTS: usize, const OFFERS: usize>(
     agent: "Codex",
     asked_by: None,
     waiting_behind: 0,
-    permissions:None,
+    permissions: None,
     wants: wants.into(),
     offers: offers.into(),
     can_be_allowed: When::Now,
@@ -278,16 +279,29 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     "\n".repeat(12)
   );
   vec![
-    ("approval::Permissions", asks("script",[],[offer("Allow until it changes")]).with(|asks|{
-      use simpleharness_link::scripts::{Want,Program};
-      asks.agent="/tidy";
-      asks.asked_by=Some("/tidy from ferry-times");
-      asks.permissions=Some(simpleharness_ui::approval::Permissions{
-        mode:simpleharness_link::approval::Mode::Autopilot, trusted_folders:2,
-        wants:vec![Want::Run(Program{command:"node".into(),only:None}),Want::TellAgent,Want::ReadChat],
-        since:None,code:"tidy.js".into(),lines:None,
-      });
-    })),
+    (
+      "approval::Permissions",
+      asks("script", [], [offer("Allow until it changes")]).with(|asks| {
+        use simpleharness_link::scripts::{Program, Want};
+        asks.agent = "/tidy";
+        asks.asked_by = Some("/tidy from ferry-times");
+        asks.permissions = Some(simpleharness_ui::approval::Permissions {
+          mode: simpleharness_link::approval::Mode::Autopilot,
+          trusted_folders: 2,
+          wants: vec![
+            Want::Run(Program {
+              command: "node".into(),
+              only: None,
+            }),
+            Want::TellAgent,
+            Want::ReadChat,
+          ],
+          since: None,
+          code: "tidy.js".into(),
+          lines: None,
+        });
+      }),
+    ),
     ("A command", command("command", "cargo test --test csv_rows")),
     ("In several lines", command("lines", CHECKS)),
     (

@@ -598,7 +598,7 @@ impl Work {
         return scripts.await.map(Reply::Scripts);
       }
       Ask::PrepareScriptFolder(project) => {
-        let folder=project::prepare_scripts(&self.parts,project).await?;
+        let folder = project::prepare_scripts(&self.parts, project).await?;
         return Ok(Reply::Changed(Some(folder)));
       }
       Ask::NewScript { project, name } => {

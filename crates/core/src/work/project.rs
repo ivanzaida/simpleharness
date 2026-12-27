@@ -153,13 +153,20 @@ async fn owner(parts: &Parts, folder: Option<&str>) -> Result<Option<String>, Re
   })
 }
 
-pub async fn prepare_scripts(parts:&Parts,project:Option<String>)->Result<String,Refusal>{
-  if let Some(folder)=&project {known(parts,folder).await?;}
-  let home=parts.home.clone();
-  looking(move |_|{
-    if let Some(folder)=&project {is_there(folder)?;}
-    new::prepare(project.as_deref(),home.as_deref()).map(|path|path.display().to_string()).map_err(refused)
-  }).await
+pub async fn prepare_scripts(parts: &Parts, project: Option<String>) -> Result<String, Refusal> {
+  if let Some(folder) = &project {
+    known(parts, folder).await?;
+  }
+  let home = parts.home.clone();
+  looking(move |_| {
+    if let Some(folder) = &project {
+      is_there(folder)?;
+    }
+    new::prepare(project.as_deref(), home.as_deref())
+      .map(|path| path.display().to_string())
+      .map_err(refused)
+  })
+  .await
 }
 
 pub async fn new_script(parts: &Parts, project: Option<String>, name: String) -> Result<String, Refusal> {

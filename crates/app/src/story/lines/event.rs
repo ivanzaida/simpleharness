@@ -52,9 +52,9 @@ pub enum News {
   Holds(u64),
   Fits(u64),
   Quiet,
-  Runs(simpleharness_link::scripts::Script,String),
-  OfScript(u64,Box<simpleharness_link::scripts::ScriptNews>),
-  SentBy(simpleharness_link::scripts::Script,String),
+  Runs(simpleharness_link::scripts::Script, String),
+  OfScript(u64, Box<simpleharness_link::scripts::ScriptNews>),
+  SentBy(simpleharness_link::scripts::Script, String),
   Silent(Unanswered),
   SumsUp,
   SummedUp,
@@ -161,9 +161,19 @@ impl From<Entry> for Event {
       What::Ended(how) => (None, News::Ended(how)),
       What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
       What::Compacted(became) => (None, News::Compacted(became)),
-      What::SentBy {script,text} => (None, News::SentBy(script,text)),
-      What::Runs {name,whose,text,..} => (None,News::Runs(simpleharness_link::scripts::Script{run:number,name,whose},text)),
-      What::OfScript{run,what} => (None,News::OfScript(run, Box::new(what))),
+      What::SentBy { script, text } => (None, News::SentBy(script, text)),
+      What::Runs { name, whose, text, .. } => (
+        None,
+        News::Runs(
+          simpleharness_link::scripts::Script {
+            run: number,
+            name,
+            whose,
+          },
+          text,
+        ),
+      ),
+      What::OfScript { run, what } => (None, News::OfScript(run, Box::new(what))),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {

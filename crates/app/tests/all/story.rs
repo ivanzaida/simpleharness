@@ -62,6 +62,8 @@ fn says(line: &Line) -> String {
       ..
     } => format!(">> {text}"),
     Says::You { text, .. } => format!("> {text}"),
+    Says::Script(run) => run.text.clone(),
+    Says::FromScript { script, text, .. } => format!("/{}> {text}", script.name),
     Says::OwnMessage(own) => format!("{}> {}", own.by.agent, own.text),
     Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),

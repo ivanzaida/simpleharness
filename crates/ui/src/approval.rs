@@ -368,26 +368,29 @@ impl Component for Asking {
       .width(ALL)
       .align_items(Alignment::Start)
       .child(mark);
-    let asked: Element = if let Some(permissions)=&approval.permissions {
-      self.permissions(ctx,&approval,permissions,line,side)
-    } else { let body = self.body(ctx, &approval, below.is_some(), generation); match below {
-      None => line.flex_shrink(1.0).child(body).child(side).into(),
-      Some(verb) => {
-        let body = Row::new()
-          .width(ALL)
-          .flex_shrink(1.0)
-          .min_height(0.0)
-          .padding_left(MARK)
-          .child(body);
-        Column::new()
-          .width(ALL)
-          .flex_shrink(1.0)
-          .min_height(0.0)
-          .child(line.flex_shrink(0.0).child(verb).child(side))
-          .child(body)
-          .into()
+    let asked: Element = if let Some(permissions) = &approval.permissions {
+      self.permissions(ctx, &approval, permissions, line, side)
+    } else {
+      let body = self.body(ctx, &approval, below.is_some(), generation);
+      match below {
+        None => line.flex_shrink(1.0).child(body).child(side).into(),
+        Some(verb) => {
+          let body = Row::new()
+            .width(ALL)
+            .flex_shrink(1.0)
+            .min_height(0.0)
+            .padding_left(MARK)
+            .child(body);
+          Column::new()
+            .width(ALL)
+            .flex_shrink(1.0)
+            .min_height(0.0)
+            .child(line.flex_shrink(0.0).child(verb).child(side))
+            .child(body)
+            .into()
+        }
       }
-    }};
+    };
     let refused = approval.refused.as_deref().map(|why| {
       Column::new()
         .padding_left(MARK + Space::Sm.px())
@@ -691,9 +694,9 @@ impl Asking {
       .loading(denies);
     let (down, click, opens) = (self.guard.clone(), self.guard.clone(), self.guard.clone());
     let what_else = words.t("approval.what_else");
-    let (label,primary)=match (&approval.permissions,approval.offers.first()){
-      (Some(_),Some(offer))=>(Arc::from(offer.says.as_str()),Press::Offer(0)),
-      _=>(words.t("approval.allow"),Press::Allow),
+    let (label, primary) = match (&approval.permissions, approval.offers.first()) {
+      (Some(_), Some(offer)) => (Arc::from(offer.says.as_str()), Press::Offer(0)),
+      _ => (words.t("approval.allow"), Press::Allow),
     };
     let allow = split_button(&label, |button| {
       button
@@ -777,8 +780,10 @@ impl Asking {
       .grows()
       .placement(Placement::TopEnd)
       .offset(Space::Xxs.px(), OVER_THE_BUTTONS);
-    let mut once=Some(once);
-    if approval.permissions.is_none() {menu=menu.item(once.take().expect("first item"));}
+    let mut once = Some(once);
+    if approval.permissions.is_none() {
+      menu = menu.item(once.take().expect("first item"));
+    }
     for (at, offer) in approval.offers.iter().enumerate() {
       let (once, this) = (presses(Press::Allow), presses(Press::Offer(at)));
       let mut entry = item(&from_the_left(&offer.says))
@@ -797,7 +802,9 @@ impl Asking {
         menu = menu.child(note(says));
       }
     }
-    if let Some(once)=once {menu=menu.item(once);}
+    if let Some(once) = once {
+      menu = menu.item(once);
+    }
     menu
   }
 }

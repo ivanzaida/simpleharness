@@ -194,9 +194,15 @@ impl Component for Proposed {
     let asked = asked.iter().find(|asked| asked.number == question);
     let parts: Arc<[Part]> = match asked.map(|asked| &asked.question) {
       Some(Question::Approval(asks)) => Part::all_of(asks).into(),
-      Some(Question::ToRun(request)) => request.code.iter().map(|change| Part {
-        change: Arc::new(change.clone()), is_special:false,shown:Shown::default()
-      }).collect(),
+      Some(Question::ToRun(request)) => request
+        .code
+        .iter()
+        .map(|change| Part {
+          change: Arc::new(change.clone()),
+          is_special: false,
+          shown: Shown::default(),
+        })
+        .collect(),
       _ => Arc::default(),
     };
     let (all, chosen, proposing) = (ctx.signal(None), ctx.signal(None), Arc::new(desk.side.proposes()));

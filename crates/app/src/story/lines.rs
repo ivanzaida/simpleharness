@@ -33,7 +33,7 @@ pub struct SoFar {
 struct Chat {
   lane: Lane,
   helpers: BTreeMap<u32, Helping>,
-  scripts: HashMap<u64,Running>,
+  scripts: HashMap<u64, Running>,
   asked: BTreeMap<u64, Arc<Asked>>,
   contexts: Contexts,
   commands: HashMap<u32, Word>,
@@ -114,12 +114,12 @@ impl SoFar {
       self.chat.runs(&self.tasks);
     }
     let (chat, told) = (&mut self.chat, &mut self.told);
-    for running in chat.scripts.values_mut(){
+    for running in chat.scripts.values_mut() {
       running.steps.settle();
-      running.run.steps=running.steps.lines().clone();
-      chat.lane.update_script(running.place,&running.run);
+      running.run.steps = running.steps.lines().clone();
+      chat.lane.update_script(running.place, &running.run);
     }
-    chat.scripts.retain(|_,r|r.run.end.is_none());
+    chat.scripts.retain(|_, r| r.run.end.is_none());
     chat.lane.settle();
     let lines = chat.lane.lines();
     match self.untold.is_empty() {
@@ -189,9 +189,9 @@ impl Chat {
       News::StoppedBy(stopper) => self.helps(helper, |helping| helping.stopped_by(*stopper)),
       News::Asked(asked) => {
         self.asked.insert(number, asked.clone());
-        if let Some(running)=asked.who.script.as_ref().and_then(|s|self.scripts.get_mut(&s.run)){
+        if let Some(running) = asked.who.script.as_ref().and_then(|s| self.scripts.get_mut(&s.run)) {
           running.steps.asks(asked);
-        }else if let Some(lane) = self.lane(helper) {
+        } else if let Some(lane) = self.lane(helper) {
           lane.asks(asked);
         }
       }
@@ -203,17 +203,38 @@ impl Chat {
       return;
     };
     match &event.news {
-      News::Runs(script,text)=>{
-        let run=crate::story::Run{script:script.clone(),text:text.clone(),began:None,end:None,steps:Arc::default()};
-        let place=lane.script(run.clone());
-        self.scripts.insert(number,Running{place,run,steps:Lane::default()});
+      News::Runs(script, text) => {
+        let run = crate::story::Run {
+          script: script.clone(),
+          text: text.clone(),
+          began: None,
+          end: None,
+          steps: Arc::default(),
+        };
+        let place = lane.script(run.clone());
+        self.scripts.insert(
+          number,
+          Running {
+            place,
+            run,
+            steps: Lane::default(),
+          },
+        );
       }
-      News::OfScript(run,what)=>{
-        if let Some(running)=self.scripts.get_mut(run) {
-          running.hears(&mut self.lane,number,at,what);
+      News::OfScript(run, what) => {
+        if let Some(running) = self.scripts.get_mut(run) {
+          running.hears(&mut self.lane, number, at, what);
         }
       }
-      News::SentBy(script,text)=>lane.said(number,Says::FromScript{script:script.clone(),title:None,text:text.clone(),sent:true}),
+      News::SentBy(script, text) => lane.said(
+        number,
+        Says::FromScript {
+          script: script.clone(),
+          title: None,
+          text: text.clone(),
+          sent: true,
+        },
+      ),
       News::Said {
         text,
         pictures,
@@ -303,11 +324,18 @@ impl Chat {
         None => self.lane.ends(number, at, how, true),
       },
       News::Changed { call, files } => {
-        if let Some(run)=files.first().and_then(|f|f.who.script.as_ref()).and_then(|s|self.scripts.get_mut(&s.run)){
-          run.steps.changed(number,call,files);
+        if let Some(run) = files
+          .first()
+          .and_then(|f| f.who.script.as_ref())
+          .and_then(|s| self.scripts.get_mut(&s.run))
+        {
+          run.steps.changed(number, call, files);
           return;
         }
-        self.lane(helper).expect("the lane that received this change").changed(number, call, files);
+        self
+          .lane(helper)
+          .expect("the lane that received this change")
+          .changed(number, call, files);
         if let Some(helping) = helper.and_then(|helper| self.helpers.get_mut(&helper)) {
           helping.changed(files);
           self.lane.hands(helping.now());
@@ -350,9 +378,13 @@ impl Chat {
 
   fn answered(&mut self, question: u64, at: u64, reply: Option<&Arc<Reply>>) {
     let asked = self.asked.remove(&question);
-    if let Some(running)=asked.as_ref().and_then(|a|a.who.script.as_ref()).and_then(|s|self.scripts.get_mut(&s.run)){
-      running.steps.answered(question,at,reply);
-    }else if let Some(lane) = asked.and_then(|asked| self.lane(asked.who.helper)) {
+    if let Some(running) = asked
+      .as_ref()
+      .and_then(|a| a.who.script.as_ref())
+      .and_then(|s| self.scripts.get_mut(&s.run))
+    {
+      running.steps.answered(question, at, reply);
+    } else if let Some(lane) = asked.and_then(|asked| self.lane(asked.who.helper)) {
       lane.answered(question, at, reply);
     }
   }
@@ -379,31 +411,41 @@ fn task_named(arguments: &Value) -> Option<u32> {
   arguments.get("task")?.as_u64()?.try_into().ok()
 }
 
-struct Running{
-  place:usize,
-  run:crate::story::Run,
-  steps:Lane,
+struct Running {
+  place: usize,
+  run: crate::story::Run,
+  steps: Lane,
 }
 
 impl Running {
- fn hears(&mut self,lane:&mut Lane,number:u64,at:u64,what:&simpleharness_link::scripts::ScriptNews){
-   use simpleharness_link::scripts::ScriptNews;
-   match what {
-     ScriptNews::Starts=>self.run.began=Some(at),
-     ScriptNews::Ended(end)=>{
-       self.run.end=Some((at,end.clone()));
-       self.steps.breaks_off(true);
-     }
-     ScriptNews::Step(step)=>match event::of_step(step.clone(),vec![]){
-       News::Called(call)=>self.steps.calls(number,at,&call,None),
-       News::CameBack{id,back}=>{ self.steps.came_back(&id,at,back); }
-       _=>{}
-     },
-     ScriptNews::Shows(text)|ScriptNews::Notice{text,..}=>{
-       let title=match what {ScriptNews::Notice{title,..}=>Some(title.clone()),_=>None};
-       let says=Says::FromScript{script:self.run.script.clone(),title,text:text.clone(),sent:false};
-       lane.says(number,Key::Entry(number),says);
-     }
-   }
- }
+  fn hears(&mut self, lane: &mut Lane, number: u64, at: u64, what: &simpleharness_link::scripts::ScriptNews) {
+    use simpleharness_link::scripts::ScriptNews;
+    match what {
+      ScriptNews::Starts => self.run.began = Some(at),
+      ScriptNews::Ended(end) => {
+        self.run.end = Some((at, end.clone()));
+        self.steps.breaks_off(true);
+      }
+      ScriptNews::Step(step) => match event::of_step(step.clone(), vec![]) {
+        News::Called(call) => self.steps.calls(number, at, &call, None),
+        News::CameBack { id, back } => {
+          self.steps.came_back(&id, at, back);
+        }
+        _ => {}
+      },
+      ScriptNews::Shows(text) | ScriptNews::Notice { text, .. } => {
+        let title = match what {
+          ScriptNews::Notice { title, .. } => Some(title.clone()),
+          _ => None,
+        };
+        let says = Says::FromScript {
+          script: self.run.script.clone(),
+          title,
+          text: text.clone(),
+          sent: false,
+        };
+        lane.says(number, Key::Entry(number), says);
+      }
+    }
+  }
 }

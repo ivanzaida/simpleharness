@@ -37,7 +37,7 @@ pub trait Outside: Send + Sync + 'static {
   fn to_front(&self, window: &WindowHandle);
 
   fn open_folder(&self, folder: &str);
-  fn edit_script(&self,file:&str);
+  fn edit_script(&self, file: &str);
 }
 
 const TOP: i32 = 32;
@@ -105,25 +105,25 @@ impl Outside for System {
   fn open_folder(&self, folder: &str) {
     let folder = folder.to_owned();
     // Explorer can take its time.
-    thread::spawn(move || shell("explore",&folder));
+    thread::spawn(move || shell("explore", &folder));
   }
 
-  fn edit_script(&self,file:&str){
+  fn edit_script(&self, file: &str) {
     // The default verb for JavaScript can execute the file.
-    let file=file.to_owned();
-    thread::spawn(move ||shell("edit",&file));
+    let file = file.to_owned();
+    thread::spawn(move || shell("edit", &file));
   }
 }
 
 /// With `open` Windows would start a program that has taken the place of the folder.
-fn shell(verb:&str,folder: &str) {
+fn shell(verb: &str, folder: &str) {
   let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-  let (verb, folder) = (wide(verb), wide(folder));
+  let (operation, folder) = (wide(verb), wide(folder));
   // SAFETY: both texts end with a zero and live until the call is over, and Windows only reads them.
   let answer = unsafe {
     ShellExecuteW(
       ptr::null_mut(),
-      verb.as_ptr(),
+      operation.as_ptr(),
       folder.as_ptr(),
       ptr::null(),
       ptr::null(),

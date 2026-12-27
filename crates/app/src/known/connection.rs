@@ -514,7 +514,7 @@ fn hear(known: &Known, all: Vec<News>) {
         inner.runtime.spawn(asking(known, Ask::PageSays { call, answer }));
       }
       News::LeavePage(_) => {}
-      News::FromScript{chat,what,..}=>chats::from_script(known,chat,what),
+      News::FromScript { chat, what, .. } => chats::from_script(known, chat, what),
     }
   }
   if let Some(settings) = settings {

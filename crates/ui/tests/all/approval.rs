@@ -106,6 +106,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
     Arc::new(move |number, press, _: Option<&ElementRef>| pressed.0.lock().unwrap().push((number, press)))
   };
   let asks = Signal::new(Approval {
+    permissions: None,
     id: "asks".into(),
     number: 1,
     agent: "Codex".to_owned(),
@@ -1198,7 +1199,8 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
     let (number, moves, clock) = (number.clone(), moves.clone(), clock.clone());
     move |_| {
       let (next, clock, moves) = (number.clone(), clock.clone(), moves.clone());
-      let asks = Approval { permissions:None,
+      let asks = Approval {
+        permissions: None,
         id: "asks".into(),
         number: number.get(),
         agent: "Codex".to_owned(),

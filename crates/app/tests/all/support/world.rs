@@ -158,9 +158,12 @@ impl World {
         self.has_project(project)?;
         return Ok(Reply::Commands(self.offered.clone()));
       }
-      Ask::Scripts(project)=>return Ok(Reply::Scripts(simpleharness_link::scripts::ScriptFolder{
-        folder:format!(r"{}\.simpleharness\commands",project.as_deref().unwrap_or("home")),scripts:vec![]
-      })),
+      Ask::Scripts(project) => {
+        return Ok(Reply::Scripts(simpleharness_link::scripts::ScriptFolder {
+          folder: format!(r"{}\.simpleharness\commands", project.as_deref().unwrap_or("home")),
+          scripts: vec![],
+        }));
+      }
       Ask::PrepareScriptFolder(_) | Ask::NewScript { .. } | Ask::TakeBackScript { .. } => {
         return Err(refusal("This runner has no commands in JavaScript."));
       }
