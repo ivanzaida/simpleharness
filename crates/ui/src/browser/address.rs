@@ -239,9 +239,16 @@ impl Component for Field {
   type Props = FieldProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let address = ctx.props::<FieldProps>().address.clone();
+    let props = ctx.props::<FieldProps>();
+    let address = props.address.clone();
+    // A tab that opens straight into the field selects the text it was mounted with.
+    let text = if props.asks_for_focus != 0 {
+      address.to_string()
+    } else {
+      at_rest(&address)
+    };
     Self {
-      text: Signal::new(at_rest(&address)),
+      text: Signal::new(text),
       field: TextInputController::new(),
       now: ctx.create_ref(address),
       asked: ctx.create_ref(0),

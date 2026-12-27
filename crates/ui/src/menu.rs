@@ -470,7 +470,9 @@ impl Menu {
       .child(cut(name, Type::Name).name())
       .child(Row::new().flex(1.0))
       .with_children(at_the_right);
+    let button = self.handle.back_button.clone();
     self
+      .begins_at(&button)
       .page(name, move || back())
       .part(Part::Stays(MenuEntry::Element(line.into())))
       .separator()
