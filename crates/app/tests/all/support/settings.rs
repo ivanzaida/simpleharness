@@ -25,6 +25,7 @@ impl World {
       Change::Theme(theme) => self.settings.general.theme = theme,
       Change::Delegation(on) => self.settings.general.delegation = on,
       Change::Notify(notify) => self.settings.general.notify = notify,
+      Change::Programs(on) => self.settings.general.programs = on,
 
       Change::AddAccount(new) => return self.add_account(new).map(Some),
       Change::RenameAccount { account, name } => {

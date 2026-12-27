@@ -151,6 +151,11 @@ pub fn wants(
           want(words, "approvals.list_resources", About::Words(all.to_string()), &[])
         }
       }),
+      Need::App { name, .. } => wants.push(code(words, "approvals.use", name)),
+      Need::MouseAndKeyboard { .. } => {
+        let both = words.t("approvals.mouse_and_keyboard");
+        wants.push(want(words, "approvals.use", About::Words(both.to_string()), &[]));
+      }
       Need::Later { message, times } => {
         let (now, zone) = (clock.by_the_minute(), clock.zone());
         let (key, values) = words.goes_on(times, now, &zone);

@@ -75,6 +75,10 @@ impl Place {
     self.data.join(DATABASE)
   }
 
+  pub fn screen(&self) -> PathBuf {
+    self.own("on-screen.txt")
+  }
+
   fn own(&self, name: &str) -> PathBuf {
     self.data.join(OURS).join(name)
   }

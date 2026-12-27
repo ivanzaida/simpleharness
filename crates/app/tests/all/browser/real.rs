@@ -1,5 +1,7 @@
+mod agents;
 mod keyboard;
 mod moves;
+mod still;
 
 use std::env;
 use std::io::{BufRead, BufReader};
@@ -29,7 +31,7 @@ const A_PAUSE: Duration = Duration::from_millis(500);
 const WAYS: [&str; 3] = ["button", "menu", "address"];
 
 /// Each takes as many programs as a browser does.
-fn one_at_a_time() -> MutexGuard<'static, ()> {
+pub fn one_at_a_time() -> MutexGuard<'static, ()> {
   static ONE: Mutex<()> = Mutex::new(());
   static STAYS_HERE: Once = Once::new();
   STAYS_HERE.call_once(|| {
@@ -44,14 +46,14 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
   ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-struct Folder(Option<TempDir>);
+pub struct Folder(Option<TempDir>);
 
 impl Folder {
-  fn new() -> Self {
+  pub fn new() -> Self {
     Self(Some(tempfile::tempdir().unwrap()))
   }
 
-  fn path(&self) -> &Path {
+  pub fn path(&self) -> &Path {
     self.0.as_ref().unwrap().path()
   }
 
@@ -107,6 +109,9 @@ impl<'s> Window<'s> {
     self.screen.key("Ctrl+A");
     self.screen.write(address);
     self.screen.key("Enter");
+    // Its tip would lie over the page, and goes only a moment after the pointer.
+    self.screen.hover("message-text");
+    self.screen.wait(Duration::from_millis(500));
     self.is_called(title);
   }
 
@@ -242,12 +247,22 @@ fn all_processes_in(folder: &Path) -> Vec<String> {
   own.map(str::to_owned).collect()
 }
 
+fn falls(folder: &Path, which: impl Fn(u32, &str) -> bool) {
+  for process in all_processes_in(folder) {
+    let (number, command) = process.split_once(' ').unwrap();
+    if which(number.parse().unwrap(), command) {
+      let ends = Command::new("taskkill").args(["/F", "/PID", number]).output();
+      assert!(ends.is_ok());
+    }
+  }
+}
+
 fn processes_in(folder: &Path) -> usize {
   all_processes_in(folder).len()
 }
 
 #[track_caller]
-fn has_ended(folder: &Path) {
+pub fn has_ended(folder: &Path) {
   let began = Instant::now();
   while processes_in(folder) > 0 {
     assert!(began.elapsed() < PATIENCE, "the browser still runs");

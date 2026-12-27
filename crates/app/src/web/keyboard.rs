@@ -8,12 +8,13 @@ use crate::known::lock;
 
 #[derive(Default)]
 pub struct Keyboard {
-  is_in: [AtomicBool; 3],
+  is_in: [AtomicBool; 4],
   pane: ElementRef,
   was_last_in_the_pane: AtomicBool,
   view: Mutex<ElementRef>,
   end_of_address: ElementRef,
   way_out: ElementRef,
+  last_stop_of_agent: ElementRef,
   is_led_out: AtomicBool,
   to_page: Asked,
   to_address: Asked,
@@ -25,6 +26,7 @@ pub enum Part {
   View,
   Opened,
   Asks,
+  Address,
 }
 
 struct Asked {
@@ -80,6 +82,10 @@ impl Keyboard {
     self.is_with_the_page() || self.is_in(Part::Asks)
   }
 
+  pub fn is_in_the_pane(&self) -> bool {
+    self.is_in_any_part() || self.is_in(Part::Address)
+  }
+
   pub fn view(&self) -> ElementRef {
     lock(&self.view).clone()
   }
@@ -118,6 +124,17 @@ impl Keyboard {
 
   pub fn end_of_address(&self) -> &ElementRef {
     &self.end_of_address
+  }
+
+  pub fn last_stop_of_agent(&self) -> &ElementRef {
+    &self.last_stop_of_agent
+  }
+
+  pub fn leaves_the_pane(&self) {
+    self
+      .is_in
+      .iter()
+      .for_each(|is_in| is_in.store(false, Ordering::Relaxed));
   }
 
   pub fn way_out(&self) -> &ElementRef {

@@ -72,15 +72,7 @@ fn browser_real_page_takes_the_file_with_it_that_it_offers() {
     match way {
       "reload" => window.screen.click("browser-reload"),
       "back" => window.screen.click("browser-back"),
-      "fall" => {
-        for process in all_processes_in(folder.path()) {
-          let (number, command) = process.split_once(' ').unwrap();
-          if command.contains("--type=renderer") {
-            let ends = Command::new("taskkill").args(["/F", "/PID", number]).output();
-            assert!(ends.is_ok());
-          }
-        }
-      }
+      "fall" => falls(folder.path(), |_, command| command.contains("--type=renderer")),
       _ => {
         window.screen.click("browser-address");
         window.screen.key("Ctrl+A");
