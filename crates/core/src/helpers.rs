@@ -75,6 +75,7 @@ pub trait Staff: Send + Sync + 'static {
     seat: &'a Seat,
     terms: &'a Terms,
     last_desk: Option<Arc<Desk>>,
+    programs: Option<crate::tools::computer::Access>,
   ) -> BoxFuture<'a, Result<Equipment, Told>>;
 
   fn grounds(&self) -> Option<&dyn Grounds> {
@@ -170,6 +171,7 @@ enum StoppedBy {
 }
 
 pub(crate) struct Order {
+  pub programs: Option<crate::tools::computer::Access>,
   pub agent: String,
   pub name: Option<String>,
   pub task: String,
@@ -488,7 +490,12 @@ impl Helpers {
   }
 
   /// The person lets it go on with the task that it had, or begin with it. Comes back once it does.
-  pub(crate) async fn give_again(self: Arc<Self>, number: u32, with: Option<With>) -> Result<(), Refusal> {
+  pub(crate) async fn give_again(
+    self: Arc<Self>,
+    number: u32,
+    with: Option<With>,
+    programs: Option<crate::tools::computer::Access>,
+  ) -> Result<(), Refusal> {
     let refused = |told: Told| Refusal {
       kind: FailureKind::Other,
       told: told.whole(),
@@ -504,6 +511,7 @@ impl Helpers {
         return Err(refused(told!("helper.of_older_version", name = &helper.name)));
       };
       Order {
+        programs,
         agent: helper.agent.clone(),
         name: None,
         task: String::new(),
@@ -883,7 +891,9 @@ impl Helpers {
       session,
       ..
     } = ready;
-    let equipment = self.staff.equip(&seat, &helper.terms, helper.last_desk.clone());
+    let equipment = self
+      .staff
+      .equip(&seat, &helper.terms, helper.last_desk.clone(), order.programs.clone());
     let equipment = match stop.run_until_cancelled(equipment).await {
       Some(Ok(equipment)) => equipment,
       Some(Err(told)) => return failed(told),

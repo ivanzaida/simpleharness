@@ -702,7 +702,7 @@ def open_copy(copies, *programs, symbol=None):
 
 
 def open_app():
-    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf", symbol=ROOT / "designs/icon/256.png")
+    still_run = open_copy(TARGET / "open", OWN, f"{OWN}-runner", f"{OWN}-pdf", f"{OWN}-hands", symbol=ROOT / "designs/icon/256.png")
     print("open: the window is open")
     if f"{OWN}-runner" in still_run:
         print("open: the runner of an earlier copy still works, so this window uses that one. It ends once nothing runs and no window is open")

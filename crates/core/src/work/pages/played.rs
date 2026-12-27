@@ -6,7 +6,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply};
-use simpleharness_link::pages::{AllowedPage, Does, PageAnswer, PageNow, Said};
+use simpleharness_link::pages::{AllowedPage, Does, PageAnswer, PageNow, PersonHas, Said};
 use simpleharness_link::question::Who;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use simpleharness_link::serve::{Service, Window, serve_one};
@@ -30,6 +30,7 @@ pub struct Asked {
   pub call: u64,
   pub chat: ChatId,
   pub who: Who,
+  pub turn: Option<u64>,
   pub page: Option<AllowedPage>,
   pub does: Does,
 }
@@ -42,7 +43,11 @@ impl Service for Near {
       Ask::Follow => self.0.comes(window),
       Ask::LooksAt(chat) => self.0.looks_at(window, chat),
       Ask::PageSays { call, answer } => self.0.says(window, call, answer),
-      Ask::PageWaits { call, for_person } => self.0.waits(window, call, for_person),
+      Ask::PageWaits {
+        call,
+        for_person,
+        until,
+      } => self.0.waits(window, call, for_person, until),
       other => panic!("{other:?}"),
     }
     Box::pin(async { Ok(Reply::Done) })
@@ -83,6 +88,7 @@ pub fn there(number: u64, address: &str) -> PageNow {
     address: Url::parse(address).unwrap(),
     title: "Ferry times".into(),
     let_in: false,
+    by_way_of: Vec::new(),
     problems: Vec::new(),
     happened: Vec::new(),
   }
@@ -110,12 +116,14 @@ impl Played {
         call,
         chat,
         who,
+        turn,
         page,
         does,
       } => Asked {
         call,
         chat,
         who,
+        turn,
         page,
         does,
       },
@@ -128,7 +136,24 @@ impl Played {
   }
 
   pub async fn waits(&self, call: u64, for_person: bool) {
-    self.tells(Ask::PageWaits { call, for_person }).await;
+    let until = None;
+    self
+      .tells(Ask::PageWaits {
+        call,
+        for_person,
+        until,
+      })
+      .await;
+  }
+
+  pub async fn waits_until(&self, call: u64, has: PersonHas) {
+    self
+      .tells(Ask::PageWaits {
+        call,
+        for_person: true,
+        until: Some(has),
+      })
+      .await;
   }
 
   pub async fn opens_page(&mut self, page: PageNow) -> Asked {

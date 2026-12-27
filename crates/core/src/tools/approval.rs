@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use simpleharness_link::approval as shown;
@@ -18,10 +19,13 @@ use url::Url;
 use super::ToolCall;
 use super::change::FileChange;
 use super::log::Decided;
-use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
+use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain, shortened};
 use super::plan_first;
+use crate::hands::{App, Program};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::{Named, Uses};
+use crate::times::millis;
+use crate::tools::computer::is_same_program;
 
 const MOST_SHOWN: usize = LONGEST / 4;
 
@@ -73,6 +77,15 @@ pub enum Need {
     message: String,
     times: Times,
   },
+  App {
+    app: App,
+    digest: Option<[u8; 32]>,
+    far_reaching: Option<shown::FarReaching>,
+    script: String,
+  },
+  MouseAndKeyboard {
+    script: String,
+  },
 }
 
 /// Compared whole: by the name alone, what is allowed for one would hold for whatever is called so later.
@@ -122,6 +135,23 @@ impl Need {
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
       Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
       Self::Later { message, .. } => message.clone(),
+      Self::App { app, .. } => match &app.program {
+        Program::File(program) | Program::AppId(program) => program.clone(),
+      },
+      Self::MouseAndKeyboard { .. } => "mouse and keyboard".into(),
+    }
+  }
+
+  /// Without an offer: of these a yes is not for one call.
+  fn granted_by_a_yes(&self) -> Option<Grant> {
+    match self {
+      Self::App { app, digest, .. } => Some(Grant::App {
+        digest: *digest,
+        program: app.program.clone(),
+        signer: app.signer.clone(),
+      }),
+      Self::MouseAndKeyboard { .. } => Some(Grant::MouseAndKeyboard),
+      _ => None,
     }
   }
 
@@ -137,6 +167,7 @@ impl Need {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
       Self::Program { .. } | Self::Input { .. } | Self::Later { .. } => Vec::new(),
+      Self::App { .. } | Self::MouseAndKeyboard { .. } => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
@@ -231,8 +262,36 @@ impl Need {
         message: visible(message),
         times: times.clone(),
       },
+      Self::App {
+        app,
+        far_reaching,
+        script,
+        ..
+      } => shown::Need::App {
+        name: name_of(app),
+        maker: app.signer.as_deref().map(on_one_line),
+        file: match &app.program {
+          Program::File(path) => name_written_out(&plain(Path::new(path))),
+          Program::AppId(id) => name_written_out(id),
+        },
+        far_reaching: *far_reaching,
+        script: room.part(visible(script), script.len()),
+      },
+      Self::MouseAndKeyboard { script } => shown::Need::MouseAndKeyboard {
+        script: room.part(visible(script), script.len()),
+      },
     }
   }
+}
+
+/// It gives itself its name, and could begin a line of ours with it.
+pub(crate) fn name_of(app: &App) -> String {
+  on_one_line(&app.name)
+}
+
+pub(crate) fn on_one_line(name: &str) -> String {
+  let words: Vec<_> = name.split_whitespace().collect();
+  name_written_out(&shortened(&words.join(" ")))
 }
 
 struct Looked<'a> {
@@ -362,7 +421,14 @@ impl Request {
       },
       needs,
       changes,
-      offers: self.offers.iter().map(Grant::shown).collect(),
+      offers: self.offers.iter().filter_map(Grant::shown).collect(),
+    }
+  }
+
+  fn granted_by_a_yes(&self) -> Option<Grant> {
+    match &self.needs[..] {
+      [need] => need.granted_by_a_yes(),
+      _ => None,
     }
   }
 
@@ -465,9 +531,19 @@ pub enum Grant {
   /// With the port, `example.com:443`.
   Site(String),
   Folder(PathBuf),
+  App {
+    digest: Option<[u8; 32]>,
+    program: Program,
+    signer: Option<String>,
+  },
+  MouseAndKeyboard,
 }
 
 impl Grant {
+  fn is_of_programs(&self) -> bool {
+    matches!(self, Self::App { .. } | Self::MouseAndKeyboard)
+  }
+
   /// A folder never does by itself: once it is trusted, what is in it is no longer outside.
   fn covers(&self, called: &str, looked: &Looked) -> bool {
     match (self, looked.need) {
@@ -496,12 +572,24 @@ impl Grant {
         allowed == server
       }
       (Self::Site(allowed), Need::Page { url } | Need::Open { url, .. }) => site(url).as_ref() == Some(allowed),
+      (
+        Self::App {
+          program,
+          signer,
+          digest,
+        },
+        Need::App {
+          app, digest: current, ..
+        },
+      ) => digest == current && *signer == app.signer && is_same_program(program, &app.program),
+      (Self::MouseAndKeyboard, Need::MouseAndKeyboard { .. }) => true,
       _ => false,
     }
   }
 
-  fn shown(&self) -> shown::Offer {
-    match self {
+  /// `None` if it is never offered.
+  fn shown(&self) -> Option<shown::Offer> {
+    Some(match self {
       Self::Command { command, .. } => shown::Offer::Command(visible(command)),
       Self::File { path, .. } => shown::Offer::File(name_written_out(&plain(path))),
       Self::Tool(tool) => shown::Offer::Tool(visible(tool)),
@@ -512,7 +600,8 @@ impl Grant {
       Self::Server(server) => shown::Offer::Server(visible(&server.name)),
       Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(site).into()),
       Self::Folder(folder) => shown::Offer::Folder(name_written_out(&plain(folder))),
-    }
+      Self::App { .. } | Self::MouseAndKeyboard => return None,
+    })
   }
 }
 
@@ -548,6 +637,8 @@ pub struct Kept {
   grant: Grant,
   asked_in: PathBuf,
   was_asked_beside: bool,
+  /// In milliseconds since 1970, as an entry of the chat has it.
+  given_at: u64,
 }
 
 impl Kept {
@@ -656,7 +747,10 @@ impl Approval {
   /// What else they allow with it comes back, and does not hold before the caller keeps it.
   pub async fn ask(&self, who: &Who, request: &Request) -> Result<Option<Grant>, String> {
     match self.questions.approve(who, request.clone()).await {
-      Some(Decision::Allow { grant }) => Ok(grant.filter(|grant| request.offers.contains(grant))),
+      Some(Decision::Allow { grant }) => {
+        let picked = grant.filter(|grant| request.offers.contains(grant));
+        Ok(picked.or_else(|| request.granted_by_a_yes()))
+      }
       Some(Decision::Deny { why: Some(why) }) => Err(format!("The user said no to this call: {why}")),
       Some(Decision::Deny { why: None }) | None => {
         Err("The user said no to this call. Do not try the same in another way; ask them how to go on.".into())
@@ -669,7 +763,15 @@ impl Approval {
       grant,
       asked_in: workspace.root().to_owned(),
       was_asked_beside: workspace.is_beside(),
+      given_at: millis(Timestamp::now()),
     };
     self.grants.send_modify(|grants| grants.push(kept));
+  }
+
+  /// Once somebody has gone back in the chat to before the yes.
+  pub(crate) fn forget_programs_allowed_since(&self, at: u64) {
+    self
+      .grants
+      .send_modify(|grants| grants.retain(|kept| !kept.grant.is_of_programs() || kept.given_at < at));
   }
 }

@@ -180,6 +180,7 @@ impl Session {
       text: parts.join("\n\n"),
       pictures: pictures.map(|&at| self.shown.taken[at].picture.image.clone()).collect(),
       failed,
+      by_esc: self.stopped == Some(Why::Esc),
       memory,
     }
   }

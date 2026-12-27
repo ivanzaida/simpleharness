@@ -82,6 +82,31 @@ pub enum Need {
     message: String,
     times: Times,
   },
+  /// A program of the person's computer. There is no offer beside it: a yes holds for the rest of the chat.
+  App {
+    /// What it calls itself.
+    name: String,
+    /// `None` if it is not signed.
+    maker: Option<String>,
+    /// Its file, or the ID of one from a package.
+    file: String,
+    far_reaching: Option<FarReaching>,
+    script: Part<String>,
+  },
+  /// In every program that is allowed in the chat. A yes holds as that to an app does.
+  MouseAndKeyboard {
+    script: Part<String>,
+  },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FarReaching {
+  Browser,
+  Editor,
+  Explorer,
+  /// Of Windows.
+  Settings,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -19,11 +19,12 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
-  Turns, Unsettled, served,
+  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, SIGHT_OF_OPENAI, Source, Standing, Steps,
+  ToolAccess, Turn, Turns, Unsettled, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
+use crate::hands::Largest;
 use crate::process::{self, Exit, Launch, Running};
 use crate::tools::{Image, ToolAnswer, ToolCall};
 use account::Login;
@@ -642,6 +643,11 @@ impl Agent for Codex {
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(self.sign_in_to_chatgpt())
+  }
+
+  /// Every model that Codex 0.180.0 lists sees. What it knows of each comes only with a turn.
+  fn sight(&self, _model: Option<&str>) -> Option<Largest> {
+    Some(SIGHT_OF_OPENAI)
   }
 
   fn takes_messages(&self) -> bool {

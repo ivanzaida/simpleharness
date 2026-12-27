@@ -3,12 +3,13 @@ pub mod cards;
 mod controls;
 mod installed;
 mod picture;
-mod signature;
+pub(crate) mod signature;
 pub mod text;
 mod tree;
 mod whose;
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use std::{iter, mem, thread};
@@ -66,6 +67,13 @@ const SAYS_WHICH_IT_IS: [&str; 11] = [
 const NAMED_AFTER_WHAT_IT_HOLDS: [&str; 2] = ["list item", "tree item"];
 const FILLED_IN: [&str; 4] = ["field", "combobox", "spinner", "slider"];
 const SAME_ALL_OVER: [&str; 7] = ["button", "checkbox", "radio button", "link", "tab", "menu item", "text"];
+
+pub(crate) fn at_original_path(path: &Path) -> bool {
+  use crate::tools::path::plain;
+  path
+    .canonicalize()
+    .is_ok_and(|real| Path::new(&plain(&real)) == Path::new(&plain(path)))
+}
 
 pub fn begin() -> Result<Box<dyn Look>, Trouble> {
   Ok(Box::new(Eyes::new(USUAL_LIMITS)?))
@@ -310,6 +318,30 @@ impl Look for Eyes {
     let (who, handle) = (&self.who, window.handle);
     self.numbers.has_written(who, handle, &now.tree, text, replaces_all);
     Ok(())
+  }
+
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)> {
+    let (handle, place) = match target {
+      Target::Control(number) => {
+        let known = self.numbers.find(&self.who, window.handle, number).ok()?;
+        let tree = &self.read.get(&window.handle)?.tree;
+        let node = &tree.nodes[known.find_in(tree)?];
+        (node.handle, middle(node.seen?))
+      }
+      Target::Point { at, seen } => {
+        let is_it = |(mark, then): &&(Mark, Moment)| *mark == seen && then.window == window.handle;
+        let (_, then) = self.marks.iter().find(is_it)?;
+        (window.handle, then.place(at)?)
+      }
+      // It moves with each key and each click, so where it was says little.
+      Target::Focus => return None,
+    };
+    let Area { x, y, .. } = place_in_sight(window.handle);
+    let at = Point {
+      x: x + place.x,
+      y: y + place.y,
+    };
+    Some((handle, at))
   }
 
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
