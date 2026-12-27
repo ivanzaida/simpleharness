@@ -22,12 +22,13 @@ static class Forms {
   static void Main(string[] at) {
     Application.EnableVisualStyles();
     var place = new Point(int.Parse(at[0]), -9000);
-    var form = new Quiet { Location = place, Size = new Size(500, 1200), Text = "forms" };
-    int y = 0;
+    // Windows limits the height to that of the monitor even when the form is off screen.
+    var form = new Quiet { Location = place, Size = new Size(560, 500), Text = "forms" };
+    int x = 0, y = 0;
     Action<string, Control> add = (name, control) => {
       control.Name = name;
       control.AccessibleName = name;
-      control.Location = new Point(0, y);
+      control.Location = new Point(x, y);
       y += control.Height + 6;
       form.Controls.Add(control);
       Say("handle " + name + " " + control.Handle.ToInt64());
@@ -77,6 +78,8 @@ static class Forms {
     panel.MouseWheel += (_, e) => Say("panel wheel " + e.Delta + " " + e.X + "," + e.Y);
     add("panel", panel);
 
+    x = 220;
+    y = 0;
     var slider = new TrackBar { Maximum = 10, Width = 200 };
     slider.ValueChanged += (_, e) => Say("slider=" + slider.Value);
     add("slider", slider);

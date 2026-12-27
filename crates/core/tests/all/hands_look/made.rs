@@ -386,16 +386,16 @@ $window.Text = 'People'; $window.ShowInTaskbar = $false; $window.StartPosition =
 $window.Left = 50; $window.Top = 50; $window.Width = 700; $window.Height = 500
 $menu = New-Object Windows.Forms.MenuStrip
 $file = $menu.Items.Add('&File')
-[void]$file.DropDownItems.Add('&Open...'); [void]$file.DropDownItems.Add('-'); [void]$file.DropDownItems.Add('E&xit')
+[void]$file.DropDownItems.Add('&Open...'); [void]$file.DropDownItems.Add('E&xit'); [void]$file.DropDownItems.Add('-')
 $window.Controls.Add($menu)
-$name = New-Object Windows.Forms.TextBox; $name.Name = 'name'; $name.Top = 40; $name.Text = 'Ada'
-$word = New-Object Windows.Forms.TextBox; $word.Top = 70; $word.Text = 'secret'; $word.UseSystemPasswordChar = $true
+$name = New-Object Windows.Forms.TextBox; $name.Name = 'name'; $name.Top = 95; $name.Text = 'Ada'
+$word = New-Object Windows.Forms.TextBox; $word.Top = 125; $word.Text = 'secret'; $word.UseSystemPasswordChar = $true
 $window.Controls.Add($name); $window.Controls.Add($word)
 $table = New-Object Windows.Forms.DataGridView
 $table.Top = 190; $table.Width = 500; $table.Height = 200; $table.ColumnCount = 2
 1..40 | ForEach-Object { [void]$table.Rows.Add("Person $_", $_) }
 $window.Controls.Add($table)
-$sort = New-Object Windows.Forms.Button; $sort.Text = 'Sort'; $sort.Top = 120
+$sort = New-Object Windows.Forms.Button; $sort.Text = 'Sort'; $sort.Top = 155
 $sort.Add_Click({ $table.Sort($table.Columns[0], 'Descending') })
 $window.Controls.Add($sort)
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 50

@@ -2249,6 +2249,7 @@ async fn practice_has_nothing_of_the_person() {
       ("HOME", below("")),
       ("APPDATA", below("AppData/Roaming")),
       ("LOCALAPPDATA", below("AppData/Local")),
+      ("PSModulePath", below("Documents/WindowsPowerShell/Modules")),
       ("CLAUDE_CONFIG_DIR", below(".claude")),
       ("CODEX_HOME", below(".codex")),
       ("SIMPLEHARNESS_DATA", below("AppData/Local/simpleharness")),
@@ -2293,6 +2294,7 @@ async fn practice_has_nothing_of_the_person() {
     ("USERPROFILE", ""),
     ("APPDATA", r"\AppData\Roaming"),
     ("LOCALAPPDATA", r"\AppData\Local"),
+    ("PSModulePath", r"\Documents\WindowsPowerShell\Modules"),
   ] {
     let line = format!("{name}={home}{below}");
     assert!(output.lines().any(|shown| shown == line), "{line} is not in {output}");

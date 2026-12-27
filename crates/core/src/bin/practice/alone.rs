@@ -54,4 +54,7 @@ pub fn forget_the_person(home: &Path) {
     // SAFETY: as above.
     unsafe { env::set_var(name, folder) };
   }
+  // If unset, Windows PowerShell searches even the person's modules and indexes them anew in every practice home.
+  // SAFETY: as above.
+  unsafe { env::set_var("PSModulePath", home.join(r"Documents\WindowsPowerShell\Modules")) };
 }
