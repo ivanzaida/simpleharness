@@ -179,6 +179,7 @@
       "other": "{{count}} passed"
     },
     "in_worktree": "in a worktree",
+    "not_allowed_for_agents": "not allowed for agents",
     "only_reads": "only reads",
     "waits_for_place": "starts when another is done"
   },

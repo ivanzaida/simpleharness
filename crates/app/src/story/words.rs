@@ -89,6 +89,7 @@ impl Outcome {
     match self {
       Self::AtSite(site) => site.as_str().into(),
       Self::Denied => words.t("steps.result.denied"),
+      Self::NotAllowed => words.t("steps.result.not_allowed_for_agents"),
       Self::Failed => words.t("steps.result.failed"),
       Self::Stopped => words.t("steps.result.stopped"),
       Self::BrokeOff => words.t("steps.result.broke_off"),

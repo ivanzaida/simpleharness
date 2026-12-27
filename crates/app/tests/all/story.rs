@@ -18,6 +18,7 @@ use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
+use simpleharness_link::tools::Became as ProgramBecame;
 use simpleharness_link::turn::{
   Ended, Failure, FailureKind, Helped, HelperNews, Step, SumsUp, ToolAnswer, ToolCall, Usage,
 };
@@ -2510,6 +2511,7 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
       })
       .collect(),
     asks: None,
+    opens_on_picture: false,
   };
   let mut chat = begun();
   chat.calls("a", "browser", json!({"code": code}));
@@ -2560,6 +2562,105 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
   );
   let back = ToolAnswer::failed(format!("{shown}\n\n{ended}"));
   assert_eq!(step.opens, opens(Some(back), &[]));
+}
+
+#[test]
+fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used() {
+  let code = "const win = computer.open(\"Parcel List\").window();\nshow(win.look());";
+  let mut before = begun();
+  before.program("a", "Parcel List", ProgramBecame::Used);
+  before.calls("a", "computer", json!({"code": code}));
+  assert_eq!(after_the_byline(&before), ["running: Using Parcel List"]);
+
+  let mut with_helper = begun();
+  hands(&mut with_helper, 1, "d", "docs");
+  with_helper.calls("d", "delegate", json!({"agent": "DeepSeek", "task": "Do it"}));
+  with_helper.as_helper(1, |chat| {
+    chat.calls("h", "computer", json!({"code": code}));
+    chat.program("h", "Parcel List", ProgramBecame::Used);
+  });
+  let lines = read(&told(&with_helper).helpers[0].lines);
+  assert!(lines.iter().any(|line| line.contains("Using Parcel List")), "{lines:?}");
+
+  let mut chat = begun();
+  chat.calls("a", "computer", json!({"code": code}));
+  assert_eq!(after_the_byline(&chat), ["running: Using `computer`"]);
+
+  chat.program("a", "Parcel List", ProgramBecame::Used);
+  assert_eq!(after_the_byline(&chat), ["running: Using Parcel List"]);
+  chat.program("a", "Paint", ProgramBecame::Used);
+  chat.program("a", "Paint", ProgramBecame::Used);
+  assert_eq!(after_the_byline(&chat), ["running: Using Parcel List, Paint"]);
+
+  chat.wait(4);
+  let shown = "{\"changed\": true}";
+  let from = "the programs on this PC, with what this tool says about them,";
+  let answer = framed(from, shown);
+  chat.step(Step::ToolResult {
+    id: "a".to_owned(),
+    answer: ToolAnswer {
+      images: vec![picture()],
+      ..ToolAnswer::ok(answer)
+    },
+  });
+  let step = last_step(&chat);
+  assert_eq!(step_says(&step), "Used Parcel List, Paint (4 s)");
+  let Opens::Used {
+    script,
+    back,
+    pictures,
+    opens_on_picture,
+    ..
+  } = &step.opens
+  else {
+    panic!("{:?}", step.opens);
+  };
+  assert_eq!(&**script, code);
+  assert_eq!(back.as_ref().unwrap().text, shown);
+  assert_eq!(pictures.len(), 1);
+  assert!(opens_on_picture);
+
+  let mut denied = begun();
+  denied.calls("a", "computer", json!({"code": code}));
+  denied.program("a", "Explorer", ProgramBecame::Denied);
+  let shown = last_step(&denied);
+  assert_eq!(step_says(&shown), "Use Explorer (denied)");
+  assert_eq!(shown.state, State::Done { after: None });
+  assert!(matches!(shown.opens, Opens::Used { .. }), "its script can be opened");
+
+  let mut never = begun();
+  never.calls("a", "computer", json!({"code": code}));
+  never.program("a", "1Password", ProgramBecame::NeverAllowed);
+  never.fails("a", "1Password cannot be used.");
+  let shown = last_step(&never);
+  assert_eq!(step_says(&shown), "Use 1Password (not allowed for agents)");
+  assert_eq!(shown.state, State::Done { after: None });
+
+  let mut both = begun();
+  both.calls("a", "computer", json!({"code": code}));
+  both.program("a", "Parcel List", ProgramBecame::Used);
+  both.program("a", "Explorer", ProgramBecame::Denied);
+  both.gives("a", "");
+  let shown = last_step(&both);
+  assert!(
+    shown
+      .did
+      .says(words(), clock())
+      .1
+      .iter()
+      .any(|word| *word == Word::Plain("Parcel List".to_owned()))
+  );
+  assert!(
+    step_says(&shown).starts_with("Used Parcel List (denied"),
+    "{}",
+    step_says(&shown)
+  );
+
+  let mut stopped = begun();
+  stopped.calls("a", "computer", json!({"code": code}));
+  stopped.program("a", "Parcel List", ProgramBecame::Used);
+  stopped.ends(Ended::Stopped);
+  assert_eq!(after_the_byline(&stopped)[0], "stopped: Used Parcel List (stopped)");
 }
 
 #[test]

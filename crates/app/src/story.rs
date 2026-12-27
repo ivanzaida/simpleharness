@@ -193,6 +193,7 @@ pub struct Goes {
 pub enum Outcome {
   AtSite(String),
   Denied,
+  NotAllowed,
   Failed,
   Stopped,
   BrokeOff,
@@ -224,6 +225,7 @@ pub enum Opens {
     back: Option<Arc<ToolAnswer>>,
     pictures: Arc<[Picture]>,
     asks: Option<InBrowser>,
+    opens_on_picture: bool,
   },
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),

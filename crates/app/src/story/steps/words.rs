@@ -239,6 +239,10 @@ fn says(call: &Call, is_done: bool) -> Says {
         key: "steps.what.browser",
       },
     )]),
+    "computer" => match call.programs.target() {
+      Some(names) => USE.with([("tool", Word::Plain(one_line(&names)))]),
+      None => USE.with([("tool", used(call, "computer"))]),
+    },
     "list_mcp_resources" => {
       let all = Word::Text {
         key: "steps.what.all_servers",
