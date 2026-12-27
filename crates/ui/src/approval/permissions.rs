@@ -11,7 +11,7 @@ use simpleharness_link::scripts::{Count, Only, Since, Want};
 use super::{ALL, Approval, Asking, MARK, from_the_left, leads};
 use crate::controls::focus;
 use crate::i18n::Words;
-use crate::rows::changed;
+use crate::rows::{changed, cut};
 use crate::theme::{Shade, Space, Type, height};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +54,11 @@ impl Permissions {
     }
   }
 
+  fn verb(&self, words: &Words, want: &Want, normal: &str, added: &str) -> Arc<str> {
+    let new = self.since.as_ref().is_some_and(|s| s.new.contains(want));
+    words.t(if new { added } else { normal })
+  }
+
   fn detail(&self, words: &Words, want: &Want, shade: Shade) -> Row {
     let code = |name: &str| {
       Text::new(&from_the_left(name))
@@ -72,7 +77,12 @@ impl Permissions {
           .width(ALL)
           .child(code(&format!("{} …", program.command)))
           .with_children(only.map(|key| label(&words.t(key), Shade::Soft)));
-        line(&words.t("approval.run"), body)
+        let verb = if program.only.is_none() {
+          self.verb(words, want, "approval.run", "approval.new_run")
+        } else {
+          words.t("approval.run")
+        };
+        line(&verb, body)
       }
       Want::Read(files) | Want::Change(files) => {
         let verb = if matches!(want, Want::Read(_)) {
@@ -111,18 +121,26 @@ impl Permissions {
       .filter(|w| matches!(w, Want::Run(_)))
       .count();
     let mut warned = false;
-    for want in self.wants.iter().filter(danger) {
+    let mut harmful = self.wants.iter().filter(danger).collect::<Vec<_>>();
+    harmful.sort_by_key(|want| !matches!(want, Want::Run(_)));
+    for want in harmful {
       let orange = Shade::Attention;
       match want {
         Want::Run(program) => {
           if !warned {
-            let name = if runs == 1 && program.command.chars().count() <= 24 {
+            let short = runs == 1 && program.command.chars().count() <= 24;
+            let verb = if short {
+              self.verb(words, want, "approval.run", "approval.new_run")
+            } else {
+              words.t("approval.run")
+            };
+            let name = if short {
               format!("{} …", from_the_left(&program.command))
             } else {
               words.t_count("approval.many", runs).to_string()
             };
             fixed = fixed.child(line(
-              &words.t("approval.run"),
+              &verb,
               Column::new()
                 .child(label(&name, orange))
                 .child(label(&words.t("approval.any"), orange)),
@@ -130,34 +148,40 @@ impl Permissions {
             warned = true;
           }
           if runs > 1 || program.command.chars().count() > 24 {
-            body = body.child(self.detail(words, want, Shade::Text));
+            body = body.child(self.detail(words, want, orange));
           }
         }
         Want::Change(_) => fixed = fixed.child(line(&words.t("approval.change"), label(&self.every(words), orange))),
+        Want::TellAgent => {
+          fixed = fixed.child(line(
+            &self.verb(words, want, "approval.tell", "approval.new_tell"),
+            label(&words.t("approval.agent"), orange),
+          ))
+        }
         _ => fixed = fixed.child(self.detail(words, want, orange)),
       }
     }
     if let Some(since) = &self.since {
-      if since.new.is_empty() && since.gone.is_empty() {
-        body = body.child(label(&words.t("approval.same"), Shade::Soft));
-      }
-      if !since.new.is_empty() {
+      let mut extra = since
+        .new
+        .iter()
+        .filter(|want| !danger(want) || matches!(want, Want::Change(_)))
+        .peekable();
+      if extra.peek().is_some() {
         body = body.child(label(&words.t("approval.new"), Shade::Soft));
-        for new in &since.new {
+        for new in extra {
           body = body.child(self.detail(words, new, Shade::Text));
         }
-        body = body.child(label(&words.t("approval.all_permissions"), Shade::Soft));
       }
-    }
-    for want in self.wants.iter().filter(|w| !danger(w) || matches!(w, Want::Change(_))) {
-      body = body.child(self.detail(words, want, Shade::Text));
-    }
-    if let Some(since) = &self.since
-      && !since.gone.is_empty()
-    {
-      body = body.child(label(&words.t("approval.gone"), Shade::Soft));
-      for gone in &since.gone {
-        body = body.child(self.detail(words, gone, Shade::Soft));
+      if !since.gone.is_empty() {
+        body = body.child(label(&words.t("approval.gone"), Shade::Soft));
+        for gone in &since.gone {
+          body = body.child(self.detail(words, gone, Shade::Soft));
+        }
+      }
+    } else {
+      for want in self.wants.iter().filter(|w| !danger(w) || matches!(w, Want::Change(_))) {
+        body = body.child(self.detail(words, want, Shade::Text));
       }
     }
     (fixed, body)
@@ -186,7 +210,12 @@ impl Asking {
       .min_height(height::ROW)
       .padding_horizontal(Space::Sm)
       .align_items(Alignment::Center)
-      .child(label(&from_the_left(who), Shade::Text).flex_shrink(1.0))
+      .child(
+        Row::new()
+          .min_width(0.0)
+          .flex_shrink(1.0)
+          .child(cut(&from_the_left(who), Type::Label)),
+      )
       .child(label(&words.t(title), Shade::Soft).flex_shrink(1.0))
       .spacing(Space::Sm);
     let top = top.wrap().flex_shrink(0.0).child(heading).child(side);
@@ -204,8 +233,10 @@ impl Asking {
       .child(Element::from(link).id(approval.part("link-0")))
       .with_children(p.lines.map(changed));
     let note = match p.mode {
+      _ if p.since.as_ref().is_some_and(|s| s.new.is_empty() && s.gone.is_empty()) => "approval.same",
+      _ if p.since.is_some() => "approval.still",
       _ if p.wants.is_empty() => "approval.nothing_else",
-      _ if p.since.is_some() || p.mode == Mode::Autopilot => "approval.protected",
+      Mode::Autopilot => "approval.protected",
       Mode::Read => "approval.reading",
       _ => "approval.workspace",
     };

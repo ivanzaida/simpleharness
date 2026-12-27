@@ -770,19 +770,20 @@ impl Asking {
         guard.press(press);
       }
     };
-    let once = item(&words.t("approval.allow_once"))
-      .shortcut(&words.t("keys.ctrl_enter"))
-      .id(approval.part("once"))
-      .on_select(presses(Press::Allow));
+    let once = || {
+      item(&words.t("approval.allow_once"))
+        .shortcut(&words.t("keys.ctrl_enter"))
+        .id(approval.part("once"))
+        .on_select(presses(Press::Allow))
+    };
     let mut menu = menu::menu(&self.menu)
       .id(approval.part("menu"))
       .width(MENU)
       .grows()
       .placement(Placement::TopEnd)
       .offset(Space::Xxs.px(), OVER_THE_BUTTONS);
-    let mut once = Some(once);
     if approval.permissions.is_none() {
-      menu = menu.item(once.take().expect("first item"));
+      menu = menu.item(once());
     }
     for (at, offer) in approval.offers.iter().enumerate() {
       let (once, this) = (presses(Press::Allow), presses(Press::Offer(at)));
@@ -802,8 +803,8 @@ impl Asking {
         menu = menu.child(note(says));
       }
     }
-    if let Some(once) = once {
-      menu = menu.item(once);
+    if approval.permissions.is_some() {
+      menu = menu.item(once());
     }
     menu
   }

@@ -71,12 +71,19 @@ fn request(since: Option<Since>) -> ToRun {
 #[test]
 fn script_menu_picks_the_script_by_file_and_leaves_its_hint_out_of_the_message() {
   let stage = stage();
+  stage.change(|world| {
+    world
+      .offered
+      .insert(0, scene::skill("tidy", "Your skill", Whose::Person))
+  });
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.click("message-text");
   screen.write("/tid");
   screen.settle();
-  assert!(screen.text("message-commands-0").contains(SPOOF));
+  assert!(screen.text("message-commands-0").contains("Your skill"));
+  assert!(screen.text("message-commands-1").contains(SPOOF));
+  screen.key("Down");
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.text("message-command-hint"), "a version");
@@ -186,6 +193,8 @@ fn script_code_and_changes_are_beside_the_chat_and_a_click_remembers() {
     screen.open(CSV);
     let number = ask(&mut screen, Question::ToRun(request(since.clone())));
     assert!(!screen.text("approval").contains(SPOOF));
+    assert!(screen.is_there("message-send"));
+    assert!(!screen.text("message").contains("Codex waits"));
     if since.is_some() {
       assert!(screen.text("approval").contains("has changed"));
     }
@@ -348,4 +357,68 @@ fn script_settings_create_open_and_take_back_in_the_right_folder() {
       1
     );
   }
+}
+
+#[test]
+fn script_can_be_denied_even_without_permissions_and_marks_the_chat() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let mut run = request(None);
+  run.wants.clear();
+  let mut owner = who("/tidy");
+  owner.script = Some(Script {
+    whose: Whose::Person,
+    ..script()
+  });
+  stage.chat(CSV, |chat| chat.asks(owner, Question::ToRun(run)));
+  screen.settle();
+  screen.wait(Duration::from_millis(600));
+  assert_eq!(
+    crate::sidebar::mark(&mut screen, &format!("chat-{CSV}")),
+    Some(simpleharness_ui::rows::Mark::Needs)
+  );
+  assert!(screen.text("approval").contains("Your own /tidy"));
+  assert!(screen.text("approval-allow").contains("until it wants more"));
+  screen.click("approval-deny");
+  screen.settle();
+  assert_eq!(answers(&stage), [Reply::ToRun(Allows::No)]);
+}
+
+#[test]
+fn script_drafts_remain_unsent_and_preserve_what_is_written() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.click("message-text");
+  screen.write("mine");
+  screen.settle();
+  let fill = |what| simpleharness_link::messages::News::FromScript {
+    chat: CSV,
+    script: script(),
+    what,
+  };
+  stage.tells(&fill(ForWindow::Fill("from tidy".into())));
+  screen.until("draft", |s| s.value("message-text") == "from tidy\n\nmine");
+  stage.tells(&fill(ForWindow::OpenChat {
+    project: FERRY_TIMES.into(),
+    text: "another".into(),
+  }));
+  screen.until("new draft", |s| s.value("message-text") == "another");
+  assert!(
+    stage
+      .asked(|ask| matches!(ask, Ask::Say { .. }).then_some(()))
+      .is_empty()
+  );
+}
+
+#[test]
+fn script_empty_settings_name_the_directory() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.desk.places.go(Place::Settings(Page::General));
+  screen.until("where commands belong", |s| {
+    s.is_there("commands") && s.text("commands").contains(".simpleharness")
+  });
+  assert!(screen.is_there("new-command"));
 }

@@ -148,7 +148,7 @@ impl Component for MessageBox {
       sees_no_pictures: !pictures.is_empty() && state != State::NotYet && self.sees_no_pictures(),
       pictures,
       state,
-      agent_works: works,
+      agent_works: works && !permission,
       focus: self.desk.places.message_box().clone(),
       names_files: chat.project.with(Option::is_some),
       names: self.naming.names.clone(),
@@ -211,6 +211,19 @@ impl MessageBox {
     }
     let asked = first(&chat.asked.get());
     let waits = match &asked {
+      Some(asked) if asked.who.script.is_some() => {
+        if let Question::ToRun(_) = asked.question {
+          let run = asked.who.script.as_ref().map(|s| s.run);
+          let text = chat.lines.with_untracked(|lines| {
+            lines.iter().rev().find_map(|line| match &line.says {
+              Says::Script(start) if Some(start.script.run) == run => Some(start.text.as_str().into()),
+              _ => None,
+            })
+          });
+          return text.unwrap_or_else(|| asked.who.agent.as_str().into());
+        }
+        return words.t_args("message_box.waits", [("agent", &asked.who.agent)]);
+      }
       Some(asked) => match (&asked.question, name_of(chat, &asked.who)) {
         (_, Some(helper)) => return words.t_args("message_box.waits", [("agent", written_out(&helper))]),
         (Question::Choices(_) | Question::OfScript(_), None) => return words.t("message_box.answer_above"),

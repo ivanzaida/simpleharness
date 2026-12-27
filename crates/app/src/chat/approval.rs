@@ -146,7 +146,11 @@ impl Component for ApprovalRow {
           wants: run.wants.clone(),
           since: run.since.clone(),
           lines,
-          code: run.code.iter().map(|c| c.path.as_str()).collect::<Vec<_>>().join(", "),
+          code: if run.code.is_empty() {
+            run.file.clone()
+          } else {
+            run.code.iter().map(|c| c.path.as_str()).collect::<Vec<_>>().join(", ")
+          },
         };
         (
           Some(permissions),

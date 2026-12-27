@@ -53,8 +53,7 @@
   "code": "Code",
   "new": "New",
   "gone": "No longer requested",
-  "same": "It wants the same as before.",
-  "still": "It may still do what you allowed before, and nothing else that it does not name here.",
+  "same": "It wants the same as before. Files with keys, and files that run by themselves, still ask each time.",
   "nothing_else": "It can show messages, ask questions and put text in your message box.",
   "any": "It can do anything that you can",
   "many": {
@@ -84,5 +83,7 @@
   "protected": "Files with keys, and files that run by themselves, still ask each time.",
   "workspace": "In Workspace write it still asks before it changes or runs something.",
   "reading": "In Read only it still asks before it changes or runs something.",
-  "all_permissions": "All permissions"
+  "still": "It may still do what you allowed before, except for permissions it no longer requests.",
+  "new_run": "New, run",
+  "new_tell": "New, tell"
 }

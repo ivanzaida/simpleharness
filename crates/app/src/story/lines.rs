@@ -199,6 +199,15 @@ impl Chat {
       News::Withdrawn(question) => self.answered(*question, at, None),
       _ => {}
     }
+    if let News::Changed { call, files } = &event.news
+      && let Some(run) = files
+        .first()
+        .and_then(|file| file.who.script.as_ref())
+        .and_then(|s| self.scripts.get_mut(&s.run))
+    {
+      run.steps.changed(number, call, files);
+      return;
+    }
     let Some(lane) = self.lane(helper) else {
       return;
     };
@@ -324,18 +333,7 @@ impl Chat {
         None => self.lane.ends(number, at, how, true),
       },
       News::Changed { call, files } => {
-        if let Some(run) = files
-          .first()
-          .and_then(|f| f.who.script.as_ref())
-          .and_then(|s| self.scripts.get_mut(&s.run))
-        {
-          run.steps.changed(number, call, files);
-          return;
-        }
-        self
-          .lane(helper)
-          .expect("the lane that received this change")
-          .changed(number, call, files);
+        lane.changed(number, call, files);
         if let Some(helping) = helper.and_then(|helper| self.helpers.get_mut(&helper)) {
           helping.changed(files);
           self.lane.hands(helping.now());

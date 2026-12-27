@@ -141,3 +141,38 @@ fn whole_takes_the_words_of_a_message_into_a_new_chat() {
     window.awaits("three new tests");
   });
 }
+
+#[test]
+fn whole_asks_before_a_script_runs_and_again_after_its_code_changes() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let folder = computer.project().join(".simpleharness/commands");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("welcome-aboard.js");
+    let code = r#"import { show, you } from "app";
+export const manifest = { api: 1, description: "Allowed by simpleharness" };
+export default async function () {
+  const name = await you.choose("Who is on board?", ["Pat", "Kim"]);
+  show("Welcome " + name);
+}"#;
+    fs::write(&file, code).unwrap();
+    let mut window = Window::open(&computer, hands);
+    looks_for(&mut window, "welcome-aboard", &["Allowed by simpleharness"]);
+    window.key("Enter");
+    window.reads("approval");
+    assert!(!window.text("approval").contains("Allowed by simpleharness"));
+    assert!(!window.is_there("question"));
+    window.press("approval-allow");
+    window.awaits_in("question", "/welcome-aboard");
+    window.chooses_in_a_group("question-choice-", "Down", "question-choice-1");
+    window.press("question-answer");
+    window.awaits("Welcome Kim");
+    window.awaits_the_end();
+    fs::write(&file, code.replace("Welcome", "Hello")).unwrap();
+    window.says("/welcome-aboard again");
+    window.awaits_in("approval", "has changed");
+    window.denies();
+    window.awaits("denied");
+    window.awaits_the_end();
+  });
+}
