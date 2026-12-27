@@ -10,13 +10,10 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::question::{Choice, ChoiceOption, Picked};
 use simpleharness_ui::controls::{focus, quiet};
-use simpleharness_ui::i18n::Words;
+use simpleharness_ui::answers::Answers;
 use simpleharness_ui::keys::{self, Listening};
-use simpleharness_ui::question::{Answer, End, Press, Question, Round, answers};
-use simpleharness_ui::step::{Opens, State, Word, step};
+use simpleharness_ui::question::{Answer, End, Press, Question, Round};
 use simpleharness_ui::theme::{Radius, Space};
-
-use crate::show::keeps;
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const SECOND: Duration = Duration::from_secs(1);
@@ -68,35 +65,17 @@ pub(super) fn questions() -> [Choice; 3] {
 enum Stage {
   Asks,
   Sends(Vec<Picked>),
-  Over(Asked),
+  Over { answers: Arc<[Answer]>, closed: bool },
 }
 
-#[derive(Clone, PartialEq)]
-struct Asked {
-  answers: Arc<[Answer]>,
-  is_closed: bool,
-  is_open: bool,
-}
-
-impl Asked {
-  fn answered(picked: &[Picked]) -> Self {
-    let answers = questions().into_iter().zip(picked);
-    Self {
-      answers: answers
-        .map(|(asked, picked)| Answer::of(&asked.question, picked))
-        .collect(),
-      is_closed: false,
-      is_open: true,
-    }
-  }
-
-  fn closed() -> Self {
-    let nothing = questions().map(|_| Picked::default());
-    Self {
-      is_closed: true,
-      is_open: false,
-      ..Self::answered(&nothing)
-    }
+impl Stage {
+  fn over(picked: Option<&[Picked]>) -> Self {
+    let nothing = Picked::default();
+    let answers = questions().into_iter().enumerate().map(|(at, asked)| {
+      let chosen = picked.and_then(|all| all.get(at)).unwrap_or(&nothing);
+      Answer::for_card(&asked.question, chosen)
+    });
+    Self::Over { answers: answers.collect(), closed: picked.is_none() }
   }
 }
 
@@ -140,7 +119,7 @@ impl Component for ToTry {
       let (stage, focus) = (stage.clone(), focus.clone());
       ctx.create_timeout(SECOND, move || {
         if let Stage::Sends(picked) = stage.get_untracked() {
-          stage.set(Stage::Over(Asked::answered(&picked)));
+          stage.set(Stage::over(Some(&picked)));
           focus.goes_to(&focus.again);
         }
       })
@@ -160,7 +139,7 @@ impl Component for ToTry {
             arrives.restart();
           }
           Some(End::Closed) => {
-            stage.set(Stage::Over(Asked::closed()));
+            stage.set(Stage::over(None));
             focus.goes_to(&focus.again);
           }
           None => {}
@@ -170,7 +149,7 @@ impl Component for ToTry {
     let answers = {
       let (stage, on_press) = (stage.clone(), on_press.clone());
       keys::on_page(ctx, "Ctrl+Enter", move || {
-        let is_there = stage.with_untracked(|stage| !matches!(stage, Stage::Over(_)));
+        let is_there = stage.with_untracked(|stage| !matches!(stage, Stage::Over { .. }));
         if is_there {
           on_press(Press::Answer);
         }
@@ -196,7 +175,7 @@ impl Component for ToTry {
       .rounded(Radius::Xl)
       .focus_visible(|style| style.outline(focus()));
     let stage = self.stage.get();
-    if let Stage::Over(asked) = stage {
+    if let Stage::Over { answers, closed } = stage {
       let (round, stage, focus) = (self.round.clone(), self.stage.clone(), self.focus.clone());
       let again = quiet("Ask again")
         .id("ask-again")
@@ -206,7 +185,7 @@ impl Component for ToTry {
           stage.set(Stage::Asks);
           focus.goes_to(&focus.begins);
         });
-      return place.child(keeps(asked, line)).child(again);
+      return place.child(Answers { id: "to-try-asked".into(), answers, closed }).child(again);
     }
     place.child(Question {
       is_busy: stage != Stage::Asks,
@@ -215,25 +194,5 @@ impl Component for ToTry {
         .round
         .with(|round| round.question("to-try", "Codex", self.on_press.clone()))
     })
-  }
-}
-
-fn line(ctx: &mut Ctx, asked: &Signal<Asked>) -> Element {
-  let folds = {
-    let asked = asked.clone();
-    Arc::new(move || asked.update(|asked| asked.is_open = !asked.is_open))
-  };
-  let Asked {
-    answers: said,
-    is_closed,
-    is_open,
-  } = asked.get();
-  let line = step("to-try-asked", State::Done { after: None }, "Asked")
-    .about([Word::Plain("3 questions".to_owned())])
-    .result(is_closed.then(|| "closed without an answer".to_owned()))
-    .opens(Opens::Below { is_open }, folds);
-  match is_open {
-    true => line.below(answers(&Words::of(ctx), &said)).into(),
-    false => line.into(),
   }
 }

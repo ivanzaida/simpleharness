@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use simpleharness_core::question::{Asked, Choice, ChoiceOption, Picked, Question, Questions};
 use simpleharness_core::tools::Toolbox;
 use simpleharness_core::tools::ask_user::AskUser;
+use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::update_plan::UpdatePlan;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -13,6 +14,16 @@ use tokio::time::timeout;
 use crate::support::project::{Project, call, refused, succeeds};
 
 const LONG_ENOUGH: Duration = Duration::from_secs(20);
+
+#[test]
+fn ask_user_tells_the_model_where_to_put_context() {
+  let tool = AskUser::new(Questions::new().0).definition();
+  assert!(tool.description.contains("one short sentence"));
+  assert!(tool.description.contains("preceding message"));
+  assert!(tool.description.contains("option's description"));
+  let question = &tool.parameters["properties"]["questions"]["items"]["properties"]["question"];
+  assert!(question["description"].as_str().unwrap().contains("2000"));
+}
 
 fn project() -> (Project, mpsc::Receiver<Question>) {
   let (questions, asked) = Questions::new();
