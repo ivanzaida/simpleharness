@@ -46,7 +46,10 @@ struct Using {
 
 impl Using {
   async fn new(mode: Mode) -> Self {
-    let office = Office::new(&[]).await;
+    Self::with_office(Office::new(&[]).await, mode).await
+  }
+
+  async fn with_office(office: Office, mode: Mode) -> Self {
     office.change(Change::Programs(true)).await;
     let room = office.room(mode).await;
     Self {
@@ -190,6 +193,34 @@ async fn room_asks_once_for_a_program_and_once_for_the_mouse() {
     ];
     assert_eq!(decided.take(5).collect::<Vec<_>>(), expected);
   }
+}
+
+#[tokio::test]
+async fn room_checks_an_unsigned_program_after_approval_and_between_calls() {
+  const OPEN: &str = "show(computer.open('Unsigned').window().title)";
+  let mut using = Using::with_office(Office::with_unsigned_app().await, Mode::Write).await;
+  let file = using.office.path("app/Unsigned.exe");
+  using.begins(CLAUDE, "Open.", &[OPEN]).await;
+  let (number, approval) = using.screen.approval().await;
+  assert!(matches!(&approval.needs[..], [Need::App { maker: None, .. }]));
+  fs::write(&file, "other").unwrap();
+  using.room.answer(number, Reply::Decision(Decision::Allow {offer: None})).await.unwrap();
+  assert!(programs(&using.done().await).iter().all(|entry| entry.3 == Became::NeverAllowed));
+  refused(using.heard().remove(0), "program changed");
+  assert!(using.office.log(using.room.chat().id()).iter().all(|record| record.actions.is_empty()));
+
+  using.begins(CLAUDE, "Again.", &[OPEN, OPEN]).await;
+  using.allows().await;
+  using.done().await;
+  using.all_went_well();
+  fs::write(&file, "third").unwrap();
+  using.begins(CLAUDE, "Once more.", &[OPEN]).await;
+  let (number, _) = using.screen.approval().await;
+  fs::copy(r"C:\Windows\System32\cmd.exe", &file).unwrap();
+  using.room.answer(number, Reply::Decision(Decision::Allow {offer: None})).await.unwrap();
+  let seen = using.done().await;
+  assert_eq!(programs(&seen)[0].3, Became::NeverAllowed);
+  assert!(using.heard()[0].failed);
 }
 
 #[tokio::test]

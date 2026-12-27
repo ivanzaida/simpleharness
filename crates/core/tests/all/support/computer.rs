@@ -232,6 +232,7 @@ impl Bench {
     let chats = Arc::new(Chats::open(store).await.unwrap());
     let drawn = Drawn::in_folder(folder.path());
     let means = Means {
+      simulated_apps: hands.program == env::current_exe().unwrap(),
       hands,
       screen: drawn.start(),
       pace,

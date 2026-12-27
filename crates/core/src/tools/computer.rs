@@ -63,6 +63,7 @@ impl Start {
 
 pub struct Means {
   pub hands: Start,
+  pub simulated_apps: bool,
   pub screen: Start,
   pub pace: Pace,
   /// An agent waits so long for the mouse of another one, or for another one of its chat.
@@ -73,6 +74,7 @@ pub struct Means {
 impl Default for Means {
   fn default() -> Self {
     Self {
+      simulated_apps: false,
       hands: Start::beside_this_one("simpleharness-hands.exe"),
       screen: Start {
         arguments: vec![ARGUMENT.into()],
@@ -137,6 +139,7 @@ pub enum Form {
 /// What all chats of a runner share: there is one screen, and one mouse.
 pub struct Computer {
   hands: Start,
+  simulated_apps: bool,
   on_screen: Arc<OnScreen>,
   mouse: Arc<Mouse>,
   patience: Duration,
@@ -153,6 +156,7 @@ impl Computer {
   ) -> (Arc<Self>, mpsc::UnboundedReceiver<Stopped>) {
     let Means {
       hands,
+      simulated_apps,
       screen,
       pace,
       patience,
@@ -161,6 +165,7 @@ impl Computer {
     let (on_screen, stopped) = OnScreen::begin(chats, settings.clone(), screen, pace);
     let computer = Self {
       hands,
+      simulated_apps,
       on_screen,
       mouse: Arc::default(),
       patience,

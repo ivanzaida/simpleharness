@@ -1,6 +1,11 @@
+use std::fs::File;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use sha2::{Digest, Sha256};
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use simpleharness_link::approval::FarReaching;
 use simpleharness_link::on_screen::Act;
 use simpleharness_link::tools::{Became, OfProgram};
@@ -10,7 +15,9 @@ use super::mouse::Held;
 use super::refused::{always_refused, far_reaching};
 use super::{Computer, app};
 use crate::conversation::Programs;
-use crate::hands::{App, Wish};
+use crate::hands::{App, Program, Wish};
+use crate::hands::look::signature;
+use crate::tools::path::plain;
 use crate::tools::approval::{Need, name_of};
 use crate::tools::door::Asks;
 use crate::work::on_screen::Showing;
@@ -25,6 +32,8 @@ pub struct Permit {
   answers: Mutex<Vec<(Asked, Result<(), String>)>>,
   told: Mutex<Vec<(String, Became)>>,
   mouse: Mutex<Option<Held>>,
+  // Deny writes and replacement from the last check through launch and use.
+  files: Mutex<Vec<File>>,
   gave_the_mouse_back: AtomicBool,
 }
 
@@ -38,6 +47,38 @@ fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
   what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+struct Checked {
+  file: Option<File>,
+  digest: Option<[u8; 32]>,
+  warning: Option<FarReaching>,
+}
+
+const CHANGED: &str = "The program changed or could not be verified. Open it again to ask for the current program.";
+
+async fn check(app: &App, simulated: bool) -> Result<Checked, String> {
+  let app = app.clone();
+  spawn_blocking(move || {
+    let mut file = None;
+    let mut digest = None;
+    if !simulated && let Program::File(name) = &app.program {
+      let path = Path::new(name);
+      let mut opened = File::options().read(true).share_mode(FILE_SHARE_READ).open(path).map_err(|_| CHANGED)?;
+      let real = path.canonicalize().map_err(|_| CHANGED)?;
+      if plain(&real) != plain(path) || signature::of_file(path) != app.signer {
+        return Err(CHANGED.into());
+      }
+      let mut hash = Sha256::new();
+      std::io::copy(&mut opened, &mut hash).map_err(|_| CHANGED)?;
+      digest = Some(hash.finalize().into());
+      file = Some(opened);
+    }
+    if let Some(why) = always_refused(&app) {
+      return Err(why);
+    }
+    Ok(Checked { file, digest, warning: far_reaching(&app) })
+  }).await.map_err(|_| CHANGED)?
+}
+
 impl Permit {
   pub fn new(computer: Arc<Computer>, programs: Programs, showing: Showing, asks: Asks, script: String) -> Self {
     Self {
@@ -49,6 +90,7 @@ impl Permit {
       answers: Mutex::default(),
       told: Mutex::default(),
       mouse: Mutex::default(),
+      files: Mutex::default(),
       gave_the_mouse_back: AtomicBool::new(false),
     }
   }
@@ -82,21 +124,24 @@ impl Permit {
     if let Some(answer) = self.answered(&asked) {
       return answer;
     }
-    let looked_at = app.clone();
-    let kind = spawn_blocking(move || (always_refused(&looked_at), far_reaching(&looked_at))).await;
-    let far_reaching = match kind {
-      Ok((None, far_reaching)) => far_reaching,
-      Ok((Some(why), _)) => {
-        self.becomes(app, Became::NeverAllowed);
-        return Err(why);
-      }
-      Err(_) => return Err("What kind of app this is could not be found out, so it cannot be used.".into()),
-    };
-    let answer = self.ask_for(&Wish::App(app.clone()), far_reaching).await;
+    let simulated = self.computer.simulated_apps;
+    let refused = || self.becomes(app, Became::NeverAllowed);
+    let Checked { digest, warning, file } = check(app, simulated).await.inspect_err(|_| refused())?;
+    drop(file);
+    let answer = self.ask_for(&Wish::App(app.clone()), warning, digest).await;
     if answer.is_err() {
       self.becomes(app, Became::Denied);
+      return self.keep(asked, answer);
     }
-    self.keep(asked, answer)
+    if digest.is_some() {
+      let now = check(app, simulated).await.inspect_err(|_| refused())?;
+      if now.digest != digest || now.warning != warning {
+        refused();
+        return self.keep(asked, Err(CHANGED.into()));
+      }
+      locked(&self.files).extend(now.file);
+    }
+    self.keep(asked, Ok(()))
   }
 
   async fn may_have_the_mouse(&self, wish: &Wish) -> Result<(), String> {
@@ -104,7 +149,7 @@ impl Permit {
     match self.answered(&asked) {
       Some(answer) => answer?,
       None => {
-        let answer = self.ask_for(wish, None).await;
+        let answer = self.ask_for(wish, None, None).await;
         self.keep(asked, answer)?;
       }
     }
@@ -130,7 +175,7 @@ impl Permit {
     }
   }
 
-  async fn ask_for(&self, wish: &Wish, far_reaching: Option<FarReaching>) -> Result<(), String> {
+  async fn ask_for(&self, wish: &Wish, far_reaching: Option<FarReaching>, digest: Option<[u8; 32]>) -> Result<(), String> {
     if let Some(proof) = &self.computer.proof {
       return proof.allow.may(self.asks.who(), wish).await;
     }
@@ -139,6 +184,7 @@ impl Permit {
       Wish::App(app) => Need::App {
         app: app.clone(),
         far_reaching,
+        digest,
         script,
       },
       Wish::MouseAndKeyboard(_) => Need::MouseAndKeyboard { script },

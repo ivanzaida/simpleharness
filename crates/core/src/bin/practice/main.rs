@@ -109,6 +109,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     git: None,
     // No program of the person is looked at or touched, and nothing is drawn on their screen.
     computer: computer::Means {
+      simulated_apps: true,
       hands: Start {
         program: own_program(),
         arguments: vec![HANDS.into()],

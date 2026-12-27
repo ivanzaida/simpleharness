@@ -140,6 +140,7 @@ fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
   let (hands, proof, mut asked) = that_acts_after_a_stop();
   let means = Means {
     computer: computer::Means {
+      simulated_apps: true,
       hands,
       screen: Drawn::in_folder(folder.path()).start(),
       proof: Some(proof),

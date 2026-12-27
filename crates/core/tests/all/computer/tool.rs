@@ -55,6 +55,13 @@ fn computer_helper_that_serves() {
         program: Program::File(r"C:\Windows\explorer.exe".into()),
         signer: None,
       });
+      if let Some(path) = env::args().find_map(|arg| arg.strip_prefix("unsigned:").map(String::from)) {
+        let unsigned = App { name: "Unsigned".into(), program: Program::File(path), signer: None };
+        world.has_app(unsigned.clone());
+        world.when_started(&unsigned.clone(), move |world| {
+          world.window(&unsigned, "draft", [button("Send")]);
+        });
+      }
       world.window(&world.app("Paint"), "drawing", [button("Break")]);
       world.needs_input(&app);
       world.when_pressed("Break", |_| panic!("this stands in a window"));

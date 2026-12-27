@@ -3,7 +3,7 @@ pub mod cards;
 mod controls;
 mod installed;
 mod picture;
-mod signature;
+pub(crate) mod signature;
 pub mod text;
 mod tree;
 mod whose;

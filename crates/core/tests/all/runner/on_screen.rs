@@ -98,6 +98,7 @@ fn with_patience(patience: Duration, hands: Start, test: impl AsyncFnOnce(&Near,
   let drawn = Drawn::in_folder(beside.path());
   let means = Means {
     computer: computer::Means {
+      simulated_apps: true,
       hands,
       screen: drawn.start(),
       patience,

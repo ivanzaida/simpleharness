@@ -34,6 +34,7 @@ fn runner_waits_until_the_hands_have_let_go_of_what_they_hold() {
   let (hands, proof, mut asked) = that_acts_after_a_stop();
   let means = Means {
     computer: computer::Means {
+      simulated_apps: true,
       hands,
       screen: Drawn::in_folder(folder.path()).start(),
       proof: Some(proof),
