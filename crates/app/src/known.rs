@@ -1005,7 +1005,15 @@ impl OpenChat {
     let chosen = self.chosen.get().filter(is_there).or(last.filter(is_there));
     chosen.or_else(|| {
       let project = self.project.get().unwrap_or_default();
-      settings.beginning(&project).account.map(begins_with)
+      let beginning = settings.beginning(&project);
+      let account = beginning.account?;
+      if let Some(last) = beginning.last {
+        match known.models(&account.id).get() {
+          Said::Is(models) if lacks(&models, last) => {}
+          _ => return Some(last.clone()),
+        }
+      }
+      Some(begins_with(account))
     })
   }
 

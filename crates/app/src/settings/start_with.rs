@@ -23,7 +23,7 @@ pub struct StartWith {
   desk: Desk,
   project: Option<String>,
   begins: Memo<Begins>,
-  choice: Choice<Option<String>>,
+  choice: Choice<Pick>,
   menu: Handle,
   _closes: Effect,
 }
@@ -32,7 +32,15 @@ pub struct StartWith {
 struct Begins {
   accounts: Arc<[Named]>,
   general: Option<String>,
-  own: Option<String>,
+  last: Option<String>,
+  chosen: Pick,
+}
+
+#[derive(Clone, PartialEq)]
+enum Pick {
+  General,
+  Last,
+  Account(String),
 }
 
 #[derive(Clone, PartialEq)]
@@ -105,11 +113,31 @@ impl StartWith {
         let accounts = Named::all(&known, |_| true);
         let settings = known.settings().get();
         let own = project.as_deref().and_then(|project| settings.project(project));
-        let own = own.and_then(|own| settings.account(own.start_with.as_deref()?));
+        let general = settings.beginning("").account.map(|account| account.id.clone());
+        let (chosen, last) = match own {
+          Some(own) => {
+            let chosen = if own.start_with_last {
+              Pick::Last
+            } else {
+              own.start_with.as_deref().and_then(|id| settings.account(id))
+                .map_or(Pick::General, |account| Pick::Account(account.id.clone()))
+            };
+            (chosen, &own.last)
+          }
+          None => {
+            let chosen = if settings.general.start_with_last {
+              Pick::Last
+            } else {
+              general.clone().map_or(Pick::General, Pick::Account)
+            };
+            (chosen, &settings.general.last)
+          }
+        };
         Begins {
           accounts,
-          general: settings.beginning("").account.map(|account| account.id.clone()),
-          own: own.map(|account| account.id.clone()),
+          general,
+          last: settings.last_account(last.as_ref()).map(|account| account.id.clone()),
+          chosen,
         }
       })
     };
@@ -134,26 +162,20 @@ impl StartWith {
       let add = adds_account(&self.desk, words, "add-account");
       return setting(&title, &words.t("general.no_account"), add);
     }
-    let general = begins.general.as_deref();
-    let (chosen, note) = match &self.project {
-      None => (self.choice.or(begins.general.clone()), None),
-      Some(_) => match self.choice.or(begins.own.clone()) {
-        Some(own) => (Some(own), None),
-        None => (None, begins.named(general)),
-      },
+    let chosen = self.choice.or(begins.chosen.clone());
+    let (button, note) = match &chosen {
+      Pick::General => (words.t("general.same_as_general"), begins.named(begins.general.as_deref())),
+      Pick::Last => (words.t("general.last"), begins.named(begins.last.as_deref())),
+      Pick::Account(id) => (begins.named(Some(id)).map(|account| account.says(words)).unwrap_or_default(), None),
     };
     let note = note.map(|now| words.t_args("general.now_account", [("agent", &now.agent), ("account", &now.name)]));
-    let button = match begins.named(chosen.as_deref()) {
-      Some(account) => account.says(words),
-      None => words.t("general.same_as_general"),
-    };
     let looks = looks_when_opened(&self.desk.known, &self.menu);
     let button = self.menu.on(menu_button(&button)).on_click(looks).id("start-with");
-    let menu = self.menu(words, &begins, chosen.as_deref());
+    let menu = self.menu(words, &begins, &chosen);
     setting(&title, note.as_deref().unwrap_or(""), with_menu(&title, button, menu))
   }
 
-  fn menu(&self, words: &Words, begins: &Begins, chosen: Option<&str>) -> Menu {
+  fn menu(&self, words: &Words, begins: &Begins, chosen: &Pick) -> Menu {
     let menu = menu(&self.menu)
       .id("start-with-menu")
       .placement(Placement::BottomEnd)
@@ -166,39 +188,51 @@ impl StartWith {
       Some(_) => {
         let same = item(&words.t("general.same_as_general"))
           .icon("settings-2")
-          .checked(chosen.is_none());
+          .checked(*chosen == Pick::General);
         let same = match begins.named(begins.general.as_deref()) {
           Some(general) => same.named(&general.says(words)),
           None => same,
         };
-        menu.item(self.chooses(same, None).id("start-with-general")).separator()
+        menu.item(self.chooses(same, Pick::General).id("start-with-general"))
       }
     };
+    let last = item(&words.t("general.last")).icon("history").checked(*chosen == Pick::Last);
+    let last = match begins.named(begins.last.as_deref()) {
+      Some(now) => last.named(&now.says(words)),
+      None => last,
+    };
+    let menu = menu.item(self.chooses(last, Pick::Last).id("start-with-last")).separator();
     menu.lines(begins.accounts.iter().map(|account| {
       let line = account.line(words, &self.desk.known);
-      let line = line.checked(chosen == Some(&account.id));
+      let pick = Pick::Account(account.id.clone());
       self
-        .chooses(line, Some(account.id.clone()))
+        .chooses(line.checked(*chosen == pick), pick)
         .id(format!("start-with-{}", account.id))
     }))
   }
 
-  fn chooses(&self, item: MenuItem, account: Option<String>) -> MenuItem {
+  fn chooses(&self, item: MenuItem, pick: Pick) -> MenuItem {
     let (choice, project) = (self.choice.clone(), self.project.clone());
     item.disabled(self.choice.is_busy()).on_select(move || {
-      let (account, project) = (account.clone(), project.clone());
-      let change = match project.clone() {
-        None => Change::StartWith(account.clone()),
-        Some(project) => Change::ProjectStartWith {
-          project,
-          account: account.clone(),
-        },
+      let (pick, project) = (pick.clone(), project.clone());
+      let account = match &pick {
+        Pick::Account(id) => Some(id.clone()),
+        _ => None,
       };
-      choice.choose(account.clone(), change, move |settings| match &project {
-        None => settings.general.start_with == account,
-        Some(project) => settings
-          .project(project)
-          .is_none_or(|project| project.start_with == account),
+      let change = match (&pick, project.clone()) {
+        (Pick::Last, project) => Change::StartWithLast { project },
+        (_, None) => Change::StartWith(account.clone()),
+        (_, Some(project)) => Change::ProjectStartWith { project, account: account.clone() },
+      };
+      choice.choose(pick.clone(), change, move |settings| {
+        let (last, fixed) = match &project {
+          None => (settings.general.start_with_last, &settings.general.start_with),
+          Some(folder) => {
+            let Some(own) = settings.project(folder) else { return true };
+            (own.start_with_last, &own.start_with)
+          }
+        };
+        if last { pick == Pick::Last } else { pick != Pick::Last && *fixed == account }
       });
     })
   }
