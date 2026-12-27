@@ -19,7 +19,11 @@ const ALL: Dimension = Dimension::Pct(100.0);
 
 impl Answer {
   pub fn for_card(question: &str, picked: &Picked) -> Self {
-    let labels = picked.labels.join(", ");
+    let labels = picked.labels.iter().map(|label| {
+      let lines = label.split(['\r', '\n']).map(|line| line.trim_matches([' ', '\t']));
+      lines.filter(|line| !line.is_empty()).collect::<Vec<_>>().join(" ")
+    });
+    let labels = labels.collect::<Vec<_>>().join(", ");
     let words = picked.words.as_deref().unwrap_or_default().trim();
     let said = match (labels.is_empty(), words.is_empty()) {
       (true, true) => None,

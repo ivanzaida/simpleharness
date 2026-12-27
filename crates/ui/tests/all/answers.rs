@@ -8,12 +8,12 @@ use simpleharness_ui::question::Answer;
 use crate::support::Screen;
 
 const LONG: &str = "The first line\nThe second line\nThe third line\nWhich should we keep?";
-const SAID: &str = "One, Two\nKeep the rest\nin a separate file\nfor later.";
+const SAID: &str = "New York, Boston, San Diego\nKeep the rest\nin a separate file\nfor later.";
 
 fn card(theme: Theme) -> Screen {
   let mut screen = Screen::in_theme(theme, (420, 520), |_| {
     let picked = Picked {
-      labels: vec!["One".into(), "Two".into()],
+      labels: vec!["New\nYork".into(), "Boston".into(), "San\r\n  Diego".into()],
       words: Some("Keep the rest\nin a separate file\nfor later.".into()),
     };
     let answers = [
@@ -33,7 +33,7 @@ fn card(theme: Theme) -> Screen {
 }
 
 #[test]
-fn answers_cut_only_the_question_and_read_each_pair_in_full() {
+fn answers_cut_only_the_question_and_keep_choices_above_the_multiline_note() {
   for theme in [Theme::Dark, Theme::Light] {
     let mut screen = card(theme);
     let pair = format!("{LONG} {SAID}");
