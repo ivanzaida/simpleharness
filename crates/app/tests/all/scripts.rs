@@ -37,8 +37,14 @@ fn script() -> Script {
 fn ask(screen: &mut Screen, question: Question) -> u64 {
   let mut by = who("/tidy");
   by.script = Some(script());
+  let changed = matches!(&question, Question::ToRun(run) if run.since.is_some());
   let n = screen.stage.chat(CSV, |chat| chat.asks(by, question));
   screen.settle();
+  if changed {
+    screen.until("the script changes are counted", |s| {
+      s.text("approval-body").contains("+1")
+    });
+  }
   screen.wait(Duration::from_millis(600));
   n
 }

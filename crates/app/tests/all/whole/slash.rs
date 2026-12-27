@@ -171,6 +171,8 @@ export default async function () {
     fs::write(&file, code.replace("Welcome", "Hello")).unwrap();
     window.says("/welcome-aboard again");
     window.awaits_in("approval", "has changed");
+    // The reading interval starts again when the line counts arrive.
+    window.awaits_in("approval-body", "+1 −1");
     window.denies();
     window.awaits("denied");
     window.awaits_the_end();
