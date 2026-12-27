@@ -210,9 +210,9 @@ impl Naming {
       .map(|word| (Sign::Command, word));
     command.or_else(|| {
       let word = word_at(text, caret)?;
-      let in_page = mentions(text, 0).into_iter().any(|(at, what)| {
-        matches!(what, Mention::Page(_)) && at.contains(&word.with_sign.start)
-      });
+      let in_page = mentions(text, 0)
+        .into_iter()
+        .any(|(at, what)| matches!(what, Mention::Page(_)) && at.contains(&word.with_sign.start));
       (!in_page).then_some((Sign::File, word))
     })
   }
@@ -590,7 +590,9 @@ impl Naming {
       let command = counts.and_then(|counts| Some(slash::begins_at(text)?..counts.until_byte));
       let behind = command.as_ref().map_or(0, |command| command.end);
       let blue = InputTokenStyle::new(Shade::Link, Color::new(0, 0, 0, 0));
-      let all = command.into_iter().chain(mentions(text, behind).into_iter().map(|(at, _)| at));
+      let all = command
+        .into_iter()
+        .chain(mentions(text, behind).into_iter().map(|(at, _)| at));
       let all = all.map(|name| InputToken::new(name, blue.clone())).collect();
       InputTokens::new(text, all).expect("names follow one another, each within its line")
     }

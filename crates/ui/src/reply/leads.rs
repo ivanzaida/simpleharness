@@ -255,25 +255,31 @@ pub(crate) struct Address {
 
 fn candidates(source: &str, text: Range<usize>, from: &mut usize, most: usize) -> impl Iterator<Item = Range<usize>> {
   *from = (*from).max(text.start);
-  std::iter::from_fn(move || loop {
-    let at = *from + source.get(*from..text.end)?.find("://")?;
-    *from = at + 3;
-    let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
-    let begin = at - scheme;
-    // Chinese and Japanese put no space before an address.
-    if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
-      continue;
-    }
-    // Even an invalid host can have thousands of further schemes in its path.
-    if let Some(written) = candidate(&source[begin..most]) {
-      *from = begin + written.len();
-      return Some(begin..*from);
+  std::iter::from_fn(move || {
+    loop {
+      let at = *from + source.get(*from..text.end)?.find("://")?;
+      *from = at + 3;
+      let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
+      let begin = at - scheme;
+      // Chinese and Japanese put no space before an address.
+      if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
+        continue;
+      }
+      // Even an invalid host can have thousands of further schemes in its path.
+      if let Some(written) = candidate(&source[begin..most]) {
+        *from = begin + written.len();
+        return Some(begin..*from);
+      }
     }
   })
 }
 
 fn candidate(source: &str) -> Option<&str> {
-  let begins = |scheme: &str| source.get(..scheme.len()).is_some_and(|begin| begin.eq_ignore_ascii_case(scheme));
+  let begins = |scheme: &str| {
+    source
+      .get(..scheme.len())
+      .is_some_and(|begin| begin.eq_ignore_ascii_case(scheme))
+  };
   if !begins("http://") && !begins("https://") {
     return None;
   }
@@ -282,7 +288,11 @@ fn candidate(source: &str) -> Option<&str> {
 }
 
 pub(super) fn addresses<'a>(
-  source: &'a str, text: Range<usize>, from: &mut usize, most: usize, markdown: bool,
+  source: &'a str,
+  text: Range<usize>,
+  from: &mut usize,
+  most: usize,
+  markdown: bool,
 ) -> impl Iterator<Item = (Range<usize>, Cow<'a, str>, Url)> {
   candidates(source, text, from, most).filter_map(move |at| {
     let (len, plain, page) = parse(&source[at.clone()], markdown)?;
@@ -300,20 +310,25 @@ pub(crate) fn mentions(source: &str, behind: usize) -> Vec<(Range<usize>, Mentio
   let mut pages = addresses(source, behind..source.len(), &mut from, source.len(), false)
     .map(|(at, _, page)| (at, Mention::Page(page)))
     .peekable();
-  let mut files = names_in(source).into_iter().map(|name| (name.with_sign, Mention::File(name.path))).peekable();
+  let mut files = names_in(source)
+    .into_iter()
+    .map(|name| (name.with_sign, Mention::File(name.path)))
+    .peekable();
   let ordered = std::iter::from_fn(|| {
     let next = pages.peek().map_or(source.len(), |(at, _)| at.start);
     files.next_if(|(at, _)| at.start < next).or_else(|| pages.next())
   });
   // A page can contain (@src/a.rs), and a quoted file name can contain a page.
   let mut end = behind;
-  ordered.filter(|(at, _)| {
-    if at.start < end {
-      return false;
-    }
-    end = at.end;
-    true
-  }).collect()
+  ordered
+    .filter(|(at, _)| {
+      if at.start < end {
+        return false;
+      }
+      end = at.end;
+      true
+    })
+    .collect()
 }
 
 impl Address {
@@ -400,7 +415,9 @@ mod tests {
     for (suffix, valid) in [("", 0), ("a", 0), (" https://example.org/", 1)] {
       text.push_str(suffix);
       let mut from = 0;
-      let bytes: usize = candidates(&text, 0..text.len(), &mut from, text.len()).map(|at| at.len()).sum();
+      let bytes: usize = candidates(&text, 0..text.len(), &mut from, text.len())
+        .map(|at| at.len())
+        .sum();
       assert_eq!(bytes, text.len() - valid);
       assert_eq!(mentions(&text, 0).len(), valid);
     }
