@@ -1211,7 +1211,7 @@ async fn helper_keeps_private_defaults_for_execution_only() {
       ] {
         let answer = succeeds(reply);
         assert!(
-          answer.contains("model `[private]`, effort `[private]`") && !answer.contains("example.org"),
+          answer.contains("model id withheld, effort id withheld") && !answer.contains("example.org"),
           "{answer}"
         );
       }
@@ -1224,7 +1224,7 @@ async fn helper_keeps_private_defaults_for_execution_only() {
   screen.done().await;
   let notice = &given_to(&office, CLAUDE)[1].prompt;
   assert!(
-    notice.contains("model `[private]`, effort `[private]`") && !notice.contains("example.org"),
+    notice.contains("model id withheld, effort id withheld") && !notice.contains("example.org"),
     "{notice}"
   );
   let turns = given_to(&office, &id);
@@ -1236,8 +1236,8 @@ async fn helper_keeps_private_defaults_for_execution_only() {
   let log = office.log(room.chat().id());
   assert!(!serde_json::to_string(&log).unwrap().contains("example.org"));
   let read = log.iter().find(|record| record.tool == "read_file").unwrap();
-  assert_eq!(read.model.as_deref(), Some("[private]"));
-  assert_eq!(read.effort.as_deref(), Some("[private]"));
+  assert!(read.model.is_none());
+  assert!(read.effort.is_none());
 }
 
 #[tokio::test]

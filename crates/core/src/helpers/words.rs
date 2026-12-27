@@ -4,7 +4,7 @@ use simpleharness_link::helper::{Left, OfHelper, Role};
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::Names;
 
-use super::models::public;
+use super::models::choice;
 use crate::event::{Ended, Failure, FailureKind};
 pub(crate) use crate::tools::commands::long;
 use crate::tools::delegate::NAME;
@@ -133,10 +133,10 @@ pub(super) fn who(by: &simpleharness_link::chat::Begun, alias: Option<&str>, acc
     name += &format!(", account `{account}`");
   }
   if let Some(model) = &by.model {
-    name += &format!(", model `{}`", public(model));
+    name += &format!(", {}", choice("model", model));
   }
   if let Some(effort) = &by.effort {
-    name += &format!(", effort `{}`", public(effort));
+    name += &format!(", {}", choice("effort", effort));
   }
   name
 }

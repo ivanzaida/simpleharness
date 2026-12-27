@@ -14,7 +14,7 @@ use super::replacement::open_alone;
 use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
 use crate::hands::Did;
-use crate::helpers::models::{agent_name, private, public};
+use crate::helpers::models::{agent_name, private};
 use crate::question::Who;
 
 pub const KEPT_ANSWER: usize = 2 * 1024;
@@ -109,13 +109,13 @@ impl Record {
         .with
         .as_ref()
         .and_then(|with| with.model.as_deref())
-        .map(public)
+        .filter(|id| !private(id))
         .map(str::to_owned),
       effort: about
         .with
         .as_ref()
         .and_then(|with| with.effort.as_deref())
-        .map(public)
+        .filter(|id| !private(id))
         .map(str::to_owned),
       tool: about.call.tool.clone(),
       through_call_tool: about.through_call_tool,

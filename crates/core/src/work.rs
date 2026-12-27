@@ -308,7 +308,7 @@ impl Work {
         };
         let sign_in = async |way: Way| Ok(self.agent(account, way.browser()).await?.sign_in_with(method).await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
-        self.parts.models.forget(&account);
+        self.parts.models.forget(account);
       }
       Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
 

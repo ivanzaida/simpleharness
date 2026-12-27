@@ -288,8 +288,12 @@ pub(crate) fn private(text: &str) -> bool {
     })
 }
 
-pub(crate) fn public(text: &str) -> &str {
-  if private(text) { "[private]" } else { text }
+pub(super) fn choice(field: &str, id: &str) -> String {
+  if private(id) {
+    format!("{field} id withheld")
+  } else {
+    format!("{field} `{id}`")
+  }
 }
 
 // Reserve literal names first, so even a user who names an account like an alias can select it.
