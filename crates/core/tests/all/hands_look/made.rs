@@ -299,6 +299,8 @@ pub fn script(script: &str) -> Script {
   let script = format!("$ProgressPreference = 'SilentlyContinue'\n{script}\n[void]$window.ShowDialog()");
   let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
   let mut child = Command::new("powershell.exe")
+    // Add-Type treats even a warning about an unrelated library search path as a compilation error.
+    .env_remove("LIB")
     .args(["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand"])
     .arg(STANDARD.encode(bytes))
     .creation_flags(CREATE_NO_WINDOW)
