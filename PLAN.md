@@ -477,18 +477,24 @@ What the screens share:
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
-  - What you send while an agent works waits in rows above the box, and above an approval, a question or a plan, until the agent can
-    take it. Each row says when that is: "after this step" for the agent at work, "when Claude Code is done" if it is meant for another
-    one or goes with another model. They go in the order in which you sent them, and 50 can wait. In the chat a message stands where the
-    agent got it, with only its time and the button that copies it, and the agent goes on below under its name.
-  - The pencil puts a waiting message into the box to change it, as the Up key in the empty box does with the last one; what you had
-    typed there comes back once it is sent. Its cross and Esc put it back into its row as it was, and so does closing the window. The
-    cross in the row removes it. If the agent was faster, the message is in the chat and your box stays as it is. As long as nobody
-    can say which of you was, the row says "asking if Claude Code has it", which can last until the agent is done. If you have written
-    something else by then, or are in another chat, the message stays in its row.
-  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", and an arrow sends one. A message for the
-    agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
-    row as well, and the next runner gets it.
+  - While an agent works, Enter and the button Send put a message into the queue: rows above the box, and above an approval, a question
+    or a plan. Each says when it goes, "when Claude Code is done", and to whom. They go in the order in which you sent them, and 50 can
+    wait.
+  - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
+    The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
+    the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
+  - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
+    command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
+    box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
+  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key in the empty box does with the last
+    one; what you had typed there comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was,
+    and Ctrl+Enter steers it. Its cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the
+    message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
+    of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
+    then, or are in another chat, the message stays where it was.
+  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row
+    of its own, and a straight arrow sends one. What you put back while the runner is gone stands in its row as well, and the next
+    runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
     at a time that you choose from lists, once or again and again: every day, every weekday, every 2 hours, every hour, every 30 or every
@@ -598,7 +604,7 @@ What the screens share:
   Under General you can have only those that need you, or none.
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
-    comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
+    to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
   - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
     one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
@@ -616,8 +622,8 @@ What the screens share:
   you have written there, and not a second time while it still stands there. Nothing is sent until you do it.
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
-- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for one of the six places, and
-  what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
+- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for their agent, which keep
+  their place among the six, those that wait for a place, and what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
   "Stop" in the message box ends all of them, also when their agent has ended its turn: the box then says "3 helpers are working".
 - Presses in rows that move: "Stop", "Go on", the menu of a branch and what opens a helper take no press in the first half second in
   which their row stands where it does, and none that was begun before. So nobody stops another helper than the one they have read.
@@ -744,8 +750,8 @@ Each step is one module or more.
    what runs in the chats of a project that you remove.
 4. **Add what everyday use still lacks.** Done when each of these has been used by all three agents in a real task. What one sees of
    them is drawn first.
-   - **A message while an agent works.** It waits above the message box, where you can still change it or take it back, and the agent
-     gets it before its next step. One that cannot take it in the middle gets it when its turn has ended.
+   - **A message while an agent works.** Enter lets it wait above the message box until the agent is done, Ctrl+Enter puts it into the
+     chat, and the agent gets it before its next step. Until then you can still change it or take it back.
    - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
      click on it opens the chat. It comes from the runner, so also when the window is closed.
    - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.
@@ -773,7 +779,7 @@ Each step is one module or more.
 
 ## Added to the first version
 
-Decided on 2026-12-25. Both are drawn before they are built.
+Decided on 2026-12-25, but for the messages between agents. All are drawn before they are built.
 
 **Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
 
@@ -841,6 +847,50 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - Stop ends them all. A worktree with work that is committed or merged nowhere is not removed without a word.
 - Agents merge with git, as they do today. Scripts that lead many agents are workflows and stay in version 2.
 
+**Messages between agents:** the agent of one chat writes to that of another, for example to hand over a file or to ask what the other
+one is doing, and an agent and its helpers write to each other while they work. Moved into the first version by the user on
+2026-12-27, as one thing: there is one way in which the runner carries a message, whoever it is for, so Claude Code, Codex, DeepSeek
+and the others all write to each other. What is between chats is drawn on the page `Messages between Chats`; what is between an agent
+and its helpers is on the page `Worktrees and Helpers`.
+
+- Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
+  holds; `send_message` writes to one, or to a helper; `start_chat` suggests a new chat with a brief; `hold_file` keeps a file for this chat, with a
+  reason, until the chat releases it.
+- Between an agent and its helpers: none of it asks you, for a helper never may do more than its agent, and none of it counts as your
+  word. Stop ends both. Helpers write only to their agent, not to each other.
+  - The agent writes to a helper, "Wrote to winter", and a press shows the message. The helper gets it after its step, and until then the
+    line says "not read yet". A helper that is done begins again with it. If it never read it, the line says why: "stopped before it
+    read this", in grey after your Stop and else in orange.
+  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat as
+    "From tests". If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
+    after its answer the agent waits for the helper again. If it works on something else, the question waits in a row above the message
+    box, "after this step", without a cross.
+  - If the agent ends its turn without an answer, a turn begins by itself with the question. If none can begin, the helper is told so and
+    goes on alone.
+  - A message looks the same as one between chats. Only in the pane of a helper does what its agent writes look like the task.
+- A suggested chat is a card with its name, the brief, and the agent, account and mode of the chat that suggests it. "Start chat"
+  sets it to work beside this one, and a line with a link to it takes the place of the card. The brief is its first message. After
+  "Not now" a grey line with the name stays.
+- An agent at work gets a message before its next step, like one of yours. A chat in which nothing runs starts by itself, with its own
+  agent, account and mode. One that waits for your answer goes on waiting, and gets the message after it. The sender does not wait: an
+  answer comes back as a message.
+- A message from another chat is never your word. It allows nothing, and the agent is told who wrote it.
+- A message asks you before it is sent, except in Autopilot. You allow this message and its answer, or all between these two chats, in
+  both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
+  that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
+- After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
+  stopped; a message of yours lets that chat go on too.
+- A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
+  the app does not try again by itself. An archived chat is not on the list.
+- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
+  other chat.
+- A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
+  of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
+  chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
+  those that this chat was refused, then its own.
+- A click on a held file says who has it, since when and why, and lets you release it. The chat that held it is told, and each one
+  that was refused the file goes on; the question names them. Archiving or deleting a chat releases all that it holds.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
@@ -888,37 +938,6 @@ agent and its helpers. They lie in `.simpleharness/hooks.json`, of the project a
 - Nothing runs before you have seen and allowed it, also in Autopilot, and it asks again when a hook has changed.
 - A hook can refuse a call or have you asked. Only one on your PC can allow something in your place, never one of a project.
 - Three events never happen here, `CwdChanged`, `PreSkillShellCommand` and `TeammateIdle`, and the settings say so.
-
-Messages between chats: the agent of one chat writes to that of another, for example to hand over a file or to ask what the other one
-is doing. A helper belongs to its chat and ends with the turn; these are chats that you talk to yourself. The runner carries the
-messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is drawn on the page
-`V2 - Messages between Chats`.
-
-- Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
-  holds; `message_chat` writes to one; `start_chat` suggests a new chat with a brief; `hold_file` keeps a file for this chat, with a
-  reason, until the chat releases it.
-- A suggested chat is a card with its name, the brief, and the agent, account and mode of the chat that suggests it. "Start chat"
-  sets it to work beside this one, and a line with a link to it takes the place of the card. The brief is its first message. After
-  "Not now" a grey line with the name stays.
-- An agent at work gets a message before its next step, like one of yours. A chat in which nothing runs starts by itself, with its own
-  agent, account and mode. One that waits for your answer goes on waiting, and gets the message after it. The sender does not wait: an
-  answer comes back as a message.
-- A message from another chat is never your word. It allows nothing, and the agent is told who wrote it.
-- A message asks you before it is sent, except in Autopilot. You allow this message and its answer, or all between these two chats, in
-  both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
-  that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
-- After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
-  stopped; a message of yours lets that chat go on too.
-- A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
-  the app does not try again by itself. An archived chat is not on the list.
-- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
-  other chat.
-- A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
-  of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
-  chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
-  those that this chat was refused, then its own.
-- A click on a held file says who has it, since when and why, and lets you release it. The chat that held it is told, and each one
-  that was refused the file goes on; the question names them. Archiving or deleting a chat releases all that it holds.
 
 Extensions: additions to the app with a UI of their own, such as your tasks from Notion. They are drawn on the page
 `V2 - Extensions`. We call them extensions, never plugins, for the plugins of Claude Code only bundle skills and servers.
