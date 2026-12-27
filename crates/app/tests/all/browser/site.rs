@@ -75,7 +75,7 @@ const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(p
 const LINKS: &str = "<title>Links</title><body style='margin:0'>\
   <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>";
 const STOPS: &str = "<title>Stops</title><body><button>one</button><input><button>three</button><script>\
-  addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
+  addEventListener('blur',()=>{if(document.title!=='Stops')document.title='Outside'});addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
 const FIELD_STYLE: &str =
   "<style>body{margin:0}input,select,button{position:absolute;left:0;width:200px;height:40px}</style>";
 

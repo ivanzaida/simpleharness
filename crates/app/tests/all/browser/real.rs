@@ -509,6 +509,34 @@ fn browser_real_signs_out_without_sending_the_form_again() {
 }
 
 #[test]
+fn browser_real_crash_after_a_link_in_a_form_result_never_repeats_the_post() {
+  let _one = one_at_a_time();
+  let (site, folder) = (Site::new(), Folder::new());
+  let engine = lurq_browser::Browser::start(lurq_browser::EngineOptions {
+    folder: folder.path().join("web"),
+    ..Default::default()
+  })
+  .unwrap();
+  let page = engine.open(&site.page("/stays"), Default::default());
+  let arrives = |name: &str| {
+    let began = Instant::now();
+    while page.title().get_untracked() != name || page.loading().get_untracked() {
+      assert!(began.elapsed() < PATIENCE, "{name}: {:?}", site.asked());
+      thread::sleep(Duration::from_millis(20));
+    }
+  };
+  arrives("Not yet");
+  page.eval("document.forms[0].submit(); 1").wait().unwrap();
+  arrives("Welcome, Kim");
+  page.eval("document.querySelector('a').click(); 1").wait().unwrap();
+  assert_eq!(page.eval("location.hash").wait().unwrap(), "#there");
+  drop(page.cdp("Page.crash", serde_json::json!({})));
+  arrives("Still Kim");
+  assert_eq!(site.posts(), 1, "{:?}", site.asked());
+  assert_eq!(page.eval("location.hash").wait().unwrap(), "#there");
+}
+
+#[test]
 fn browser_real_loads_again_without_sending_the_form_again() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
@@ -670,12 +698,7 @@ fn browser_real_window_is_opened_by_a_person_alone() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  // Not typed: with the focus lurq_browser asks a page for its caret, and to the engine that is as good as a press.
-  window
-    .screen
-    .desk
-    .show_beside(&Url::parse(&site.page("/windows")).unwrap());
-  window.is_called("Windows");
+  window.goes_to(&site.page("/windows"), "Windows");
   window.rests();
   assert_eq!(window.tabs(), 1, "nobody has pressed anything");
   window.presses_once((50.0, 50.0), "a window is opened", |screen| title(screen) == "Opened");

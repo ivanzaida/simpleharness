@@ -12,9 +12,6 @@ pub struct Keyboard {
   pane: ElementRef,
   was_last_in_the_pane: AtomicBool,
   view: Mutex<ElementRef>,
-  end_of_address: ElementRef,
-  way_out: ElementRef,
-  is_led_out: AtomicBool,
   to_page: Asked,
   to_address: Asked,
   was_in_address: Mutex<HashSet<u64>>,
@@ -114,19 +111,6 @@ impl Keyboard {
 
   pub fn goes_with_a_press_at(&self, at: (f32, f32)) -> bool {
     !holds(&self.view(), at) && self.is_in_any_part()
-  }
-
-  pub fn end_of_address(&self) -> &ElementRef {
-    &self.end_of_address
-  }
-
-  pub fn way_out(&self) -> &ElementRef {
-    &self.way_out
-  }
-
-  /// Says whether it was before.
-  pub fn is_led_out(&self, is_led_out: bool) -> bool {
-    self.is_led_out.swap(is_led_out, Ordering::Relaxed)
   }
 
   pub fn leads_to_the_page(&self) {

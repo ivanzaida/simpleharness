@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle};
-use lurq::app::events::{KeyboardEvent, MouseButton, MouseEvent};
+use lurq::app::ctx::Ctx;
+use lurq::app::events::KeyboardEvent;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, TextInput, TextInputController};
 use lurq::core::{ElementRef, Ref, Signal};
@@ -56,7 +56,6 @@ pub struct AddressRow {
   pub can_be_closed: bool,
   /// The field takes the focus when this is another number than before, also as it comes, unless that is 0.
   pub asks_for_focus: u64,
-  pub end: ElementRef,
   /// Made once, in `create`: a new one in each `render` would render the row each time.
   pub on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
@@ -194,7 +193,7 @@ impl Component for Drawn {
       .child(reload)
       .child(field)
       .with_children(who)
-      .child(Row::new().flex_shrink(0.0).ref_element(props.end.clone()).child(more))
+      .child(Row::new().flex_shrink(0.0).child(more))
       .child(menu)
   }
 }
@@ -221,7 +220,6 @@ struct Field {
   now: Ref<Arc<str>>,
   asked: Ref<u64>,
   is_in: Signal<bool>,
-  focus: FocusHandle,
 }
 
 fn at_rest(whole: &str) -> String {
@@ -245,7 +243,6 @@ impl Component for Field {
       now: ctx.create_ref(address),
       asked: ctx.create_ref(0),
       is_in: ctx.signal(false),
-      focus: ctx.focus_handle(),
     }
   }
 
@@ -312,16 +309,6 @@ impl Component for Field {
         gives_up();
       }
     };
-    // lurq moves the focus for the left button alone, and what is typed or pasted next would go to where it was.
-    let pressed = {
-      let (is_in, focus, field) = (self.is_in.clone(), self.focus.clone(), self.field.clone());
-      move |event: MouseEvent| {
-        if event.button != MouseButton::Left && !is_in.get_untracked() {
-          event.prevent_default();
-          focus.focus(&field.element_ref());
-        }
-      }
-    };
     let on_key = {
       let (text, field, now) = (self.text.clone(), self.field.clone(), self.now.clone());
       move |event: KeyboardEvent| {
@@ -330,11 +317,9 @@ impl Component for Field {
         }
         let is_plain = !(event.ctrl || event.alt || event.meta);
         match event.key.as_str() {
-          // With each Enter and Esc that is left to lurq it takes the focus out of the field, and the next key would be for the
-          // window.
-          "Enter" => {
+          "Enter" if is_plain => {
             let typed = text.get_untracked();
-            if is_plain && !typed.trim().is_empty() {
+            if !typed.trim().is_empty() {
               on_press(Press::Go(typed.trim().to_owned()));
             }
           }
@@ -371,7 +356,6 @@ impl Component for Field {
       .describe("a11y_invalid", if is_refused { "true" } else { "false" })
       .on_focus(comes)
       .on_blur(leaves)
-      .on_mouse_down(pressed)
       .on_key_down(on_key)
       .id("browser-address");
     let why = is_refused.then(|| words.t("browser.address.not_one"));

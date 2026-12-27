@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Stack};
-use lurq::core::{ElementRef, Signal};
+use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{
@@ -194,7 +194,6 @@ fn row(address: &str) -> AddressRow {
     zoom_percent: None,
     can_be_closed: false,
     asks_for_focus: 0,
-    end: ElementRef::new(),
     on_press: Arc::new(|_| {}),
   }
 }

@@ -2,9 +2,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Interval};
-use lurq::app::events::KeyboardEvent;
-use lurq::components::{Column, Row};
+use lurq::app::ctx::{Ctx, Interval};
+use lurq::components::Column;
 use lurq::core::{Ref, Signal};
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::browser::{self, Answer, Chosen, Download, Given, LeftBehind, PageAsks, Saves, Saving};
@@ -14,16 +13,13 @@ use simpleharness_ui::words::split_path;
 
 use super::{ALL, OnePage};
 use crate::desk::Desk;
-use crate::web::Page;
 use crate::web::keyboard::Part;
-use crate::web::pages::OfChat;
 
 const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 
 pub(super) struct Over {
   desk: Desk,
   keys: Keys,
-  focus: FocusHandle,
   led: Ref<Led>,
   rests: Signal<u32>,
   on_press: Arc<dyn Fn(u64, Given, bool) + Send + Sync>,
@@ -66,7 +62,6 @@ impl Component for Over {
     Self {
       keys: Keys::of(ctx),
       desk,
-      focus: ctx.focus_handle(),
       led: ctx.create_ref(Led::default()),
       rests: ctx.signal(0),
       on_press: Arc::new(on_press),
@@ -136,9 +131,7 @@ impl Component for Over {
       (None, None) => None,
     };
     let Some(holds) = holds else {
-      return Column::new()
-        .absolute_position(0.0, 0.0)
-        .with_children(self.stops(&page, &of));
+      return Column::new().absolute_position(0.0, 0.0);
     };
     let (comes, leaves) = (of.clone(), of);
     let holds = Column::new()
@@ -150,37 +143,6 @@ impl Component for Over {
       .absolute(0.0, 0.0, ALL, ALL)
       .child(holds)
       .with_children(waits)
-  }
-}
-
-impl Over {
-  /// The page itself is no stop of Tab, for lurq would go by all that stands in it.
-  fn stops(&self, page: &Arc<dyn Page>, of: &Arc<OfChat>) -> [Row; 3] {
-    let into_the_page = |is_back: bool| {
-      let (page, of, focus) = (page.clone(), of.clone(), self.focus.clone());
-      let beginning = self.desk.places.beginning().clone();
-      let comes = move || {
-        // Behind the last stop of the window lurq leads to the one before.
-        if of.keyboard().is_led_out(false) {
-          focus.focus(&beginning);
-          return;
-        }
-        focus.focus(&of.keyboard().view());
-        page.is_come_to_by_tab(is_back);
-      };
-      Row::new().size(0.0, 0.0).tab_index(0).on_focus(comes)
-    };
-    let next_key = of.clone();
-    let before = into_the_page(false).on_key_down(move |_: KeyboardEvent| {
-      next_key.keyboard().is_led_out(false);
-    });
-    let focus = self.focus.clone();
-    let out = Row::new()
-      .size(0.0, 0.0)
-      .focusable(true)
-      .ref_element(of.keyboard().way_out().clone())
-      .on_focus(move || focus.focus_onward());
-    [before, into_the_page(true), out]
   }
 }
 

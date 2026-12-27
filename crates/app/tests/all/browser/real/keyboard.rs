@@ -263,21 +263,17 @@ fn browser_real_page_is_gone_through_with_tab() {
   window.screen.key("Tab");
   window.is_called("three");
   let is_out = |screen: &mut Screen<'_>| !of_chat(screen).keyboard().is_in_any_part();
-  // WebView2 leads the focus from the end of a page to its beginning, and does not always say so before.
-  let leaves = |window: &mut Window<'_>, key: &str| {
-    for _ in 0..12 {
-      window.screen.key(key);
-      window.rests();
-      if is_out(&mut window.screen) {
-        return;
-      }
-    }
-    panic!("{key} does not lead out of the page");
-  };
-  leaves(&mut window, "Tab");
+  window.screen.key("Tab");
+  window.until("one Tab leaves the page", is_out);
+  window.is_called("Outside");
   window.screen.key("Shift+Tab");
-  window.until("it leads back into it", |screen| !is_out(screen));
-  leaves(&mut window, "Shift+Tab");
+  window.is_called("three");
+  window.screen.key("Shift+Tab");
+  window.is_called("two");
+  window.screen.key("Shift+Tab");
+  window.is_called("one");
+  window.screen.key("Shift+Tab");
+  window.until("one Shift+Tab leaves the page", is_out);
   assert_eq!(window.screen.focus().as_deref(), Some("browser-more"));
   window.ends();
 }

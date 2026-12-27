@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Interval};
-use lurq::app::events::{HistoryEvent, KeyboardEvent, MouseEvent, NavigationSource, TouchEvent};
+use lurq::app::ctx::{Ctx, Interval};
+use lurq::app::events::{HistoryEvent, KeyboardEvent, NavigationSource};
 use lurq::components::{Column, Row, Stack};
-use lurq::core::{Memo, Ref};
+use lurq::core::Ref;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
@@ -322,7 +322,6 @@ impl Component for Address {
       is_refused,
       is_only_one,
       asks_for_focus,
-      of_chat,
       ..
     } = ctx.props::<OnePage>().clone();
     let page = page.as_ref();
@@ -336,7 +335,6 @@ impl Component for Address {
       zoom_percent: None,
       can_be_closed: is_only_one && page.is_some(),
       asks_for_focus,
-      end: of_chat.of.keyboard().end_of_address().clone(),
       on_press: self.on_press.clone(),
     }
   }
@@ -350,7 +348,6 @@ struct Shown {
   is_in: Arc<AtomicBool>,
   /// One that is held since before has another meaning here, such as Enter in the address.
   down: Arc<Mutex<HashSet<String>>>,
-  focus: FocusHandle,
 }
 
 impl Component for Shown {
@@ -361,7 +358,6 @@ impl Component for Shown {
       desk: Desk::of(ctx),
       is_in: Arc::default(),
       down: Arc::default(),
-      focus: ctx.focus_handle(),
     }
   }
 
@@ -415,7 +411,7 @@ impl Component for Shown {
 impl Shown {
   fn hears(&self, page: &Arc<dyn Page>, of: &Arc<OfChat>) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let (page, of, is_in) = (page.clone(), of.clone(), self.is_in.clone());
-    let (keys, focus, down) = (self.desk.keys.clone(), self.focus.clone(), self.down.clone());
+    let (keys, down) = (self.desk.keys.clone(), self.down.clone());
     move |event: KeyboardEvent| {
       is_in.store(event.focus_within, Ordering::Relaxed);
       if !event.focus_within {
@@ -430,25 +426,6 @@ impl Shown {
       let is_plain = is_plain(&event);
       match event.key.as_str() {
         _ if began_elsewhere => {}
-        "Tab" if is_in_view && !(event.ctrl || event.alt || event.meta) => {
-          let (of, focus, is_back) = (of.clone(), focus.clone(), event.shift);
-          let leaves = move || {
-            let keyboard = of.keyboard();
-            // The person can have led it elsewhere by now.
-            if !keyboard.is_in(Part::View) {
-              return;
-            }
-            if !is_back {
-              keyboard.is_led_out(true);
-            }
-            focus.focus(if is_back {
-              keyboard.end_of_address()
-            } else {
-              keyboard.way_out()
-            });
-          };
-          page.tab(is_back, Box::new(leaves));
-        }
         "F6" if is_plain => {
           if !is_held {
             keyboard.leads_to_the_address();
@@ -489,39 +466,22 @@ impl Shown {
   }
 }
 
-/// lurq_browser says by itself that a page does not react, over the window and with the focus, but only where it draws the
-/// page.
-struct Sight {
-  focus: FocusHandle,
-  is_stuck: Memo<bool>,
-  was_stuck: Ref<bool>,
-}
+struct Sight;
 
 impl Component for Sight {
   type Props = OnePage;
 
-  fn create(ctx: &mut Ctx) -> Self {
-    let page = ctx.props::<OnePage>().page.clone();
-    let is_stuck = ctx.memo(move || page.as_ref().is_some_and(|page| page.stands().get() == Stands::Stuck));
-    Self {
-      focus: ctx.focus_handle(),
-      is_stuck,
-      was_stuck: ctx.create_ref(false),
-    }
+  fn create(_: &mut Ctx) -> Self {
+    Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let OnePage {
       number, page, of_chat, ..
     } = ctx.props::<OnePage>().clone();
-    let (of, is_stuck) = (of_chat.of, self.is_stuck.get());
+    let of = of_chat.of;
     let Some(page) = page else { return Row::new() };
     let keyboard = of.keyboard();
-    // Until it reacts again nothing hears what is typed there, but it goes nowhere else.
-    if self.was_stuck.get() != is_stuck && keyboard.is_in(Part::View) {
-      ctx.focus(&keyboard.view());
-    }
-    self.was_stuck.set(is_stuck);
     let comes = {
       let (page, of) = (page.clone(), of.clone());
       move || {
@@ -537,24 +497,12 @@ impl Component for Sight {
         page.has_the_keyboard(of.keyboard().is_with_the_page());
       }
     };
-    // lurq moves the focus only once the left button is let go of, and for no other.
-    let is_pressed = {
-      let (comes, focus, view) = (comes.clone(), self.focus.clone(), keyboard.view());
-      move || {
-        comes();
-        focus.focus(&view);
-      }
-    };
-    let is_touched = is_pressed.clone();
     Row::new()
       .size(ALL, ALL)
-      .focusable(is_stuck)
       .ref_element(keyboard.view())
       .on_focus(comes)
       .on_blur(leaves)
-      .on_mouse_down(move |_: MouseEvent| is_pressed())
-      .on_touch_start(move |_: TouchEvent| is_touched())
-      .with_children((!is_stuck).then(|| page.view()))
+      .child(page.view())
   }
 }
 
