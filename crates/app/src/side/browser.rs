@@ -322,10 +322,12 @@ impl Component for Address {
       is_refused,
       is_only_one,
       asks_for_focus,
+      of_chat,
       ..
     } = ctx.props::<OnePage>().clone();
     let page = page.as_ref();
     AddressRow {
+      field: of_chat.of.keyboard().address().clone(),
       address: page.map(|page| page.address().get().into()).unwrap_or_default(),
       can_go_back: page.is_some_and(|page| page.can_go_back().get()),
       can_go_forward: page.is_some_and(|page| page.can_go_forward().get()),

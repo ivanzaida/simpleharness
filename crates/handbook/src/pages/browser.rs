@@ -3,7 +3,7 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Stack};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{
@@ -185,6 +185,7 @@ impl Component for TabsToTry {
 
 fn row(address: &str) -> AddressRow {
   AddressRow {
+    field: ElementRef::new(),
     address: address.into(),
     can_go_back: true,
     can_go_forward: false,

@@ -44,6 +44,7 @@ pub enum Press {
 
 #[derive(Clone)]
 pub struct AddressRow {
+  pub field: ElementRef,
   pub address: Arc<str>,
   pub can_go_back: bool,
   pub can_go_forward: bool,
@@ -62,8 +63,9 @@ pub struct AddressRow {
 
 impl PartialEq for AddressRow {
   fn eq(&self, other: &Self) -> bool {
-    (&self.address, self.can_go_back, self.can_go_forward, self.loads)
-      == (&other.address, other.can_go_back, other.can_go_forward, other.loads)
+    self.field.focus_signal().id() == other.field.focus_signal().id()
+      && (&self.address, self.can_go_back, self.can_go_forward, self.loads)
+        == (&other.address, other.can_go_back, other.can_go_forward, other.loads)
       && (self.is_refused, self.is_shared, self.zoom_percent) == (other.is_refused, other.is_shared, other.zoom_percent)
       && (self.can_be_closed, self.asks_for_focus) == (other.can_be_closed, other.asks_for_focus)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
@@ -150,6 +152,7 @@ impl Component for Drawn {
       on_press: props.on_press.clone(),
     };
     let field = Row::new()
+      .ref_element(props.field.clone())
       .flex(1.0)
       .min_width(0.0)
       .child(ctx.mount_keyed::<Field>("browser-address", field));

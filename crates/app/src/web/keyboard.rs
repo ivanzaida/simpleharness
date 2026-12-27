@@ -10,6 +10,7 @@ use crate::known::lock;
 pub struct Keyboard {
   is_in: [AtomicBool; 3],
   pane: ElementRef,
+  address: ElementRef,
   was_last_in_the_pane: AtomicBool,
   view: Mutex<ElementRef>,
   to_page: Asked,
@@ -86,6 +87,10 @@ impl Keyboard {
     *lock(&self.view) = ElementRef::new();
   }
 
+  pub fn address(&self) -> &ElementRef {
+    &self.address
+  }
+
   pub fn pane(&self) -> &ElementRef {
     &self.pane
   }
@@ -107,6 +112,10 @@ impl Keyboard {
     // One that was closed still says where it was.
     let is_in_the_pane = self.pane.is_attached() && holds(&self.pane, at);
     self.was_last_in_the_pane.store(is_in_the_pane, Ordering::Relaxed);
+  }
+
+  pub fn is_on_address(&self, at: (f32, f32)) -> bool {
+    self.address.is_attached() && holds(&self.address, at)
   }
 
   pub fn goes_with_a_press_at(&self, at: (f32, f32)) -> bool {

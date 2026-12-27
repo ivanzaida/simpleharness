@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lurq::components::{Column, Stack};
-use lurq::core::Signal;
+use lurq::core::{ElementRef, Signal};
 use lurq::node::dimension::Dimension;
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::browser::{
@@ -53,6 +53,7 @@ fn tab(number: u64, name: &str) -> Tab {
 
 fn row(address: &str, on_press: &Arc<dyn Fn(Press) + Send + Sync>) -> AddressRow {
   AddressRow {
+    field: ElementRef::new(),
     address: address.into(),
     can_go_back: true,
     can_go_forward: false,
