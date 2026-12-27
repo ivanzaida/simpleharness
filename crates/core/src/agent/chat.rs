@@ -551,7 +551,7 @@ impl ChatApi {
   async fn pass_on(
     &self,
     status: StatusCode,
-    read: Result<Option<String>, StreamError>,
+    read: Result<stream::Pieces, StreamError>,
     session: &mut Session,
     steps: &Steps,
   ) -> Result<(), Refusal> {
@@ -561,14 +561,19 @@ impl ChatApi {
       steps.took_all(&mut session.untaken_mail).await;
     }
     match read {
-      Ok(Some(text)) => {
+      Ok(stream::Pieces { thought, text }) => {
+        if !thought.is_empty() && !session.is_aside {
+          steps.send(Step::Thought(thought)).await;
+        }
+        if text.is_empty() {
+          return Ok(());
+        }
         session.save_coming().await.map_err(|error| self.not_saved(&error))?;
         self.tell_session(session, steps).await;
         if !session.is_aside {
           steps.send(Step::Text(text)).await;
         }
       }
-      Ok(None) => {}
       Err(StreamError::Reported(error)) => {
         let told = |why: &str| told!("chat_api.broke_off_because", name, why);
         let refusal = self.complained(told, status, &error);

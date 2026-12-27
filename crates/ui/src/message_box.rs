@@ -30,7 +30,7 @@ use crate::clock::Clock;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::file_menu::Names;
 use crate::i18n::Words;
-use crate::keys::Keys;
+use crate::keys::{CTRL_ENTER, IS_A_MAC, Keys};
 use crate::menu::Handle;
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
@@ -79,6 +79,7 @@ pub enum Edits {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Press {
   Send,
+  Steer,
   SendWithoutAccount,
   Stop,
   TakeBack,
@@ -92,6 +93,13 @@ pub enum Press {
   SendLater(When),
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Delivery {
+  pub queue_after: Option<String>,
+  pub can_steer: bool,
+  pub card_has_enter: bool,
+}
+
 #[derive(Clone)]
 pub struct MessageBox {
   pub id: Arc<str>,
@@ -103,6 +111,7 @@ pub struct MessageBox {
   pub sees_no_pictures: bool,
   pub state: State,
   pub agent_works: bool,
+  pub delivery: Delivery,
   /// Each other number asks for the focus, also one from before the box was there. With 0 nobody has asked.
   pub focus: Signal<u64>,
   /// Without a project there is no file to name.
@@ -120,6 +129,7 @@ impl PartialEq for MessageBox {
     (&self.id, &self.hint, self.sees_no_pictures, self.state)
       == (&other.id, &other.hint, other.sees_no_pictures, other.state)
       && (&self.edits, self.agent_works, self.names_files) == (&other.edits, other.agent_works, other.names_files)
+      && self.delivery == other.delivery
       && self.pictures == other.pictures
       && (self.text.id(), self.focus.id()) == (other.text.id(), other.focus.id())
       && Arc::ptr_eq(&self.agent, &other.agent)
@@ -233,7 +243,7 @@ impl Component for Whole {
       number: message.focus.clone(),
       field: self.field.clone(),
     };
-    let goes = self.goes(&message);
+    let goes = self.goes(&message, Press::Send);
     self.naming.enters_if_nothing_is_found(goes.clone());
     // With another command the text gets its colours anew.
     if let Some(counted) = self.naming.counted(&message.text) {
@@ -453,7 +463,7 @@ impl Whole {
       .padding_top(above - LEADING)
       .padding_bottom(Space::Md.px() - LEADING)
       .cursor(CursorIcon::Text)
-      .on_key_down(self.sends(goes))
+      .on_key_down(self.sends(message, goes))
       .on_key_down(self.changes_the_last(message))
       .on_key_down(self.stays_after_esc())
       .on_paste(pastes(message))
@@ -461,10 +471,10 @@ impl Whole {
       .child(lurq::components::Stack::new().width(ALL).child(input).with_children(hint))
   }
 
-  fn goes(&self, message: &MessageBox) -> Goes {
+  fn goes(&self, message: &MessageBox, send: Press) -> Goes {
     let (naming, text, has_pictures) = (self.naming.clone(), message.text.clone(), !message.pictures.is_empty());
     let enters = match message.state {
-      State::Ready => Some(Press::Send),
+      State::Ready => Some(send),
       State::NoAccount => Some(Press::SendWithoutAccount),
       State::CannotSend | State::NotYet | State::OnItsWay => None,
     };
@@ -483,17 +493,36 @@ impl Whole {
     })
   }
 
-  fn sends(&self, goes: Goes) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
+  fn sends(&self, message: &MessageBox, goes: Goes) -> impl Fn(KeyboardEvent) + Send + Sync + 'static {
     let keys = self.keys.clone();
+    let card = message.delivery.card_has_enter;
+    let ctrl = match message.delivery.can_steer {
+      true => self.goes(message, Press::Steer),
+      false => goes.clone(),
+    };
     move |event: KeyboardEvent| {
-      let is_plain = !(event.shift || event.ctrl || event.alt || event.meta);
-      if event.key != "Enter" || !is_plain || !event.focus_within || event.composing {
+      let (has_ctrl, has_other) = match IS_A_MAC {
+        true => (event.meta, event.ctrl),
+        false => (event.ctrl, event.meta),
+      };
+      if event.key != "Enter"
+        || event.shift
+        || event.alt
+        || has_other
+        || !event.focus_within
+        || event.composing
+        || (has_ctrl && card)
+      {
         return;
       }
       event.stop_propagation();
       event.prevent_default();
       if !keys.is_held() {
-        goes();
+        if has_ctrl {
+          ctrl();
+        } else {
+          goes();
+        }
       }
     }
   }
@@ -598,7 +627,7 @@ impl Whole {
 }
 
 /// lurq makes a new line with each Enter, whatever is held beside it. It is refused here and not where the key comes, for Ctrl+Enter
-/// belongs to what listens on the page.
+/// can belong to a card on the page.
 fn is_other_enter(event: &KeyboardEvent) -> bool {
   let is_new_line = event.shift && !(event.ctrl || event.alt || event.meta);
   // Of what an input method writes the key is the text.
@@ -750,6 +779,7 @@ impl Component for SendsLater {
     } = ctx.props::<SendsLaterProps>().clone();
     let has_something = !message.pictures.is_empty() || self.has_words.get();
     let counted = naming.counted_in_render(&message.text);
+    let hint = has_something && message.delivery.can_steer && counted.is_none() && message.state == State::Ready;
     let can_wait = counted.is_none_or(|counted| counted.can_go && !counted.acts());
     let is_disabled = message.state != State::Ready || !can_wait;
     // lurq takes the focus from what is dimmed, but not from its menu.
@@ -767,7 +797,48 @@ impl Component for SendsLater {
       is_disabled,
       on_send,
     });
-    Row::new().with_children(later.map(Element::from))
+    let row = Row::new()
+      .align_items(Alignment::Center)
+      .with_children(later.map(Element::from));
+    if !hint {
+      return row;
+    }
+    row
+      .flex_full(1.0, 1.0, None)
+      .min_width(height::ROW)
+      .spacing(Space::Sm)
+      .child(ctx.mount_keyed::<SteeringHint>("steer", message.part("steer")))
+  }
+}
+
+struct SteeringHint {
+  space: ElementRef,
+  width: Signal<f32>,
+}
+
+impl Component for SteeringHint {
+  type Props = String;
+
+  fn create(_: &mut Ctx) -> Self {
+    let space = ElementRef::new();
+    let width = Signal::new(0.0);
+    space.observe_rect_before_paint({
+      let width = width.clone();
+      move |rect| crate::signals::set(&width, rect.width)
+    });
+    Self { space, width }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let hint = words.t_args("message_box.steer", [("keys", words.t(CTRL_ENTER))]);
+    let fits = self.width.get() >= crate::woken::wide(ctx.app_ref(), &hint, Type::Caption);
+    let label = fits.then(|| crate::rows::noted(&hint, Type::Caption, Shade::Soft).id(ctx.props::<String>().clone()));
+    Row::new()
+      .ref_element(self.space.clone())
+      .flex_full(1.0, 1.0, None)
+      .min_width(0.0)
+      .with_children(label)
   }
 }
 
@@ -886,6 +957,10 @@ impl Component for Go {
     let button = match (why_not, message.state) {
       (Some(why_not), _) => button.tooltip(tip(&why_not)),
       (None, State::NoAccount) if sends => button.tooltip(tip(&words.t("common.add_account_first"))),
+      (None, _) if sends && !acts && message.delivery.queue_after.is_some() => {
+        let agent = message.delivery.queue_after.as_deref().unwrap_or_default();
+        button.tooltip(tip(&words.t_args("message_box.queue", [("agent", written_out(agent))])))
+      }
       _ => button,
     };
     // It comes and goes, and is mounted after the one that is always there.

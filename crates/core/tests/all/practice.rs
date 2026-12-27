@@ -50,7 +50,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 34] = [
+const WORDS: [&str; 36] = [
   "read",
   "edit",
   "commit",
@@ -82,6 +82,8 @@ const WORDS: [&str; 34] = [
   "broken",
   "limit",
   "silent",
+  "think",
+  "ponder",
   "slow",
   "full",
   "much",
@@ -213,6 +215,7 @@ impl Chatting {
 
   async fn pick(&self, command: Slash, text: &str) {
     let say = Ask::Say {
+      thinking_since: None,
       chat: self.chat,
       message: Message {
         text: text.into(),
@@ -709,8 +712,11 @@ async fn practice_takes_a_message_after_a_step() {
     rows.map(|row| row.goes.clone()).collect()
   };
   chatting.say("slow").await;
-  chatting.screen.say(chat, &account, "And quickly.").await;
-  chatting.screen.until(|screen| goes(screen) == [Goes::AfterStep]).await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "And quickly."))
+    .await;
+  chatting.screen.until(|screen| goes(screen) == [Goes::Unread]).await;
   // It writes for half a minute and calls nothing.
   chatting.screen.done(Ask::Stop(chat)).await;
   assert_eq!(chatting.end().await, Ended::Stopped);
@@ -720,7 +726,10 @@ async fn practice_takes_a_message_after_a_step() {
     .await;
 
   chatting.say("plan").await;
-  chatting.screen.say(chat, &account, "Leave out the README.").await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "Leave out the README."))
+    .await;
   assert_eq!(chatting.end().await, Ended::Done);
   let since = chatting.since();
   let said = What::SaidMeanwhile("Leave out the README.".into());
@@ -743,10 +752,13 @@ async fn practice_takes_a_message_only_once_its_question_is_answered() {
   chatting.screen.done(Ask::Mode { chat, mode: Mode::Read }).await;
   chatting.say("edit").await;
   let question = chatting.screen.until_asked(chat).await;
-  chatting.screen.say(chat, &account, "Leave out the README.").await;
+  chatting
+    .screen
+    .done(screen::steer(chat, &account, "Leave out the README."))
+    .await;
   let waits = |screen: &Screen| {
     let rows = screen.open[&chat].waiting.iter().flatten();
-    rows.map(|row| row.goes.clone()).eq([Goes::AfterStep])
+    rows.map(|row| row.goes.clone()).eq([Goes::Unread])
   };
   chatting.screen.until(waits).await;
   assert_eq!(chatting.open().asked(), [question]);
@@ -1747,6 +1759,26 @@ async fn practice_gets_no_answer() {
 }
 
 #[tokio::test]
+async fn practice_thought_words_are_separate_from_the_answer() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  for word in ["think", "ponder"] {
+    chatting.say(word).await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    let thoughts: String = chatting
+      .since()
+      .into_iter()
+      .filter_map(|what| match what {
+        What::Step(Step::Thought(piece)) => Some(piece),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(thoughts.lines().count(), if word == "think" { 8 } else { 0 });
+    assert_eq!(chatting.text(), "I would skip blank lines before parsing each row.");
+  }
+}
+
+#[tokio::test]
 async fn practice_answers_slowly() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
@@ -1846,6 +1878,7 @@ async fn practice_has_skills_and_commands_to_pick() {
   let refusal = chatting
     .screen
     .refused(Ask::Say {
+      thinking_since: None,
       chat: chatting.chat,
       message: Message {
         text: "/broken".into(),
@@ -2056,6 +2089,7 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
   );
   is_a_sentence(&chatting.screen.refused(back).await);
   let instead = Ask::SayInstead {
+    thinking_since: None,
     chat,
     of: messages[1],
     message: message("edit"),

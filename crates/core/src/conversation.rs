@@ -428,7 +428,14 @@ impl Chat {
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
   /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
-    self.begin(Some(New::said(message)), by, Reason::Person).await.map(drop)
+    self.say_at(message, by, None).await
+  }
+
+  pub async fn say_at(&self, message: Message, by: Answerer, thinking_since: Option<u64>) -> Result<(), ChatError> {
+    self
+      .begin(Some(New::said(message, thinking_since)), by, Reason::Person)
+      .await
+      .map(drop)
   }
 
   pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
@@ -446,19 +453,23 @@ impl Chat {
         (None, Some(_)) => {}
       }
       state.tell_first(&by.name);
-      if let Some(said) = said {
+      let thinking_since = said.and_then(|mut said| {
+        let since = said.thinking_since.take();
         state.append(said);
-      }
-      Ok(self.begin_turn(state, by, reason))
+        since
+      });
+      Ok(self.begin_turn(state, by, reason, thinking_since))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(begun)
   }
 
-  fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason) -> u64 {
+  fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason, thinking_since: Option<u64>) -> u64 {
     state.begins(reason);
-    let begun = state.append(What::Begun(by.begun()).into());
+    let mut entry = New::from(What::Begun(by.begun()));
+    entry.thinking_since = thinking_since;
+    let begun = state.append(entry);
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
     // The keeper is there as long as the chat is not gone.
@@ -475,9 +486,19 @@ impl Chat {
 
   /// Comes back when the message is saved. `false` if nobody works in the chat: here it would wait for ever.
   pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
+    self.wait_for_turn(message, by, place, false).await
+  }
+
+  pub async fn wait_for_turn(
+    &self,
+    message: Message,
+    by: Begun,
+    place: Option<u64>,
+    steer: bool,
+  ) -> Result<bool, ChatError> {
     self
       .shared
-      .wait(message, by, place, None)
+      .wait(message, by, place, None, steer)
       .await
       .map(|waits| waits.is_some())
   }
@@ -625,7 +646,19 @@ impl Chat {
     reach: Option<Reach>,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<(), ChatError> {
-    let said = New::said(message);
+    self.say_instead_at(of, message, by, None, reach, forget).await
+  }
+
+  pub(crate) async fn say_instead_at(
+    &self,
+    of: u64,
+    message: Message,
+    by: Answerer,
+    thinking_since: Option<u64>,
+    reach: Option<Reach>,
+    forget: impl FnOnce(&Forgotten) + Send + 'static,
+  ) -> Result<(), ChatError> {
+    let said = New::said(message, thinking_since);
     let with = WithFiles {
       files: HashSet::new(),
       reach,

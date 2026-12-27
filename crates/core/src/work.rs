@@ -43,7 +43,7 @@ use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, NewTool, OfSettings, Parts, Room, begun, can_be_used, pictures};
+use room::{Agents, NewTool, OfSettings, Parts, Room, begun, can_be_used, prepare_message};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -260,6 +260,7 @@ impl Work {
       servers,
       ..
     } = &*self.parts;
+    let steer = matches!(ask, Ask::Steer { .. });
     match ask {
       Ask::Follow => self.windows.follow(window).await?,
 
@@ -349,7 +350,15 @@ impl Work {
         return Ok(Reply::Opened(last));
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
-      Ask::Say {
+      Ask::Steer {
+        thinking_since,
+        chat,
+        message,
+        with,
+        place,
+      }
+      | Ask::Say {
+        thinking_since,
         chat,
         message,
         with,
@@ -367,7 +376,11 @@ impl Work {
             self.can_run_first(&listed, &message, &with, &door.given_up).await?;
           }
           door.called = title(&message);
-          let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
+          let say = async |room: &Room, given_up: &CancellationToken| {
+            room
+              .say_at(message, &with, place, steer, thinking_since, given_up)
+              .await
+          };
           self.rooms.begin_at(door, say).await?;
         }
       }
@@ -388,7 +401,7 @@ impl Work {
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,
@@ -422,7 +435,7 @@ impl Work {
         says_something(&message)?;
         self.has_project(chat).await?;
         self.can_be_used(chat, &message).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
         let now = self.parts.clock.now();
         let to_plan = ToPlan {
           message,
@@ -462,7 +475,7 @@ impl Work {
       } => {
         says_something(&message)?;
         self.can_be_used(chat, &message).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
         let (holder, now) = (self.windows.number(window), self.parts.clock.now());
         let by = begun(&settings.now(), &with)?;
         let chat = chats.chat(chat).await?;
@@ -471,6 +484,7 @@ impl Work {
           .await?;
       }
       Ask::SayInstead {
+        thinking_since,
         chat,
         of,
         message,
@@ -482,8 +496,9 @@ impl Work {
           Some(Command::Script { name, .. }) => return Err(refused(told!("script.not_instead", name))),
           _ => {}
         }
-        let say_instead =
-          async |room: &Room, given_up: &CancellationToken| room.say_instead(of, message, &with, given_up).await;
+        let say_instead = async |room: &Room, given_up: &CancellationToken| {
+          room.say_instead(of, message, &with, thinking_since, given_up).await
+        };
         self.rooms.begin(chat, say_instead).await?;
       }
       Ask::TryAgain { chat, with } => {
@@ -799,6 +814,7 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
   matches!(
     ask,
     Ask::Follow
+      | Ask::Steer { .. }
       | Ask::Say { .. }
       | Ask::SayInstead { .. }
       | Ask::SendNow { .. }
@@ -916,6 +932,7 @@ mod tests {
 
   fn say() -> Ask {
     Ask::Say {
+      thinking_since: None,
       chat: 1,
       message: Message {
         text: "a secret".into(),

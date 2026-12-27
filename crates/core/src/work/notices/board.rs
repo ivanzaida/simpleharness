@@ -303,6 +303,7 @@ mod tests {
     fn enters(&mut self, what: What) -> Option<Act> {
       self.last += 1;
       let entry = Entry {
+        thinking_since: None,
         number: self.last,
         at: 0,
         what,
@@ -414,6 +415,7 @@ mod tests {
     for what in [
       text("I look."),
       What::Step(Step::ToolCall(call)),
+      What::Step(Step::Thought("Leave this out.".into())),
       text("Fix"),
       text("ed.x"),
       What::Step(Step::TakenBack(1)),
@@ -699,6 +701,7 @@ mod tests {
     let mut board = Board::default();
     let mut shown = 0;
     let ended = Entry {
+      thinking_since: None,
       number: 1,
       at: 0,
       what: What::Ended(Ended::Done),

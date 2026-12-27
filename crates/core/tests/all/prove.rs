@@ -101,6 +101,7 @@ fn called(id: &str, tool: &str, answer: ToolAnswer) -> [Step; 2] {
 
 fn told(whats: impl IntoIterator<Item = What>) -> Vec<Told> {
   let entry = |(number, what)| Told {
+    thinking_since: None,
     number,
     at: 0,
     what,

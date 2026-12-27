@@ -16,6 +16,7 @@ use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::sums_up;
 use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
+use simpleharness_ui::waiting::{OnPress as OnWaiting, UnreadLine};
 use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
@@ -112,6 +113,7 @@ pub fn about(says: &Says) -> f32 {
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
     Says::Agent { .. }
     | Says::OwnMessage(_)
+    | Says::Thought(_)
     | Says::Step(_)
     | Says::Plan(_)
     | Says::ProposedPlan(_)
@@ -135,6 +137,7 @@ pub struct RowProps {
   pub reading: Reading,
   pub growing: Memo<Option<Key>>,
   pub on_press: OnPress,
+  pub on_waiting: OnWaiting,
 }
 
 impl PartialEq for RowProps {
@@ -142,6 +145,7 @@ impl PartialEq for RowProps {
     (&self.of, &self.item, &self.reading) == (&other.of, &other.item, &other.reading)
       && self.growing.id() == other.growing.id()
       && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && Arc::ptr_eq(&self.on_waiting, &other.on_waiting)
   }
 }
 
@@ -170,12 +174,12 @@ impl Component for LineRow {
     let key = item.key();
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
-      Item::Under(_) | Item::Bottom(_) => 0,
+      Item::Under(_) | Item::Unread(..) | Item::Bottom(_) => 0,
     });
     let standing = Standing::of(ctx);
     let stands_at = match &item {
       Item::Under(under) => Some(under.head.key),
-      Item::Line { .. } | Item::Bottom(_) => key,
+      Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) => key,
     };
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let line = ctx.memo(move || {
@@ -222,7 +226,31 @@ impl Component for LineRow {
           .child(self.watched(row));
         return dims(row);
       }
-      Item::Bottom(height) => return Column::new().width(ALL).height(*height),
+      Item::Unread(row, asking) => {
+        let chat = props.of.chat.clone();
+        let key = Key::Unread(row.number);
+        let message = yours(ctx, chat, key, &row.words, &row.pictures.clone().into(), None);
+        let line = UnreadLine {
+          number: row.number,
+          agent: row.by.agent.clone(),
+          asking: *asking,
+          on_press: props.on_waiting.clone(),
+        };
+        let block = column(None, 0.0)
+          .align_items(Alignment::End)
+          .spacing(Space::Sm)
+          .child(message)
+          .child(line)
+          .padding_bottom(Space::Sm);
+        return around(None, block);
+      }
+      Item::Bottom(height) => {
+        let bottom = Column::new().width(ALL).min_height(*height).overflow_visible();
+        return match props.of.helper {
+          Some(_) => bottom,
+          None => bottom.child(ctx.mount::<crate::chat::step::thought::LiveThought>(props.of.chat.clone())),
+        };
+      }
     };
     let Some(line) = self.line.get() else {
       return Column::new();
@@ -279,25 +307,7 @@ impl LineRow {
         pictures,
         command,
         ..
-      } => {
-        let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
-        // Without words an empty bubble would stand there.
-        let message = (!text.is_empty()).then(|| {
-          let yours = YoursProps {
-            chat,
-            key,
-            text: text.as_str().into(),
-            command: command.clone(),
-          };
-          ctx.mount_keyed::<Yours>("yours", yours)
-        });
-        Column::new()
-          .align_items(Alignment::End)
-          .spacing(Space::Sm)
-          .with_children(pictures)
-          .with_children(message)
-          .into()
-      }
+      } => yours(ctx, chat, key, text, pictures, command.clone()),
       Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
         "script",
         StepLineProps {
@@ -330,7 +340,7 @@ impl LineRow {
         on_press: props.on_press.clone(),
       }
       .into(),
-      Says::Step(_) => {
+      Says::Thought(_) | Says::Step(_) => {
         let (helper, line) = (props.of.helper, line.clone());
         ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, helper, line })
       }
@@ -396,4 +406,31 @@ impl Component for Byline {
     let model = self.desk.known.model_name(&by.account, by.model.as_deref());
     byline(&written_out(&by.agent), &model.unwrap_or_default())
   }
+}
+
+fn yours(
+  ctx: &mut Ctx,
+  chat: OpenChat,
+  key: Key,
+  text: &str,
+  pictures: &Arc<[simpleharness_link::chat::Picture]>,
+  command: Option<simpleharness_link::commands::Command>,
+) -> Element {
+  let pictures = (!pictures.is_empty()).then(|| small(&chat, &format!("message-{key}"), pictures, Whose::Yours));
+  // Without words an empty bubble would stand there.
+  let message = (!text.is_empty()).then(|| {
+    let yours = YoursProps {
+      chat,
+      key,
+      text: text.into(),
+      command,
+    };
+    ctx.mount_keyed::<Yours>("yours", yours)
+  });
+  Column::new()
+    .align_items(Alignment::End)
+    .spacing(Space::Sm)
+    .with_children(pictures)
+    .with_children(message)
+    .into()
 }

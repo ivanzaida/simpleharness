@@ -112,9 +112,13 @@ impl Watch {
       self.queue = queue.or(self.queue.take());
       self.has_told |= !entries.is_empty();
       if let Some(queue) = self.queue.as_ref().filter(|_| is_news) {
+        let entered = self.chat.state().queue.entered_between(after, self.after);
         return Ok(Next::Waiting {
+          entered,
+          more: false,
           entries,
           waiting: queue.waiting.clone(),
+          takes_messages: queue.takes_messages,
           untold: queue.untold.clone(),
           planned: queue.planned.clone(),
         });

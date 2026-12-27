@@ -31,7 +31,10 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/side/browser.rs",
     &["Ctrl+Enter", "Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
   ),
-  ("app/src/start.rs", &["Library/Application Support"]),
+  (
+    "app/src/start.rs",
+    &["simpleharness (practice)", "Library/Application Support"],
+  ),
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
     "app/src/story/steps/words.rs",

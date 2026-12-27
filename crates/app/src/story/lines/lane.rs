@@ -3,7 +3,7 @@ use std::mem;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, Compacted, Question, Reply};
+use simpleharness_link::chat::{Begun, Compacted, Question, Reply, has_reply_text};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, take_back};
 
@@ -12,7 +12,7 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
-use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Word, plan};
+use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {
@@ -82,6 +82,10 @@ pub enum What {
 }
 
 impl Item {
+  fn is_thought(&self) -> bool {
+    matches!(self.what, What::Says(_, Says::Thought(_)))
+  }
+
   pub fn reads(&self) -> Option<(&Looks, &Step)> {
     let (What::Call(call), Some(line)) = (&self.what, &self.line) else {
       return None;
@@ -109,6 +113,16 @@ impl Lane {
 
   pub fn says(&mut self, number: u64, key: Key, says: Says) {
     self.push(number, What::Says(key, says));
+  }
+
+  // Leading whitespace of the reply may already be in the lane when the thought folds.
+  pub fn reserve_thought(&mut self, number: u64) -> usize {
+    self.push(number, What::Gone)
+  }
+
+  pub fn finish_thought(&mut self, place: usize, thought: Thinking) {
+    self.items[place].what = What::Says(Key::Entry(thought.first), Says::Thought(thought));
+    self.touched.insert(place);
   }
 
   pub fn script(&mut self, run: crate::story::Run) -> usize {
@@ -283,6 +297,7 @@ impl Lane {
           take_back(text, &mut bytes);
           self.touched.insert(place);
         }
+        What::Says(_, Says::Thought(_)) => continue,
         What::Says(..) | What::Call(_) => break,
         What::Changed(_) | What::Waits(_) | What::Gone => {}
       }
@@ -564,6 +579,7 @@ impl Lane {
     touched.difference(&bylines).for_each(|place| self.looks_anew(*place));
     // Whether one of these is there depends on what is under it.
     bylines.iter().rev().for_each(|place| self.looks_anew(*place));
+    self.group_thoughts(&touched);
     self.rows.build(&self.items, |old, line| keep(&self.before, old, line));
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
@@ -573,6 +589,31 @@ impl Lane {
       lines.len() == self.lines.len() && lines.iter().zip(&*self.lines).all(|(new, old)| Arc::ptr_eq(new, old));
     if !is_same {
       self.lines = lines.into();
+    }
+  }
+
+  fn group_thoughts(&mut self, touched: &BTreeSet<usize>) {
+    // A plan may disappear between reads and become a row again when the turn ends.
+    let mut before = self.items.len();
+    for &place in touched.iter().rev() {
+      if place >= before {
+        continue;
+      }
+      let divides = |item: &Item| item.kind.has_row() && !item.is_thought();
+      let next = self.items[place..].iter().find(|item| divides(item));
+      let kind = match next.map(|item| item.kind) {
+        Some(Kind::Reads) => Kind::Reads,
+        _ => Kind::Alone,
+      };
+      before = place + usize::from(self.items[place].is_thought());
+      while before > 0 && !divides(&self.items[before - 1]) {
+        before -= 1;
+        let item = &mut self.items[before];
+        if item.is_thought() && item.kind != kind {
+          let was = mem::replace(&mut item.kind, kind);
+          self.rows.turns(before, was, &self.items);
+        }
+      }
     }
   }
 
@@ -639,7 +680,7 @@ impl Lane {
         }
         (Kind::Alone, Some(Line { key: *key, says }))
       }
-      What::Text(text) if text.chars().all(char::is_whitespace) => (Kind::Hidden, None),
+      What::Text(text) if !has_reply_text(text) => (Kind::Hidden, None),
       What::Text(_) => (Kind::Text, None),
       What::Waits(says) if !self.has_broken_off => (Kind::Alone, line(says.clone())),
       What::Waits(_) | What::Gone => (Kind::Hidden, None),

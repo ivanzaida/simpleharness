@@ -542,6 +542,14 @@ impl Row {
     let changes = button(Press::Change, "pencil", change, words.t("waiting.change"));
     let removes = button(Press::Remove, "x", remove, words.t(removes));
     let sends = message.can_go_now.then(|| {
+      if matches!(message.goes, Goes::AfterTurn { .. }) {
+        return button(
+          Press::SendNow,
+          "corner-left-up",
+          "waiting.steer_message",
+          words.t_args("waiting.steer", [("agent", written_out(&message.agent))]),
+        );
+      }
       button(
         Press::SendNow,
         "arrow-up",
@@ -553,6 +561,73 @@ impl Row {
       .with_children(sends)
       .child(changes)
       .child(removes)
+  }
+}
+
+#[derive(Clone)]
+pub struct UnreadLine {
+  pub number: u64,
+  pub agent: String,
+  pub asking: bool,
+  pub on_press: OnPress,
+}
+
+impl PartialEq for UnreadLine {
+  fn eq(&self, other: &Self) -> bool {
+    (self.number, &self.agent, self.asking) == (other.number, &other.agent, other.asking)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<UnreadLine> for Element {
+  fn from(line: UnreadLine) -> Self {
+    Element::component_keyed::<Unread>(format!("unread-{}", line.number), line)
+  }
+}
+
+struct Unread;
+
+impl Component for Unread {
+  type Props = UnreadLine;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let UnreadLine {
+      number,
+      agent,
+      asking,
+      on_press,
+    } = ctx.props::<UnreadLine>().clone();
+    let words = Words::of(ctx);
+    let key = if asking { "waiting.asked" } else { "waiting.unread" };
+    let says = words.t_args(key, [("agent", written_out(&agent))]);
+    let presses = Keys::of(ctx).presses().clone();
+    let id = format!("unread-{number}");
+    let mut button = |press: Press, symbol, label| {
+      let id = format!("{id}-{}", press.name());
+      let on_press = on_press.clone();
+      let label = words.t(label);
+      crate::under_message::button_under_message(symbol, &label, &label)
+        .disabled(asking)
+        .on_click(presses.once(&id, move || on_press(number, press)))
+        .id(id)
+        .mount(ctx)
+    };
+    components::Row::new()
+      .id(id.clone())
+      .height(crate::under_message::HIGH)
+      .spacing(Space::Xxs)
+      .align_items(Alignment::Center)
+      .child(
+        components::Row::new()
+          .padding_right(Space::Xs)
+          .child(noted(&says, Type::Caption, Shade::Soft)),
+      )
+      .child(button(Press::Change, "pencil", "waiting.unread_change"))
+      .child(button(Press::Remove, "x", "waiting.unread_remove"))
   }
 }
 

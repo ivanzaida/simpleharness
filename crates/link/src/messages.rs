@@ -7,7 +7,7 @@ use url::Url;
 use crate::agent::{AccountUsage, Limit, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
-use crate::chat::{ChatId, Listed, Message, Next, Reply as Answer};
+use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
 use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
@@ -173,12 +173,21 @@ pub enum Ask {
   /// One in JavaScript never waits as a message: it is answered once its run is in the chat, and `with` is for what it tells an
   /// agent.
   Say {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thinking_since: Option<u64>,
     chat: ChatId,
     message: Message,
     with: With,
     /// The number of one that was taken out: if this one has to wait, it does so where that one did.
     #[serde(default)]
     place: Option<u64>,
+  },
+  Steer {
+    chat: ChatId,
+    message: Message,
+    with: With,
+    place: Option<u64>,
+    thinking_since: Option<u64>,
   },
   /// Of a message that waits. Then nobody else gets it. If an agent is just getting it, the answer comes once that is sure.
   /// One that is planned goes at none of its times any more.
@@ -238,6 +247,8 @@ pub enum Ask {
   },
   /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
   SayInstead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thinking_since: Option<u64>,
     chat: ChatId,
     of: u64,
     message: Message,
@@ -346,6 +357,26 @@ pub struct With {
   pub model: Option<String>,
   #[serde(default)]
   pub effort: Option<String>,
+}
+
+impl With {
+  pub fn begun(&self, settings: &Settings) -> Option<Begun> {
+    let account = settings.account(&self.account)?;
+    let (model, effort) = match &self.model {
+      Some(model) => (Some(model.clone()), self.effort.clone()),
+      // The effort that is set for the account goes with the model that is.
+      None => (
+        account.model.clone(),
+        self.effort.clone().or_else(|| account.effort.clone()),
+      ),
+    };
+    Some(Begun {
+      agent: account.agent.name().into(),
+      account: account.id.clone(),
+      model,
+      effort,
+    })
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

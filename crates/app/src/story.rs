@@ -33,6 +33,10 @@ use crate::place::Pane;
 pub struct Story(lines::SoFar);
 
 impl Story {
+  pub(crate) fn sending(&mut self, since: Option<u64>) {
+    self.0.sending(since);
+  }
+
   pub fn take(&mut self, next: Next) {
     self.0.take(next);
   }
@@ -58,6 +62,7 @@ impl Story {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Told {
+  pub thinking: Option<Thinking>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
   pub helpers: Arc<[Arc<Helper>]>,
@@ -84,6 +89,7 @@ pub enum Key {
   GoesOnAfter(u64),
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
+  Unread(u64),
 }
 
 impl fmt::Display for Key {
@@ -93,6 +99,7 @@ impl fmt::Display for Key {
       Self::Several(number) => write!(out, "{number}-more"),
       Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
       Self::Untold(number) => write!(out, "{number}-untold"),
+      Self::Unread(number) => write!(out, "{number}-unread"),
     }
   }
 }
@@ -101,6 +108,23 @@ impl fmt::Display for Key {
 pub struct Line {
   pub key: Key,
   pub says: Says,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thinking {
+  pub turn: u64,
+  pub first: u64,
+  pub since: u64,
+  pub gap_since: Option<u64>,
+  pub words: Arc<str>,
+  pub end: Option<(u64, ThoughtEnd)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThoughtEnd {
+  Done,
+  Stopped,
+  Interrupted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +153,7 @@ pub enum Says {
   },
   Task(String),
   Text(String),
+  Thought(Thinking),
   Step(Step),
   Plan(Plan),
   Answers(Answers),
@@ -374,6 +399,12 @@ pub struct Asked {
   pub number: u64,
   pub who: Who,
   pub question: Question,
+}
+
+impl Asked {
+  pub(crate) fn in_chat(&self) -> bool {
+    !matches!(self.question, Question::InPage(_))
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

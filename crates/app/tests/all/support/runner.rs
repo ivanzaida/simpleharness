@@ -159,6 +159,14 @@ impl Queue {
     let waiting = known
       .is_none_or(|known| (&known.waiting, &known.untold, &known.planned) != (&waiting, &chat.untold, &planned))
       .then(|| Next::Waiting {
+        more: false,
+        entered: chat
+          .entered
+          .iter()
+          .copied()
+          .filter(|(_, entry)| *entry > point)
+          .collect(),
+        takes_messages: true,
         entries: entries.pop().unwrap_or_default(),
         waiting,
         untold: chat.untold.clone(),
@@ -586,7 +594,9 @@ impl Here {
       }
     };
     let (chat, has_pictures) = match ask {
-      Ask::Say { chat, message, .. } | Ask::SayInstead { chat, message, .. } => (*chat, !message.images.is_empty()),
+      Ask::Steer { chat, message, .. } | Ask::Say { chat, message, .. } | Ask::SayInstead { chat, message, .. } => {
+        (*chat, !message.images.is_empty())
+      }
       Ask::TryAgain { chat, .. } => (*chat, false),
       _ => {
         gone.await;
@@ -718,7 +728,8 @@ impl Here {
       }
 
       // The real runner answers these when it is saved. By then it has told an open chat, but often not yet the list.
-      Ask::Say { .. }
+      Ask::Steer { .. }
+      | Ask::Say { .. }
       | Ask::SayInstead { .. }
       | Ask::GoBack { .. }
       | Ask::GoBackWithFiles { .. }

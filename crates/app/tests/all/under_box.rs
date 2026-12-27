@@ -63,6 +63,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
+      delivery: Default::default(),
       agent_works: false,
       focus: desk.places.message_box().clone(),
       names_files: true,

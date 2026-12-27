@@ -139,6 +139,7 @@ fn of_task() -> OfTask {
 
 fn entry(what: What) -> Entry {
   Entry {
+    thinking_since: None,
     number: 7,
     at: AT,
     what,
@@ -186,6 +187,9 @@ fn helper_that_is_done_is_told_beside_tasks() {
     of,
   });
   let next = Next::Waiting {
+    more: false,
+    entered: Vec::new(),
+    takes_messages: false,
     entries: Vec::new(),
     waiting: Vec::new(),
     untold: untold.collect(),

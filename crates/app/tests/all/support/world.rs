@@ -197,7 +197,15 @@ impl World {
         return self.deletes(*chat, &BTreeMap::new());
       }
 
-      Ask::Say {
+      Ask::Steer {
+        thinking_since,
+        chat,
+        message,
+        with,
+        place,
+      }
+      | Ask::Say {
+        thinking_since,
         chat,
         message,
         with,
@@ -226,7 +234,7 @@ impl World {
           if message.command == Some(Command::Compact) && chat.listed.ended.is_none() {
             return refused("Nothing has been said in this chat yet, so there is nothing to sum up.");
           }
-          chat.begins_with(message, &by);
+          chat.begins_with(message, &by, *thinking_since);
         } else if chat.is_full() {
           return refused(&format!(
             "{MOST_WAIT} messages wait here already. Remove one, or send this one later."
@@ -237,7 +245,7 @@ impl World {
             with: with.clone(),
             times: None,
           };
-          chat.waits(taken, by, *place);
+          chat.waits(taken, by, *place, matches!(ask, Ask::Steer { .. }));
         }
       }
       Ask::TakeOut { chat, waiting } => {
@@ -272,6 +280,7 @@ impl World {
         chat.send_now(*waiting);
       }
       Ask::SayInstead {
+        thinking_since,
         chat,
         of,
         message,
@@ -290,8 +299,7 @@ impl World {
         }
         chat.at = now;
         chat.goes_back(*of);
-        chat.said_as(message);
-        chat.begins(&by);
+        chat.begins_with(message, &by, *thinking_since);
       }
       Ask::GoBack { chat, before } => {
         let (message, _) = self.goes_back(*chat, *before, &[])?;
@@ -552,22 +560,9 @@ impl World {
   }
 
   pub fn begun(&self, with: &With) -> Result<Begun, Refusal> {
-    let account = self.settings.account(&with.account);
-    let account = account.ok_or_else(|| refusal("This account is no longer there. Take another one."))?;
-    let (model, effort) = match &with.model {
-      // The effort of the account is for the account's model.
-      Some(model) => (Some(model.clone()), with.effort.clone()),
-      None => (
-        account.model.clone(),
-        with.effort.clone().or_else(|| account.effort.clone()),
-      ),
-    };
-    Ok(Begun {
-      agent: account.agent.name().to_owned(),
-      account: account.id.clone(),
-      model,
-      effort,
-    })
+    with
+      .begun(&self.settings)
+      .ok_or_else(|| refusal("This account is no longer there. Take another one."))
   }
 
   fn standing(&self, id: &str) -> Result<Standing, Refusal> {

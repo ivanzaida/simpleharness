@@ -1,6 +1,7 @@
 pub mod event;
 pub mod lane;
 mod rows;
+mod thinking;
 
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
@@ -32,6 +33,7 @@ pub struct SoFar {
 
 #[derive(Default)]
 struct Chat {
+  thinking: thinking::Activity,
   lane: Lane,
   helpers: BTreeMap<u32, Helping>,
   scripts: BTreeMap<u64, Running>,
@@ -43,6 +45,11 @@ struct Chat {
 }
 
 impl SoFar {
+  pub fn sending(&mut self, since: Option<u64>) {
+    self.chat.thinking.sending(since);
+    self.tell_thinking();
+  }
+
   pub fn take(&mut self, next: Next) {
     match next {
       Next::Entries(entries) => self.add_all(entries),
@@ -82,6 +89,10 @@ impl SoFar {
   }
 
   pub fn breaks_off(&mut self, at: Option<u64>) {
+    if at.is_some() {
+      self.chat.thinking.sending(None);
+    }
+    self.chat.thinking.lost = at;
     self.chat.lane.breaks_off(at.is_some());
     for helping in self.chat.helpers.values_mut() {
       helping.breaks_off(at);
@@ -116,12 +127,22 @@ impl SoFar {
       chat.take(event);
     }
     chat.runs(&self.tasks);
+    chat.thinking.sending(self.chat.thinking.pending);
     chat.remember(&self.chat);
     self.chat = chat;
     self.last = self.last.min(to);
   }
 
+  fn tell_thinking(&mut self) {
+    self.told.thinking = self
+      .chat
+      .thinking
+      .shown()
+      .filter(|thought| thought.end.is_some() || !self.chat.asked.values().any(|asked| asked.in_chat()));
+  }
+
   fn tell(&mut self) {
+    self.tell_thinking();
     if mem::take(&mut self.chat.has_new_command) {
       self.chat.runs(&self.tasks);
     }
@@ -186,8 +207,11 @@ impl Chat {
 
   fn take(&mut self, event: &Event) {
     let (number, at, helper) = (event.number, event.at, event.helper);
+    if helper.is_none() {
+      self.thinking.take(event, &mut self.lane);
+    }
     match &event.news {
-      News::Begun(by) => self.begins(number, at, by),
+      News::Begun(by, _) => self.begins(number, at, by),
       News::Handed {
         by,
         name,
@@ -302,6 +326,7 @@ impl Chat {
           false => lane.said(number, says),
         }
       }
+      News::Thought(_) => lane.goes_on(),
       News::Text(text) => {
         lane.goes_on();
         lane.text(event.first(), text);
@@ -363,7 +388,7 @@ impl Chat {
         let (chat, title) = (*chat, title.clone());
         lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });
       }
-      News::Begun(_) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
+      News::Begun(..) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
       News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
     }
   }

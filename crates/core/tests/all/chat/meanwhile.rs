@@ -169,7 +169,13 @@ async fn chat_has_a_message_as_soon_as_the_model_begins_to_answer() {
     }
     stop.cancel();
     let (rest, end) = to_the_end(&mut events).await;
-    assert!(matches!(end, End::Stopped) && rest.is_empty(), "{rest:?}, {end:?}");
+    assert!(matches!(end, End::Stopped), "{end:?}");
+    assert!(
+      rest
+        .iter()
+        .all(|event| matches!(event, Told::Step(Step::Thought(piece)) if piece == "Well")),
+      "{rest:?}"
+    );
 
     // It is not in the conversation, so the chat has to tell it again.
     let id = names(&told);
@@ -242,7 +248,7 @@ async fn chat_keeps_a_message_word_for_word_when_it_has_to_sum_up_before_it() {
   let is_after = |told: &&Told| {
     !matches!(
       told,
-      Told::Step(Step::ToolCall(_) | Step::ToolResult { .. } | Step::Context(_))
+      Told::Step(Step::ToolCall(_) | Step::ToolResult { .. } | Step::Context(_) | Step::Thought(_))
     )
   };
   let behind: Vec<_> = told.into_iter().filter(|told| is_after(&told)).collect();

@@ -100,6 +100,7 @@ pub(super) struct State {
 pub(super) struct ToldOfQueue {
   at: ([u64; 3], Option<u64>, bool),
   pub waiting: Vec<Waits>,
+  pub takes_messages: bool,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
 }
@@ -107,7 +108,10 @@ pub(super) struct ToldOfQueue {
 impl ToldOfQueue {
   /// Each window is told once, also that nothing waits.
   pub fn is_news_after(&self, told: Option<&Self>) -> bool {
-    told.is_none_or(|told| (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned))
+    told.is_none_or(|told| {
+      told.takes_messages != self.takes_messages
+        || (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned)
+    })
   }
 }
 
@@ -212,6 +216,7 @@ struct OpenQuestion {
 pub(super) type TellAgent = Box<dyn FnOnce() + Send>;
 
 pub(super) struct New {
+  pub thinking_since: Option<u64>,
   what: What,
   pictures: Vec<Picture>,
   /// Empty if they are saved already.
@@ -235,6 +240,7 @@ impl New {
   pub fn with(what: What, images: Vec<Image>) -> Self {
     let (pictures, images) = named(images).into_iter().unzip();
     Self {
+      thinking_since: None,
       what,
       pictures,
       images,
@@ -243,8 +249,9 @@ impl New {
     }
   }
 
-  pub fn said(message: Message) -> Self {
+  pub fn said(message: Message, thinking_since: Option<u64>) -> Self {
     Self {
+      thinking_since,
       command: message.command,
       ..Self::with(What::Said(message.text), message.images)
     }
@@ -261,6 +268,7 @@ impl New {
   pub fn of(letter: &Letter, what: fn(String) -> What) -> Self {
     let text = letter.text.clone();
     Self {
+      thinking_since: None,
       what: match letter.script.clone() {
         Some(script) => What::SentBy { script, text },
         None => what(text),
@@ -281,9 +289,11 @@ impl Instead {
       pictures,
       images,
       command,
+      thinking_since,
       ..
     } = self.said;
     let entry = |number, what, pictures, command| Entry {
+      thinking_since: None,
       number,
       at,
       what,
@@ -291,7 +301,8 @@ impl Instead {
       planned_by: None,
       command,
     };
-    let begins = entry(begun, What::Begun(self.by.begun()), Vec::new(), None);
+    let mut begins = entry(begun, What::Begun(self.by.begun()), Vec::new(), None);
+    begins.thinking_since = thinking_since;
     Batch {
       chat,
       pictures: pictures.iter().cloned().zip(images).collect(),
@@ -932,6 +943,7 @@ impl State {
       images,
       planned_by,
       command,
+      thinking_since,
     } = new;
     let length = pieces::length(&what);
     if self.gone || length == 0 {
@@ -967,6 +979,7 @@ impl State {
       _ => {}
     }
     let entry = Arc::new(Entry {
+      thinking_since,
       number: self.last,
       at: since_1970(),
       what,
@@ -1001,6 +1014,7 @@ impl State {
     Some(ToldOfQueue {
       at,
       waiting: self.queue.shown(turn),
+      takes_messages: turn.is_some_and(|turn| turn.takes_messages),
       untold: self.untold(),
       planned: self.later.shown(),
     })
@@ -1013,6 +1027,7 @@ impl State {
     let planned = told.planned.iter().filter(|planned| stays(planned.number));
     ToldOfQueue {
       at: told.at,
+      takes_messages: told.takes_messages,
       waiting: waiting.cloned().collect(),
       untold: self.news.without_entered(&told.untold, up_to),
       planned: planned.cloned().collect(),

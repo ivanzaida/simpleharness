@@ -216,6 +216,7 @@ impl<'a> Ground<'a> {
       effort: None,
     };
     let say = Ask::Say {
+      thinking_since: None,
       chat,
       message,
       with,

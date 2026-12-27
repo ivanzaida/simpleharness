@@ -68,6 +68,7 @@ fn says(line: &Line) -> String {
     Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),
     Says::Text(text) => text.clone(),
+    Says::Thought(thought) => thought.words.to_string(),
     Says::Step(step) => step_says(step),
     Says::Plan(plan) => {
       let steps = plan.steps.iter().map(|step| match step.state {
@@ -1783,14 +1784,22 @@ fn story_reads_are_one_line_also_over_a_plan_that_is_not_shown_there() {
 
   let mut chat = begun();
   chat.uses("a", "read_file", json!({"path": "a"}), "");
+  chat.step(Step::Thought("Check b.".into()));
   chat.uses("p", "update_plan", steps("completed"), "The user sees the plan.");
   chat.uses("b", "read_file", json!({"path": "b"}), "");
   assert_eq!(after_the_byline(&chat), ["Explored 2 files", now]);
+  let live = told_of(&chat.entries, 1, &[]);
+  assert_eq!(live, told(&chat));
+  let Opens::Steps(inside) = &step_of(&live.lines[2]).opens else {
+    panic!()
+  };
+  assert_eq!(read(inside), ["Read [a]", "Check b.", "Read [b]"]);
   chat.ends(Ended::Done);
   let over = "plan, over: [x] Look [ ] Fix";
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
   assert_eq!(
     after_the_byline(&chat),
-    ["Explored 1 file", over, "Explored 1 file"],
+    ["Explored 1 file", "Check b.", over, "Explored 1 file"],
     "there the plan stands between them"
   );
 }
@@ -1908,6 +1917,7 @@ fn story_questions_and_their_answers() {
   assert_eq!(shown.lines.len(), 2);
   let open: Vec<u64> = shown.asked.iter().map(|asked| asked.number).collect();
   assert_eq!(open, [first, second]);
+  assert!(shown.thinking.is_none());
   assert_eq!(shown.asked[0].who, own);
   assert_eq!(shown.asked[0].question, Question::Choices(choices.clone()));
 
@@ -2006,6 +2016,7 @@ fn story_plans_and_what_became_of_them() {
   let called = chat.entries[chat.entries.len() - 2].number;
   let shown = told(&chat);
   assert_eq!((shown.lines.len(), shown.asked.len()), (2, 1));
+  assert!(shown.thinking.is_none());
   assert_eq!(shown.asked[0].question, Question::Plan(proposed("Skip them", "Do it.")));
 
   let different = "Leave the tests.".to_owned();
@@ -3019,6 +3030,9 @@ fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
 
 fn waiting(entries: Vec<Entry>, untold: Vec<Untold>) -> Next {
   Next::Waiting {
+    more: false,
+    entered: Vec::new(),
+    takes_messages: false,
     entries,
     waiting: Vec::new(),
     untold,
@@ -3251,4 +3265,198 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
     let Says::Script(run) = &with[1].says else { panic!() };
     assert_eq!(step_of(&run.steps[0]).opens, Opens::Pane(Pane::Tasks { task: Some(4) }));
   }
+}
+
+#[test]
+fn thought_before_each_of_twenty_reads_leaves_one_summary() {
+  let mut chat = begun();
+  for i in 0..20 {
+    chat.step(Step::Thought(format!("Consider {i}")));
+    chat.uses(
+      &i.to_string(),
+      "read_file",
+      json!({"path":format!("{i}.rs")}),
+      "1\tHello",
+    );
+  }
+  chat.text("Done.");
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Explored 20 files", "Done."]);
+  let all = told(&chat);
+  let Says::Step(step) = &all.lines[2].says else { panic!() };
+  let Opens::Steps(inside) = &step.opens else { panic!() };
+  assert_eq!(inside.len(), 40);
+  for (i, pair) in inside.chunks_exact(2).enumerate() {
+    assert_eq!(says(&pair[0]), format!("Consider {i}"));
+    assert!(matches!(pair[1].says, Says::Step(_)));
+  }
+}
+
+#[test]
+fn thought_during_a_call_is_kept_after_the_call_live_and_on_replay() {
+  let mut chat = begun();
+  chat.calls("a", "read_file", json!({"path": "a.rs"}));
+  chat.step(Step::Thought("Check ".into()));
+  chat.step(Step::Thought("the result.".into()));
+  assert!(told_of(&chat.entries, 1, &[]).thinking.is_none());
+  let since = chat.at;
+  chat.wait(5);
+  chat.gives("a", "1");
+  let resumed = told(&chat).thinking.unwrap();
+  assert_eq!(resumed.since, since);
+  assert_eq!(resumed.gap_since, Some(chat.at));
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Explored 1 file", "Check the result."]);
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
+}
+
+#[test]
+fn thought_keeps_indentation_in_separate_live_entries_and_joined_replay() {
+  let mut chat = begun();
+  chat.step(Step::Thought("Consider this.".into()));
+  chat.text("    code");
+  chat.ends(Ended::Done);
+  let joined = told(&chat);
+  assert_eq!(after_the_byline(&chat), ["Consider this.", "    code"]);
+  for size in [1, 4] {
+    let separate = cut(&chat.entries, size);
+    assert!(separate.len() > chat.entries.len());
+    assert_eq!(told_of(&separate, 1, &[]), joined);
+  }
+}
+
+#[test]
+fn thought_ends_on_the_first_word_live_joined_and_read_back() {
+  let mut chat = begun_in(1000);
+  chat.entries.last_mut().unwrap().thinking_since = Some(500);
+  let mut live = chat.entries.clone();
+  for (at, step) in [
+    (2000, Step::Thought("Check.".into())),
+    (6400, Step::Text("    ".into())),
+    (6600, Step::Text("code".into())),
+    (7800, Step::Text(".".into())),
+  ] {
+    chat.at = at;
+    let number = chat.step(step.clone());
+    live.push(Entry {
+      number,
+      at,
+      what: What::Step(step),
+      ..live[0].clone()
+    });
+  }
+  let before_word = told_of(&live[..4], 1, &[]).thinking.unwrap();
+  assert_eq!(before_word.since, 500);
+  let split = told_of(&live, 1, &[]);
+  let Says::Thought(thought) = &split.lines[2].says else {
+    panic!()
+  };
+  assert_eq!(thought.since, before_word.since);
+  assert_eq!(thought.end, Some((6600, story::ThoughtEnd::Done)));
+  assert_eq!(read(&split.lines[2..]), ["Check.", "    code."]);
+  assert_eq!(chat.entries.len(), 4);
+  assert_eq!(told(&chat), split);
+  let saved: Vec<_> = chat
+    .entries
+    .iter()
+    .map(|entry| {
+      let json = serde_json::to_string(entry).unwrap();
+      serde_json::from_str::<Entry>(&json).unwrap()
+    })
+    .collect();
+  assert_eq!(told_of(&saved, usize::MAX, &[]), split);
+}
+
+#[test]
+fn thought_waits_for_visible_reply_text() {
+  let mut chat = begun();
+  chat.step(Step::Thought("One moment".into()));
+  let before = told(&chat).thinking.unwrap();
+  chat.text(
+    "
+",
+  );
+  chat.text(" 	");
+  assert_eq!(told_of(&chat.entries, 1, &[]).thinking, Some(before));
+  chat.text("Here.");
+  assert!(told(&chat).thinking.is_none());
+  chat.text(
+    "
+",
+  );
+  assert!(told(&chat).thinking.is_none());
+}
+
+#[test]
+fn thought_waits_until_helper_and_script_cards_are_dismissed() {
+  use simpleharness_link::commands::Whose;
+  use simpleharness_link::scripts::{Script, ScriptAsks};
+
+  let mut chat = begun();
+  let ask = |chat: &mut Conversation| asks_to_change(chat, "h", helper("DeepSeek", "Codex", 1));
+  let approval = ask(&mut chat);
+  assert!(told(&chat).thinking.is_none());
+  chat.answered(approval, Reply::Decision(Decision::Allow { offer: None }));
+  assert!(told(&chat).thinking.is_some());
+  let mut script = who("/tidy");
+  script.script = Some(Script {
+    run: 10,
+    name: "tidy".into(),
+    whose: Whose::Project,
+  });
+  let question = chat.asks(
+    script,
+    Question::OfScript(ScriptAsks::Confirm {
+      question: "Do it?".into(),
+      yes: None,
+      no: None,
+    }),
+  );
+  assert!(told(&chat).thinking.is_none());
+  let approval = ask(&mut chat);
+  chat.add(What::Withdrawn { question });
+  assert!(told(&chat).thinking.is_none());
+  chat.add(What::Withdrawn { question: approval });
+  assert!(told_of(&chat.entries, 1, &[]).thinking.is_some());
+}
+
+#[test]
+fn thought_clock_follows_calls_retries_and_runner_loss() {
+  let mut chat = begun();
+  assert_eq!(told(&chat).thinking.unwrap().since, 1_000_000);
+  chat.calls("a", "read_file", json!({"path":"a.rs"}));
+  chat.calls("b", "read_file", json!({"path":"b.rs"}));
+  chat.gives("a", "1");
+  assert!(told(&chat).thinking.is_none());
+  chat.gives("b", "2");
+  let gap = told(&chat).thinking.unwrap();
+  assert_eq!(gap.gap_since, Some(chat.at));
+  assert_eq!(gap.since, chat.at);
+  chat.step(Step::Retry {
+    attempt: 2,
+    of: None,
+    at: chat.at,
+  });
+  assert!(told(&chat).thinking.is_none());
+  chat.step(Step::Thought("A clue".into()));
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries));
+  story.breaks_off(Some(chat.at + 4000));
+  let lost = story.told().thinking.unwrap();
+  assert_eq!(lost.end, Some((chat.at + 4000, story::ThoughtEnd::Interrupted)));
+  story.breaks_off(None);
+  assert_eq!(story.told().thinking.unwrap().end, None);
+}
+
+#[test]
+fn thought_ends_when_approval_comes_before_the_call() {
+  let mut chat = begun();
+  chat.step(Step::Thought("Check permission.".into()));
+  let number = asks_to_change(&mut chat, "a", who("Codex"));
+  assert!(told(&chat).thinking.is_none());
+  chat.answered(number, Reply::Decision(Decision::Allow { offer: None }));
+  assert!(told(&chat).thinking.is_some());
+  chat.text("Done.");
+  assert!(told(&chat).thinking.is_none());
+  assert_eq!(after_the_byline(&chat), ["Check permission.", "Done."]);
 }

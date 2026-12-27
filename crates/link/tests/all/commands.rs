@@ -87,6 +87,7 @@ fn commands_go_with_a_message_on_each_of_its_ways() {
     let command = of.0.clone();
     let message = message(of);
     let say = Ask::Say {
+      thinking_since: None,
       chat: 3,
       message: message.clone(),
       with: with(),
@@ -104,6 +105,7 @@ fn commands_go_with_a_message_on_each_of_its_ways() {
       times: None,
     })));
     arrives(&Entry {
+      thinking_since: None,
       number: 7,
       at: 1,
       what: What::Said(message.text.clone()),

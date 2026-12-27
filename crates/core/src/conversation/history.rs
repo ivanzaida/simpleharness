@@ -865,6 +865,7 @@ mod tests {
     let new = [said("Fix it.")];
     for (number, what) in (2..).zip(entries.into_iter().chain(new)) {
       history.add(Entry {
+        thinking_since: None,
         number,
         at: 0,
         what,
@@ -884,7 +885,13 @@ mod tests {
     assert_eq!(told_after(stopped()), format!("{AGAIN}\n\n{chat}{new}"));
 
     let hello = Step::Text("Hello.".into());
-    let other = [said("Hi."), begun("Codex"), What::Step(hello), What::Ended(Ended::Done)];
+    let other = [
+      said("Hi."),
+      begun("Codex"),
+      What::Step(Step::Thought("Leave this out.".into())),
+      What::Step(hello),
+      What::Ended(Ended::Done),
+    ];
     let both = format!("{BACK_AGAIN} {LOOK_AGAIN}\n\n{chat}\n[User]\nHi.\n\n[Codex]\nHello.\n{new}");
     assert_eq!(told_after(stopped().into_iter().chain(other)), both);
     let other = [said("Hi."), begun("Codex"), What::Ended(Ended::Stopped)];
@@ -898,6 +905,7 @@ mod tests {
       let mut history = History::of("Codex", "a", Some(1), 0, true);
       for (number, what) in (2..).zip([What::Step(Step::Session("x".into())), what, What::Ended(Ended::Stopped)]) {
         history.add(Entry {
+          thinking_since: None,
           number,
           at: 0,
           what,
@@ -984,6 +992,7 @@ mod tests {
       let mut history = History::of(name, "a", last, 0, keeps);
       for (number, what) in (2..).zip(entries) {
         history.add(Entry {
+          thinking_since: None,
           number,
           at: 0,
           what,

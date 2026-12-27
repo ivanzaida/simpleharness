@@ -66,7 +66,11 @@ impl Standing {
 }
 
 fn number(key: Key) -> u64 {
-  let (Key::Entry(number) | Key::Several(number) | Key::GoesOnAfter(number) | Key::Untold(number)) = key;
+  let (Key::Entry(number)
+  | Key::Several(number)
+  | Key::GoesOnAfter(number)
+  | Key::Untold(number)
+  | Key::Unread(number)) = key;
   number
 }
 

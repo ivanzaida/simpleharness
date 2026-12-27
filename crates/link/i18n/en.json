@@ -141,6 +141,8 @@
     "log_in_use": "Another program has the log of this chat open, and nothing runs without it: `{{file}}`. Close that program, or start simpleharness again.",
     "log_not_written": "The log of this chat cannot be written, and nothing runs without it: `{{file}}`. Windows says: {{why}}. Mend that and try again.",
     "log_not_written_on_a_mac": "The log of this chat cannot be written, and nothing runs without it: `{{file}}`. macOS says: {{why}}. Mend that and try again.",
+    "choice_too_long": "The account, model and effort together make this message too long. Choose a shorter name or another model.",
+    "message_too_long": "This message is too long. Shorten it or send it in parts.",
     "empty_message": "There is nothing in this message. Write something or add a picture.",
     "message_stopped": "The message was stopped before it was in the chat. Send it again if you want an answer.",
     "picture_not_sent": "The picture cannot be sent: {{why}}. Nothing of the message was taken. Send it again without this picture, or with another copy of it.",

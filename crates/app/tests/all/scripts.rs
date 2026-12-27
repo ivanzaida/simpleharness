@@ -216,6 +216,65 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
 }
 
 #[test]
+fn script_approval_during_a_turn_allows_queueing_and_keeps_ctrl_enter() {
+  check_queueing_with_script_approval(scene::csv(Far::Delegated));
+}
+
+#[test]
+fn script_approval_during_compaction_allows_queueing_and_keeps_ctrl_enter() {
+  let mut chat = scene::csv(Far::Fixed);
+  chat.sums_up(&scene::codex(), "");
+  check_queueing_with_script_approval(chat);
+}
+
+fn check_queueing_with_script_approval(mut chat: crate::support::conversation::Conversation) {
+  let run = chat.add(What::Runs {
+    name: "tidy".into(),
+    whose: Whose::Project,
+    file: "tidy.js".into(),
+    text: "/tidy".into(),
+  });
+  let mut by = who("/tidy");
+  by.script = Some(Script { run, ..script() });
+  chat.asks(by, Question::ToRun(request(None)));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("approval");
+  screen.wait(Duration::from_millis(600));
+  for text in ["First", "Second"] {
+    screen.click("message-text");
+    screen.write(text);
+    screen.settle();
+    if text == "First" {
+      screen.key("Enter");
+    } else {
+      screen.click("message-send");
+    }
+    screen.until("queued", |s| s.value("message-text").is_empty() && s.shows(text));
+  }
+  assert!(answers(&stage).is_empty());
+  screen.click("message-text");
+  screen.write("Draft");
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [Reply::ToRun(Allows::Once)]);
+  assert_eq!(screen.value("message-text"), "Draft");
+  let queued = stage.asked(|ask| match ask {
+    Ask::Say { message, .. } => Some(message.text.clone()),
+    _ => None,
+  });
+  assert_eq!(queued, ["First", "Second"]);
+  stage.chat(CSV, |chat| {
+    let waiting = chat.waiting();
+    assert_eq!(
+      waiting.iter().map(|row| row.words.as_str()).collect::<Vec<_>>(),
+      ["First", "Second"]
+    );
+  });
+}
+
+#[test]
 fn script_code_and_changes_are_beside_the_chat_and_a_click_remembers() {
   for since in [
     None,

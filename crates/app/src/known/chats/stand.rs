@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Waiting, What};
+use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Waiting, WaitingParts, What};
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
@@ -26,6 +26,7 @@ pub struct Stand {
   story: Story,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  takes_messages: bool,
   waiting: Arc<[Arc<Waiting>]>,
   planned: Arc<[Arc<Planned>]>,
   /// The window alone has these, until there is a runner again.
@@ -46,6 +47,7 @@ struct Look {
   /// It can be told before the chat is said to be open.
   gone_behind: Option<u64>,
   has_heard: bool,
+  parts: WaitingParts,
 }
 
 impl Look {
@@ -88,6 +90,7 @@ pub struct View {
   told: Told,
   tasks: Arc<[Arc<Task>]>,
   files: Arc<[Arc<Edited>]>,
+  takes_messages: bool,
   waiting: Arc<[Arc<Waiting>]>,
   planned: Arc<[Arc<Planned>]>,
   around: Option<Arc<Surroundings>>,
@@ -100,6 +103,7 @@ impl View {
       told: Told::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      takes_messages: false,
       waiting: Arc::default(),
       planned: Arc::default(),
       around: None,
@@ -109,11 +113,13 @@ impl View {
   pub fn show(self, chat: &OpenChat) {
     let told = self.told;
     set(&chat.lines, told.lines);
+    set(&chat.thinking, told.thinking);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);
     set(&chat.context, told.context);
     set(&chat.answers, told.answers);
+    set(&chat.takes_messages, self.takes_messages);
     // Right after the lines, for one that an agent has got goes over to those.
     set(&chat.waiting, self.waiting);
     set(&chat.planned, self.planned);
@@ -141,6 +147,7 @@ impl Stand {
       story: Story::default(),
       tasks: Arc::default(),
       files: Arc::default(),
+      takes_messages: false,
       waiting: Arc::default(),
       planned: Arc::default(),
       go_back_later: Vec::new(),
@@ -150,6 +157,11 @@ impl Stand {
       asked_around: AskedAround::default(),
       view: View::new(opening),
     }
+  }
+
+  pub fn sending(&mut self, since: Option<u64>) {
+    self.story.sending(since);
+    self.view.told.thinking = self.story.told().thinking;
   }
 
   pub fn says(&self) -> View {
@@ -170,6 +182,7 @@ impl Stand {
       until: None,
       gone_behind: None,
       has_heard: false,
+      parts: WaitingParts::default(),
     });
     Some((number, after))
   }
@@ -188,6 +201,7 @@ impl Stand {
       }),
     });
     self.view.tasks = tasks.collect();
+    self.view.takes_messages = false;
     self.waiting = self.waiting.iter().map(not_sent).collect();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
   }
@@ -229,12 +243,15 @@ impl Stand {
     }
   }
 
-  pub fn hear(&mut self, number: u64, news: Vec<OfLook>) -> Option<Happened> {
+  pub fn hear(&mut self, chat: &OpenChat, number: u64, news: Vec<OfLook>) -> Option<Happened> {
     self.look.as_ref().filter(|look| look.number == number)?;
     let mut happened = Happened::default();
     for news in news {
       match news {
         OfLook::Next(next) => {
+          let Some(mut next) = self.look.as_mut()?.parts.join(next) else {
+            continue;
+          };
           match &next {
             Next::Entries(entries) | Next::Waiting { entries, .. } => {
               entries.iter().for_each(|entry| self.works.hear(entry, &mut happened))
@@ -242,10 +259,22 @@ impl Stand {
             Next::Back(to) => self.works.last_end = self.works.last_end.min(*to),
           }
           self.look.as_mut()?.hears(&next);
-          if let Next::Waiting { waiting, planned, .. } = &next {
-            self.planned = as_before(&self.planned, planned.clone());
-            self.waiting = as_before(&self.waiting, waiting.clone());
-            let is_told = |row: &Arc<Waiting>| waiting.iter().any(|told| told.number == row.number);
+          if let Next::Waiting {
+            waiting,
+            planned,
+            entered,
+            takes_messages,
+            ..
+          } = &mut next
+          {
+            chat.read_messages(entered);
+            self.takes_messages = *takes_messages;
+            if !waiting.is_empty() {
+              self.story.sending(None);
+            }
+            self.planned = as_before(&self.planned, std::mem::take(planned));
+            self.waiting = as_before(&self.waiting, std::mem::take(waiting));
+            let is_told = |row: &Arc<Waiting>| self.waiting.iter().any(|told| told.number == row.number);
             self.go_back_later.retain(|row| !is_told(row));
           }
           self.story.take(next);
@@ -279,6 +308,7 @@ impl Stand {
     self.view.tasks = self.tasks.clone();
     self.view.files = self.files.clone();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
+    self.view.takes_messages = self.takes_messages;
     self.view.planned = self.planned.clone();
     let has_ended = self.works.last_end > until.max(self.told_end);
     self.told_end = self.told_end.max(self.works.last_end);
@@ -368,7 +398,7 @@ impl Works {
 fn not_sent(row: &Arc<Waiting>) -> Arc<Waiting> {
   match row.goes {
     Goes::NotSent(_) => row.clone(),
-    Goes::Now | Goes::AfterStep | Goes::AfterTurn(_) => Arc::new(Waiting {
+    Goes::Now | Goes::Unread | Goes::AfterStep | Goes::AfterTurn(_) => Arc::new(Waiting {
       goes: Goes::NotSent(None),
       ..Waiting::clone(row)
     }),

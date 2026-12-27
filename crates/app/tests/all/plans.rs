@@ -70,6 +70,10 @@ fn page(stage: &Stage) -> Screen<'_> {
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
+      delivery: simpleharness_ui::message_box::Delivery {
+        card_has_enter: true,
+        ..Default::default()
+      },
       agent_works: true,
       focus: desk.places.message_box().clone(),
       names_files: true,

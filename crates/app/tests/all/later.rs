@@ -344,7 +344,7 @@ fn later_messages_stand_below_those_that_wait_and_have_no_arrow_while_an_agent_w
   let series_says = format!("{LOG} every weekday at 9:00, next tomorrow");
   has_rows(
     &mut screen,
-    &[&format!("{keep} after this step"), &evening_says, &series_says],
+    &[&format!("{keep} when Claude Code is done"), &evening_says, &series_says],
   );
   for number in [series, evening] {
     assert!(!screen.is_there(&format!("{}-send", row(number))));
@@ -1670,6 +1670,23 @@ fn later_message_can_be_planned_while_an_agent_works_and_stop_is_only_for_the_ag
   has_rows(&mut screen, &[&format!("{REVIEW} tomorrow at 9:00")]);
   assert!(screen.is_there(STOP), "the agent still works");
   assert_eq!(stage.asked(|ask| matches!(ask, Ask::Stop(_)).then_some(())).len(), 0);
+}
+
+#[test]
+fn thought_is_absent_while_scheduling_in_an_idle_chat() {
+  let stage = stage_of(Far::Passed);
+  let mut screen = opened(&stage);
+  writes(&mut screen, LOG);
+  let reply = stage.holds_replies(|ask| matches!(ask, Ask::Plan { .. }));
+  opens_the_menu(&mut screen);
+  screen.click("message-later-tomorrow");
+  screen.until("the runner has it", |_| plans(&stage).len() == 1);
+  screen.wait(Duration::from_secs(4));
+  assert!(shown(&screen).sending.get_untracked());
+  assert!(!screen.shows("Thinking"));
+  reply.go();
+  screen.until("scheduled", |s| !shown(s).sending.get_untracked());
+  assert!(!screen.shows("Thinking"));
 }
 
 #[test]

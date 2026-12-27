@@ -3,7 +3,7 @@ use simpleharness_link::turn::{Helped, HelperNews, Step};
 
 fn text(what: &What) -> Option<&String> {
   match what {
-    What::Step(Step::Text(text)) => Some(text),
+    What::Step(Step::Text(text) | Step::Thought(text)) => Some(text),
     What::Helped(Helped {
       what: HelperNews::Step(Step::Text(text)),
       ..
@@ -14,7 +14,7 @@ fn text(what: &What) -> Option<&String> {
 
 fn text_mut(what: &mut What) -> Option<&mut String> {
   match what {
-    What::Step(Step::Text(text)) => Some(text),
+    What::Step(Step::Text(text) | Step::Thought(text)) => Some(text),
     What::Helped(Helped {
       what: HelperNews::Step(Step::Text(text)),
       ..
@@ -32,19 +32,9 @@ pub(super) fn length(what: &What) -> u64 {
 }
 
 pub(super) fn join(entries: &mut Vec<Entry>, next: &Entry) {
-  let whose = |what: &What| match what {
-    What::Helped(helped) => Some(helped.helper),
-    _ => None,
-  };
-  if let Some(last) = entries.last_mut()
-    && whose(&last.what) == whose(&next.what)
-    && let (Some(joined), Some(more)) = (text_mut(&mut last.what), text(&next.what))
-  {
-    joined.push_str(more);
-    last.number = next.number;
-    return;
+  if !entries.last_mut().is_some_and(|last| last.join_piece(next)) {
+    entries.push(next.clone());
   }
-  entries.push(next.clone());
 }
 
 pub(super) fn rest(mut entry: Entry, after: u64) -> Entry {
@@ -63,6 +53,7 @@ mod tests {
 
   fn entry(number: u64, what: What) -> Entry {
     Entry {
+      thinking_since: None,
       number,
       at: 1,
       what,
@@ -79,6 +70,84 @@ mod tests {
   fn helper_said(helper: u32, text: &str) -> What {
     let what = HelperNews::Step(Step::Text(text.into()));
     What::Helped(Helped { helper, what })
+  }
+
+  #[tokio::test]
+  async fn thought_boundaries_survive_joining_saving_and_resuming_after_indentation() {
+    use simpleharness_link::approval::Mode;
+    use simpleharness_link::chat::Begun;
+
+    use crate::conversation::database;
+    use crate::store::Store;
+
+    let by = Begun {
+      agent: "Codex".into(),
+      account: "main".into(),
+      model: None,
+      effort: None,
+    };
+    let mut begun = entry(1, What::Begun(by));
+    begun.at = 1500;
+    begun.thinking_since = Some(1000);
+    let mut live = vec![begun];
+    for (at, what) in [
+      (2000, What::Step(Step::Thought(" ".into()))),
+      (2500, What::Step(Step::Thought("Check.".into()))),
+      (6900, said("    ")),
+      (7100, said("code")),
+      (8200, said(".")),
+    ] {
+      let number = live.last().unwrap().number + length(&what);
+      live.push(Entry {
+        at,
+        ..entry(number, what)
+      });
+    }
+    let mut joined = Vec::new();
+    for piece in &live {
+      join(&mut joined, piece);
+    }
+    assert_eq!(joined.len(), 3);
+    assert_eq!(joined[1].at, live[1].at);
+    assert_eq!(joined[2].what, said("    code."));
+    assert_eq!(joined[2].at, live[4].at);
+
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("chat.db");
+    let store = Store::open(&file).unwrap();
+    let batch = joined.clone();
+    let chat = store
+      .write(move |change| {
+        let id = database::begin(change, "app", Mode::Read, None, 1000)?;
+        for entry in &batch {
+          database::insert(change, id, entry)?;
+        }
+        Ok(id)
+      })
+      .await
+      .unwrap();
+    drop(store);
+    let reopened = Store::open(&file).unwrap();
+    let after = |number| reopened.read(move |look| database::after(look, chat, number));
+    let (saved, _) = after(0).await.unwrap();
+    assert_eq!(saved, joined);
+    let (rest, _) = after(live[3].number).await.unwrap();
+    assert_eq!(rest[0].what, said("code."));
+    assert_eq!(rest[0].at - saved[0].thinking_since.unwrap(), 6100);
+  }
+
+  #[test]
+  fn thought_pieces_join_only_each_other_and_resume_by_byte() {
+    let thought = |s: &str| What::Step(Step::Thought(s.into()));
+    let mut entries = vec![entry(1, said("a"))];
+    join(&mut entries, &entry(3, thought("é")));
+    join(&mut entries, &entry(4, thought("b")));
+    join(&mut entries, &entry(5, said("c")));
+    assert_eq!(
+      entries,
+      [entry(1, said("a")), entry(4, thought("éb")), entry(5, said("c"))]
+    );
+    assert_eq!(rest(entries[1].clone(), 3).what, thought("b"));
   }
 
   #[test]

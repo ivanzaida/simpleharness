@@ -80,12 +80,7 @@ fn oldest(chat: &OpenChat) -> Option<Arc<Asked>> {
 
 /// One that nobody can answer here must not hold back those of the helpers behind it.
 fn shown(asked: &[Arc<Asked>]) -> impl Iterator<Item = &Arc<Asked>> {
-  asked.iter().filter(|asked| match asked.question {
-    Question::Approval(_) | Question::Choices(_) | Question::Plan(_) | Question::ToRun(_) | Question::OfScript(_) => {
-      true
-    }
-    Question::InPage(_) => false,
-  })
+  asked.iter().filter(|asked| asked.in_chat())
 }
 
 pub fn first(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {

@@ -310,6 +310,19 @@ fn two_calls() -> Vec<Step> {
 }
 
 #[tokio::test]
+async fn codex_thought_is_only_the_completed_summary() {
+  let summary = r#"{"type":"item.completed","item":{"id":"r","type":"reasoning","text":"Look first."}}"#;
+  let mut lines: Vec<_> = TWO_CALLS.lines().collect();
+  lines.insert(2, summary);
+  let output = lines.join("\n");
+  let (steps, end) = played(&Fake::new().says(&[output.as_bytes()], 0)).await;
+  let mut expected = two_calls();
+  expected.insert(1, Step::Thought("Look first.".into()));
+  assert_eq!(steps, expected);
+  assert!(matches!(end, End::Done));
+}
+
+#[tokio::test]
 async fn codex_gives_text_calls_results_and_usage_in_order() {
   let (steps, end) = played(&Fake::new().says(&[TWO_CALLS.as_bytes()], 0)).await;
   assert_eq!(steps, two_calls());

@@ -595,12 +595,14 @@ pub struct OpenParts {
   pub listed: Signal<Option<Arc<Shown>>>,
   pub opening: Signal<Opening>,
   pub lines: Signal<Arc<[Arc<Line>]>>,
+  pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
+  pub takes_messages: Signal<bool>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
@@ -870,12 +872,14 @@ impl OpenChat {
       listed: Signal::new(None),
       opening: Signal::new(opening),
       lines: Signal::new(Arc::default()),
+      thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
       files: Signal::new(Arc::default()),
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
+      takes_messages: Signal::new(false),
       waiting: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
@@ -1043,8 +1047,8 @@ impl OpenChat {
 
   /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
   /// is by the time it goes.
-  pub fn waits(&self, when: Option<When>) {
-    chats::waits(self, when);
+  pub fn waits(&self, when: Option<When>, steer: bool) {
+    chats::waits(self, when, steer);
   }
 
   pub fn goes_later(&self) -> bool {
@@ -1107,6 +1111,16 @@ impl OpenChat {
 
   pub fn compact(&self, keep: &str, with: With) {
     chats::compact(self, keep, with);
+  }
+
+  fn read_messages(&self, entered: &[(u64, u64)]) {
+    let mut own = lock(&self.own);
+    let fold = TypeId::of::<Fold>();
+    for &(waiting, entry) in entered {
+      if let Some(state) = own.remove(&(fold, Key::Unread(waiting))) {
+        own.insert((fold, Key::Entry(entry)), state);
+      }
+    }
   }
 
   pub fn fold(&self, line: Key) -> Signal<Fold> {
