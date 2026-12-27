@@ -27,6 +27,13 @@ $files = [ordered]@{}
 foreach ($program in $programs) { $files["$program.exe"] = Join-Path $root "target\release\$program.exe" }
 $files['simpleharness.png'] = Join-Path $root 'designs\icon\256.png'
 $files['LICENSE'] = Join-Path $root 'LICENSE'
+$files['THIRD-PARTY-LICENCES.txt'] = Join-Path $root 'THIRD-PARTY-LICENCES.txt'
+
+foreach ($source in $files.Values) {
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    throw "Missing source file: $source. Nothing was installed."
+  }
+}
 
 # Whatever ends the runner ends the work of agents, so that is left to the person.
 $running = Get-Process -Name $programs -ErrorAction Ignore | Where-Object { $_.Path -and (Split-Path $_.Path) -eq $to }
@@ -41,7 +48,7 @@ try {
     $place = Join-Path $to $name
     if (Test-Path $place) { Move-Item -Force $place "$place.old" }
     $done += $place
-    Copy-Item $files[$name] $place
+    Copy-Item -LiteralPath $files[$name] -Destination $place
   }
 } catch {
   # All of the old version or all of the new one, never some of each.
