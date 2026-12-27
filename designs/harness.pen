@@ -211067,6 +211067,52 @@
                                       ]
                                     },
                                     {
+                                      "type": "text",
+                                      "id": "u35oXt",
+                                      "name": "Then Again",
+                                      "fill": "$soft",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": "$size-label",
+                                      "fontWeight": "$weight-regular",
+                                      "content": "then"
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "q9MmN",
+                                      "name": "Third Group",
+                                      "height": 28,
+                                      "fill": "$raised-2",
+                                      "cornerRadius": "$radius-lg",
+                                      "gap": "$space-sm",
+                                      "padding": [
+                                        0,
+                                        "$space-md"
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "text",
+                                          "id": "XPRAx",
+                                          "name": "Value",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "content": "Model"
+                                        },
+                                        {
+                                          "type": "icon",
+                                          "id": "RfVlC",
+                                          "name": "Open",
+                                          "width": 12,
+                                          "height": 12,
+                                          "library": "lucide",
+                                          "icon": "chevron-down",
+                                          "fill": "$soft"
+                                        }
+                                      ]
+                                    },
+                                    {
                                       "type": "frame",
                                       "id": "q4gtZ",
                                       "name": "Spacer",
@@ -211125,7 +211171,7 @@
                                               "fontFamily": "$font-ui",
                                               "fontSize": "$size-caption",
                                               "fontWeight": "$weight-regular",
-                                              "content": "Project, account"
+                                              "content": "Project, account, model"
                                             }
                                           ]
                                         },
@@ -211437,10 +211483,20 @@
                                         0,
                                         "$space-md",
                                         0,
-                                        44
+                                        36
                                       ],
                                       "alignItems": "center",
                                       "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "F1mN5",
+                                          "name": "Fold",
+                                          "width": 12,
+                                          "height": 12,
+                                          "library": "lucide",
+                                          "icon": "chevron-down",
+                                          "fill": "$soft"
+                                        },
                                         {
                                           "id": "Z5NVIL",
                                           "type": "ref",
@@ -211611,6 +211667,330 @@
                                     },
                                     {
                                       "type": "frame",
+                                      "id": "e9OVIc",
+                                      "name": "Opus 5.6 Row",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "gap": "$space-md",
+                                      "padding": [
+                                        0,
+                                        "$space-md",
+                                        0,
+                                        86
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "n4xoN",
+                                          "name": "Row Name",
+                                          "width": "fill_container",
+                                          "gap": "$space-sm",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "l3wH1",
+                                              "name": "Name",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "Opus 5.6"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "LS2Ei",
+                                          "name": "Share",
+                                          "width": 90,
+                                          "height": 6,
+                                          "fill": "$raised-2",
+                                          "cornerRadius": "$radius-full",
+                                          "children": [
+                                            {
+                                              "type": "rectangle",
+                                              "id": "QuIlM",
+                                              "name": "Share Used",
+                                              "width": 27,
+                                              "height": 6,
+                                              "fill": "$link",
+                                              "cornerRadius": "$radius-full"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "YhNbF",
+                                          "name": "C0",
+                                          "width": 64,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "of8rh",
+                                              "name": "C0 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "26"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "g63lh",
+                                          "name": "C1",
+                                          "width": 76,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "rkThx",
+                                              "name": "C1 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "1.7M"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "zIcsd",
+                                          "name": "C2",
+                                          "width": 84,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "OGxx7",
+                                              "name": "C2 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "23.1M"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "C6tAL",
+                                          "name": "C3",
+                                          "width": 76,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "W80c5",
+                                              "name": "C3 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "205k"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "O9TUKy",
+                                          "name": "C4",
+                                          "width": 64,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "PTsur",
+                                              "name": "C4 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "plan"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "tTZw7",
+                                      "name": "Sonnet 5.6 Row",
+                                      "width": "fill_container",
+                                      "height": 32,
+                                      "gap": "$space-md",
+                                      "padding": [
+                                        0,
+                                        "$space-md",
+                                        0,
+                                        86
+                                      ],
+                                      "alignItems": "center",
+                                      "children": [
+                                        {
+                                          "type": "frame",
+                                          "id": "X5u3bJ",
+                                          "name": "Row Name",
+                                          "width": "fill_container",
+                                          "gap": "$space-sm",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "y0kBgK",
+                                              "name": "Name",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "Sonnet 5.6"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "swCZK",
+                                          "name": "Share",
+                                          "width": 90,
+                                          "height": 6,
+                                          "fill": "$raised-2",
+                                          "cornerRadius": "$radius-full",
+                                          "children": [
+                                            {
+                                              "type": "rectangle",
+                                              "id": "ckuTn",
+                                              "name": "Share Used",
+                                              "width": 4,
+                                              "height": 6,
+                                              "fill": "$link",
+                                              "cornerRadius": "$radius-full"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "z4RKcx",
+                                          "name": "C0",
+                                          "width": 64,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "ahia9",
+                                              "name": "C0 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "5"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "EA4Yb",
+                                          "name": "C1",
+                                          "width": 76,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "ZMrun",
+                                              "name": "C1 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "200k"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "V3rRK",
+                                          "name": "C2",
+                                          "width": 84,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "WS42n",
+                                              "name": "C2 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "3.3M"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "l9Hrp",
+                                          "name": "C3",
+                                          "width": 76,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "C7JAKm",
+                                              "name": "C3 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "28k"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "XdVau",
+                                          "name": "C4",
+                                          "width": 64,
+                                          "gap": "$space-2xs",
+                                          "justifyContent": "end",
+                                          "alignItems": "center",
+                                          "children": [
+                                            {
+                                              "type": "text",
+                                              "id": "W9uvBN",
+                                              "name": "C4 Text",
+                                              "fill": "$soft",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular",
+                                              "content": "plan"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
                                       "id": "OqqgT",
                                       "name": "Main Row",
                                       "width": "fill_container",
@@ -211620,10 +212000,20 @@
                                         0,
                                         "$space-md",
                                         0,
-                                        44
+                                        36
                                       ],
                                       "alignItems": "center",
                                       "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "A48DA",
+                                          "name": "Fold",
+                                          "width": 12,
+                                          "height": 12,
+                                          "library": "lucide",
+                                          "icon": "chevron-right",
+                                          "fill": "$soft"
+                                        },
                                         {
                                           "id": "pDmYk",
                                           "type": "ref",
@@ -211803,10 +212193,20 @@
                                         0,
                                         "$space-md",
                                         0,
-                                        44
+                                        36
                                       ],
                                       "alignItems": "center",
                                       "children": [
+                                        {
+                                          "type": "icon",
+                                          "id": "ekoLO",
+                                          "name": "Fold",
+                                          "width": 12,
+                                          "height": 12,
+                                          "library": "lucide",
+                                          "icon": "chevron-right",
+                                          "fill": "$soft"
+                                        },
                                         {
                                           "id": "i9qp7O",
                                           "type": "ref",
@@ -212876,7 +213276,7 @@
               "fontSize": "$size-caption",
               "fontWeight": "$weight-regular",
               "lineHeight": "$leading",
-              "content": "Filters hold together: each narrows what the others leave, also the sums and the days. Within one several can be chosen; a choice shows what it used with the others as they are. Groups: project, chat, provider, account, model, who, day; one or two of them. A press on a head sorts by it, again turns it round. A press on a day keeps only it. The filters stay until they are cleared. New is sent without what came from the cache. A plan has no price, an unknown one says “not known”.",
+              "content": "Filters hold together: each narrows what the others leave, also the sums and the days. Within one several can be chosen; a choice shows what it used with the others as they are. Groups: project, chat, provider, account, model, who, day; up to three of them, one within the other. A press on a head sorts by it, again turns it round. A press on a day keeps only it. The filters stay until they are cleared. New is sent without what came from the cache. A plan has no price, an unknown one says “not known”.",
               "textGrowth": "fixed-width"
             }
           ]
