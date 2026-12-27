@@ -187,17 +187,7 @@ impl Conversation {
     self.listed.now = self.open.now();
     self.listed.changed = self.at;
     // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
-    if let Some(last) = self.entries.last_mut()
-      && last.number + length == number
-      && matches!(last.what, What::Step(Step::Thought(_))) == matches!(what, What::Step(Step::Thought(_)))
-      && whose(&last.what) == whose(&what)
-      && let (Some(text), Some(more)) = (text_mut(&mut last.what), text_of(&what))
-    {
-      text.push_str(more);
-      last.number = number;
-      return number;
-    }
-    self.entries.push(Entry {
+    let entry = Entry {
       thinking_since: None,
       number,
       at: self.at,
@@ -205,7 +195,10 @@ impl Conversation {
       pictures,
       planned_by: None,
       command: None,
-    });
+    };
+    if !self.entries.last_mut().is_some_and(|last| last.join_piece(&entry)) {
+      self.entries.push(entry);
+    }
     number
   }
 
@@ -911,13 +904,6 @@ fn text_of(what: &What) -> Option<&str> {
 
 fn length(what: &What) -> u64 {
   text_of(what).map_or(1, |text| text.len() as u64)
-}
-
-fn whose(what: &What) -> Option<u32> {
-  match what {
-    What::Helped(helped) => Some(helped.helper),
-    _ => None,
-  }
 }
 
 pub(super) fn one_line(text: &str) -> String {

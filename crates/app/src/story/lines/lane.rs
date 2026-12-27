@@ -3,7 +3,7 @@ use std::mem;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, Compacted, Question, Reply};
+use simpleharness_link::chat::{Begun, Compacted, Question, Reply, has_reply_text};
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, take_back};
 
@@ -680,7 +680,7 @@ impl Lane {
         }
         (Kind::Alone, Some(Line { key: *key, says }))
       }
-      What::Text(text) if text.chars().all(char::is_whitespace) => (Kind::Hidden, None),
+      What::Text(text) if !has_reply_text(text) => (Kind::Hidden, None),
       What::Text(_) => (Kind::Text, None),
       What::Waits(says) if !self.has_broken_off => (Kind::Alone, line(says.clone())),
       What::Waits(_) | What::Gone => (Kind::Hidden, None),

@@ -7,7 +7,7 @@ use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
-use crate::turn::{Ended, Failure, Helped, Image, Step};
+use crate::turn::{Ended, Failure, Helped, HelperNews, Image, Step};
 use crate::woken::{Became, Untold};
 use crate::worktree::Worktree;
 
@@ -182,6 +182,40 @@ pub struct Entry {
   /// Only of [`What::Said`] and [`What::SentBy`].
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
+}
+
+pub fn has_reply_text(text: &str) -> bool {
+  !text.trim_start().is_empty()
+}
+
+impl Entry {
+  pub fn join_piece(&mut self, next: &Self) -> bool {
+    let (joined, more, reply) = match (&mut self.what, &next.what) {
+      (What::Step(Step::Text(text)), What::Step(Step::Text(more))) => (text, more, true),
+      (What::Step(Step::Thought(text)), What::Step(Step::Thought(more))) => (text, more, false),
+      (
+        What::Helped(Helped {
+          helper: a,
+          what: HelperNews::Step(Step::Text(text)),
+        }),
+        What::Helped(Helped {
+          helper: b,
+          what: HelperNews::Step(Step::Text(more)),
+        }),
+      ) if a == b => (text, more, false),
+      _ => return false,
+    };
+    if self.number.checked_add(more.len() as u64) != Some(next.number) {
+      return false;
+    }
+    // A thought ends at the first visible reply piece, even when indentation arrived earlier.
+    if reply && has_reply_text(more) && !has_reply_text(joined) {
+      self.at = next.at;
+    }
+    joined.push_str(more);
+    self.number = next.number;
+    true
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

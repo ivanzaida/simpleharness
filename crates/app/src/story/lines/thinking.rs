@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use simpleharness_link::chat::has_reply_text;
 use simpleharness_link::turn::Ended;
 
 use super::event::{Event, News};
@@ -86,7 +87,7 @@ impl Activity {
       News::Quiet | News::Holds(_) | News::Fits(_) | News::SummedUp => self.waiting = false,
       News::Text(text) if !text.is_empty() => {
         self.waiting = false;
-        self.writing |= !text.trim().is_empty();
+        self.writing |= has_reply_text(text);
       }
       News::Thought(_)
       | News::TakenBack(_)
