@@ -142,6 +142,7 @@ struct Read {
 #[derive(Clone)]
 struct Moment {
   window: Handle,
+  popups: Vec<(Handle, Area)>,
   tree: Rc<Tree>,
   tiles: Option<Rc<Tiles>>,
   picture_size: Option<(u32, u32)>,
@@ -452,11 +453,18 @@ impl Look for Eyes {
       .find(|(_, mark)| mark.window == handle && Rc::ptr_eq(&tree, &mark.tree))?;
     let before = last.tiles.as_ref()?;
     let attached = popups(window).ok()?;
-    if !attached.is_empty() || target == Target::Focus {
+    let place = place_in_sight(handle);
+    if target == Target::Focus
+      || last.popups != popup_places(&attached)
+      || last.popups.iter().any(|(_, popup)| !picture::is_near(place, *popup))
+    {
       return None;
     }
     let current = self.camera.take(window, &attached, &self.asker.stop).ok()?.tiles();
-    if before.as_ref() != &current || !popups(window).ok()?.is_empty() {
+    if before.as_ref() != &current
+      || place != place_in_sight(handle)
+      || last.popups != popup_places(&popups(window).ok()?)
+    {
       return None;
     }
     let now = Now {
@@ -517,11 +525,17 @@ impl Eyes {
       }
       let mut may_blink = false;
       let aims = targets.map(|target| self.aim_in(&now, target, &mut moment, &mut may_blink));
-      if has_point && (popups(window)? != attached || now.is_front() != front || place_in_sight(window.handle) != now.window.place) {
+      if has_point
+        && (popup_places(&popups(window)?) != moment.popups
+          || now.is_front() != front
+          || place_in_sight(window.handle) != now.window.place)
+      {
         return Err(Trouble::Changed);
       }
       // Both ends of a mixed drag must still belong to the same scene.
-      if let (Some(before), Some(after)) = (&before, &moment.tiles) && before != after {
+      if let (Some(before), Some(after)) = (&before, &moment.tiles)
+        && before != after
+      {
         return Err(Trouble::Changed);
       }
       moment.tiles = moment.tiles.or(before);
@@ -998,6 +1012,8 @@ impl Eyes {
   fn keep(&mut self, moment: Moment) -> Mark {
     if let Some((mark, last)) = self.marks.iter().rev().find(|(_, last)| last.window == moment.window)
       && Rc::ptr_eq(&last.tree, &moment.tree)
+      && last.popups == moment.popups
+      && last.is_front == moment.is_front
       && last.tiles == moment.tiles
       && moment.picture_size.is_none()
     {
@@ -1176,6 +1192,7 @@ impl Moment {
   fn of(now: &Now) -> Self {
     Self {
       window: now.window.handle,
+      popups: popup_places(&now.attached),
       tree: now.tree.clone(),
       tiles: None,
       picture_size: None,
@@ -1325,6 +1342,10 @@ fn has_a_page(found: &Found) -> bool {
     .raws
     .iter()
     .any(|raw| raw.parent.is_some_and(|parent| is_page(&found.raws[parent])))
+}
+
+fn popup_places(attached: &[Handle]) -> Vec<(Handle, Area)> {
+  attached.iter().map(|&popup| (popup, place_in_sight(popup))).collect()
 }
 
 fn popups(window: &Window) -> Result<Vec<Handle>, Trouble> {
@@ -1888,7 +1909,10 @@ mod tests {
     made::colour(canvas, made::RED);
     let mut looking = Looking::new(test_window(canvas));
     let seen = looking.look_with_a_picture();
-    let target = Target::Point { at: Point { x: 80, y: 120 }, seen: seen.mark };
+    let target = Target::Point {
+      at: Point { x: 80, y: 120 },
+      seen: seen.mark,
+    };
     looking.aim(target).unwrap();
     let tree = looking.eyes.read[&canvas].tree.clone();
     looking.eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
@@ -2034,6 +2058,46 @@ mod tests {
       assert_eq!(eyes.readings, 3, "{action:?}");
     }
     assert!(!desk.sent().is_empty());
+
+    let owner = window.handle;
+    let popup = made::made(move || made::popup(owner, Point { x: 150, y: 360 }));
+    made::colour(popup, made::BLUE);
+    assert_eq!(popups(&window).unwrap(), [popup]);
+    let mut looking = Looking { eyes, window };
+    let seen = looking.look_with_a_picture().mark;
+    let [from, to] = ["Start", "End"].map(|name| Target::Control(looking.number(name).unwrap()));
+    let Looking { mut eyes, window } = looking;
+    for action in [
+      Action::Drag { from, to },
+      Action::Drag {
+        from: Target::Point {
+          at: Point { x: 70, y: 90 },
+          seen,
+        },
+        to: Target::Point {
+          at: Point { x: 220, y: 90 },
+          seen,
+        },
+      },
+      Action::Scroll {
+        target: to,
+        down: 1,
+        right: 0,
+      },
+    ] {
+      eyes.readings = 0;
+      let done = hand.act(&mut eyes, &window, &action).unwrap();
+      assert_eq!(done.way, Way::Real);
+      assert!(!done.arrived);
+      assert_eq!(eyes.readings, 3, "{action:?} with popup");
+      assert_eq!(popups(&window).unwrap(), [popup]);
+    }
+    assert!(eyes.for_hover(&window, from).is_some());
+    eyes.camera.during_capture = Some(Box::new(move || made::colour(popup, made::GREEN)));
+    assert!(eyes.for_hover(&window, from).is_none());
+    made::colour(popup, made::BLUE);
+    made::move_to(popup, 160, 360);
+    assert!(eyes.for_hover(&window, from).is_none());
   }
 
   #[test]

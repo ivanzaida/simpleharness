@@ -393,7 +393,7 @@ impl Watching {
 }
 
 /// What is far away would make a picture of mostly nothing. Its controls are listed all the same.
-fn is_near(window: Area, popup: Area) -> bool {
+pub(super) fn is_near(window: Area, popup: Area) -> bool {
   let around = Area {
     x: window.x - FARTHEST_MENU,
     y: window.y - FARTHEST_MENU,
