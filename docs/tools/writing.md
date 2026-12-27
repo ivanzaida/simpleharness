@@ -42,7 +42,17 @@ are over 1 MB. The same goes for a file that was moved from such a place or to o
 and with nothing to compare. If it takes over 5 seconds to count the lines, or 2 at a start after a crash, the numbers are missing
 too.
 
-Only these three tools count. What a command or a server does to a file is not in there, nor what you do in your editor.
+Use the three file tools for direct edits. Use `apply_patch` to rename, move or delete files. Builds, git and formatters
+can still run as commands.
+
+Only these tools add files to Changes. After a command, a server tool, a background task or a turn ends, and when the chat
+or Changes opens, the runner checks the listed paths in the background. It checks size and modification time before reading.
+A slow disk or a file it cannot reach leaves the last known state in place.
+
+A new file that has disappeared and one restored to its original contents leave the list and its totals. If an older file
+disappears it says “deleted”. A file that comes back with different contents appears again. When the disk differs from
+what the tools left, the row has no agent or line counts and the comparison leaves out the new text. The chat keeps the
+tool history for going back.
 
 ## `edit_file`
 

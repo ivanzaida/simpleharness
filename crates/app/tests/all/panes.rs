@@ -504,10 +504,24 @@ fn panes_say_of_each_file_who_changed_it_and_how() {
     who: helper("DeepSeek", "Claude Code", 1),
     ..edited("src/import/legacy.rs", 0, 61)
   };
-  edits(&mut chat, vec![moved, deleted]);
+  let gone = Edited {
+    how: How::Deleted,
+    who: who(""),
+    lines: None,
+    ..edited("src/missing.rs", 0, 0)
+  };
+  let other = Edited {
+    how: How::Changed,
+    who: who(""),
+    lines: None,
+    ..edited("src/external.rs", 0, 0)
+  };
+  edits(&mut chat, vec![moved, deleted, gone, other]);
   let stage = stage_with(chat);
   let mut screen = page_of(&stage, &[changes(None)]);
   for (path, row) in [
+    ("src/missing.rs", "missing.rs · src, deleted"),
+    ("src/external.rs", "external.rs · src"),
     (CSV_RS, "csv.rs · src/import, by Claude Code +1 −1"),
     (
       "src/import/json.rs",
@@ -521,6 +535,12 @@ fn panes_say_of_each_file_who_changed_it_and_how() {
     assert_eq!(says(&screen, &format!("changed-file-{path}")), row);
   }
 
+  assert_eq!(
+    stage
+      .asked(|ask| matches!(ask, Ask::RefreshChanges(_)).then_some(()))
+      .len(),
+    1
+  );
   screen.desk.side.open(changes(Some("src/formats/json.rs")));
   screen.settle();
   assert!(is_chosen(&mut screen, "changed-file-src/import/json.rs"));

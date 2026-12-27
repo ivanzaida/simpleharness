@@ -5,6 +5,7 @@
     "applied_by": "by {{agent}}",
     "deleted": "deleted, not applied yet",
     "deleted_by": "deleted by {{agent}}",
+    "gone": "deleted",
     "not_applied": "not applied yet",
     "was": "was {{path}}",
     "was_in": "was in {{folder}}"

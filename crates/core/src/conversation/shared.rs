@@ -84,6 +84,7 @@ pub(super) struct State {
   questions: BTreeMap<u64, OpenQuestion>,
   pub runs: Runs,
   pub files: Arc<Files>,
+  unsaved_files: bool,
   /// Since the last turn began, for a helper goes on after its end.
   this_turn: Turn,
   pub goes_back: bool,
@@ -376,6 +377,7 @@ impl Shared {
         questions: BTreeMap::new(),
         runs: Runs::new(),
         files: Arc::new(files),
+        unsaved_files: false,
         this_turn: Turn::begun(saved),
         goes_back: false,
         backs: Vec::new(),
@@ -491,11 +493,31 @@ impl Shared {
         (entry.texts, entry.turn) = (texts, Some(turn));
       }
       state.files = Arc::new(files);
+      state.unsaved_files = true;
       true
     });
     if here {
       self.tell_files();
     }
+  }
+
+  pub fn refresh_files(&self, before: &Arc<Files>, after: Option<Files>) -> bool {
+    let Some(files) = after else {
+      return Arc::ptr_eq(before, &self.state().files);
+    };
+    let current = self.change(|state| {
+      if !Arc::ptr_eq(before, &state.files) {
+        return false;
+      }
+      state.files = Arc::new(files);
+      state.unsaved_files = true;
+      state.save_in(Duration::ZERO);
+      true
+    });
+    if current {
+      self.tell_files();
+    }
+    current
   }
 
   fn tell_files(&self) {
@@ -716,6 +738,7 @@ impl Shared {
       state.left_by_helpers.clear();
       state.runs.clear();
       state.files = Arc::default();
+      state.unsaved_files = false;
       state.queue.clear();
       state.news.clear();
       state.later.clear();
@@ -755,7 +778,8 @@ impl Shared {
       let is_new = !state.queue.is_saved() || !state.later.is_saved();
       // One can go from the one to the other, so both are saved at once.
       let planning = is_new.then(|| (state.queue.to_save(), state.later.to_save(&state.queue)));
-      let (files, untold) = (state.files.clone(), state.news.to_save());
+      let files = state.unsaved_files.then(|| state.files.clone());
+      let untold = state.news.to_save();
       (
         unsaved,
         over,
@@ -776,7 +800,7 @@ impl Shared {
       pictures: Vec::new(),
       session: session.clone(),
       open,
-      files: None,
+      files: files.clone(),
       texts: Texts::new(),
       turns: Vec::new(),
       over,
@@ -795,7 +819,6 @@ impl Shared {
       pieces::join(&mut batch.entries, &entry);
       batch.pictures.extend(entry.pictures.iter().cloned().zip(images));
       if let What::Changed(_) = &entry.what {
-        batch.files = Some(files.clone());
         batch.texts.extend(texts);
         batch.turns.extend(turn);
       }
@@ -813,6 +836,9 @@ impl Shared {
         return;
       }
       let Err(error) = done else {
+        if files.is_some_and(|saved| Arc::ptr_eq(&saved, &state.files)) {
+          state.unsaved_files = false;
+        }
         state.unsaved.drain(..count);
         state.over.drain(..count_over);
         waiting.iter().for_each(|waiting| state.queue.was_saved(waiting));
@@ -908,11 +934,10 @@ impl Shared {
     loop {
       let Some(file) = looked.find(path) else { return Ok(None) };
       let wanted = file.texts();
-      let count = wanted.iter().collect::<HashSet<_>>().len();
       let texts = self.texts(wanted).await?;
-      // The next change may have been saved in the meantime, and the text removed with it.
+      // The file may have changed or disappeared while its texts were being read.
       let now = files()?;
-      if texts.len() == count || Arc::ptr_eq(&looked, &now) {
+      if Arc::ptr_eq(&looked, &now) || now.find(path) == Some(file) {
         return Ok(Some(file.compared(&texts)));
       }
       looked = now;
@@ -1042,7 +1067,7 @@ impl State {
 
   fn is_saved(&self) -> bool {
     let is_queue_saved = self.queue.is_saved() && self.news.is_saved() && self.later.is_saved();
-    self.unsaved.is_empty() && self.over.is_empty() && is_queue_saved
+    self.unsaved.is_empty() && !self.unsaved_files && self.over.is_empty() && is_queue_saved
   }
 
   fn forget(&mut self, note: u64) {

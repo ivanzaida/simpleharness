@@ -16,7 +16,7 @@ pub struct Edited {
   /// `None` if that is not known. If counting took too long, comparing the two texts takes a window just as long.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub lines: Option<Lines>,
-  /// In the whole chat it is who did it last.
+  /// An empty agent means the file no longer matches what the tools left.
   pub who: Who,
 }
 

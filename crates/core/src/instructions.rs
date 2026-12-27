@@ -63,8 +63,9 @@ const ADVICE: [(&[&str], &str); 7] = [
     "Look for files and read them with the tools for that, not with commands.",
   ),
   (
-    &["edit_file", "run_command"],
-    "Change files with the tools for that, not with commands: only then does the user see what was changed.",
+    &["apply_patch", "run_command"],
+    "Change files with the file tools so the user sees the edits. Rename, move or delete with `apply_patch`. \
+     Never edit by command (Remove-Item, del, rm, mv). Builds, git and formatters are fine.",
   ),
   (
     &["run_command"],
