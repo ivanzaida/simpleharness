@@ -289,8 +289,16 @@ impl Work {
         }
         self.parts.usage.ask(&account, again);
       }
-      Ask::SignIn(account) => {
-        let sign_in = async |way: Way| Ok(self.agent(&account, way.browser()).await?.sign_in().await?);
+      Ask::ClaudeLogins => {
+        let methods = self.parts.agents.claude_logins(&self.parts.data);
+        return while_there(window, async { Ok(Reply::LoginMethods(methods.await)) }).await;
+      }
+      ref request @ (Ask::SignIn(ref account) | Ask::SignInWith(ref account, _)) => {
+        let method = match request {
+          Ask::SignInWith(_, method) => Some(*method),
+          _ => None,
+        };
+        let sign_in = async |way: Way| Ok(self.agent(account, way.browser()).await?.sign_in_with(method).await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
       }
       Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,

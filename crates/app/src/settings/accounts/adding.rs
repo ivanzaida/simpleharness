@@ -8,9 +8,11 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::{self, Field};
+use simpleharness_link::agent::LoginMethod;
+use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::settings::{AgentKind, NewAccount, Typed, deepseek};
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, symbol, working};
+use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, segments, symbol, working};
 use simpleharness_ui::dialog::{WIDTH, buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{self, item, menu};
@@ -99,6 +101,8 @@ struct Inner {
   opened: Opened,
   menu: menu::Handle,
   choice: Signal<Choice>,
+  selection: Signal<u64>,
+  method: Signal<Option<LoginMethod>>,
   name: Signal<String>,
   address: Signal<String>,
   sees: Signal<bool>,
@@ -128,6 +132,8 @@ impl Adding {
       opened,
       menu: menu::Handle::new(ctx),
       choice: Signal::new(choice),
+      selection: Signal::new(0),
+      method: Signal::new(None),
       name: Signal::new(String::new()),
       address: Signal::new(String::new()),
       sees: Signal::new(false),
@@ -153,16 +159,14 @@ impl Adding {
       words: &words,
       agents: &agents,
       agent,
+      methods: inner.login_methods(ctx, agent),
       wrong: stand.wrong(),
       is_going: stand == Stand::Going,
     };
-    on_enter(&inner.opened, inner, {
-      let words = words.clone();
-      move |inner| inner.adds(&words)
-    });
+    on_enter(&inner.opened, inner, form.submit());
     dialog(ctx, &inner.opened, &words.t("common.add_account"))
       .child(form.agent())
-      .children(form.fields())
+      .children(form.fields(ctx))
       .children(form.says())
       .footer(buttons([
         cancel("account-cancel", &words, &inner.desk, &inner.opened),
@@ -199,15 +203,46 @@ impl Inner {
 
   fn chooses(&self, choice: Choice) {
     set(&self.choice, choice);
+    self.selection.update(|number| *number += 1);
     self.attempt.forget();
   }
 
-  fn adds(&self, words: &Words) {
+  fn login_methods(&self, ctx: &mut Ctx, agent: Option<&Agent>) -> Option<Vec<LoginMethod>> {
+    let agent = agent.filter(|agent| matches!(agent.kind, AgentKind::ClaudeCode { .. }))?;
+    let known = self.desk.known.clone();
+    if !known.is_there() || self.lacks_its_program(agent) {
+      return None;
+    }
+    // Reselecting Claude can mean it has just been installed. A replaced future drops its late reply.
+    let lookup = ctx.future(self.selection.get(), move |_| {
+      let known = known.clone();
+      async move {
+        match known.ask(Ask::ClaudeLogins).await? {
+          Reply::LoginMethods(found) => Ok::<_, Refusal>(found),
+          _ => unreachable!("the runner returns the login methods"),
+        }
+      }
+    });
+    lookup.state().get().fulfilled_data().cloned()
+  }
+
+  fn selected(&self, methods: &[LoginMethod]) -> Option<LoginMethod> {
+    self
+      .method
+      .get()
+      .filter(|method| methods.contains(method))
+      .or_else(|| methods.first().copied())
+  }
+
+  fn adds(&self, words: &Words, methods: Option<&[LoginMethod]>) {
     let known = &self.desk.known;
     if self.attempt.is_going() || known.is_away() {
       return;
     }
     if let Some(agent) = self.agent(&known.agents()) {
+      if matches!(agent.kind, AgentKind::ClaudeCode { .. }) && methods.is_none() {
+        return;
+      }
       // From here on it stays, also when it turns out that its program is gone.
       set(&self.choice, Choice::Agent(agent.kind.name().to_owned()));
     }
@@ -216,9 +251,13 @@ impl Inner {
       Err(wrong) => return self.attempt.is_wrong(wrong),
     };
     let known = known.clone();
+    let method = match account.agent {
+      AgentKind::ClaudeCode { .. } => methods.and_then(|methods| self.selected(methods)),
+      _ => None,
+    };
     let adds = async move {
       match account.agent {
-        AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => add_with_sign_in(known, account).await,
+        AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => add_with_sign_in(known, account, method).await,
         AgentKind::Api { .. } => add_with_key(known, account).await,
       }
     };
@@ -307,6 +346,7 @@ struct Form<'f> {
   words: &'f Words,
   agents: &'f [Agent],
   agent: Option<&'f Agent>,
+  methods: Option<Vec<LoginMethod>>,
   wrong: &'f [Wrong],
   is_going: bool,
 }
@@ -376,10 +416,34 @@ impl Form<'_> {
     Column::new().child(field).child(menu)
   }
 
-  fn fields(&self) -> Vec<Element> {
+  fn fields(&self, ctx: &mut Ctx) -> Vec<Element> {
     let mut fields = vec![self.name()];
     match self.agent.map(|agent| &agent.kind) {
-      Some(AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }) => {}
+      Some(AgentKind::ClaudeCode { .. }) => {
+        let methods = self.methods.as_deref().unwrap_or_default();
+        if let Some(selected) = self.inner.selected(methods) {
+          let label = self.words.t("accounts.sign_in_with");
+          let choice = self.inner.method.clone();
+          let choices = methods.iter().map(|&method| {
+            let name = match method {
+              LoginMethod::Subscription => self.words.t("accounts.subscription"),
+              LoginMethod::Console => self.words.t("accounts.console"),
+              LoginMethod::Sso => self.words.t("accounts.sso"),
+            };
+            (method, name)
+          });
+          let control = segments(
+            ctx,
+            &label,
+            selected,
+            choices,
+            move |value| set(&choice, Some(*value)),
+            |control| control.id("account-login-method").disabled(self.is_going),
+          );
+          fields.push(field(&label, control).into());
+        }
+      }
+      Some(AgentKind::Codex { .. }) => {}
       Some(kind @ AgentKind::Api { .. }) => {
         fields.push(self.key(!is_ours(kind)));
         fields.extend((!is_ours(kind)).then(|| self.model()));
@@ -465,6 +529,11 @@ impl Form<'_> {
     Some(says(&text).into())
   }
 
+  fn submit(&self) -> impl Fn(&Arc<Inner>) + Send + Sync + 'static + use<> {
+    let (words, methods) = (self.words.clone(), self.methods.clone());
+    move |inner| inner.adds(&words, methods.as_deref())
+  }
+
   fn button(&self) -> ui::Button {
     let words = self.words;
     let was_asked = self.wrong.iter().any(Wrong::was_asked_of_the_runner);
@@ -475,16 +544,20 @@ impl Form<'_> {
       (false, _, true) => main(&words.t("common.sign_in")),
       (false, _, false) => main(&words.t("common.add_account")),
     };
-    let (inner, words) = (self.inner.clone(), words.clone());
+    let (inner, submit) = (self.inner.clone(), self.submit());
     let adds = self
       .inner
       .desk
       .keys
       .presses()
-      .once("account-add", move || inner.adds(&words));
+      .once("account-add", move || submit(&inner));
+    let waiting = self.methods.is_none()
+      && self
+        .agent
+        .is_some_and(|agent| matches!(agent.kind, AgentKind::ClaudeCode { .. }));
     button
       .id("account-add")
-      .disabled(!self.is_going && self.inner.desk.known.is_away())
+      .disabled(!self.is_going && (waiting || self.inner.desk.known.is_away()))
       .on_click(adds)
   }
 }

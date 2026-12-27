@@ -1,4 +1,10 @@
 {
+  "too_old": "version {{version}} is too old. It has to be {{oldest}} or newer.",
+  "install": "Install {{agent}}",
+  "update": "Update {{agent}}",
+  "instructions": "Open the instructions",
+  "copy_command": "Copy command",
+  "command_note": "Run this in PowerShell. It is the command that {{maker}} gives. simpleharness finds {{agent}} by itself once it is there.",
   "at_limit": "Reached its limit",
   "at_limit_until": "Reached its limit, {{back}}",
   "checking": "Checking",
@@ -12,6 +18,7 @@
   "first_start": {
     "add_project": "Add project",
     "agents": "Your agents",
+    "one": "One is enough. With a key for DeepSeek or another API there is nothing to install.",
     "note": "A project is a folder on this computer. Agents read and change the files in it, and ask you before they run a command there.",
     "title": "Add a project to begin"
   },

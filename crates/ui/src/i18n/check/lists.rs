@@ -16,6 +16,17 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "F6",
     ],
   ),
+  (
+    "app/src/settings/agents/install.rs",
+    &[
+      "Anthropic",
+      "OpenAI",
+      "irm https://claude.ai/install.ps1 | iex",
+      "irm https://chatgpt.com/codex/install.ps1 | iex",
+      "claude update",
+      "codex update",
+    ],
+  ),
   ("app/src/on_screen/order.rs", &["ComboLBox"]),
   ("app/src/on_screen/pane.rs", &["NonRudeHWND"]),
   (

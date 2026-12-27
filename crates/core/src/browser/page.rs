@@ -35,6 +35,8 @@ pub enum PageError {
   Browser(#[from] BrowserError),
   #[error("There is no host `{0}`. Check the address.")]
   NoSuchHost(String),
+  #[error("{}", simpleharness_link::told!("connection.offline").whole())]
+  Offline,
   #[error(
     "`{host}` leads to {address}, which is on this computer or in the local network, and anybody could let a name on the \
      web lead there. Ask for the address itself instead, such as `http://{address}/`, so that the user sees what is read."
@@ -148,11 +150,16 @@ pub struct Page {
 }
 
 pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, PageError> {
+  Ok(route(address, net).await?.0)
+}
+
+pub(super) async fn route(address: &Url, net: Option<&dyn Net>) -> Result<(Way, Vec<IpAddr>), PageError> {
   let host = address.host_str().unwrap_or_default().to_owned();
   let port = address.port_or_known_default().unwrap_or(80);
   match gate::way(&host, port, net).await {
     // Allowed with `https`: the certificate proves that what answers belongs to the name.
-    Ok((way, ip)) if way.zone() < Zone::World && address.scheme() == "http" && gate::anybodys(&host) => {
+    Ok((way, addresses)) if way.zone() < Zone::World && address.scheme() == "http" && gate::anybodys(&host) => {
+      let ip = addresses[0];
       let address = match (ip, address.port()) {
         (_, Some(port)) => std::net::SocketAddr::new(ip, port).to_string(),
         (IpAddr::V6(ip), None) => format!("[{ip}]"),
@@ -160,13 +167,14 @@ pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, Pag
       };
       Err(PageError::Disguised { host, address })
     }
-    Ok((way, _)) => Ok(way),
+    Ok(route) => Ok(route),
     Err(failure) => Err(unreachable(host, failure)),
   }
 }
 
 pub(super) fn unreachable(host: String, failure: Failure) -> PageError {
   let why = match failure {
+    Failure::Offline => return PageError::Offline,
     Failure::NotFound => return PageError::NoSuchHost(host),
     Failure::TooSlow => return PageError::TooSlow(host),
     Failure::Near(address) => {
@@ -484,6 +492,7 @@ pub(super) fn not_opened(asked: &Url, error: &str, gate: &Gate, status: Option<u
     why,
   };
   match why {
+    "INTERNET_DISCONNECTED" => PageError::Offline,
     "CERT_DATE_INVALID" => certificate("it has expired, or is not valid yet"),
     "CERT_COMMON_NAME_INVALID" => certificate("it was made for another name"),
     "CERT_AUTHORITY_INVALID" => certificate("nobody this computer trusts has signed it"),
@@ -660,6 +669,20 @@ pub(super) fn file(params: &Value, status: u16) -> Option<File> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[tokio::test]
+  async fn empty_pc_chromium_disconnection_reaches_both_tools() {
+    let gate = Gate::open(None, None).await.unwrap();
+    let url = Url::parse("https://ferries.example/").unwrap();
+    for status in [None, Some(200)] {
+      let error = not_opened(&url, "net::ERR_INTERNET_DISCONNECTED", &gate, status);
+      assert!(matches!(error, PageError::Offline));
+      assert_eq!(error.to_string(), "No connection to the internet.");
+      let fault = crate::browser::Fault::opening(error, false);
+      assert_eq!(fault.ours, "No connection to the internet.");
+      assert!(fault.theirs.is_empty());
+    }
+  }
 
   #[test]
   fn web_page_stays_at_its_site() {
