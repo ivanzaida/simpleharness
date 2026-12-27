@@ -109,6 +109,7 @@ impl View {
   pub fn show(self, chat: &OpenChat) {
     let told = self.told;
     set(&chat.lines, told.lines);
+    set(&chat.thinking, told.thinking);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);

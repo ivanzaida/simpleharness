@@ -43,6 +43,7 @@ pub enum News {
   Stage(Stage),
   StoppedBy(Stopper),
   Text(String),
+  Thought(String),
   TakenBack(u64),
   Called(Arc<Called>),
   CameBack {
@@ -195,6 +196,7 @@ fn woken(all: &[Became], is_meanwhile: bool) -> News {
 pub(super) fn of_step(step: Step, pictures: Vec<Picture>) -> News {
   match step {
     Step::Text(text) => News::Text(text),
+    Step::Thought(text) => News::Thought(text),
     Step::TakenBack(bytes) => News::TakenBack(bytes),
     Step::ToolCall(call) => News::Called(Arc::new(Called {
       id: call.id,
@@ -221,7 +223,7 @@ pub(super) fn of_step(step: Step, pictures: Vec<Picture>) -> News {
 impl Event {
   pub fn first(&self) -> u64 {
     match &self.news {
-      News::Text(text) => (self.number + 1).saturating_sub(text.len() as u64),
+      News::Text(text) | News::Thought(text) => (self.number + 1).saturating_sub(text.len() as u64),
       _ => self.number,
     }
   }
@@ -231,7 +233,7 @@ impl Event {
     if self.number <= number {
       return None;
     }
-    if let News::Text(text) = &mut self.news {
+    if let News::Text(text) | News::Thought(text) = &mut self.news {
       let known = usize::try_from(known).unwrap_or(usize::MAX);
       text.drain(..text.ceil_char_boundary(known));
     }
@@ -244,7 +246,7 @@ impl Event {
     }
     let first = self.first();
     let left = usize::try_from((number + 1).saturating_sub(first)).unwrap_or(usize::MAX);
-    let News::Text(text) = &mut self.news else {
+    let (News::Text(text) | News::Thought(text)) = &mut self.news else {
       return None;
     };
     text.truncate(text.floor_char_boundary(left));

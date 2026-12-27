@@ -68,6 +68,7 @@ fn says(line: &Line) -> String {
     Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),
     Says::Text(text) => text.clone(),
+    Says::Thought(thought) => thought.words.to_string(),
     Says::Step(step) => step_says(step),
     Says::Plan(plan) => {
       let steps = plan.steps.iter().map(|step| match step.state {
@@ -3251,4 +3252,57 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
     let Says::Script(run) = &with[1].says else { panic!() };
     assert_eq!(step_of(&run.steps[0]).opens, Opens::Pane(Pane::Tasks { task: Some(4) }));
   }
+}
+
+#[test]
+fn thought_before_each_of_twenty_reads_leaves_one_summary() {
+  let mut chat = begun();
+  for i in 0..20 {
+    chat.step(Step::Thought(format!("Consider {i}")));
+    chat.uses(
+      &i.to_string(),
+      "read_file",
+      json!({"path":format!("{i}.rs")}),
+      "1\\tHello",
+    );
+  }
+  chat.text("Done.");
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Explored 20 files", "Done."]);
+  let all = told(&chat);
+  let Says::Step(step) = &all.lines[2].says else { panic!() };
+  let Opens::Steps(inside) = &step.opens else { panic!() };
+  assert_eq!(inside.len(), 40);
+  for (i, pair) in inside.chunks_exact(2).enumerate() {
+    assert_eq!(says(&pair[0]), format!("Consider {i}"));
+    assert!(matches!(pair[1].says, Says::Step(_)));
+  }
+}
+
+#[test]
+fn thought_clock_follows_calls_retries_and_runner_loss() {
+  let mut chat = begun();
+  assert_eq!(told(&chat).thinking.unwrap().since, 1_000_000);
+  chat.calls("a", "read_file", json!({"path":"a.rs"}));
+  chat.calls("b", "read_file", json!({"path":"b.rs"}));
+  chat.gives("a", "1");
+  assert!(told(&chat).thinking.is_none());
+  chat.gives("b", "2");
+  let gap = told(&chat).thinking.unwrap();
+  assert!(!gap.immediate);
+  assert_eq!(gap.since, chat.at);
+  chat.step(Step::Retry {
+    attempt: 2,
+    of: None,
+    at: chat.at,
+  });
+  assert!(told(&chat).thinking.is_none());
+  chat.step(Step::Thought("A clue".into()));
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries));
+  story.breaks_off(Some(chat.at + 4000));
+  let lost = story.told().thinking.unwrap();
+  assert_eq!(lost.end, Some((chat.at + 4000, story::ThoughtEnd::Interrupted)));
+  story.breaks_off(None);
+  assert_eq!(story.told().thinking.unwrap().end, None);
 }

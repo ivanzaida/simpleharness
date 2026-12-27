@@ -884,7 +884,13 @@ mod tests {
     assert_eq!(told_after(stopped()), format!("{AGAIN}\n\n{chat}{new}"));
 
     let hello = Step::Text("Hello.".into());
-    let other = [said("Hi."), begun("Codex"), What::Step(hello), What::Ended(Ended::Done)];
+    let other = [
+      said("Hi."),
+      begun("Codex"),
+      What::Step(Step::Thought("Leave this out.".into())),
+      What::Step(hello),
+      What::Ended(Ended::Done),
+    ];
     let both = format!("{BACK_AGAIN} {LOOK_AGAIN}\n\n{chat}\n[User]\nHi.\n\n[Codex]\nHello.\n{new}");
     assert_eq!(told_after(stopped().into_iter().chain(other)), both);
     let other = [said("Hi."), begun("Codex"), What::Ended(Ended::Stopped)];

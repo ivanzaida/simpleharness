@@ -137,7 +137,7 @@ impl Printer {
         self.line(whose, &format!("no answer: try {attempt}{of} in {seconds:.1} s"));
       }
       Step::SumsUp(how) => self.line(whose, &format!("the older part is summed up: {how:?}")),
-      Step::Context(_) | Step::Session(_) => {}
+      Step::Thought(_) | Step::Context(_) | Step::Session(_) => {}
     }
   }
 

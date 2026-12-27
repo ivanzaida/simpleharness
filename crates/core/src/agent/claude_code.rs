@@ -948,7 +948,10 @@ impl Content {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Block {
-  Thinking { #[serde(default)] thinking: String },
+  Thinking {
+    #[serde(default)]
+    thinking: String,
+  },
   Text {
     text: String,
   },

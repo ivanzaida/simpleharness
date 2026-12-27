@@ -378,7 +378,15 @@ async fn chat_fails_when_the_answer_breaks_off() {
       "The connection to DeepSeek broke off in the middle of the answer. Try again."
     );
     assert_eq!(desk.calls(), []);
-    assert_eq!(text(&steps), "I read both files.");
+    assert_eq!(
+      steps,
+      [
+        Step::Thought("Two files. ".into()),
+        Step::Thought("Read both \u{2013} zuerst a.".into()),
+        Step::Text("I read ".into()),
+        Step::Text("both files.".into()),
+      ]
+    );
     assert_eq!(asked.len(), 1);
   }
 
@@ -1439,7 +1447,10 @@ async fn chat_goes_on_after_a_stop() {
     );
     let nothing_yet = ["before the answer", "while it thinks"].contains(&state);
     if !nothing_yet {
-      let step = next(&mut events).await;
+      let mut step = next(&mut events).await;
+      while matches!(step, Event::Step(Step::Thought(_))) {
+        step = next(&mut events).await;
+      }
       assert!(
         matches!(&step, Event::Step(Step::Session(told)) if *told == id),
         "{state}: {step:?}"

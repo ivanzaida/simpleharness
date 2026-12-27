@@ -283,6 +283,7 @@ impl Lane {
           take_back(text, &mut bytes);
           self.touched.insert(place);
         }
+        What::Says(_, Says::Thought(_)) => continue,
         What::Says(..) | What::Call(_) => break,
         What::Changed(_) | What::Waits(_) | What::Gone => {}
       }
@@ -564,6 +565,19 @@ impl Lane {
     touched.difference(&bylines).for_each(|place| self.looks_anew(*place));
     // Whether one of these is there depends on what is under it.
     bylines.iter().rev().for_each(|place| self.looks_anew(*place));
+    for &place in touched.iter().rev() {
+      if place == 0 || !matches!(self.items[place - 1].what, What::Says(_, Says::Thought(_))) {
+        continue;
+      }
+      let kind = match self.items[place].kind {
+        Kind::Reads => Kind::Reads,
+        _ => Kind::Alone,
+      };
+      let was = mem::replace(&mut self.items[place - 1].kind, kind);
+      if was != kind {
+        self.rows.turns(place - 1, was, &self.items);
+      }
+    }
     self.rows.build(&self.items, |old, line| keep(&self.before, old, line));
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));

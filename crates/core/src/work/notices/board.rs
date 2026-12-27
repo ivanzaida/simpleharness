@@ -414,6 +414,7 @@ mod tests {
     for what in [
       text("I look."),
       What::Step(Step::ToolCall(call)),
+      What::Step(Step::Thought("Leave this out.".into())),
       text("Fix"),
       text("ed.x"),
       What::Step(Step::TakenBack(1)),

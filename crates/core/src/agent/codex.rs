@@ -968,7 +968,10 @@ enum Line {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Item {
-  Reasoning { #[serde(default)] text: Option<String> },
+  Reasoning {
+    #[serde(default)]
+    text: Option<String>,
+  },
   AgentMessage {
     text: String,
   },
@@ -1206,7 +1209,7 @@ fn is_own(item: &Item) -> bool {
       true
     }
     Item::McpToolCall(call) => call.server != ToolAccess::SERVER && !call.is_look(),
-    Item::AgentMessage { .. } | Item::Other => false,
+    Item::AgentMessage { .. } | Item::Reasoning { .. } | Item::Other => false,
   }
 }
 

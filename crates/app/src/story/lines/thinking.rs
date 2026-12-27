@@ -1,0 +1,124 @@
+use std::collections::HashSet;
+
+use simpleharness_link::turn::Ended;
+
+use super::event::{Event, News};
+use super::lane::Lane;
+use crate::story::{Key, Says, Thinking, ThoughtEnd};
+
+#[derive(Default)]
+pub(super) struct Activity {
+  turn: Option<u64>,
+  calls: HashSet<String>,
+  questions: HashSet<u64>,
+  waiting: bool,
+  writing: bool,
+  current: Option<Thinking>,
+  words: String,
+  pub lost: Option<u64>,
+}
+
+impl Activity {
+  pub fn take(&mut self, event: &Event, lane: &mut Lane) {
+    let at = event.at;
+    let mut end = ThoughtEnd::Done;
+    match &event.news {
+      News::Begun(_) => {
+        self.finish(at, ThoughtEnd::Interrupted, lane);
+        *self = Self {
+          turn: Some(event.number),
+          ..Self::default()
+        };
+      }
+      _ if self.turn.is_none() => return,
+      News::Ended(how) => {
+        self.turn = None;
+        end = match how {
+          Ended::Done => ThoughtEnd::Done,
+          Ended::Stopped => ThoughtEnd::Stopped,
+          Ended::Failed(_) | Ended::Interrupted => ThoughtEnd::Interrupted,
+        };
+      }
+      News::Called(call) => {
+        self.calls.insert(call.id.clone());
+        self.waiting = false;
+        self.writing = false;
+      }
+      News::CameBack { id, .. } => {
+        self.calls.remove(id);
+        self.waiting = false;
+      }
+      News::Asked(asked) if asked.who.script.is_none() => {
+        self.questions.insert(event.number);
+        self.writing = false;
+      }
+      News::Answered { question, .. } | News::Withdrawn(question) => {
+        self.questions.remove(question);
+      }
+      News::Silent(_) | News::SumsUp => {
+        self.waiting = true;
+        self.writing = false;
+      }
+      News::Quiet | News::Holds(_) | News::Fits(_) | News::SummedUp => self.waiting = false,
+      News::Text(text) if !text.is_empty() => {
+        self.waiting = false;
+        self.writing = true;
+      }
+      News::Thought(_)
+      | News::TakenBack(_)
+      | News::Said { is_meanwhile: true, .. }
+      | News::Woken { is_meanwhile: true, .. } => {
+        self.waiting = false;
+        self.writing = false;
+      }
+      _ => return,
+    }
+    let idle = self
+      .turn
+      .filter(|_| !self.waiting && !self.writing && self.calls.is_empty() && self.questions.is_empty());
+    let Some(turn) = idle else {
+      self.finish(at, end, lane);
+      return;
+    };
+    let now = self.current.get_or_insert_with(|| Thinking {
+      turn,
+      first: event.first(),
+      since: at,
+      immediate: turn == event.number,
+      words: "".into(),
+      end: None,
+    });
+    if let News::Thought(piece) = &event.news {
+      if self.words.is_empty() {
+        now.first = event.first();
+      }
+      self.words.push_str(piece);
+    }
+  }
+
+  fn finish(&mut self, at: u64, end: ThoughtEnd, lane: &mut Lane) {
+    if let Some(mut thought) = self.current.take()
+      && !self.words.trim().is_empty()
+    {
+      thought.end = Some((at, end));
+      thought.words = std::mem::take(&mut self.words).into();
+      lane.says(thought.first, Key::Entry(thought.first), Says::Thought(thought));
+    }
+    self.words.clear();
+  }
+
+  pub fn shown(&self) -> Option<Thinking> {
+    let mut thought = self.current.clone()?;
+    if let Some(at) = self.lost {
+      if self.words.trim().is_empty() {
+        return None;
+      }
+      thought.end = Some((at, ThoughtEnd::Interrupted));
+      thought.words = self.words.as_str().into();
+    } else {
+      let start = self.words.ceil_char_boundary(self.words.len().saturating_sub(4096));
+      thought.words = self.words[start..].into();
+    }
+    Some(thought)
+  }
+}

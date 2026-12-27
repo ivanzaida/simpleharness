@@ -635,6 +635,30 @@ async fn conversation_keeps_a_picture_once_and_beside_the_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn thought_survives_a_restart_apart_from_the_reply() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let thought = Step::Thought("Private preview.".into());
+  let agent = by("Codex", &Script::new([does(vec![thought.clone(), text("Reply.")])]));
+  chat.say(message("Go."), agent).await.unwrap();
+  let live = to_the_end(&mut chat.watch(0)).await;
+  let id = chat.id();
+  drop(chat);
+  let runner = runner.restart().await;
+  let chat = runner.chats.chat(id).await.unwrap();
+  let saved = to_the_end(&mut chat.watch(0)).await;
+  assert_eq!(story(&saved), story(&live));
+  assert_eq!(
+    story(&saved)[2..],
+    [
+      What::Step(thought),
+      What::Step(text("Reply.")),
+      What::Ended(Ended::Done)
+    ]
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn conversation_waits_for_no_window_and_every_window_gets_all() {
   const PIECES: usize = 5000;
   let runner = Runner::new().await;

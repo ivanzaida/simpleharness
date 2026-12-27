@@ -89,7 +89,10 @@ mod tests {
     join(&mut entries, &entry(3, thought("é")));
     join(&mut entries, &entry(4, thought("b")));
     join(&mut entries, &entry(5, said("c")));
-    assert_eq!(entries, [entry(1, said("a")), entry(4, thought("éb")), entry(5, said("c"))]);
+    assert_eq!(
+      entries,
+      [entry(1, said("a")), entry(4, thought("éb")), entry(5, said("c"))]
+    );
     assert_eq!(rest(entries[1].clone(), 3).what, thought("b"));
   }
 

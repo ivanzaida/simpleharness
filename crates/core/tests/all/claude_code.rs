@@ -234,7 +234,14 @@ async fn claude_code_says_the_words_as_they_are_written() {
   let (steps, end) = run_replay(IN_PIECES, 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
   let expected = [
-    vec![session(), Step::Thought("The reader ".into()), Step::Thought("first.".into()), context(), text("I will look"), text(" at the reader.")],
+    vec![
+      session(),
+      Step::Thought("The reader ".into()),
+      Step::Thought("first.".into()),
+      context(),
+      text("I will look"),
+      text(" at the reader."),
+    ],
     has_read("toolu_1", "src/reader.py").into(),
     vec![Step::Context(121)],
     has_read("toolu_2", "src/other.py").into(),
@@ -251,7 +258,12 @@ async fn claude_code_says_the_words_as_they_are_written() {
 
   let (whole, end) = run_replay(&without_pieces(IN_PIECES), 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  let reply = |steps: Vec<Step>| steps.into_iter().filter(|s| !matches!(s, Step::Thought(_))).collect::<Vec<_>>();
+  let reply = |steps: Vec<Step>| {
+    steps
+      .into_iter()
+      .filter(|s| !matches!(s, Step::Thought(_)))
+      .collect::<Vec<_>>()
+  };
   assert_eq!(joined(&reply(steps)), joined(&reply(whole.clone())));
   assert!(whole.contains(&text("I will look at the reader.")), "{whole:?}");
 }

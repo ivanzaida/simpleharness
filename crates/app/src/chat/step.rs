@@ -1,5 +1,6 @@
 mod helper;
 pub mod output;
+pub mod thought;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -126,6 +127,12 @@ impl Component for StepLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
     *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
+    if matches!(line.says, Says::Thought(_)) {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .child(ctx.mount::<thought::Finished>(StepLineProps { chat, helper, line }));
+    }
     let Says::Step(said) = &line.says else {
       return Column::new();
     };

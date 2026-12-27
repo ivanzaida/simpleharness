@@ -156,7 +156,9 @@ fn calls(entries: &[Entry]) -> (Vec<Call<'_>>, Vec<String>) {
         open.remove(&helper);
         false
       }
-      Doing::Step(Step::Text(_) | Step::TakenBack(_) | Step::Context(_) | Step::Retry { .. } | Step::SumsUp(_))
+      Doing::Step(
+        Step::Text(_) | Step::Thought(_) | Step::TakenBack(_) | Step::Context(_) | Step::Retry { .. } | Step::SumsUp(_),
+      )
       | Doing::Begins(_) => false,
     };
     if twice {

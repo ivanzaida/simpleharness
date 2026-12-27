@@ -202,7 +202,13 @@ fn text(row: &Row, items: &[Item]) -> Line {
 }
 
 fn explored(row: &mut Row, items: &[Item]) -> Line {
-  let key = Key::Several(items[row.first()].number);
+  let first = row
+    .items
+    .iter()
+    .find(|at| items[**at].reads().is_some())
+    .copied()
+    .unwrap_or(row.first());
+  let key = Key::Several(items[first].number);
   let explored = row.explored.get_or_insert_with(|| {
     let mut explored = Explored::default();
     for at in &row.items {

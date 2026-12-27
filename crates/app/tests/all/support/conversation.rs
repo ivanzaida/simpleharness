@@ -189,6 +189,7 @@ impl Conversation {
     // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
     if let Some(last) = self.entries.last_mut()
       && last.number + length == number
+      && matches!(last.what, What::Step(Step::Thought(_))) == matches!(what, What::Step(Step::Thought(_)))
       && whose(&last.what) == whose(&what)
       && let (Some(text), Some(more)) = (text_mut(&mut last.what), text_of(&what))
     {
@@ -890,14 +891,14 @@ fn step_mut(what: &mut What) -> Option<&mut Step> {
 
 fn text_mut(what: &mut What) -> Option<&mut String> {
   match step_mut(what) {
-    Some(Step::Text(text)) => Some(text),
+    Some(Step::Text(text) | Step::Thought(text)) => Some(text),
     _ => None,
   }
 }
 
 fn text_of(what: &What) -> Option<&str> {
   match what {
-    What::Step(Step::Text(text)) => Some(text),
+    What::Step(Step::Text(text) | Step::Thought(text)) => Some(text),
     What::Helped(Helped {
       what: HelperNews::Step(Step::Text(text)),
       ..

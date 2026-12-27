@@ -1,6 +1,7 @@
 pub mod event;
 pub mod lane;
 mod rows;
+mod thinking;
 
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
@@ -32,6 +33,7 @@ pub struct SoFar {
 
 #[derive(Default)]
 struct Chat {
+  thinking: thinking::Activity,
   lane: Lane,
   helpers: BTreeMap<u32, Helping>,
   scripts: BTreeMap<u64, Running>,
@@ -82,6 +84,7 @@ impl SoFar {
   }
 
   pub fn breaks_off(&mut self, at: Option<u64>) {
+    self.chat.thinking.lost = at;
     self.chat.lane.breaks_off(at.is_some());
     for helping in self.chat.helpers.values_mut() {
       helping.breaks_off(at);
@@ -139,6 +142,7 @@ impl SoFar {
       }
       false
     });
+    told.thinking = chat.thinking.shown();
     chat.lane.settle();
     let lines = chat.lane.lines();
     match self.untold.is_empty() {
@@ -186,6 +190,9 @@ impl Chat {
 
   fn take(&mut self, event: &Event) {
     let (number, at, helper) = (event.number, event.at, event.helper);
+    if helper.is_none() {
+      self.thinking.take(event, &mut self.lane);
+    }
     match &event.news {
       News::Begun(by) => self.begins(number, at, by),
       News::Handed {
@@ -302,6 +309,7 @@ impl Chat {
           false => lane.said(number, says),
         }
       }
+      News::Thought(_) => lane.goes_on(),
       News::Text(text) => {
         lane.goes_on();
         lane.text(event.first(), text);

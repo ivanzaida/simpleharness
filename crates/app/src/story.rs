@@ -58,6 +58,7 @@ impl Story {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Told {
+  pub thinking: Option<Thinking>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
   pub helpers: Arc<[Arc<Helper>]>,
@@ -104,6 +105,23 @@ pub struct Line {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thinking {
+  pub turn: u64,
+  pub first: u64,
+  pub since: u64,
+  pub immediate: bool,
+  pub words: Arc<str>,
+  pub end: Option<(u64, ThoughtEnd)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThoughtEnd {
+  Done,
+  Stopped,
+  Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Says {
   You {
     text: String,
@@ -129,6 +147,7 @@ pub enum Says {
   },
   Task(String),
   Text(String),
+  Thought(Thinking),
   Step(Step),
   Plan(Plan),
   Answers(Answers),

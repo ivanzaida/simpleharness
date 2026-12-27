@@ -112,6 +112,7 @@ pub fn about(says: &Says) -> f32 {
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
     Says::Agent { .. }
     | Says::OwnMessage(_)
+    | Says::Thought(_)
     | Says::Step(_)
     | Says::Plan(_)
     | Says::ProposedPlan(_)
@@ -222,7 +223,13 @@ impl Component for LineRow {
           .child(self.watched(row));
         return dims(row);
       }
-      Item::Bottom(height) => return Column::new().width(ALL).height(*height),
+      Item::Bottom(height) => {
+        let bottom = Column::new().width(ALL).min_height(*height).overflow_visible();
+        return match props.of.helper {
+          Some(_) => bottom,
+          None => bottom.child(ctx.mount::<crate::chat::step::thought::LiveThought>(props.of.chat.clone())),
+        };
+      }
     };
     let Some(line) = self.line.get() else {
       return Column::new();
@@ -330,7 +337,7 @@ impl LineRow {
         on_press: props.on_press.clone(),
       }
       .into(),
-      Says::Step(_) => {
+      Says::Thought(_) | Says::Step(_) => {
         let (helper, line) = (props.of.helper, line.clone());
         ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, helper, line })
       }
