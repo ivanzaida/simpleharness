@@ -613,9 +613,10 @@ impl Asking {
         warning,
         note,
         script,
-      } => (
-        program(
-          &look,
+      } => {
+        placed = true;
+        let block = program(
+          texts,
           words,
           name,
           by.as_deref(),
@@ -623,10 +624,9 @@ impl Asking {
           warning.as_deref(),
           note.as_deref(),
           script.as_deref(),
-        )
-        .into(),
-        Type::Label,
-      ),
+        );
+        (block.into(), Type::Label)
+      }
       About::Message { words: text, end } => {
         return Row::new()
           .wrap()
@@ -928,7 +928,7 @@ fn says(look: &Theme, words: &Words, text: &str, shade: Shade) -> Column {
 
 #[allow(clippy::too_many_arguments)]
 fn program(
-  look: &Theme,
+  texts: &mut Texts,
   words: &Words,
   name: &str,
   by: Option<&str>,
@@ -937,9 +937,10 @@ fn program(
   note: Option<&str>,
   script: Option<&str>,
 ) -> Column {
+  let look = texts.look.clone();
   let text = |says: &str, of: Type, shade: Shade| {
     let pieces = Pieces::from_the_left(words).of(says);
-    rich(look, &pieces, of, shade)
+    rich(&look, &pieces, of, shade)
   };
   let target = Row::new()
     .width(ALL)
@@ -953,11 +954,11 @@ fn program(
     .width(ALL)
     .padding_vertical(around(line(&style)))
     .spacing(Space::Xxs)
-    .child(target)
-    .with_children(file.map(|file| text(file, Type::Label, Shade::Soft)))
-    .with_children(warning.map(|warning| text(warning, Type::Label, Shade::Attention)))
-    .with_children(note.map(|note| text(note, Type::Label, Shade::Soft)))
-    .with_children(script.map(|script| text(script, Type::Code, Shade::Soft)))
+    .child(texts.unpadded(Type::Label, target))
+    .with_children(file.map(|file| texts.unpadded(Type::Label, text(file, Type::Label, Shade::Soft))))
+    .with_children(warning.map(|warning| texts.unpadded(Type::Label, text(warning, Type::Label, Shade::Attention))))
+    .with_children(note.map(|note| texts.unpadded(Type::Label, text(note, Type::Label, Shade::Soft))))
+    .with_children(script.map(|script| texts.unpadded(Type::Code, text(script, Type::Code, Shade::Soft))))
 }
 
 fn list(look: &Theme, words: &Words, letter: f32, of: &str, all: &[Listed]) -> Column {

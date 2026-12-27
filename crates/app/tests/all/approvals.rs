@@ -613,7 +613,7 @@ fn approvals_show_the_program_and_what_a_yes_means() {
       Some("Microsoft"),
       r"C:\Program Files\Microsoft\Edge\msedge.exe",
       Some(FarReaching::Browser),
-      "It can do what you can do on sites where you are signed in: read, write and buy.",
+      "It can read, write and buy on sites where you are signed in. It can also start other programs.",
       "",
     ),
     (
@@ -621,7 +621,7 @@ fn approvals_show_the_program_and_what_a_yes_means() {
       Some("Microsoft"),
       r"C:\Program Files\Microsoft VS Code\Code.exe",
       Some(FarReaching::Editor),
-      "It can change any of your files and run commands.",
+      "It can change any of your files, run commands and start other programs.",
       "",
     ),
     (
@@ -629,7 +629,7 @@ fn approvals_show_the_program_and_what_a_yes_means() {
       Some("Windows"),
       r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe",
       Some(FarReaching::Settings),
-      "It can change how this PC works and what protects it.",
+      "It can change how this PC works and what protects it. It can also start other programs.",
       "",
     ),
     (

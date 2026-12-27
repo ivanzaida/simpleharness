@@ -19,10 +19,10 @@
   "edit": "Edit {{file}}",
   "edit_files": "Edit {{files}}",
   "far": {
-    "browser": "It can do what you can do on sites where you are signed in: read, write and buy.",
-    "editor": "It can change any of your files and run commands.",
+    "browser": "It can read, write and buy on sites where you are signed in. It can also start other programs.",
+    "editor": "It can change any of your files, run commands and start other programs.",
     "explorer": "It can open, move and delete any of your files, and start other programs.",
-    "settings": "It can change how this PC works and what protects it."
+    "settings": "It can change how this PC works and what protects it. It can also start other programs."
   },
   "files": {
     "one": "{{count}} file",
