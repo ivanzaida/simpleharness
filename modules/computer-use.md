@@ -366,9 +366,16 @@ A second off-screen run after the capture and focus fixes took 22 s on the form 
 Both finished in one call with no real input. The form saved 29 s and the table 21 s against the first run.
 These times vary between runs. The visible desktop still needs its own measurement.
 
+After the canvas and popup fixes, two off-screen runs took 33 s and 32 s for the form, 54 s and 27 s for
+the table. Both tasks finished in one call each time with no real input. Other builds were active. The table
+spent 17.28 s in `look` on the first run and 6.98 s on the repeat. Neither run met both time targets.
+
 With the production reader and a simulated mouse, an unchanged message click reads the controls twice.
 Ctrl+click, a plain click on a control that takes no message, and a drag each take three reads including the
-final comparison. A drag checks both ends against one picture and one control tree just before pressing.
+final comparison. A fixed owned popup clear of the targets also took three reads for a drag or a wheel turn.
+A drag checks both ends against the same control tree just before pressing. Points that depend on pixels
+share a picture taken after that read. When a change of foreground makes the name of a button decisive,
+the name is checked after capture.
 If the person intervenes or the target moves, the hands aim again. A field set takes at most three reads
 including the script's look.
 
