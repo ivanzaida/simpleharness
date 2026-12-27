@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Interval};
-use lurq::app::events::{HistoryEvent, KeyboardEvent, NavigationSource};
+use lurq::app::events::{HistoryEvent, KeyboardEvent, NavigationSource, TouchEvent};
 use lurq::components::{Column, Row, Stack};
-use lurq::core::Ref;
+use lurq::core::{Ref, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_ui::browser::{self, AddressRow, Does, Instead, NewPage, OnTab, Press, Tabs, Who, Why};
@@ -468,40 +468,60 @@ impl Shown {
   }
 }
 
-struct Sight;
+struct Sight {
+  has_focus: Signal<bool>,
+}
 
 impl Component for Sight {
   type Props = OnePage;
 
   fn create(_: &mut Ctx) -> Self {
-    Self
+    Self {
+      has_focus: Signal::new(false),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let OnePage {
-      number, page, of_chat, ..
+      number,
+      page,
+      of_chat,
+      left_behind,
+      ..
     } = ctx.props::<OnePage>().clone();
     let of = of_chat.of;
     let Some(page) = page else { return Row::new() };
     let keyboard = of.keyboard();
+    let view = keyboard.view();
+    let focus = ctx.focus_handle();
+    let has_box = left_behind.is_some() || page.asks().get().is_some();
+    // A question waits for a pause in typing. Once focus leaves, Tab must skip the page until the answer.
+    let inert = page.stands().get() != Stands::Shown || (has_box && !self.has_focus.get());
     let comes = {
+      let has_focus = self.has_focus.clone();
       let (page, of) = (page.clone(), of.clone());
       move || {
+        has_focus.set(true);
         of.keyboard().comes_into(Part::View);
         of.keyboard().is_in_the_address_of(number, false);
         page.has_the_keyboard(true);
       }
     };
     let leaves = {
+      let has_focus = self.has_focus.clone();
       let (page, of) = (page.clone(), of.clone());
       move || {
+        has_focus.set(false);
         of.keyboard().leaves(Part::View);
         page.has_the_keyboard(of.keyboard().is_with_the_page());
       }
     };
     Row::new()
       .size(ALL, ALL)
-      .ref_element(keyboard.view())
+      .inert(inert)
+      .ref_element(view.clone())
+      // WebView consumes the finger before lurq can turn it into a focusing press.
+      .on_touch_start(move |_: TouchEvent| focus.focus(&view))
       .on_focus(comes)
       .on_blur(leaves)
       .child(page.view())

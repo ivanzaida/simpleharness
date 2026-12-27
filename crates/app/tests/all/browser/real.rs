@@ -660,6 +660,28 @@ fn browser_real_offers_nothing_where_it_has_nothing() {
 }
 
 #[test]
+fn browser_real_tab_reaches_stop_when_the_focused_page_hangs() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&site.page("/hangs"), "Hangs");
+  window.rests();
+  let page = window.screen.bounds("browser-page");
+  window
+    .screen
+    .click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
+  window.screen.key("a");
+  window.until("it hangs", |screen| screen.is_there("browser-stop-script"));
+  window.screen.key("Tab");
+  window.screen.settle();
+  assert_eq!(window.screen.focus().as_deref(), Some("browser-stop-script"));
+  window.screen.key("Enter");
+  window.until("it reacts again", |screen| !screen.is_there("browser-instead"));
+  window.ends();
+}
+
+#[test]
 fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());

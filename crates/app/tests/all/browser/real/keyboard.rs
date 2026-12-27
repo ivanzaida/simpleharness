@@ -140,6 +140,25 @@ fn browser_real_page_opens_nothing_once_one_writes_elsewhere() {
 }
 
 #[test]
+fn browser_real_tapping_a_field_moves_typing_from_the_message_to_the_page() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&site.page("/later?"), "Later");
+  window.rests();
+  window.screen.click(TEXT);
+  window.screen.key("m");
+  let page = window.screen.bounds("browser-page");
+  window.screen.tap_at(page.x + 100.0, page.y + 20.0);
+  window.rests();
+  window.screen.key("p");
+  assert_eq!(window.screen.value(TEXT), "m");
+  window.is_called("Later p");
+  window.ends();
+}
+
+#[test]
 fn browser_real_page_lets_go_of_the_keyboard_with_one_press() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
@@ -348,6 +367,21 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
     screen.is_there("browser-left-behind")
   });
   window.has_picture("browser-real-left-behind");
+  window.screen.click(TEXT);
+  for (key, expected) in [
+    ("F6", "browser-keep-left-behind"),
+    ("Shift+Tab", "browser-close-left-behind"),
+    ("Shift+Tab", "browser-more"),
+    ("Tab", "browser-close-left-behind"),
+    ("Tab", "browser-keep-left-behind"),
+  ] {
+    window.screen.key(key);
+    window.screen.settle();
+    assert_eq!(window.screen.focus().as_deref(), Some(expected), "{key}");
+    window.screen.key("x");
+  }
+  window.rests();
+  assert!(is_left_behind(&mut window.screen));
   assert_eq!(title(&window.screen), "Later p", "nothing is lost yet");
   window.screen.click("browser-close-left-behind");
   window.screen.settle();

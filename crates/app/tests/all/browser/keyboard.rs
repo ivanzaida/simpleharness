@@ -245,6 +245,60 @@ fn browser_keyboard_goes_from_the_page_into_its_box_in_a_pause() {
 }
 
 #[test]
+fn browser_keyboard_skips_the_page_behind_a_sign_in() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  screen.click(TEXT);
+  page.has_asked(Question::SignIn);
+  screen.settle();
+  screen.key("F6");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  screen.key("Shift+Tab");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-more"));
+  screen.key("x");
+  screen.key("Tab");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  screen.key("k");
+  assert_eq!(screen.value("browser-asks-name"), "k");
+  assert!(page.is_asking() && !page.is_with_the_keyboard() && page.asked().is_empty());
+}
+
+#[test]
+fn browser_keyboard_skips_a_page_that_cannot_answer() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  for (stuck, button) in [(true, "browser-stop-script"), (false, "browser-load-again")] {
+    screen.click("played-page");
+    screen.settle();
+    assert!(page.is_with_the_keyboard());
+    page.asked();
+    if stuck {
+      page.is_stuck(true);
+    } else {
+      page.is_missing(Missing::NoAnswer);
+    }
+    screen.settle();
+    screen.key("x");
+    screen.key("Tab");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(button));
+    screen.key("Shift+Tab");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("browser-more"));
+    assert!(!page.is_with_the_keyboard() && page.asked().is_empty());
+    page.has_come();
+    screen.settle();
+  }
+}
+
+#[test]
 fn browser_keyboard_answers_what_a_page_asks() {
   let stage = stage();
   let mut screen = screen_on(&stage);
