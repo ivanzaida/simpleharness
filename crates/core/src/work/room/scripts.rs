@@ -91,7 +91,6 @@ impl Runs {
 impl Room {
   /// Comes back when the run is in the chat. From there on it says itself what becomes of it.
   pub(super) async fn runs(&self, name: String, file: String, message: Message, with: &With) -> Result<(), Refusal> {
-    super::takes_no_pictures(&message)?;
     self.kit.has_its_folder().await?;
     let loaded = self.load(&name, &file).await.map_err(refused)?;
     // In a worktree this can be another one than the window has named.

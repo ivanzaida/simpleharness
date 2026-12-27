@@ -235,9 +235,6 @@ pub enum Next {
     // A large snapshot only replaces the previous one with its last piece.
     #[serde(default)]
     more: bool,
-    // A message too large even on its own sends its first bytes ahead of its row or entry.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    prefix: String,
     // Waiting number and entry number, even when several messages have the same words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     entered: Vec<(u64, u64)>,
@@ -250,44 +247,14 @@ pub enum Next {
   },
 }
 
-impl Next {
-  pub fn single_message_mut(&mut self) -> Option<&mut String> {
-    let entries = match self {
-      Self::Waiting { waiting, entries, .. } if entries.is_empty() => {
-        let [row] = waiting.as_mut_slice() else { return None };
-        return Some(&mut row.words);
-      }
-      Self::Waiting { entries, .. } | Self::Entries(entries) => entries,
-      Self::Back(_) => return None,
-    };
-    let [entry] = entries.as_mut_slice() else { return None };
-    match &mut entry.what {
-      What::Said(text) | What::SaidMeanwhile(text) => Some(text),
-      _ => None,
-    }
-  }
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct WaitingParts {
-  prefix: String,
   entries: Vec<Entry>,
   waiting: Vec<Waiting>,
 }
 
 impl WaitingParts {
   pub fn join(&mut self, mut next: Next) -> Option<Next> {
-    if let Next::Waiting { prefix, .. } = &next
-      && !prefix.is_empty()
-    {
-      self.prefix.push_str(prefix);
-      return None;
-    }
-    if !self.prefix.is_empty() {
-      let words = next.single_message_mut()?;
-      self.prefix.push_str(words);
-      *words = std::mem::take(&mut self.prefix);
-    }
     if let Next::Waiting {
       entries, waiting, more, ..
     } = &mut next

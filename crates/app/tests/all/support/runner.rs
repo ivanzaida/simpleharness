@@ -160,7 +160,6 @@ impl Queue {
       .is_none_or(|known| (&known.waiting, &known.untold, &known.planned) != (&waiting, &chat.untold, &planned))
       .then(|| Next::Waiting {
         more: false,
-        prefix: String::new(),
         entered: chat
           .entered
           .iter()

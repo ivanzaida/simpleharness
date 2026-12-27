@@ -237,10 +237,12 @@ impl Room {
   ) -> Result<(), Refusal> {
     // No agent gets it, so it waits for none.
     if let Some(Command::Script { name, file }) = message.command.clone() {
+      takes_no_pictures(&message)?;
+      pictures::prepare(&mut message, given_up).await?;
       return self.runs(name, file, message, with).await;
     }
     let _one_at_a_time = self.beginning.lock().await;
-    message.images = pictures::fit(message.images, given_up).await?;
+    pictures::prepare(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     loop {
       let begun = begun(&self.kit.settings(), with)?;
@@ -403,7 +405,7 @@ impl Room {
   ) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
-    message.images = pictures::fit(message.images, given_up).await?;
+    pictures::prepare(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
     self.wants_plan(&message.command);

@@ -372,31 +372,15 @@ async fn tell_next(window: &Window<Messages>, chat: ChatId, look: u64, next: Nex
       result => return result,
     }
   }
-  let tell = async |next| window.tell_at_its_pace(&News::Next { chat, look, next }).await;
-  let part = |entries, waiting, prefix| Next::Waiting {
+  let send = async |next| window.tell_at_its_pace(&News::Next { chat, look, next }).await;
+  let part = |entries, waiting| Next::Waiting {
     entries,
     waiting,
-    prefix,
     more: true,
     entered: Vec::new(),
     takes_messages: false,
     untold: Vec::new(),
     planned: Vec::new(),
-  };
-  let send = async |mut item: Next| {
-    // JSON can use six bytes for one control character. Leave room for the envelope too.
-    const PIECE: usize = LONGEST / 8;
-    if let Some(words) = item.single_message_mut().filter(|text| text.len() > PIECE) {
-      let body = std::mem::take(words);
-      let mut rest = body.as_str();
-      while rest.len() > PIECE {
-        let (prefix, tail) = rest.split_at(rest.floor_char_boundary(PIECE));
-        tell(part(Vec::new(), Vec::new(), prefix.to_owned())).await?;
-        rest = tail;
-      }
-      *words = rest.to_owned();
-    }
-    tell(item).await
   };
   let News::Next { mut next, .. } = news else {
     unreachable!()
@@ -404,10 +388,10 @@ async fn tell_next(window: &Window<Messages>, chat: ChatId, look: u64, next: Nex
   match &mut next {
     Next::Waiting { entries, waiting, .. } => {
       for entry in entries.drain(..) {
-        send(part(vec![entry], Vec::new(), String::new())).await?;
+        send(part(vec![entry], Vec::new())).await?;
       }
       for row in waiting.drain(..) {
-        send(part(Vec::new(), vec![row], String::new())).await?;
+        send(part(Vec::new(), vec![row])).await?;
       }
     }
     Next::Entries(entries) => {

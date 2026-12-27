@@ -1,7 +1,7 @@
 use simpleharness_ui::presses::DOUBLE;
 
 use super::computer::Computer;
-use super::hands::with_both_hands;
+use super::hands::{Hands, with_both_hands};
 use super::window::Window;
 
 const NOT_SENT: &str = "not sent";
@@ -11,6 +11,30 @@ const SECOND: &str = "edit the import";
 
 fn waiting(window: &mut Window, words: &str) -> String {
   window.last_with_text("waiting-", words)
+}
+
+#[test]
+fn whole_waiting_message_one_byte_too_long_stays_in_the_box() {
+  let computer = Computer::with_the_project();
+  let mut window = Window::open(&computer, Hands::Keys);
+  window.says("command");
+  window.awaits_id("approval");
+  let chat = window.desk.known.shown().get_untracked();
+  let text = "x".repeat(simpleharness_link::wire::LONGEST_MESSAGE + 1);
+  // Exercise the draft and the real runner without laying out 63 MiB of text.
+  chat.draft.text.set(text.clone());
+  chat.send();
+  window
+    .backstage
+    .until("the runner has answered", || !chat.sending.get_untracked());
+  let refused = chat.refused.get_untracked().expect("the message was too long");
+  assert_eq!(refused.refusal.told.key, "chat.message_too_long");
+  assert!(refused.refusal.told.sentence.contains("too long"));
+  assert!(chat.in_box_untracked().text.with_untracked(|draft| *draft == text));
+  assert!(chat.waiting.get_untracked().is_empty());
+  chat.draft.text.set(String::new());
+  window.denies();
+  window.awaits_the_end();
 }
 
 #[test]

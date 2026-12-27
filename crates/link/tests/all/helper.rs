@@ -188,7 +188,6 @@ fn helper_that_is_done_is_told_beside_tasks() {
   });
   let next = Next::Waiting {
     more: false,
-    prefix: String::new(),
     entered: Vec::new(),
     takes_messages: false,
     entries: Vec::new(),

@@ -1,5 +1,9 @@
+use std::io;
+
+use simpleharness_link::chat::Message;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
+use simpleharness_link::wire::LONGEST_MESSAGE;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
@@ -7,9 +11,37 @@ use super::refusal::{fault, refused};
 use crate::event::FailureKind;
 use crate::tools::{Image, picture};
 
+pub async fn prepare(message: &mut Message, given_up: &CancellationToken) -> Result<(), Refusal> {
+  message.images = fit(std::mem::take(&mut message.images), given_up).await?;
+  // Count JSON escapes and the fitted pictures as Base64. The two quotes belong to the envelope.
+  let mut room = Room(LONGEST_MESSAGE + 2);
+  let too_long = |_| refused(told!("chat.message_too_long"));
+  serde_json::to_writer(&mut room, &message.text).map_err(too_long)?;
+  if let Some(command) = &message.command {
+    serde_json::to_writer(&mut room, command).map_err(too_long)?;
+  }
+  if !message.images.is_empty() {
+    serde_json::to_writer(&mut room, &message.images).map_err(too_long)?;
+  }
+  Ok(())
+}
+
+struct Room(usize);
+
+impl io::Write for Room {
+  fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    self.0 = self.0.checked_sub(bytes.len()).ok_or(io::ErrorKind::FileTooLarge)?;
+    Ok(bytes.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
+  }
+}
+
 /// In the chat a broken one would make every later request fail. If this is given up or dropped, it does not wait for
 /// the picture that is being unpacked.
-pub async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec<Image>, Refusal> {
+async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec<Image>, Refusal> {
   let stop = given_up.child_token();
   let _guard = stop.clone().drop_guard();
   let all = images.len();

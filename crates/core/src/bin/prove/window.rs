@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{ChatId, Entry, Message, Next, Question, Reply as Answer, WaitingParts, What};
+use simpleharness_link::chat::{ChatId, Entry, Message, Next, Question, Reply as Answer, What};
 use simpleharness_link::local::Local;
 use simpleharness_link::messages::{Ask, Messages, News, Reply, With};
 use simpleharness_link::pages::WhyNot;
@@ -45,7 +45,6 @@ pub struct Window {
 pub struct View {
   pub chat: ChatId,
   look: u64,
-  parts: WaitingParts,
   pub entries: Vec<Entry>,
   pub tasks: Vec<Task>,
 }
@@ -267,9 +266,6 @@ impl Window {
   }
 
   fn take(&mut self, next: Next) -> Result<(), Trouble> {
-    let Some(next) = self.view.parts.join(next) else {
-      return Ok(());
-    };
     let entries = &mut self.view.entries;
     match next {
       Next::Entries(new) | Next::Waiting { entries: new, .. } => {

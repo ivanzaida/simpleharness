@@ -404,7 +404,7 @@ impl Work {
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        pictures::prepare(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,
@@ -438,7 +438,7 @@ impl Work {
         says_something(&message)?;
         self.has_project(chat).await?;
         self.can_be_used(chat, &message).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        pictures::prepare(&mut message, &CancellationToken::new()).await?;
         let now = self.parts.clock.now();
         let to_plan = ToPlan {
           message,
@@ -478,7 +478,7 @@ impl Work {
       } => {
         says_something(&message)?;
         self.can_be_used(chat, &message).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        pictures::prepare(&mut message, &CancellationToken::new()).await?;
         let (holder, now) = (self.windows.number(window), self.parts.clock.now());
         let by = begun(&settings.now(), &with)?;
         let chat = chats.chat(chat).await?;

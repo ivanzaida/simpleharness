@@ -98,7 +98,7 @@ impl Work {
     place: Option<u64>,
   ) -> Result<(), Refusal> {
     self.has_project(listed.id).await?;
-    message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+    pictures::prepare(&mut message, &CancellationToken::new()).await?;
     self.can_be_used(listed.id, &message).await?;
     let by = begun(&self.parts.settings.now(), with)?;
     if let Some(command) = &message.command {
