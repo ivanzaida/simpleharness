@@ -86,16 +86,35 @@ pub fn cuts() -> (Value, Value) {
 }
 
 /// Taken also while nobody listens there: a port that was given back could be that of another test in the next moment.
-pub struct Port(TcpSocket);
+pub struct Port {
+  number: u16,
+  #[cfg(windows)]
+  _keeps: TcpSocket,
+  #[cfg(not(windows))]
+  _keeps: crate::support::port::Refusing,
+}
 
 impl Port {
+  #[cfg(windows)]
   pub fn new() -> Self {
-    Self(Self::socket(0))
+    let keeps = Self::socket(0);
+    Self {
+      number: keeps.local_addr().unwrap().port(),
+      _keeps: keeps,
+    }
+  }
+
+  #[cfg(not(windows))]
+  pub fn new() -> Self {
+    let keeps = crate::support::port::Refusing::new();
+    Self {
+      number: keeps.number(),
+      _keeps: keeps,
+    }
   }
 
   pub fn listen(&self) -> TcpListener {
-    let port = self.0.local_addr().unwrap().port();
-    Self::socket(port).listen(1024).unwrap()
+    Self::socket(self.number).listen(1024).unwrap()
   }
 
   /// On Windows two sockets can have the same port if both set `SO_REUSEADDR`.

@@ -4543,10 +4543,14 @@ dependencies = [
 name = "simpleharness"
 version = "0.1.0"
 dependencies = [
+ "block2 0.6.2",
  "futures-util",
+ "getrandom 0.4.4",
  "jiff",
+ "libc",
  "lurq",
  "lurq_browser",
+ "objc2 0.6.5",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4568,6 +4572,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.23.1",
+ "block2 0.6.2",
  "futures-util",
  "getrandom 0.4.4",
  "globset",
@@ -4578,6 +4583,8 @@ dependencies = [
  "ignore",
  "image",
  "jiff",
+ "libc",
+ "objc2 0.6.5",
  "pdf-extract",
  "process-wrap",
  "pulldown-cmark",
@@ -4585,6 +4592,7 @@ dependencies = [
  "rmcp",
  "rquickjs",
  "rusqlite",
+ "security-framework",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -4621,6 +4629,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "imara-diff",
+ "libc",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4639,6 +4648,7 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "lurq",
+ "objc2 0.6.5",
  "pulldown-cmark",
  "serde_json",
  "simpleharness-link",

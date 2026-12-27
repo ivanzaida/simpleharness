@@ -100,6 +100,9 @@ fn with_server_in_sight(address: &str, bytes_seen: usize) -> Option<String> {
   Some(format!("{}{CUT}{}", &address[..begin], &address[from..]))
 }
 
+/// Makes one emoji of those on both sides of it.
+const JOINER: char = '\u{200d}';
+
 struct Ruler<'a> {
   app: &'a App,
   style: TextStyle,
@@ -168,12 +171,15 @@ impl Ruler<'_> {
     }
   }
 
-  /// Not between a letter and its accent, nor within an emoji of several: there the next one makes nothing wider.
+  /// Not between a letter and its accent, nor within an emoji of several: there the next one makes nothing wider, or it is
+  /// joined to the one before. A part of such an emoji can be wider than the whole.
   fn end_between_two(&self, text: &str, end: usize) -> usize {
     let mut at = end;
     while let Some(next) = text[at..].chars().next()
       && !next.is_ascii()
-      && self.width(&text[..at + next.len_utf8()]) <= self.width(&text[..at])
+      && (next == JOINER
+        || text[..at].ends_with(JOINER)
+        || self.width(&text[..at + next.len_utf8()]) <= self.width(&text[..at]))
     {
       at = text.floor_char_boundary(at.saturating_sub(1));
       if at == 0 {

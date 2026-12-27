@@ -1,7 +1,7 @@
 //! `pdf-extract` trusts the file: one whose drawing contains itself overflows the stack, which no `catch_unwind`
 //! holds, and others take days or more than there is memory. So it runs in a program of its own.
 
-use std::env;
+use std::env::{self, consts::EXE_SUFFIX};
 use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -93,7 +93,7 @@ fn program_file() -> io::Result<PathBuf> {
   if folder.ends_with("deps") {
     folder.pop();
   }
-  Ok(folder.join("simpleharness-pdf.exe"))
+  Ok(folder.join(format!("simpleharness-pdf{EXE_SUFFIX}")))
 }
 
 async fn listen(mut running: Running, limits: Limits, shown: &str, pages: Pages) -> Result<Answer, String> {
@@ -223,17 +223,9 @@ mod made;
 
 #[cfg(test)]
 mod tests {
-  use std::ffi::c_void;
   use std::fs;
-  use std::io::{BufRead, BufReader};
-  use std::os::windows::io::AsRawHandle;
-  use std::os::windows::process::CommandExt;
-  use std::process::{Command, Stdio};
-  use std::ptr;
 
   use tempfile::TempDir;
-  use windows_sys::Win32::Foundation::HANDLE;
-  use windows_sys::Win32::System::Threading::{CREATE_DEFAULT_ERROR_MODE, CREATE_NO_WINDOW};
 
   use super::*;
 
@@ -261,6 +253,17 @@ mod tests {
     read_with(program_file().unwrap(), limits, pages, stop).await
   }
 
+  #[cfg(not(windows))]
+  fn reader_that(does: &str) -> (TempDir, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("simpleharness-pdf");
+    fs::write(&program, format!("#!/bin/sh\n{does}\n")).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    (folder, program)
+  }
+
+  #[cfg(windows)]
   fn reader_that(does: &str) -> (TempDir, PathBuf) {
     let folder = tempfile::tempdir().unwrap();
     let program = folder.path().join("simpleharness-pdf.cmd");
@@ -285,7 +288,10 @@ mod tests {
 
   #[tokio::test]
   async fn read_does_not_count_until_the_reader_of_a_pdf_has_started() {
-    let (folder, program) = reader_that("ping -n 4 127.0.0.1 >nul & type \"%~dp0said\"");
+    let (folder, program) = reader_that(match cfg!(windows) {
+      true => "ping -n 4 127.0.0.1 >nul & type \"%~dp0said\"",
+      false => "sleep 3; cat \"$(dirname \"$0\")/said\"",
+    });
     let page = |text: &str| Said::Page {
       text: text.into(),
       is_broken: false,
@@ -303,8 +309,13 @@ mod tests {
 
   #[tokio::test]
   async fn read_gives_up_a_reader_of_pdfs_that_does_not_start() {
+    let waits = if cfg!(windows) {
+      "ping -n 60 127.0.0.1 >nul"
+    } else {
+      "sleep 60"
+    };
     for (does, starting, expected) in [
-      ("ping -n 60 127.0.0.1 >nul", 1, "did not start within 1 seconds"),
+      (waits, 1, "did not start within 1 seconds"),
       ("exit 1", 60, "ended before it had started"),
     ] {
       let (_folder, program) = reader_that(does);
@@ -322,8 +333,19 @@ mod tests {
     }
   }
 
+  #[cfg(windows)]
   #[test]
   fn read_of_a_pdf_that_ends_its_reader_leaves_no_crash_report() {
+    use std::ffi::c_void;
+    use std::io::{BufRead, BufReader};
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::ptr;
+
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::Threading::{CREATE_DEFAULT_ERROR_MODE, CREATE_NO_WINDOW};
+
     const DEFAULT_HARD_ERROR_MODE: i32 = 12;
     const SEM_NOGPFAULTERRORBOX: u32 = 2;
     #[link(name = "ntdll")]

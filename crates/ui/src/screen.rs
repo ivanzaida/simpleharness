@@ -1,6 +1,8 @@
 mod backstage;
 mod camera;
 mod files;
+#[cfg(target_os = "macos")]
+pub mod first_thread;
 mod pen;
 mod pointer;
 
@@ -53,6 +55,30 @@ const ALL: Dimension = Dimension::Pct(100.0);
 struct Wheel {
   pressed_at: (f32, f32),
   is_at: (f32, f32),
+}
+
+/// Of a window that the system rounds.
+pub const CORNERS: f32 = if cfg!(target_os = "macos") { 10.0 } else { 8.0 };
+
+/// What does again what Ctrl+Z has taken back.
+pub const REDO: &str = if cfg!(target_os = "macos") {
+  "Ctrl+Shift+Z"
+} else {
+  "Ctrl+Y"
+};
+
+pub const STEERS: &str = if cfg!(target_os = "macos") {
+  "⌘↩ to steer"
+} else {
+  "Ctrl+Enter to steer"
+};
+
+pub fn written_with_ctrl(key: &str) -> String {
+  match (cfg!(target_os = "macos"), key) {
+    (true, "Enter") => "⌘↩".to_owned(),
+    (true, _) => format!("⌘{key}"),
+    (false, _) => format!("Ctrl {key}"),
+  }
 }
 
 pub struct Screen {
@@ -750,12 +776,13 @@ impl Screen {
       key,
       code,
       ctrl,
+      cmd,
       shift,
       alt,
     } = Stroke::from(key);
     match self.down.insert(code.clone()) {
-      true => self.tree.key_down(key, code, shift, ctrl, alt),
-      false => self.tree.key_repeat(key, code, shift, ctrl, alt, false),
+      true => self.tree.key_down_with_meta(key, code, shift, ctrl, alt, cmd),
+      false => self.tree.key_repeat(key, code, shift, ctrl, alt, cmd),
     }
   }
 
@@ -764,11 +791,12 @@ impl Screen {
       key,
       code,
       ctrl,
+      cmd,
       shift,
       alt,
     } = Stroke::from(key);
     self.down.remove(&code);
-    self.tree.key_up(key, code, shift, ctrl, alt);
+    self.tree.key_up_with_meta(key, code, shift, ctrl, alt, cmd);
   }
 
   pub fn copied(&self) -> Option<String> {

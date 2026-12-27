@@ -12,8 +12,16 @@ use tokio::time::{MissedTickBehavior, interval, timeout};
 
 use super::{ClaudeCode, PATIENCE, last_words, unwritten, write};
 use crate::agent::{AgentError, Standing};
+use crate::process::allow_to_run;
 
 pub(super) const VERSION_WAIT: Duration = Duration::from_secs(1);
+
+/// It writes down the address that it is given, with a line end.
+const BROWSER: (&str, &str) = if cfg!(windows) {
+  ("browser.cmd", "@echo off\r\necho %*>\"%~dp0address\"\r\n")
+} else {
+  ("browser", "#!/bin/sh\nprintf '%s\\n' \"$*\" >\"${0%/*}/address\"\n")
+};
 
 pub(super) fn signed_out() -> AgentError {
   AgentError::SignedOut {
@@ -134,9 +142,11 @@ impl ClaudeCode {
     // A browser that Claude Code opens itself belongs to its job, and would be closed as soon as the person has signed
     // in. So it is given a "browser" that only writes the address down, and the window opens it.
     let folder = self.turns.begin().map_err(unwritten)?;
-    let browser = folder.path().join("browser.cmd");
+    let (name, script) = BROWSER;
+    let browser = folder.path().join(name);
     let address = folder.path().join("address");
-    write(&browser, "@echo off\r\necho %*>\"%~dp0address\"\r\n").await?;
+    write(&browser, script).await?;
+    allow_to_run(&browser).map_err(unwritten)?;
     let mut running = self
       .program(None)?
       .args(["auth", "login"])
@@ -172,8 +182,8 @@ impl ClaudeCode {
     let address = loop {
       look.tick().await;
       let written = tokio::fs::read_to_string(written).await.unwrap_or_default();
-      if let Some(address) = written.strip_suffix("\r\n") {
-        break address.trim_matches('"').to_owned();
+      if let Some(address) = written.strip_suffix('\n') {
+        break address.trim_end_matches('\r').trim_matches('"').to_owned();
       }
     };
     let shown = self.browser.show(address).await;

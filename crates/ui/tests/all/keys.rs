@@ -474,7 +474,9 @@ fn keys_go_to_the_last_one_that_wants_them() {
 fn keys_are_written_as_the_window_writes_them() {
   let stroke = Stroke::from("Ctrl+Shift+N");
   assert_eq!((&*stroke.key, &*stroke.code), ("n", "KeyN"));
-  assert!(stroke.ctrl && stroke.shift && !stroke.alt);
+  let is_a_mac = cfg!(target_os = "macos");
+  assert_eq!((stroke.ctrl, stroke.cmd), (!is_a_mac, is_a_mac));
+  assert!(stroke.shift && !stroke.alt);
   for (written, key, code) in [
     ("Esc", "Escape", "Escape"),
     ("Enter", "Enter", "Enter"),

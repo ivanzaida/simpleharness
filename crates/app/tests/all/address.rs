@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::Path;
 
-use simpleharness::address::{Started, listens, started};
+use simpleharness::address::{Started, comes_with, listens, started};
 use simpleharness::known::Connection;
 use simpleharness::place::{Page, Place};
 use simpleharness_link::address::of_chat;
@@ -53,6 +53,20 @@ fn address_opens_its_chat_in_the_window_that_is_there() {
   {
     assert!(starts(&stage, folder.path(), Some(other)).is_none());
     screen.until("it comes to the front", |_| stage.came_to_front() == times + 2);
+    screen.settle();
+    assert_eq!(now(&screen), Place::Chat(HEIC), "{other}");
+  }
+}
+
+#[test]
+fn address_that_the_system_tells_the_window_opens_its_chat() {
+  let stage = Stage::drawn();
+  let mut screen = Screen::on(&stage);
+  comes_with(&screen.desk, &of_chat(HEIC));
+  screen.settle();
+  assert_eq!((now(&screen), stage.came_to_front()), (Place::Chat(HEIC), 1));
+  for other in ["simpleharness://chat/7/../../settings", "simpleharness:settings", ""] {
+    comes_with(&screen.desk, other);
     screen.settle();
     assert_eq!(now(&screen), Place::Chat(HEIC), "{other}");
   }

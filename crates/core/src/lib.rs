@@ -6,7 +6,15 @@ pub mod commands;
 pub mod conversation;
 pub mod event;
 mod halves;
+#[cfg(windows)]
 pub mod hands;
+/// On a Mac there are no hands yet, but what a log says of them can be read.
+#[cfg(not(windows))]
+pub mod hands {
+  mod did;
+
+  pub use did::{Did, Done, Way};
+}
 pub mod helpers;
 mod here;
 pub mod instructions;
@@ -26,3 +34,11 @@ pub mod times;
 pub mod tools;
 pub mod work;
 pub mod worktrees;
+
+#[cfg(test)]
+#[path = "../tests/all/support/files.rs"]
+mod test_files;
+
+#[cfg(test)]
+#[path = "../tests/all/support/port.rs"]
+mod test_port;

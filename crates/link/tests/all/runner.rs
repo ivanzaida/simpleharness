@@ -572,6 +572,7 @@ async fn runner_goes_on_when_everything_around_its_window_is_ended() {
   stage.ended(first).await;
 }
 
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn runner_goes_on_when_its_window_crashes_in_a_job_that_keeps_it() {
   let stage = Stage::new();

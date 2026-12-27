@@ -1,3 +1,4 @@
+use crate::support::program::here;
 use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,10 +15,14 @@ use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError,
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
+#[cfg(windows)]
 use simpleharness_core::tools::computer::{self, Computer, Form, Named};
 use simpleharness_core::tools::log::ToolLog;
+#[cfg(windows)]
 use simpleharness_core::work::Means;
-use simpleharness_core::work::room::{Agents, NewTool, OfSettings, Room};
+#[cfg(windows)]
+use simpleharness_core::work::room::NewTool;
+use simpleharness_core::work::room::{Agents, OfSettings, Room};
 use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::chat::{Now, Question, Reply, What};
 use simpleharness_link::messages::With;
@@ -86,7 +91,10 @@ async fn room_has_every_tool() {
   let (tell, told) = oneshot::channel();
   let play = async move |stage: Stage| {
     let _ = tell.send(stage.offered());
-    let command = "$line = [Console]::In.ReadLine(); \"got $line\"; Start-Sleep 600";
+    let command = here(
+      "$line = [Console]::In.ReadLine(); \"got $line\"; Start-Sleep 600",
+      "read -r line; echo \"got $line\"; sleep 600",
+    );
     for (tool, arguments, answer) in [
       ("list_files", json!({}), "a.txt"),
       ("search", json!({"pattern": "o.e"}), "a.txt"),
@@ -101,7 +109,7 @@ async fn room_has_every_tool() {
       ),
       ("send_to_task", json!({"task": 1, "text": "hello"}), "got it"),
       ("task_output", json!({"task": 1, "wait_for": "output"}), "got hello"),
-      ("list_tasks", json!({}), "ReadLine"),
+      ("list_tasks", json!({}), "got $line"),
       ("stop_task", json!({"task": 1}), "was stopped"),
       (
         "ask_user",
@@ -194,8 +202,8 @@ async fn room_has_every_tool() {
   for part in [
     "`mcp__harness__delegate`, `mcp__harness__helpers`, `mcp__harness__find_tools`, `mcp__harness__call_tool`",
     &*office.project,
-    "Windows 1",
-    "PowerShell",
+    here("Windows 1", "macOS"),
+    here("PowerShell", "zsh"),
     "runs at once",
   ] {
     assert!(instructions.contains(part), "{part}\n\n{instructions}");
@@ -562,6 +570,7 @@ fn gate() -> (oneshot::Sender<()>, impl Future<Output = ()> + Send) {
   (open, async move { opened.await.unwrap() })
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn room_has_the_tool_for_apps_only_where_a_proof_gives_it() {
   let offered = async |more_tools: Vec<NewTool>| {
@@ -784,7 +793,11 @@ impl Busy {
     office.cast.plays(CODEX, scene(helps));
     let play = async move |stage: Stage| {
       let _leaves = Leaves(tell);
-      let command = format!("$c = [Net.Sockets.TcpClient]::new('127.0.0.1', {port}); Start-Sleep 600");
+      let command = here(
+        &format!("$c = [Net.Sockets.TcpClient]::new('127.0.0.1', {port}); Start-Sleep 600"),
+        &format!("sleep 600 | nc 127.0.0.1 {port}"),
+      )
+      .to_owned();
       let command = json!({"command": command, "run_in_background": true});
       succeeds(stage.uses("run_command", command).await);
       let task = json!({"agent": "Codex", "task": "Wait."});

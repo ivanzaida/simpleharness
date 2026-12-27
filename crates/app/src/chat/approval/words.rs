@@ -89,9 +89,7 @@ pub fn wants(
           "approvals.run"
         };
         let want = code(words, key, command)
-          .beside(
-            (!["", USUAL_SHELL].contains(&&**shell)).then(|| words.t_args("approvals.with_shell", [("shell", shell)])),
-          )
+          .beside((!USUAL_SHELLS.contains(&&**shell)).then(|| words.t_args("approvals.with_shell", [("shell", shell)])))
           .beside((!is_own_folder).then(|| words.t_args("approvals.in_folder", [("folder", folder)])));
         wants.push(Want {
           explained: said.explains(words, command),
@@ -206,7 +204,7 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
   offers.collect()
 }
 
-const USUAL_SHELL: &str = "PowerShell";
+const USUAL_SHELLS: [&str; 3] = ["", "PowerShell", "zsh"];
 
 /// `about` stands at the place of the text that `others` say nothing of.
 fn want(words: &Words, key: &str, about: About, others: &[(&str, &str)]) -> Want {

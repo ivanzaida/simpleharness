@@ -15,8 +15,10 @@ use tempfile::TempDir;
 use tracing::field::{Field, Visit};
 use tracing::span;
 
+use crate::support::files::junction;
+use crate::support::files::native;
 use crate::support::no_chat;
-use crate::support::project::{Project, call, junction, refused, succeeds};
+use crate::support::project::{Project, call, refused, succeeds};
 
 struct Place(TempDir);
 
@@ -33,7 +35,7 @@ impl Place {
   }
 
   fn path(&self, path: &str) -> PathBuf {
-    self.0.path().canonicalize().unwrap().join(path.replace('/', "\\"))
+    self.0.path().canonicalize().unwrap().join(native(path))
   }
 
   fn shown(&self, path: &str) -> String {
@@ -630,7 +632,7 @@ async fn skill_gives_its_text_and_its_folder() {
        {shown}/a.ps1\n"
     )
   );
-  let forms = json!({"path": format!(r"{shown}\forms.md")});
+  let forms = json!({"path": native(&format!("{shown}/forms.md"))});
   assert_eq!(
     succeeds(door.call("tester", call("read_file", forms)).await),
     "1\thow forms work\n"

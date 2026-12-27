@@ -146,6 +146,22 @@ impl Small {
     self.asked.lock().unwrap().clone()
   }
 
+  /// So that a turn which is stopped next does not leave its answer to another one.
+  async fn has_heard(&self, words: &str) {
+    let heard = async {
+      while !self
+        .asked()
+        .last()
+        .is_some_and(|asked| !asked.is_refused && asked.text().contains(words))
+      {
+        sleep(Duration::from_millis(5)).await;
+      }
+    };
+    timeout(Duration::from_secs(60), heard)
+      .await
+      .expect("a request in time");
+  }
+
   pub fn questions(&self) -> Vec<String> {
     let asked = self.asked().into_iter().filter(Asked::is_question);
     asked.map(|asked| asked.text()).collect()
@@ -1064,8 +1080,14 @@ async fn chat_saves_a_summary_with_the_answer_if_the_new_message_was_too_much() 
     );
   }
   assert_eq!(rows(&kept), before, "the API can still refuse the message");
+  small.has_heard(SUMMARY).await;
   stop.cancel();
-  let end = next(&mut events).await;
+  let end = loop {
+    match next(&mut events).await {
+      Event::Step(_) => {}
+      end => break end,
+    }
+  };
   assert!(matches!(end, Event::End(End::Stopped)), "{end:?}");
 
   let (steps, end) = finish(kept.api(&small.url), turn(&much, Desk::with([]), Some(&id))).await;

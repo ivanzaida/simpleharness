@@ -5,6 +5,7 @@
   "instructions": "Open the instructions",
   "copy_command": "Copy command",
   "command_note": "Run this in PowerShell. It is the command that {{maker}} gives. simpleharness finds {{agent}} by itself once it is there.",
+  "command_note_on_a_mac": "Run this in Terminal. It is the command that {{maker}} gives. simpleharness finds {{agent}} by itself once it is there.",
   "at_limit": "Reached its limit",
   "at_limit_until": "Reached its limit, {{back}}",
   "checking": "Checking",

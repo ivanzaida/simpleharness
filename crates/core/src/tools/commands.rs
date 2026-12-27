@@ -19,24 +19,21 @@ use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
 pub mod shell;
 
-use shell::{Shell, Shells, where_nobody_answers};
+use shell::{ABOUT, COMPUTER, LONGEST_COMMAND, MISSING, SYSTEM, Shell, Shells, where_nobody_answers};
 
 /// In milliseconds.
 const WAIT: u64 = 120_000;
 const LONGEST_WAIT: u64 = 600_000;
-/// Windows takes 32,767 for a command line, and for a variable. This leaves room for what we add.
-const LONGEST_COMMAND: usize = 32_000;
 const NAMED_AFTERWARDS: usize = 10;
 const NEVER: &str = "never";
 
-const RUN_COMMAND: &str = "\
-Runs a command in a shell on the user's Windows PC. The answer has the exit code, the time and what was printed, \
+/// Between the two stands what is particular to the shells.
+const RUN_COMMAND: [&str; 2] = [
+  "\
+The answer has the exit code, the time and what was printed, \
 stdout and stderr together; of a long output you get the beginning and the end.
-- Each call has a new shell. A folder or variable set in an earlier call is not set any more; use `workdir`.
-- PowerShell 5.1 has no `&&` and no `||`: use `;` or `if ($?) { ... }`. If it says that running scripts is disabled, \
-call the `.cmd` of the same name, such as `npm.cmd`.
-- PowerShell can lose a table, such as that of `pwd` or `select`, and all text after it if the command then ends with \
-`exit`, `throw` or `-ErrorAction Stop`. Leave out the `exit`, or pipe the table into `Out-Host`.
+- Each call has a new shell. A folder or variable set in an earlier call is not set any more; use `workdir`.",
+  "\
 - A command that takes longer than `timeout` is not ended. It goes on as a background task, and so does whatever a \
 command leaves running.
 - Start servers, watchers and other things that do not end with `run_in_background`. `task_output` reads what they \
@@ -48,7 +45,8 @@ that it prints as well, or of nothing.
 started with `run_in_background` can be typed into, with `send_to_task`.
 - The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
 waits until `send_to_task` closes it.
-- To read, search and change files take the tools for that.";
+- To read, search and change files take the tools for that.",
+];
 const TASK_OUTPUT: &str = "\
 Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you \
 get the beginning and the end. It answers at once unless you say what to wait for. When the task ends you are told \
@@ -90,12 +88,13 @@ struct Run {
 
 impl Tool for RunCommand {
   fn definition(&self) -> ToolDefinition {
+    let [before, after] = RUN_COMMAND;
     let names = self.shells.names();
     let shells: Vec<_> = names.iter().map(|(name, what)| format!("`{name}`: {what}")).collect();
     let names: Vec<_> = names.iter().map(|(name, _)| name).collect();
     ToolDefinition {
       name: "run_command".into(),
-      description: RUN_COMMAND.into(),
+      description: format!("Runs a command in a shell on the user's {COMPUTER}. {before}\n{ABOUT}\n{after}"),
       parameters: json!({
         "type": "object",
         "properties": {
@@ -111,7 +110,7 @@ impl Tool for RunCommand {
           "shell": {
             "type": "string",
             "enum": names,
-            "description": format!("{}. `powershell` if left out.", shells.join(", ")),
+            "description": format!("{}. `{}` if left out.", shells.join(", "), Shell::default().name().to_lowercase()),
           },
           "timeout": {
             "type": "integer",
@@ -146,15 +145,10 @@ impl Tool for RunCommand {
       return Err("`command` is empty. Give the command to run.".into());
     }
     let shell = run.shell.unwrap_or_default();
-    // On a command line quotes and the backslashes before them take two each.
-    let quoted = match shell {
-      Shell::PowerShell => run.command.matches(['"', '\\']).count(),
-      Shell::Bash => 0,
-    };
-    let length = run.command.encode_utf16().count() + quoted;
+    let length = shell.length_of(&run.command);
     if length > LONGEST_COMMAND {
       return Err(format!(
-        "The command has about {length} characters, and Windows takes no more than {LONGEST_COMMAND}. Write it into a \
+        "The command has about {length} characters, and {SYSTEM} takes no more than {LONGEST_COMMAND}. Write it into a \
          file with `write_file` and run that."
       ));
     }
@@ -169,7 +163,7 @@ impl Tool for RunCommand {
     let launch = self
       .shells
       .launch(shell, &run.command, Path::new(&folder), background)
-      .ok_or("Git Bash is not installed on this PC. Write the command for PowerShell.")?;
+      .ok_or(MISSING)?;
     let order = Order {
       who: call.who.clone(),
       call: call.id.into(),
@@ -264,7 +258,7 @@ impl Tool for RunProgram {
     let command = command_line(&words);
     if command.encode_utf16().count() > LONGEST_COMMAND {
       return Err(format!(
-        "This has more than {LONGEST_COMMAND} characters, and Windows starts nothing with so many. Write a part of it into a file."
+        "This has more than {LONGEST_COMMAND} characters, and {SYSTEM} starts nothing with so many. Write a part of it into a file."
       ));
     }
     let place = call.workspace.find(workdir.as_deref().unwrap_or("."))?;
@@ -783,27 +777,29 @@ mod tests {
 
     let tasks = Tasks::new();
     let run = RunCommand::new(tasks.clone(), Shells::find());
+    let [usual, other] = [Shell::default().name(), Shell::Bash.name()];
     let plain = needs(&run, json!({"command": "echo x"}));
-    assert_eq!(plain, Ok(vec![need("PowerShell", root.clone(), false)]));
-    let other = json!({"command": "echo x", "shell": "bash", "workdir": "src", "run_in_background": true});
-    assert_eq!(needs(&run, other), Ok(vec![need("Git Bash", root.join("src"), true)]));
+    assert_eq!(plain, Ok(vec![need(usual, root.clone(), false)]));
+    let in_bash = json!({"command": "echo x", "shell": "bash", "workdir": "src", "run_in_background": true});
+    assert_eq!(needs(&run, in_bash), Ok(vec![need(other, root.join("src"), true)]));
     assert!(tasks.watch().borrow().is_empty());
 
+    let asks = if cfg!(windows) { "Read-Host" } else { "read" };
     let launch = Shells::find()
-      .launch(Shell::PowerShell, "Read-Host", folder.path(), true)
+      .launch(Shell::default(), asks, folder.path(), true)
       .unwrap();
     let order = Order {
       who: who.clone(),
       call: "1".into(),
-      command: "Read-Host".into(),
-      shell: "PowerShell".into(),
+      command: asks.into(),
+      shell: usual.into(),
       folder: String::new(),
       description: None,
       background: true,
     };
     let id = tasks.start(launch, order).unwrap().task.id;
     let input = |text: &str, close| {
-      let (command, text) = ("Read-Host".into(), text.into());
+      let (command, text) = (asks.into(), text.into());
       Ok(vec![Need::Input { command, text, close }])
     };
     let send = SendToTask(tasks.clone());

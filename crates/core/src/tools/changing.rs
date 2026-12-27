@@ -68,20 +68,29 @@ impl Changing {
 
 #[cfg(test)]
 mod tests {
-  use std::ffi::OsString;
   use std::fs;
-  use std::os::windows::ffi::{OsStrExt, OsStringExt};
   use std::path::PathBuf;
-  use std::process::Command;
 
   use futures_util::FutureExt;
-  use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
   use super::*;
+  use crate::test_files::junction;
   use crate::tools::path::Workspace;
 
-  /// The same as the long one where a disk keeps no short names.
+  /// macOS has no short names.
+  #[cfg(not(windows))]
   fn short(path: &Path) -> PathBuf {
+    path.into()
+  }
+
+  /// The same as the long one where a disk keeps no short names.
+  #[cfg(windows)]
+  fn short(path: &Path) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
     let long: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut short = vec![0; 1024];
     // SAFETY: the path ends with a zero, and the buffer is as long as is said.
@@ -103,31 +112,22 @@ mod tests {
   async fn worktree_and_project_wait_for_none_but_those_in_the_same_folder() {
     let place = tempfile::tempdir().unwrap();
     let project = place.path().join("A long name of a project");
-    let worktree = project.join(r".simpleharness\worktrees\one");
+    let worktree = project.join(".simpleharness/worktrees/one");
     let link = place.path().join("link");
     fs::create_dir_all(&worktree).unwrap();
-    let made = Command::new("cmd")
-      .args(["/c", "mklink", "/J"])
-      .args([&link, &project])
-      .output();
-    assert!(made.unwrap().status.success());
+    fs::create_dir(project.join("src")).unwrap();
+    junction(&link, &project);
 
     let ours = door(&project);
     let mut first = Changing::begin(&Arc::default(), &ours).await;
     let capitals = PathBuf::from(project.to_str().unwrap().to_uppercase());
-    let same = [
-      project.clone(),
-      short(&project),
-      capitals,
-      link,
-      project.join(r"src\.."),
-    ];
+    let same = [project.clone(), short(&project), capitals, link, project.join("src/..")];
     for folder in &same {
       assert!(waits(folder), "{}", folder.display());
     }
     assert!(!waits(&worktree) && !waits(place.path()));
     fs::remove_dir_all(&project).unwrap();
-    fs::create_dir(&project).unwrap();
+    fs::create_dir_all(project.join("src")).unwrap();
     assert!(waits(&project));
     first.lets_others();
     for folder in &same {

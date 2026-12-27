@@ -18,6 +18,15 @@ use crate::desk::Desk;
 use crate::known::Known;
 use crate::place::Opened;
 
+pub const NOTE: &str = match cfg!(target_os = "macos") {
+  true => "accounts.key_note_on_a_mac",
+  false => "accounts.key_note",
+};
+const REPLACE_NOTE: &str = match cfg!(target_os = "macos") {
+  true => "accounts.key_replace_note_on_a_mac",
+  false => "accounts.key_replace_note",
+};
+
 #[derive(Clone, PartialEq)]
 pub struct KeyOfProps {
   pub opened: Opened,
@@ -109,8 +118,8 @@ impl Component for KeyOf {
     let words = Words::of(ctx);
     let (stand, label) = (inner.attempt.stand(), inner.of.label(&words));
     let (title, note) = match inner.of.had_key() {
-      true => (words.t("common.replace_key"), words.t("accounts.key_replace_note")),
-      false => (words.t("common.add_key"), words.t("accounts.key_note")),
+      true => (words.t("common.replace_key"), words.t(REPLACE_NOTE)),
+      false => (words.t("common.add_key"), words.t(NOTE)),
     };
     let key = {
       let inner = inner.clone();

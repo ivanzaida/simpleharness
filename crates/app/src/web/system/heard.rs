@@ -3,11 +3,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use lurq::core::Signal;
 use lurq_browser::{End, What};
-use serde_json::Value;
 use simpleharness_ui::signals::set;
 use url::Url;
 
 use crate::known::lock;
+use crate::web::system::engine::{Came, missing};
 use crate::web::{Missing, Stands};
 
 /// WebView2 says why a page did not come, but `lurq_browser` only through its journal, which tells of the frames in a page in the
@@ -63,6 +63,10 @@ impl Heard {
     self.covers();
   }
 
+  pub fn has_not_begun(&self) -> bool {
+    self.has_not_begun.load(Ordering::Relaxed)
+  }
+
   pub fn stays_after_all(&self) {
     self.has_not_begun.store(false, Ordering::Relaxed);
     self.is_where_it_was();
@@ -115,7 +119,7 @@ impl Heard {
   }
 
   fn fails(&self, why: Missing, going: Option<&str>) {
-    let is_sent_elsewhere = self.has_not_begun.load(Ordering::Relaxed);
+    let is_sent_elsewhere = self.has_not_begun();
     if let Some(going) = going.filter(|_| !is_sent_elsewhere) {
       set(&self.address, going.to_owned());
     }
@@ -165,7 +169,7 @@ impl Heard {
     self.is_quiet.store(false, Ordering::Relaxed);
     set(&self.loads, false);
     // What ended just before somebody has sent it on says nothing of where it goes now.
-    let has_ended = !self.has_not_begun.load(Ordering::Relaxed) && !self.still_asks_who_it_is();
+    let has_ended = !self.has_not_begun() && !self.still_asks_who_it_is();
     if has_ended {
       self.is_where_it_was();
     }
@@ -191,54 +195,31 @@ impl Heard {
 
   /// Of a move within the page or in a frame the browser never says that it loads. A page moves by itself as well, also while it is
   /// on its way to another one.
-  pub fn has_moved_there(&self, said: &Value) -> bool {
+  pub fn has_moved_there(&self, at: &str) -> bool {
     match &*lock(&self.way) {
-      Way::To(address) => {
-        let at = said["url"].as_str().map(Url::parse);
-        at.is_some_and(|at| at.is_ok_and(|at| at.as_str() == address))
-      }
+      Way::To(address) => Url::parse(at).is_ok_and(|at| at.as_str() == address),
       Way::ThroughHistory => true,
       Way::Again => false,
     }
   }
 
-  /// Says whether it is another page, and not a frame in it.
-  pub fn arrives(&self, said: &Value) -> bool {
-    let frame = &said["frame"];
-    if frame["parentId"].is_string() {
-      return false;
-    }
-    match frame["unreachableUrl"].as_str() {
+  pub fn arrives(&self, came: Came) {
+    match came {
       // Such as an answer without a page, which is no failure of the way there.
-      Some(going) if !self.is_missing() => self.fails(Missing::Other, Some(going)),
-      Some(_) => {}
-      None => {
+      Came::Why { going } if !self.is_missing() => self.fails(Missing::Other, Some(&going)),
+      Came::Why { .. } => {}
+      Came::Page { address } => {
         // The page that has opened this one can write there, and no address of another may stand above that.
-        if frame["url"] == "about:blank" {
+        if address == "about:blank" {
           lock(&self.has_come_to).clear();
           set(&self.address, String::new());
         }
         set(&self.stands, Stands::Shown);
       }
     }
-    true
   }
 }
 
 pub fn without_place(address: &str) -> &str {
   address.split('#').next().unwrap_or_default()
-}
-
-/// `None` where the page before stays: it was stopped, or a file is saved.
-fn missing(why: &str) -> Option<Missing> {
-  let why = why.strip_prefix("net::ERR_").unwrap_or(why);
-  let missing = match why {
-    "ABORTED" => return None,
-    "INTERNET_DISCONNECTED" | "NETWORK_CHANGED" => Missing::NoInternet,
-    "NAME_NOT_RESOLVED" => Missing::NoSuchSite,
-    "EMPTY_RESPONSE" | "TIMED_OUT" | "ADDRESS_UNREACHABLE" | "SOCKET_NOT_CONNECTED" => Missing::NoAnswer,
-    why if why.starts_with("CONNECTION_") => Missing::NoAnswer,
-    _ => Missing::Other,
-  };
-  Some(missing)
 }

@@ -94,7 +94,7 @@ fn list(start: &Start, stop: &CancellationToken) -> Result<Answer, String> {
       let Some(kind) = entry.file_type() else { return };
       let name = entry.file_name().to_string_lossy().into_owned();
       // A link to a folder is not one for `is_dir`.
-      let folder = kind.is_dir() || links_to_a_folder(kind);
+      let folder = kind.is_dir() || links_to_a_folder(kind, entry.path());
       let line = format!(
         "{name}{}{}\n",
         if folder { "/" } else { "" },
@@ -185,7 +185,10 @@ fn is_folder(start: &Start) -> Result<(), String> {
   ))
 }
 
-pub(crate) fn links_to_a_folder(kind: std::fs::FileType) -> bool {
-  use std::os::windows::fs::FileTypeExt;
-  kind.is_symlink_dir()
+pub(crate) fn links_to_a_folder(kind: std::fs::FileType, _link: &std::path::Path) -> bool {
+  #[cfg(windows)]
+  return std::os::windows::fs::FileTypeExt::is_symlink_dir(&kind);
+  // Only Windows says so of the link itself.
+  #[cfg(unix)]
+  return kind.is_symlink() && _link.is_dir();
 }

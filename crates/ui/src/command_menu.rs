@@ -58,7 +58,7 @@ pub enum Ends {
   Nothing,
   Says(Arc<str>),
   Named(Arc<str>),
-  Keys(&'static str),
+  Keys(Arc<str>),
   WhyNot(Arc<str>),
 }
 

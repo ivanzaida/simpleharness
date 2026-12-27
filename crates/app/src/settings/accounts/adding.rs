@@ -21,7 +21,7 @@ use simpleharness_ui::theme::Space;
 use simpleharness_ui::words::agent_symbol;
 
 use super::attempt::{At, Attempt, Stand, Wrong, add_with_key, add_with_sign_in};
-use super::{address, cancel, on_enter, sees_pictures};
+use super::{address, cancel, key, on_enter, sees_pictures};
 use crate::chat::models::instead::all_look_again;
 use crate::desk::Desk;
 use crate::known::Agent;
@@ -499,7 +499,7 @@ impl Form<'_> {
     if is_optional {
       field = field.optional_text(&words.t("accounts.optional"));
     }
-    self.with_note(field, At::Key, Some(words.t("accounts.key_note")))
+    self.with_note(field, At::Key, Some(words.t(key::NOTE)))
   }
 
   fn model(&self) -> Element {

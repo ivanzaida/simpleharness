@@ -26,11 +26,9 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
-use crate::clock::Clock;
-use crate::clock::windows::WindowsClock;
+use crate::clock::{Clock, SystemClock};
 use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan, title};
-use crate::keys::Keys;
-use crate::keys::windows::WindowsKeys;
+use crate::keys::{Keys, SystemKeys};
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{SettingsStore, folder};
@@ -40,7 +38,6 @@ use crate::times::Rule;
 use crate::tools::web_search::WebSearch;
 use crate::worktrees::Worktrees;
 use limits::Limits;
-use notices::windows::WindowsNotices;
 use notices::{Notices, Notifier};
 use pages::Pages;
 use project::Lists;
@@ -97,15 +94,15 @@ pub struct Means {
 impl Means {
   pub fn of_this_computer() -> Self {
     Self {
-      keys: Arc::new(WindowsKeys::default()),
+      keys: Arc::new(SystemKeys::default()),
       home: std::env::home_dir(),
       agents: Arc::new(OfSettings),
       browser: browser::Options::default(),
       searchers: None,
       more_tools: Vec::new(),
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
-      notifier: Arc::new(WindowsNotices),
-      clock: Arc::new(WindowsClock::default()),
+      notifier: notices::of_this_computer(),
+      clock: Arc::new(SystemClock::default()),
       git: None,
     }
   }

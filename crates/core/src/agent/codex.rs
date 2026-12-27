@@ -349,7 +349,7 @@ impl Codex {
   fn program(&self) -> Result<PathBuf, AgentError> {
     Ok(match &self.path {
       Some(path) => process::find_in("codex", path)?,
-      None => crate::agent::installed("codex", "LOCALAPPDATA", r"Programs\OpenAI\Codex\bin")?,
+      None => crate::agent::installed("codex", ("LOCALAPPDATA", r"Programs\OpenAI\Codex\bin"))?,
     })
   }
 

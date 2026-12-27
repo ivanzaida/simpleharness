@@ -1,3 +1,5 @@
+use std::path::MAIN_SEPARATOR_STR;
+
 use rusqlite::{Connection, OptionalExtension, Row as Columns, Transaction, params};
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::worktree::{Beginning, Stage as Shown, Worktree, WorktreeId};
@@ -123,7 +125,7 @@ fn shown(
     stage: stage.shown(),
     folder: match below {
       "" => top.into(),
-      below => format!(r"{top}\{}", below.replace('/', r"\")),
+      below => [top, &below.replace('/', MAIN_SEPARATOR_STR)].join(MAIN_SEPARATOR_STR),
     },
     branch: branch.into(),
     from: Beginning {

@@ -19,7 +19,10 @@ pub struct Played {
 impl Played {
   pub async fn new() -> Self {
     let (fake, programs) = (Fake::new(), Programs::new().await);
-    let lost = "if exist \"%~dp0lost.txt\" (type \"%~dp0lost.txt\" 1>&2 & exit /b 1)\r\n";
+    let lost = here(
+      "if exist \"%~dp0lost.txt\" (type \"%~dp0lost.txt\" 1>&2 & exit /b 1)\r\n",
+      "[ -e \"$here/lost.txt\" ] && { cat \"$here/lost.txt\" >&2; exit 1; }\n",
+    );
     fake.script(&(lost.to_owned() + &programs.line_without_input()), 0);
     save(&fake.file("home"), "");
     Self {

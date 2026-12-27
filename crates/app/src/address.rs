@@ -1,5 +1,5 @@
-//! A press on a notice has Windows start this program with the address of the chat. Anybody else can do that too, with
-//! whatever they like in it.
+//! A press on a notice comes with the address of the chat: Windows starts this program with it. Anybody else can do that
+//! too, with whatever they like in it.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -9,6 +9,9 @@ use simpleharness_link::chat::ChatId;
 use simpleharness_link::local::door::Door;
 
 use crate::desk::Desk;
+
+#[cfg(target_os = "macos")]
+pub mod mac;
 
 pub enum Started {
   HandedOver,
@@ -39,4 +42,11 @@ pub async fn listens(mut door: Door, desk: Desk) {
     }
     desk.comes_to_front();
   }
+}
+
+pub fn comes_with(desk: &Desk, address: &str) {
+  if let Some(chat) = chat_in(address) {
+    desk.opens(chat);
+  }
+  desk.comes_to_front();
 }

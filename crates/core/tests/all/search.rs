@@ -1,5 +1,4 @@
 use std::fs::{self, File};
-use std::os::windows::fs::OpenOptionsExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -8,7 +7,8 @@ use serde_json::{Value, json};
 use simpleharness_core::tools::search::Search;
 use simpleharness_core::tools::{EditFile, ReadFile};
 
-use crate::support::project::{Project, junction, refused, succeeds};
+use crate::support::files::{junction, nobody_opens};
+use crate::support::project::{Project, refused, succeeds};
 
 fn project(files: &[(&str, &str)]) -> Project {
   let project = Project::with_tools(vec![Arc::new(Search), Arc::new(ReadFile), Arc::new(EditFile)]);
@@ -266,11 +266,7 @@ async fn search_gives_the_first_files_however_many_there_are() {
 #[tokio::test]
 async fn search_goes_on_while_others_work_with_the_files() {
   let project = project(&[("a.txt", "x\n"), ("locked.txt", "x\n")]);
-  let locked = File::options()
-    .read(true)
-    .share_mode(0)
-    .open(project.path("locked.txt"))
-    .unwrap();
+  let locked = nobody_opens(&project.path("locked.txt"));
   let found = search(&project, json!({"pattern": "x"})).await;
   assert!(
     found.starts_with("a.txt\n1:x\n\n[Could not be searched: `locked.txt` ("),

@@ -38,7 +38,13 @@ pub(crate) use turns::Turns;
 /// Whoever has pressed Stop waits for it.
 const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
 
-fn installed(program: &str, root: &str, folder: &str) -> Result<PathBuf, ProcessError> {
+/// `on_windows` is a variable and a folder in what it names. On a Mac both makers' installers use the same one.
+fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, ProcessError> {
+  let (root, folder) = if cfg!(windows) {
+    on_windows
+  } else {
+    ("HOME", ".local/bin")
+  };
   // An installer can add a folder to PATH only for programs started after it.
   crate::process::find(program).or_else(|missing| {
     let Some(root) = std::env::var_os(root) else {

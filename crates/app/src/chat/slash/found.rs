@@ -166,7 +166,7 @@ impl Rows<'_> {
 
   fn ends(&self, ours: Ours) -> Ends {
     if let Some(keys) = ours.keys() {
-      return Ends::Keys(keys);
+      return Ends::Keys(self.words.t(keys));
     }
     let says = match ours {
       Ours::Compact => self.context(),

@@ -8,7 +8,8 @@ use simpleharness_link::scripts::{Allows, Fault, FaultKind, NotNamed, Script, Sc
 
 use super::waking::goes_on_as_in_rooms;
 use super::*;
-use crate::support::project::junction;
+use crate::support::files::junction;
+use crate::support::program::here;
 
 const FOLDER: &str = "app/.simpleharness/commands";
 
@@ -322,15 +323,23 @@ async fn script_without_a_manifest_asks_once_and_has_nothing_that_can_do_harm() 
 #[tokio::test]
 async fn script_uses_the_tools_of_the_chat_step_by_step() {
   let office = Office::new(&[("app/docs/a.md", "one\n"), ("app/CHANGELOG.md", "# Old\n")]).await;
-  let uses = "project: { read: ['docs/**', '*.md'], write: ['CHANGELOG.md'], run: ['cmd /c echo'] }";
+  let uses = here(
+    "project: { read: ['docs/**', '*.md'], write: ['CHANGELOG.md'], run: ['cmd /c echo'] }",
+    "project: { read: ['docs/**', '*.md'], write: ['CHANGELOG.md'], run: ['echo'] }",
+  );
+  let [program, arguments, printed] = match cfg!(windows) {
+    true => ["cmd", "'/c', 'echo', 'a b'", "\"a b\"\n"],
+    false => ["echo", "'a b'", "a b\n"],
+  };
   let body = "const [file] = await project.find('docs/*.md');
     const text = await project.read(file);
     const [line] = await project.search('o', { in: 'docs' });
-    const ran = await project.run('cmd', ['/c', 'echo', 'a b']);
+    const ran = await project.run('PROGRAM', [ARGUMENTS]);
     await project.write('CHANGELOG.md', `# New\\n${text}`);
     await project.edit('CHANGELOG.md', 'one', 'two');
     return [project.name, file, text, line, ran, args.words];";
-  write(&office, "tidy", &script(uses, body));
+  let body = body.replace("PROGRAM", program).replace("ARGUMENTS", arguments);
+  write(&office, "tidy", &script(uses, &body));
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
   starts(&office, &room, "/tidy  now \"and then\" ").await.unwrap();
@@ -349,7 +358,7 @@ async fn script_uses_the_tools_of_the_chat_step_by_step() {
   });
   let expected = json!([
     "app", "docs/a.md", "one\n", {"path": "docs/a.md", "line": 1, "text": "one"},
-    {"code": 0, "output": "\"a b\"\n"}, ["now", "and then"],
+    {"code": 0, "output": printed}, ["now", "and then"],
   ]);
   assert_eq!(shown.unwrap(), expected);
   assert_eq!(
@@ -761,10 +770,19 @@ async fn script_only_reads_while_the_chat_is_summed_up_and_the_person_waits_for_
 async fn script_may_do_everything_again_once_the_plan_was_closed_and_nobody_waits_for_one() {
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script(TIDY, WRITES));
-  let waits = "await project.run('cmd', ['/c', 'wait.cmd']);\nconst { args } = app;\n".to_owned() + WRITES;
-  let uses = "project: { write: ['out.txt'], run: ['cmd /c wait.cmd'] }";
-  write(&office, "waits", &script(uses, &waits));
-  let wait = ":wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n";
+  let waits = here(
+    "await project.run('cmd', ['/c', 'wait.cmd']);\nconst { args } = app;\n",
+    "await project.run('sh', ['wait.cmd']);\nconst { args } = app;\n",
+  );
+  let uses = here(
+    "project: { write: ['out.txt'], run: ['cmd /c wait.cmd'] }",
+    "project: { write: ['out.txt'], run: ['sh wait.cmd'] }",
+  );
+  write(&office, "waits", &script(uses, &(waits.to_owned() + WRITES)));
+  let wait = here(
+    ":wait\r\nif exist go.txt exit /b\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n",
+    "until [ -e go.txt ]; do sleep 0.02; done\n",
+  );
   fs::write(office.path("app/wait.cmd"), wait).unwrap();
   let closes = async |stage: Stage| {
     let plan = json!({"title": "Skip blank lines", "plan": "1. Skip them."});
@@ -1060,7 +1078,7 @@ async fn script_is_not_told_whether_there_is_what_it_does_not_name() {
 #[tokio::test]
 async fn script_is_not_told_by_a_wrong_pattern_whether_there_is_what_it_may_not_read() {
   let office = Office::new(&[("outside/a.md", "x"), ("app/src/a.md", "x")]).await;
-  junction(&office.path(r"app\out"), &office.path("outside"));
+  junction(&office.path("app/out"), &office.path("outside"));
   let body = "const told = [];
     for (const path of ['out/a.md', 'out/none.md', 'src/a.md', 'src/none.md'])
       for (const pattern of ['x', '('])

@@ -253,7 +253,7 @@ impl ClaudeCode {
   fn program(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
     let program = match &self.path {
       Some(path) => find_in("claude", path),
-      None => crate::agent::installed("claude", "USERPROFILE", r".local\bin"),
+      None => crate::agent::installed("claude", ("USERPROFILE", r".local\bin")),
     }?;
     let own = program.parent().expect("it was found in a folder").to_owned();
     let mut launch = Launch::new(program, folder.unwrap_or(&own))

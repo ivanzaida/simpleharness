@@ -8,6 +8,7 @@ use super::*;
 use crate::codex::Fake;
 use crate::support::NoCommands;
 use crate::support::model::{Model, Say};
+use crate::support::program::{here, install, types};
 
 const CLAUDE_CODE: &str = include_str!("../recordings/claude-2.1.312-went-on.jsonl");
 const CODEX: &str = include_str!("../recordings/codex-0.164.0-second-turn.jsonl");
@@ -19,12 +20,15 @@ struct Claude {
 impl Claude {
   fn new() -> Self {
     let folder = tempfile::tempdir().unwrap();
-    let script = "@echo off\r\n\
-                  echo %*>\"%~dp0arguments.txt\"\r\n\
-                  powershell -NoProfile -NonInteractive -Command \"[Console]::In.ReadLine()\" \
-                  >\"%~dp0prompt.txt\"\r\n\
-                  type \"%~dp0said\"\r\n";
-    fs::write(folder.path().join("claude.cmd"), script).unwrap();
+    let script = here(
+      "@echo off\r\n\
+       echo %*>\"%~dp0arguments.txt\"\r\n\
+       powershell -NoProfile -NonInteractive -Command \"[Console]::In.ReadLine()\" \
+       >\"%~dp0prompt.txt\"\r\n\
+       type \"%~dp0said\"\r\n",
+      "all \"$@\" >\"$here/arguments.txt\"\nhead -n 1 >\"$here/prompt.txt\"\ncat \"$here/said\"\n",
+    );
+    install(folder.path(), "claude", script);
     Self { folder }
   }
 
@@ -71,9 +75,12 @@ impl Agents {
     let model = Model::start(["3rd.", "4th."].map(Say::text)).await;
     let api = ChatApi::new("DeepSeek", &model.url, Secret::new("a-key"));
     let codex = Fake::new();
-    let pictures = "del \"%~dp0pictures.txt\" 2>nul\r\n\
-                    for /r . %%f in (*.png) do (type \"%%f\" & echo.) >>\"%~dp0pictures.txt\"\r\n";
-    codex.script(&format!("{pictures}type \"%~dp0said\"\r\n"), 0);
+    let pictures = here(
+      "del \"%~dp0pictures.txt\" 2>nul\r\n\
+       for /r . %%f in (*.png) do (type \"%%f\" & echo.) >>\"%~dp0pictures.txt\"\r\n",
+      "find . -name '*.png' | sort | while read -r file; do cat \"$file\"; echo; done >\"$here/pictures.txt\"\n",
+    );
+    codex.script(&(pictures.to_owned() + &types("said")), 0);
     Self {
       claude: Claude::new(),
       codex,
