@@ -42,7 +42,13 @@ impl<S> Pieces<S> {
     pieces.filter_map(|(number, piece)| Some((number, piece.shown.as_ref()?)))
   }
 
-  pub fn follow(&mut self, text: &str, grows: bool, unnamed_picture: &str, show: impl Fn(&Written) -> S) {
+  pub fn follow(
+    &mut self,
+    text: &str,
+    grows: bool,
+    unnamed_picture: &str,
+    show: impl Fn(&Written, &str, &AddressesByName) -> S,
+  ) {
     let text = with_plain_ends(text);
     if self.last.is_some() && self.is_whole != grows && *text == self.text {
       return;
@@ -63,7 +69,7 @@ impl<S> Pieces<S> {
         source,
         meant: meant.to_owned(),
         defined: own,
-        shown: shows(&written).then(|| show(&written)),
+        shown: shows(&written).then(|| show(&written, meant, &defined)),
         written,
       }
     };
@@ -104,7 +110,7 @@ impl<S> Pieces<S> {
   }
 
   /// The address of a name can stand further below than the link.
-  fn name_what_was_lacking(&mut self, unnamed_picture: &str, show: impl Fn(&Written) -> S) {
+  fn name_what_was_lacking(&mut self, unnamed_picture: &str, show: impl Fn(&Written, &str, &AddressesByName) -> S) {
     let mut defined = self.defined();
     if let Some(last) = &self.last {
       defined.add(&last.defined);
@@ -114,7 +120,7 @@ impl<S> Pieces<S> {
         let source = &self.text[piece.source.clone()];
         let codes_before = piece.written.codes_before;
         piece.written = written(source, &piece.meant, &defined, codes_before, unnamed_picture);
-        piece.shown = shows(&piece.written).then(|| show(&piece.written));
+        piece.shown = shows(&piece.written).then(|| show(&piece.written, &piece.meant, &defined));
       }
     }
   }

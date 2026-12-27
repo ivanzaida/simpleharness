@@ -49,13 +49,19 @@ struct Looks {
 }
 
 struct Look {
-  last:u64,
+  last: u64,
   number: u64,
   telling: Telling,
 }
 
 impl Looks {
-  fn open(&mut self, chat: ChatId, number: u64, last:u64, tell: impl Future<Output = Result<(), Untold>> + Send + 'static) {
+  fn open(
+    &mut self,
+    chat: ChatId,
+    number: u64,
+    last: u64,
+    tell: impl Future<Output = Result<(), Untold>> + Send + 'static,
+  ) {
     let newer = self.open.get(&chat).is_some_and(|look| look.number >= number);
     let closed = self.closed.iter().any(|(closed, to)| *closed == chat && *to >= number);
     if newer || closed {
@@ -66,7 +72,7 @@ impl Looks {
     // Those of chats that were deleted have ended by themselves.
     self.open.retain(|_, look| !look.telling.task.is_finished());
     let telling = Telling::begin(before, tell);
-    self.open.insert(chat, Look { number,last, telling });
+    self.open.insert(chat, Look { number, last, telling });
   }
 
   fn close(&mut self, chat: ChatId, to: u64) -> Option<Telling> {
@@ -152,12 +158,15 @@ impl Windows {
     let watch = opened.watch(after);
     let last = watch.newest_when_made();
     let tell = tell_chat(window.clone(), opened, watch, look, self.commands.clone());
-    locked(&self.seat(window).looks).open(chat, look, last,tell);
+    locked(&self.seat(window).looks).open(chat, look, last, tell);
     Ok(last)
   }
 
-  pub fn fresh(self:&Arc<Self>,window:&Window<Messages>,chat:ChatId,entry:u64)->bool {
-    locked(&self.seat(window).looks).open.get(&chat).is_some_and(|look|entry > look.last)
+  pub fn fresh(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId, entry: u64) -> bool {
+    locked(&self.seat(window).looks)
+      .open
+      .get(&chat)
+      .is_some_and(|look| entry > look.last)
   }
 
   pub async fn close(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId, look: u64) {

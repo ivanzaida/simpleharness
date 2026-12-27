@@ -37,7 +37,7 @@ impl Talk for Messages {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReplyPicture {
   Loaded(Image),
-  Local { image:Image, folder:String },
+  Local { image: Image, folder: String },
   Ask(String),
   Link,
   Missing,
@@ -47,24 +47,35 @@ pub enum ReplyPicture {
   Full,
 }
 
-pub fn picture_path(address:&str)->Option<String>{
- let mut bytes=Vec::new();
- let mut rest=address.as_bytes();
- while let Some((&first,tail))=rest.split_first(){
-   if first==b'%' && let Some(hex)=tail.get(..2).and_then(|s|std::str::from_utf8(s).ok()).filter(|s|s.bytes().all(|b|b.is_ascii_hexdigit())) {
-     bytes.push(u8::from_str_radix(hex,16).ok()?);
-     rest=&tail[2..];
-   }else{bytes.push(first);rest=tail;}
- }
- let decoded=String::from_utf8(bytes).ok()?.replace('\\',"/");
- let mut path=decoded.as_str();
- if path.get(..8).is_some_and(|s|s.eq_ignore_ascii_case("file:///")){
-    path=&path[7..];
-    if path.as_bytes().get(2)==Some(&b':'){path=&path[1..];}
- }
- let drive=path.starts_with(|c:char|c.is_ascii_alphabetic()) && path[1..].starts_with(":/");
- let rest=if drive {&path[2..]} else {path};
- (!path.is_empty() && !rest.contains(':') && !rest.starts_with("//") && !path.contains(char::is_control)).then(||path.to_owned())
+pub fn picture_path(address: &str) -> Option<String> {
+  let mut bytes = Vec::new();
+  let mut rest = address.as_bytes();
+  while let Some((&first, tail)) = rest.split_first() {
+    if first == b'%'
+      && let Some(hex) = tail
+        .get(..2)
+        .and_then(|s| std::str::from_utf8(s).ok())
+        .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+      bytes.push(u8::from_str_radix(hex, 16).ok()?);
+      rest = &tail[2..];
+    } else {
+      bytes.push(first);
+      rest = tail;
+    }
+  }
+  let decoded = String::from_utf8(bytes).ok()?.replace('\\', "/");
+  let mut path = decoded.as_str();
+  if path.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("file:///")) {
+    path = &path[7..];
+    if path.as_bytes().get(2) == Some(&b':') {
+      path = &path[1..];
+    }
+  }
+  let drive = path.starts_with(|c: char| c.is_ascii_alphabetic()) && path[1..].starts_with(":/");
+  let rest = if drive { &path[2..] } else { path };
+  (!path.is_empty() && !rest.contains(':') && !rest.starts_with("//") && !path.contains(char::is_control))
+    .then(|| path.to_owned())
 }
 
 /// What a window asks begins in the order in which it asks, but the replies come in any order.
@@ -350,7 +361,12 @@ pub enum Ask {
     task: u32,
     from: u64,
   },
-  ReplyPicture { chat: ChatId, entry: u64, address: String, show: bool },
+  ReplyPicture {
+    chat: ChatId,
+    entry: u64,
+    address: String,
+    show: bool,
+  },
   Picture {
     chat: ChatId,
     name: String,

@@ -1658,3 +1658,37 @@ fn replies_have_a_sign_behind_each_address_that_opens_elsewhere() {
     assert_eq!(texts.matches(SIGN).count(), signs, "{text}: {texts}");
   }
 }
+
+#[test]
+fn reply_picture_only_asks_for_those_in_view() {
+  use simpleharness_ui::reply::ReplyPictures;
+  for theme in [Theme::Dark, Theme::Light] {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let mut screen = Screen::in_theme(theme, (370, 360), move |ctx| {
+      let seen = seen.clone();
+      ctx.provide(ReplyPictures {
+        load: Arc::new(move |path, _, _| {
+          seen.lock().unwrap().push(path);
+          Box::new(())
+        }),
+        open: Arc::new(|_, _, _| {}),
+        link: Arc::new(|_| {}),
+      });
+      let text = (0..200).map(|n| format!("![Photo {n}]({n}.png)\n")).collect::<String>();
+      scroll(Reply {
+        id: "gallery".into(),
+        text: text.into(),
+        grows: false,
+        on_press: Arc::new(|_| {}),
+      })
+      .height(350.)
+      .into()
+    });
+    screen.settle();
+    let got = calls.lock().unwrap();
+    assert!((1..=6).contains(&got.len()), "asked for {} pictures", got.len());
+    assert!(got.contains(&"0.png".into()));
+    assert!(!got.contains(&"199.png".into()));
+  }
+}

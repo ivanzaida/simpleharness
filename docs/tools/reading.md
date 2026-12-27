@@ -28,6 +28,11 @@ by saying how to read on:
 A single line over 256 KB is shown only as far as that. Text in UTF-16, which Windows PowerShell writes, is shown too if it begins
 with a byte order mark. The answer then says that the tools cannot change such a file.
 
+In a reply, `![Desert](design/desert.png)` shows a small picture. A press opens it with a button for its folder.
+The runner reads the current file when it comes into view, up to 20 MB. It must be a local file in the workspace or a
+trusted folder, outside paths likely to contain keys. Missing files are tried again on reopening the chat.
+See [web pictures](web.md#pictures-in-replies) for addresses on the web.
+
 ### Images
 
 The model sees a PNG, JPEG, GIF or WebP, and is told its size. The file on disk stays as it is, but what the model gets may

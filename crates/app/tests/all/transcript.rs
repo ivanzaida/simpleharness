@@ -1727,6 +1727,58 @@ fn transcript_keeps_a_selection_while_more_comes() {
 }
 
 #[test]
+fn transcript_reply_picture_shows_only_on_request_and_opens_the_local_folder_control() {
+  use simpleharness_link::messages::ReplyPicture;
+  let mut chat = begun("![Mine](mine.png)");
+  chat.text("Desert\n![Desert](design/desert.png)\n![Ocean](https://example.org/ocean.png)\n\nInline `![No](code.png)`\n\n> `![No](quote.png)`");
+  let stage = with(ended(chat));
+  stage.answers(|ask| {
+    let Ask::ReplyPicture { address, show, .. } = ask else {
+      return None;
+    };
+    let got = match address.as_str() {
+      "design/desert.png" => ReplyPicture::Local {
+        image: scene::photo(),
+        folder: "design".into(),
+      },
+      "https://example.org/ocean.png" if *show => ReplyPicture::Loaded(scene::photo()),
+      "https://example.org/ocean.png" => ReplyPicture::Ask("https://example.org".into()),
+      _ => panic!("unexpected preview {address}"),
+    };
+    Some(Ok(Reply::ReplyPicture(got)))
+  });
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let line = reply(&mut screen, "Desert");
+  let first = format!("{line}-picture-1");
+  let second = format!("{line}-picture-2");
+  screen.awaits_id(&format!("{second}-show"));
+  screen.until("first picture is ready", |s| {
+    s.said(&first, "a11y_role").as_deref() == Some("button")
+  });
+  assert_eq!(screen.text(&line).matches("Desert").count(), 1);
+  let y = screen.bounds(&first).y;
+  screen.click(&format!("{second}-show"));
+  screen.until("second picture is ready", |s| {
+    s.said(&second, "a11y_role").as_deref() == Some("button")
+  });
+  assert_eq!(screen.bounds(&second).y, y);
+  screen.click(&first);
+  screen.awaits_id("picture-over-folder");
+  screen.key("Escape");
+  screen.settle();
+  assert_eq!(screen.focus(), Some(first));
+  let asks = stage.asked(|ask| {
+    if let Ask::ReplyPicture { show, .. } = ask {
+      Some(*show)
+    } else {
+      None
+    }
+  });
+  assert_eq!(asks, [false, false, true]);
+}
+
+#[test]
 fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   let mut chat = empty();
   chat.said_with(

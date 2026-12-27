@@ -586,9 +586,19 @@ impl Work {
         let printed = while_there(window, async { Ok(tasks.output(task, from).await) });
         return printed.await.map(Reply::Output);
       }
-      Ask::ReplyPicture {chat, entry, address, show} => {
-        let fresh = self.windows.fresh(window,chat,entry);
-        return while_there(window, async { Ok(Reply::ReplyPicture(self.reply_picture(chat,address,fresh,show).await)) }).await;
+      Ask::ReplyPicture {
+        chat,
+        entry,
+        address,
+        show,
+      } => {
+        let fresh = self.windows.fresh(window, chat, entry);
+        return while_there(window, async {
+          Ok(Reply::ReplyPicture(
+            self.reply_picture(chat, address, fresh, show).await,
+          ))
+        })
+        .await;
       }
       Ask::Picture { chat, name } => {
         let picture = chats.chat(chat).await?.picture(&name).await?;
@@ -659,7 +669,10 @@ impl Work {
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
       Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
 
-      Ask::StopAll => { self.pictures.stop(None); self.stop_everything(window).await; },
+      Ask::StopAll => {
+        self.pictures.stop(None);
+        self.stop_everything(window).await;
+      }
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
     }
     Ok(Reply::Done)
@@ -810,7 +823,10 @@ impl Service for Work {
 
   fn is_large(ask: &Ask) -> bool {
     // Not a piece of what a command prints: that can take long to come.
-    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. } | Ask::ReplyPicture { .. })
+    matches!(
+      ask,
+      Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. } | Ask::ReplyPicture { .. }
+    )
   }
 
   fn works(&self) -> bool {

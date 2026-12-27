@@ -44,9 +44,9 @@ const PROJECT: &str = "--project";
 const BROKEN_SERVER: &str = "--broken-server";
 
 fn main() -> ExitCode {
-   if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--decode-picture")) {
-     return simpleharness_core::work::decode_picture();
-   }
+  if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--decode-picture")) {
+    return simpleharness_core::work::decode_picture();
+  }
   let mut given: Vec<OsString> = env::args_os().skip(1).collect();
   if given == [BROKEN_SERVER] {
     eprintln!("connecting to postgres://localhost:5432/ferries");

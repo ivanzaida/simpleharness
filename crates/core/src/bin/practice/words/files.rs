@@ -35,6 +35,9 @@ pub async fn read(scene: &mut Scene<'_>) {
     ),
   };
   scene.say(&said).await;
+  if let Some(path) = pictures.first() {
+    scene.say(&format!("\n\n![First picture](<{path}>)")).await;
+  }
 }
 
 /// Those that were changed last come first.

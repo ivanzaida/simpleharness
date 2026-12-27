@@ -469,3 +469,88 @@ fn as_written(text: &str) -> String {
   }
   written
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Illustration {
+  pub name: String,
+  pub address: String,
+}
+
+pub(super) enum Section {
+  Text(Written),
+  Pictures(Vec<Illustration>),
+}
+
+pub(super) fn illustrated(source: &str, defined: &AddressesByName, mut codes: usize, unnamed: &str) -> Vec<Section> {
+  let resolve = |link: BrokenLink<'_>| Some((defined.0.get(&key(&link.reference))?.clone().into(), "".into()));
+  let parser = Parser::new_with_broken_link_callback(source, options(), Some(resolve));
+  let mut depth = 0;
+  let mut edits = Edits::default();
+  let mut pictures = Vec::new();
+  let mut current = None;
+  let mut sections = Vec::new();
+  let mut start = 0;
+  let mut add = |sections: &mut Vec<Section>, text: &str| {
+    if !text.trim().is_empty() {
+      let safe = written(text, text, defined, codes, unnamed);
+      if read(&safe.source).next().is_some() {
+        codes += safe.codes.len();
+        sections.push(Section::Text(safe));
+      }
+    }
+  };
+  for (event, range) in parser.into_offset_iter() {
+    if let Some((words, _)) = &mut current {
+      let words: &mut Words = words;
+      if words.ends_with(&event)
+        && let Some((words, address)) = current.take()
+      {
+        let name = match words.text.trim() {
+          "" => unnamed.to_string(),
+          name => name.to_owned(),
+        };
+        let mut at = words.range;
+        let before = &source[..at.start];
+        if before[line_of(before, before.len())..].trim().is_empty() {
+          let above = before.trim_end();
+          let line = line_of(above, above.len());
+          if line >= start && above[line..].trim().trim_matches(['*', '#', ' ']) == name {
+            at.start = line;
+          }
+        }
+        edits.put(at.start - start..at.end - start, "");
+        pictures.push(Illustration { name, address });
+      }
+      continue;
+    }
+    match event {
+      Event::Start(Tag::Image { dest_url, .. }) => {
+        current = Some((
+          Words {
+            range,
+            ..Words::default()
+          },
+          dest_url.into_string(),
+        ));
+      }
+      Event::Start(_) => depth += 1,
+      Event::End(_) => {
+        depth -= 1;
+        if depth == 0 && !pictures.is_empty() {
+          add(&mut sections, &edits.made(&source[start..range.end]));
+          if let Some(Section::Pictures(previous)) = sections.last_mut() {
+            previous.append(&mut pictures);
+          } else {
+            sections.push(Section::Pictures(mem::take(&mut pictures)));
+          }
+          start = range.end;
+        }
+      }
+      _ => {}
+    }
+  }
+  if !sections.is_empty() {
+    add(&mut sections, &source[start..]);
+  }
+  sections
+}

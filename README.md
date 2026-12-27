@@ -17,6 +17,9 @@ Choose at least one way to talk to a model. simpleharness supplies neither the m
 - For DeepSeek, have an API key ready. For another compatible API, you also need its base address and a model name.
 
 Online services need a network connection. The provider receives the messages and project context you send to its model.
+New replies can load web pictures in Autopilot or from sites allowed in this chat. Other pictures from the web
+wait for **Show**, as do long addresses and those with sign-ins or likely keys. Opening an old chat uses only
+[saved web pictures](docs/tools/web.md#pictures-in-replies).
 Install Git for Windows for version control and worktrees. The browser pane uses the Microsoft Edge WebView2 Runtime.
 
 ## Build and install
