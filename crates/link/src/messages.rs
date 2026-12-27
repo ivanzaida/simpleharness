@@ -83,6 +83,7 @@ pub enum Ask {
   /// Those in JavaScript that this folder has, or with `None` the person's own, with what of them is allowed. The yes to one belongs to
   /// the project and holds in all its worktrees, for the same code.
   Scripts(Option<String>),
+  PrepareScriptFolder(Option<String>),
   /// Writes a small one that works, and the types for an editor beside it. The reply is [`Reply::Changed`] with its file.
   NewScript {
     project: Option<String>,

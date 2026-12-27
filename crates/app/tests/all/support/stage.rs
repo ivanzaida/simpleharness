@@ -332,6 +332,7 @@ impl Outside for System {
     self.fronts.fetch_add(1, Ordering::Relaxed);
   }
 
+  fn edit_script(&self,file:&str){self.open_folder(file)}
   fn open_folder(&self, folder: &str) {
     lock(&self.opened).push(folder.to_owned());
   }

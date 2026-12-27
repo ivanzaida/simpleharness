@@ -597,6 +597,10 @@ impl Work {
         let scripts = while_there(window, project::scripts(&self.parts, project));
         return scripts.await.map(Reply::Scripts);
       }
+      Ask::PrepareScriptFolder(project) => {
+        let folder=project::prepare_scripts(&self.parts,project).await?;
+        return Ok(Reply::Changed(Some(folder)));
+      }
       Ask::NewScript { project, name } => {
         let file = project::new_script(&self.parts, project, name).await?;
         return Ok(Reply::Changed(Some(file)));

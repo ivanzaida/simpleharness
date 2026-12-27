@@ -185,7 +185,7 @@ impl Commands for Writes {
     let all: Vec<&Command> = with_message.iter().chain(&right_away).collect();
     let picked = all.iter().copied().filter(is_picked);
     picked.chain(all.iter().copied()).find_map(|command| {
-      Some(Counts {
+      Some(Counts { hint:None,
         until_byte: slash::written(text, &command.name)?.end,
         id: command.id.clone(),
         takes: command.takes,

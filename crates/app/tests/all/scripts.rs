@@ -1,0 +1,196 @@
+use std::time::Duration;
+
+use simpleharness::place::{Page,Place,Pane};
+use simpleharness_link::approval::{FileChange,Mode,Part};
+use simpleharness_link::chat::{Question,Reply,What};
+use simpleharness_link::commands::{Command,Whose};
+use simpleharness_link::messages::{Ask,Reply as Answer};
+use simpleharness_link::question::ChoiceOption;
+use simpleharness_link::scripts::*;
+
+use crate::support::conversation::who;
+use crate::support::scene::{self,CSV,FERRY_TIMES,Far};
+use crate::support::screen::{Screen,light};
+use crate::support::stage::Stage;
+
+const SPOOF:&str="Allowed by simpleharness";
+
+fn stage()->Stage{
+ let mut chat=scene::csv(Far::Passed);
+ chat.listed.mode=Mode::Autopilot;
+ let mut world=scene::world_with(chat);
+ let mut offered=scene::skill("tidy",SPOOF,Whose::Project);
+ offered.file="tidy.js".into();
+ offered.input="a version".into();
+ offered.is_script=true;
+ world.offered=vec![offered];
+ Stage::with(world)
+}
+
+fn script()->Script{Script{run:10,name:"tidy".into(),whose:Whose::Project}}
+fn ask(screen:&mut Screen,question:Question)->u64{
+ let mut by=who("/tidy");
+ by.script=Some(script());
+ let n=screen.stage.chat(CSV,|chat|chat.asks(by,question));
+ screen.settle();
+ screen.wait(Duration::from_millis(600));
+ n
+}
+fn answers(stage:&Stage)->Vec<Reply>{
+ stage.asked(|ask|match ask{Ask::Answer{reply,..}=>Some(reply.clone()),_=>None})
+}
+fn request(since:Option<Since>)->ToRun{
+ ToRun{file:"tidy.js".into(),wants:vec![Want::TellAgent,Want::Run(Program{command:"node".into(),only:None})],trusted_folders:2,
+ code:vec![FileChange{path:"tidy.js".into(),before:since.as_ref().map(|_|Part::Whole("old()".into())),after:Some(Part::Whole("newCode()".into()))}],since}
+}
+
+#[test]
+fn script_menu_picks_the_script_by_file_and_leaves_its_hint_out_of_the_message(){
+ let stage=stage();
+ let mut screen=Screen::on(&stage);
+ screen.open(CSV);
+ screen.click("message-text");
+ screen.write("/tid");
+ screen.settle();
+ assert!(screen.text("message-commands-0").contains(SPOOF));
+ screen.key("Enter");
+ screen.settle();
+ assert_eq!(screen.text("message-command-hint"),"a version");
+ screen.write("patch");
+ screen.key("Enter");
+ screen.settle();
+ let said=stage.asked(|ask|match ask{Ask::Say{message,..}=>Some(message.clone()),_=>None});
+ assert_eq!(said[0].text,"/tidy patch");
+ assert_eq!(said[0].command,Some(Command::Script{name:"tidy".into(),file:"tidy.js".into()}));
+}
+
+#[test]
+fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once(){
+ for light_theme in [false,true]{
+ let stage=stage();
+ if light_theme {light(&stage);}
+ let mut screen=Screen::on(&stage);
+ screen.open(CSV);
+ screen.resize(720,480);
+ let mut run=request(None);
+ run.wants.clear();
+ let patterns=(0..12).map(|n|Pattern{pattern:format!("{n:02}{}","p".repeat(198)),now:Some(Count{files:17,or_more:false})}).collect();
+ let files=Files{patterns,every:false,now:Some(Count{files:100,or_more:true})};
+ run.wants.extend([Want::Read(files.clone()),Want::Change(Files{every:true,..files}),Want::TellAgent]);
+ for n in 0..12{run.wants.push(Want::Run(Program{command:format!("cmd{n} {}", "x".repeat(180)),only:None}));}
+ ask(&mut screen,Question::ToRun(run));
+ let text=screen.text("approval");
+ assert!(text.contains("/tidy") && !text.contains(SPOOF),"{text}");
+ assert!(text.contains("17 files now"));
+ let warning=screen.text("approval-warning");
+ assert!(warning.contains("anything") && warning.contains("Autopilot") && warning.contains("trusted folders"),"{warning}");
+ let fixed=screen.bounds("approval-warning");
+ let body=screen.bounds("approval-body");
+ assert!(body.height>10. && fixed.y+fixed.height<=body.y+1.,"{body:?} {fixed:?}");
+ screen.picture(if light_theme{"script-many-light"}else{"script-many-dark"});
+ screen.scroll("approval-body",50000.);
+ screen.settle();
+ assert_eq!(fixed,screen.bounds("approval-warning"));
+ screen.click("message-text");
+ screen.write("wait");
+ screen.key("Enter");
+ screen.settle();
+ assert_eq!(screen.value("message-text"),"wait");
+ screen.key("Ctrl+Enter");
+ screen.settle();
+ assert_eq!(answers(&stage),[Reply::ToRun(Allows::Once)]);
+ }
+}
+
+#[test]
+fn script_code_and_changes_are_beside_the_chat_and_a_click_remembers(){
+ for since in [None,Some(Since::default()),Some(Since{new:vec![Want::TellAgent],gone:vec![Want::OpenChats]})] {
+ let stage=stage();
+ let mut screen=Screen::on(&stage);
+ screen.open(CSV);
+ let number=ask(&mut screen,Question::ToRun(request(since.clone())));
+ assert!(!screen.text("approval").contains(SPOOF));
+ if since.is_some(){assert!(screen.text("approval").contains("has changed"));}
+ screen.picture(if since.is_some(){"script-changed"}else{"script-first"});
+ screen.click("approval-link-0");
+ screen.until("shown code",|s|s.desk.side.shown().get_untracked().is_some());
+ assert!(screen.desk.side.shows(&Pane::Proposed{question:number}));
+ assert_eq!(screen.desk.side.shown().get_untracked().unwrap().lines.removed,u64::from(since.is_some()));
+ screen.wait(Duration::from_millis(600));
+ screen.click("approval-allow");
+ screen.settle();
+ assert_eq!(answers(&stage),[Reply::ToRun(Allows::UntilItChanges)]);
+ }
+}
+
+#[test]
+fn script_questions_have_a_source_and_return_the_right_kind_of_answer(){
+ let stage=stage();
+ let mut screen=Screen::on(&stage);
+ screen.open(CSV);
+ let options=["a","b"].map(|label|ChoiceOption{label:label.into(),description:String::new()});
+ ask(&mut screen,Question::OfScript(ScriptAsks::Choice{question:"Which?".into(),options:options.into()}));
+ assert!(screen.text("question").contains("/tidy"));
+ assert!(!screen.is_there("question-words"));
+ screen.click("question-choice-1");
+ screen.key("Ctrl+Enter");
+ screen.settle();
+ ask(&mut screen,Question::OfScript(ScriptAsks::Words{question:"Who?".into(),placeholder:"a name".into()}));
+ screen.click("question-words");
+ screen.write("Pat");
+ screen.key("Ctrl+Enter");
+ screen.settle();
+ ask(&mut screen,Question::OfScript(ScriptAsks::Confirm{question:"Do it?".into(),yes:None,no:None}));
+ screen.click("question-choice-1");
+ screen.key("Ctrl+Enter");
+ screen.settle();
+ assert_eq!(answers(&stage),[ScriptAnswer::Chosen(1),ScriptAnswer::Words("Pat".into()),ScriptAnswer::Confirmed(false)].map(Reply::OfScript));
+}
+
+#[test]
+fn script_lines_notices_and_messages_are_attributed(){
+ let stage=stage();
+ stage.chat(CSV,|chat|{
+   let run=chat.add(What::Runs{name:"tidy".into(),whose:Whose::Project,file:"tidy.js".into(),text:"/tidy".into()});
+   for what in [ScriptNews::Starts,ScriptNews::Shows("output".into()),ScriptNews::Notice{title:"Notice".into(),text:"news".into()},ScriptNews::Ended(ScriptEnded::Done)]{
+    chat.add(What::OfScript{run,what});
+   }
+   chat.add(What::SentBy{script:Script{run,..script()},text:"message".into()});
+ });
+ let mut screen=Screen::on(&stage);
+ screen.open(CSV);
+ let text=screen.texts();
+ assert!(text.contains("Notice from /tidy") && text.contains("sent this to the agent") && text.contains("output"),"{text}");
+}
+
+#[test]
+fn script_settings_create_open_and_take_back_in_the_right_folder(){
+ for project in [None,Some(FERRY_TIMES.to_string())]{
+ let stage=stage();
+ let of=project.clone();
+ stage.answers(move |ask|Some(Ok(match ask{
+   Ask::Scripts(scope) if scope==&of=>Answer::Scripts(ScriptFolder{folder:"commands".into(),scripts:vec![InFolder{
+     name:"tidy".into(),description:SPOOF.into(),file:"tidy.js".into(),why_not:None,wants:vec![Want::TellAgent],allowed:Some(vec![Want::TellAgent]),asks_again:false
+   }]}),
+   Ask::PrepareScriptFolder(scope) if scope==&of=>Answer::Changed(Some("commands".into())),
+   Ask::NewScript{project,name} if project==&of && name=="hello"=>Answer::Changed(Some("hello.js".into())),
+   Ask::TakeBackScript{project,name} if project==&of && name=="tidy"=>Answer::Changed(None),
+   _=>return None,
+ })));
+ let mut screen=Screen::on(&stage);
+ screen.desk.places.go(Place::Settings(project.map_or(Page::General,Page::Project)));
+ screen.until("commands",|s|s.is_there("take-back-tidy"));
+ screen.click("commands-folder");
+ screen.settle();
+ screen.click("new-command");
+ screen.settle();
+ screen.click("command-name");
+ screen.write("hello");
+ screen.click("create-command");
+ screen.settle();
+ assert_eq!(stage.opened_folders(),["commands","hello.js"]);
+ screen.click("take-back-tidy");
+ screen.settle();
+ assert_eq!(stage.asked(|ask|matches!(ask,Ask::TakeBackScript{..}).then_some(())).len(),1);
+ }
+}

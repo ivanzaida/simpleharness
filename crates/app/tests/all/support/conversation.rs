@@ -852,7 +852,7 @@ pub(super) fn name_of_helper(chat: &Conversation, helper: u32) -> Option<String>
 
 pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
   match (question, reply) {
-    (_, Reply::Dropped) => true,
+    (_, Reply::Dropped) | (Question::OfScript(_),Reply::OfScript(_)) | (Question::ToRun(_),Reply::ToRun(_)) => true,
     (Question::Approval(asked), Reply::Decision(Decision::Allow { offer: Some(offer) })) => {
       asked.offers.get(*offer).is_some()
     }

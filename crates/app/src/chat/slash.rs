@@ -196,7 +196,7 @@ impl Commands for OfChat {
           Some(_) => Takes::Stands,
           None => ours.takes(),
         },
-        needs_words: ours == Ours::Plan,
+        needs_words: ours == Ours::Plan, hint:None,
         is_possible: stands.why_not(ours).is_none(),
       },
       What::Skill(skill) => Counts {
@@ -204,6 +204,9 @@ impl Commands for OfChat {
         until_byte,
         takes: Takes::Stands,
         needs_words: false,
+        hint: if matches!(&skill,Command::Script{..}) && text[until_byte..]==" " && picked.as_ref()==Some(&skill){
+          skills.iter().find(|s|s.command()==skill && !s.offered.input.is_empty()).map(|s|s.offered.input.as_str().into())
+        }else{None},
         is_possible: true,
       },
     })

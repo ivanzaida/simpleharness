@@ -200,7 +200,7 @@ impl Commands for Practice {
   fn counts(&self, text: &str) -> Option<Counts> {
     let all = commands(with_message()).into_iter().chain(commands(right_away()));
     all.into_iter().find_map(|command| {
-      Some(Counts {
+      Some(Counts { hint:None,
         until_byte: slash::written(text, &command.name)?.end,
         needs_words: *command.name == *"plan",
         is_possible: command.can_be_taken(),

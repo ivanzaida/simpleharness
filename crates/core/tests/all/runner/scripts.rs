@@ -457,6 +457,8 @@ fn runner_makes_a_first_command_shows_what_is_allowed_and_takes_it_back() {
     for (whose, above) in [(None, &home), (Some(&project), &own)] {
       let empty = folder(&one, whose).await;
       assert!(empty.scripts.is_empty() && !Path::new(&empty.folder).exists());
+      let made=one.ask(Ask::PrepareScriptFolder(whose.cloned())).await.unwrap();
+      assert!(matches!(made,Reply::Changed(Some(path)) if path==empty.folder && Path::new(&path).is_dir()));
       let new = |name: &str| Ask::NewScript {
         project: whose.cloned(),
         name: name.into(),
