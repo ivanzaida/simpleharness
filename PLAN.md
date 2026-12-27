@@ -342,7 +342,7 @@ that fades happen at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; an agent that thinks, a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
@@ -584,6 +584,13 @@ What the screens share:
     tells. The button then offers the next account or agent that is free: "Try again with Work". If there is none, or the limit is
     over, it says "Try again".
   - A turn that you stopped has a grey line with "Try again" instead.
+- An agent that works while nothing else says so has a line "Thinking": from the moment your message is sent, and again between its
+  steps. It does not stand beside a running step, a reply that is being written, a question, a plan, an approval or "No answer yet".
+  After three seconds it says for how long.
+  - If the agent tells its thoughts, their last five lines stand below in grey and move on. A press folds them for the rest of the turn.
+  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it. After Stop it
+    says "stopped" too. Without words nothing stays behind.
+  - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
 - Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before

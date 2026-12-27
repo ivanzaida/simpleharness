@@ -14278,6 +14278,264 @@
             },
             {
               "type": "frame",
+              "id": "I3eGl",
+              "name": "Thinking: at once, after three seconds, with its words, with many words, done, opened, stopped Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "nvyCE",
+                  "name": "Thinking Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Thinking: at once, after three seconds, with its words, with many words, done, opened, stopped",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "id": "zOJV1",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thinking at Once",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Thinking"
+                    },
+                    "PX022": {
+                      "enabled": false
+                    },
+                    "r2zwMN": {
+                      "enabled": false
+                    },
+                    "Ql46I": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "CSHLr",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thinking for a While",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Thinking"
+                    },
+                    "PX022": {
+                      "enabled": false
+                    },
+                    "r2zwMN": {
+                      "content": "12 s"
+                    },
+                    "Ql46I": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "id": "v5AaZ",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thinking with Words",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Thinking"
+                    },
+                    "PX022": {
+                      "enabled": false
+                    },
+                    "r2zwMN": {
+                      "content": "12 s"
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-down"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "U1IXV5",
+                  "name": "Thought",
+                  "width": "fill_container",
+                  "reusable": true,
+                  "gap": "$space-md",
+                  "children": [
+                    {
+                      "type": "rectangle",
+                      "id": "MdrHT",
+                      "name": "Thought Line",
+                      "width": 1,
+                      "height": "fill_container",
+                      "fill": "$line"
+                    },
+                    {
+                      "type": "text",
+                      "id": "S0sEJb",
+                      "name": "Thought Words",
+                      "width": "fill_container",
+                      "fill": "$soft",
+                      "fontFamily": "$font-ui",
+                      "fontSize": "$size-label",
+                      "fontWeight": "$weight-regular",
+                      "lineHeight": "$leading",
+                      "content": "The blank line goes to parse_row, which rejects it. The caller stops at the first error, so everything behind it is lost. I could skip blank lines before parse_row, or have it return nothing for them. The first is smaller and leaves the parser strict.",
+                      "textGrowth": "fixed-width"
+                    }
+                  ]
+                },
+                {
+                  "id": "dwlvy",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thinking Long",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Thinking"
+                    },
+                    "PX022": {
+                      "enabled": false
+                    },
+                    "r2zwMN": {
+                      "content": "48 s"
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-down"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "DWfbC",
+                  "name": "Thought while it Comes",
+                  "width": "fill_container",
+                  "height": 98,
+                  "layout": "vertical",
+                  "justifyContent": "end",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "W3cDK3",
+                      "type": "ref",
+                      "ref": "U1IXV5",
+                      "name": "Long Thought",
+                      "width": "fill_container",
+                      "descendants": {
+                        "S0sEJb": {
+                          "content": "The import reads one row at a time and hands it to parse_row. parse_row splits at the comma and wants four fields, so a blank line gives one empty field and is refused. The caller takes that as the end and stops, so every row behind it is lost. Nothing says so in the window, for the count at the end is only of the rows that were read. The blank line goes to parse_row, which rejects it. The caller stops at the first error, so everything behind it is lost. I could skip blank lines before parse_row, or have it return nothing for them. The first is smaller and leaves the parser strict. A row with only spaces has to count as blank too, and a test should hold both."
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "B8Fetw",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thought Done",
+                  "variant": {
+                    "state": "done"
+                  },
+                  "descendants": {
+                    "mgxcD": {
+                      "content": "Thought"
+                    },
+                    "nhFzp": {
+                      "enabled": false
+                    },
+                    "hwRjb": {
+                      "content": "14 s"
+                    },
+                    "C9YZn": {
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "OuG7Q",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thought Open",
+                  "variant": {
+                    "state": "open"
+                  },
+                  "descendants": {
+                    "nCu0J": {
+                      "content": "Thought"
+                    },
+                    "F5HjS": {
+                      "enabled": false
+                    },
+                    "rKpNA": {
+                      "content": "52 s"
+                    }
+                  }
+                },
+                {
+                  "id": "mdndR",
+                  "type": "ref",
+                  "ref": "U1IXV5",
+                  "name": "Whole Thought",
+                  "width": "fill_container",
+                  "descendants": {
+                    "S0sEJb": {
+                      "content": "The import reads one row at a time and hands it to parse_row. parse_row splits at the comma and wants four fields, so a blank line gives one empty field and is refused. The caller takes that as the end and stops, so every row behind it is lost. Nothing says so in the window, for the count at the end is only of the rows that were read. The blank line goes to parse_row, which rejects it. The caller stops at the first error, so everything behind it is lost. I could skip blank lines before parse_row, or have it return nothing for them. The first is smaller and leaves the parser strict. A row with only spaces has to count as blank too, and a test should hold both."
+                    }
+                  }
+                },
+                {
+                  "id": "ZFaxo",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thought Stopped",
+                  "variant": {
+                    "state": "done"
+                  },
+                  "descendants": {
+                    "mgxcD": {
+                      "content": "Thought"
+                    },
+                    "nhFzp": {
+                      "enabled": false
+                    },
+                    "hwRjb": {
+                      "content": "14 s, stopped"
+                    }
+                  }
+                },
+                {
+                  "type": "text",
+                  "id": "GqawK",
+                  "name": "Thinking Rule",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "It is there the moment a message is sent, and again when the agent works and nothing else says so: not beside a running step, a reply that is being written, an approval, a question, a plan or “No answer yet”. The time comes after three seconds. Words show their last five lines and move on, without scrolling; a press folds them, for the rest of the turn. Then it folds by itself, but not one that you opened. Opened, it shows all its words, and past 320 it scrolls. Without words nothing stays behind. Thoughts never divide steps that are put together, and are seen between them when those are opened.",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
               "id": "ss2vH",
               "name": "Steps put together Item",
               "width": "fill_container",
@@ -14294,7 +14552,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. A picture, a question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now",
+                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. A picture, a question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -73577,6 +73835,731 @@
                                 "fvKIw/bp4ui": {
                                   "content": "48 s"
                                 },
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "U0AEEU",
+          "x": 9696,
+          "y": 3920,
+          "name": "Thinking",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "HuIIe",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "vJ13B",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "q5rHn",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "t8bHef",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "XJP5H",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "AuycL",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "ziYUg",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "XsIb8",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "a4pue5",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "rJTtd",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "SJhdJ",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "r6uEIC",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "BefCs",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "zIDZ9",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "vsrm1",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "xm10q",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Fix that as well."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Eil0A",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "ZL7Uv",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "ZJ8eX",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Thinking Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Thinking"
+                                            },
+                                            "PX022": {
+                                              "enabled": false
+                                            },
+                                            "r2zwMN": {
+                                              "enabled": false
+                                            },
+                                            "Ql46I": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "iGhBX",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "JiNHJ",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Codex is working"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "codex"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Codex"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "GPT-6.3-Astra Medium"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "citF5",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "W8iDV",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "klZpc",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "xIMnX",
+          "x": 11312,
+          "y": 3920,
+          "name": "Thinking Open",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "jd5GH",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "gZlzL",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "TNqYd",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "yyoSk",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "g10Czs",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "IT9Fe",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "QfHlx",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "z69cG5",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "UVdEX",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "V0xmE",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "rqJXA",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "paNXG",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "dN5EG",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "nk50J",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "HGJV0",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "VMzsO",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Fix that as well."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "CTsuk",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "mu0g4",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "k6RQmI",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Thinking Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Thinking"
+                                            },
+                                            "PX022": {
+                                              "enabled": false
+                                            },
+                                            "r2zwMN": {
+                                              "content": "12 s"
+                                            },
+                                            "Ql46I": {
+                                              "icon": "chevron-down"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Gcx4C",
+                                          "type": "ref",
+                                          "ref": "U1IXV5",
+                                          "name": "Thought",
+                                          "width": "fill_container"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vwPCF",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "KCjGG",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Codex is working"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "codex"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Codex"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "GPT-6.3-Astra Medium"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "t7msS",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "pM2Ha",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "C5RXR",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
                                 "jnrAW": {
                                   "enabled": false
                                 }
