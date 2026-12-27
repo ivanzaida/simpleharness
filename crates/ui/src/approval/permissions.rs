@@ -115,24 +115,55 @@ impl Permissions {
     let mut body = Column::new().width(ALL).spacing(Space::Xs);
     let danger = |want: &&Want| want.can_do_harm(self.mode);
     let orange = Shade::Attention;
-    let mut programs = [Vec::new(), Vec::new()];
+    let mut new = Vec::new();
+    let mut previous = Vec::new();
     for want in self.wants.iter().filter(danger) {
       if let Want::Run(program) = want {
-        let new = self.since.as_ref().is_some_and(|s| s.new.contains(want));
+        let names = if self.since.as_ref().is_some_and(|s| s.new.contains(want)) {
+          &mut new
+        } else {
+          &mut previous
+        };
         let command = &program.command;
         let name = command.split_once(' ').map_or(command.as_str(), |(name, _)| name);
-        programs[usize::from(!new)].push(name);
-        if name != command {
-          body = body.child(self.detail(words, want, Shade::Text));
-        }
+        names.push((name, want));
       }
     }
-    let [new, previous] = programs;
     if !new.is_empty() || !previous.is_empty() {
-      for (verb, names) in [("approval.new_run", new), ("approval.run", previous)] {
-        if !names.is_empty() {
-          let names = format!("{} …", names.join(", "));
+      let single = new.len() + previous.len() == 1;
+      for (verb, programs) in [("approval.new_run", new), ("approval.run", previous)] {
+        if programs.is_empty() {
+          continue;
+        }
+        let names = programs.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+        let joined = names.join(", ");
+        // Twelve names of 200 letters would push the other warnings and the code out of the window.
+        let crowded = !single && joined.len() > 100;
+        if crowded {
+          let rows = names.chunks(4).map(|chunk| {
+            Row::new()
+              .width(ALL)
+              .spacing(Space::Sm)
+              .with_children(chunk.iter().map(|name| {
+                Column::new()
+                  .flex(1.0)
+                  .min_width(0.0)
+                  .child(cut(name, Type::Label).color(orange))
+              }))
+          });
+          fixed = fixed.child(line(&words.t(verb), Column::new().width(ALL).with_children(rows)));
+        } else {
+          let names = if names.len() == 1 {
+            format!("{joined} …")
+          } else {
+            joined
+          };
           fixed = fixed.child(line(&words.t(verb), label(&names, orange)));
+        }
+        for (name, want) in programs {
+          if crowded || matches!(want, Want::Run(program) if name != program.command) {
+            body = body.child(self.detail(words, want, Shade::Text));
+          }
         }
       }
       fixed = fixed.child(line("", label(&words.t("approval.any"), orange)));

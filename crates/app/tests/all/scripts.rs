@@ -107,87 +107,105 @@ fn script_menu_picks_the_script_by_file_and_leaves_its_hint_out_of_the_message()
 #[test]
 fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
   for light_theme in [false, true] {
-    let stage = stage();
-    if light_theme {
-      light(&stage);
-    }
-    let mut screen = Screen::on(&stage);
-    screen.open(CSV);
-    screen.resize(720, 480);
-    let mut run = request(None);
-    run.wants.clear();
-    let patterns = (0..12)
-      .map(|n| Pattern {
-        pattern: format!("{n:02}{}", "p".repeat(198)),
+    for long_names in [false, true] {
+      let stage = stage();
+      if light_theme {
+        light(&stage);
+      }
+      let mut screen = Screen::on(&stage);
+      screen.open(CSV);
+      screen.resize(720, 480);
+      let mut run = request(None);
+      run.wants.clear();
+      let patterns = (0..12)
+        .map(|n| Pattern {
+          pattern: format!("{n:02}{}", "p".repeat(198)),
+          now: Some(Count {
+            files: 17,
+            or_more: false,
+          }),
+        })
+        .collect();
+      let files = Files {
+        patterns,
+        every: false,
         now: Some(Count {
-          files: 17,
-          or_more: false,
+          files: 100,
+          or_more: true,
         }),
-      })
-      .collect();
-    let files = Files {
-      patterns,
-      every: false,
-      now: Some(Count {
-        files: 100,
-        or_more: true,
-      }),
-    };
-    run.wants.extend([
-      Want::Read(files.clone()),
-      Want::Change(Files { every: true, ..files }),
-      Want::TellAgent,
-    ]);
-    for n in 0..12 {
-      run.wants.push(Want::Run(Program {
-        command: format!("cmd{n} {}", "x".repeat(180)),
-        only: None,
-      }));
+      };
+      run.wants.extend([
+        Want::Read(files.clone()),
+        Want::Change(Files { every: true, ..files }),
+        Want::TellAgent,
+      ]);
+      for n in 0..12 {
+        run.wants.push(Want::Run(Program {
+          command: if long_names {
+            format!("cmd{n:02}{}", "x".repeat(195))
+          } else {
+            format!("cmd{n:02} {}", "x".repeat(180))
+          },
+          only: None,
+        }));
+      }
+      if !long_names {
+        let last = run.wants.last().unwrap().clone();
+        run.since = Some(Since {
+          new: vec![last, run.wants[0].clone(), run.wants[1].clone()],
+          gone: vec![],
+        });
+      }
+      ask(&mut screen, Question::ToRun(run));
+      let text = screen.text("approval");
+      assert!(text.contains("/tidy") && !text.contains(SPOOF), "{text}");
+      assert!(text.contains("17 files now"));
+      let warning = screen.text("approval-warning");
+      assert!(
+        warning.contains("anything") && warning.contains("Autopilot") && warning.contains("trusted folders"),
+        "{warning}"
+      );
+      for n in 0..12 {
+        assert!(warning.contains(&format!("cmd{n:02}")), "{warning}");
+      }
+      if !long_names {
+        assert!(
+          warning.contains("New, run") && warning.find("cmd11") < warning.find("cmd0"),
+          "{warning}"
+        );
+      } else {
+        assert!(text.contains(&format!("cmd11{}", "x".repeat(195))));
+      }
+      let fixed = screen.bounds("approval-warning");
+      let body = screen.bounds("approval-body");
+      assert!(
+        body.height > 10. && fixed.y + fixed.height <= body.y + 1.,
+        "{body:?} {fixed:?}"
+      );
+      screen.picture(match (long_names, light_theme) {
+        (true, false) => "script-long-names-dark",
+        (true, true) => "script-long-names-light",
+        (false, false) => "script-many-dark",
+        (false, true) => "script-many-light",
+      });
+      screen.scroll("approval-body", 50000.);
+      screen.settle();
+      assert_eq!(fixed, screen.bounds("approval-warning"));
+      assert_eq!(warning, screen.text("approval-warning"));
+      let code = screen.bounds("approval-link-0");
+      assert!(
+        code.y >= body.y && code.y + code.height <= body.y + body.height + 1.,
+        "{code:?} {body:?}"
+      );
+      screen.click("message-text");
+      screen.write("wait");
+      screen.key("Enter");
+      screen.settle();
+      assert_eq!(screen.value("message-text"), "wait");
+      screen.key("Ctrl+Enter");
+      screen.settle();
+      assert_eq!(answers(&stage), [Reply::ToRun(Allows::Once)]);
     }
-    let last = run.wants.last().unwrap().clone();
-    run.since = Some(Since {
-      new: vec![last, run.wants[0].clone(), run.wants[1].clone()],
-      gone: vec![],
-    });
-    ask(&mut screen, Question::ToRun(run));
-    let text = screen.text("approval");
-    assert!(text.contains("/tidy") && !text.contains(SPOOF), "{text}");
-    assert!(text.contains("17 files now"));
-    let warning = screen.text("approval-warning");
-    assert!(
-      warning.contains("anything") && warning.contains("Autopilot") && warning.contains("trusted folders"),
-      "{warning}"
-    );
-    for n in 0..12 {
-      assert!(warning.contains(&format!("cmd{n}")), "{warning}");
-    }
-    assert!(
-      warning.contains("New, run") && warning.find("cmd11") < warning.find("cmd0"),
-      "{warning}"
-    );
-    let fixed = screen.bounds("approval-warning");
-    let body = screen.bounds("approval-body");
-    assert!(
-      body.height > 10. && fixed.y + fixed.height <= body.y + 1.,
-      "{body:?} {fixed:?}"
-    );
-    screen.picture(if light_theme {
-      "script-many-light"
-    } else {
-      "script-many-dark"
-    });
-    screen.scroll("approval-body", 50000.);
-    screen.settle();
-    assert_eq!(fixed, screen.bounds("approval-warning"));
-    assert_eq!(warning, screen.text("approval-warning"));
-    screen.click("message-text");
-    screen.write("wait");
-    screen.key("Enter");
-    screen.settle();
-    assert_eq!(screen.value("message-text"), "wait");
-    screen.key("Ctrl+Enter");
-    screen.settle();
-    assert_eq!(answers(&stage), [Reply::ToRun(Allows::Once)]);
   }
 }
 
@@ -448,13 +466,14 @@ fn script_approval_says_when_the_mode_will_ask_again() {
     screen.open(CSV);
     screen.resize(720, 480);
     let mut run = request(None);
-    let program = "a-program-with-a-name-longer-than-24";
+    let program = "W".repeat(200);
     run.wants = vec![Want::Run(Program {
-      command: program.into(),
+      command: program.clone(),
       only: None,
     })];
     ask(&mut screen, Question::ToRun(run));
-    assert!(screen.text("approval-warning").contains(program));
+    assert!(screen.text("approval-warning").contains(&program));
+    assert!(screen.bounds("approval-body").height > 10.);
     let body = screen.text("approval-body");
     assert!(body.contains(note), "{body}");
     assert_eq!(body.contains("without asking again"), mode == Mode::Write);
