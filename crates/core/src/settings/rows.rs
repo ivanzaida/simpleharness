@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, Transaction, params};
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use simpleharness_link::approval::Mode;
 
@@ -61,9 +61,8 @@ impl Rows {
       *mode = json(&Mode::default());
     }
     let projects = self.of(PROJECT).into_iter().map(|(folder, value)| {
-      let mut saved: Map<String, Value> = serde_json::from_str(&value).unwrap_or_else(|_| {
-        Map::from_iter([("mode".into(), json(&Mode::default()))])
-      });
+      let mut saved: Map<String, Value> =
+        serde_json::from_str(&value).unwrap_or_else(|_| Map::from_iter([("mode".into(), json(&Mode::default()))]));
       if let Some(mode) = saved.get_mut("mode")
         && Option::<Mode>::deserialize(&*mode).is_err()
       {

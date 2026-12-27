@@ -171,9 +171,17 @@ impl SettingsStore {
   }
 
   pub(crate) async fn sent(&self, project: &str, by: Begun) {
-    let with = With { account: by.account, model: by.model, effort: by.effort };
+    let with = With {
+      account: by.account,
+      model: by.model,
+      effort: by.effort,
+    };
     let (done, result) = oneshot::channel();
-    let order = Order::Sent { project: project.to_owned(), with, done };
+    let order = Order::Sent {
+      project: project.to_owned(),
+      with,
+      done,
+    };
     if self.orders.send(order).await.is_err() || !matches!(result.await, Ok(Ok(()))) {
       tracing::warn!("the last agent could not be saved");
     }
@@ -276,7 +284,10 @@ impl Keeper {
       secrets: Vec::new(),
     };
     let added = edit.make(change, kind)?;
-    let Edit { settings: mut new, secrets } = edit;
+    let Edit {
+      settings: mut new,
+      secrets,
+    } = edit;
     // Older versions would fall through to General for an unknown project account.
     for project in new.projects.iter_mut().filter(|project| project.start_with_last) {
       project.start_with = new.accounts.first().map(|account| account.id.clone());

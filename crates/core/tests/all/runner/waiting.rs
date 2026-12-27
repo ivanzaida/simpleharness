@@ -201,6 +201,8 @@ fn runner_begins_the_turns_of_what_waits_one_after_the_other() {
     one.say(chat, &account, "One").await;
     one.say(chat, &account, "Two").await;
     one.say(chat, &other_account, "Three").await;
+    let newest = Screen::following(near).await;
+    assert_eq!(newest.settings.unwrap().general.last.unwrap().account, other_account);
     let both = [("Two", after_it()), ("Three", after_it())];
     for screen in [&mut one, &mut other] {
       until_rows(screen, chat, &both).await;

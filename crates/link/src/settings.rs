@@ -32,7 +32,9 @@ impl Settings {
   }
 
   pub fn last_account(&self, last: Option<&With>) -> Option<&Account> {
-    last.and_then(|last| self.account(&last.account)).or(self.accounts.first())
+    last
+      .and_then(|last| self.account(&last.account))
+      .or(self.accounts.first())
   }
 
   pub fn beginning(&self, project: &str) -> Beginning<'_> {
@@ -210,7 +212,9 @@ impl Project {
 #[serde(rename_all = "snake_case")]
 pub enum Change {
   StartWith(Option<String>),
-  StartWithLast { project: Option<String> },
+  StartWithLast {
+    project: Option<String>,
+  },
   Mode(Mode),
   Theme(Theme),
   Delegation(bool),

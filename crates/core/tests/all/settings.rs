@@ -282,6 +282,61 @@ fn names(settings: &Settings) -> Vec<&str> {
 }
 
 #[tokio::test]
+async fn settings_only_default_to_autopilot_when_no_mode_was_saved() {
+  let mut desk = Desk::new().await;
+  desk.change(Change::Theme(Theme::Light)).await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Autopilot);
+  desk.change(Change::Mode(Mode::Write)).await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  desk
+    .sql(r#"UPDATE setting SET value = '"future"' WHERE kind = 'general' AND id = 'mode'"#)
+    .await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  desk
+    .sql("UPDATE setting SET value = 'broken' WHERE kind = 'general' AND id = 'mode'")
+    .await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  assert_eq!(desk.settings.now().general.theme, Theme::Light);
+}
+
+#[tokio::test]
+async fn settings_last_without_a_message_and_older_versions_use_the_first_account() {
+  let mut desk = Desk::new().await;
+  let folder = desk.path("app");
+  desk.change(Change::AddProject(folder.clone())).await;
+  desk.change(Change::StartWith(Some("codex".into()))).await;
+  desk
+    .change(Change::StartWithLast {
+      project: Some(folder.clone()),
+    })
+    .await;
+  desk.again().await;
+  assert_eq!(
+    desk.settings.now().beginning(&folder).account.unwrap().id,
+    "claude-code"
+  );
+  assert_eq!(desk.rows("project").await[0].1["start_with"], "claude-code");
+  desk.change(Change::StartWithLast { project: None }).await;
+  desk.change(Change::RemoveAccount("claude-code".into())).await;
+  desk.again().await;
+  assert_eq!(desk.rows("project").await[0].1["start_with"], "codex");
+  assert!(desk.settings.now().general.start_with.is_none());
+  desk
+    .change(Change::ProjectStartWith {
+      project: folder.clone(),
+      account: None,
+    })
+    .await;
+  desk.change(Change::StartWith(Some("codex".into()))).await;
+  let settings = desk.settings.now();
+  assert!(!settings.general.start_with_last && !settings.project(&folder).unwrap().start_with_last);
+}
+
+#[tokio::test]
 async fn settings_of_a_new_database_are_ready_to_use() {
   let mut desk = Desk::new().await;
   let settings = desk.settings.now();

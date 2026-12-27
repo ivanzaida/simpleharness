@@ -119,7 +119,10 @@ impl StartWith {
             let chosen = if own.start_with_last {
               Pick::Last
             } else {
-              own.start_with.as_deref().and_then(|id| settings.account(id))
+              own
+                .start_with
+                .as_deref()
+                .and_then(|id| settings.account(id))
                 .map_or(Pick::General, |account| Pick::Account(account.id.clone()))
             };
             (chosen, &own.last)
@@ -164,9 +167,18 @@ impl StartWith {
     }
     let chosen = self.choice.or(begins.chosen.clone());
     let (button, note) = match &chosen {
-      Pick::General => (words.t("general.same_as_general"), begins.named(begins.general.as_deref())),
+      Pick::General => (
+        words.t("general.same_as_general"),
+        begins.named(begins.general.as_deref()),
+      ),
       Pick::Last => (words.t("general.last"), begins.named(begins.last.as_deref())),
-      Pick::Account(id) => (begins.named(Some(id)).map(|account| account.says(words)).unwrap_or_default(), None),
+      Pick::Account(id) => (
+        begins
+          .named(Some(id))
+          .map(|account| account.says(words))
+          .unwrap_or_default(),
+        None,
+      ),
     };
     let note = note.map(|now| words.t_args("general.now_account", [("agent", &now.agent), ("account", &now.name)]));
     let looks = looks_when_opened(&self.desk.known, &self.menu);
@@ -196,12 +208,16 @@ impl StartWith {
         menu.item(self.chooses(same, Pick::General).id("start-with-general"))
       }
     };
-    let last = item(&words.t("general.last")).icon("history").checked(*chosen == Pick::Last);
+    let last = item(&words.t("general.last"))
+      .icon("history")
+      .checked(*chosen == Pick::Last);
     let last = match begins.named(begins.last.as_deref()) {
       Some(now) => last.named(&now.says(words)),
       None => last,
     };
-    let menu = menu.item(self.chooses(last, Pick::Last).id("start-with-last")).separator();
+    let menu = menu
+      .item(self.chooses(last, Pick::Last).id("start-with-last"))
+      .separator();
     menu.lines(begins.accounts.iter().map(|account| {
       let line = account.line(words, &self.desk.known);
       let pick = Pick::Account(account.id.clone());
@@ -222,17 +238,26 @@ impl StartWith {
       let change = match (&pick, project.clone()) {
         (Pick::Last, project) => Change::StartWithLast { project },
         (_, None) => Change::StartWith(account.clone()),
-        (_, Some(project)) => Change::ProjectStartWith { project, account: account.clone() },
+        (_, Some(project)) => Change::ProjectStartWith {
+          project,
+          account: account.clone(),
+        },
       };
       choice.choose(pick.clone(), change, move |settings| {
         let (last, fixed) = match &project {
           None => (settings.general.start_with_last, &settings.general.start_with),
           Some(folder) => {
-            let Some(own) = settings.project(folder) else { return true };
+            let Some(own) = settings.project(folder) else {
+              return true;
+            };
             (own.start_with_last, &own.start_with)
           }
         };
-        if last { pick == Pick::Last } else { pick != Pick::Last && *fixed == account }
+        if last {
+          pick == Pick::Last
+        } else {
+          pick != Pick::Last && *fixed == account
+        }
       });
     })
   }

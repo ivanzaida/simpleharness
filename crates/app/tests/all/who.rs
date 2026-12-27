@@ -22,6 +22,42 @@ fn agents(desk: &Desk) -> Vec<(String, Vec<String>)> {
 }
 
 #[test]
+fn who_begins_a_new_chat_with_the_last_model_while_it_is_available() {
+  let stage = Stage::drawn();
+  let last = goes(CODEX, Some("small"), Some("high"));
+  stage.change(|world| {
+    world.settings.general.start_with_last = true;
+    world.settings.general.last = Some(last.clone());
+  });
+  let desk = stage.desk();
+  let chat = desk.known.shown().get_untracked();
+  lists(&stage, &desk, CODEX, &[("small", &["high"])]);
+  assert_eq!(chat.goes_with(), Some(last.clone()));
+  assert_eq!(chat.mode(), Mode::Write);
+  lists(&stage, &desk, CODEX, &[("another", &[])]);
+  assert_eq!(
+    chat.goes_with(),
+    Some(goes(CODEX, Some("gpt-6.3-astra"), Some("medium")))
+  );
+  chat.chosen.set(Some(last.clone()));
+  stage.change(|world| world.settings.general.last = None);
+  stage.until("no remembered account", || {
+    desk.known.settings().get().general.last.is_none()
+  });
+  assert_eq!(chat.goes_with(), Some(last.clone()));
+  chat.chosen.set(None);
+  chat.answers.set(Some(scene::deepseek_flash().into()));
+  stage.change(|world| {
+    world.settings.general.last = Some(last.clone());
+    world.settings.accounts.retain(|account| account.id != CODEX);
+  });
+  stage.until("Codex is gone", || desk.known.settings().get().account(CODEX).is_none());
+  assert_eq!(chat.goes_with().unwrap().account, DEEPSEEK);
+  chat.answers.set(None);
+  assert_eq!(chat.goes_with().unwrap().account, PERSONAL);
+}
+
+#[test]
 fn who_is_there_with_their_accounts_in_order() {
   let stage = Stage::drawn();
   let names = |agent: &str, accounts: &[&str]| {
