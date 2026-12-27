@@ -11,6 +11,7 @@ use simpleharness_link::serve::Service;
 use simpleharness_link::settings::Change;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Step};
+use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Semaphore, watch};
 
 use super::means;
@@ -245,14 +246,20 @@ fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
     let mut other = Screen::following(near).await;
     other.open(chat).await;
     one.say(chat, &account, "One").await;
-    one.say(chat, &account, "Two").await;
-    one.say(chat, &other_account, "Three").await;
-    let mut large = say(chat, &account, "Four");
-    if let Ask::Say { with, .. } = &mut large {
+    one.say(chat, &account, "Queued").await;
+    one.done(super::screen::steer(chat, &account, "Two")).await;
+    one.done(super::screen::steer(chat, &other_account, "Three")).await;
+    let mut large = super::screen::steer(chat, &account, "Four");
+    if let Ask::Steer { with, .. } = &mut large {
       with.model = Some("large".into());
     }
     one.done(large).await;
-    let rows = [("Two", Goes::AfterStep), ("Three", after_it()), ("Four", after_it())];
+    let rows = [
+      ("Two", Goes::Unread),
+      ("Queued", after_it()),
+      ("Three", after_it()),
+      ("Four", after_it()),
+    ];
     for screen in [&mut one, &mut other] {
       until_rows(screen, chat, &rows).await;
     }
@@ -261,14 +268,215 @@ fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
       until_rows(screen, chat, &rows[1..]).await;
       assert_eq!(said_meanwhile(screen, chat), ["Two"]);
     }
-    // The next of them ends the turn, and the other two have one each.
-    desk.ends(3);
-    one.until_ended(chat, 3).await;
+    // The next of them ends the turn, and the other three have one each.
+    desk.ends(4);
+    one.until_ended(chat, 4).await;
     until_rows(&mut one, chat, &[]).await;
-    assert_eq!(said(&one, chat), ["One", "Three", "Four"]);
+    assert_eq!(said(&one, chat), ["One", "Queued", "Three", "Four"]);
     assert_eq!(said_meanwhile(&one, chat), ["Two"]);
   });
-  assert_eq!(desk.prompts().len(), 3);
+  assert_eq!(desk.prompts().len(), 4);
+}
+
+#[test]
+fn runner_reopens_with_two_unread_messages_larger_together_than_one_update() {
+  let desk = Desk::new();
+  desk.takes.store(true, Ordering::SeqCst);
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "Go").await;
+    one.close(chat).await;
+    let size = 33 * 1024 * 1024;
+    for word in ["a", "b"] {
+      one.done(super::screen::steer(chat, &account, &word.repeat(size))).await;
+    }
+    one.open(chat).await;
+    one
+      .until(|screen| {
+        let open = &screen.open[&chat];
+        assert_eq!(open.lost, None);
+        open.waiting.is_some()
+      })
+      .await;
+    let waiting = one.open[&chat].waiting.as_ref().unwrap();
+    assert_eq!(waiting.len(), 2);
+    for (row, letter) in waiting.iter().zip(b"ab") {
+      assert_eq!(row.goes, Goes::Unread);
+      assert_eq!(row.words.len(), size);
+      assert!(row.words.bytes().all(|byte| byte == *letter));
+    }
+    let numbers: Vec<_> = waiting.iter().map(|row| row.number).collect();
+    desk.ends(2);
+    one.until_ended(chat, 1).await;
+    let open = &one.open[&chat];
+    let read = open
+      .entries
+      .iter()
+      .filter(|entry| matches!(entry.what, What::SaidMeanwhile(_)));
+    let expected: Vec<_> = numbers.into_iter().zip(read.map(|entry| entry.number)).collect();
+    assert_eq!(expected.len(), 2);
+    assert_eq!(open.entered, expected);
+    assert!(open.waiting.as_ref().unwrap().is_empty());
+  });
+}
+
+async fn unread(screen: &mut Screen, chat: ChatId, text: &str) -> u64 {
+  screen
+    .until(|screen| {
+      let open = &screen.open[&chat];
+      assert_eq!(open.lost, None);
+      open
+        .waiting
+        .as_ref()
+        .is_some_and(|rows| rows.iter().any(|row| row.goes == Goes::Unread))
+    })
+    .await;
+  let rows = screen.open[&chat].waiting.as_ref().unwrap();
+  assert_eq!(rows.len(), 1);
+  assert!(rows[0].words == text);
+  rows[0].number
+}
+
+#[test]
+fn runner_refuses_a_model_that_would_leave_no_room_to_take_the_message_out() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "Go").await;
+    let send = |text, model| {
+      let mut by = with(&account);
+      by.model = Some(model);
+      Ask::Say {
+        chat,
+        message: Message {
+          text,
+          ..Message::default()
+        },
+        with: by,
+        place: None,
+        thinking_since: None,
+      }
+    };
+    // The request fits exactly, but the pencil's reply would be larger.
+    let empty = send(String::new(), String::new());
+    let envelope = serde_json::json!({"ask": {"id": 0, "ask": empty}}).to_string().len();
+    let ask = send(
+      "x".repeat(LONGEST_MESSAGE),
+      "m".repeat(LONGEST - LONGEST_MESSAGE - envelope),
+    );
+    let refusal = one.refused(ask).await;
+    assert_eq!(refusal.told.key, "chat.choice_too_long");
+    is_a_sentence(&refusal);
+
+    one.say(chat, &account, "Next").await;
+    until_rows(&mut one, chat, &[("Next", after_it())]).await;
+    desk.ends(2);
+    one.until_ended(chat, 2).await;
+    assert_eq!(said(&one, chat), ["Go", "Next"]);
+  });
+}
+
+#[test]
+fn runner_counts_the_encoded_model_and_effort_inherited_from_the_account() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set { one, chat, account, .. } = set(near).await;
+    let half = (LONGEST - LONGEST_MESSAGE) / 8;
+    one
+      .change(Change::AccountModel {
+        account: account.clone(),
+        model: Some("m".repeat(half)),
+        effort: Some("\"".repeat(half / 2)),
+      })
+      .await;
+    let refusal = one.refused(super::screen::steer(chat, &account, "Go")).await;
+    assert_eq!(refusal.told.key, "chat.choice_too_long");
+    assert!(desk.prompts().is_empty());
+  });
+}
+
+#[test]
+fn runner_keeps_the_longest_message_through_steering_editing_and_delivery() {
+  let desk = Desk::new();
+  desk.takes.store(true, Ordering::SeqCst);
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "Go").await;
+    let text = "x".repeat(LONGEST_MESSAGE);
+    one.say(chat, &account, &text).await;
+    one
+      .until(|s| s.open[&chat].waiting.as_ref().is_some_and(|rows| !rows.is_empty()))
+      .await;
+    let row = &one.open[&chat].waiting.as_ref().unwrap()[0];
+    assert_eq!(row.goes, after_it());
+    let waiting = row.number;
+    one.done(Ask::SendNow { chat, waiting }).await;
+    assert_eq!(unread(&mut one, chat, &text).await, waiting);
+    one.close(chat).await;
+    one.open(chat).await;
+    assert_eq!(unread(&mut one, chat, &text).await, waiting);
+
+    let taken = take_out(&one, chat, waiting).await.unwrap();
+    assert!(taken.message.text == text);
+    until_rows(&mut one, chat, &[]).await;
+    one
+      .done(Ask::PutBack {
+        chat,
+        waiting,
+        message: taken.message,
+        with: taken.with,
+      })
+      .await;
+    assert_eq!(unread(&mut one, chat, &text).await, waiting);
+
+    let taken = take_out(&one, chat, waiting).await.unwrap();
+    assert!(taken.message.text == text);
+    until_rows(&mut one, chat, &[]).await;
+    one
+      .done(Ask::Say {
+        chat,
+        message: taken.message,
+        with: taken.with,
+        place: Some(waiting),
+        thinking_since: None,
+      })
+      .await;
+    unread(&mut one, chat, &text).await;
+    desk.ends(2);
+    one.until_ended(chat, 1).await;
+    assert!(said_meanwhile(&one, chat) == [text.as_str()]);
+  });
+}
+
+#[test]
+fn runner_begins_a_turn_with_the_longest_steer_and_refuses_an_extra_encoded_byte() {
+  let desk = Desk::new();
+  desk.takes.store(true, Ordering::SeqCst);
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "Go").await;
+    let mut text = "x".repeat(LONGEST_MESSAGE - 1);
+    text.push('\n');
+    let too_long = one.refused(super::screen::steer(chat, &account, &text)).await;
+    assert_eq!(too_long.told.key, "chat.message_too_long");
+    is_a_sentence(&too_long);
+    text.replace_range(..1, "");
+    one.done(super::screen::steer(chat, &account, &text)).await;
+    unread(&mut one, chat, &text).await;
+    desk.takes.store(false, Ordering::SeqCst);
+    desk.ends(2);
+    one.until_ended(chat, 2).await;
+    assert!(said(&one, chat) == ["Go", text.as_str()]);
+    assert!(said_meanwhile(&one, chat).is_empty());
+  });
 }
 
 #[test]

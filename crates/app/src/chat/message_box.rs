@@ -69,9 +69,15 @@ impl Component for MessageBox {
     let agent_that_sums_up = {
       let lines = chat.lines.clone();
       ctx.memo(move || {
-        lines.with(|lines| match &lines.last()?.says {
-          Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
-          _ => None,
+        lines.with(|lines| {
+          let last = lines
+            .iter()
+            .rev()
+            .find(|line| matches!(line.says, Says::Agent { .. } | Says::Compacts(_)))?;
+          match &last.says {
+            Says::Compacts(compacts) if compacts.became.is_none() => Some(compacts.by.agent.clone()),
+            _ => None,
+          }
         })
       })
     };
@@ -91,9 +97,9 @@ impl Component for MessageBox {
         chat: chat.clone(),
       };
       Arc::new(move |press| match press {
-        Press::Send if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
-        Press::Send => sent::send(&attaching.desk, &attaching.chat, None),
-        Press::SendLater(when) => sent::send(&attaching.desk, &attaching.chat, Some(when)),
+        Press::Send | Press::Steer if just_put::is_just_put(&attaching.desk, &attaching.chat) => {}
+        Press::Send | Press::Steer => sent::send(&attaching.desk, &attaching.chat, None, press == Press::Steer),
+        Press::SendLater(when) => sent::send(&attaching.desk, &attaching.chat, Some(when), false),
         Press::SendWithoutAccount => {
           set(&add.is_needed, true);
           focus.focus(&add.button);
@@ -136,12 +142,15 @@ impl Component for MessageBox {
       .with(|editing| editing.as_ref().is_some_and(|editing| editing.awaits_the_runner()));
     let permission = chat
       .asked
-      .with(|all| all.iter().any(|a| matches!(a.question, Question::ToRun(_))));
+      .with(|all| all.iter().any(|a| matches!(a.question, Question::ToRun(_))))
+      && self.agent_that_sums_up.get().is_none()
+      && chat.lines.with(|lines| last_turn_is_over(lines));
     let state = self.state(permission || awaits_the_runner || works && edits == Some(Edits::Earlier));
     let draft = chat.in_box();
     let pictures = self.pictures.drawn(&words, &draft);
     let message = drawn::MessageBox {
       id: ID.into(),
+      delivery: self.delivery(works, &edits),
       edits,
       text: draft.text,
       hint: self.hint(&words, works).to_string(),
@@ -165,6 +174,37 @@ impl Component for MessageBox {
 }
 
 impl MessageBox {
+  fn delivery(&self, works: bool, edits: &Option<Edits>) -> drawn::Delivery {
+    let chat = &self.chat;
+    let card_has_enter = first(&chat.asked.get()).is_some();
+    let by = chat.answers.get();
+    let active = by
+      .as_ref()
+      .filter(|_| works && !matches!(edits, Some(Edits::Planned(_) | Edits::Earlier)));
+    let compacting = self.agent_that_sums_up.get();
+    let can_steer = !card_has_enter
+      && compacting.is_none()
+      && chat.takes_messages.get()
+      && active.is_some_and(|by| {
+        chat
+          .goes_with()
+          .and_then(|with| with.begun(&self.desk.known.settings().get()))
+          .as_ref()
+          == Some(by.as_ref())
+      });
+    let unread = chat.editing.with(|edit| {
+      matches!(edit.as_deref().map(|edit| &edit.what),
+      Some(known::Edits::Waiting { row, .. }) if row.goes == simpleharness_link::chat::Goes::Unread)
+    });
+    drawn::Delivery {
+      queue_after: active
+        .filter(|_| !unread)
+        .map(|by| compacting.unwrap_or_else(|| by.agent.clone())),
+      can_steer,
+      card_has_enter,
+    }
+  }
+
   fn works(&self) -> bool {
     if self.desk.known.is_away() {
       return false;

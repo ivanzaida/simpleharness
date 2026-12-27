@@ -32,7 +32,7 @@ pub struct Window {
   pub desk: Desk,
   pub outside: Arc<System>,
   screen: screen::Screen,
-  backstage: Arc<Backstage>,
+  pub(super) backstage: Arc<Backstage>,
   hands: Hands,
   counted: window::Window,
   browsed: usize,

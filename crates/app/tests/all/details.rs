@@ -538,6 +538,7 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
+      delivery: Default::default(),
       agent_works: false,
       focus: desk.places.message_box().clone(),
       names_files: true,

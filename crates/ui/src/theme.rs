@@ -460,6 +460,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("circle-user", '\u{e461}'),
   ("clock", '\u{e087}'),
   ("copy", '\u{e09e}'),
+  ("corner-left-up", '\u{e0a4}'),
   ("download", '\u{e0b2}'),
   ("ellipsis", '\u{e0b6}'),
   ("external-link", '\u{e0b9}'),

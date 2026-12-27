@@ -269,6 +269,7 @@ impl Component for Around {
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: own.state.get(),
+      delivery: Default::default(),
       agent_works: own.works.get(),
       focus: Signal::new(0),
       names_files: true,

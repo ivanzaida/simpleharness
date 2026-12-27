@@ -230,10 +230,9 @@ fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
   screen.click(SEND);
   screen.write("Fix that");
   screen.key("Shift+Enter");
-  screen.key("Ctrl+Enter");
   screen.write("as well.");
   let held = stage.holds(is_say);
-  screen.key("Enter");
+  screen.key("Ctrl+Enter");
   screen.settle();
   assert!(screen.is_there(TAKE_BACK));
   screen.write(" Now");
