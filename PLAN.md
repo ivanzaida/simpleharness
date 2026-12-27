@@ -604,7 +604,7 @@ What the screens share:
   Under General you can have only those that need you, or none.
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
-    comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
+    to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
   - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
     one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
@@ -622,8 +622,8 @@ What the screens share:
   you have written there, and not a second time while it still stands there. Nothing is sent until you do it.
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
-- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for one of the six places, and
-  what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
+- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for their agent, which keep
+  their place among the six, those that wait for a place, and what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
   "Stop" in the message box ends all of them, also when their agent has ended its turn: the box then says "3 helpers are working".
 - Presses in rows that move: "Stop", "Go on", the menu of a branch and what opens a helper take no press in the first half second in
   which their row stands where it does, and none that was begun before. So nobody stops another helper than the one they have read.
@@ -851,15 +851,23 @@ they can do is one API for all scripts of the app, also for workflows and extens
 one is doing, and an agent and its helpers write to each other while they work. Moved into the first version by the user on
 2026-12-27, as one thing: there is one way in which the runner carries a message, whoever it is for, so Claude Code, Codex, DeepSeek
 and the others all write to each other. What is between chats is drawn on the page `Messages between Chats`; what is between an agent
-and its helpers is drawn before it is built.
+and its helpers is on the page `Worktrees and Helpers`.
 
 - Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
   holds; `send_message` writes to one, or to a helper; `start_chat` suggests a new chat with a brief; `hold_file` keeps a file for this chat, with a
   reason, until the chat releases it.
-- Between an agent and its helper: the agent can write to a helper that works, which gets it before its next step, or goes on with it if
-  it is done. A helper can write to its agent, and wait for the answer. If the agent itself waits for that helper, the question is what
-  `delegate` answers, and the helper goes on once it is told. None of it asks you, for a helper never may do more than its agent, and
-  Stop ends both. You see each message where the helper's work is shown. Helpers do not write to each other, only to their agent.
+- Between an agent and its helpers: none of it asks you, for a helper never may do more than its agent, and none of it counts as your
+  word. Stop ends both. Helpers write only to their agent, not to each other.
+  - The agent writes to a helper, "Wrote to winter", and a press shows the message. The helper gets it after its step, and until then the
+    line says "not read yet". A helper that is done begins again with it. If it never read it, the line says why: "stopped before it
+    read this", in grey after your Stop and else in orange.
+  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat as
+    "From tests". If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
+    after its answer the agent waits for the helper again. If it works on something else, the question waits in a row above the message
+    box, "after this step", without a cross.
+  - If the agent ends its turn without an answer, a turn begins by itself with the question. If none can begin, the helper is told so and
+    goes on alone.
+  - A message looks the same as one between chats. Only in the pane of a helper does what its agent writes look like the task.
 - A suggested chat is a card with its name, the brief, and the agent, account and mode of the chat that suggests it. "Start chat"
   sets it to work beside this one, and a line with a link to it takes the place of the card. The brief is its first message. After
   "Not now" a grey line with the name stays.
