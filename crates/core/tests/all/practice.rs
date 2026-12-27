@@ -49,7 +49,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 36] = [
+const WORDS: [&str; 37] = [
   "read",
   "edit",
   "commit",
@@ -70,6 +70,7 @@ const WORDS: [&str; 36] = [
   "pair",
   "helpers",
   "crowd",
+  "astra",
   "review",
   "later",
   "page",
@@ -1340,7 +1341,7 @@ async fn practice_builds_in_worktrees_and_is_told_of_what_was_cut_off() {
   assert_eq!((left.branch.as_deref(), left.commits.count), (Some("docs"), 0));
   let said = chatting.text();
   assert!(
-    said.contains("> Helper 3, `docs` (`DeepSeek`), was cut off after "),
+    said.contains("> Helper 3, `docs` (`DeepSeek`, model `deepseek-flash`), was cut off after "),
     "{said}"
   );
   assert!(said.contains("on the branch `docs`, with no commits."), "{said}");

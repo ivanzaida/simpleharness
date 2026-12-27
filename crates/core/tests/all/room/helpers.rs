@@ -216,7 +216,7 @@ async fn helper_time_told_counts_only_from_when_it_works() {
   assert!(worked < waited, "it worked {worked} ms of {waited} ms");
 }
 
-fn model(id: &str, name: &str, efforts: &[&str]) -> simpleharness_core::agent::Model {
+pub(super) fn model(id: &str, name: &str, efforts: &[&str]) -> simpleharness_core::agent::Model {
   simpleharness_core::agent::Model {
     id: id.into(),
     name: name.into(),

@@ -446,6 +446,9 @@ async fn room_shows_the_tool_that_is_meant() {
 async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   let office = Office::new(&[("app/a.txt", "one"), ("app/AGENTS.md", "Never use tabs.")]).await;
   office
+    .cast
+    .lists(CODEX, vec![helpers::model("large", "Large", &["low"])]);
+  office
     .change(Change::AccountModel {
       account: CODEX.into(),
       model: Some("large".into()),
@@ -526,6 +529,10 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   let log = office.log(room.chat().id());
   let reads = log.iter().find(|record| record.tool == "read_file").unwrap();
   assert_eq!(reads.helper_of.as_deref(), Some("Claude Code"));
+  assert_eq!(
+    (reads.model.as_deref(), reads.effort.as_deref()),
+    (Some("large"), Some("low"))
+  );
 
   until(|| !room.works()).await;
   let chat = room.chat().id();
