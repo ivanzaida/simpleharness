@@ -307,8 +307,15 @@ async fn settings_only_default_to_autopilot_when_no_mode_was_saved() {
   desk
     .sql(r#"UPDATE setting SET value = json_set(value, '$.mode', 'future') WHERE kind = 'project'"#)
     .await;
-  for (mode, expected) in [(Mode::Autopilot, Mode::Write), (Mode::Read, Mode::Read)] {
+  desk.again().await;
+  for (mode, expected) in [
+    (Mode::Autopilot, Mode::Write),
+    (Mode::Read, Mode::Read),
+    (Mode::Autopilot, Mode::Write),
+  ] {
     desk.change(Change::Mode(mode)).await;
+    assert_eq!(desk.settings.now().beginning(&folder).mode, expected);
+    assert_eq!(desk.rows("project").await[0].1["mode"], "future");
     desk.again().await;
     assert_eq!(desk.settings.now().beginning(&folder).mode, expected);
   }
