@@ -893,8 +893,28 @@ mod tests {
   }
 
   #[test]
+  fn script_asks_again_for_another_secret_and_not_for_other_words_about_it() {
+    let secrets = |all: &[(&str, &str)]| Uses {
+      secrets: all
+        .iter()
+        .map(|(name, purpose)| Secret::new(name, purpose).unwrap())
+        .collect(),
+      ..Uses::default()
+    };
+    let before = secrets(&[("TOKEN", "a")]);
+    assert!(!secrets(&[("TOKEN", "b")]).wants_more_than(&before));
+    let more = secrets(&[("TOKEN", "a"), ("OTHER", "b")]);
+    assert!(more.wants_more_than(&before) && !before.wants_more_than(&more));
+    assert!(before.wants()[0].can_do_harm(Default::default()));
+    assert!(before.may_use("TOKEN") && !before.may_use("OTHER"));
+    let as_before = r#"{"chat":null,"opens_chats":false,"project":null}"#;
+    assert_eq!(serde_json::from_str::<Uses>(as_before).unwrap(), Uses::default());
+  }
+
+  #[test]
   fn script_uses_are_kept_and_read_back_whole() {
-    let uses = uses(&["docs/**"], &["a.md"], &["git log"]);
+    let mut uses = uses(&["docs/**"], &["a.md"], &["git log"]);
+    uses.secrets.push(Secret::new("TOKEN", "a").unwrap());
     let kept = serde_json::to_string(&uses).unwrap();
     assert_eq!(serde_json::from_str::<Uses>(&kept).unwrap(), uses);
     let wrong = kept.replace("docs/**", "../**");

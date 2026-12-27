@@ -97,11 +97,14 @@ impl Component for SecretForm {
       form = form.child(says(&words.t_args("secrets.wanted", [("command", command)])));
     }
     let is_new = !matches!(inner.is, SecretIs::Kept { .. });
+    let is_wanted = matches!(inner.is, SecretIs::Wanted { .. });
     if is_new {
       let label = words.t("common.name");
       let name = input(&label, &inner.name)
         .state(CODE, true)
-        .read_only(is_busy || matches!(inner.is, SecretIs::Wanted { .. }))
+        .read_only(is_busy || is_wanted)
+        // Then the focus begins in the value.
+        .focusable(!is_wanted)
         .on_input(inner.hears());
       let name = field(&label, name.id("secret-name"));
       form = form.child(noted(&words, name, "secrets.name_note", of(&OF_THE_NAME)));

@@ -125,7 +125,7 @@ impl Desk {
     &self.workspace
   }
 
-  pub(crate) fn hidden(&self) -> &Hidden {
+  pub fn hidden(&self) -> &Hidden {
     &self.hidden
   }
 

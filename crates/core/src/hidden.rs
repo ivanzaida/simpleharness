@@ -10,8 +10,8 @@ const KEY: usize = 12;
 const SHORTEST: usize = 6;
 const SHORTEST_PIECE: usize = 4;
 const LONGEST_LINE_BEGIN: usize = 16;
-/// Between two characters of a value.
-const MOST_NOISE: usize = 64;
+/// In bytes, between two characters of a value.
+const MOST_NOISE: usize = 256;
 
 /// It has no `Debug`, so that it cannot show them itself.
 #[derive(Clone, Default)]
@@ -57,7 +57,7 @@ impl Form {
           Some(_) => {}
         }
         match noise(&bytes[at..]) {
-          Some(0) if self.is_much(fitting) => return left_out(bytes, at, fitting),
+          Some(0) if fitting >= SHORTEST_PIECE => return left_out(bytes, at, fitting),
           Some(0) => return Fits::Not,
           Some(noise) => at += noise,
           None => return Fits::SoFar(fitting),
@@ -67,16 +67,32 @@ impl Form {
     }
     Fits::To(at)
   }
+
+  /// How much of the bytes is the end of the value.
+  fn ends(&self, bytes: &[u8]) -> Fits {
+    let mut fits = Fits::Not;
+    let last = self.bare.len().saturating_sub(SHORTEST);
+    for end in (1..=last).map(|from| &self.bare[from..]) {
+      if bytes.starts_with(end) {
+        return Fits::To(end.len());
+      }
+      if end.starts_with(bytes) {
+        fits = Fits::SoFar(bytes.len());
+      }
+    }
+    fits
+  }
 }
 
-/// A table of PowerShell ends a long value with three dots.
+const DOTS: [&[u8]; 2] = [b"...", "\u{2026}".as_bytes()];
+
+/// A table of PowerShell ends a long value with three dots, and an error of it has them in the middle.
 fn left_out(bytes: &[u8], at: usize, fitting: usize) -> Fits {
   let rest = &bytes[at..];
-  let dots = ["...", "\u{2026}"].map(str::as_bytes);
-  if dots.iter().any(|dots| rest.starts_with(dots)) {
+  if DOTS.iter().any(|dots| rest.starts_with(dots)) {
     return Fits::To(at);
   }
-  match dots.iter().any(|dots| dots.starts_with(rest)) {
+  match DOTS.iter().any(|dots| dots.starts_with(rest)) {
     true => Fits::SoFar(fitting),
     false => Fits::Not,
   }
@@ -85,7 +101,20 @@ fn left_out(bytes: &[u8], at: usize, fitting: usize) -> Fits {
 /// `None` if it goes on behind the end.
 fn noise(bytes: &[u8]) -> Option<usize> {
   match bytes {
-    [b'\r' | b'\n' | 0, ..] => Some(1),
+    // A list of PowerShell puts the rest of a long line below its beginning.
+    [b'\r' | b'\n', rest @ ..] => {
+      let blanks = rest.iter().take_while(|byte| matches!(byte, b' ' | b'\t'));
+      Some(1 + blanks.take(MOST_NOISE).count())
+    }
+    [0, ..] => Some(1),
+    [b' ' | b'\t', ..] => {
+      let blanks = bytes.iter().take_while(|byte| matches!(byte, b' ' | b'\t')).count();
+      match bytes.get(blanks) {
+        Some(b'\r' | b'\n') => Some(blanks),
+        None if blanks < MOST_NOISE => None,
+        _ => Some(0),
+      }
+    }
     [0x1b] => None,
     [0x1b, b'[', rest @ ..] => {
       let end = rest
@@ -130,7 +159,7 @@ impl Hidden {
   }
 
   pub fn text(&self, text: String) -> String {
-    let (covered, _) = self.cover(text.as_bytes(), true);
+    let (covered, _) = self.cover(b"", text.as_bytes(), true);
     covered.map_or(text, |bytes| String::from_utf8_lossy(&bytes).into_owned())
   }
 
@@ -189,7 +218,7 @@ impl Hidden {
   }
 
   pub fn bytes(&self, bytes: &mut Vec<u8>) {
-    if let (Some(covered), _) = self.cover(bytes, true) {
+    if let (Some(covered), _) = self.cover(b"", bytes, true) {
       *bytes = covered;
     }
   }
@@ -199,18 +228,27 @@ impl Hidden {
   }
 
   /// `None` if nothing is hidden in it. Unless this is all, it stops before what could be the beginning of a value, and says where.
-  fn cover(&self, bytes: &[u8], is_all: bool) -> (Option<Vec<u8>>, usize) {
+  /// `before` is what came last until now.
+  fn cover(&self, before: &[u8], bytes: &[u8], is_all: bool) -> (Option<Vec<u8>>, usize) {
     let forms = self.forms();
     let mut begins = [false; 256];
     forms.iter().for_each(|form| begins[usize::from(form.bare[0])] = true);
     let mut covered: Option<Vec<u8>> = None;
     let (mut at, mut copied) = (0, 0);
     while at < bytes.len() {
-      if !begins[usize::from(bytes[at])] {
+      let is_behind_dots = !forms.is_empty() && is_behind_dots(before, &bytes[..at]);
+      if !begins[usize::from(bytes[at])] && !is_behind_dots {
         at += 1;
         continue;
       }
-      let (end, goes_on) = reaches(&forms, bytes, at);
+      let (mut end, mut goes_on) = reaches(&forms, bytes, at);
+      for form in forms.iter().filter(|_| is_behind_dots) {
+        match form.ends(&bytes[at..]) {
+          Fits::To(length) => end = end.max(Some(at + length)),
+          Fits::SoFar(_) => goes_on = true,
+          Fits::Not => {}
+        }
+      }
       if goes_on && !is_all {
         break;
       }
@@ -258,6 +296,13 @@ fn reaches(forms: &[Form], bytes: &[u8], from: usize) -> (Option<usize>, bool) {
   }
 }
 
+fn is_behind_dots(before: &[u8], bytes: &[u8]) -> bool {
+  DOTS.iter().any(|dots| match dots.len().checked_sub(bytes.len()) {
+    None | Some(0) => bytes.ends_with(dots),
+    Some(missing) => before.ends_with(&dots[..missing]) && *bytes == dots[missing..],
+  })
+}
+
 fn parts(whole: &str, shortest_line: usize) -> Vec<&str> {
   let whole = whole.trim();
   // A server repeats the key and not the `Bearer` before it, and of a key file maybe one line. Its first line,
@@ -289,6 +334,7 @@ fn written(form: &str) -> [String; 4] {
 pub struct Covered {
   hidden: Hidden,
   waiting: Vec<u8>,
+  last: Vec<u8>,
 }
 
 impl Covered {
@@ -296,13 +342,16 @@ impl Covered {
     Self {
       hidden,
       waiting: Vec::new(),
+      last: Vec::new(),
     }
   }
 
   pub fn add(&mut self, piece: &[u8]) -> Vec<u8> {
     self.waiting.extend_from_slice(piece);
-    let (covered, done) = self.hidden.cover(&self.waiting, false);
+    let (covered, done) = self.hidden.cover(&self.last, &self.waiting, false);
     let rest = self.waiting.split_off(done);
+    self.last.extend_from_slice(&self.waiting[done.saturating_sub(3)..]);
+    self.last.drain(..self.last.len().saturating_sub(3));
     let shown = std::mem::replace(&mut self.waiting, rest);
     covered.unwrap_or(shown)
   }
@@ -366,6 +415,7 @@ mod tests {
       TOKEN.replace('/', "\\/"),
       TOKEN.replace('/', "%2F"),
       format!("{one}\r\n{other}"),
+      format!("{one}  \r\n          {other}"),
       format!("{one}\x1b[31;1m{other}"),
     ] {
       assert_eq!(hidden.text(format!("<{said}>")), "<[hidden]>", "{said:?}");
@@ -381,10 +431,14 @@ mod tests {
     );
     assert_eq!(hidden.text("TOKEN made-up/To... x".into()), "TOKEN [hidden]... x");
     assert_eq!(in_pieces(&hidden, b"TOKEN made-up/To... x", 1), "TOKEN [hidden]... x");
-    assert_eq!(
-      hidden.text("made-up/Today, made-up...".into()),
-      "made-up/Today, made-up..."
-    );
+    assert_eq!(hidden.text("made-up/Today, mad...".into()), "made-up/Today, mad...");
+    for size in 1..40 {
+      let said = b"(refused: made-u...n.4711:String) Loading... n.4711 ...4711 ...en.4711";
+      let shown = "(refused: [hidden]...[hidden]:String) Loading... n.4711 ...4711 ...[hidden]";
+      assert_eq!(in_pieces(&hidden, said, size), shown, "{size}");
+    }
+    let mut covered = Covered::new(hidden.clone());
+    assert_eq!(covered.add(b"Loading..."), b"Loading...");
   }
 
   #[test]

@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Placement};
-use lurq::components::Row;
+use lurq::components::{Column, Row};
 use lurq::core::ElementRef;
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use lurq::ui::{MenuItem, Styled};
 
 use crate::clock::Clock;
@@ -13,6 +14,8 @@ use crate::i18n::Words;
 use crate::menu::{Handle, item, menu};
 use crate::rows::row;
 use crate::words::{Ago, in_one_line};
+
+const ALL: Dimension = Dimension::Pct(100.0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -98,10 +101,7 @@ impl Component for Secret {
       .placement(Placement::BottomEnd)
       .item(line(&secret, &words, "secrets.replace", "refresh-cw", Press::Replace))
       .item(line(&secret, &words, "common.remove", "trash-2", Press::Remove));
-    Row::new()
-      .width(lurq::node::dimension::Dimension::Pct(100.0))
-      .child(shown.control(options))
-      .child(menu)
+    Column::new().width(ALL).child(shown.control(options)).child(menu)
   }
 }
 

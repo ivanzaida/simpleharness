@@ -211,8 +211,8 @@ fn permission(about: &About) -> &'static str {
        same in another way."
     }
     Mode::Autopilot => {
-      "Nothing. Whatever you call runs at once, and nobody looks at it first. So do nothing that cannot be undone \
-       unless the task says so."
+      "Nothing, but for a command that names a secret of the user: for that they are asked. Whatever else you call runs at \
+       once, and nobody looks at it first. So do nothing that cannot be undone unless the task says so."
     }
   }
 }

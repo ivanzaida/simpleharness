@@ -23,7 +23,7 @@ use simpleharness_link::question::{Choice, Picked, PlanReply, ProposedPlan};
 use simpleharness_link::runner::RunnerError;
 use simpleharness_link::scripts::{Allows, FaultKind, NotNamed, ScriptEnded, ScriptNews};
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, NewSecret, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
 use simpleharness_link::turn::{
   Ended, Failure, FailureKind, Helped, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall,
@@ -860,6 +860,34 @@ async fn practice_runs_commands() {
   chatting.deny(question).await;
   assert_eq!(chatting.end().await, Ended::Done);
   assert!(chatting.answer_of("run_command").failed);
+}
+
+#[tokio::test]
+async fn practice_uses_a_secret_and_reads_nothing_of_it() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  chatting.say("secret").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let answer = chatting.answer_of("run_command");
+  assert!(
+    answer.failed && answer.text.contains("There is no secret"),
+    "{answer:?}"
+  );
+  let add = Change::AddSecret(NewSecret {
+    name: "FERRY_API_KEY".into(),
+    value: Typed::new("made-up-key"),
+    purpose: "timetables of the harbours".into(),
+    project: None,
+  });
+  chatting.screen.done(Ask::Change(add)).await;
+  let needs = chatting.say_and_allow("secret").await;
+  let [Need::Command { secrets, .. }] = &needs[..] else {
+    panic!("{needs:?}")
+  };
+  assert_eq!(secrets, &["FERRY_API_KEY"]);
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert!(chatting.answer_of("run_command").text.contains("The key is [hidden]"));
+  assert!(chatting.text().contains("I read only: The key is [hidden]"));
 }
 
 #[tokio::test]
@@ -1843,6 +1871,7 @@ async fn practice_has_skills_and_commands_to_pick() {
     ("build", false, false, false),
     ("changelog", false, false, false),
     ("endless", false, false, false),
+    ("publish", false, false, false),
     ("standup", false, false, false),
     ("tally", true, false, false),
   ];

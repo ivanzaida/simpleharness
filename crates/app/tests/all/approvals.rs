@@ -956,6 +956,10 @@ fn approvals_offer_what_the_runner_offers() {
       vec!["Allow this command in this chat"],
     ),
     (
+      vec![Offer::Secrets(vec![named("TOKEN")])],
+      vec!["Allow this secret in this chat TOKEN"],
+    ),
+    (
       vec![Offer::File(named("a.csv")), Offer::Folder(named(archive))],
       vec!["Allow this file in this chat", "Trust this folder ferry-archive"],
     ),

@@ -124,6 +124,12 @@ foreach ($route in $routes) {
 "Days without ferries: $storm"
 'Nothing was changed.'"#;
 
+#[cfg(not(windows))]
+const TELLS: &str = "echo \"The key is $FERRY_API_KEY\"";
+
+#[cfg(windows)]
+const TELLS: &str = "\"The key is $env:FERRY_API_KEY\"";
+
 /// Said only once they have run, for whoever gave the task goes by it.
 pub const ALL_PASS: &str = "All three tests pass.";
 
@@ -148,6 +154,15 @@ pub async fn long(scene: &mut Scene<'_>) {
   let run = json!({"command": LONG, "description": "Count the departures of a week"});
   if scene.try_to("run_command", run).await.is_some() {
     scene.say("That is all of them, without the day of the storm.").await;
+  }
+}
+
+pub async fn secret(scene: &mut Scene<'_>) {
+  scene.say("I use your secret, and try to read it.").await;
+  let run = json!({"command": TELLS, "description": "Print the secret", "secrets": ["FERRY_API_KEY"]});
+  if let Some(answer) = scene.try_to("run_command", run).await {
+    let line = answer.lines().last().unwrap_or_default().to_owned();
+    scene.say(&format!("The command had it, and I read only: {line}")).await;
   }
 }
 

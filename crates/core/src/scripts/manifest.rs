@@ -465,6 +465,29 @@ export default async function () {}
   }
 
   #[test]
+  fn script_manifest_names_secrets_and_what_each_is_for() {
+    let uses = "uses: { secrets: { GITHUB_TOKEN: \"publishes releases\", NPM_TOKEN: \"b\" } }";
+    let secrets = with(uses).unwrap().unwrap().uses.secrets;
+    let secrets: Vec<_> = secrets.iter().map(|secret| (&*secret.name, &*secret.purpose)).collect();
+    assert_eq!(secrets, [("GITHUB_TOKEN", "publishes releases"), ("NPM_TOKEN", "b")]);
+    for (secrets, why) in [
+      ("[\"TOKEN\"]", "`secrets` has to be an object"),
+      ("{ TOKEN: 1 }", "`TOKEN` has to be a text"),
+      ("{ TOKEN: \"\" }", "`TOKEN` has to say"),
+      ("{ TOKEN: \"a\\nb\" }", "`TOKEN` has to say"),
+      ("{ TOKEN: \"a\\u202eb\" }", "`TOKEN` has to say"),
+      ("{ \"A B\": \"a\" }", "A name has only letters"),
+      ("{ LD_PRELOAD: \"a\" }", "`LD_PRELOAD` cannot be a secret"),
+    ] {
+      let said = with(&format!("uses: {{ secrets: {secrets} }}")).unwrap_err();
+      assert!(said.contains(why), "{secrets}: {said}");
+    }
+    let many: String = (0..13).map(|number| format!("A{number}: \"a\",")).collect();
+    let said = with(&format!("uses: {{ secrets: {{ {many} }} }}")).unwrap_err();
+    assert!(said.contains("more than 12 entries"), "{said}");
+  }
+
+  #[test]
   fn script_manifest_says_for_which_version_it_is() {
     for newer in ["api: 2", "api: 2, uses: { anything: 1 }", "secret: { a: 1 }, api: 1.5"] {
       let read = read(&format!("export const manifest = {{ {newer} }};"));

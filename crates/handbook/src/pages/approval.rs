@@ -140,6 +140,19 @@ fn command(id: &'static str, command: &str) -> Asks {
   asks(id, [code("Run", command)], [this_command()])
 }
 
+fn with_a_secret(id: &'static str) -> Asks {
+  let release = Want {
+    below: Some("with the secret GITHUB_TOKEN".to_owned()),
+    ..code("Run", "gh release create v1.4.0 --generate-notes")
+  };
+  let secret = Offer {
+    detail: Some("GITHUB_TOKEN".to_owned()),
+    note: Some("For every command that names it. Other secrets still ask.".to_owned()),
+    ..offer("Allow this secret in this chat")
+  };
+  asks(id, [release], [secret])
+}
+
 fn explained(id: &'static str) -> Asks {
   let says = Explained {
     command: CHECKS.to_owned(),
@@ -283,7 +296,7 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     (
       "approval::Permissions",
       asks("script", [], [offer("Allow until it changes")]).with(|asks| {
-        use simpleharness_link::scripts::{Program, Want};
+        use simpleharness_link::scripts::{Program, Secret, Want};
         asks.agent = "/tidy";
         asks.asked_by = Some("/tidy from ferry-times");
         asks.permissions = Some(simpleharness_ui::approval::Permissions {
@@ -294,6 +307,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
               command: "node".into(),
               only: None,
             }),
+            Want::Secrets(vec![Secret {
+              name: "GITHUB_TOKEN".into(),
+              purpose: "publishes releases".into(),
+            }]),
             Want::TellAgent,
             Want::ReadChat,
           ],
@@ -304,6 +321,10 @@ fn kinds() -> Vec<(&'static str, Asks)> {
       }),
     ),
     ("A command", command("command", "cargo test --test csv_rows")),
+    (
+      "With a secret of the person, asked in every mode",
+      with_a_secret("secret"),
+    ),
     ("In several lines", command("lines", CHECKS)),
     (
       "What the agent says of it, under the pointer and with the focus",
