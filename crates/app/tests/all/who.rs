@@ -46,15 +46,33 @@ fn who_begins_a_new_chat_with_the_last_model_while_it_is_available() {
   });
   assert_eq!(chat.goes_with(), Some(last.clone()));
   chat.chosen.set(None);
-  chat.answers.set(Some(scene::deepseek_flash().into()));
   stage.change(|world| {
     world.settings.general.last = Some(last.clone());
     world.settings.accounts.retain(|account| account.id != CODEX);
   });
   stage.until("Codex is gone", || desk.known.settings().get().account(CODEX).is_none());
-  assert_eq!(chat.goes_with().unwrap().account, DEEPSEEK);
-  chat.answers.set(None);
   assert_eq!(chat.goes_with().unwrap().account, PERSONAL);
+}
+
+#[test]
+fn who_keeps_answering_in_an_open_chat_when_the_last_account_changes() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  desk.places.go(Place::Chat(CSV));
+  let chat = desk.known.shown().get_untracked();
+  stage.until("the chat has been read", || chat.is_known_who_answers());
+  let before = chat.goes_with().unwrap();
+  assert_eq!(before.account, CODEX);
+  stage.change(|world| {
+    world.settings.general.start_with_last = true;
+    world.settings.general.last = Some(goes(DEEPSEEK, Some("deepseek-flash"), None));
+    world.settings.general.mode = Mode::Autopilot;
+  });
+  stage.until("new chats start in Autopilot", || {
+    desk.known.settings().get().general.mode == Mode::Autopilot
+  });
+  assert_eq!(chat.goes_with(), Some(before));
+  assert_eq!(chat.mode(), Mode::Write);
 }
 
 #[test]

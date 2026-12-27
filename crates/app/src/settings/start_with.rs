@@ -209,7 +209,7 @@ impl StartWith {
       }
     };
     let last = item(&words.t("general.last"))
-      .icon("history")
+      .icon("clock")
       .checked(*chosen == Pick::Last);
     let last = match begins.named(begins.last.as_deref()) {
       Some(now) => last.named(&now.says(words)),

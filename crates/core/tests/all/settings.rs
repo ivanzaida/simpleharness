@@ -301,6 +301,17 @@ async fn settings_only_default_to_autopilot_when_no_mode_was_saved() {
   desk.again().await;
   assert_eq!(desk.settings.now().general.mode, Mode::Write);
   assert_eq!(desk.settings.now().general.theme, Theme::Light);
+
+  let folder = desk.path("app");
+  desk.change(Change::AddProject(folder.clone())).await;
+  desk
+    .sql(r#"UPDATE setting SET value = json_set(value, '$.mode', 'future') WHERE kind = 'project'"#)
+    .await;
+  for (mode, expected) in [(Mode::Autopilot, Mode::Write), (Mode::Read, Mode::Read)] {
+    desk.change(Change::Mode(mode)).await;
+    desk.again().await;
+    assert_eq!(desk.settings.now().beginning(&folder).mode, expected);
+  }
 }
 
 #[tokio::test]
