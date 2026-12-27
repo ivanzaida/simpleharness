@@ -495,7 +495,10 @@ impl Helpers {
   }
 
   pub(crate) async fn give(self: Arc<Self>, order: Order) -> Result<Answer, String> {
-    self.begin(order, CancellationToken::new()).await.map_err(|why| why.to_agent)
+    self
+      .begin(order, CancellationToken::new())
+      .await
+      .map_err(|why| why.to_agent)
   }
 
   /// If it is dropped, the helper is stopped with all that it has started, but for one that works in the background already.
@@ -518,7 +521,12 @@ impl Helpers {
   }
 
   /// The person lets it go on with the task that it had, or begin with it. Comes back once it does.
-  pub(crate) async fn give_again(self: Arc<Self>, number: u32, with: Option<With>, given_up: &CancellationToken) -> Result<(), Refusal> {
+  pub(crate) async fn give_again(
+    self: Arc<Self>,
+    number: u32,
+    with: Option<With>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     let refused = |told: Told| Refusal {
       kind: FailureKind::Other,
       told: told.whole(),
@@ -549,7 +557,10 @@ impl Helpers {
         read_only: None,
         role: None,
         role_file: None,
-        from: GivenBy::Person { with, after: helper.turn },
+        from: GivenBy::Person {
+          with,
+          after: helper.turn,
+        },
       }
     };
     let begun = self.begin(order, given_up.child_token()).await;
@@ -817,7 +828,9 @@ impl Helpers {
     };
     // Of two calls that let the same one go on, one is too late.
     helper.is_free(number)?;
-    if let GivenBy::Person { after, .. } = order.from && after != helper.turn {
+    if let GivenBy::Person { after, .. } = order.from
+      && after != helper.turn
+    {
       return Err(told!("helper.already_resumed", name = &helper.name).into());
     }
     helper.turn += 1;

@@ -558,7 +558,12 @@ impl Room {
     self.helpers.stop(helper).await;
   }
 
-  pub async fn go_on_helper(&self, helper: u32, with: Option<&With>, given_up: &CancellationToken) -> Result<(), Refusal> {
+  pub async fn go_on_helper(
+    &self,
+    helper: u32,
+    with: Option<&With>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     if let Some(with) = with {
       let by = begun(&self.kit.settings(), with)?;
       if self.helpers.agent_of(helper).is_some_and(|agent| agent != by.agent) {

@@ -3,12 +3,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use simpleharness_link::agent::Model;
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
-
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::{NotGiven, Order, Seat};
-use crate::agent::chat::Maker;
+use crate::agent::ModelDefault;
 
 impl Seat {
   pub(super) async fn choose(&mut self, order: &Order) -> Result<(), NotGiven> {
@@ -19,17 +18,16 @@ impl Seat {
       effort.clone_from(&self.effort);
     }
     let validate = model.is_some() || effort.is_some() || (order.helper.is_some() && self.model.is_some());
-    let kind = self.listing.as_ref().map(|list| &list.kind);
-    if self.model.is_none()
-      && model.is_none()
-      && let Some(AgentKind::Api { address, .. }) = kind
-    {
-      self.model = Maker::at(address.as_str()).default_model().map(String::from);
-      if self.model.is_none() && validate {
-        return Err(told!("chat_api.no_default_model", name = &order.agent).into());
+    let mut from_list = None;
+    if self.model.is_none() && model.is_none() {
+      match ModelDefault::of(self.listing.as_ref().map(|list| &list.kind)) {
+        Ok(ModelDefault::Known(id)) => self.model = Some(id.into()),
+        Ok(ModelDefault::Listed(find)) => from_list = Some(find),
+        Err(why) if validate => return Err(why.into()),
+        Err(_) => return Ok(()),
       }
     }
-    if !validate && (self.model.is_some() || matches!(kind, Some(AgentKind::Api { .. }))) {
+    if !validate && from_list.is_none() {
       return Ok(());
     }
     let choices = match self.models().await {
@@ -37,12 +35,8 @@ impl Seat {
       Err(_) if !validate => return Ok(()),
       Err(why) => return Err(why.into()),
     };
-    if self.model.is_none() && model.is_none() {
-      let default = match kind {
-        Some(AgentKind::ClaudeCode { .. }) => choices.models.iter().find(|own| own.id == "default"),
-        _ => choices.models.first(),
-      };
-      self.model = default.map(|own| own.id.clone());
+    if let Some(find) = from_list {
+      self.model = find(&choices.models).map(|own| own.id.clone());
     }
     if validate {
       choices.select(self, &order.agent, model, effort.as_deref())?;

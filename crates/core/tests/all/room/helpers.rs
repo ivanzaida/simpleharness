@@ -380,6 +380,44 @@ async fn helper_keeps_the_default_it_started_with_when_the_settings_change() {
 }
 
 #[tokio::test]
+async fn helper_uses_the_providers_default_even_when_it_is_not_first_in_the_list() {
+  let office = Office::new(&[]).await;
+  let api = NewAccount {
+    name: "Main".into(),
+    agent: simpleharness_link::settings::deepseek(),
+    key: Some(Typed::new("a-key")),
+    model: None,
+    effort: None,
+  };
+  let account = office
+    .parts
+    .settings
+    .change(Change::AddAccount(api))
+    .await
+    .unwrap()
+    .unwrap();
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(
+    CLAUDE,
+    vec![model("opus", "Opus", &[]), model("default", "Default", &[])],
+  );
+  office.cast.lists(&account, vec![model("other", "Other", &[])]);
+  office.cast.plays(CLAUDE, says("claude", "Done."));
+  office.cast.plays(&account, says("api", "Done."));
+  office.cast.plays(
+    CODEX,
+    hands_out(vec![
+      gives("Claude Code", "one", json!({})),
+      gives("DeepSeek", "two", json!({})),
+    ]),
+  );
+  say(&room, "Review.", CODEX).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, CLAUDE)[0].model.as_deref(), Some("default"));
+  assert_eq!(given_to(&office, &account)[0].model.as_deref(), Some("deepseek-flash"));
+}
+
+#[tokio::test]
 async fn helper_can_no_longer_use_a_model_that_has_gone_from_the_account() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
@@ -926,14 +964,22 @@ async fn helper_go_on_refuses_a_missing_model_or_effort_before_another_turn() {
   until(|| given_to(&office, CODEX).len() == 1).await;
   in_time(room.stop_helper(1)).await;
   office.cast.lists(CODEX, vec![model("b", "B", &["high"])]);
-  let why = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err().told;
+  let why = room
+    .go_on_helper(1, None, &CancellationToken::new())
+    .await
+    .unwrap_err()
+    .told;
   assert_eq!(why.key, "helper.no_model");
   assert!(
     why.sentence.contains("`a`") && why.sentence.contains("Available models: b"),
     "{why:?}"
   );
   office.cast.lists(CODEX, vec![model("a", "A", &["low"])]);
-  let why = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err().told;
+  let why = room
+    .go_on_helper(1, None, &CancellationToken::new())
+    .await
+    .unwrap_err()
+    .told;
   assert_eq!(why.key, "helper.no_effort");
   assert!(
     why.sentence.contains("`high`") && why.sentence.contains("Available efforts: low"),
@@ -1163,7 +1209,10 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
   };
   let settings = office.parts.settings.change(Change::AddAccount(other)).await;
   let other = settings.unwrap().unwrap();
-  let of_another = room.go_on_helper(1, Some(&with(CLAUDE)), &CancellationToken::new()).await.unwrap_err();
+  let of_another = room
+    .go_on_helper(1, Some(&with(CLAUDE)), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert!(
     of_another.told.sentence.contains("take an account of its own agent"),
     "{of_another:?}"
@@ -1171,7 +1220,10 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
   office.cast.lists(&other, vec![model("small", "Small", &[])]);
   office.cast.plays(&other, says("h2", "It is imported."));
   office.cast.plays(CLAUDE, says("c", "Good."));
-  room.go_on_helper(1, Some(&with(&other)), &CancellationToken::new()).await.unwrap();
+  room
+    .go_on_helper(1, Some(&with(&other)), &CancellationToken::new())
+    .await
+    .unwrap();
   let told = of_helpers(&screen.done().await);
   assert_eq!(
     (told[0].ended.clone(), &*told[0].said, &*told[0].by.account),

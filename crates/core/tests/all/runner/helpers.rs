@@ -171,12 +171,32 @@ async fn stopped_api_helper(set: &mut Set, cast: &Cast) -> (ChatId, String, Ask)
   set.one.done(Ask::Stop(chat)).await;
   set.one.until(|one| !ends_of_helpers(&one.open[&chat]).is_empty()).await;
   assert_eq!(ends_of_helpers(&set.one.open[&chat]), [Ended::Stopped]);
-  (chat, account, Ask::GoOnHelper { chat, helper: 1, with: None })
+  (
+    chat,
+    account,
+    Ask::GoOnHelper {
+      chat,
+      helper: 1,
+      with: None,
+    },
+  )
 }
 
 async fn helper_beginnings(near: &Near, chat: ChatId) -> usize {
   let screen = late(near, chat).await;
-  screen.open[&chat].entries.iter().filter(|entry| matches!(entry.what, What::Helped(Helped { what: HelperNews::Begun { .. }, .. }))).count()
+  screen.open[&chat]
+    .entries
+    .iter()
+    .filter(|entry| {
+      matches!(
+        entry.what,
+        What::Helped(Helped {
+          what: HelperNews::Begun { .. },
+          ..
+        })
+      )
+    })
+    .count()
 }
 
 #[test]

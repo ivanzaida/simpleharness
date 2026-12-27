@@ -203,7 +203,17 @@ impl Agent for Player {
         asks.send(()).unwrap();
         let _ = released.await;
       }
-      Ok(self.cast.0.lock().unwrap().models.get(&self.account).cloned().unwrap_or_default())
+      Ok(
+        self
+          .cast
+          .0
+          .lock()
+          .unwrap()
+          .models
+          .get(&self.account)
+          .cloned()
+          .unwrap_or_default(),
+      )
     })
   }
 
