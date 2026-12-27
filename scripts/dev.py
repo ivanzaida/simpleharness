@@ -51,6 +51,7 @@ SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
 CORE_TESTS = "crates/core/tests/all/main.rs"
+TIMED_TEST = "conversation::long::conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_once"
 WAITING_TESTS = {CORE_TESTS: "", "crates/app/tests/all/main.rs": "whole::"}
 AGENT_TESTS = {
     "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
@@ -381,12 +382,18 @@ class Tests:
         return self.is_stuck or not self.running or self.running.returncode != 0 or not any(line.startswith("test result: ok") for line in self.said)
 
 
-def tests_of(built, filters, env, agent=None):
+def tests_of(built, filters, env, agent=None, ci=False):
     name = Path(built["target"]["src_path"]).relative_to(ROOT).as_posix()
     if agent:
         if name != CORE_TESTS:
             return []
         filters = ["--ignored", "--test-threads=2", *AGENT_TESTS[agent]]
+    if ci and name == CORE_TESTS:
+        # Measure the cost of copying the database without other tests writing to the runner's disk.
+        return [
+            Tests(name, built, ["--exact", TIMED_TEST], env, waits=False),
+            Tests(name, built, ["--skip", TIMED_TEST], env, waits=True),
+        ]
     waiting = WAITING_TESTS.get(name)
     if filters or not waiting:
         return [Tests(name, built, filters, env, waits=waiting == "")]
@@ -512,10 +519,13 @@ def test(*filters, variables=None):
         # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
-        programs = [each for one in made for each in tests_of(one, filters, env, agent) if each.may_have_one()]
+        programs = [each for one in made for each in tests_of(one, filters, env, agent, ci) if each.may_have_one()]
         if ci:
             for_github(programs)
-        run_tests(programs)
+            for each in programs:
+                if each.filters == ["--exact", TIMED_TEST]:
+                    run_tests([each])
+        run_tests([each for each in programs if not each.is_over])
         if ci:
             report_skipped(programs)
         failed = [each for each in programs if each.failed()]

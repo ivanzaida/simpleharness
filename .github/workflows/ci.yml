@@ -48,6 +48,9 @@ jobs:
       # long-running and paid tests. Only the local-model groups run separately.
       - run: python scripts/dev.py test --ci
         if: "!cancelled() && steps.fetch.outcome == 'success'"
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: >-
           !cancelled() && steps.fetch.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' &&

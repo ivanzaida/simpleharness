@@ -22,9 +22,12 @@ class Github(unittest.TestCase):
             })
 
         def run(programs):
+            if any(dev.TIMED_TEST in program.filters and "--exact" in program.filters for program in programs):
+                self.assertEqual(len(programs), 1)
             for program in programs:
                 program.running = mock.Mock(returncode=0)
-                if program.name == dev.CORE_TESTS:
+                program.is_over = True
+                if program.name == dev.CORE_TESTS and "--exact" not in program.filters:
                     program.said.extend(ignored)
                 program.said.append("test result: ok. 1 passed")
 
@@ -41,7 +44,7 @@ class Github(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
             dev.test(*args)
-        return runner.call_args.args[0], output.getvalue().splitlines()
+        return [program for call in runner.call_args_list for program in call.args[0]], output.getvalue().splitlines()
 
     def test_only_ci_excludes_capture_from_both_parts_of_the_app(self):
         sources = ("crates/app/tests/all/main.rs", "crates/core/src/lib.rs")
@@ -95,7 +98,9 @@ class Github(unittest.TestCase):
             "test changes::live_changes_of_codex_name_its_steps ... ignored, runs the installed Codex",
             "test claude_code::search::live_claude_code_search ... ignored, runs the installed Claude Code",
         ])
-        self.assertEqual([program.filters for program in programs], [(), ()])
+        self.assertEqual([program.filters for program in programs], [
+            ["--exact", dev.TIMED_TEST], ["--skip", dev.TIMED_TEST], (),
+        ])
         self.assertEqual([line for line in output if line.startswith("test: skipped")], [
             "test: skipped chat::live_deepseek: needs a key",
             "test: skipped web::read: needs a browser",
