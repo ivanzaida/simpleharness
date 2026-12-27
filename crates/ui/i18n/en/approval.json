@@ -1,5 +1,6 @@
 {
   "allow": "Allow",
+  "allow_in_chat": "Allow in this chat",
   "allow_once": "Allow once",
   "asks": "{{who}} asks you to allow this",
   "deny": "Deny",

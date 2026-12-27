@@ -11,7 +11,7 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element, Style};
 use lurq::ui::{Button, ButtonSize, Styled};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::tools::{BUILT_IN, BuiltIn};
+use simpleharness_link::tools::BuiltIn;
 use simpleharness_link::visible::written_out;
 
 use crate::accounts::{NAMES_BEGIN, Said, lined, refusal};
@@ -425,15 +425,15 @@ pub fn card<Line: Into<Element>>(words: &Words, servers: impl IntoIterator<Item 
     .child(Text::new(&empty).variant(Type::Label.wrapped()).color(Shade::Soft))
 }
 
-pub fn built_in_tools(words: &Words) -> Column {
-  let many = words.t_count("servers.built_in_tools", BUILT_IN.len());
+pub fn built_in_tools(words: &Words, tools: &[BuiltIn]) -> Column {
+  let many = words.t_count("servers.built_in_tools", tools.len());
   let heading = Row::new()
     .width(ALL)
     .spacing(Space::Sm)
     .align_items(Alignment::Center)
     .child(Text::new(&words.t("servers.built_in")).variant(Type::Strong).flex(1.0))
     .child(Text::new(&many).variant(Type::Label).color(Shade::Soft).nowrap());
-  let groups = BUILT_IN.chunk_by(|one, next| one.asks_up_to == next.asks_up_to);
+  let groups = tools.chunk_by(|one, next| one.asks_up_to == next.asks_up_to);
   let note = words.t("servers.what_asks");
   Column::new()
     .width(ALL)

@@ -18,6 +18,7 @@ const LONGEST_TITLE: usize = 200;
 pub struct Failure {
   pub at: Option<u32>,
   pub why: String,
+  pub refusal: Option<u32>,
 }
 
 #[derive(Default)]
@@ -140,6 +141,7 @@ impl Session {
     let failure = self.judged(failure, false);
     let mut parts = Vec::new();
     let failed = failure.is_some();
+    let refusal = failure.as_ref().and_then(|failure| failure.refusal);
     parts.extend(failure.map(|failure| self.failed(failure)));
     let shown = &self.shown;
     if !shown.text.is_empty() {
@@ -180,6 +182,7 @@ impl Session {
       text: parts.join("\n\n"),
       pictures: pictures.map(|&at| self.shown.taken[at].picture.image.clone()).collect(),
       failed,
+      refusal,
       by_esc: self.stopped == Some(Why::Esc),
       memory,
     }
@@ -195,12 +198,13 @@ impl Session {
     }
     let Some(why) = self.stopped else { return failure };
     Some(Failure {
+      refusal: None,
       at: failure.and_then(|failure| failure.at),
       why: why.to_string(),
     })
   }
 
-  fn failed(&self, Failure { at, why }: Failure) -> String {
+  fn failed(&self, Failure { at, why, .. }: Failure) -> String {
     let mut said = match at {
       Some(at) => format!("Failed in {} {at}: {why}", self.counts_in),
       None => format!("Failed: {why}"),

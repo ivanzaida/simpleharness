@@ -26,7 +26,7 @@ pub(crate) mod timing;
 mod window;
 
 pub use call::{Allowed, Call};
-pub use messages::{Did, End, News, Order, Run, Wish, Work};
+pub use messages::{Did, End, News, Order, Refused, Run, Wish, Work};
 pub use serve::{Play, serve, serve_with};
 pub use stop::{Stop, Why};
 
@@ -34,6 +34,8 @@ pub use stop::{Stop, Why};
 pub enum Trouble {
   #[error("{0}")]
   Refused(String),
+  #[error("{why}")]
+  Denied { why: String, decision: u32 },
   #[error("The window is closed.")]
   Closed,
   #[error("The window has changed in that place since you looked at it. Look again.")]
@@ -50,6 +52,15 @@ pub enum Trouble {
   /// A script that catches it ends all the same.
   #[error("{0}")]
   Stopped(Why),
+}
+
+impl Trouble {
+  fn refusal(&self) -> Option<u32> {
+    match self {
+      Self::Denied { decision, .. } => Some(*decision),
+      _ => None,
+    }
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

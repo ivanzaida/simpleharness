@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use super::Computer;
 use super::permit::Permit;
 use crate::conversation::Programs;
-use crate::hands::{Did, End, News, Order, Run, Way, Work};
+use crate::hands::{Did, End, News, Order, Refused, Run, Way, Work};
 use crate::process::{Exit, Running};
 use crate::question::Who;
 use crate::tools::approval::on_one_line;
@@ -322,6 +322,11 @@ impl Chat {
       memory.push((who, new));
     }
     let mut text = from_outside(FROM, &end.text)?;
+    if end.failed
+      && let Some(decision) = end.refusal
+    {
+      permit.ended_by(decision);
+    }
     for refusal in permit.refusals() {
       text += &format!("\n\n{refusal}");
     }
@@ -346,10 +351,10 @@ impl Chat {
 
 struct Waits<'a> {
   left: Duration,
-  answer: BoxFuture<'a, Result<(), String>>,
+  answer: BoxFuture<'a, Result<(), Refused>>,
 }
 
-async fn answer_to(waits: &mut Option<Waits<'_>>) -> Result<(), String> {
+async fn answer_to(waits: &mut Option<Waits<'_>>) -> Result<(), Refused> {
   match waits {
     Some(waits) => (&mut waits.answer).await,
     None => pending().await,

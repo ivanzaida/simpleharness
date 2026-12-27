@@ -5,7 +5,7 @@ use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::settings::{Change, Notify, Theme};
-use simpleharness_ui::controls::menu_button;
+use simpleharness_ui::controls::{menu_button, switch};
 use simpleharness_ui::dialog;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
@@ -46,6 +46,7 @@ impl Component for GeneralPage {
       .child(ctx.mount::<Modes>(()))
       .child(ctx.mount::<Notifications>(()))
       .child(ctx.mount::<SearchWith>(()))
+      .child(ctx.mount::<Programs>(()))
       .child(ctx.mount::<Look>(()))
       .child(ctx.mount_keyed::<super::scripts::Scripts>("personal-commands", None))
   }
@@ -172,6 +173,47 @@ impl Component for Notifications {
     let title = words.t("general.notify");
     let row = setting(&title, &words.t("general.notify_says"), with_menu(&title, button, menu));
     section(&words.t("general.notifications"), None, settings([row])).with_children(self.choice.refused(&words))
+  }
+}
+
+struct Programs {
+  desk: Desk,
+  is_on: Memo<bool>,
+  turns: Choice<bool>,
+}
+
+impl Component for Programs {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let desk = Desk::of(ctx);
+    let settings = desk.known.settings().clone();
+    Self {
+      is_on: ctx.memo(move || settings.with(|settings| settings.general.programs)),
+      turns: Choice::of(&desk, "programs"),
+      desk,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let words = Words::of(ctx);
+    let name = words.t("general.programs.name");
+    let turn = {
+      let turns = self.turns.clone();
+      let control = self.desk.keys.presses().control("programs");
+      switch(&name)
+        .id("programs")
+        .on(self.turns.or(self.is_on.get()))
+        .on_change(move |is_on| {
+          if control.hears() {
+            turns.choose(is_on, Change::Programs(is_on), move |settings| {
+              settings.general.programs == is_on
+            });
+          }
+        })
+    };
+    let row = setting(&name, &words.t("general.programs.note"), turn);
+    section(&words.t("general.programs.title"), None, settings([row])).with_children(self.turns.refused(&words))
   }
 }
 

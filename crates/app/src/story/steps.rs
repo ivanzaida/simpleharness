@@ -1,4 +1,5 @@
 pub mod explored;
+pub mod programs;
 mod ran;
 mod scheduled;
 pub mod tested;
@@ -19,6 +20,7 @@ use crate::place::Pane;
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
+use crate::story::steps::programs::Programs;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, text};
@@ -41,6 +43,7 @@ pub struct Call {
   pub task: Option<Task>,
   pub aims: Option<Word>,
   pub back: Option<(u64, Back)>,
+  pub programs: Programs,
   ran: Option<Ran>,
 }
 
@@ -105,6 +108,7 @@ impl Call {
       task: None,
       aims: None,
       back: None,
+      programs: Programs::default(),
       ran: None,
     }
   }
@@ -201,6 +205,9 @@ impl Call {
   }
 
   fn step(&self, stands: Stands) -> Step {
+    if !self.programs.is_empty() {
+      return self.programs.step(self.opens(stands.state), stands);
+    }
     let Stands {
       state,
       mut result,
@@ -222,7 +229,7 @@ impl Call {
       did: did(self, form, is_done),
       lines,
       result,
-      opens: if form == Form::Wants {
+      opens: if form == Form::Wants && !self.is("computer") {
         Opens::Nothing
       } else {
         self.opens(state)
@@ -234,8 +241,15 @@ impl Call {
   fn stands(&self, over: Option<&Ended>) -> Stands {
     // Once it has its answer, how its turn ends says nothing of it any more.
     let over = over.filter(|_| self.back.is_none());
+    if self.is("computer") && self.permit.is_withdrawn && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed)
+    {
+      return Stands {
+        form: Form::Wants,
+        ..Stands::stopped(None, over)
+      };
+    }
     // A script has done something before it asks, and can go on after a no.
-    let asks_on_its_way = self.is("browser");
+    let asks_on_its_way = self.is("browser") || self.is("computer");
     if self.permit.is_denied && !asks_on_its_way {
       return Stands {
         state: State::Done { after: None },
@@ -267,7 +281,7 @@ impl Call {
     match (&self.back, over) {
       (Some((at, back)), _) => {
         let after = self.takes_time().then(|| at.saturating_sub(since));
-        if back.answer.failed && self.permit.is_denied {
+        if back.answer.failed && self.permit.is_denied && self.programs.is_empty() {
           Stands {
             result: vec![Outcome::Denied],
             ..Stands::failed(after)
@@ -373,7 +387,7 @@ impl Call {
         let helper = self.handed.as_ref().map(|handed| handed.helper);
         Opens::Pane(Pane::Helpers { helper })
       }
-      ("browser", _) => {
+      ("browser" | "computer", _) => {
         let pictures = self.back.as_ref().map(|(_, back)| back.pictures.clone());
         Opens::Used {
           script: text(&self.arguments, "code").unwrap_or_default().into(),
@@ -383,6 +397,7 @@ impl Call {
             call: asked.call,
             words: asked.words.as_str().into(),
           }),
+          is_computer: self.is("computer"),
         }
       }
       (_, State::Failed { .. }) => sent(),

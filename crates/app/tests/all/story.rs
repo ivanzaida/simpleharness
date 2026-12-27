@@ -11,13 +11,14 @@ use simpleharness::story::{
   self, Answers, Became, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says,
   Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
-use simpleharness_link::approval::{Approval, Decision, Need, Offer};
+use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
+use simpleharness_link::tools::{Became as ProgramBecame, Refusal};
 use simpleharness_link::turn::{
   Ended, Failure, FailureKind, Helped, HelperNews, Step, SumsUp, ToolAnswer, ToolCall, Usage,
 };
@@ -2512,6 +2513,7 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
       })
       .collect(),
     asks: None,
+    is_computer: false,
   };
   let mut chat = begun();
   chat.calls("a", "browser", json!({"code": code}));
@@ -2562,6 +2564,298 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
   );
   let back = ToolAnswer::failed(format!("{shown}\n\n{ended}"));
   assert_eq!(step.opens, opens(Some(back), &[]));
+}
+
+#[test]
+fn story_late_codex_call_with_another_id_does_not_make_the_program_look_stopped() {
+  let mut chat = begun();
+  chat.program("7", "Paint", ProgramBecame::Used);
+  chat.calls("item_1", "computer", json!({"code": "draw()"}));
+  chat.wait(2);
+  chat.gives("item_1", "Done");
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Used Paint", "Used `computer` (2 s)"]);
+  let told = told(&chat);
+  assert_eq!(step_of(&told.lines[2]).opens, Opens::Nothing);
+  assert!(
+    matches!(&step_of(&told.lines[3]).opens, Opens::Used { script, back: Some(back), .. }
+    if &**script == "draw()" && back.text == "Done")
+  );
+}
+
+#[test]
+fn story_early_programs_stay_in_their_turn_even_when_stop_cuts_off_the_call() {
+  let mut chat = begun();
+  chat.calls("call-1", "computer", json!({"code": "draw()"}));
+  chat.program("call-1", "Paint", ProgramBecame::Used);
+  chat.wait(2);
+  chat.gives("call-1", "Done");
+  chat.ends(Ended::Done);
+  chat.said("Another");
+  chat.begins(&codex());
+  chat.program("call-1", "Parcel List", ProgramBecame::Used);
+  chat.program("call-1", "Explorer", ProgramBecame::Denied);
+  let mut stopped = chat.clone();
+  stopped.ends(Ended::Stopped);
+  let rows = |chat: &Conversation| {
+    lines(chat)
+      .into_iter()
+      .filter(|line| line.contains("Paint") || line.contains("Parcel List"))
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(
+    rows(&stopped),
+    [
+      "Used Paint (2 s)",
+      "stopped: Used Parcel List (stopped, Explorer denied)"
+    ]
+  );
+  chat.calls("call-1", "computer", json!({"code": "list()"}));
+  assert_eq!(
+    rows(&chat),
+    ["Used Paint (2 s)", "running: Using Parcel List (Explorer denied)"]
+  );
+  chat.ends(Ended::Stopped);
+  assert_eq!(rows(&chat), rows(&stopped));
+}
+
+#[test]
+fn story_a_refusal_and_the_later_failure_of_the_script_are_both_visible() {
+  let mut chat = begun();
+  let code = r#"try { computer.open("Mail") } catch {} while (true) {}"#;
+  chat.calls("a", "computer", json!({"code": code, "timeout": 5}));
+  chat.program("a", "Mail", ProgramBecame::Denied);
+  let refused = "The user said no to this call: Leave it alone.";
+  let answer = |error: &str| {
+    let inside = format!("Failed in line 1: {error} Nothing was done before that.");
+    format!(
+      "{}
+
+{refused}",
+      framed("the programs on this PC", &inside)
+    )
+  };
+  let mut simple = chat.clone();
+  simple.program("a", "Mail", ProgramBecame::EndedBy(Refusal::User));
+  simple.fails("a", &answer(refused));
+  assert_eq!(after_the_byline(&simple), ["Use Mail (denied)"]);
+  let mut export = chat.clone();
+  export.wait(3);
+  export.fails("a", &answer("Permission denied. Export failed."));
+  assert_eq!(after_the_byline(&export), ["failed: Use Mail (denied, failed, 3 s)"]);
+  chat.wait(5);
+  chat.fails("a", &answer("The time for this call was over before it was done."));
+  assert_eq!(after_the_byline(&chat), ["failed: Use Mail (denied, failed, 5 s)"]);
+
+  let mut forbidden = begun();
+  forbidden.calls(
+    "b",
+    "computer",
+    json!({"code": "try { computer.open('Terminal') } catch {} missing()"}),
+  );
+  forbidden.program("b", "Terminal", ProgramBecame::NeverAllowed);
+  forbidden.wait(2);
+  forbidden.fails("b", "Failed in line 1: ReferenceError: missing is not defined.");
+  assert_eq!(
+    after_the_byline(&forbidden),
+    ["failed: Use Terminal (not allowed for agents, failed, 2 s)"]
+  );
+}
+
+#[test]
+fn story_a_rule_refusal_uses_the_display_name_even_when_the_error_keeps_the_spacing() {
+  let mut chat = begun();
+  chat.calls("a", "computer", json!({"code": "computer.open('My  Terminal')"}));
+  chat.program("a", "My Terminal", ProgramBecame::NeverAllowed);
+  chat.program("a", "My Terminal", ProgramBecame::EndedBy(Refusal::Rule));
+  chat.fails("a", &framed("the programs on this PC", "Failed in line 1: My  Terminal is a terminal, and none can be used from here. Commands have a tool of their own, `run_command`. Nothing was done before that."));
+  assert_eq!(after_the_byline(&chat), ["Use My Terminal (not allowed for agents)"]);
+}
+
+#[test]
+fn story_denied_mouse_and_keyboard_stays_separate_from_the_program_that_was_allowed() {
+  let mut chat = begun();
+  let code = "computer.open('Parcel List').window().press(mark)";
+  let given = call("a", "computer", json!({"code": code}));
+  let ask = |chat: &mut Conversation, need| {
+    let approval = Approval {
+      call: given.clone(),
+      needs: vec![need],
+      changes: Vec::new(),
+      offers: Vec::new(),
+    };
+    chat.asks(who("Codex"), Question::Approval(approval))
+  };
+  let input = Need::MouseAndKeyboard {
+    script: Part::Whole(code.to_owned()),
+  };
+  let deny = Reply::Decision(Decision::Deny { why: None });
+  let mut early = chat.clone();
+  let question = ask(&mut early, input.clone());
+  early.answered(question, deny.clone());
+  early.step(Step::ToolCall(given.clone()));
+  early.gives("a", "Caught");
+  assert_eq!(after_the_byline(&early), ["Use your mouse and keyboard (denied)"]);
+
+  chat.step(Step::ToolCall(given.clone()));
+  let question = ask(
+    &mut chat,
+    Need::App {
+      name: "Parcel List".to_owned(),
+      maker: None,
+      file: "parcel.exe".to_owned(),
+      far_reaching: None,
+      script: Part::Whole(code.to_owned()),
+    },
+  );
+  chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  let log_error = framed(
+    "the programs on this PC",
+    "Failed in line 1: The tool log cannot be written.",
+  );
+  let mut failed = chat.clone();
+  failed.fails("a", &log_error);
+  let shown = last_step(&failed);
+  assert!(matches!(shown.state, State::Failed { .. }));
+  assert_eq!(shown.result(words()).as_deref(), Some("failed"));
+  chat.program("a", "Parcel List", ProgramBecame::Used);
+  chat.wait(2);
+  let question = ask(&mut chat, input);
+  assert!(after_the_byline(&chat).is_empty());
+  let mut allowed = chat.clone();
+  allowed.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  assert_eq!(after_the_byline(&allowed), ["running: Using Parcel List"]);
+  allowed.wait(3);
+  allowed.fails("a", &log_error);
+  assert_eq!(after_the_byline(&allowed), ["failed: Used Parcel List (failed, 3 s)"]);
+  chat.answered(question, deny);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["running: Using Parcel List (mouse and keyboard denied)"]
+  );
+  let mut continued = chat.clone();
+  continued.gives("a", "Caught");
+  assert_eq!(
+    after_the_byline(&continued),
+    ["Used Parcel List (mouse and keyboard denied, 2 s)"]
+  );
+  chat.program("a", "", ProgramBecame::EndedBy(Refusal::MouseAndKeyboard));
+  chat.fails(
+    "a",
+    "Failed in line 1: The user said no to this call. Nothing was done before that.",
+  );
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Used Parcel List (mouse and keyboard denied, 2 s)"]
+  );
+}
+
+#[test]
+fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used() {
+  let code = "const win = computer.open(\"Parcel List\").window();\nshow(win.look());";
+  let mut before = begun();
+  before.program("a", "Parcel List", ProgramBecame::Used);
+  before.calls("a", "computer", json!({"code": code}));
+  assert_eq!(after_the_byline(&before), ["running: Using Parcel List"]);
+
+  let mut with_helper = begun();
+  hands(&mut with_helper, 1, "d", "docs");
+  with_helper.calls("d", "delegate", json!({"agent": "DeepSeek", "task": "Do it"}));
+  with_helper.as_helper(1, |chat| {
+    chat.calls("h", "computer", json!({"code": code}));
+    chat.program("h", "Parcel List", ProgramBecame::Used);
+  });
+  let lines = read(&told(&with_helper).helpers[0].lines);
+  assert!(lines.iter().any(|line| line.contains("Using Parcel List")), "{lines:?}");
+
+  let mut chat = begun();
+  chat.calls("a", "computer", json!({"code": code}));
+  assert_eq!(after_the_byline(&chat), ["running: Using `computer`"]);
+
+  chat.program("a", "Parcel List", ProgramBecame::Used);
+  assert_eq!(after_the_byline(&chat), ["running: Using Parcel List"]);
+  chat.program("a", "Paint", ProgramBecame::Used);
+  chat.program("a", "Paint", ProgramBecame::Used);
+  assert_eq!(after_the_byline(&chat), ["running: Using Parcel List, Paint"]);
+
+  chat.wait(4);
+  let shown = "{\"changed\": true}";
+  let from = "the programs on this PC, with what this tool says about them,";
+  let answer = framed(from, shown);
+  chat.step(Step::ToolResult {
+    id: "a".to_owned(),
+    answer: ToolAnswer {
+      images: vec![picture()],
+      ..ToolAnswer::ok(answer)
+    },
+  });
+  let step = last_step(&chat);
+  assert_eq!(step_says(&step), "Used Parcel List, Paint (4 s)");
+  let Opens::Used {
+    script,
+    back,
+    pictures,
+    is_computer,
+    ..
+  } = &step.opens
+  else {
+    panic!("{:?}", step.opens);
+  };
+  assert_eq!(&**script, code);
+  assert_eq!(back.as_ref().unwrap().text, shown);
+  assert_eq!(pictures.len(), 1);
+  assert!(is_computer);
+
+  let mut denied = begun();
+  denied.calls("a", "computer", json!({"code": code}));
+  denied.program("a", "Explorer", ProgramBecame::Denied);
+  assert_eq!(after_the_byline(&denied), ["running: Use Explorer (denied)"]);
+  let mut continued = denied.clone();
+  continued.program("a", "Paint", ProgramBecame::Used);
+  assert_eq!(after_the_byline(&continued), ["running: Using Paint (Explorer denied)"]);
+  continued.ends(Ended::Stopped);
+  assert_eq!(
+    after_the_byline(&continued)[0],
+    "stopped: Used Paint (stopped, Explorer denied)"
+  );
+
+  let mut stopped = denied.clone();
+  stopped.ends(Ended::Stopped);
+  assert_eq!(after_the_byline(&stopped)[0], "stopped: Use Explorer (denied, stopped)");
+  denied.program("a", "Explorer", ProgramBecame::EndedBy(Refusal::User));
+  denied.fails("a", "Permission denied.");
+  let shown = last_step(&denied);
+  assert_eq!(step_says(&shown), "Use Explorer (denied)");
+  assert_eq!(shown.state, State::Done { after: None });
+  assert!(matches!(shown.opens, Opens::Used { .. }), "its script can be opened");
+
+  let mut never = begun();
+  never.calls("a", "computer", json!({"code": code}));
+  never.program("a", "1Password", ProgramBecame::NeverAllowed);
+  never.program("a", "1Password", ProgramBecame::EndedBy(Refusal::Rule));
+  never.fails("a", "1Password cannot be used.");
+  let shown = last_step(&never);
+  assert_eq!(step_says(&shown), "Use 1Password (not allowed for agents)");
+  assert_eq!(shown.state, State::Done { after: None });
+
+  let mut both = begun();
+  both.calls("a", "computer", json!({"code": code}));
+  both.program("a", "Parcel List", ProgramBecame::Used);
+  both.program("a", "Explorer", ProgramBecame::Denied);
+  both.program("a", "1Password", ProgramBecame::NeverAllowed);
+  both.wait(3);
+  both.gives("a", "");
+  let shown = last_step(&both);
+  assert_eq!(
+    step_says(&shown),
+    "Used Parcel List (Explorer denied, 1Password not allowed for agents, 3 s)"
+  );
+
+  let mut stopped = begun();
+  stopped.calls("a", "computer", json!({"code": code}));
+  stopped.program("a", "Parcel List", ProgramBecame::Used);
+  stopped.ends(Ended::Stopped);
+  assert_eq!(after_the_byline(&stopped)[0], "stopped: Used Parcel List (stopped)");
 }
 
 #[test]

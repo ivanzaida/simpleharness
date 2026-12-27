@@ -26,7 +26,7 @@ use simpleharness_link::scripts::{Allows, FaultKind, NotNamed, ScriptEnded, Scri
 use simpleharness_link::server::{Server, ServerPlace, ServerState};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Settings, Typed, deepseek};
 use simpleharness_link::task::TaskState;
-use simpleharness_link::tools::{Became, OfProgram};
+use simpleharness_link::tools::{Became, OfProgram, Refusal as ProgramRefusal};
 use simpleharness_link::turn::{
   Ended, Failure, FailureKind, Helped, HelperNews, Image, Step, SumsUp, ToolAnswer, ToolCall,
 };
@@ -1488,7 +1488,10 @@ async fn practice_uses_programs_that_are_only_made_up() {
     ]
   );
   let last = of_programs(&chatting).pop();
-  assert_eq!(last, Some(("Command Prompt".into(), Became::NeverAllowed)));
+  assert_eq!(
+    last,
+    Some(("Command Prompt".into(), Became::EndedBy(ProgramRefusal::Rule)))
+  );
 }
 
 /// Of those that this one has started and that still run.

@@ -395,6 +395,37 @@ fn approval_says_which_link_was_pressed() {
 }
 
 #[test]
+fn approval_counts_hidden_program_script_lines_at_their_own_height() {
+  let hidden = |lines| {
+    let program = About::Program {
+      name: "Paint".to_owned(),
+      by: Some("Microsoft".to_owned()),
+      file: None,
+      warning: None,
+      note: Some("It can start other programs.".to_owned()),
+      script: Some(numbered(lines)),
+    };
+    let mut shown = row((720, 480), [want("Use", program)]);
+    let count = |shown: &Shown| {
+      shown
+        .rest()
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse::<usize>()
+        .unwrap()
+    };
+    let below = count(&shown);
+    shown.screen.scroll("asks-body", 100_000.0);
+    shown.screen.settle();
+    (below, count(&shown))
+  };
+  let (below, above) = hidden(100);
+  assert_eq!(hidden(300), (below + 200, above + 200));
+}
+
+#[test]
 fn approval_grows_to_half_the_window_and_then_scrolls() {
   let mut shown = row((720, 480), [code("Run", numbered(300))]);
   assert_eq!(shown.screen.bounds("asks").height, 116.0);
