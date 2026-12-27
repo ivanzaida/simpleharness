@@ -59,6 +59,8 @@ pub mod notices;
 pub mod pages;
 pub mod program;
 mod project;
+mod reply_picture;
+pub use reply_picture::decode_picture;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -118,6 +120,7 @@ pub struct Work {
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
+  pictures: reply_picture::Pictures,
   telling: Mutex<()>,
   _finishes: AbortOnDropHandle<()>,
 }
@@ -211,6 +214,7 @@ impl Work {
       parts,
       store,
       sign_ins: SignIns::default(),
+      pictures: Default::default(),
       telling: Mutex::default(),
       _finishes: AbortOnDropHandle::new(finishes),
     };
@@ -553,6 +557,7 @@ impl Work {
         None => chats.chat(chat).await?.answer(question, reply)?,
       },
       Ask::Stop(chat) => {
+        self.pictures.stop(Some(chat));
         self.rooms.stop(chat).await;
         // For a chat that is not there this is refused.
         chats.chat(chat).await?;
@@ -580,6 +585,10 @@ impl Work {
         };
         let printed = while_there(window, async { Ok(tasks.output(task, from).await) });
         return printed.await.map(Reply::Output);
+      }
+      Ask::ReplyPicture {chat, entry, address, show} => {
+        let fresh = self.windows.fresh(window,chat,entry);
+        return while_there(window, async { Ok(Reply::ReplyPicture(self.reply_picture(chat,address,fresh,show).await)) }).await;
       }
       Ask::Picture { chat, name } => {
         let picture = chats.chat(chat).await?.picture(&name).await?;
@@ -650,7 +659,7 @@ impl Work {
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
       Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
 
-      Ask::StopAll => self.stop_everything(window).await,
+      Ask::StopAll => { self.pictures.stop(None); self.stop_everything(window).await; },
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
     }
     Ok(Reply::Done)
@@ -801,7 +810,7 @@ impl Service for Work {
 
   fn is_large(ask: &Ask) -> bool {
     // Not a piece of what a command prints: that can take long to come.
-    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
+    matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. } | Ask::ReplyPicture { .. })
   }
 
   fn works(&self) -> bool {
