@@ -742,7 +742,20 @@ impl Agent for ChatApi {
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(async {
       let list = self.look_up(&models::models_url(&self.base_url)).await?;
-      Ok(list.map_or(Vec::new(), |list| self.maker.models(&list, self.sees)))
+      let mut models = list.map_or(Vec::new(), |list| self.maker.models(&list, self.sees));
+      let key = self.key.reveal();
+      if !key.is_empty() {
+        for model in &mut models {
+          // Dropping ids can change the default or make an empty list accept arbitrary ids.
+          if model.id.contains(key) || model.efforts.iter().any(|effort| effort.contains(key)) {
+            return Err(AgentError::Failed(told!("chat_api.unsafe_models")));
+          }
+          if model.name.contains(key) {
+            model.name.clone_from(&model.id);
+          }
+        }
+      }
+      Ok(models)
     })
   }
 }

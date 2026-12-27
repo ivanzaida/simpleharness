@@ -2083,6 +2083,28 @@ async fn lists(status: u16, body: &str) -> (String, Arc<Mutex<Vec<(String, Strin
 }
 
 #[tokio::test]
+async fn helper_model_discovery_never_caches_a_key_echoed_by_the_api() {
+  const TOKEN: &str = "SyntheticKey731";
+  let models = async |item: Value| {
+    let body = json!({"data":[item]}).to_string();
+    let (url, _asked, _server) = lists(200, &body).await;
+    ChatApi::new("Local", &url, Secret::new(TOKEN)).models().await
+  };
+  let listed = models(json!({"id":"short", "name":format!("Review {TOKEN}"), "effort":{"supported_levels":["high"]}})).await.unwrap();
+  assert_eq!(listed[0].id, "short");
+  assert_eq!(listed[0].name, "short");
+  assert_eq!(listed[0].efforts, ["high"]);
+  for item in [
+    json!({"id":format!("model-{TOKEN}")}),
+    json!({"id":"short", "effort":{"supported_levels":["high", TOKEN]}}),
+  ] {
+    let error = models(item).await.unwrap_err();
+    assert_eq!(error.told().key, "chat_api.unsafe_models");
+    assert!(!format!("{error:?}").contains(TOKEN));
+  }
+}
+
+#[tokio::test]
 async fn chat_lists_the_models_of_the_api() {
   let models = async |status, body: &str| {
     let (url, asked, _server) = lists(status, body).await;

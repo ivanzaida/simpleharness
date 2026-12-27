@@ -450,6 +450,7 @@
     "broke_off": "the connection broke off"
   },
   "chat_api": {
+    "unsafe_models": "The API returned an account key in a model or effort id. Check the provider before trying again.",
     "no_default_model": "{{name}} has no default model. Choose one.",
     "strange_key": "The key for {{name}} has characters in it that no key has. Check that it was copied whole and alone.",
     "no_connections": "Connections to {{name}} cannot be set up: {{why}}.",
