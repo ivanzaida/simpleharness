@@ -216,6 +216,37 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
 }
 
 #[test]
+fn script_approval_during_a_turn_allows_queueing_and_keeps_ctrl_enter() {
+  let stage = Stage::with(scene::world_with(scene::csv(Far::Delegated)));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  ask(&mut screen, Question::ToRun(request(None)));
+  for text in ["First", "Second"] {
+    screen.click("message-text");
+    screen.write(text);
+    screen.settle();
+    if text == "First" {
+      screen.key("Enter");
+    } else {
+      screen.click("message-send");
+    }
+    screen.until("queued", |s| s.value("message-text").is_empty() && s.shows(text));
+  }
+  assert!(answers(&stage).is_empty());
+  screen.click("message-text");
+  screen.write("Draft");
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [Reply::ToRun(Allows::Once)]);
+  assert_eq!(screen.value("message-text"), "Draft");
+  let queued = stage.asked(|ask| match ask {
+    Ask::Say { message, .. } => Some(message.text.clone()),
+    _ => None,
+  });
+  assert_eq!(queued, ["First", "Second"]);
+}
+
+#[test]
 fn script_code_and_changes_are_beside_the_chat_and_a_click_remembers() {
   for since in [
     None,

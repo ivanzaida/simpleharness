@@ -538,3 +538,41 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   assert!(prompts[1].ends_with("Promote") && !prompts[1].contains("Queued"));
   assert!(prompts[2].ends_with("Queued"));
 }
+
+#[tokio::test]
+async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_edit() {
+  for edit in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let mut shown = Shown::of(&chat);
+    let (first, claude) = Played::new();
+    let (second, mut codex) = Played::new();
+    let agent = Script::taking([first, second, answers("Back."), answers("Done.")]);
+    chat.say(message("Go."), by("Claude Code", &agent)).await.unwrap();
+    waits(&chat, "Switch", "Codex").await;
+    waits(&chat, "Later", "Claude Code").await;
+    steers(&chat, "First", "Claude Code").await;
+    shown.until(|s| s.words() == ["First", "Switch", "Later"]).await;
+    let place = shown.number("First");
+    let (original, who) = chat.take_out(place, pending()).await.unwrap().unwrap();
+    drop(claude);
+    begins_next(&chat, by("Codex", &agent)).await;
+    let first = if edit {
+      assert!(chat.wait(message("Edited"), who, Some(place)).await.unwrap());
+      "Edited"
+    } else {
+      chat.put_back(place, original, who).await.unwrap();
+      "First"
+    };
+    steers(&chat, "A", "Codex").await;
+    steers(&chat, "B", "Codex").await;
+    assert!(!codex.steps().await.mail().is_empty());
+    assert_eq!(words(&codex.takes().await), ["A", "B"]);
+    shown.until(|s| s.words() == [first, "Later"]).await;
+    assert_eq!(shown.waiting.as_ref().unwrap()[0].goes, Goes::Unread);
+    drop(codex);
+    assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, shown.number(first));
+    assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, shown.number("Later"));
+    shown.until_ended(4).await;
+  }
+}

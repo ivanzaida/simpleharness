@@ -253,14 +253,14 @@ impl Queue {
   }
 
   fn has_for(&self, by: &Begun) -> bool {
-    let mut for_it = self.sent().take_while(|slot| slot.goes_after_step(by));
-    for_it.any(|slot| !slot.is_given)
+    self.sent().take_while(|slot| slot.steers || slot.goes_after_step(by))
+      .any(|slot| !slot.is_given && slot.goes_after_step(by))
   }
 
   fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
     let sent = self.slots.iter_mut().filter(|slot| slot.is_sent && !slot.is_taken_out);
-    let for_it = sent.take_while(|slot| slot.goes_after_step(by));
-    let given = for_it.filter(|slot| !slot.is_given).map(|slot| {
+    let for_it = sent.take_while(|slot| slot.steers || slot.goes_after_step(by));
+    let given = for_it.filter(|slot| !slot.is_given && slot.goes_after_step(by)).map(|slot| {
       (slot.is_given, slot.still_planned) = (true, None);
       (slot.number, slot.letter.clone())
     });
@@ -305,10 +305,13 @@ impl Queue {
   ) -> u64 {
     let taken_out = |slot: &Slot| slot.is_taken_out && Some(slot.number) == place;
     let at = self.slots.iter().position(taken_out);
-    let was_steering = at.is_some_and(|at| self.slots.remove(at).steers);
+    let previous = at.map(|at| self.slots.remove(at));
+    let was_steering = previous.as_ref().is_some_and(|slot| slot.steers);
     self.last += 1;
     let letter = self.keep(message, by, None, script);
-    let steers = (steer || was_steering) && works.is_some_and(|by| letter.goes_into_a_turn_of(by));
+    // Another agent may have begun a turn while this message was in the box.
+    let keeps_place = previous.is_some_and(|slot| slot.steers && letter.goes_into_a_turn_of(&slot.letter.by));
+    let steers = keeps_place || steer && works.is_some_and(|by| letter.goes_into_a_turn_of(by));
     let at = match (was_steering, steers) {
       (false, true) => self.after_steering(),
       (true, false) => self.slots.len(),
