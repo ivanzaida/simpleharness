@@ -105,7 +105,7 @@ fn without_numbers(text: &str) -> String {
   without
 }
 
-fn cursor(pressed: Option<&str>, control: &Control) -> CursorIcon {
+fn cursor(pressed: Option<&str>, control: &Control, picture_is_open: bool) -> CursorIcon {
   let (name, id) = (&*without_numbers(&control.name), &*without_numbers(&control.id));
   let is = |role: &str| control.role == role;
   let is_larger_than_shown = is("button") && ["open-large-pixels", "picture-over-#-pixels"].contains(&id);
@@ -115,11 +115,12 @@ fn cursor(pressed: Option<&str>, control: &Control) -> CursorIcon {
   let of_an_open_picture = [
     "\u{e10a}",
     "\u{e06e} # of # \u{e06f} \u{e1b2}",
-    "\u{e1b2}",
     "\u{e1c0} This picture can’t be shown",
   ];
-  let only_keeps_the_press_from_what_is_around_it =
-    is("img") && id == "picture-over-#-pixels" || id.is_empty() && of_an_open_picture.contains(&name);
+  // The Windows title bar has the same close glyph as the bar over a single picture.
+  let single_picture_bar = picture_is_open && name == "\u{e1b2}";
+  let only_keeps_the_press_from_what_is_around_it = is("img") && id == "picture-over-#-pixels"
+    || id.is_empty() && (of_an_open_picture.contains(&name) || single_picture_bar);
   // lurq says of no line of a menu that it cannot be chosen.
   let cannot_be_chosen = pressed == Some("working-menu") && name == "Archive";
   // The button in the field of a clock whose hours stand below it.
@@ -143,12 +144,12 @@ fn cursor(pressed: Option<&str>, control: &Control) -> CursorIcon {
   }
 }
 
-fn wrong_cursors(presses: &[String], control: &Control, points: &[Pointed]) -> Vec<String> {
+fn wrong_cursors(presses: &[String], control: &Control, points: &[Pointed], picture_is_open: bool) -> Vec<String> {
   let is_a_layer_of_what_it_lies_in = control.role == "button" && control.name.is_empty() && control.id.is_empty();
   if is_a_layer_of_what_it_lies_in {
     return Vec::new();
   }
-  let usual = cursor(presses.last().map(String::as_str), control);
+  let usual = cursor(presses.last().map(String::as_str), control, picture_is_open);
   let wrong = points.iter().filter_map(|pointed| {
     let is_off = pointed.is_disabled || control.is_unavailable;
     let (shows, right) = (pointed.cursor, if is_off { CursorIcon::Default } else { usual });
@@ -177,11 +178,12 @@ pub fn show_what_can_be_pressed(page: &str) {
       continue;
     }
     let mut controls = walk.screen.controls();
+    let picture_is_open = walk.screen.is_there("picture-over");
     let known: Arc<BTreeSet<_>> = Arc::new(controls.iter().map(What::from).collect());
     controls.retain(|control| !way.known.contains(&What::from(control)));
     for control in controls {
       let points = walk.screen.points_at(&control);
-      wrong.extend(wrong_cursors(&way.presses, &control, &points));
+      wrong.extend(wrong_cursors(&way.presses, &control, &points, picture_is_open));
       if control.is_field {
         fields.extend((!way.presses.is_empty()).then_some(control.name));
         continue;
