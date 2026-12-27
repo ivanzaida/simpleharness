@@ -1,6 +1,8 @@
 mod asks;
 mod keyboard;
+#[cfg(windows)]
 mod real;
+#[cfg(windows)]
 mod site;
 
 use std::sync::Arc;

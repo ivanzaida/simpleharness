@@ -964,7 +964,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 | Notices, and the address `simpleharness://` | notices need a signed app; lurq takes the address already |
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
-| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge |
+| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge; the tests `browser::real` run on Windows only until then |
 | Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
 | Installing and updating | an app bundle, signed and checked by Apple |
 
