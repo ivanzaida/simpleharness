@@ -1790,7 +1790,9 @@ fn story_reads_are_one_line_also_over_a_plan_that_is_not_shown_there() {
   assert_eq!(after_the_byline(&chat), ["Explored 2 files", now]);
   let live = told_of(&chat.entries, 1, &[]);
   assert_eq!(live, told(&chat));
-  let Opens::Steps(inside) = &step_of(&live.lines[2]).opens else { panic!() };
+  let Opens::Steps(inside) = &step_of(&live.lines[2]).opens else {
+    panic!()
+  };
   assert_eq!(read(inside), ["Read [a]", "Check b.", "Read [b]"]);
   chat.ends(Ended::Done);
   let over = "plan, over: [x] Look [ ] Fix";
@@ -3305,14 +3307,18 @@ fn thought_waits_for_visible_reply_text() {
   let mut chat = begun();
   chat.step(Step::Thought("One moment".into()));
   let before = told(&chat).thinking.unwrap();
-  chat.text("
-");
+  chat.text(
+    "
+",
+  );
   chat.text(" 	");
   assert_eq!(told_of(&chat.entries, 1, &[]).thinking, Some(before));
   chat.text("Here.");
   assert!(told(&chat).thinking.is_none());
-  chat.text("
-");
+  chat.text(
+    "
+",
+  );
   assert!(told(&chat).thinking.is_none());
 }
 
@@ -3328,10 +3334,19 @@ fn thought_waits_until_helper_and_script_cards_are_dismissed() {
   chat.answered(approval, Reply::Decision(Decision::Allow { offer: None }));
   assert!(told(&chat).thinking.is_some());
   let mut script = who("/tidy");
-  script.script = Some(Script { run: 10, name: "tidy".into(), whose: Whose::Project });
-  let question = chat.asks(script, Question::OfScript(ScriptAsks::Confirm {
-    question: "Do it?".into(), yes: None, no: None,
-  }));
+  script.script = Some(Script {
+    run: 10,
+    name: "tidy".into(),
+    whose: Whose::Project,
+  });
+  let question = chat.asks(
+    script,
+    Question::OfScript(ScriptAsks::Confirm {
+      question: "Do it?".into(),
+      yes: None,
+      no: None,
+    }),
+  );
   assert!(told(&chat).thinking.is_none());
   let approval = ask(&mut chat);
   chat.add(What::Withdrawn { question });

@@ -153,6 +153,11 @@ impl Stand {
     }
   }
 
+  pub fn sending(&mut self, since: Option<u64>) {
+    self.story.sending(since);
+    self.view.told.thinking = self.story.told().thinking;
+  }
+
   pub fn says(&self) -> View {
     self.view.clone()
   }
@@ -244,6 +249,9 @@ impl Stand {
           }
           self.look.as_mut()?.hears(&next);
           if let Next::Waiting { waiting, planned, .. } = &next {
+            if !waiting.is_empty() {
+              self.story.sending(None);
+            }
             self.planned = as_before(&self.planned, planned.clone());
             self.waiting = as_before(&self.waiting, waiting.clone());
             let is_told = |row: &Arc<Waiting>| waiting.iter().any(|told| told.number == row.number);

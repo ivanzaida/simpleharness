@@ -33,6 +33,10 @@ use crate::place::Pane;
 pub struct Story(lines::SoFar);
 
 impl Story {
+  pub(crate) fn sending(&mut self, since: Option<u64>) {
+    self.0.sending(since);
+  }
+
   pub fn take(&mut self, next: Next) {
     self.0.take(next);
   }

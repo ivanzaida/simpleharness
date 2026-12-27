@@ -45,6 +45,11 @@ struct Chat {
 }
 
 impl SoFar {
+  pub fn sending(&mut self, since: Option<u64>) {
+    self.chat.thinking.sending(since);
+    self.tell_thinking();
+  }
+
   pub fn take(&mut self, next: Next) {
     match next {
       Next::Entries(entries) => self.add_all(entries),
@@ -84,6 +89,9 @@ impl SoFar {
   }
 
   pub fn breaks_off(&mut self, at: Option<u64>) {
+    if at.is_some() {
+      self.chat.thinking.sending(None);
+    }
     self.chat.thinking.lost = at;
     self.chat.lane.breaks_off(at.is_some());
     for helping in self.chat.helpers.values_mut() {
@@ -119,12 +127,22 @@ impl SoFar {
       chat.take(event);
     }
     chat.runs(&self.tasks);
+    chat.thinking.sending(self.chat.thinking.pending);
     chat.remember(&self.chat);
     self.chat = chat;
     self.last = self.last.min(to);
   }
 
+  fn tell_thinking(&mut self) {
+    self.told.thinking = self
+      .chat
+      .thinking
+      .shown()
+      .filter(|thought| thought.end.is_some() || !self.chat.asked.values().any(|asked| asked.in_chat()));
+  }
+
   fn tell(&mut self) {
+    self.tell_thinking();
     if mem::take(&mut self.chat.has_new_command) {
       self.chat.runs(&self.tasks);
     }
@@ -141,9 +159,6 @@ impl SoFar {
         chat.finished_commands.insert(*run, running.place);
       }
       false
-    });
-    told.thinking = chat.thinking.shown().filter(|thought| {
-      thought.end.is_some() || !chat.asked.values().any(|asked| asked.in_chat())
     });
     chat.lane.settle();
     let lines = chat.lane.lines();

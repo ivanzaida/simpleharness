@@ -157,6 +157,37 @@ pub fn reads_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot
 }
 
 #[test]
+fn thought_counts_from_send_through_begin_say_and_the_first_news() {
+  for first in [true, false] {
+    let stage = Stage::drawn();
+    let mut screen = if first { new_chat(&stage) } else { opened(&stage, CSV) };
+    let begin = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
+    let say = stage.holds(is_say);
+    screen.write("Read the winter timetable");
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    assert!(screen.shows("Thinking"), "{}", screen.texts());
+    screen.wait(Duration::from_secs(4));
+    screen.awaits("Thinking 4 s");
+    begin.go();
+    screen.until("the chat has a number", |s| shown(s).number.get_untracked().is_some());
+    screen.wait(Duration::from_secs(1));
+    screen.awaits("Thinking 5 s");
+    let news = stage.holds_news();
+    say.go();
+    screen.until("Say returned", |s| !shown(s).sending.get_untracked());
+    assert!(screen.shows("Thinking 5 s"));
+    news.go();
+    screen.awaits_id(STOP);
+    screen.settle();
+    assert!(screen.shows("Thinking 5 s"), "{}", screen.texts());
+    let chat = shown(&screen).number.get_untracked().unwrap();
+    stage.chat(chat, |chat| chat.ends(Ended::Done));
+    screen.until("turn ended", |s| !s.shows("Thinking"));
+  }
+}
+
+#[test]
 fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
@@ -231,6 +262,8 @@ fn message_box_sends_no_first_message_with_a_second_press_that_takes_it_back() {
   screen.awaits_id(TAKE_BACK);
   screen.settle();
   screen.click(TAKE_BACK);
+  screen.settle();
+  assert!(!screen.shows("Thinking"));
   held.go();
   screen.awaits_id(SEND);
   screen.settle();
@@ -253,6 +286,7 @@ fn message_box_says_why_a_message_was_refused_and_sends_it_once_more() {
              another project.";
   screen.awaits(why);
   screen.settle();
+  assert!(!screen.shows("Thinking"));
   let (notice, message) = (screen.bounds("refused-close"), screen.bounds("message"));
   assert!(notice.y + notice.height < message.y);
 

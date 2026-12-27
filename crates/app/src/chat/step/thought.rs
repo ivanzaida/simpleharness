@@ -14,7 +14,7 @@ use simpleharness_ui::theme::Space;
 use super::ALL;
 use crate::chat::transcript::stands;
 use crate::known::{Fold, OpenChat};
-use crate::story::{Key, Thinking, ThoughtEnd, last_turn_is_over};
+use crate::story::{Key, Thinking, ThoughtEnd};
 
 #[derive(Default)]
 struct Hidden(bool);
@@ -62,17 +62,6 @@ impl Component for LiveThought {
     let chat = ctx.props::<OpenChat>().clone();
     let empty = || Column::new().width(ALL);
     let Some(thought) = chat.thinking.get() else {
-      if chat.sending.get() && chat.lines.with(|lines| last_turn_is_over(lines)) && !chat.goes_later() {
-        let line = step(
-          "thinking",
-          State::Running {
-            since: self.clock.now(),
-          },
-          &Words::of(ctx).t("step.thinking"),
-        )
-        .counts(false);
-        return stands(None, Space::Sm.px(), line);
-      }
       return empty();
     };
     if thought.end.is_none() {

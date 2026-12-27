@@ -12,6 +12,7 @@ use simpleharness_ui::theme::Space;
 use super::{ALL, BESIDE, Part};
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
 use crate::chat::refused::{Refused, RefusedProps};
+use crate::chat::step::thought::LiveThought;
 use crate::chat::under_box::{UnderBox, UnderBoxProps};
 use crate::desk::Desk;
 use crate::frame::room::Layout;
@@ -55,6 +56,7 @@ impl Component for NewChat {
     let writes = Column::new()
       .width(ALL)
       .flex_shrink(1.0)
+      .child(ctx.mount::<LiveThought>(chat.clone()))
       .child(self.runner.holds(runner))
       .child(self.refused.holds(refused))
       .child(ctx.mount_keyed::<MessageBox>("message-box", MessageBoxProps { chat: chat.clone() }))

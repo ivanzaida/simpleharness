@@ -71,6 +71,12 @@ pub fn send(chat: &OpenChat) {
     });
     (keeping.waits_on.take(), keeping.goes_at.take())
   };
+  if !begins_no_turn
+    && !chat.is_at_work()
+    && !matches!(message.command, Some(Command::Compact | Command::Script { .. }))
+  {
+    stand(chat).change(|stand| stand.sending(Some(known.0.clock.now())));
+  }
   chat.sending.set(true);
   set(&chat.refused, None);
   let page = waited_on.unwrap_or_else(|| known.0.places.now().get_untracked());
@@ -133,6 +139,7 @@ impl Sending {
         self.shows_it(&known);
       }
       Err(no) => {
+        stand(&chat).change(|stand| stand.sending(None));
         let was_refused = !matches!(no, Some(No::Unclear(_) | No::Lost(_)));
         if !was_refused || !self.takes_back(&known) {
           self.shows_it(&known);
@@ -339,11 +346,16 @@ pub(super) async fn bring_back(known: &Weak<Inner>, chat: &OpenChat, id: ChatId)
 
 pub fn stop(chat: &OpenChat) {
   let works = chat.is_at_work();
-  if let Some(sending) = &lock(&chat.keeping).sending
-    && !(works && sending.begins_no_turn)
   {
-    sending.stop.cancel();
-    return;
+    let keeping = lock(&chat.keeping);
+    if let Some(sending) = &keeping.sending
+      && !(works && sending.begins_no_turn)
+    {
+      sending.stop.cancel();
+      drop(keeping);
+      stand(chat).change(|stand| stand.sending(None));
+      return;
+    }
   }
   let (Some(known), Some(id)) = (chat.known.upgrade().map(Known), chat.number.get_untracked()) else {
     return;

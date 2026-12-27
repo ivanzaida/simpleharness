@@ -8,6 +8,7 @@ use crate::story::{Key, Says, Thinking, ThoughtEnd};
 
 #[derive(Default)]
 pub(super) struct Activity {
+  pub pending: Option<u64>,
   turn: Option<u64>,
   calls: HashSet<String>,
   questions: HashSet<u64>,
@@ -18,12 +19,31 @@ pub(super) struct Activity {
   pub lost: Option<u64>,
 }
 
+fn begins(turn: u64, first: u64, since: u64, immediate: bool) -> Thinking {
+  Thinking {
+    turn,
+    first,
+    since,
+    immediate,
+    words: "".into(),
+    end: None,
+  }
+}
+
 impl Activity {
+  pub fn sending(&mut self, since: Option<u64>) {
+    if self.turn.is_none() {
+      self.pending = since;
+    }
+  }
+
   pub fn take(&mut self, event: &Event, lane: &mut Lane) {
     let at = event.at;
+    let mut since = at;
     let mut end = ThoughtEnd::Done;
     match &event.news {
       News::Begun(_) => {
+        since = self.pending.unwrap_or(at);
         self.finish(at, ThoughtEnd::Interrupted, lane);
         *self = Self {
           turn: Some(event.number),
@@ -76,20 +96,18 @@ impl Activity {
       _ => return,
     }
     // Calls can overlap a stream of thoughts. Keep the words even while the step owns the line.
-    let idle = self.turn.filter(|_| !self.waiting && !self.writing &&
-      (self.unblocked() || self.current.is_some() || matches!(event.news, News::Thought(_))));
+    let idle = self.turn.filter(|_| {
+      !self.waiting
+        && !self.writing
+        && (self.unblocked() || self.current.is_some() || matches!(event.news, News::Thought(_)))
+    });
     let Some(turn) = idle else {
       self.finish(at, end, lane);
       return;
     };
-    let now = self.current.get_or_insert_with(|| Thinking {
-      turn,
-      first: event.first(),
-      since: at,
-      immediate: turn == event.number,
-      words: "".into(),
-      end: None,
-    });
+    let now = self
+      .current
+      .get_or_insert_with(|| begins(turn, event.first(), since, turn == event.number));
     if let News::Thought(piece) = &event.news {
       if self.words.is_empty() {
         now.first = event.first();
@@ -114,6 +132,9 @@ impl Activity {
   }
 
   pub fn shown(&self) -> Option<Thinking> {
+    if let Some(since) = self.pending {
+      return Some(begins(0, 0, since, true));
+    }
     let mut thought = self.current.clone()?;
     if let Some(at) = self.lost {
       if self.words.trim().is_empty() {
