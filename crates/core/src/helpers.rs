@@ -1185,10 +1185,10 @@ impl Helpers {
         beside.push(format!("account `{name}`"));
       }
       if let Some(model) = &helper.last.model {
-        beside.push(format!("model `{model}`"));
+        beside.push(format!("model `{}`", models::public(model)));
       }
       if let Some(effort) = &helper.last.effort {
-        beside.push(format!("effort `{effort}`"));
+        beside.push(format!("effort `{}`", models::public(effort)));
       }
       if let Some(role) = &helper.terms.role {
         beside.push(format!("as `{}`", role.name));

@@ -4,6 +4,7 @@ use simpleharness_link::helper::{Left, OfHelper, Role};
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::Names;
 
+use super::models::public;
 use crate::event::{Ended, Failure, FailureKind};
 pub(crate) use crate::tools::commands::long;
 use crate::tools::delegate::NAME;
@@ -77,15 +78,15 @@ pub fn retold(of: &OfHelper) -> String {
 }
 
 pub(super) fn who(by: &simpleharness_link::chat::Begun, account: Option<&str>) -> String {
-  let mut name = format!("`{}`", by.agent);
+  let mut name = format!("`{}`", public(&by.agent));
   if let Some(account) = account {
     name += &format!(", account `{account}`");
   }
   if let Some(model) = &by.model {
-    name += &format!(", model `{model}`");
+    name += &format!(", model `{}`", public(model));
   }
   if let Some(effort) = &by.effort {
-    name += &format!(", effort `{effort}`");
+    name += &format!(", effort `{}`", public(effort));
   }
   name
 }

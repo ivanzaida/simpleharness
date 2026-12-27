@@ -277,6 +277,10 @@ pub(crate) fn private(text: &str) -> bool {
   text.contains('@') || text.contains("://") || text.contains(['\n', '\r'])
 }
 
+pub(crate) fn public(text: &str) -> &str {
+  if private(text) { "[private]" } else { text }
+}
+
 pub(crate) fn named_accounts<'a>(accounts: &'a [Account], agent: &str) -> Vec<(&'a Account, String)> {
   let own = accounts.iter().filter(|account| account.agent.name() == agent);
   let mut reserved: HashSet<_> = own.clone().map(|account| account.name.to_lowercase()).collect();

@@ -842,6 +842,57 @@ fn local_account(name: &str) -> NewAccount {
 }
 
 #[tokio::test]
+async fn helper_keeps_private_defaults_for_execution_only() {
+  const MODEL: &str = "id@example.org";
+  const EFFORT: &str = "https://example.org/effort";
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let account = NewAccount {
+    model: Some(MODEL.into()),
+    effort: Some(EFFORT.into()),
+    ..local_account("Main")
+  };
+  let id = office.parts.settings.change(Change::AddAccount(account)).await.unwrap().unwrap();
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(&id, vec![model(MODEL, MODEL, &[EFFORT])]);
+  office.cast.plays(&id, scene(async |stage: Stage| {
+    succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+    stage.step(Step::Text("Read.".into())).await;
+  }));
+  let go = CancellationToken::new();
+  office.cast.plays(&id, waits_for(&go, "Reviewed.".into()));
+  office.cast.plays(CLAUDE, scene(async |stage: Stage| {
+    let review = gives("Local", "review", json!({}));
+    let again = gives("Local", "check", json!({"background":true,"model":MODEL,"effort":EFFORT}));
+    for reply in [
+      stage.uses("delegate", review).await,
+      stage.uses("delegate", again).await,
+      stage.uses("helpers", json!({})).await,
+    ] {
+      let answer = succeeds(reply);
+      assert!(answer.contains("model `[private]`, effort `[private]`") && !answer.contains("example.org"), "{answer}");
+    }
+  }));
+  office.cast.plays(CLAUDE, says("c", "Done."));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  go.cancel();
+  screen.done().await;
+  let notice = &given_to(&office, CLAUDE)[1].prompt;
+  assert!(notice.contains("model `[private]`, effort `[private]`") && !notice.contains("example.org"), "{notice}");
+  let turns = given_to(&office, &id);
+  assert_eq!(turns.len(), 2);
+  for turn in turns {
+    assert_eq!(turn.model.as_deref(), Some(MODEL));
+    assert_eq!(turn.effort.as_deref(), Some(EFFORT));
+  }
+  let log = office.log(room.chat().id());
+  assert!(!serde_json::to_string(&log).unwrap().contains("example.org"));
+  let read = log.iter().find(|record| record.tool == "read_file").unwrap();
+  assert_eq!(read.model.as_deref(), Some("[private]"));
+  assert_eq!(read.effort.as_deref(), Some("[private]"));
+}
+
+#[tokio::test]
 async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
   let office = Office::new(&[]).await;
   let local = local_account("Main");
