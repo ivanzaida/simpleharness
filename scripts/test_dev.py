@@ -14,7 +14,7 @@ import dev
 
 
 class Github(unittest.TestCase):
-    def run_suite(self, *args, ignored=()):
+    def run_suite(self, *args, ignored=(), sources=(dev.CORE_TESTS, "crates/link/tests/all/main.rs")):
         def built(source):
             return json.dumps({
                 "target": {"src_path": str(dev.ROOT / source)}, "manifest_path": "Cargo.toml",
@@ -28,7 +28,7 @@ class Github(unittest.TestCase):
                     program.said.extend(ignored)
                 program.said.append("test result: ok. 1 passed")
 
-        artifacts = "\n".join([built(dev.CORE_TESTS), built("crates/link/tests/all/main.rs")])
+        artifacts = "\n".join(map(built, sources))
         with (
             mock.patch.object(dev.shutil, "which", return_value="found.exe"),
             mock.patch.object(dev, "test_scripts", return_value=0),
@@ -36,11 +36,31 @@ class Github(unittest.TestCase):
             mock.patch.object(dev, "temporary_folder", return_value=contextlib.nullcontext({})),
             mock.patch.object(dev, "turn", return_value=contextlib.nullcontext(0)),
             mock.patch.object(dev, "build", return_value=(artifacts, "")),
+            mock.patch.object(dev.Tests, "may_have_one", return_value=True),
             mock.patch.object(dev, "run_tests", side_effect=run) as runner,
             contextlib.redirect_stdout(io.StringIO()) as output,
         ):
             dev.test(*args)
         return runner.call_args.args[0], output.getvalue().splitlines()
+
+    def test_only_ci_excludes_capture_from_both_parts_of_the_app(self):
+        sources = ("crates/app/tests/all/main.rs", "crates/core/src/lib.rs")
+        local, _ = self.run_suite(sources=sources)
+        self.assertEqual([program.filters for program in local], [["whole::"], ["--skip", "whole::"], ()])
+        programs, output = self.run_suite("--ci", sources=sources)
+        self.assertEqual(len(programs), 3)
+        for program, ordinary in zip(programs, local):
+            skipped = dev.NEED_CAPTURE[program.name]
+            self.assertEqual(program.filters, [*ordinary.filters, *(part for name in skipped for part in ("--skip", name))])
+            for name in skipped:
+                self.assertEqual(output.count(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop"), 1)
+        self.assertEqual(sum("test: skipped" in line for line in output), 4)
+
+    def test_ci_can_show_a_panic_after_many_slow_test_notices(self):
+        lines = ["a test is still running"] * dev.MOST_LINES + ["the assertion failed"]
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            dev.show(lines, None)
+        self.assertIn("the assertion failed", output.getvalue())
 
     def test_agent_filters_match_only_the_ignored_tests_of_that_program(self):
         core = dev.ROOT / dev.CORE_TESTS

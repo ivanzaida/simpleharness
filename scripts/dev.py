@@ -468,13 +468,15 @@ def test_scripts(filters):
 
 
 def for_github(programs):
+    reported = set()
     for program in programs:
         # Starting 16 PowerShell processes alongside 16 whole-app tests starves the hosted machine.
         program.at_once = min(program.at_once, 4)
-        if program.waits:
-            continue
         for name in NEED_CAPTURE.get(program.name, ()):
-            print(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop")
+            # The app runs in two parts. "whole::" also matches "on_screen::whole::".
+            if name not in reported:
+                print(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop")
+                reported.add(name)
             program.filters = [*program.filters, "--skip", name]
 
 
