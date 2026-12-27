@@ -553,3 +553,142 @@ fn script_open_chat_keeps_an_occupied_box_in_its_own_project() {
     assert_eq!(first.draft.pictures.get_untracked()[..], pictures);
   }
 }
+
+#[test]
+fn script_open_chat_preserves_the_target_projects_worktree_choice() {
+  for on in [true, false] {
+    let stage = stage();
+    stage.change(|world| {
+      world
+        .set(simpleharness_link::settings::Change::ProjectInWorktree {
+          project: FERRY_TIMES.into(),
+          on,
+        })
+        .unwrap();
+    });
+    let mut screen = Screen::on(&stage);
+    screen.desk.places.go(Place::NewChat {
+      project: Some(scene::NOTES_SITE.into()),
+    });
+    screen.settle();
+    let first = screen.desk.known.shown().get_untracked();
+    first.draft.text.set("mine".into());
+    screen.open(CSV);
+    open_from_script(&stage, FERRY_TIMES);
+    screen.until("separate draft", |s| s.value("message-text") == "another");
+    let draft = screen.desk.known.shown().get_untracked();
+    assert_eq!(draft.project.get_untracked().as_deref(), Some(FERRY_TIMES));
+    assert_eq!(draft.worktree().is_some(), on);
+    assert_eq!(
+      stage.world(|w| w.settings.project(FERRY_TIMES).unwrap().in_worktree),
+      on
+    );
+    assert!(
+      stage
+        .asked(|ask| matches!(ask, Ask::Say { .. }).then_some(()))
+        .is_empty()
+    );
+    assert_eq!(first.draft.text.get_untracked(), "mine");
+    first.draft.is_emptied();
+    screen.desk.places.go(Place::NewChat {
+      project: Some(FERRY_TIMES.into()),
+    });
+    screen.settle();
+    assert_eq!(
+      screen
+        .desk
+        .known
+        .shown()
+        .get_untracked()
+        .begins_in_worktree(&screen.desk.known),
+      on
+    );
+  }
+}
+
+#[test]
+fn script_workspace_write_distinguishes_protected_files_from_ordinary_writes() {
+  for path in [".env", "notes.txt"] {
+    let stage = stage();
+    stage.chat(CSV, |chat| chat.listed.mode = Mode::Write);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    let mut run = request(None);
+    run.wants = vec![Want::Change(Files {
+      patterns: vec![Pattern {
+        pattern: path.into(),
+        now: None,
+      }],
+      every: false,
+      now: None,
+    })];
+    ask(&mut screen, Question::ToRun(run));
+    let body = screen.text("approval-body");
+    assert!(body.contains(path) && body.contains("ordinary files"), "{body}");
+    assert!(
+      body.contains("always asks before changing protected files such as .env"),
+      "{body}"
+    );
+  }
+}
+
+#[test]
+fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
+  for count in [4, 12] {
+    let stage = stage();
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.resize(836, 480);
+    screen.desk.side.sidebar().set(true);
+    screen.desk.side.details().set(false);
+    screen.settle();
+    assert!(screen.is_there("place-of-sidebar"));
+    let programs = (0..count)
+      .map(|n| {
+        Want::Run(Program {
+          command: format!("{}{n}", "W".repeat(48)),
+          only: None,
+        })
+      })
+      .collect::<Vec<_>>();
+    let mut run = request(Some(Since {
+      new: programs[count / 2..].to_vec(),
+      gone: vec![],
+    }));
+    run.wants = programs;
+    run.wants.push(Want::TellAgent);
+    run.wants.push(Want::Change(Files {
+      patterns: vec![Pattern {
+        pattern: "**".into(),
+        now: None,
+      }],
+      every: true,
+      now: None,
+    }));
+    let number = ask(&mut screen, Question::ToRun(run));
+    let warning = screen.text("approval-warning");
+    assert!(
+      warning.contains("New, run") && warning.contains("Autopilot") && warning.contains("trusted folders"),
+      "{warning}"
+    );
+    let before = screen.bounds("approval-warning");
+    let body = screen.bounds("approval-body");
+    assert!(body.height > 0. && body.width < 500., "{body:?}");
+    screen.scroll("approval-body", 50000.);
+    screen.settle();
+    assert_eq!(before, screen.bounds("approval-warning"));
+    let code = screen.bounds("approval-link-0");
+    assert!(
+      code.y >= body.y && code.y + code.height <= body.y + body.height + 1.,
+      "{code:?} {body:?}"
+    );
+    screen.picture(if count == 4 {
+      "script-sidebar"
+    } else {
+      "script-sidebar-many"
+    });
+    screen.click("approval-link-0");
+    screen.until("shown code", |s| s.desk.side.shown().get_untracked().is_some());
+    assert!(screen.desk.side.shows(&Pane::Proposed { question: number }));
+  }
+}

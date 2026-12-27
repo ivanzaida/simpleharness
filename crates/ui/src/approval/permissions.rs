@@ -28,12 +28,14 @@ fn label(text: &str, shade: Shade) -> Text {
   Text::new(text).variant(Type::Label.wrapped()).color(shade)
 }
 
+const VERB: f32 = 64.0;
+
 fn line(verb: &str, body: impl Into<Element>) -> Row {
   Row::new()
     .width(ALL)
     .align_items(Alignment::Start)
     .spacing(Space::Sm)
-    .child(Column::new().width(64.0).child(label(verb, Shade::Soft)))
+    .child(Column::new().width(VERB).child(label(verb, Shade::Soft)))
     .child(Column::new().flex(1.0).min_width(0.0).child(body))
 }
 
@@ -110,7 +112,7 @@ impl Permissions {
     }
   }
 
-  fn rows(&self, words: &Words) -> (Column, Column) {
+  fn rows(&self, words: &Words, app: &lurq::app::App, width: f32) -> (Column, Column) {
     let mut fixed = Column::new().width(ALL).flex_shrink(0.0);
     let mut body = Column::new().width(ALL).spacing(Space::Xs);
     let danger = |want: &&Want| want.can_do_harm(self.mode);
@@ -130,17 +132,22 @@ impl Permissions {
       }
     }
     if !new.is_empty() || !previous.is_empty() {
-      let single = new.len() + previous.len() == 1;
+      // Both groups share three rows so the other warnings and Code still fit at minimum height.
+      let per_row = (4..=12)
+        .find(|&n| new.len().div_ceil(n) + previous.len().div_ceil(n) <= 3)
+        .unwrap_or(12);
       for (verb, programs) in [("approval.new_run", new), ("approval.run", previous)] {
         if programs.is_empty() {
           continue;
         }
         let names = programs.iter().map(|(name, _)| *name).collect::<Vec<_>>();
-        let joined = names.join(", ");
-        // Twelve names of 200 letters would push the other warnings and the code out of the window.
-        let crowded = !single && joined.len() > 100;
+        let joined = match names.as_slice() {
+          [only] => format!("{only} …"),
+          _ => names.join(", "),
+        };
+        let crowded = crate::woken::wide(app, &joined, Type::Label) > width;
         if crowded {
-          let rows = names.chunks(4).map(|chunk| {
+          let rows = names.chunks(per_row).map(|chunk| {
             Row::new()
               .width(ALL)
               .spacing(Space::Sm)
@@ -153,12 +160,7 @@ impl Permissions {
           });
           fixed = fixed.child(line(&words.t(verb), Column::new().width(ALL).with_children(rows)));
         } else {
-          let names = if names.len() == 1 {
-            format!("{joined} …")
-          } else {
-            joined
-          };
-          fixed = fixed.child(line(&words.t(verb), label(&names, orange)));
+          fixed = fixed.child(line(&words.t(verb), label(&joined, orange)));
         }
         for (name, want) in programs {
           if crowded || matches!(want, Want::Run(program) if name != program.command) {
@@ -239,7 +241,8 @@ impl Asking {
       .child(label(&words.t(title), Shade::Soft).flex_shrink(1.0))
       .spacing(Space::Sm);
     let top = top.wrap().flex_shrink(0.0).child(heading).child(side);
-    let (fixed, body) = p.rows(&words);
+    let width = self.row_width.get() - MARK - VERB - 2.0 * Space::Sm.px();
+    let (fixed, body) = p.rows(&words, ctx.app_ref(), width);
     let own = ctx.element_ref();
     let (guard, pressed) = (self.guard.clone(), own.clone());
     let code = from_the_left(&p.code);

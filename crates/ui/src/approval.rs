@@ -288,6 +288,7 @@ struct Asking {
   unseen: Signal<Unseen>,
   unfolded: Signal<Unfolded>,
   beside_the_buttons: Signal<f32>,
+  row_width: Signal<f32>,
   watching: Watching,
   watching_the_buttons: Watching,
   scrolled: ScrollState,
@@ -330,6 +331,7 @@ impl Component for Asking {
       unseen: Signal::new(Unseen::default()),
       unfolded: ctx.signal(Unfolded::default()),
       beside_the_buttons: Signal::new(0.0),
+      row_width: Signal::new(0.0),
       watching: Watching::default(),
       watching_the_buttons: Watching::default(),
       scrolled: ScrollState::new(),
@@ -360,7 +362,11 @@ impl Component for Asking {
     let side = self.side(ctx, &approval, below.is_some()).ref_element(buttons.clone());
     self.watching_the_buttons.watches_only([&whole, &buttons], {
       let (beside, whole, buttons) = (self.beside_the_buttons.clone(), whole.clone(), buttons.clone());
-      move || set(&beside, whole.width() - buttons.width())
+      let width = self.row_width.clone();
+      move || {
+        set(&beside, whole.width() - buttons.width());
+        set(&width, whole.width());
+      }
     });
 
     let line = Row::new()

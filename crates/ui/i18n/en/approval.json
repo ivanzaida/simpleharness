@@ -77,7 +77,7 @@
   "state": "only to read the state",
   "branches": "only to list branches",
   "protected": "Files with keys, and files that run by themselves, still ask each time.",
-  "workspace": "In Workspace write it can make these changes and run these programs without asking again.",
+  "workspace": "In Workspace write it can change ordinary files and run approved programs without asking again. It always asks before changing protected files such as .env.",
   "reading": "In Workspace read it asks again before changing files or running programs.",
   "still": "It may still do what you allowed before, except for permissions it no longer requests.",
   "new_run": "New, run",
