@@ -1,26 +1,25 @@
 use std::process::ExitCode;
 
-#[cfg(not(windows))]
-fn main() -> ExitCode {
-  eprintln!("There are no notices on this system yet.");
-  ExitCode::FAILURE
-}
+use jiff::ZonedDateTime;
+use simpleharness_core::work::notices::{Notice, of_this_computer};
 
-#[cfg(windows)]
-fn main() -> ExitCode {
-  use jiff::ZonedDateTime;
-  use simpleharness_core::work::notices::windows::WindowsNotices;
-  use simpleharness_core::work::notices::{Notice, Notifier};
+const HINT: &str = if cfg!(windows) {
+  "open the app once from a terminal of your own"
+} else {
+  "look at simpleharness under Notifications in the system's settings"
+};
 
+fn main() -> ExitCode {
   let mut given = std::env::args().skip(1);
   let chat = given.next().and_then(|chat| chat.parse().ok());
   let (Some(chat), away) = (chat, given.next()) else {
     eprintln!("Give the number of a chat, and `away` behind it to take its notice away.");
     return ExitCode::from(2);
   };
+  let notices = of_this_computer();
   let done = match away.as_deref() {
-    Some("away") => WindowsNotices.take_away(chat),
-    _ => WindowsNotices.show(&Notice {
+    Some("away") => notices.take_away(chat),
+    _ => notices.show(&Notice {
       chat,
       what: "Claude Code is done".into(),
       of: "A \"trial\" & <by hand> \u{1f600} \u{b7} ferry-times".into(),
@@ -29,11 +28,11 @@ fn main() -> ExitCode {
   };
   match done {
     Ok(()) => {
-      println!("Windows has taken it. If nothing shows, open the app once from a terminal of your own.");
+      println!("The system has taken it. If nothing shows, {HINT}.");
       ExitCode::SUCCESS
     }
     Err(why) => {
-      eprintln!("Windows does not take it: {why}");
+      eprintln!("The system does not take it: {why}");
       ExitCode::FAILURE
     }
   }

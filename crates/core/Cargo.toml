@@ -64,7 +64,9 @@ windows-core.workspace = true
 windows-sys.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
 libc.workspace = true
+objc2.workspace = true
 security-framework.workspace = true
 
 [features]

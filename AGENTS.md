@@ -74,7 +74,8 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python3 scripts/mac_app.py install` | for a person, never for an agent: does the same and installs or updates the app in `/Applications` |
 | `.\scripts\install.ps1 -Folder D:\apps` | for a person, never for an agent: builds a release into `target/release` and installs or updates the app in `D:\apps\simpleharness` |
 
-On a Mac the command is `python3`, and `notice` and `prove computer` are not there yet.
+On a Mac the command is `python3`, and `prove computer` is not there yet. Nor is `notice`: macOS takes notices only from
+`simpleharness.app`, and only if every program in it is signed with the app's own name.
 
 A task runs `check` and the tests that cover the logic it changed or created, not the whole suite. Run the whole suite
 only when the user asks for it, and say what was not run.

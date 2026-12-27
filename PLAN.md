@@ -972,7 +972,8 @@ with agents that only practise. Claude Code and Codex have each read a file, cha
 
 **Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
 in to Claude Code; the PATH of your shell for an app that was opened from the Dock; names of files; Cmd in place of Ctrl, also in the words on the screen; the
-system's three lights at the left of the title bar; an app of its own, `simpleharness.app`, signed by its developer.
+system's three lights at the left of the title bar; an app of its own, `simpleharness.app`, signed by its developer;
+notices, and the address `simpleharness://`.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
 the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
@@ -998,7 +999,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 | Window and runner | how they find each other, talk, and know that it is the same person |
 | Paths, and changing files safely | approvals rest on where a path really leads, and Windows' locks on open files are missing |
 | Keys of APIs | the Keychain in place of Credential Manager |
-| Notices, and the address `simpleharness://` | notices need a signed app; lurq takes the address already |
+| Notices, and the address `simpleharness://` | macOS takes notices only from the signed app, and asks you before the first one whether you want any. It starts no second program for an address or a press on a notice, but tells the window |
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
 | The browser in the side pane | `lurq_browser` has WebKit there in place of Edge; the tests `browser::real` run on Windows only until then |

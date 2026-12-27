@@ -15,6 +15,8 @@ simpleharness-link = { path = "crates/link" }
 simpleharness-ui = { path = "crates/ui" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23.1"
+# As lurq has it.
+block2 = "0.6.2"
 futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "std"] }
 getrandom = "0.4.4"
 globset = "0.4.22"

@@ -56,6 +56,10 @@ class MacApp(unittest.TestCase):
         about = plistlib.loads((app / "Contents/Info.plist").read_bytes())
         self.assertTrue((app / f"Contents/Resources/{about['CFBundleIconFile']}.icns").exists())
         self.assertRegex(about["CFBundleVersion"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(about["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["simpleharness"])
+        for program in mac_app.PROGRAMS:
+            signed = subprocess.run(["codesign", "--display", "--verbose", app / "Contents/MacOS" / program], capture_output=True, text=True).stderr
+            self.assertIn(f"Identifier={mac_app.IDENTIFIER}\n", signed)
 
         (app / "Contents/Resources/LICENSE").write_text("another")
         self.assertNotEqual(subprocess.run(["codesign", "--verify", "--strict", app], capture_output=True).returncode, 0)

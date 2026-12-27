@@ -19,7 +19,7 @@
   python scripts/dev.py notice <chat> [away]  have Windows show a notice about the chat with this number, or take it away. Windows does
                                         that only once `open` has been there, and both from a terminal of the person
 
-On a Mac it is `python3`, and there is no `prove computer` and no `notice` yet.
+On a Mac it is `python3`, and there is no `prove computer` yet and no `notice`: only simpleharness.app can show one there.
 """
 
 import base64
@@ -684,7 +684,7 @@ def open_handbook():
 
 def notice(chat, *away):
     if sys.platform == "darwin":
-        sys.exit("notice: the app shows no notices on a Mac yet")
+        sys.exit("notice: macOS takes notices only from simpleharness.app, which `python3 scripts/mac_app.py` builds")
     cargo("build", "build", "--workspace", "--example", f"{OWN}-notice")
     sys.exit(subprocess.run([DEBUG / f"examples/{OWN}-notice{system.EXE}", chat, *away]).returncode)
 

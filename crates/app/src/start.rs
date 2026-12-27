@@ -16,6 +16,8 @@ use tokio::sync::Notify;
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 
+#[cfg(target_os = "macos")]
+use crate::address::mac;
 use crate::address::{Started, listens, started};
 use crate::closing;
 use crate::desk::Desk;
@@ -87,6 +89,8 @@ pub fn window() -> ExitCode {
   );
   tree.mount_root::<Frame>(&mut app, desk.clone());
   closing::watch(&desk);
+  #[cfg(target_os = "macos")]
+  mac::hears(&desk);
   if let Some(chat) = chat {
     desk.opens(chat);
   }

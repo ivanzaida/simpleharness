@@ -6,7 +6,7 @@ You can ask one agent to trace a bug, switch to another in the same chat to fix 
 The agents share tools for reading files, editing them and running commands.
 
 **There is no finished download yet.** You can build and install the app from this repository on Windows 11 x64.
-On a Mac it runs as a preview: there are no notices, no browser pane and no computer use yet.
+On a Mac it runs as a preview: there is no browser pane and no computer use yet.
 
 ## What you need
 

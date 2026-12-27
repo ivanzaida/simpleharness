@@ -67,6 +67,7 @@ def about():
         "CFBundleName": NAME,
         "CFBundlePackageType": "APPL",
         "CFBundleShortVersionString": version(),
+        "CFBundleURLTypes": [{"CFBundleURLName": IDENTIFIER, "CFBundleURLSchemes": [NAME], "CFBundleTypeRole": "Viewer"}],
         "CFBundleVersion": version(),
         "LSApplicationCategoryType": "public.app-category.developer-tools",
         "LSMinimumSystemVersion": OLDEST,
@@ -106,10 +107,9 @@ def sign(app):
     identity, name = signer(tool("security", "find-identity", "-v", "-p", "codesigning"))
     # Apple's clock is asked only for a name that others are to trust.
     stamp = "--timestamp" if name else "--timestamp=none"
-    # The app last of all, for its signature covers the others.
+    # The app last of all, for its signature covers the others. All have its name: macOS takes a notice from no other.
     for program in PROGRAMS[1:]:
-        inner = f"{IDENTIFIER}.{program.removeprefix(f'{NAME}-')}"
-        tool("codesign", "--force", "--options", "runtime", stamp, "--identifier", inner, "--sign", identity, app / "Contents/MacOS" / program)
+        tool("codesign", "--force", "--options", "runtime", stamp, "--identifier", IDENTIFIER, "--sign", identity, app / "Contents/MacOS" / program)
     tool("codesign", "--force", "--options", "runtime", stamp, "--sign", identity, app)
     tool("codesign", "--verify", "--strict", "--deep", app)
     print(f"Signed by {name}." if name else "Signed without a name: it opens on this Mac alone, and macOS asks for permissions again after each update.")

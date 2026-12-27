@@ -11,9 +11,11 @@ use crate::conversation::ChatError;
 use board::{Act, Board, News};
 
 mod board;
+#[cfg(target_os = "macos")]
+mod mac;
 mod said;
 #[cfg(windows)]
-pub mod windows;
+mod windows;
 mod words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,12 +35,11 @@ pub trait Notifier: Send + Sync + 'static {
   fn take_away(&self, chat: ChatId) -> Result<(), String>;
 }
 
-/// There are none on a Mac yet.
 pub fn of_this_computer() -> Arc<dyn Notifier> {
   #[cfg(windows)]
   return Arc::new(windows::WindowsNotices);
-  #[cfg(not(windows))]
-  Arc::new(Nobody)
+  #[cfg(target_os = "macos")]
+  Arc::new(mac::MacNotices::default())
 }
 
 pub struct Nobody;

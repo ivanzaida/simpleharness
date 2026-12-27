@@ -7,6 +7,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/frame/shortcuts.rs",
     &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],
   ),
+  ("app/src/address/mac.rs", &["C"]),
   ("app/src/outside/mac.rs", &["C"]),
   ("app/src/on_screen/order.rs", &["ComboLBox"]),
   ("app/src/on_screen/pane.rs", &["NonRudeHWND"]),
