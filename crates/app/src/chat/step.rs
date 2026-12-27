@@ -80,7 +80,12 @@ impl Component for StepLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let StepLineProps { chat, helper, line, nested } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps {
+      chat,
+      helper,
+      line,
+      nested,
+    } = ctx.props::<StepLineProps>().clone();
     let (key, fold) = (line.key, chat.fold(line.key));
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
@@ -136,7 +141,12 @@ impl Component for StepLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let StepLineProps { chat, helper, line, nested } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps {
+      chat,
+      helper,
+      line,
+      nested,
+    } = ctx.props::<StepLineProps>().clone();
     *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
     if let Says::Thought(thought) = &line.says {
       return Column::new()

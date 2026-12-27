@@ -169,10 +169,18 @@ impl Call {
       || matches!(stands.state, State::Running { .. })
       || self.has_pictures()
       || self.is_question()
-      || matches!(&*self.tool, "delegate" | "update_plan" | "task_output" | "list_tasks" | "stop_task" | "send_to_task")
-      || (self.is("run_command") && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
+      || matches!(
+        &*self.tool,
+        "delegate" | "update_plan" | "task_output" | "list_tasks" | "stop_task" | "send_to_task"
+      )
+      || (self.is("run_command")
+        && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let step = self.step(stands);
-    if alone { Shown::Alone(Says::Step(step)) } else { Shown::Together(step) }
+    if alone {
+      Shown::Alone(Says::Step(step))
+    } else {
+      Shown::Together(step)
+    }
   }
 
   pub fn waits(&self) -> bool {

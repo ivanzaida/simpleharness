@@ -69,10 +69,14 @@ impl Did {
           let names = match names.as_slice() {
             [] => continue,
             [one] => one.clone(),
-            [one, two] => words.t_args("steps.group.both", [("one", one), ("two", two)]).to_string(),
+            [one, two] => words
+              .t_args("steps.group.both", [("one", one), ("two", two)])
+              .to_string(),
             [one, two, more @ ..] => {
               let many = more.len().to_string();
-              words.t_args("steps.group.more", [("one", one), ("two", two), ("many", &many)]).to_string()
+              words
+                .t_args("steps.group.more", [("one", one), ("two", two), ("many", &many)])
+                .to_string()
             }
           };
           if plain.trim().is_empty() {

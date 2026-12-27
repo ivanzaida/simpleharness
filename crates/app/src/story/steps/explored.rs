@@ -53,7 +53,9 @@ pub struct Summary {
 
 impl Call {
   fn tool_name(&self) -> &str {
-    if self.is("call_tool") && let Some(name) = text(&self.arguments, "name") {
+    if self.is("call_tool")
+      && let Some(name) = text(&self.arguments, "name")
+    {
       return name;
     }
     &self.tool
@@ -74,7 +76,8 @@ impl Call {
     if self.looks.is_some() && other.looks.is_some() {
       return true;
     }
-    self.tool_name() == other.tool_name() && self.permit.server_tool == other.permit.server_tool
+    self.tool_name() == other.tool_name()
+      && self.permit.server_tool == other.permit.server_tool
       && self.server() == other.server()
       && (!self.is("run_command") || self.arguments.get("command") == other.arguments.get("command"))
   }
@@ -102,7 +105,12 @@ impl Summary {
       }
       State::Running { .. } => unreachable!(),
     };
-    let elapsed = after.or_else(|| call.back.as_ref().map(|(at, _)| at.saturating_sub(call.permit.since(call.at))));
+    let elapsed = after.or_else(|| {
+      call
+        .back
+        .as_ref()
+        .map(|(at, _)| at.saturating_sub(call.permit.since(call.at)))
+    });
     self.millis = self.millis.saturating_add(elapsed.unwrap_or_default());
     match &call.looks {
       Some(Looks::At(file)) => _ = self.files.insert(file.clone()),
@@ -129,7 +137,7 @@ impl Summary {
           }
         }
         None => self.other += 1,
-      }
+      },
     }
   }
 
@@ -151,21 +159,39 @@ impl Summary {
     let mut first = true;
     for (many, noun, phrase) in [
       (self.files.len(), "steps.counts.files", "steps.counts.explored_files"),
-      (self.folders.len(), "steps.counts.folders", "steps.counts.explored_folders"),
+      (
+        self.folders.len(),
+        "steps.counts.folders",
+        "steps.counts.explored_folders",
+      ),
       (self.searches, "steps.counts.searches", "steps.counts.explored_searches"),
     ] {
-      if many == 0 { continue; }
-      if counts.is_empty() { key = "steps.group.explored"; }
-      counts.push((if first && !counts.is_empty() {phrase} else {noun}, many));
+      if many == 0 {
+        continue;
+      }
+      if counts.is_empty() {
+        key = "steps.group.explored";
+      }
+      counts.push((if first && !counts.is_empty() { phrase } else { noun }, many));
       first = false;
     }
     if self.other > 0 {
-      counts.push((if counts.is_empty() {"steps.counts.tools"} else {"steps.counts.used"}, self.other));
+      counts.push((
+        if counts.is_empty() {
+          "steps.counts.tools"
+        } else {
+          "steps.counts.used"
+        },
+        self.other,
+      ));
     }
     Did {
       key,
       key_of_helper: key,
-      places: vec![("what", Word::Counts(counts)), ("servers", Word::Servers(self.servers.clone()))],
+      places: vec![
+        ("what", Word::Counts(counts)),
+        ("servers", Word::Servers(self.servers.clone())),
+      ],
     }
   }
 
@@ -185,6 +211,12 @@ impl Summary {
       Some(first) if !self.only_reads() && self.edits.is_empty() => first.did.clone(),
       _ => self.did(),
     };
-    Step { state, did, lines: self.lines, result, opens: Opens::Steps(inside) }
+    Step {
+      state,
+      did,
+      lines: self.lines,
+      result,
+      opens: Opens::Steps(inside),
+    }
   }
 }

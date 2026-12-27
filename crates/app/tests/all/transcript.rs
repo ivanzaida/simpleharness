@@ -154,7 +154,8 @@ fn transcript_shows_an_agent_at_work_and_what_its_helper_is_at() {
     "The timetable import loses the last row",
     "Claude Code",
     "Opus 5.6",
-    "Explored 1 file, 1 search",
+    "Searched for",
+    "Read csv.rs",
     "The loop only keeps lines",
     "Edited csv.rs",
     "tests to DeepSeek 48 s",
@@ -352,6 +353,8 @@ fn transcript_leaves_a_step_that_is_opened_where_it_is() {
   let stage = with(ended(chat));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
+  let group = step(&mut screen, "Ran 30 commands");
+  screen.click(&group);
   let middle = step(&mut screen, "test 15-");
   screen.settle();
   let stood = screen.bounds(&middle);
@@ -1866,7 +1869,7 @@ fn transcript_shows_the_lines_of_a_helper_from_its_task_on() {
   let file = screen.bounds(&format!("{writing}-file"));
   assert_eq!(file.width, 519.0 - 24.0);
   assert_eq!(file.height, 256.0, "twelve lines of it");
-  assert!(screen.shows("DeepSeek") && screen.shows("Explored 2 files"));
+  assert!(screen.shows("DeepSeek") && screen.shows("Read error.rs"));
   let order = screen.texts();
   let place = |says: &str| {
     order
@@ -2148,7 +2151,12 @@ fn transcript_a_step_joining_five_hundred_renders_only_its_line() {
   let mut chat = begun("Check it.");
   chat.text("First.");
   for i in 0..500 {
-    chat.uses(&i.to_string(), "run_command", json!({"command": format!("test {i}")}), "ok");
+    chat.uses(
+      &i.to_string(),
+      "run_command",
+      json!({"command": format!("test {i}")}),
+      "ok",
+    );
   }
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
@@ -2157,7 +2165,9 @@ fn transcript_a_step_joining_five_hundred_renders_only_its_line() {
   screen.settle();
   let stood = screen.bounds(&line);
   let rendered = screen.renders(|screen| {
-    stage.chat(CSV, |chat| chat.uses("last", "run_command", json!({"command":"check"}), "ok"));
+    stage.chat(CSV, |chat| {
+      chat.uses("last", "run_command", json!({"command":"check"}), "ok")
+    });
     screen.awaits("Ran 501 commands");
   });
   assert_eq!(screen.bounds(&line), stood);

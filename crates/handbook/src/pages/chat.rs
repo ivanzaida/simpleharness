@@ -363,9 +363,20 @@ fn steps(ctx: &mut Ctx) -> Shown {
     )
     .within(COLUMN, "Open in the chat", keeps(true, opened))
     .within(COLUMN, "Steps put together", keeps(true, grouped))
-    .within(310.0, "Last step failed", below(step("step-group-failed", State::Failed { after: Some(840_000) }, "Edited")
-      .about([plain("12 files, ran 9 commands, used multica, pencil and 3 more")])
-      .lines(Some(Lines {added:412,removed:96})).result(Some("1 failed".into())), false))
+    .within(
+      310.0,
+      "Last step failed",
+      below(
+        step("step-group-failed", State::Failed { after: Some(840_000) }, "Edited")
+          .about([plain("12 files, ran 9 commands, used multica, pencil and 3 more")])
+          .lines(Some(Lines {
+            added: 412,
+            removed: 96,
+          }))
+          .result(Some("1 failed".into())),
+        false,
+      ),
+    )
     .within(
       COLUMN,
       "Shown in the pane",
@@ -456,16 +467,31 @@ fn grouped(_: &mut Ctx, open: &Signal<bool>) -> Element {
   let done = |after| State::Done { after: Some(after) };
   let group = step("step-group", done(48_000), "Ran")
     .about([plain("1 command, explored 5 files, used multica and pencil")])
-    .opens(Opens::Below {is_open}, toggle);
-  if !is_open { return group.into(); }
-  let used = |id, name, count: &str, took| below(step(id, done(took), "Used").about([code(name)]).result(Some(count.to_owned())), false);
+    .opens(Opens::Below { is_open }, toggle);
+  if !is_open {
+    return group.into();
+  }
+  let used = |id, name, count: &str, took| {
+    below(
+      step(id, done(took), "Used")
+        .about([code(name)])
+        .result(Some(count.to_owned())),
+      false,
+    )
+  };
   let inside = Column::new()
     .padding_left(Space::Lg)
     .spacing(Space::Sm)
     .child(used("step-group-1", "multica get_issue", "2 times", 1000))
     .child(used("step-group-2", "pencil read_skill", "3 times", 2000))
-    .child(below(step("step-group-3", DONE, "Explored").about([plain("5 files")]), false))
-    .child(below(step("step-group-4", done(1000), "Ran").about([code("git status --short")]), false))
+    .child(below(
+      step("step-group-3", DONE, "Explored").about([plain("5 files")]),
+      false,
+    ))
+    .child(below(
+      step("step-group-4", done(1000), "Ran").about([code("git status --short")]),
+      false,
+    ))
     .child(used("step-group-5", "pencil execute", "4 times", 36000));
   group.below(inside).into()
 }

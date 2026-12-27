@@ -82,7 +82,7 @@ impl Rows {
     let kind = items[at].kind;
     let is_same = was == kind || (!was.is_joined() && !kind.is_joined() && was.has_row() && kind.has_row());
     if is_same {
-      self.stays(at, kind, items);
+      self.stays(at, kind);
       return;
     }
     if was.has_row() {
@@ -93,7 +93,7 @@ impl Rows {
     }
   }
 
-  fn stays(&mut self, at: usize, kind: Kind, items: &[Item]) {
+  fn stays(&mut self, at: usize, kind: Kind) {
     if !kind.has_row() {
       return;
     }
@@ -179,7 +179,9 @@ impl Rows {
         Kind::Alone => row.lines.extend(items[row.first()].line.clone()),
         Kind::Text => row.lines.push(keep(before, text(row, items))),
         Kind::Steps => {
-          if row.summary.is_none() { row.counted = 0; }
+          if row.summary.is_none() {
+            row.counted = 0;
+          }
           let group = row.summary.get_or_insert_default();
           let steps = row.items.iter().map(|at| &items[*at]);
           for (call, step) in steps.clone().skip(row.counted).filter_map(Item::step) {
@@ -213,7 +215,11 @@ fn text(row: &Row, items: &[Item]) -> Line {
 }
 
 fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
-  let first = places.iter().map(|at| &items[*at]).find(|item| item.step().is_some()).unwrap();
+  let first = places
+    .iter()
+    .map(|at| &items[*at])
+    .find(|item| item.step().is_some())
+    .expect("the row has at least three steps");
   let same = |a: &usize, b: &usize| {
     let (Some((a, one)), Some((b, two))) = (items[*a].step(), items[*b].step()) else {
       return false;
@@ -235,7 +241,7 @@ fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
 fn repeated(run: &[usize], items: &[Item]) -> Arc<Line> {
   let first = &items[run[0]];
   if run.len() == 1 {
-    return first.line.clone().unwrap();
+    return first.line.clone().expect("a step or a thought has a line");
   }
   let mut group = Summary::default();
   let steps = run.iter().map(|at| &items[*at]);
