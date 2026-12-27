@@ -55,21 +55,24 @@ pub struct Camera {
   gpu: Option<Rc<Gpu>>,
   has_asked: bool,
   rests_until: Option<Instant>,
-  watching: Option<Watching>,
 }
 
-struct Watching {
+pub(super) struct Watching {
   gpu: Rc<Gpu>,
+  capture: Capture,
+  last: Rc<Tiles>,
+}
+
+struct Capture {
   window: Handle,
   _item: GraphicsCaptureItem,
   pool: Direct3D11CaptureFramePool,
   session: GraphicsCaptureSession,
   _handler: TypedEventHandler<Direct3D11CaptureFramePool, IInspectable>,
   arrived: mpsc::Receiver<()>,
-  last: Tiles,
 }
 
-impl Drop for Watching {
+impl Drop for Capture {
   fn drop(&mut self) {
     let _ = self.session.Close();
     let _ = self.pool.Close();
@@ -122,78 +125,43 @@ pub enum NoPicture {
 }
 
 impl Camera {
-  /// Starts watching `window` once, and after that says whether a frame since the last call looks different.
-  /// `None` if it cannot watch, and then something else has to be asked.
-  pub fn watching(&mut self, window: Handle, stop: &Stop) -> std::result::Result<Option<bool>, Trouble> {
-    let same = self.watching.as_ref().is_some_and(|watching| watching.window == window);
-    if !same {
-      self.watching = None;
-      let is_resting = self.rests_until.is_some_and(|until| Instant::now() < until);
-      if is_resting || is_kept(window) || !is_on_the_usual_desktop() || !is_all_on_the_screen(window) {
-        return Ok(None);
-      }
-      let gpu = match &self.gpu {
-        Some(gpu) => gpu.clone(),
-        None => {
-          let Ok(gpu) = Gpu::new() else {
-            return Ok(None);
-          };
-          let gpu = Rc::new(gpu);
-          self.gpu = Some(gpu.clone());
-          gpu
-        }
-      };
-      let Some(watching) = Watching::start(gpu, window, stop)? else {
-        if stop.check().is_ok() {
-          self.rests_until = Some(Instant::now() + REST);
-        }
-        return Ok(None);
-      };
-      self.watching = Some(watching);
-      return Ok(Some(false));
-    }
-    let watching = self.watching.as_mut().expect("it is there");
-    match watching.poll(stop)? {
-      Some(changed) => Ok(Some(changed)),
-      None => {
-        self.watching = None;
-        Ok(None)
-      }
-    }
-  }
-
-  /// The latest tiles of the open watch of `window`, and closes it.
-  pub fn watching_tiles(&mut self, window: Handle, stop: &Stop) -> std::result::Result<Option<Tiles>, Trouble> {
-    let same = self.watching.as_ref().is_some_and(|watching| watching.window == window);
-    if !same {
+  pub(super) fn watch(&mut self, window: Handle, stop: &Stop) -> std::result::Result<Option<Watching>, Trouble> {
+    let rests = self.rests_until.is_some_and(|until| Instant::now() < until);
+    if rests || is_kept(window) || !is_on_the_usual_desktop() || !is_all_on_the_screen(window) {
       return Ok(None);
     }
-    let watching = self.watching.as_mut().expect("it is there");
-    let tiles = watching.current(stop)?;
-    self.watching = None;
-    Ok(tiles)
+    if self.gpu.is_none() {
+      self.gpu = Gpu::new().ok().map(Rc::new);
+    }
+    let Some(gpu) = &self.gpu else { return Ok(None) };
+    let Ok(capture) = gpu.open(window) else { return Ok(None) };
+    let first = first_frame(&capture.arrived, stop, || capture.tiles(gpu))?;
+    Ok(first.map(|last| Watching {
+      gpu: gpu.clone(),
+      capture,
+      last,
+    }))
   }
 
   pub fn take(
     &mut self,
-    window: Handle,
+    window: &super::Window,
     popups_front_first: &[Handle],
     stop: &Stop,
   ) -> std::result::Result<Scene, NoPicture> {
-    self.watching = None;
-    let at = place_in_sight(window);
-    let own = self.shoot(window, stop)?;
+    let at = place_in_sight(window.handle);
+    let own = self.shoot(window.handle, stop)?;
     let mut shots = vec![(at, own)];
     let near = popups_front_first
       .iter()
       .rev()
       .filter(|popup| is_near(at, place_in_sight(**popup)));
     let began = Instant::now();
-    for popup in near.take_while(|_| began.elapsed() < PRINT) {
-      // A menu that has just closed is not worth a picture without the rest.
-      if let Ok(shot) = self.shoot(*popup, stop) {
-        shots.push((place_in_sight(*popup), shot));
+    for popup in near {
+      if began.elapsed() >= PRINT || !super::whose::is_of(&window.app, *popup) {
+        return Err(NoPicture::Failed);
       }
+      shots.push((place_in_sight(*popup), self.shoot(*popup, stop)?));
     }
     Ok(put_together(at, &shots))
   }
@@ -244,14 +212,6 @@ impl Camera {
   }
 }
 
-type Opened = (
-  GraphicsCaptureItem,
-  Direct3D11CaptureFramePool,
-  GraphicsCaptureSession,
-  TypedEventHandler<Direct3D11CaptureFramePool, IInspectable>,
-  mpsc::Receiver<()>,
-);
-
 impl Gpu {
   fn new() -> Result<Self> {
     let make = |driver| {
@@ -285,7 +245,7 @@ impl Gpu {
     })
   }
 
-  fn open(&self, window: Handle) -> Result<Opened> {
+  fn open(&self, window: Handle) -> Result<Capture> {
     let makes: IGraphicsCaptureItemInterop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     // SAFETY: a window that is gone is an error like any other.
     let item: GraphicsCaptureItem = unsafe { makes.CreateForWindow(window.into()) }?;
@@ -301,20 +261,22 @@ impl Gpu {
       Ok(())
     });
     pool.FrameArrived(&handler)?;
-    session.StartCapture()?;
-    Ok((item, pool, session, handler, arrived))
+    let capture = Capture {
+      window,
+      _item: item,
+      pool,
+      session,
+      _handler: handler,
+      arrived,
+    };
+    capture.session.StartCapture()?;
+    Ok(capture)
   }
 
   fn frame(&self, window: Handle) -> Result<Shot> {
-    let (_item, pool, session, _handler, arrived) = self.open(window)?;
-    let is_there = arrived.recv_timeout(FRAME).is_ok();
-    let shot = match is_there {
-      true => pool.TryGetNextFrame().and_then(|frame| self.read(&frame)),
-      false => Err(E_FAIL.into()),
-    };
-    let _ = session.Close();
-    let _ = pool.Close();
-    shot
+    let capture = self.open(window)?;
+    capture.arrived.recv_timeout(FRAME).map_err(|_| Error::from(E_FAIL))?;
+    self.read(&capture.pool.TryGetNextFrame()?)
   }
 
   fn read(&self, frame: &Direct3D11CaptureFrame) -> Result<Shot> {
@@ -351,83 +313,56 @@ impl Gpu {
   }
 }
 
-impl Watching {
-  fn start(gpu: Rc<Gpu>, window: Handle, stop: &Stop) -> std::result::Result<Option<Self>, Trouble> {
-    let Ok((item, pool, session, handler, arrived)) = gpu.open(window) else {
-      return Ok(None);
-    };
-    let deadline = Instant::now() + FRAME;
-    let last = loop {
-      stop.check()?;
-      if let Ok(()) = arrived.try_recv()
-        && let Ok(frame) = pool.TryGetNextFrame()
-        && let Ok(shot) = gpu.read(&frame)
-      {
-        let at = place_in_sight(window);
-        break put_together(at, &[(at, shot)]).tiles();
-      }
-      if Instant::now() >= deadline {
-        return Ok(None);
-      }
-      match arrived.recv_timeout(Duration::from_millis(50)) {
-        Ok(()) => {}
-        Err(mpsc::RecvTimeoutError::Timeout) => {}
-        Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
-      }
-    };
-    Ok(Some(Self {
-      gpu,
-      window,
-      _item: item,
-      pool,
-      session,
-      _handler: handler,
-      arrived,
-      last,
-    }))
-  }
-
-  fn latest(&self, stop: &Stop) -> std::result::Result<Option<Option<Tiles>>, Trouble> {
+fn first_frame<T>(
+  arrived: &mpsc::Receiver<()>,
+  stop: &Stop,
+  mut read: impl FnMut() -> Option<T>,
+) -> std::result::Result<Option<T>, Trouble> {
+  let deadline = Instant::now() + FRAME;
+  while Instant::now() < deadline {
     stop.check()?;
+    match arrived.recv_timeout(Duration::from_millis(50)) {
+      Ok(()) => {
+        stop.check()?;
+        if let Some(frame) = read() {
+          return Ok(Some(frame));
+        }
+      }
+      Err(mpsc::RecvTimeoutError::Timeout) => {}
+      Err(mpsc::RecvTimeoutError::Disconnected) => break,
+    }
+  }
+  Ok(None)
+}
+
+impl Capture {
+  fn tiles(&self, gpu: &Gpu) -> Option<Rc<Tiles>> {
+    let frame = self.pool.TryGetNextFrame().ok()?;
+    let shot = gpu.read(&frame).ok()?;
+    let at = place_in_sight(self.window);
+    Some(Rc::new(put_together(at, &[(at, shot)]).tiles()))
+  }
+}
+
+impl Watching {
+  pub(super) fn current(&mut self, stop: &Stop) -> std::result::Result<Option<Rc<Tiles>>, Trouble> {
+    if is_kept(self.capture.window) || !is_all_on_the_screen(self.capture.window) {
+      return Ok(None);
+    }
     let mut any = false;
     loop {
-      match self.arrived.try_recv() {
+      stop.check()?;
+      match self.capture.arrived.try_recv() {
         Ok(()) => any = true,
         Err(TryRecvError::Empty) => break,
         Err(TryRecvError::Disconnected) => return Ok(None),
       }
     }
-    if !any {
-      return Ok(Some(None));
-    }
-    let Ok(frame) = self.pool.TryGetNextFrame() else {
-      return Ok(Some(None));
-    };
-    let Ok(shot) = self.gpu.read(&frame) else {
-      return Ok(None);
-    };
-    let at = place_in_sight(self.window);
-    Ok(Some(Some(put_together(at, &[(at, shot)]).tiles())))
-  }
-
-  fn poll(&mut self, stop: &Stop) -> std::result::Result<Option<bool>, Trouble> {
-    let Some(tiles) = self.latest(stop)? else {
-      return Ok(None);
-    };
-    let Some(tiles) = tiles else {
-      return Ok(Some(false));
-    };
-    let changed = self.last.differ(&tiles);
-    self.last = tiles;
-    Ok(Some(changed))
-  }
-
-  fn current(&mut self, stop: &Stop) -> std::result::Result<Option<Tiles>, Trouble> {
-    let Some(tiles) = self.latest(stop)? else {
-      return Ok(None);
-    };
-    if let Some(tiles) = tiles {
-      self.last = tiles;
+    if any {
+      let Some(next) = self.capture.tiles(&self.gpu) else {
+        return Ok(None);
+      };
+      self.last = next;
     }
     Ok(Some(self.last.clone()))
   }
@@ -790,6 +725,15 @@ mod tests {
 
   const RED: u32 = 0xffff_0000;
   const BLACK: u32 = 0xff00_0000;
+
+  #[test]
+  fn look_reads_a_single_frame_that_arrives_during_the_wait() {
+    let (send, arrived) = mpsc::sync_channel(0);
+    let sender = std::thread::spawn(move || send.send(()));
+    let frame = first_frame(&arrived, &Stop::never(), || Some(42)).unwrap();
+    sender.join().unwrap().unwrap();
+    assert_eq!(frame, Some(42));
+  }
 
   fn area(x: i32, y: i32, width: i32, height: i32) -> Area {
     Area { x, y, width, height }

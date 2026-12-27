@@ -72,7 +72,7 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
     begun: false,
     needed: None,
     decided: None,
-    parts: Default::default(),
+    parts_us: Default::default(),
     actions: Vec::new(),
     changes: change
       .into_iter()

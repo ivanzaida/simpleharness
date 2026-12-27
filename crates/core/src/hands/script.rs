@@ -68,7 +68,7 @@ impl Scripts {
     self.kept = take(&mut session.kept);
     let parts = super::timing::take();
     if !parts.is_empty() {
-      call.parts(&parts);
+      call.parts_us(&parts);
     }
     end
   }

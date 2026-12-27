@@ -14,7 +14,7 @@ pub struct Counts {
   pub control: usize,
   pub message: usize,
   pub real: usize,
-  pub parts: BTreeMap<String, u64>,
+  pub parts_us: BTreeMap<String, u64>,
 }
 
 impl Counts {
@@ -64,8 +64,8 @@ pub fn counts(log: &[Record]) -> Counts {
         Way::Real => &mut counts.real,
       } += 1;
     }
-    for (name, took) in &record.parts {
-      *counts.parts.entry(name.clone()).or_default() += took;
+    for (name, took) in &record.parts_us {
+      *counts.parts_us.entry(name.clone()).or_default() += took;
     }
   }
   counts

@@ -137,8 +137,8 @@ impl Runner for Line {
     self.0.say(&News::Did(did.clone()));
   }
 
-  fn parts(&self, parts: &std::collections::BTreeMap<String, u64>) {
-    self.0.say(&News::Parts(parts.clone()));
+  fn parts_us(&self, parts: &std::collections::BTreeMap<String, u64>) {
+    self.0.say(&News::PartsUs(parts.clone()));
   }
 
   fn does(&self, act: &on_screen::Act) {

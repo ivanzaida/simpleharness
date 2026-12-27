@@ -53,8 +53,8 @@ impl Call {
     self.runner.did(did);
   }
 
-  pub fn parts(&self, parts: &BTreeMap<String, u64>) {
-    self.runner.parts(parts);
+  pub fn parts_us(&self, parts: &BTreeMap<String, u64>) {
+    self.runner.parts_us(parts);
   }
 
   pub fn does(&self, act: &on_screen::Act) {

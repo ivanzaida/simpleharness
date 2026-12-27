@@ -254,7 +254,6 @@ pub trait Look {
   /// The front one first. Dialogs and menus are among them.
   fn windows(&mut self, app: &Allowed) -> Result<Vec<Window>, Trouble>;
 
-  /// One window of the app as it is now, without listing all of them.
   fn window(&mut self, app: &Allowed, handle: Handle) -> Result<Option<Window>, Trouble> {
     Ok(self.windows(app)?.into_iter().find(|window| window.handle == handle))
   }
@@ -278,9 +277,14 @@ pub trait Look {
   /// The same since it was last asked this, several times a second, and of no use the first time. It makes no mark.
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble>;
 
-  /// Whether the pixels of `window` changed since the last time it was asked, while settling.
-  fn has_moved_in_pixels(&mut self, window: &Window) -> Result<bool, Trouble> {
-    self.has_moved(window)
+  fn watch_until(
+    &mut self,
+    window: &Window,
+    before: Option<Mark>,
+    rested: &mut dyn FnMut(bool, bool) -> Result<bool, Trouble>,
+  ) -> Result<bool, Trouble> {
+    while !rested(self.has_moved(window)?, false)? {}
+    before.map_or(Ok(false), |mark| self.has_changed(window, mark))
   }
 
   /// Before an action that writes. Gives the [`Aim::which`] of the field, for [what comes after it](Self::has_written).
@@ -298,7 +302,6 @@ pub trait Look {
   /// the colours are others.
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble>;
 
-  /// The mark of the state that the last [`aim`](Self::aim) read, if it made one.
   fn aim_mark(&self, _window: &Window) -> Option<Mark> {
     None
   }
@@ -412,8 +415,7 @@ pub trait Runner {
 
   fn did(&self, did: &Did);
 
-  /// How long each part of the call took, in microseconds.
-  fn parts(&self, _parts: &BTreeMap<String, u64>) {}
+  fn parts_us(&self, _parts: &BTreeMap<String, u64>) {}
 
   fn does(&self, act: &on_screen::Act);
 

@@ -82,7 +82,7 @@ struct Noted(Mutex<NotedContents>);
 struct NotedContents {
   did: Vec<Did>,
   end: Option<End>,
-  parts: BTreeMap<String, u64>,
+  parts_us: BTreeMap<String, u64>,
 }
 
 type End = Box<dyn FnOnce(Vec<Did>) + Send>;
@@ -92,10 +92,10 @@ impl Actions {
     self.0.lock().did.push(did);
   }
 
-  pub fn note_parts(&self, parts: BTreeMap<String, u64>) {
+  pub fn note_parts_us(&self, parts: BTreeMap<String, u64>) {
     let mut noted = self.0.lock();
     for (name, took) in parts {
-      *noted.parts.entry(name).or_default() += took;
+      *noted.parts_us.entry(name).or_default() += took;
     }
   }
 
@@ -103,8 +103,8 @@ impl Actions {
     self.0.lock().did.clone()
   }
 
-  pub(super) fn parts(&self) -> BTreeMap<String, u64> {
-    self.0.lock().parts.clone()
+  pub(super) fn parts_us(&self) -> BTreeMap<String, u64> {
+    self.0.lock().parts_us.clone()
   }
 
   /// `end` must not hold a clone of this, or it never comes.

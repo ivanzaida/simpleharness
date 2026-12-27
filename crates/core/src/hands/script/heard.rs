@@ -34,8 +34,8 @@ impl Runner for Heard {
     }
   }
 
-  fn parts(&self, parts: &std::collections::BTreeMap<String, u64>) {
-    self.call.parts(parts);
+  fn parts_us(&self, parts: &std::collections::BTreeMap<String, u64>) {
+    self.call.parts_us(parts);
   }
 
   fn did(&self, did: &Did) {

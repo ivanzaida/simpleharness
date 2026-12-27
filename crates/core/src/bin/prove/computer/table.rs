@@ -59,7 +59,7 @@ pub fn table(rows: &[Row], times: usize) -> String {
     let runs = rows.iter().flat_map(|row| &row.runs);
     runs
       .filter_map(|ran| ran.counts.as_ref())
-      .any(|counts| counts.parts.contains_key(name))
+      .any(|counts| counts.parts_us.contains_key(name))
   };
   let parts: Vec<&str> = PARTS.into_iter().filter(|name| has_part(name)).collect();
   let lines: Vec<Vec<String>> = rows.iter().map(|row| cells(row, times, &parts)).collect();
@@ -139,7 +139,7 @@ fn cells(row: &Row, times: usize, parts: &[&str]) -> Vec<String> {
       row
         .runs
         .iter()
-        .filter_map(|ran| Some(*ran.counts.as_ref()?.parts.get(*name)? as f64 / 1_000_000.0))
+        .filter_map(|ran| Some(*ran.counts.as_ref()?.parts_us.get(*name)? as f64 / 1_000_000.0))
         .collect(),
     );
     cells.push(match took {

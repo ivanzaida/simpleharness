@@ -124,6 +124,15 @@ pub fn window(title: &str, at: Point, (width, height): (i32, i32), owner: Option
   }
 }
 
+pub fn popup(owner: Handle, at: Point) -> Handle {
+  let popup = window("menu", at, (180, 120), Some(owner));
+  // SAFETY: the popup belongs to this thread.
+  unsafe {
+    SetWindowLongPtrW(popup.into(), GWL_STYLE, (WS_POPUP | WS_VISIBLE).0 as isize);
+  }
+  popup
+}
+
 pub fn child(parent: Handle, class: &str, text: &str, style: i32, place: [i32; 4]) -> Handle {
   // Without this two that lie over each other are drawn in any order, and each picture can be another one.
   let style = WS_CLIPSIBLINGS | WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style as u32);

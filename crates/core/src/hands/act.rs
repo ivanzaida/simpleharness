@@ -234,20 +234,36 @@ impl Act for Hand {
 
 impl Hand {
   fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
+    self.observe(look, window, limit, None, Duration::ZERO).map(drop)
+  }
+
+  fn observe(
+    &self,
+    look: &mut dyn Look,
+    window: &Window,
+    limit: Duration,
+    before: Option<Mark>,
+    wait_for_change: Duration,
+  ) -> Result<bool, Trouble> {
     let _part = timing::start("settle");
     self.call.stop.check()?;
-    let ends = Instant::now() + limit;
+    let began = Instant::now();
+    let mut quiet_since = None;
     self.call.waits_to_be_seen()?;
-    look.has_moved_in_pixels(window)?;
-    let mut since = Instant::now();
-    while since.elapsed() < QUIET && Instant::now() < ends {
+    look.watch_until(window, before, &mut |moved, changed| {
+      if moved {
+        quiet_since = None;
+      }
+      let quiet = quiet_since.get_or_insert_with(Instant::now).elapsed() >= QUIET;
+      if began.elapsed() >= limit
+        || (quiet && (changed || began.elapsed() >= wait_for_change || !frame::is_enabled(window.handle)))
+      {
+        return Ok(true);
+      }
       self.call.stop.wait(BEAT)?;
       self.call.waits_to_be_seen()?;
-      if look.has_moved_in_pixels(window)? {
-        since = Instant::now();
-      }
-    }
-    Ok(())
+      Ok(false)
+    })
   }
 
   fn wait_for_a_window(&mut self, look: &mut dyn Look, app: &Allowed) -> Result<Handle, Trouble> {
@@ -350,17 +366,13 @@ impl Hand {
         self.can_be_used(window)?;
       }
       let aim = aims(self, look)?;
-      let mark = look.aim_mark(window);
       is_old = match self.goes_to(&aim, target) {
         Some(on) => self.waited_for_the_sign(on)?,
         None => false,
       };
       is_old |= self.call.waits_to_be_seen()?;
       if !is_old && !self.shown.is_on_its_way() {
-        self.before = Some(match mark {
-          Some(mark) => mark,
-          None => look.mark(window)?,
-        });
+        self.mark_aim(look, window)?;
         return Ok(aim);
       }
     }
@@ -396,11 +408,18 @@ impl Hand {
   }
 
   /// In front a window looks different, and so does what the mouse is over. Neither is an answer to what is sent next.
-  fn mark_before_input(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
+  fn wait_for_highlight(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
     if mem::take(&mut self.looks_different) {
       self.wait_until_at_rest(look, window, LIGHTS_UP)?;
     }
-    self.before = Some(look.mark(window)?);
+    Ok(())
+  }
+
+  fn mark_aim(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
+    self.before = Some(match look.aim_mark(window) {
+      Some(mark) => mark,
+      None => look.mark(window)?,
+    });
     Ok(())
   }
 
@@ -446,18 +465,15 @@ impl Hand {
         answers => answers?,
       }
     }
-    let began = Instant::now();
-    loop {
-      let changed = self
-        .settle(look, window)
-        .and_then(|()| Ok(look.has_changed(window, before)? || !frame::is_enabled(window.handle)));
-      match changed {
-        Err(Trouble::Closed) => return Ok(true),
-        Err(why) => return Err(why),
-        Ok(has_changed) if went == Went::Arrived || has_changed => return Ok(true),
-        Ok(_) if began.elapsed() >= self.pace.window_shows_action => return Ok(false),
-        Ok(_) => {}
-      }
+    let wait = if went == Went::Arrived {
+      Duration::ZERO
+    } else {
+      self.pace.window_shows_action
+    };
+    match self.observe(look, window, SETTLES, Some(before), wait) {
+      Err(Trouble::Closed) => Ok(true),
+      Err(why) => Err(why),
+      Ok(changed) => Ok(went == Went::Arrived || changed || !frame::is_enabled(window.handle)),
     }
   }
 
@@ -643,13 +659,10 @@ impl Hand {
       return Err(refused("A click is done once, twice or three times."));
     }
     let held = keys::only_held(keys)?;
-    loop {
+    while held.is_empty() {
       let aim = self.aim_and_go_there(look, window, target, |hand, look| {
         hand.aim_to_click(look, window, target)
       })?;
-      if !held.is_empty() {
-        break;
-      }
       let Some(taker) = self.taker_at(window, &aim, Takes::Click)? else {
         break;
       };
@@ -790,9 +803,6 @@ impl Hand {
   ) -> Result<(), Trouble> {
     self.call.input(&window.app)?;
     let mut place = self.place(look, window)?;
-    if self.sent != Some(Way::Real) {
-      self.mark_before_input(look, window)?;
-    }
     while let Some(sign) = signs.get(*done) {
       self.wait_in_place(look, window, &mut place)?;
       let events = match sign {
@@ -818,11 +828,15 @@ impl Hand {
   fn place(&mut self, look: &mut dyn Look, window: &Window) -> Result<Place, Trouble> {
     loop {
       self.come_to_front(look, window)?;
+      self.wait_for_highlight(look, window)?;
       let since = Instant::now();
       let focus = self.desk.focus();
       let aim = self.aim(look, window, Target::Focus)?;
       self.goes_to(&aim, Target::Focus);
       if !self.shown.waits()? {
+        if self.sent != Some(Way::Real) {
+          self.mark_aim(look, window)?;
+        }
         self.types_there(&aim);
         let field = aim.which;
         return Ok(Place { since, field, focus });
@@ -894,7 +908,6 @@ impl Hand {
     }
     self.call.input(&window.app)?;
     let mut place = self.place(look, window)?;
-    self.mark_before_input(look, window)?;
     self.wait_in_place(look, window, &mut place)?;
     let mut events: Vec<_> = stroke.held.iter().map(|key| Event::Press(*key)).collect();
     events.extend([Event::Press(stroke.key), Event::Lift(stroke.key)]);
@@ -1207,9 +1220,10 @@ impl Hand {
       if self.sent == Some(Way::Real) {
         return Ok(Some(aim));
       }
-      self.mark_before_input(look, window)?;
+      self.wait_for_highlight(look, window)?;
       // That has taken its time, and by now something else can be there.
       let now = self.aim_also_without_the_mouse(look, window, aims, true)?;
+      self.mark_aim(look, window)?;
       if self.call.waits_to_be_seen()? {
         return Ok(None);
       }

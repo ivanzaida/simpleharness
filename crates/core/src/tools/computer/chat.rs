@@ -300,7 +300,7 @@ impl Chat {
             Some(News::Ready) => {}
             Some(News::Does(act)) => permit.showing.does(act),
             Some(News::Did(did)) => notes.note(did),
-            Some(News::Parts(parts)) => notes.parts(parts),
+            Some(News::PartsUs(parts)) => notes.parts_us(parts),
             Some(News::End(end)) => return Over::Ended(end),
             Some(News::Asks(wish)) => {
               waits = Some(Waits {
@@ -388,8 +388,8 @@ impl Notes {
     self.did.push(did);
   }
 
-  fn parts(&mut self, parts: std::collections::BTreeMap<String, u64>) {
-    self.actions.note_parts(parts);
+  fn parts_us(&mut self, parts: std::collections::BTreeMap<String, u64>) {
+    self.actions.note_parts_us(parts);
   }
 }
 
@@ -399,7 +399,7 @@ async fn part(Hands(mut running): Hands, mut notes: Notes, permit: Permit) -> Ve
     while let Ok(Some(line)) = running.next_line().await {
       match News::read(&line) {
         Some(News::Did(did)) => notes.note(did),
-        Some(News::Parts(parts)) => notes.parts(parts),
+        Some(News::PartsUs(parts)) => notes.parts_us(parts),
         _ => {}
       }
     }
