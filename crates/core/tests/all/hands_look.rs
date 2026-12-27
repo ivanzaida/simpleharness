@@ -156,11 +156,15 @@ impl Stage {
 
   /// What an app tells of itself comes before it is drawn, and one that has just started can take too long for all of it.
   fn settle(&mut self, window: &Window) -> Seen {
+    self.settle_when(window, |_| true)
+  }
+
+  fn settle_when(&mut self, window: &Window, ready: impl Fn(&Seen) -> bool) -> Seen {
     let began = Instant::now();
     loop {
       let seen = self.see(window);
       thread::sleep(Duration::from_millis(100));
-      if has_all(&seen.text) && !self.look.has_changed(window, seen.mark).unwrap() {
+      if ready(&seen) && has_all(&seen.text) && !self.look.has_changed(window, seen.mark).unwrap() {
         return seen;
       }
       assert!(began.elapsed() < MINUTE, "it does not come to rest:\n{}", seen.text);
@@ -427,7 +431,7 @@ fn look_compares_two_looks() {
   let window = stage.own(made.window);
   let began = Instant::now();
   let seen = loop {
-    let seen = stage.see(&window);
+    let seen = stage.settle(&window);
     // One that lacks something, as on a busy computer, gets a mark of its own.
     if stage.look.mark(&window) == Ok(seen.mark) {
       break seen;
@@ -441,6 +445,7 @@ fn look_compares_two_looks() {
   assert_eq!(stage.since(&window, seen.mark), "");
   assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(false));
   made::send_text(made.name, WM_SETTEXT, 0, "Grace");
+  stage.settle_when(&window, |seen| seen.text.contains("field \"Name\" = \"Grace\""));
   let since = stage.since_until(&window, seen.mark, "field \"Name\" = \"Grace\"\n");
   assert_eq!(stage.look.has_changed(&window, seen.mark), Ok(true));
   assert_eq!(stage.since(&window, since.mark), "");
@@ -1043,7 +1048,12 @@ fn look_reads_a_window_of_windows_forms() {
   let mut stage = Stage::new();
   let script = made::script(made::OF_FORMS);
   let window = stage.window(&power_shell(), script.window);
-  stage.settle(&window);
+  stage.settle_when(&window, |seen| {
+    seen
+      .controls
+      .iter()
+      .any(|control| control.kind == "menu item" && control.name == "Exit")
+  });
   let (seen, _) = stage.picture(&window, LARGEST);
   has_lines(
     &seen.text,
