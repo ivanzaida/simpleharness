@@ -72,6 +72,37 @@ class Github(unittest.TestCase):
             dev.show(lines, None)
         self.assertIn("the assertion failed", output.getvalue())
 
+    def test_every_fault_of_a_program_is_said_beside_the_pull_request(self):
+        said = """running 3 tests
+test a::one ... FAILED
+
+failures:
+
+---- a::one stdout ----
+thread 'a::one' panicked at a.rs:1:
+50% of it
+
+---- a::two stdout ----
+still not after 40s
+
+failures:
+    a::one
+    a::two
+
+test result: FAILED. 1 passed; 2 failed"""
+        for lines, expected in [
+            (said.splitlines(), [
+                "::error title=a%3A%3Aone::thread 'a::one' panicked at a.rs:1:%0A50%25 of it",
+                "::error title=a%3A%3Atwo::still not after 40s",
+            ]),
+            (["running 1 test", "memory allocation failed"], ["::error title=core::running 1 test%0Amemory allocation failed"]),
+        ]:
+            program = mock.Mock(said=lines)
+            program.name = "core"
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                dev.annotate(program)
+            self.assertEqual(output.getvalue().splitlines(), expected)
+
     def test_agent_filters_match_only_the_ignored_tests_of_that_program(self):
         core = dev.ROOT / dev.CORE_TESTS
         ignored = {}

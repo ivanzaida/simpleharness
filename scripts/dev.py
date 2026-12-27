@@ -494,6 +494,16 @@ def report_skipped(programs):
                 print(f"test: skipped {name}: {reason or 'marked ignored'}")
 
 
+def annotate(program):
+    """The log of a run on GitHub needs a sign-in, and these lines beside the pull request do not."""
+    said = "\n".join(program.said)
+    faults = re.findall(r"^---- (\S+) stdout ----\n(.*?)(?=^---- \S+ stdout ----$|^failures:$|\Z)", said, re.M | re.S)
+    for name, text in faults or [(program.name, "\n".join(program.said[-30:]))]:
+        # GitHub cuts a longer message off.
+        text = text.strip()[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title={name.replace(':', '%3A')}::{text}")
+
+
 def test(*filters, variables=None):
     agent = None
     if filters[:1] == ("--agent",):
@@ -530,6 +540,8 @@ def test(*filters, variables=None):
             code = each.running.returncode if each.running and not each.is_stuck else 101
             print(f"In {each.name}" + (f", which has ended with {code if code < 256 else hex(code)}:" if code != 101 else ":"))
             show(each.said, None if ci or agent else MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
+            if os.environ.get("GITHUB_ACTIONS"):
+                annotate(each)
         if failed:
             print(f"test: failed after {took(began, waited)}, {passed} passed")
             sys.exit(1)
