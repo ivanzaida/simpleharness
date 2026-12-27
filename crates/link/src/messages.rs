@@ -108,6 +108,11 @@ pub enum Ask {
     /// Without one it is the mode that is set for new chats of this project.
     mode: Option<Mode>,
   },
+  /// A script opening a draft has made no choice for future chats.
+  BeginDraft {
+    project: String,
+    in_worktree: bool,
+  },
   /// If nothing is left of the title on one line, the chat keeps the one it has.
   Rename {
     chat: ChatId,

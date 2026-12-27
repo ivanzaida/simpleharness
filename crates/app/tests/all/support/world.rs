@@ -177,7 +177,13 @@ impl World {
       }
       Ask::Remembered => return Ok(Reply::Remembered(self.remembered.clone())),
 
-      Ask::Begin { project, mode } => return self.begins(project, *mode, now, false).map(Reply::Begun),
+      Ask::Begin { project, mode } | Ask::BeginInWorktree { project, mode, .. } => {
+        let in_worktree = matches!(ask, Ask::BeginInWorktree { .. });
+        return self.begins(project, *mode, now, in_worktree, true).map(Reply::Begun);
+      }
+      Ask::BeginDraft { project, in_worktree } => {
+        return self.begins(project, None, now, *in_worktree, false).map(Reply::Begun);
+      }
       Ask::Rename { chat, title } => {
         let chat = self.chat_mut(*chat)?;
         let title = one_line(title);
@@ -399,14 +405,6 @@ impl World {
         self.has_project(project)?;
         return Ok(Reply::Worktrees(self.can_have_worktrees(project)));
       }
-      Ask::BeginInWorktree { project, mode, .. } => {
-        if let Worktrees::Impossible(_) = self.can_have_worktrees(project) {
-          return refused("No worktree can be made of this project.");
-        }
-        let begun = self.begins(project, *mode, now, true)?;
-        self.wants_worktree(begun)?;
-        return Ok(Reply::Begun(begun));
-      }
       Ask::LookAtWorktree(id) => return self.look(*id).map(Box::new).map(Reply::Worktree),
       Ask::WorktreesOfChat(chat) => return self.worktrees_of_chat(*chat).map(Reply::WorktreesOfChat),
       Ask::RemoveWorktree { worktree, seen } => return self.removes(*worktree, seen),
@@ -459,17 +457,32 @@ impl World {
     Ok(Reply::Done)
   }
 
-  fn begins(&mut self, project: &str, mode: Option<Mode>, now: u64, in_worktree: bool) -> Result<ChatId, Refusal> {
+  fn begins(
+    &mut self,
+    project: &str,
+    mode: Option<Mode>,
+    now: u64,
+    in_worktree: bool,
+    remember: bool,
+  ) -> Result<ChatId, Refusal> {
+    if in_worktree && matches!(self.can_have_worktrees(project), Worktrees::Impossible(_)) {
+      return refused("No worktree can be made of this project.");
+    }
     let own = self.settings.projects.iter_mut().find(|own| own.folder == project);
     let Some(own) = own else {
       return refused(&format!("There is no project `{project}` in the settings."));
     };
-    own.in_worktree = in_worktree;
+    if remember {
+      own.in_worktree = in_worktree;
+    }
     self.remembers_the_numbers();
     self.given.chats += 1;
     let mut chat = Conversation::new(self.given.chats, project, "", now);
     chat.listed.mode = mode.unwrap_or(self.settings.beginning(project).mode);
     self.chats.push(chat);
+    if in_worktree {
+      self.wants_worktree(self.given.chats)?;
+    }
     Ok(self.given.chats)
   }
 

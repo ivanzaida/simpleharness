@@ -306,10 +306,15 @@ impl Work {
       }
 
       Ask::Begin { project, mode } => {
-        let mode = self.mode_of_new(&project, mode)?;
-        let chat = chats.begin(&project, mode).await?.id();
+        let chat = self.begin_chat(&project, mode, false, None).await?;
         self.remember_choice(&project, false).await;
         return Ok(Reply::Begun(chat));
+      }
+      Ask::BeginDraft { project, in_worktree } => {
+        return self
+          .begin_chat(&project, None, in_worktree, None)
+          .await
+          .map(Reply::Begun);
       }
       Ask::Rename { chat, title } => chats.rename(chat, &title).await?,
       Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
@@ -324,7 +329,8 @@ impl Work {
         return possible.await.map(Reply::Worktrees);
       }
       Ask::BeginInWorktree { project, mode, from } => {
-        let chat = self.begin_in_worktree(&project, mode, from.as_deref()).await?;
+        let chat = self.begin_chat(&project, mode, true, from.as_deref()).await?;
+        self.remember_choice(&project, true).await;
         return Ok(Reply::Begun(chat));
       }
       Ask::LookAtWorktree(worktree) => {

@@ -556,9 +556,18 @@ fn script_open_chat_keeps_an_occupied_box_in_its_own_project() {
 
 #[test]
 fn script_open_chat_preserves_the_target_projects_worktree_choice() {
-  for on in [true, false] {
+  use simpleharness_link::worktree::{Obstacle, Worktrees};
+
+  for (on, lost_git) in [(true, false), (false, false), (true, true)] {
+    let in_worktree = on && !lost_git;
     let stage = stage();
     stage.change(|world| {
+      if lost_git {
+        world.surroundings.get_mut(FERRY_TIMES).unwrap().branch = None;
+        world
+          .can_have
+          .insert(FERRY_TIMES.into(), Worktrees::Impossible(Obstacle::NoRepository));
+      }
       world
         .set(simpleharness_link::settings::Change::ProjectInWorktree {
           project: FERRY_TIMES.into(),
@@ -568,10 +577,19 @@ fn script_open_chat_preserves_the_target_projects_worktree_choice() {
     });
     let mut screen = Screen::on(&stage);
     screen.desk.places.go(Place::NewChat {
-      project: Some(scene::NOTES_SITE.into()),
+      project: Some(if lost_git { FERRY_TIMES } else { scene::NOTES_SITE }.into()),
     });
     screen.settle();
     let first = screen.desk.known.shown().get_untracked();
+    if lost_git {
+      screen.until("the window knows the project has no repository", |s| {
+        matches!(
+          s.desk.known.worktrees_of(FERRY_TIMES).get_untracked().as_deref(),
+          Some(Worktrees::Impossible(Obstacle::NoRepository))
+        )
+      });
+      assert!(!first.begins_in_worktree(&screen.desk.known));
+    }
     first.draft.text.set("mine".into());
     screen.open(CSV);
     open_from_script(&stage, FERRY_TIMES);
@@ -580,16 +598,13 @@ fn script_open_chat_preserves_the_target_projects_worktree_choice() {
     assert_eq!(draft.project.get_untracked().as_deref(), Some(FERRY_TIMES));
     assert_eq!(
       stage.asked(|ask| match ask {
-        Ask::BeginInWorktree {
-          project, from: None, ..
-        } if project == FERRY_TIMES => Some(true),
-        Ask::Begin { project, .. } if project == FERRY_TIMES => Some(false),
+        Ask::BeginDraft { project, in_worktree } if project == FERRY_TIMES => Some(*in_worktree),
         _ => None,
       }),
-      [on]
+      [in_worktree]
     );
     screen.until("the new chat is listed", |_| draft.listed.get_untracked().is_some());
-    assert_eq!(draft.worktree().is_some(), on);
+    assert_eq!(draft.worktree().is_some(), in_worktree);
     assert_eq!(
       stage.world(|w| w.settings.project(FERRY_TIMES).unwrap().in_worktree),
       on
@@ -600,11 +615,17 @@ fn script_open_chat_preserves_the_target_projects_worktree_choice() {
         .is_empty()
     );
     assert_eq!(first.draft.text.get_untracked(), "mine");
-    first.draft.is_emptied();
+    if !lost_git {
+      first.draft.is_emptied();
+    }
     screen.desk.places.go(Place::NewChat {
       project: Some(FERRY_TIMES.into()),
     });
     screen.settle();
+    if lost_git {
+      assert_eq!(screen.value("message-text"), "mine");
+      assert_eq!(draft.draft.text.get_untracked(), "another");
+    }
     assert_eq!(
       screen
         .desk
@@ -612,7 +633,7 @@ fn script_open_chat_preserves_the_target_projects_worktree_choice() {
         .shown()
         .get_untracked()
         .begins_in_worktree(&screen.desk.known),
-      on
+      in_worktree
     );
   }
 }

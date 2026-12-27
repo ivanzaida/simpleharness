@@ -425,20 +425,9 @@ async fn for_script(known: &Known, project: String) -> Result<(OpenChat, Place),
       return Ok((chat, Place::NewChat { project: Some(project) }));
     }
     // Only one unnumbered chat exists. Leave its draft and its pictures in their original project.
-    let in_worktree = known
-      .settings()
-      .with_untracked(|settings| settings.project(&project).is_some_and(|p| p.in_worktree));
-    let ask = if in_worktree {
-      Ask::BeginInWorktree {
-        project: project.clone(),
-        mode: None,
-        from: None,
-      }
-    } else {
-      Ask::Begin {
-        project: project.clone(),
-        mode: None,
-      }
+    let ask = Ask::BeginDraft {
+      in_worktree: known.defaults_to_worktree(&project),
+      project: project.clone(),
     };
     let Reply::Begun(id) = known.ask(ask).await? else {
       unreachable!("the runner returns the new chat")
