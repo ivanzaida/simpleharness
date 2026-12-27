@@ -545,11 +545,23 @@ async fn codex_says_why_a_turn_failed() {
   assert_eq!(failure(end), "Codex did not finish: The model is at capacity.");
 }
 
+const OFFLINE: &str = "{\"type\":\"error\",\"message\":\"Reconnecting... waiting for network (Connection failed)\"}\n";
+
+#[tokio::test]
+async fn empty_pc_codex_ends_the_network_wait_and_can_answer_again() {
+  let fake = Fake::new().hangs_after(&OFFLINE.repeat(2));
+  let (steps, end) = timeout(Duration::from_secs(15), played(&fake)).await.unwrap();
+  assert!(steps.is_empty());
+  assert_eq!(failure(end), "No connection to the internet.");
+  let fake = fake.says(&[RECONNECTING.as_bytes()], 0);
+  let (steps, end) = played(&fake).await;
+  assert!(matches!(end, End::Done) && steps.contains(&text("Back again.")));
+}
+
 #[tokio::test]
 async fn codex_may_reconnect() {
   let lines: Vec<_> = RECONNECTING.lines().collect();
   let trouble = |message: &str| json!({"type": "error", "message": message}).to_string();
-  let network = trouble("Reconnecting... waiting for network (Connection failed: error sending request)");
   for (troubles, expected) in [
     // It counts how often it asks again, and we count the first time as well.
     (vec![lines[2].to_owned()], vec![(2, Some(3))]),
@@ -560,8 +572,6 @@ async fn codex_may_reconnect() {
       ],
       vec![(2, Some(3)), (3, Some(3))],
     ),
-    // Without a network Codex goes on without an end and does not count.
-    (vec![network.clone(), network], vec![(2, None), (3, None)]),
     (
       vec![
         trouble("The disk is full."),
@@ -647,7 +657,7 @@ async fn codex_that_is_missing_or_old_says_so() {
   };
   assert_eq!(program, "codex");
 
-  let old = "is too old: simpleharness needs 0.164.0 or newer. Update it with `codex update`.";
+  let old = "is too old: simpleharness needs 0.164.0 or newer. The program found was {{path}}.";
   let answers = [
     ("codex-cli 0.163.9\n", format!("Codex 0.163.9 {old}")),
     ("codex-cli 0.99.0-alpha.2\n", format!("Codex 0.99.0 {old}")),
@@ -662,7 +672,10 @@ async fn codex_that_is_missing_or_old_says_so() {
       .says(&[TWO_CALLS.as_bytes()], 0)
       .with("version.txt", version);
     let (_, end) = played(&fake).await;
-    assert_eq!(failure(end), expected);
+    assert_eq!(
+      failure(end),
+      expected.replace("{{path}}", &fake.file(here("codex.cmd", "codex")).display().to_string())
+    );
     assert_eq!(fake.arguments(), None, "it was started all the same");
   }
   for version in [

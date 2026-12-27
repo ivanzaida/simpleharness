@@ -18,6 +18,7 @@ pub fn why(who: &str, error: &(dyn Error + 'static)) -> Told {
       _ if said.starts_with("dns error") => told!("connection.unknown_name"),
       _ if said.starts_with("invalid peer certificate") => told!("connection.not_trusted"),
       _ if said == "connection closed before message completed" => told!("connection.broke_off"),
+      Some(io::ErrorKind::NetworkUnreachable | io::ErrorKind::NetworkDown) => told!("connection.offline"),
       Some(io::ErrorKind::ConnectionRefused | io::ErrorKind::HostUnreachable) => told!("connection.nobody_answers"),
       Some(io::ErrorKind::TimedOut) => told!("connection.took_too_long"),
       Some(
@@ -158,6 +159,16 @@ mod tests {
       (words(&error), why("a server", &error).sentence),
       (said.to_owned(), said.to_owned())
     );
+  }
+
+  #[test]
+  fn empty_pc_a_network_that_is_down_is_named() {
+    for kind in [io::ErrorKind::NetworkUnreachable, io::ErrorKind::NetworkDown] {
+      assert_eq!(
+        why("web_fetch", &io::Error::from(kind)).sentence,
+        "no connection to the internet"
+      );
+    }
   }
 
   #[test]

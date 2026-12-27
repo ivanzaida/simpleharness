@@ -9,7 +9,6 @@ use simpleharness_link::runner::Runner;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::keys::Keys;
 use simpleharness_ui::window::Around;
-use simpleharness_ui::words;
 use tokio::runtime::Handle;
 use tokio_util::task::AbortOnDropHandle;
 use url::Url;
@@ -170,15 +169,19 @@ impl Desk {
       Mend::ReplaceKey | Mend::AddKey => self.dialogs.open(Dialog::Key {
         account: account.to_owned(),
       }),
-      Mend::Install => {
-        let settings = self.known.settings().get_untracked();
-        let page = settings
-          .account(account)
-          .and_then(|account| words::how_to_install(&account.agent));
-        if let Some(page) = page.and_then(|page| Url::parse(page).ok()) {
-          self.show(&page);
-        }
-      }
+      Mend::Install => self.instructions(account, false),
+    }
+  }
+
+  pub fn instructions(&self, account: &str, update: bool) {
+    let settings = self.known.settings().get_untracked();
+    if let Some(account) = settings.account(account)
+      && !matches!(account.agent, simpleharness_link::settings::AgentKind::Api { .. })
+    {
+      self.dialogs.open(Dialog::Install {
+        agent: account.agent.clone(),
+        update,
+      });
     }
   }
 

@@ -51,6 +51,7 @@ pub struct Way {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
+  Offline,
   NotFound,
   Near(IpAddr),
   Moved(IpAddr),
@@ -60,15 +61,22 @@ pub enum Failure {
   Other(String),
 }
 
-pub async fn way(host: &str, port: u16, net: Option<&dyn Net>) -> Result<(Way, IpAddr), Failure> {
+pub async fn way(host: &str, port: u16, net: Option<&dyn Net>) -> Result<(Way, Vec<IpAddr>), Failure> {
   let found = find(host, port, net).await?;
-  let zones = found.into_iter().map(|address| (zone(address.ip()), address.ip()));
+  let zones: Vec<_> = found
+    .into_iter()
+    .map(|address| (zone(address.ip()), address.ip()))
+    .collect();
   // The farthest counts, for a page from out there must not get the rights of a nearer address of the same name.
-  let (zone, ip) = zones.max_by_key(|(zone, _)| *zone).ok_or(Failure::NotFound)?;
+  let zone = zones.iter().map(|(zone, _)| *zone).max().ok_or(Failure::NotFound)?;
+  let addresses = zones
+    .into_iter()
+    .filter_map(|(of, ip)| (of == zone).then_some(ip))
+    .collect();
   // A name of the web can lead into the house. Its page is read, for it was asked for, but gets to nobody else there.
   let from = if anybodys(host) { Zone::World } else { zone };
   let host = plain(host);
-  Ok((Way { host, zone, from }, ip))
+  Ok((Way { host, zone, from }, addresses))
 }
 
 impl Way {
@@ -146,7 +154,12 @@ async fn find(host: &str, port: u16, net: Option<&dyn Net>) -> Result<Vec<Socket
     return Err(Failure::NotFound);
   }
   let found = timeout(LOOKING_UP, lookup_host((host, port))).await;
-  let found = found.map_err(|_| Failure::TooSlow)?.map_err(|_| Failure::NotFound)?;
+  let found = found
+    .map_err(|_| Failure::TooSlow)?
+    .map_err(|error| match error.kind() {
+      ErrorKind::NetworkDown | ErrorKind::NetworkUnreachable => Failure::Offline,
+      _ => Failure::NotFound,
+    })?;
   Ok(found.collect())
 }
 
@@ -295,6 +308,9 @@ impl Rules {
       while let Some(tried) = tries.next().await {
         match tried {
           Ok(stream) => return Ok(stream),
+          Err(error) if matches!(error.kind(), ErrorKind::NetworkDown | ErrorKind::NetworkUnreachable) => {
+            failure = Failure::Offline;
+          }
           Err(error) if error.kind() == ErrorKind::ConnectionRefused => failure = Failure::Refused,
           Err(error) if error.kind() == ErrorKind::TimedOut => failure = Failure::TooSlow,
           Err(error) => failure = Failure::Other(error.to_string()),

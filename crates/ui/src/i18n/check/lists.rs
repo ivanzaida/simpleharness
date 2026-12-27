@@ -10,6 +10,19 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/address/mac.rs", &["C"]),
   ("app/src/first_thread.rs", &["C"]),
   ("app/src/outside/mac.rs", &["C"]),
+  (
+    "app/src/settings/agents/install.rs",
+    &[
+      "Anthropic",
+      "OpenAI",
+      "irm https://claude.ai/install.ps1 | iex",
+      "irm https://chatgpt.com/codex/install.ps1 | iex",
+      "curl -fsSL https://claude.ai/install.sh | bash",
+      "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+      "claude update",
+      "codex update",
+    ],
+  ),
   ("app/src/on_screen/order.rs", &["ComboLBox"]),
   ("app/src/on_screen/pane.rs", &["NonRudeHWND"]),
   (

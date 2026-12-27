@@ -1,4 +1,8 @@
 {
+  "sign_in_with": "Sign in with",
+  "subscription": "Claude subscription",
+  "console": "Anthropic Console",
+  "sso": "SSO",
   "account_there": "{{agent}} has an account {{name}} already. Take another name, to tell them apart.",
   "address": "Address",
   "address_goes_on": "Give the address only up to what comes before /chat/completions.",

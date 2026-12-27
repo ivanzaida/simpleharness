@@ -682,7 +682,7 @@ fn ordinary_calls() -> [(&'static str, Value); 25] {
     ("list_tasks", json!({})),
     ("stop_task", json!({"task": 1})),
     ("web_search", json!({"query": "ferries"})),
-    ("web_fetch", json!({"url": "https://example.com/"})),
+    ("web_fetch", json!({"url": "https://ferries.invalid/"})),
     ("browser", json!({"code": "await page.goto('https://example.com/');"})),
     ("ask_user", json!({"questions": [{"question": "Which one?"}]})),
     ("present_plan", json!({"title": "Look", "plan": "At all."})),

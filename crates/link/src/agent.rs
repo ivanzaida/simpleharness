@@ -2,6 +2,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::turn::Failure;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoginMethod {
+  Subscription,
+  Console,
+  Sso,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Standing {
   pub name: Option<String>,

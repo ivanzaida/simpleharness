@@ -50,8 +50,7 @@ const MEMORY_OF_EACH: usize = 2 << 30;
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum BrowserError {
   #[error(
-    "There is no browser to read the web with. Tell the user to install Microsoft Edge or Google Chrome, and work \
-     without the web until then."
+    "There is no browser to read the web with. Tell the user to install Microsoft Edge or Google Chrome, or use web_fetch for a plain page."
   )]
   NotInstalled,
   #[error("The browser did not start: {0}. Tell the user; until it does, there is no web.")]
@@ -182,6 +181,30 @@ impl Browser {
     }
     self.minding.close();
     self.minding.wait().await;
+  }
+
+  pub(crate) async fn without_browser(&self, address: &Url) -> Result<Option<Vec<std::net::SocketAddr>>, PageError> {
+    if self
+      .options
+      .program
+      .clone()
+      .or_else(installed)
+      .is_some_and(|program| program.is_file())
+    {
+      return Ok(None);
+    }
+    let net = self.options.net.as_deref();
+    let (_, addresses) = page::route(address, net).await?;
+    let port = address.port_or_known_default().unwrap_or(80);
+    let sockets = addresses.into_iter().map(|ip| {
+      let socket = std::net::SocketAddr::new(ip, port);
+      let mut target = net.map_or(socket, |net| net.reach(socket));
+      if target.port() == port {
+        target.set_port(0);
+      }
+      target
+    });
+    Ok(Some(sockets.collect()))
   }
 
   /// The page may go to other addresses of its host, and to no other host.

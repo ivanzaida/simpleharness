@@ -52,8 +52,17 @@ impl<'a> Reader<'a> {
       }
       (Some("item.completed"), Some("web_search")) => return self.searched(item),
       (Some("item.completed"), Some("agent_message")) => self.words = text(&item["text"]),
-      (Some("turn.failed"), _) => return Ok(Said::Failed(text(&line["error"]["message"]))),
-      (Some("error"), _) => self.trouble = line["message"].as_str().map(Into::into),
+      (Some("turn.failed"), _) => {
+        let message = text(&line["error"]["message"]);
+        super::check_network(&message)?;
+        return Ok(Said::Failed(message));
+      }
+      (Some("error"), _) => {
+        if let Some(message) = line["message"].as_str() {
+          super::check_network(message)?;
+          self.trouble = Some(message.into());
+        }
+      }
       (Some("turn.completed"), _) => {
         return Err(match self.has_searched {
           true => AgentError::Failed(told!("codex.no_results")).into(),
