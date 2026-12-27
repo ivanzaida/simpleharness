@@ -1,17 +1,13 @@
 //! Only the number of a chat goes through here. So whatever else stands in an address, no window that is open hears of it.
 
 use std::io;
-use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::windows::named_pipe::{NamedPipeClient, NamedPipeServer};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
-use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
-use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
-use super::pipe::{Pipe, Reached, address, reach};
+use super::pipe::{Came, Pipe, Reached, Went, address, lets_come_to_the_front, reach};
 use super::{PAUSE, aside};
 use crate::chat::ChatId;
 
@@ -70,7 +66,7 @@ async fn of_windows(folder: &Path) -> io::Result<String> {
   Ok(format!("{runner}-window"))
 }
 
-async fn hears(mut program: NamedPipeServer) -> io::Result<ChatId> {
+async fn hears(mut program: Came) -> io::Result<ChatId> {
   let mut chat = [0; size_of::<ChatId>()];
   program.read_exact(&mut chat).await?;
   program.write_all(&[TAKEN]).await?;
@@ -81,25 +77,13 @@ async fn hears(mut program: NamedPipeServer) -> io::Result<ChatId> {
   Ok(ChatId::from_le_bytes(chat))
 }
 
-async fn hands_over(mut window: NamedPipeClient, chat: Option<ChatId>, deadline: Instant) -> bool {
+async fn hands_over(mut window: Went, chat: Option<ChatId>, deadline: Instant) -> bool {
   lets_come_to_the_front(&window);
   let taken = async {
     window.write_all(&chat.unwrap_or(NO_CHAT).to_le_bytes()).await?;
     window.read_u8().await
   };
   matches!(timeout_at(deadline, taken).await, Ok(Ok(TAKEN)))
-}
-
-/// Windows lets only a program come to the front that the person has just used. That is the one they have started by their
-/// press, and it can pass this on.
-fn lets_come_to_the_front(window: &NamedPipeClient) {
-  let mut process = 0;
-  // SAFETY: the pipe is open, and Windows writes one number.
-  unsafe {
-    if GetNamedPipeServerProcessId(window.as_raw_handle(), &mut process) != 0 {
-      AllowSetForegroundWindow(process);
-    }
-  }
 }
 
 #[cfg(test)]

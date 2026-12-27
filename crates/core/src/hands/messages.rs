@@ -3,7 +3,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{App, Done, Largest};
+use super::{App, Did, Largest};
 use crate::question::Who;
 use crate::tools::Image;
 
@@ -64,15 +64,6 @@ impl News {
 pub enum Wish {
   App(App),
   MouseAndKeyboard(App),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Did {
-  pub app: String,
-  /// It goes into the log: nothing that a window shows, nor what was typed or set. An [`Action`](super::Action) says it so.
-  pub what: String,
-  /// `None` for what is no input, such as starting the app.
-  pub done: Option<Done>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

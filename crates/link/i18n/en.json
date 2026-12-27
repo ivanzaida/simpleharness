@@ -61,7 +61,8 @@
   },
   "keys": {
     "part_missing": "what Windows Credential Manager has under this name cannot be used: a part of it is missing",
-    "not_text": "what Windows Credential Manager has under this name cannot be used: it is not text"
+    "not_text": "what Windows Credential Manager has under this name cannot be used: it is not text",
+    "not_text_on_a_mac": "what the keychain has under this name cannot be used: it is not text"
   },
   "account": {
     "gone": "This account is no longer there.",

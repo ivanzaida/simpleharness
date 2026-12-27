@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,7 +10,10 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::log::{Change, hash};
 use super::path::{Place, shortened};
-use super::replacement::{changed, is_at, keep_beside, move_to_free, open_folder, open_to_replace, write_beside};
+use super::replacement::{
+  changed, keep_beside, make_folder, move_to_free, open_folder, open_to_replace, remove_file, remove_folder, replace,
+  still_is, write_beside,
+};
 use super::text::Text;
 use crate::question::Who;
 
@@ -195,7 +198,7 @@ fn tell(chat: &mpsc::Sender<News>, news: impl FnOnce(oneshot::Sender<()>) -> New
   }
 }
 
-/// Until this is dropped no other program can write into the old files. Dropping it changes nothing.
+/// On Windows no other program can write into the old files until this is dropped. Dropping it changes nothing.
 pub struct Ready {
   // Dropped before the folders, so that those are empty when their turn comes.
   files: Vec<ReadyFile>,
@@ -258,8 +261,8 @@ impl NewFolders {
       Err(error) if error.kind() == io::ErrorKind::NotFound => error,
       opened => return opened,
     };
-    let _above = self.hold(folder.parent().ok_or(missing)?)?;
-    match fs::create_dir(folder) {
+    let above = self.hold(folder.parent().ok_or(missing)?)?;
+    match make_folder(&above, folder) {
       Ok(()) => self.0.push(folder.into()),
       Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
       Err(error) => return Err(error),
@@ -271,7 +274,7 @@ impl NewFolders {
 impl Drop for NewFolders {
   fn drop(&mut self) {
     for folder in self.0.iter().rev() {
-      if let Err(error) = fs::remove_dir(folder) {
+      if let Err(error) = remove_folder(folder) {
         tracing::warn!(%error, folder = %folder.display(), "a new folder is left behind");
       }
     }
@@ -283,12 +286,14 @@ struct ReadyFile {
   file: PathBuf,
   shown: String,
   new: Option<TempPath>,
+  /// The hash of what was there when the model read it.
+  before: Option<String>,
   /// The hash of what will be there.
   after: Option<String>,
   backup: Option<TempPath>,
-  /// Nobody can write into it while this is open.
+  /// On Windows nobody can write into it while this is open.
   old: Option<File>,
-  /// Held open, so that the folder stays where it is.
+  /// Held open, so that on Windows the folder stays where it is.
   _folder: File,
 }
 
@@ -322,6 +327,7 @@ impl ReadyFile {
       file: full.clone(),
       shown: shown.clone(),
       new: None,
+      before: change.before.as_ref().map(|before| before.hash.clone()),
       after: change.after.as_ref().map(|after| after.hash.clone()),
       backup: None,
       old,
@@ -346,9 +352,8 @@ impl ReadyFile {
   }
 
   fn put(&mut self) -> Result<(), String> {
-    // Another program may not write into the old file, but it may have put a new one in its place.
-    if let Some(old) = &self.old
-      && !is_at(old, &self.file)
+    if let Some((old, before)) = self.old.as_ref().zip(self.before.as_ref())
+      && !still_is(old, &self.file, before)
     {
       return Err(changed(&self.shown));
     }
@@ -363,9 +368,9 @@ impl ReadyFile {
 
   fn step(&self, was_there: bool) -> io::Result<()> {
     match &self.new {
-      Some(new) if was_there => fs::rename(new, &self.file),
+      Some(new) if was_there => replace(new, &self.file),
       Some(new) => move_to_free(new, &self.file),
-      None => fs::remove_file(&self.file),
+      None => remove_file(&self.file),
     }
   }
 
@@ -392,7 +397,7 @@ impl ReadyFile {
 
   /// `false` if what is there is not what [`Self::put`] has left there.
   fn restore(&self) -> io::Result<bool> {
-    // While it is open nobody can save into it.
+    // While it is open nobody can save into it on Windows.
     let mut open = None;
     if let Some(after) = &self.after {
       match open_to_replace(&self.file) {
@@ -409,10 +414,10 @@ impl ReadyFile {
       }
     }
     let step = || match &self.backup {
-      Some(backup) if self.after.is_some() => fs::rename(backup, &self.file),
+      Some(backup) if self.after.is_some() => replace(backup, &self.file),
       // If somebody has made a file there since, it is not ours to write over.
       Some(backup) => move_to_free(backup, &self.file),
-      None => fs::remove_file(&self.file),
+      None => remove_file(&self.file),
     };
     // As in `put`, for a disk that wants it closed.
     let done = step().or_else(|error| match open.take() {

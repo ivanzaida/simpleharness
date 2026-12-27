@@ -1,6 +1,7 @@
 pub mod asks;
 pub mod commands;
 mod heard;
+#[cfg_attr(target_os = "macos", path = "system/installed/mac.rs")]
 mod installed;
 
 use std::collections::HashMap;

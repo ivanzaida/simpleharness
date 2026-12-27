@@ -18,7 +18,6 @@ use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
-use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use super::refusal::{fault, of_settings, refused};
 use super::{Parts, begun, system};
@@ -44,6 +43,7 @@ use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOu
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
+use crate::tools::replacement::is_held;
 use crate::tools::search::Search;
 use crate::tools::skill::Skill;
 use crate::tools::tool::{Shelf, Tool};
@@ -675,19 +675,15 @@ fn open_log(folder: &Path, chat: ChatId) -> Result<ToolLog, Refusal> {
   let give_up = Instant::now() + PATIENCE;
   loop {
     match ToolLog::open(&file) {
-      Err(error) if is_in_use(&error) && Instant::now() < give_up => thread::sleep(PAUSE),
+      Err(error) if is_held(&error) && Instant::now() < give_up => thread::sleep(PAUSE),
       opened => return opened.map_err(|error| no_log(&file, &error)),
     }
   }
 }
 
-fn is_in_use(error: &io::Error) -> bool {
-  error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
-}
-
 fn no_log(path: &Path, error: &io::Error) -> Refusal {
   let file = path.display().to_string();
-  refused(match is_in_use(error) {
+  refused(match is_held(error) {
     true => told!("chat.log_in_use", file),
     false => told!("chat.log_not_written", file, why = error),
   })

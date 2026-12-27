@@ -5,7 +5,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use process_wrap::tokio::{ChildWrapper, CommandWrap, CreationFlags, JobObject, KillOnDrop};
+use process_wrap::tokio::{ChildWrapper, CommandWrap};
 use rmcp::RoleClient;
 use rmcp::service::{RxJsonRpcMessage, TxJsonRpcMessage};
 use rmcp::transport::Transport;
@@ -23,7 +23,6 @@ use super::values::{Hidden, Tail};
 use crate::secret::Secret;
 use crate::{halves, process};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// A picture or a document comes as one line.
 const LONGEST_LINE: usize = 32 * 1024 * 1024;
 /// A program can take two of these to end, and `LONGEST_GOODBYE` in `connection.rs` has to be longer than that.
@@ -90,11 +89,9 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), Told> {
     // MCP wants UTF-8. Into a pipe, Python would write in the code page of the country.
     .env("PYTHONIOENCODING", "utf-8")
     .envs(launch.environment.iter().map(|(name, value)| (name, value.reveal())));
-  let mut child = CommandWrap::from(command)
-    .wrap(CreationFlags(CREATE_NO_WINDOW))
-    // The job ends the whole tree when its last handle closes, so also when we crash.
-    .wrap(KillOnDrop)
-    .wrap(JobObject)
+  let mut command = CommandWrap::from(command);
+  process::end_as_one(&mut command, None);
+  let mut child = command
     .spawn()
     .map_err(|error| match process::too_deep(&folder, &error) {
       Some(too_deep) => too_deep.told().whole(),
@@ -133,14 +130,8 @@ pub fn start(launch: Launch, hidden: Hidden) -> Result<(Pipe, Guard), Told> {
 
 fn locate(command: &str, folder: &Path, path: &std::ffi::OsStr) -> Option<PathBuf> {
   let given = Path::new(command);
-  let runs = |file: &Path| {
-    let ending = file.extension().unwrap_or_default();
-    ["exe", "cmd", "bat", "com"]
-      .iter()
-      .any(|known| ending.eq_ignore_ascii_case(known))
-  };
   let is_name = given.components().count() == 1 && !given.is_absolute();
-  if is_name && !runs(given) {
+  if is_name && !process::names_a_file(given) {
     return process::find_in(command, path).ok();
   }
   let folders = match is_name {
@@ -152,12 +143,7 @@ fn locate(command: &str, folder: &Path, path: &std::ffi::OsStr) -> Option<PathBu
   };
   folders
     .into_iter()
-    .map(|folder| folder.join(given))
-    .flat_map(|file| {
-      let endings = ["exe", "cmd"].map(|ending| format!("{}.{ending}", file.display()).into());
-      [file].into_iter().chain(endings)
-    })
-    .find(|file| runs(file) && file.is_file())
+    .find_map(|folder| process::program_at(&folder.join(given)))
 }
 
 struct Watched {

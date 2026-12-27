@@ -1,18 +1,16 @@
 use std::collections::BTreeSet;
-use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use simpleharness_link::changes::Stays;
-use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use super::super::Version;
 use super::super::kept::{KeptFile, place_of_folder, small};
 use crate::tools::log::hash;
 use crate::tools::path::{Place, Workspace, holds_keys, open};
-use crate::tools::replacement::open_to_replace;
+use crate::tools::replacement::{is_held, open_to_replace, remove_folder};
 use crate::tools::text::Text;
 use crate::worktrees::is_place;
 
@@ -77,7 +75,7 @@ impl Disk {
       let Some(place) = self.reach(&small(folder), folder) else {
         continue;
       };
-      match self.patiently(|| fs::remove_dir(&place.full)) {
+      match self.patiently(|| remove_folder(&place.full)) {
         Ok(()) => removed.folders.push(place.full),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => {
@@ -119,10 +117,6 @@ pub(super) struct RemovedFolders {
   /// Also of those that somebody else has removed.
   pub places: BTreeSet<String>,
   pub folders: Vec<PathBuf>,
-}
-
-fn is_held(error: &io::Error) -> bool {
-  error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
 }
 
 enum Found {

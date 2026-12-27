@@ -12,6 +12,7 @@ use board::{Act, Board, News};
 
 mod board;
 mod said;
+#[cfg(windows)]
 pub mod windows;
 mod words;
 
@@ -30,6 +31,14 @@ pub trait Notifier: Send + Sync + 'static {
 
   /// Also of one that an earlier runner has shown. It is no error if there is none.
   fn take_away(&self, chat: ChatId) -> Result<(), String>;
+}
+
+/// There are none on a Mac yet.
+pub fn of_this_computer() -> Arc<dyn Notifier> {
+  #[cfg(windows)]
+  return Arc::new(windows::WindowsNotices);
+  #[cfg(not(windows))]
+  Arc::new(Nobody)
 }
 
 pub struct Nobody;

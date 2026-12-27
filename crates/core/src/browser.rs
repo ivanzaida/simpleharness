@@ -14,6 +14,7 @@ use tokio_util::task::TaskTracker;
 use url::Url;
 
 use crate::process::{Launch, Running};
+use crate::tools::replacement::{is_held, open_alone};
 
 mod clock;
 mod context;
@@ -323,9 +324,8 @@ async fn start(
     // Windows sets it for some programs. Edge then starts itself a second time without it, and that one has no pipes.
     .hide_env("__COMPAT_LAYER")
     .memory_of_each(MEMORY_OF_EACH)
-    .args(theirs.arguments())
     .args(arguments(profile, nowhere.port()));
-  let running = theirs.lend(|| launch.start()).map_err(|error| fault(&error))?;
+  let running = theirs.start(launch).map_err(|error| fault(&error))?;
   let mut running = running.map_err(|error| fault(&error))?;
   let devtools = Devtools::on(ours.to, ours.from);
 
@@ -395,6 +395,8 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
     "--disable-features=msSmartScreenProtection,MediaRouter,msEdgeEnclavePrefsBasic",
     // Otherwise Windows gets a list for the taskbar for each new profile, and keeps it for good.
     "--test-type=webdriver",
+    // On a Mac it would ask the person for the key to the passwords that they have saved.
+    "--use-mock-keychain",
     // Started by an administrator it would start itself again without those rights, and outside of our reach.
     "--do-not-de-elevate",
   ];
@@ -405,6 +407,20 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
   arguments
 }
 
+#[cfg(target_os = "macos")]
+fn installed() -> Option<PathBuf> {
+  const PROGRAMS: [&str; 2] = [
+    "Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ];
+  let folders = [Some(PathBuf::from("/")), std::env::home_dir()];
+  let mut places = PROGRAMS
+    .iter()
+    .flat_map(|program| folders.iter().flatten().map(move |folder| folder.join(program)));
+  places.find(|program| program.is_file())
+}
+
+#[cfg(windows)]
 fn installed() -> Option<PathBuf> {
   const PLACES: [(&str, &str); 6] = [
     ("ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"),
@@ -435,7 +451,7 @@ impl Profile {
     let path = folder.path().to_owned();
     fs::create_dir(path.join(TEMP))?;
     Ok(Self {
-      held: File::create(path.join("held"))?,
+      held: hold(&path)?,
       _folder: folder,
       path,
     })
@@ -469,13 +485,23 @@ impl Profile {
   }
 }
 
+fn hold(profile: &Path) -> io::Result<File> {
+  open_alone(
+    &profile.join("held"),
+    File::options().write(true).create(true).truncate(false),
+  )
+}
+
 fn remove_left_over(place: &Path) {
   let Ok(entries) = fs::read_dir(place) else { return };
   for entry in entries.flatten() {
     let name = entry.file_name();
     let old = || entry.metadata().and_then(|found| found.modified()).ok()?.elapsed().ok();
     if name.to_string_lossy().starts_with(PROFILE) && old().is_some_and(|old| old > LEFT_OVER) {
-      // Windows moves no folder in which a file is open, so this only takes one that nobody uses.
+      // Windows moves no folder in which a file is open, but a Mac does.
+      if hold(&entry.path()).is_err_and(|error| is_held(&error)) {
+        continue;
+      }
       let aside = entry.path().with_extension("old");
       if fs::rename(entry.path(), &aside).is_ok() {
         let _ = fs::remove_dir_all(&aside);

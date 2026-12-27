@@ -1,7 +1,7 @@
 //! `pdf-extract` trusts the file: one whose drawing contains itself overflows the stack, which no `catch_unwind`
 //! holds, and others take days or more than there is memory. So it runs in a program of its own.
 
-use std::env;
+use std::env::{self, consts::EXE_SUFFIX};
 use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -93,7 +93,7 @@ fn program_file() -> io::Result<PathBuf> {
   if folder.ends_with("deps") {
     folder.pop();
   }
-  Ok(folder.join("simpleharness-pdf.exe"))
+  Ok(folder.join(format!("simpleharness-pdf{EXE_SUFFIX}")))
 }
 
 async fn listen(mut running: Running, limits: Limits, shown: &str, pages: Pages) -> Result<Answer, String> {

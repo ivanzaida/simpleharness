@@ -9,20 +9,17 @@ use serde::{Deserialize, Serialize};
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError, Searcher, Searchers};
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Codex, Endpoint};
 use simpleharness_core::browser::Options;
-use simpleharness_core::clock::windows::WindowsClock;
-use simpleharness_core::hands::Wish;
-use simpleharness_core::question::Who as Asker;
+use simpleharness_core::clock::SystemClock;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
-use simpleharness_core::tools::computer::{Allow, Computer, Form, Named, Setup};
 use simpleharness_core::work::notices::Nobody;
-use simpleharness_core::work::room::{Agents, NewTool, OfSettings};
+use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
 use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::Local;
 
 use super::arguments::Who;
-use super::computer::Terms;
+use super::computer::{Terms, tool};
 use super::keys::MemoryKeys;
 use super::model::Model;
 
@@ -135,43 +132,12 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
     searchers: instead
       .search
       .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
-    more_tools: instead.computer.map(computer).transpose()?.into_iter().collect(),
+    more_tools: instead.computer.map(tool).transpose()?.into_iter().collect(),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
-    clock: Arc::new(WindowsClock::default()),
+    clock: Arc::new(SystemClock::default()),
     git: None,
   })
-}
-
-fn computer(terms: Terms) -> io::Result<NewTool> {
-  let program = std::env::current_exe()?.with_file_name("simpleharness-hands.exe");
-  Ok(Box::new(move || {
-    let named = Named(terms.apps.clone());
-    Arc::new(Computer::new(Setup {
-      program: program.clone(),
-      arguments: Vec::new(),
-      allow: if terms.without_input {
-        Arc::new(WithoutInput(named))
-      } else {
-        Arc::new(named)
-      },
-      form: if terms.list { Form::List } else { Form::Script },
-      sees: terms.sees,
-    }))
-  }))
-}
-
-struct WithoutInput(Named);
-
-impl Allow for WithoutInput {
-  fn may<'a>(&'a self, who: &'a Asker, wish: &'a Wish) -> BoxFuture<'a, Result<(), String>> {
-    match wish {
-      Wish::App(_) => self.0.may(who, wish),
-      Wish::MouseAndKeyboard(_) => {
-        Box::pin(async { Err("In this proof nobody gets the mouse and the keyboard.".into()) })
-      }
-    }
-  }
 }
 
 fn at(url: String) -> Endpoint {
@@ -245,9 +211,9 @@ impl Agents for Scripted {
   }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
-  use simpleharness_core::hands::{App, Largest, Program};
+  use simpleharness_core::hands::{Largest, Program};
 
   use super::*;
 
@@ -285,23 +251,5 @@ mod tests {
       without_input: false,
     };
     assert_eq!(tools(Some(terms)), ["computer"]);
-  }
-
-  #[tokio::test]
-  async fn prove_gives_nobody_the_mouse_when_it_works_without_input() {
-    let app = App {
-      name: "A form".into(),
-      program: Program::File(r"C:\Windows\a form.exe".into()),
-      signer: None,
-    };
-    let who = Asker {
-      agent: "tester".into(),
-      helper_of: None,
-      helper: None,
-      script: None,
-    };
-    let allow = WithoutInput(Named(vec![app.program.clone()]));
-    let answer = allow.may(&who, &Wish::MouseAndKeyboard(app)).await;
-    assert!(answer.unwrap_err().contains("nobody gets the mouse"));
   }
 }

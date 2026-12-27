@@ -192,7 +192,7 @@ impl Folder {
           let Some(kind) = entry.file_type() else { return };
           let is_listed_apart = listed_apart.is_some_and(|folder| entry.path().starts_with(folder));
           if entry.depth() >= from && !is_listed_apart {
-            let is_folder = kind.is_dir() || links_to_a_folder(kind);
+            let is_folder = kind.is_dir() || links_to_a_folder(kind, entry.path());
             let names = entry.depth() + usize::from(has_name);
             let path = start.below(entry.into_path()).shown;
             own.add(match is_trusted {
