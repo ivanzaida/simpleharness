@@ -31,7 +31,6 @@ const MINUTE: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MINUTE;
 
 fn draw(ctx: &mut Ctx) -> Element {
-  let step = || Goes::AfterTurn { agent: CLAUDE.into() };
   let turn = |agent: &str| Goes::AfterTurn {
     agent: agent.to_owned(),
   };
@@ -45,20 +44,24 @@ fn draw(ctx: &mut Ctx) -> Element {
     (
       "With an address",
       "address",
-      vec![message(CODEX, "Check https://ferries.example/routes", step())],
+      vec![message(CODEX, "Check https://ferries.example/routes", turn(CLAUDE))],
     ),
-    ("One, for the agent at work", "one", vec![sent_at_will(crlf(step()))]),
+    (
+      "One, for the agent at work",
+      "one",
+      vec![sent_at_will(crlf(turn(CLAUDE)))],
+    ),
     (
       "Another one for another agent",
       "two",
-      vec![sent_at_will(crlf(step())), review(turn(CLAUDE))],
+      vec![sent_at_will(crlf(turn(CLAUDE))), review(turn(CLAUDE))],
     ),
     (
       "More than three scroll, and the newest is in view",
       "many",
       vec![
-        review(step()),
-        message(CODEX, LONG, step()),
+        review(turn(CLAUDE)),
+        message(CODEX, LONG, turn(CLAUDE)),
         message(CLAUDE, "Write the message for the commit.", turn(CODEX)),
         message(CLAUDE, "Then push it.", turn(CODEX)),
         message(CODEX, "And tell me what is left.", turn(CLAUDE)),
@@ -94,8 +97,8 @@ fn draw(ctx: &mut Ctx) -> Element {
       "pictures",
       vec![
         with_pictures(crlf(Goes::Now), 1),
-        with_pictures(message(CLAUDE, "", step()), 3),
-        with_pictures(message(CLAUDE, LONG, step()), 12),
+        with_pictures(message(CLAUDE, "", turn(CLAUDE)), 3),
+        with_pictures(message(CLAUDE, LONG, turn(CLAUDE)), 12),
       ],
     ),
   ];
@@ -120,10 +123,10 @@ fn draw(ctx: &mut Ctx) -> Element {
     message(
       CLAUDE,
       "Look at the log of the nightly import and mend what broke.",
-      step(),
+      turn(CLAUDE),
     )
   };
-  let files = || message(CLAUDE, "Look whether the new files are there.", step());
+  let files = || message(CLAUDE, "Look whether the new files are there.", turn(CLAUDE));
   let every_weekday = || planned(import(), nine, Some(Every::Weekday), None);
   let missed = |message: Message, was_for, why| Message {
     goes: Goes::Missed { was_for, why },
@@ -135,7 +138,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       "Planned ones stand below, the next one first",
       "planned",
       vec![
-        crlf(step()),
+        crlf(turn(CLAUDE)),
         planned(files(), at(30), Some(Every::Minutes(30)), Some(6)),
         every_weekday(),
       ],
@@ -145,7 +148,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       "missed",
       vec![
         missed(
-          review(step()),
+          review(turn(CLAUDE)),
           at(0) - 6 * DAY + 250 * MINUTE,
           Some(Missed::ComputerWasOff),
         ),
@@ -159,7 +162,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
   ];
   let narrow = vec![
-    crlf(step()),
+    crlf(turn(CLAUDE)),
     with_pictures(review(turn("Ollama on the workstation in the studio")), 2),
     review(not_sent(None)),
     missed(import(), at(0) - 320 * MINUTE, None),
@@ -261,7 +264,7 @@ impl Component for Tried {
     let more = {
       let messages = self.messages.clone();
       move |_| {
-        let more = message(CLAUDE, "One more.", Goes::AfterStep);
+        let more = sent_at_will(message(CLAUDE, "One more.", Goes::AfterTurn { agent: CLAUDE.into() }));
         messages.update(|messages| messages.push(Message { number: next, ..more }));
       }
     };

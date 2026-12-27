@@ -150,13 +150,9 @@ async fn conversation_message_reaches_the_agent_after_its_step() {
   assert!(plays.looks().await.is_empty());
   let first = with_picture("1", b"red");
   assert!(chat.wait_for_turn(first, begun_by("Codex"), None, true).await.unwrap());
-  for (words, agent) in [("2", "Codex"), ("3", "Claude Code"), ("4", "Codex")] {
-    if words == "4" {
-      waits(&chat, words, agent).await;
-    } else {
-      steers(&chat, words, agent).await;
-    }
-  }
+  steers(&chat, "2", "Codex").await;
+  steers(&chat, "3", "Claude Code").await;
+  waits(&chat, "4", "Codex").await;
   let rows = [
     ("1", Goes::Unread),
     ("2", Goes::Unread),
@@ -522,6 +518,7 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   ];
   shown.until_waiting(&rows).await;
   let number = shown.number("First");
+  chat.send_now(number).unwrap();
   let (taken, who) = chat.take_out(number, pending()).await.unwrap().unwrap();
   shown.until_waiting(&rows[1..]).await;
   chat.put_back(number, taken, who).await.unwrap();
@@ -531,6 +528,7 @@ async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last(
   plays.has(&given[0]).await;
   drop(plays);
   shown.until_ended(1).await;
+  shown.until_waiting(&rows[1..]).await;
   begins_next(&chat, by("Codex", &agent)).await;
   shown.until_ended(2).await;
   begins_next(&chat, by("Codex", &agent)).await;

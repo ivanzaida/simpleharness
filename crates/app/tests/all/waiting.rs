@@ -1390,24 +1390,99 @@ fn waiting_steering_can_be_changed_cancelled_and_taken_back() {
 }
 
 #[test]
-fn waiting_ctrl_enter_defers_to_the_card_and_queues_for_another_agent() {
+fn waiting_ctrl_enter_queues_for_another_agent_or_model() {
+  let sonnet = With {
+    model: Some("claude-sonnet-5-6".into()),
+    ..with_the_same()
+  };
+  for recipient in [with(CODEX), sonnet] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    shown(&screen).chosen.set(Some(recipient));
+    screen.write(REVIEW);
+    screen.settle();
+    assert!(!screen.shows("Ctrl+Enter to steer"));
+    screen.key("Ctrl+Enter");
+    waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+    assert!(!has_arrow(&mut screen, REVIEW));
+  }
+}
+
+#[test]
+fn waiting_steering_tips_explain_both_keys() {
   let stage = working();
   let mut screen = opened(&stage);
-  shown(&screen).chosen.set(Some(with(CODEX)));
-  screen.write(REVIEW);
-  assert!(!screen.shows("Ctrl+Enter to steer"));
-  screen.key("Ctrl+Enter");
-  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
-  assert!(!has_arrow(&mut screen, REVIEW));
-
-  let stage = Stage::with(scene::world_with(scene::csv(Far::Asked)));
-  let mut screen = opened(&stage);
-  shown(&screen).chosen.set(Some(with_the_same()));
+  sends(&mut screen, REVIEW, with_the_same());
+  steer(&mut screen, KEEP);
   screen.write(DRAFT);
-  screen.settle();
-  assert!(!screen.shows("Ctrl+Enter to steer"));
-  screen.key("Ctrl+Enter");
-  screen.until("answered", |screen| !screen.is_there("approval"));
-  assert_eq!(screen.value(TEXT), DRAFT);
-  waits(&mut screen, &[]);
+  screen.awaits("Ctrl+Enter to steer");
+  screen.leave();
+  screen.picture("queue-and-steer");
+  screen.hover(SEND);
+  screen.wait(SECOND);
+  assert!(screen.shows("Enter: send when Claude Code is done"));
+  let queued = row(&mut screen, REVIEW);
+  screen.hover(&format!("{queued}-send"));
+  screen.wait(SECOND);
+  assert!(screen.shows("Steer: Claude Code gets it after this step"));
+}
+
+#[test]
+fn waiting_steering_that_was_read_first_leaves_the_draft_alone() {
+  for action in ["change", "remove"] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    steer(&mut screen, KEEP);
+    screen.write(DRAFT);
+    screen.wait(DOUBLE);
+    let held = stage.holds(is_take_out);
+    screen.click(&format!("unread-1-{action}"));
+    screen.wait(PATIENCE);
+    screen.awaits(ASKING);
+    stage.chat(CSV, |chat| chat.takes_what_is_for_it());
+    screen.until("read", |screen| !screen.shows(ASKING));
+    held.go();
+    stage.rests();
+    screen.settle();
+    assert_eq!(screen.value(TEXT), DRAFT);
+    assert!(!screen.is_there(BANNER));
+    assert_eq!(screen.text("lines").matches(KEEP).count(), 1);
+    assert_eq!(got(&stage), [KEEP]);
+  }
+}
+
+#[test]
+fn waiting_ctrl_enter_belongs_to_the_card_even_with_a_draft() {
+  for card in ["approval", "question", "proposed-plan"] {
+    let stage = match card {
+      "approval" => Stage::with(scene::world_with(scene::csv(Far::Asked))),
+      _ => working(),
+    };
+    let mut screen = opened(&stage);
+    screen.write(DRAFT);
+    if card != "approval" {
+      let question = match card {
+        "question" => Question::Choices(vec![crate::questions::where_to()]),
+        _ => Question::Plan(ProposedPlan {
+          title: "Skip blank lines".into(),
+          plan: "Move the reader first.".into(),
+        }),
+      };
+      stage.chat(CSV, |chat| _ = chat.asks(who("Claude Code"), question));
+    }
+    screen.awaits_id(card);
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+    if card == "question" {
+      screen.click("question-choice-0");
+      screen.click(TEXT);
+    }
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+    assert!(!screen.shows("Ctrl+Enter to steer"));
+    screen.key("Ctrl+Enter");
+    screen.until(card, |screen| !screen.is_there(card));
+    assert_eq!(screen.value(TEXT), DRAFT);
+    waits(&mut screen, &[]);
+    assert!(!screen.shows(UNREAD));
+  }
 }

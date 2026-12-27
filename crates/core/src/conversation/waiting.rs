@@ -472,6 +472,10 @@ impl Queue {
         continue;
       }
       if slot.steers {
+        if goes == Goes::Now {
+          ahead = Some(&slot.letter.by);
+          goes = after(&slot.letter.by);
+        }
         all.push(shown(slot, Goes::Unread));
         continue;
       }
@@ -785,7 +789,7 @@ impl Shared {
 
   pub fn send_now(&self, number: u64) -> Result<bool, ChatError> {
     self.change(|state| {
-      if !state.is_planned(number) && state.queue.find(number).is_none_or(|slot| slot.is_given) {
+      if !state.is_planned(number) && state.queue.find(number).is_none_or(|slot| slot.is_given || slot.steers) {
         return Ok(false);
       }
       let is_answering = state.is_answering();

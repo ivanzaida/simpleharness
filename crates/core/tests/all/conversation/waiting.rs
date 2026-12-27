@@ -163,7 +163,11 @@ async fn conversation_message_waits_until_the_turn_is_done() {
     images: vec![image(b"red")],
     command: None,
   };
-  assert!(in_time(chat.wait(shows, begun_by("Codex"), None)).await.unwrap());
+  assert!(
+    in_time(chat.wait_for_turn(shows, begun_by("Codex"), None, true))
+      .await
+      .unwrap()
+  );
   let long = "ü".repeat(5000);
   waits(&chat, &long, "Codex").await;
 
@@ -429,7 +433,7 @@ async fn conversation_sends_nothing_by_itself_after_a_turn_that_did_not_end_well
     let chat = runner.chat().await;
     let go = CancellationToken::new();
     let held = go.clone();
-    let agent = Script::new([
+    let agent = Script::taking([
       part(async move |steps: Steps| {
         held.cancelled().await;
         work(steps).await
@@ -438,13 +442,14 @@ async fn conversation_sends_nothing_by_itself_after_a_turn_that_did_not_end_well
     ]);
     chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
     let mut shown = Shown::of(&chat);
-    waits(&chat, "1", "Codex").await;
+    super::meanwhile::steers(&chat, "1", "Codex").await;
     waits(&chat, "2", "Claude Code").await;
     let numbers = async |shown: &mut Shown| {
       shown.until(|shown| shown.words() == ["1", "2"]).await;
       [shown.number("1"), shown.number("2")]
     };
     let before = numbers(&mut shown).await;
+    shown.until_waiting(&[("1", Goes::Unread), ("2", after("Codex"))]).await;
     go.cancel();
     if stops {
       in_time(chat.stop()).await;
