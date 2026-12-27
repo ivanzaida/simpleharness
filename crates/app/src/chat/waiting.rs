@@ -9,9 +9,9 @@ use simpleharness_link::later::Planned;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press};
 
-use crate::chat::transcript::{self, leads_there};
 use crate::chat::making::is_made_a_worktree;
 use crate::chat::message_box::changing::{changes, removes, sends_now};
+use crate::chat::transcript::{self, leads_there};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 

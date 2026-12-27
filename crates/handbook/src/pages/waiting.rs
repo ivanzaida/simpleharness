@@ -42,7 +42,11 @@ fn draw(ctx: &mut Ctx) -> Element {
   let crlf = |goes| message(CLAUDE, "Keep the old test for CRLF files as well.", goes);
   let review = |goes| message(CODEX, "Review the change and run all tests.", goes);
   let states = [
-    ("With an address", "address", vec![message(CODEX, "Check https://ferries.example/routes", step())]),
+    (
+      "With an address",
+      "address",
+      vec![message(CODEX, "Check https://ferries.example/routes", step())],
+    ),
     ("One, for the agent at work", "one", vec![crlf(step())]),
     (
       "Another one for another agent",
@@ -225,7 +229,11 @@ impl Component for Tried {
       // Sent, changed in the box or removed, it leaves its row.
       Arc::new(move |number, _| messages.update(|messages| messages.retain(|message| message.number != number)))
     };
-    Self { messages, on_press, on_link: Arc::new(|_| {}) }
+    Self {
+      messages,
+      on_press,
+      on_link: Arc::new(|_| {}),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {

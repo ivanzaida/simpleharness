@@ -157,7 +157,11 @@ fn chat_opens_addresses_in_your_message_as_in_a_reply() {
   chat.said(&format!("Compare {OFFICE} with {TIMES}."));
   let stage = Stage::with(scene::world_with(chat));
   let mut screen = screen_on(&stage);
-  let link = screen.ids("message-").into_iter().find(|id| id.ends_with("-page-0")).unwrap();
+  let link = screen
+    .ids("message-")
+    .into_iter()
+    .find(|id| id.ends_with("-page-0"))
+    .unwrap();
   screen.click(&link);
   screen.settle();
   assert_eq!(stage.shown(), [OFFICE]);

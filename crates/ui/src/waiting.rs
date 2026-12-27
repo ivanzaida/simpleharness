@@ -19,11 +19,11 @@ use simpleharness_link::visible::written_out;
 
 use crate::chat::Page;
 use crate::clock::Clock;
-use crate::reply::{self, leads};
 use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::{begin, in_one_line, joined};
+use crate::reply::{self, leads};
 use crate::rows::{LEAST_OF_A_NAME, Tip, cut, noted};
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -121,7 +121,9 @@ pub struct Waiting {
 
 impl PartialEq for Waiting {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.messages) == (&other.id, &other.messages) && Arc::ptr_eq(&self.on_press, &other.on_press) && Arc::ptr_eq(&self.on_link, &other.on_link)
+    (&self.id, &self.messages) == (&other.id, &other.messages)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
 }
 
@@ -225,7 +227,12 @@ impl Component for Rows {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Waiting { id, messages, on_press, on_link } = ctx.props::<Waiting>().clone();
+    let Waiting {
+      id,
+      messages,
+      on_press,
+      on_link,
+    } = ctx.props::<Waiting>().clone();
     let new = messages.iter().rposition(|message| self.places.is_new(message.number));
     let is_first = self.places.is_empty();
     let places = self
@@ -360,7 +367,9 @@ struct RowProps {
 
 impl PartialEq for RowProps {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.message) == (&other.id, &other.message) && Arc::ptr_eq(&self.on_press, &other.on_press) && Arc::ptr_eq(&self.on_link, &other.on_link)
+    (&self.id, &self.message) == (&other.id, &other.message)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
 }
 
@@ -382,7 +391,9 @@ impl Component for Row {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let RowProps { id, message, on_link, .. } = ctx.props::<RowProps>().clone();
+    let RowProps {
+      id, message, on_link, ..
+    } = ctx.props::<RowProps>().clone();
     let words = Words::of(ctx);
     let symbol = icon(words::agent_symbol(&message.agent))
       .size(IconSize::Sm)
@@ -426,7 +437,10 @@ fn linked(ctx: &mut Ctx, id: &str, text: &str, line: &str, on_link: &reply::OnPr
   if pages.peek().is_none() {
     return plain(line).into();
   }
-  let mut row = components::Row::new().min_width(0.0).flex_shrink(1.0).align_items(Alignment::Center);
+  let mut row = components::Row::new()
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .align_items(Alignment::Center);
   let mut from = 0;
   for (number, (at, page)) in pages.enumerate() {
     if from < at.start {

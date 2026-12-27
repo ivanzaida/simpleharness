@@ -362,6 +362,17 @@ fn naming(text: &str, opened: &Pressed) -> Screen {
 }
 
 #[test]
+fn parts_your_message_shows_a_single_address_alone() {
+  let _alone = alone();
+  let url = "https://github.com/ivanzaida/shipmap/issues/1";
+  let mut screen = naming(url, &Pressed::default());
+  screen.picture("parts-message-address");
+  screen.hold_still();
+  assert_eq!(painted_in(&screen, Shade::Link), url.len());
+  assert_eq!(screen.ids("message-page-").len(), 2);
+}
+
+#[test]
 fn parts_your_message_links_plain_addresses_and_keeps_the_original_selection() {
   let _alone = alone();
   let opened = Pressed::default();
@@ -385,9 +396,15 @@ fn parts_your_message_links_plain_addresses_and_keeps_the_original_selection() {
   screen.key("Enter");
   screen.click("message-page-1");
   assert!(!screen.is_there("message-page-1-beside"));
-  assert_eq!(opened.take(), ["src/a.rs", url, &format!("beside:{url}"), "http://localhost:8080/"]);
+  assert_eq!(
+    opened.take(),
+    ["src/a.rs", url, &format!("beside:{url}"), "http://localhost:8080/"]
+  );
   let whole = screen.bounds("message");
-  screen.drag((whole.x + 12.0, whole.y + 12.0), (whole.x + whole.width - 2.0, whole.y + whole.height - 2.0));
+  screen.drag(
+    (whole.x + 12.0, whole.y + 12.0),
+    (whole.x + whole.width - 2.0, whole.y + whole.height - 2.0),
+  );
   screen.key("Ctrl+C");
   assert_eq!(screen.copied().as_deref(), Some(text.as_str()));
 }
@@ -406,7 +423,9 @@ fn parts_your_message_keeps_wrapped_addresses_whole_when_folded_or_changed() {
     let opened = Pressed::default();
     let saved = opened.clone();
     let link: simpleharness_ui::reply::OnPress = Arc::new(move |link| {
-      if let simpleharness_ui::reply::Pressed::Page(page) = link { saved.add(page.as_str()); }
+      if let simpleharness_ui::reply::Pressed::Page(page) = link {
+        saved.add(page.as_str());
+      }
     });
     let mut screen = Screen::in_theme(theme, (300, 2400), move |_| {
       your_message("message", &text.get(), open.get(), folds.clone(), link.clone())
@@ -416,6 +435,9 @@ fn parts_your_message_keeps_wrapped_addresses_whole_when_folded_or_changed() {
     screen.click("message-more");
     screen.settle();
     assert_eq!(screen.sticks_out_of("message"), [""; 0]);
+    if theme == Theme::Dark {
+      screen.picture("parts-message-wrapped");
+    }
     screen.click("message-page-0-part-1");
     assert_eq!(opened.take(), [url]);
     draft.set("https://example.org/тест, ftp://example.org https:// xhttp://example.org".into());

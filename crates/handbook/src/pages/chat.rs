@@ -70,7 +70,10 @@ fn draw(ctx: &mut Ctx) -> Element {
       .within(
         COLUMN,
         "With a web address and a local server",
-        message("message-pages", "Compare https://ferries.example/routes with http://localhost:3000."),
+        message(
+          "message-pages",
+          "Compare https://ferries.example/routes with http://localhost:3000.",
+        ),
       )
       .within(
         COLUMN,

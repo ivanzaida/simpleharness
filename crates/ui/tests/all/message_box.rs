@@ -1209,8 +1209,12 @@ fn message_box_marks_only_addresses_without_rendering_while_typing() {
   let url = "https://example.org/a_(b)";
   let plain = format!("ftp://example.org https:// @src/a.rs ({url}), ");
   screen.paste(ClipboardContent::text(&plain));
+  screen.picture("message-box-addresses");
   screen.hold_still();
-  assert_eq!(crate::coloured::painted_in(&screen, Shade::Link), url.len() + "@src/a.rs".len());
+  assert_eq!(
+    crate::coloured::painted_in(&screen, Shade::Link),
+    url.len() + "@src/a.rs".len()
+  );
   screen.key("Ctrl+Z");
   assert_eq!(draft.written(), "");
   screen.key("Ctrl+Y");

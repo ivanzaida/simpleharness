@@ -254,7 +254,12 @@ fn planned(next: &str, every: Option<Every>, end: Option<End>) -> Goes {
 fn waiting_and_planned_messages_keep_their_addresses() {
   let list = List::of(vec![
     message(1, CLAUDE, "See https://example.org/route.", Goes::AfterStep),
-    message(2, CODEX, "http://localhost:3000", planned("2026-03-12 18:30", None, None)),
+    message(
+      2,
+      CODEX,
+      "http://localhost:3000",
+      planned("2026-03-12 18:30", None, None),
+    ),
   ]);
   let mut screen = list.screen(WIDTH);
   assert_eq!(screen.label("waiting-1-page-0"), "https://example.org/route");
@@ -263,6 +268,8 @@ fn waiting_and_planned_messages_keep_their_addresses() {
   screen.click("waiting-2-page-0");
   assert!(list.pressed.lock().unwrap().is_empty());
   assert!(!screen.is_there("waiting-2-page-0-beside"));
+  let mut screen = list.screen(320);
+  screen.picture("waiting-addresses");
   assert_eq!(screen.sticks_out_of("waiting"), [""; 0]);
 }
 

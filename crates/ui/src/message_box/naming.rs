@@ -583,8 +583,11 @@ impl Naming {
       let counts = slash.as_ref().and_then(|Slash(commands)| commands.counts(text));
       let command = counts.and_then(|counts| Some(slash::begins_at(text)?..counts.until_byte));
       let behind = command.as_ref().map_or(0, |command| command.end);
-      let names = names_in(text).into_iter().map(|name| name.with_sign);
-      let names = names.filter(|name| name.start >= behind);
+      let names = names_in(text);
+      let names = names
+        .iter()
+        .map(|name| name.with_sign.clone())
+        .filter(|name| name.start >= behind);
       let blue = InputTokenStyle::new(Shade::Link, Color::new(0, 0, 0, 0));
       let web = pages(text, behind, names.clone()).map(|(at, _)| at);
       let all = command.into_iter().chain(names).chain(web);
