@@ -477,18 +477,24 @@ What the screens share:
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
-  - What you send while an agent works waits in rows above the box, and above an approval, a question or a plan, until the agent can
-    take it. Each row says when that is: "after this step" for the agent at work, "when Claude Code is done" if it is meant for another
-    one or goes with another model. They go in the order in which you sent them, and 50 can wait. In the chat a message stands where the
-    agent got it, with only its time and the button that copies it, and the agent goes on below under its name.
-  - The pencil puts a waiting message into the box to change it, as the Up key in the empty box does with the last one; what you had
-    typed there comes back once it is sent. Its cross and Esc put it back into its row as it was, and so does closing the window. The
-    cross in the row removes it. If the agent was faster, the message is in the chat and your box stays as it is. As long as nobody
-    can say which of you was, the row says "asking if Claude Code has it", which can last until the agent is done. If you have written
-    something else by then, or are in another chat, the message stays in its row.
-  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", and an arrow sends one. A message for the
-    agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
-    row as well, and the next runner gets it.
+  - While an agent works, Enter and the button Send put a message into the queue: rows above the box, and above an approval, a question
+    or a plan. Each says when it goes, "when Claude Code is done", and to whom. They go in the order in which you sent them, and 50 can
+    wait.
+  - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
+    The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
+    the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
+  - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
+    command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
+    box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
+  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key in the empty box does with the last
+    one; what you had typed there comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was,
+    and Ctrl+Enter steers it. Its cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the
+    message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
+    of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
+    then, or are in another chat, the message stays where it was.
+  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row
+    of its own, and a straight arrow sends one. What you put back while the runner is gone stands in its row as well, and the next
+    runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
     at a time that you choose from lists, once or again and again: every day, every weekday, every 2 hours, every hour, every 30 or every
@@ -744,8 +750,8 @@ Each step is one module or more.
    what runs in the chats of a project that you remove.
 4. **Add what everyday use still lacks.** Done when each of these has been used by all three agents in a real task. What one sees of
    them is drawn first.
-   - **A message while an agent works.** It waits above the message box, where you can still change it or take it back, and the agent
-     gets it before its next step. One that cannot take it in the middle gets it when its turn has ended.
+   - **A message while an agent works.** Enter lets it wait above the message box until the agent is done, Ctrl+Enter puts it into the
+     chat, and the agent gets it before its next step. Until then you can still change it or take it back.
    - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
      click on it opens the chat. It comes from the runner, so also when the window is closed.
    - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.

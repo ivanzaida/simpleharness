@@ -15401,6 +15401,19 @@
                           ]
                         },
                         {
+                          "type": "text",
+                          "id": "uXKJi",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Other Key",
+                          "enabled": false,
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-caption",
+                          "fontWeight": "$weight-regular",
+                          "content": "Ctrl+Enter to steer"
+                        },
+                        {
                           "type": "frame",
                           "id": "eF3cn",
                           "name": "Spacer",
@@ -15955,7 +15968,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Messages that wait while an agent works, above the message box and above what an agent asks: when each one goes, and to whom. They go in their order. A long one is cut, and more than three scroll. The pencil puts one into the box to change it, and what you had typed there comes back afterwards. After Stop, an error or a limit they stay as “not sent”, with an arrow that sends them. One for the agent at work that waits behind one for another agent has the arrow too",
+                  "content": "The queue: what you send with Enter or the button Send while an agent works. It stands above the message box, also above what an agent asks, and each row says when it goes, and to whom, in their order. A long row is cut, and more than three scroll. The pencil puts one into the box to change it, and what you had typed there comes back afterwards: Enter puts it back where it was, Ctrl+Enter steers it. The cross removes it. The cornered arrow, Steer, takes it out of the queue and gives it to the agent at work; a row that this agent cannot take in the middle has no arrow. After Stop, an error or a limit all that was not read stands here as “not sent”, with a straight arrow that sends it. Only a message from another chat can say “after this step” here.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -16005,7 +16018,7 @@
                       "fontFamily": "$font-ui",
                       "fontSize": "$size-label",
                       "fontWeight": "$weight-regular",
-                      "content": "after this step"
+                      "content": "when Claude Code is done"
                     },
                     {
                       "type": "frame",
@@ -16013,6 +16026,23 @@
                       "name": "Waiting Buttons",
                       "alignItems": "center",
                       "children": [
+                        {
+                          "id": "uVB2N",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Waiting Steer",
+                          "enabled": false,
+                          "variant": {
+                            "state": "off"
+                          },
+                          "descendants": {
+                            "zDZ4i": {
+                              "icon": "corner-left-up",
+                              "width": 14,
+                              "height": 14
+                            }
+                          }
+                        },
                         {
                           "id": "K1hKl",
                           "type": "ref",
@@ -16088,7 +16118,12 @@
                       "type": "ref",
                       "ref": "D6GTU9",
                       "name": "First Waiting Message",
-                      "width": "fill_container"
+                      "width": "fill_container",
+                      "descendants": {
+                        "uVB2N": {
+                          "enabled": true
+                        }
+                      }
                     },
                     {
                       "id": "b9LHr",
@@ -16146,7 +16181,10 @@
                           "content": "Review the change and run all tests."
                         },
                         "qh6An": {
-                          "content": "after this step"
+                          "content": "when Codex is done"
+                        },
+                        "uVB2N": {
+                          "enabled": true
                         }
                       }
                     },
@@ -16163,10 +16201,13 @@
                           }
                         },
                         "B5P5M": {
-                          "content": "If clippy only complains about older code, leave that for another day."
+                          "content": "If clippy only complains about older code, leave that for…"
                         },
                         "qh6An": {
-                          "content": "after this step"
+                          "content": "when Codex is done"
+                        },
+                        "uVB2N": {
+                          "enabled": true
                         }
                       }
                     },
@@ -16222,6 +16263,9 @@
                     "Ihh5y/qh6An": {
                       "content": "not sent"
                     },
+                    "Ihh5y/uVB2N": {
+                      "enabled": false
+                    },
                     "Ihh5y/K1hKl": {
                       "enabled": true
                     },
@@ -16254,6 +16298,346 @@
                       "enabled": true
                     }
                   }
+                },
+                {
+                  "type": "text",
+                  "id": "W0kjBj",
+                  "name": "Steering Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "Steering: what you send with Ctrl+Enter. It stands in the chat at once, below what the agent does, and says that it has not been read; each one has its own line. The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then the line goes, and the agent goes on below. Until then the pencil changes it, which takes it out of the chat meanwhile, and the cross removes it. While nobody knows if the agent was faster, the line says “asking if Claude Code has it”, and both are dimmed. Where nothing can be steered, Ctrl+Enter does the same as Enter: with another agent or model in the box, a command, or no agent at work. The box names the key once something is in it, but not there, nor while an approval, a question or a plan has the key, nor without room for it.",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "K4YK9",
+                  "name": "Unread Line",
+                  "width": "fill_container",
+                  "height": 24,
+                  "reusable": true,
+                  "gap": "$space-2xs",
+                  "justifyContent": "end",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "Y6tQUF",
+                      "name": "Unread",
+                      "padding": [
+                        0,
+                        "$space-xs",
+                        0,
+                        0
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "h9dLS",
+                          "name": "Unread Text",
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-caption",
+                          "fontWeight": "$weight-regular",
+                          "content": "Claude Code hasn’t read this yet"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "G0C1MB",
+                      "name": "Unread Edit",
+                      "width": 24,
+                      "height": 24,
+                      "cornerRadius": "$radius-md",
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "w45cU",
+                          "name": "Unread Edit Icon",
+                          "width": 14,
+                          "height": 14,
+                          "library": "lucide",
+                          "icon": "pencil",
+                          "fill": "$soft"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "x6Xdy5",
+                      "name": "Unread Take Back",
+                      "width": 24,
+                      "height": 24,
+                      "cornerRadius": "$radius-md",
+                      "justifyContent": "center",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "gSSqq",
+                          "name": "Unread Take Back Icon",
+                          "width": 14,
+                          "height": 14,
+                          "library": "lucide",
+                          "icon": "x",
+                          "fill": "$soft"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "l4dpTV",
+                  "name": "Steered Message",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "id": "iRoD8",
+                      "type": "ref",
+                      "ref": "JsivQ",
+                      "name": "Your Message",
+                      "width": "fill_container",
+                      "variant": {
+                        "length": "short"
+                      },
+                      "descendants": {
+                        "Z600g": {
+                          "content": "Keep the old test for CRLF files as well."
+                        }
+                      }
+                    },
+                    {
+                      "id": "g8hgaB",
+                      "type": "ref",
+                      "ref": "K4YK9",
+                      "name": "Unread Line",
+                      "width": "fill_container"
+                    }
+                  ]
+                },
+                {
+                  "id": "yjkhf",
+                  "type": "ref",
+                  "ref": "K4YK9",
+                  "name": "Unread Line, asking",
+                  "width": "fill_container",
+                  "descendants": {
+                    "h9dLS": {
+                      "content": "asking if Claude Code has it"
+                    },
+                    "G0C1MB": {
+                      "opacity": 0.5
+                    },
+                    "x6Xdy5": {
+                      "opacity": 0.5
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "JcEsg",
+                  "name": "Waiting Messages of both kinds",
+                  "width": "fill_container",
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "fill": "$raised",
+                  "cornerRadius": "$radius-xl",
+                  "layout": "vertical",
+                  "padding": [
+                    "$space-xs",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "XSzRO",
+                      "type": "ref",
+                      "ref": "D6GTU9",
+                      "name": "Waiting Message 1",
+                      "width": "fill_container",
+                      "descendants": {
+                        "rooXW": {
+                          "variant": {
+                            "agent": "claude"
+                          }
+                        },
+                        "B5P5M": {
+                          "content": "Look for other places that read lines this way."
+                        },
+                        "qh6An": {
+                          "content": "when Claude Code is done"
+                        },
+                        "uVB2N": {
+                          "enabled": true
+                        },
+                        "K1hKl": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "id": "LdVwo",
+                      "type": "ref",
+                      "ref": "D6GTU9",
+                      "name": "Waiting Message 2",
+                      "width": "fill_container",
+                      "descendants": {
+                        "rooXW": {
+                          "variant": {
+                            "agent": "claude"
+                          }
+                        },
+                        "B5P5M": {
+                          "content": "Then write what changed into the changelog."
+                        },
+                        "qh6An": {
+                          "content": "when Claude Code is done"
+                        },
+                        "uVB2N": {
+                          "enabled": true
+                        },
+                        "K1hKl": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "id": "T2C6s",
+                      "type": "ref",
+                      "ref": "D6GTU9",
+                      "name": "Waiting Message 3",
+                      "width": "fill_container",
+                      "descendants": {
+                        "rooXW": {
+                          "variant": {
+                            "agent": "codex"
+                          }
+                        },
+                        "B5P5M": {
+                          "content": "Review the change and run all tests."
+                        },
+                        "qh6An": {
+                          "content": "when Claude Code is done"
+                        },
+                        "K1hKl": {
+                          "enabled": false
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "cEgzN",
+                  "type": "ref",
+                  "ref": "NB1A9",
+                  "name": "Writing while an agent works",
+                  "width": "fill_container",
+                  "descendants": {
+                    "gQPt0": {
+                      "content": "And one for a file with a single line.",
+                      "fill": "$text"
+                    },
+                    "ZK283": {
+                      "id": "OMDUK",
+                      "type": "ref",
+                      "ref": "xbWyw",
+                      "name": "Send Later Button",
+                      "variant": {
+                        "state": "off"
+                      },
+                      "descendants": {
+                        "zDZ4i": {
+                          "icon": "clock-4"
+                        }
+                      }
+                    },
+                    "uXKJi": {
+                      "enabled": true
+                    },
+                    "dThdk": {
+                      "variant": {
+                        "agent": "claude"
+                      }
+                    },
+                    "HBAyy": {
+                      "content": "Claude Code"
+                    },
+                    "S6LuQ": {
+                      "content": "Opus 5.6 High"
+                    },
+                    "p7gMk": {
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "MpRTP",
+                  "name": "Waiting Tips",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "id": "gmmd3",
+                      "type": "ref",
+                      "ref": "oEV1I",
+                      "name": "Tip of Steer",
+                      "descendants": {
+                        "GHqTG": {
+                          "content": "Steer: Claude Code gets it after this step"
+                        }
+                      }
+                    },
+                    {
+                      "id": "af2cM",
+                      "type": "ref",
+                      "ref": "oEV1I",
+                      "name": "Tip of Send",
+                      "descendants": {
+                        "GHqTG": {
+                          "content": "Enter: send when Claude Code is done"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "r2hthu",
+                  "name": "Unread Tips",
+                  "gap": "$space-sm",
+                  "children": [
+                    {
+                      "id": "Mbtsu",
+                      "type": "ref",
+                      "ref": "oEV1I",
+                      "name": "Tip: Change the message",
+                      "descendants": {
+                        "GHqTG": {
+                          "content": "Change the message"
+                        }
+                      }
+                    },
+                    {
+                      "id": "HQK4s",
+                      "type": "ref",
+                      "ref": "oEV1I",
+                      "name": "Tip: Remove the message",
+                      "descendants": {
+                        "GHqTG": {
+                          "content": "Remove the message"
+                        }
+                      }
+                    }
+                  ]
                 }
               ]
             },
@@ -61760,7 +62144,7 @@
                                   "width": "fill_container",
                                   "descendants": {
                                     "Ihh5y/B5P5M": {
-                                      "content": "Keep the old test for CRLF files as well, and add one for a file with a single line…"
+                                      "content": "Keep the old test for CRLF files as well, and add one for a file wit…"
                                     }
                                   }
                                 },
@@ -66648,6 +67032,9 @@
                                     "Ihh5y/B5P5M": {
                                       "content": "If clippy only complains about older code, leave that for another day."
                                     },
+                                    "Ihh5y/qh6An": {
+                                      "content": "when Codex is done"
+                                    },
                                     "b9LHr/rooXW": {
                                       "variant": {
                                         "agent": "claude"
@@ -67813,6 +68200,9 @@
                                     },
                                     "Ihh5y/qh6An": {
                                       "content": "not sent"
+                                    },
+                                    "Ihh5y/uVB2N": {
+                                      "enabled": false
                                     },
                                     "Ihh5y/K1hKl": {
                                       "enabled": true
@@ -74560,6 +74950,518 @@
                               "width": "fill_container",
                               "height": "fill_container",
                               "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "cxcjK",
+          "x": 19920,
+          "y": 11760,
+          "name": "Queue and Steer",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Cqkjm",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "G0QUT",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "CBrtX",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "OMBSf",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "wiO2V",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ZSU2O",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "LwK97",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "XkLdZ",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "eMU8k",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "aH6hy",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "QTQEe",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "vbQ0i",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "r2H067",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "es60V",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "PIyPy",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegating Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Delegating"
+                                            },
+                                            "PX022": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "r2zwMN": {
+                                              "content": "48 s"
+                                            },
+                                            "Ql46I": {
+                                              "icon": "chevron-right"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "jiV8M",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Helper Status",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "enabled": false
+                                            },
+                                            "nhFzp": {
+                                              "content": "DeepSeek is writing csv_rows.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            },
+                                            "C9YZn": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "TF4yq",
+                                      "name": "Steered Message",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "cdKTU",
+                                          "type": "ref",
+                                          "ref": "JsivQ",
+                                          "name": "Your Message",
+                                          "width": "fill_container",
+                                          "variant": {
+                                            "length": "short"
+                                          },
+                                          "descendants": {
+                                            "Z600g": {
+                                              "content": "Keep the old test for CRLF files as well."
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "vjuev",
+                                          "type": "ref",
+                                          "ref": "K4YK9",
+                                          "name": "Unread Line",
+                                          "width": "fill_container"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "GcacT",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "e3Vpb",
+                                  "name": "Waiting Messages",
+                                  "width": "fill_container",
+                                  "stroke": "$line",
+                                  "strokeWidth": 1,
+                                  "strokeAlignment": "inner",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": [
+                                    "$space-xs",
+                                    0
+                                  ],
+                                  "children": [
+                                    {
+                                      "id": "ab9AI",
+                                      "type": "ref",
+                                      "ref": "D6GTU9",
+                                      "name": "Waiting Message 1",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "rooXW": {
+                                          "variant": {
+                                            "agent": "claude"
+                                          }
+                                        },
+                                        "B5P5M": {
+                                          "content": "Look for other places that read lines this way."
+                                        },
+                                        "qh6An": {
+                                          "content": "when Claude Code is done"
+                                        },
+                                        "uVB2N": {
+                                          "enabled": true
+                                        },
+                                        "K1hKl": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "G7Jlj",
+                                      "type": "ref",
+                                      "ref": "D6GTU9",
+                                      "name": "Waiting Message 2",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "rooXW": {
+                                          "variant": {
+                                            "agent": "claude"
+                                          }
+                                        },
+                                        "B5P5M": {
+                                          "content": "Then write what changed into the changelog."
+                                        },
+                                        "qh6An": {
+                                          "content": "when Claude Code is done"
+                                        },
+                                        "uVB2N": {
+                                          "enabled": true
+                                        },
+                                        "K1hKl": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "qe5KM",
+                                      "type": "ref",
+                                      "ref": "D6GTU9",
+                                      "name": "Waiting Message 3",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "rooXW": {
+                                          "variant": {
+                                            "agent": "codex"
+                                          }
+                                        },
+                                        "B5P5M": {
+                                          "content": "Review the change and run all tests."
+                                        },
+                                        "qh6An": {
+                                          "content": "when Claude Code is done"
+                                        },
+                                        "K1hKl": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "YOcxs",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "And one for a file with a single line.",
+                                      "fill": "$text"
+                                    },
+                                    "ZK283": {
+                                      "id": "fy45k",
+                                      "type": "ref",
+                                      "ref": "xbWyw",
+                                      "name": "Send Later Button",
+                                      "variant": {
+                                        "state": "off"
+                                      },
+                                      "descendants": {
+                                        "zDZ4i": {
+                                          "icon": "clock-4"
+                                        }
+                                      }
+                                    },
+                                    "uXKJi": {
+                                      "enabled": true
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "p7gMk": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "TjSAI",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "wAYWS",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "ppjyP",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "sWx8E/tyjoV": {
+                                  "content": "+1"
+                                },
+                                "g2G6mT": {
+                                  "enabled": false
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "22%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 5
+                                },
+                                "drVIg/a7wpQg": {
+                                  "content": "Week · 61% used"
+                                },
+                                "drVIg/EmEuu": {
+                                  "width": 12
+                                },
+                                "fvKIw/zsUY5": {
+                                  "enabled": true
+                                },
+                                "fvKIw/bp4ui": {
+                                  "content": "48 s"
+                                },
                                 "jnrAW": {
                                   "enabled": false
                                 }
@@ -167505,6 +168407,12 @@
                                     "Ihh5y/B5P5M": {
                                       "content": "Platform changes: I need timetable/row.rs too, for a second pier in each…"
                                     },
+                                    "Ihh5y/qh6An": {
+                                      "content": "after this step"
+                                    },
+                                    "Ihh5y/uVB2N": {
+                                      "enabled": false
+                                    },
                                     "Ihh5y/a2GKx8": {
                                       "enabled": false
                                     },
@@ -167517,7 +168425,10 @@
                                       "content": "Keep the old column names in the export."
                                     },
                                     "b9LHr/qh6An": {
-                                      "content": "after this step"
+                                      "content": "when Codex is done"
+                                    },
+                                    "b9LHr/uVB2N": {
+                                      "enabled": true
                                     }
                                   }
                                 },
@@ -172632,7 +173543,10 @@
                   "content": "Keep the old test for blank lines as well."
                 },
                 "qh6An": {
-                  "content": "after this step"
+                  "content": "when Claude Code is done"
+                },
+                "uVB2N": {
+                  "enabled": true
                 }
               }
             },
@@ -177239,6 +178153,9 @@
                           "icon": "clock-4"
                         }
                       }
+                    },
+                    "uXKJi": {
+                      "enabled": true
                     },
                     "dThdk": {
                       "variant": {
