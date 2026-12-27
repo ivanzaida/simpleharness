@@ -163,6 +163,7 @@
   },
   "result": {
     "denied": "denied",
+    "denied_input": "mouse and keyboard denied",
     "denied_program": "{{name}} denied",
     "forbidden_program": "{{name}} not allowed for agents",
     "exit_code": "exit code {{code}}",

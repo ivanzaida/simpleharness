@@ -195,6 +195,7 @@ pub enum Outcome {
   Denied,
   NotAllowed,
   DeniedProgram(String),
+  DeniedInput,
   ForbiddenProgram(String),
   Failed,
   Stopped,

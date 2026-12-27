@@ -172,8 +172,14 @@ fn name(path: &str) -> String {
   one_line(split_path(path).0)
 }
 
-pub(super) fn programs(names: &str, form: Form) -> Did {
-  USE.with([("tool", one_word(names))]).in_form(form)
+pub(super) fn programs(names: &[String], form: Form) -> Did {
+  let tool = match names.is_empty() {
+    true => Word::Text {
+      key: "approvals.mouse_and_keyboard",
+    },
+    false => one_word(&names.join(", ")),
+  };
+  USE.with([("tool", tool)]).in_form(form)
 }
 
 pub fn did(call: &Call, form: Form, is_done: bool) -> Did {

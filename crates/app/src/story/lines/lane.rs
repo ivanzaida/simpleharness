@@ -6,7 +6,6 @@ use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, Compacted, Question, Reply};
 use simpleharness_link::question::AskedInPage;
 use simpleharness_link::task::Task;
-use simpleharness_link::tools::Became;
 use simpleharness_link::turn::{Ended, take_back};
 
 use crate::story::asked::{Asking, Permit};
@@ -350,7 +349,7 @@ impl Lane {
     goes_on
   }
 
-  pub fn program(&mut self, number: u64, id: &str, name: &str, became: Became) {
+  pub fn programs(&mut self, number: u64, id: &str, record: impl FnOnce(&mut Programs)) {
     if let Some(place) = self.last_with(id)
       && self.items[place].turn == self.turns.len()
       && self.over(place).is_none()
@@ -358,7 +357,7 @@ impl Lane {
       && call.is("computer")
       && call.back.is_none()
     {
-      call.programs.add(name, became);
+      record(&mut call.programs);
       self.touched.insert(place);
       return;
     }
@@ -374,7 +373,7 @@ impl Lane {
       }
     };
     if let What::Programs(programs) = &mut self.items[place].what {
-      programs.add(name, became);
+      record(programs);
       self.touched.insert(place);
     }
   }

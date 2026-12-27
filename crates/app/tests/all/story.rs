@@ -11,7 +11,7 @@ use simpleharness::story::{
   self, Answers, Became, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says,
   Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
-use simpleharness_link::approval::{Approval, Decision, Need, Offer};
+use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
 use simpleharness_link::helper::{Stage as At, Stopper};
@@ -2575,8 +2575,10 @@ fn story_late_codex_call_with_another_id_does_not_make_the_program_look_stopped(
   assert_eq!(after_the_byline(&chat), ["Used Paint", "Used `computer` (2 s)"]);
   let told = told(&chat);
   assert_eq!(step_of(&told.lines[2]).opens, Opens::Nothing);
-  assert!(matches!(&step_of(&told.lines[3]).opens, Opens::Used { script, back: Some(back), .. }
-    if &**script == "draw()" && back.text == "Done"));
+  assert!(
+    matches!(&step_of(&told.lines[3]).opens, Opens::Used { script, back: Some(back), .. }
+    if &**script == "draw()" && back.text == "Done")
+  );
 }
 
 #[test]
@@ -2624,9 +2626,12 @@ fn story_a_refusal_and_the_later_failure_of_the_script_are_both_visible() {
   let refused = "The user said no to this call: Leave it alone.";
   let answer = |error: &str| {
     let inside = format!("Failed in line 1: {error} Nothing was done before that.");
-    format!("{}
+    format!(
+      "{}
 
-{refused}", framed("the programs on this PC", &inside))
+{refused}",
+      framed("the programs on this PC", &inside)
+    )
   };
   let mut simple = chat.clone();
   simple.fails("a", &answer(refused));
@@ -2636,11 +2641,83 @@ fn story_a_refusal_and_the_later_failure_of_the_script_are_both_visible() {
   assert_eq!(after_the_byline(&chat), ["failed: Use Mail (denied, failed, 5 s)"]);
 
   let mut forbidden = begun();
-  forbidden.calls("b", "computer", json!({"code": "try { computer.open('Terminal') } catch {} missing()"}));
+  forbidden.calls(
+    "b",
+    "computer",
+    json!({"code": "try { computer.open('Terminal') } catch {} missing()"}),
+  );
   forbidden.program("b", "Terminal", ProgramBecame::NeverAllowed);
   forbidden.wait(2);
   forbidden.fails("b", "Failed in line 1: ReferenceError: missing is not defined.");
-  assert_eq!(after_the_byline(&forbidden), ["failed: Use Terminal (not allowed for agents, failed, 2 s)"]);
+  assert_eq!(
+    after_the_byline(&forbidden),
+    ["failed: Use Terminal (not allowed for agents, failed, 2 s)"]
+  );
+}
+
+#[test]
+fn story_denied_mouse_and_keyboard_stays_separate_from_the_program_that_was_allowed() {
+  let mut chat = begun();
+  let code = "computer.open('Parcel List').window().press(mark)";
+  let given = call("a", "computer", json!({"code": code}));
+  let ask = |chat: &mut Conversation, need| {
+    let approval = Approval {
+      call: given.clone(),
+      needs: vec![need],
+      changes: Vec::new(),
+      offers: Vec::new(),
+    };
+    chat.asks(who("Codex"), Question::Approval(approval))
+  };
+  let input = Need::MouseAndKeyboard {
+    script: Part::Whole(code.to_owned()),
+  };
+  let deny = Reply::Decision(Decision::Deny { why: None });
+  let mut early = chat.clone();
+  let question = ask(&mut early, input.clone());
+  early.answered(question, deny.clone());
+  early.step(Step::ToolCall(given.clone()));
+  early.gives("a", "Caught");
+  assert_eq!(after_the_byline(&early), ["Use your mouse and keyboard (denied)"]);
+
+  chat.step(Step::ToolCall(given.clone()));
+  let question = ask(
+    &mut chat,
+    Need::App {
+      name: "Parcel List".to_owned(),
+      maker: None,
+      file: "parcel.exe".to_owned(),
+      far_reaching: None,
+      script: Part::Whole(code.to_owned()),
+    },
+  );
+  chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  chat.program("a", "Parcel List", ProgramBecame::Used);
+  chat.wait(2);
+  let question = ask(&mut chat, input);
+  assert!(after_the_byline(&chat).is_empty());
+  let mut allowed = chat.clone();
+  allowed.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  assert_eq!(after_the_byline(&allowed), ["running: Using Parcel List"]);
+  chat.answered(question, deny);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["running: Using Parcel List (mouse and keyboard denied)"]
+  );
+  let mut continued = chat.clone();
+  continued.gives("a", "Caught");
+  assert_eq!(
+    after_the_byline(&continued),
+    ["Used Parcel List (mouse and keyboard denied, 2 s)"]
+  );
+  chat.fails(
+    "a",
+    "Failed in line 1: The user said no to this call. Nothing was done before that.",
+  );
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Used Parcel List (mouse and keyboard denied, 2 s)"]
+  );
 }
 
 #[test]

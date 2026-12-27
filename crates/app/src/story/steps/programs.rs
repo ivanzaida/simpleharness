@@ -11,6 +11,7 @@ pub struct Programs {
   used: Vec<String>,
   denied: Vec<String>,
   forbidden: Vec<String>,
+  pub denied_input: bool,
 }
 
 impl Programs {
@@ -26,7 +27,7 @@ impl Programs {
   }
 
   pub fn is_empty(&self) -> bool {
-    self.used.is_empty() && self.denied.is_empty() && self.forbidden.is_empty()
+    self.used.is_empty() && self.denied.is_empty() && self.forbidden.is_empty() && !self.denied_input
   }
 
   pub fn without_call(&self, how: &Ended) -> Step {
@@ -44,26 +45,38 @@ impl Programs {
     };
     // The runner repeats refusals after the frame even when the script caught them. Only the leading error says why it ended.
     let first = back.text.lines().next().unwrap_or_default();
-    let why = first.strip_prefix("Failed: ").or_else(|| {
-      let place = first.strip_prefix("Failed in ")?;
-      let (_, why) = place.split_once(": ")?;
-      Some(why)
-    }).unwrap_or(first);
-    if !self.denied.is_empty() && (why.starts_with("The user said no to this call") || why.starts_with("Permission denied.")) {
+    let why = first
+      .strip_prefix("Failed: ")
+      .or_else(|| {
+        let place = first.strip_prefix("Failed in ")?;
+        let (_, why) = place.split_once(": ")?;
+        Some(why)
+      })
+      .unwrap_or(first);
+    if (self.denied_input || !self.denied.is_empty())
+      && (why.starts_with("The user said no to this call") || why.starts_with("Permission denied."))
+    {
       return true;
     }
-    !self.forbidden.is_empty() && (why.starts_with("simpleharness itself cannot be used")
-      || why.starts_with("The program changed or could not be verified")
-      || why.starts_with("In ") && why.contains(" Windows asks about rights, accounts or safety")
-      || self.forbidden.iter().any(|name| why.strip_prefix(name).is_some_and(|rest| {
-        rest.starts_with(" is a terminal,") || rest.starts_with(" keeps passwords,") || rest.starts_with(" cannot be used.")
-      })))
+    !self.forbidden.is_empty()
+      && (why.starts_with("simpleharness itself cannot be used")
+        || why.starts_with("The program changed or could not be verified")
+        || why.starts_with("In ") && why.contains(" Windows asks about rights, accounts or safety")
+        || self.forbidden.iter().any(|name| {
+          why.strip_prefix(name).is_some_and(|rest| {
+            rest.starts_with(" is a terminal,")
+              || rest.starts_with(" keeps passwords,")
+              || rest.starts_with(" cannot be used.")
+          })
+        }))
   }
 
   pub(super) fn step(&self, opens: Opens, stands: Stands) -> Step {
     let mut state = stands.state;
     let mut result = stands.result;
-    if let State::Failed { after } = state && self.ended_by_refusal(&opens) {
+    if let State::Failed { after } = state
+      && self.ended_by_refusal(&opens)
+    {
       state = State::Done { after };
       result.retain(|outcome| *outcome != Outcome::Failed);
     }
@@ -71,7 +84,7 @@ impl Programs {
       if matches!(state, State::Done { .. }) {
         state = State::Done { after: None };
       }
-      if self.denied.is_empty() {
+      if self.denied.is_empty() && !self.forbidden.is_empty() {
         result.insert(0, Outcome::NotAllowed);
         (&self.forbidden, Form::Wants)
       } else {
@@ -94,8 +107,11 @@ impl Programs {
           .map(|name| Outcome::ForbiddenProgram(one_line(name))),
       );
     }
+    if self.denied_input && !names.is_empty() {
+      result.push(Outcome::DeniedInput);
+    }
     Step {
-      did: programs(&names.join(", "), form),
+      did: programs(names, form),
       lines: None,
       state,
       opens,
