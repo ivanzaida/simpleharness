@@ -75,6 +75,9 @@ Everything goes through one script, in a checkout or a worktree alike:
 A task runs `check` and the tests that cover the logic it changed or created, not the whole suite. Run the whole suite
 only when the user asks for it, and say what was not run.
 
+GitHub runs `check`, `test --ci` and the recorded versions of Claude Code and Codex against local test models on Windows
+only for pull requests into `master`. A newer commit cancels the previous run on that pull request.
+
 Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
 checkout in which `warm` has built them, and then compiles only our own crates. To keep it so:
 
