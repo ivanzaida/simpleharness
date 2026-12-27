@@ -47,9 +47,7 @@ pub struct System;
 
 impl Outside for System {
   fn show(&self, url: &Url) {
-    if let Err(error) = lurq::app::open_url(url.as_str()) {
-      tracing::warn!("the browser cannot be opened: {error}");
-    }
+    open_page(url, lurq::app::open_url);
   }
 
   fn folder(&self, title: &str, window: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>> {
@@ -108,6 +106,15 @@ impl Outside for System {
   }
 }
 
+fn open_page(url: &Url, open: impl FnOnce(&str) -> Result<(), lurq::app::OpenUrlError> + Send + 'static) {
+  let url = url.clone();
+  thread::spawn(move || {
+    if let Err(error) = open(url.as_str()) {
+      tracing::warn!("the browser cannot be opened: {error}");
+    }
+  });
+}
+
 /// With `open` Windows would start a program that has taken the place of the folder.
 fn explore(folder: &str) {
   let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
@@ -152,4 +159,22 @@ pub fn is_rounded(window: NonZeroIsize) -> bool {
   };
   // Windows 10 rounds no window and does not know what is asked here.
   answer >= 0 && !is_beside_another
+}
+
+#[test]
+fn outside_opening_a_page_does_not_wait_for_the_browser() {
+  use std::sync::mpsc;
+  use std::time::Duration;
+
+  let url = Url::parse("https://example.com/a?b=c#d").unwrap();
+  let (returned, wait) = mpsc::channel();
+  let (opened, page) = mpsc::channel();
+  let timeout = Duration::from_secs(5);
+  open_page(&url, move |address| {
+    wait.recv_timeout(timeout).unwrap();
+    opened.send(address.to_owned()).unwrap();
+    Ok(())
+  });
+  returned.send(()).unwrap();
+  assert_eq!(page.recv_timeout(timeout).unwrap(), url.as_str());
 }
