@@ -20,6 +20,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, w};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+static PRINTS: AtomicU64 = AtomicU64::new(0);
+
+pub fn prints() -> u64 {
+  PRINTS.load(Ordering::Relaxed)
+}
+
 const HANG: u32 = WM_APP;
 const OPEN_A_MENU: u32 = WM_APP + 1;
 const FOCUS: u32 = WM_APP + 2;
@@ -32,6 +38,10 @@ unsafe extern "system" fn draws_its_left_half(window: HWND, message: u32, first:
   // SAFETY: Windows calls this with a window of ours.
   unsafe {
     match message {
+      WM_PRINT => {
+        PRINTS.fetch_add(1, Ordering::Relaxed);
+        DefWindowProcW(window, message, first, second)
+      }
       WM_PAINT => {
         let mut paint = PAINTSTRUCT::default();
         let canvas = BeginPaint(window, &mut paint);

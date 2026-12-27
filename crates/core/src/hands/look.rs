@@ -100,7 +100,6 @@ struct Eyes {
   last_rest: Option<(Handle, Rc<Tiles>)>,
   attached: HashMap<Handle, Vec<Handle>>,
   last_aim: Option<(Handle, Mark)>,
-  aimed_now: Option<(Handle, Now)>,
   sees: bool,
 }
 
@@ -398,29 +397,32 @@ impl Look for Eyes {
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     let _part = timing::start("aim");
     let depth = Depth::AndAllLookedInside;
-    self.aimed_now = None;
     self.last_aim = None;
-    let aim = match target {
-      Target::Control(number) => self.aim_at_number(window, number),
+    let (aim, moment) = match target {
       Target::Point { at, seen } => {
         let then = self.then(window, seen)?;
         let now = self.read(window, depth, sought_at(&then, at))?;
-        self.aimed_now = Some((window.handle, now.clone()));
-        self.aim_at_point(&then, &now, at)
+        let mut moment = self.moment(&now)?;
+        let aim = self.aim_at_point(&then, &now, at, &mut moment)?;
+        (aim, moment)
       }
-      Target::Focus => {
-        let now = self.read(window, depth, Some(Sought::Focus))?;
-        self.aimed_now = Some((window.handle, now.clone()));
-        Ok(self.aim_at_focus(&now))
+      Target::Control(_) | Target::Focus => {
+        // Capture can take seconds. The card and focus must still be current after that.
+        let attached = popups(window)?;
+        let tiles = self.camera.take(window.handle, &attached, &self.asker.stop).ok().map(|scene| Rc::new(scene.tiles()));
+        self.is_still_wanted()?;
+        let (aim, now) = if let Target::Control(number) = target {
+          self.aim_at_number(window, number)?
+        } else {
+          let now = self.read(window, depth, Some(Sought::Focus))?;
+          (self.aim_at_focus(&now), now)
+        };
+        (aim, Moment { tiles, ..Moment::of(&now) })
       }
     };
     self.is_still_wanted()?;
-    if let (Ok(_), Some((handle, now))) = (&aim, self.aimed_now.take()) {
-      let moment = self.moment(&now)?;
-      let mark = self.keep(moment);
-      self.last_aim = Some((handle, mark));
-    }
-    aim
+    self.last_aim = Some((window.handle, self.keep(moment)));
+    Ok(aim)
   }
 }
 
@@ -450,7 +452,6 @@ impl Eyes {
       last_rest: None,
       attached: HashMap::new(),
       last_aim: None,
-      aimed_now: None,
       sees: true,
     })
   }
@@ -487,7 +488,7 @@ impl Eyes {
   }
 
   /// An app that is slow for a moment tells all of it the next time.
-  fn aim_at_number(&mut self, window: &Window, number: u32) -> Result<Aim, Trouble> {
+  fn aim_at_number(&mut self, window: &Window, number: u32) -> Result<(Aim, Now), Trouble> {
     let mut is_last = false;
     loop {
       let known = self.numbers.find(&self.who, window.handle, number)?;
@@ -501,12 +502,7 @@ impl Eyes {
       let tells = now.tree.tells(None);
       match aim {
         Err(Trouble::Renumbered(_)) if !is_last && tells == Tells::Part => is_last = true,
-        aim => {
-          if aim.is_ok() {
-            self.aimed_now = Some((window.handle, now));
-          }
-          return aim;
-        }
+        aim => return aim.map(|aim| (aim, now)),
       }
     }
   }
@@ -576,8 +572,7 @@ impl Eyes {
     let began = Instant::now();
     let whole_reading = self.asker.limits.whole_reading;
     let last_question = began + whole_reading;
-    let mut attached = whose::popups_front_first(handle);
-    attached.retain(|popup| whose::is_of(&window.app, *popup));
+    let attached = popups(window)?;
     // The window and what else was looked inside can take all of the time. But without the window nothing has a place.
     let first = sought
       .filter(|_| !self.is_read_at_once(handle))
@@ -912,7 +907,7 @@ impl Eyes {
     Ok(kept.1)
   }
 
-  fn aim_at_point(&mut self, then: &Moment, now: &Now, point: Point) -> Result<Aim, Trouble> {
+  fn aim_at_point(&mut self, then: &Moment, now: &Now, point: Point, moment: &mut Moment) -> Result<Aim, Trouble> {
     let (Some(tiles), Some(size)) = (&then.tiles, then.picture_size) else {
       return Err(Trouble::Refused(
         "A point is counted in the last picture, and there was none. Look with a picture first.".into(),
@@ -947,7 +942,7 @@ impl Eyes {
     let is_it = match (same, says_the_same) {
       (Same::No, _) | (_, Same::No) => false,
       (_, Same::Yes) => true,
-      _ => self.looks_the_same(now, tiles, around(place, node)),
+      _ => self.looks_the_same(now, tiles, around(place, node), moment),
     };
     if is_it {
       let numbered = self.numbered(now);
@@ -983,16 +978,20 @@ impl Eyes {
     }))
   }
 
-  fn looks_the_same(&mut self, now: &Now, before: &Tiles, part: Area) -> bool {
+  fn looks_the_same(&mut self, now: &Now, before: &Tiles, part: Area, moment: &mut Moment) -> bool {
     let began = Instant::now();
     // SAFETY: it only asks for a setting.
     let blink = Duration::from_millis(unsafe { GetCaretBlinkTime() }.into()).min(LONGEST_BLINK) + BLINK_STEP;
     loop {
-      let Some(Ok(scene)) = self.scene(now) else { return false };
-      match before.compare(&scene.tiles(), part) {
+      let Some(tiles) = &moment.tiles else { return false };
+      match before.compare(tiles, part) {
         Compared::Same => return true,
         // What blinks looks as before once more.
-        Compared::MayBlink if began.elapsed() < blink => thread::sleep(BLINK_STEP),
+        Compared::MayBlink if began.elapsed() < blink => {
+          if self.asker.stop.wait(BLINK_STEP).is_err() { return false; }
+          let Ok(next) = self.moment(now) else { return false };
+          *moment = next;
+        }
         Compared::MayBlink | Compared::Other => return false,
       }
     }
@@ -1199,6 +1198,15 @@ fn has_a_page(found: &Found) -> bool {
     .raws
     .iter()
     .any(|raw| raw.parent.is_some_and(|parent| is_page(&found.raws[parent])))
+}
+
+fn popups(window: &Window) -> Result<Vec<Handle>, Trouble> {
+  if !window::is_visible(window.handle) || !whose::is_of(&window.app, window.handle) {
+    return Err(Trouble::Closed);
+  }
+  let mut attached = whose::popups_front_first(window.handle);
+  attached.retain(|popup| whose::is_of(&window.app, *popup));
+  Ok(attached)
 }
 
 fn has_other_pixels(then: &Moment, now: &Moment) -> bool {
