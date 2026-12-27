@@ -1909,6 +1909,7 @@ fn story_questions_and_their_answers() {
   assert_eq!(shown.lines.len(), 2);
   let open: Vec<u64> = shown.asked.iter().map(|asked| asked.number).collect();
   assert_eq!(open, [first, second]);
+  assert!(shown.thinking.is_none());
   assert_eq!(shown.asked[0].who, own);
   assert_eq!(shown.asked[0].question, Question::Choices(choices.clone()));
 
@@ -2007,6 +2008,7 @@ fn story_plans_and_what_became_of_them() {
   let called = chat.entries[chat.entries.len() - 2].number;
   let shown = told(&chat);
   assert_eq!((shown.lines.len(), shown.asked.len()), (2, 1));
+  assert!(shown.thinking.is_none());
   assert_eq!(shown.asked[0].question, Question::Plan(proposed("Skip them", "Do it.")));
 
   let different = "Leave the tests.".to_owned();
@@ -3263,7 +3265,7 @@ fn thought_before_each_of_twenty_reads_leaves_one_summary() {
       &i.to_string(),
       "read_file",
       json!({"path":format!("{i}.rs")}),
-      "1\\tHello",
+      "1\tHello",
     );
   }
   chat.text("Done.");
@@ -3305,4 +3307,17 @@ fn thought_clock_follows_calls_retries_and_runner_loss() {
   assert_eq!(lost.end, Some((chat.at + 4000, story::ThoughtEnd::Interrupted)));
   story.breaks_off(None);
   assert_eq!(story.told().thinking.unwrap().end, None);
+}
+
+#[test]
+fn thought_ends_when_approval_comes_before_the_call() {
+  let mut chat = begun();
+  chat.step(Step::Thought("Check permission.".into()));
+  let number = asks_to_change(&mut chat, "a", who("Codex"));
+  assert!(told(&chat).thinking.is_none());
+  chat.answered(number, Reply::Decision(Decision::Allow { offer: None }));
+  assert!(told(&chat).thinking.is_some());
+  chat.text("Done.");
+  assert!(told(&chat).thinking.is_none());
+  assert_eq!(after_the_byline(&chat), ["Check permission.", "Done."]);
 }

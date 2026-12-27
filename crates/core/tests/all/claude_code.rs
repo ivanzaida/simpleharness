@@ -438,9 +438,10 @@ async fn claude_code_says_a_long_reply_in_as_many_steps_as_an_api_with_the_same_
     .chain([last]);
   let (steps, end) = run_replay(&lines.collect::<Vec<_>>().join("\n"), 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(steps.len(), pieces.len() + 2);
+  assert_eq!(steps.len(), pieces.len() + 1002);
+  assert_eq!(steps[1..1001], vec![Step::Thought("Hm".into()); 1000]);
   assert!(
-    steps[1..=pieces.len()]
+    steps[1001..=1000 + pieces.len()]
       .iter()
       .eq(&pieces.iter().map(|piece| text(piece)).collect::<Vec<_>>())
   );
@@ -1364,6 +1365,7 @@ async fn claude_code_ends_when_the_turn_is_stopped() {
   let mut events = start(Arc::new(agent(&program)), turn(&program), stop.clone());
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Session(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Context(_)))));
+  assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Thought(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(_)))));
   until(|| held.exists()).await;
   assert!(std::fs::remove_file(&held).is_err(), "it was not running");

@@ -10,7 +10,6 @@ use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
-use lurq::layout::layout_kind::Justify;
 use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
@@ -632,12 +631,18 @@ impl Component for ThoughtBody {
     if moving {
       let text = words.trim_end();
       let from = text.rmatch_indices('\n').nth(4).map_or(0, |(at, _)| at + 1);
-      return frame
-        .id(id)
-        .clip()
+      // Align the bottom of the wrapped text with the bottom of the clip even when the text is taller.
+      let tail = grey(&text[from..])
+        .id(format!("{id}-tail"))
+        .flex_shrink(0.0)
+        .offset_by_size(0.0, -1.0);
+      let room = Column::new()
+        .width(ALL)
         .max_height(5.0 * Type::Label.wrapped_line())
-        .justify(Justify::End)
-        .child(grey(&text[from..]).flex_shrink(0.0));
+        .offset_by_size(0.0, 1.0)
+        .overflow_visible()
+        .child(tail);
+      return frame.id(id).clip().child(room);
     }
     let mut pages = Vec::new();
     let mut rest = &*words;

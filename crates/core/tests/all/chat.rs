@@ -1241,8 +1241,8 @@ async fn finish(chat: ChatApi, turn: Turn) -> (Vec<Step>, End) {
 fn session(steps: &[Step]) -> String {
   let sessions = steps.iter().filter(|step| matches!(step, Step::Session(_)));
   assert_eq!(sessions.count(), 1, "{steps:?}");
-  match &steps[0] {
-    Step::Session(session) => session.clone(),
+  match steps.iter().find(|step| !matches!(step, Step::Thought(_))) {
+    Some(Step::Session(session)) => session.clone(),
     step => panic!("{step:?} came before the session"),
   }
 }
@@ -1544,6 +1544,9 @@ async fn chat_goes_on_after_a_crash() {
   });
   let crashed = turn("Fix it.", tools.clone(), None);
   let mut first = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
+  for expected in ["Two files. ", "Read both \u{2013} zuerst a."] {
+    assert!(matches!(next(&mut first).await, Event::Step(Step::Thought(piece)) if piece == expected));
+  }
   let Event::Step(Step::Session(id)) = next(&mut first).await else {
     panic!("no session")
   };

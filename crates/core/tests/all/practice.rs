@@ -49,7 +49,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 34] = [
+const WORDS: [&str; 36] = [
   "read",
   "edit",
   "commit",
@@ -81,6 +81,8 @@ const WORDS: [&str; 34] = [
   "broken",
   "limit",
   "silent",
+  "think",
+  "ponder",
   "slow",
   "full",
   "much",
@@ -1744,6 +1746,26 @@ async fn practice_gets_no_answer() {
   assert_eq!(chatting.end().await, Ended::Stopped);
   chatting.try_again().await;
   assert_eq!(chatting.end().await, Ended::Done);
+}
+
+#[tokio::test]
+async fn practice_thought_words_are_separate_from_the_answer() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  for word in ["think", "ponder"] {
+    chatting.say(word).await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    let thoughts: String = chatting
+      .since()
+      .into_iter()
+      .filter_map(|what| match what {
+        What::Step(Step::Thought(piece)) => Some(piece),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(thoughts.lines().count(), if word == "think" { 8 } else { 0 });
+    assert_eq!(chatting.text(), "I would skip blank lines before parsing each row.");
+  }
 }
 
 #[tokio::test]

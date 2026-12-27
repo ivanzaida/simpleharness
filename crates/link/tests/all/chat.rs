@@ -384,5 +384,6 @@ fn chat_entry_with_newer_fields_is_read_and_one_of_a_newer_kind_is_not() {
   let begun = json!({"agent": "Codex", "account": "work", "model": null, "effort": null, "newer": [1]});
   assert!(read(json!({"begun": begun})).is_ok());
   assert!(read(json!({"dreamed": "of sheep"})).is_err());
-  assert!(read(json!({"step": {"thought": "hm"}})).is_err());
+  assert!(read(json!({"step": {"thought": "hm"}})).is_ok());
+  assert!(read(json!({"step": {"dreamed": "hm"}})).is_err());
 }

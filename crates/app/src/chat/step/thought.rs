@@ -5,17 +5,16 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, StreamEmitter};
 use lurq::components::Column;
-use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::step::{Opens, State, Thought, step};
 use simpleharness_ui::theme::Space;
 
-use super::{ALL, StepLineProps};
+use super::ALL;
 use crate::chat::transcript::stands;
 use crate::known::{Fold, OpenChat};
-use crate::story::{Key, Says, Thinking, ThoughtEnd, last_turn_is_over};
+use crate::story::{Key, Thinking, ThoughtEnd, last_turn_is_over};
 
 #[derive(Default)]
 struct Hidden(bool);
@@ -28,7 +27,7 @@ fn open(chat: &OpenChat, thought: &Thinking) -> bool {
   }
 }
 
-fn toggle(chat: &OpenChat, thought: &Thinking) {
+pub(super) fn toggle(chat: &OpenChat, thought: &Thinking) {
   let was_open = open(chat, thought);
   if thought.end.is_none() {
     chat.own::<Hidden>(Key::Entry(thought.turn)).set(Hidden(was_open));
@@ -106,33 +105,7 @@ impl Component for LiveThought {
   }
 }
 
-pub struct Finished {
-  press: Arc<dyn Fn() + Send + Sync>,
-}
-
-impl Component for Finished {
-  type Props = StepLineProps;
-
-  fn create(ctx: &mut Ctx) -> Self {
-    let props = ctx.props::<StepLineProps>();
-    let fold: Signal<Fold> = props.chat.fold(props.line.key);
-    Self {
-      press: Arc::new(move || {
-        fold.update(|state| *state = if *state == Fold::Open { Fold::Folded } else { Fold::Open });
-      }),
-    }
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let StepLineProps { chat, line, .. } = ctx.props::<StepLineProps>().clone();
-    let Says::Thought(thought) = &line.says else {
-      return Column::new().into();
-    };
-    draw(ctx, &chat, thought, true, self.press.clone())
-  }
-}
-
-fn draw(
+pub(super) fn draw(
   ctx: &mut Ctx,
   chat: &OpenChat,
   thought: &Thinking,
@@ -140,7 +113,7 @@ fn draw(
   press: Arc<dyn Fn() + Send + Sync>,
 ) -> Element {
   let words = Words::of(ctx);
-  let id = format!("step-{}-thought", thought.first);
+  let id = format!("step-{}", thought.first);
   let mut line = match thought.end {
     None => step(&*id, State::Running { since: thought.since }, &words.t("step.thinking")).counts(counts),
     Some((at, end)) => {

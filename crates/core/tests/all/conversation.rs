@@ -982,7 +982,7 @@ async fn conversation_leaves_out_what_a_newer_version_has_added() {
   let look = runner.look();
   for (number, what) in [
     (100, r#"{"dreamed":"of sheep"}"#),
-    (101, r#"{"step":{"thought":"hm"}}"#),
+    (101, r#"{"step":{"dreamed":"hm"}}"#),
   ] {
     let entry = format!(r#"{{"number":{number},"at":1,"what":{what}}}"#);
     look
