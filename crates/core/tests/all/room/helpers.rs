@@ -1065,6 +1065,12 @@ async fn delegate_explains_helper_failures_for_named_and_aliased_accounts() {
     ("effort is unavailable", |_| {
       AgentError::Failed(told!("helper.no_effort", model = "m", effort = "x", efforts = ADDRESS))
     }),
+    ("model is unavailable", |_| {
+      AgentError::Failed(told!("codex.no_such_model", model = "retired@v1"))
+    }),
+    ("effort is unavailable", |_| {
+      AgentError::Failed(told!("codex.no_such_effort", model = "m", effort = "retired@v1", efforts = "high"))
+    }),
     ("no longer available", |_| AgentError::Failed(told!("account.gone"))),
     ("at its limit", |agent| AgentError::AtLimit {
       agent: agent.into(),
@@ -1072,7 +1078,11 @@ async fn delegate_explains_helper_failures_for_named_and_aliased_accounts() {
       until: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(4_080_000_000)),
     }),
   ];
-  for (name, account_name) in [("Local", "Studio"), (ADDRESS, "team@example.org")] {
+  for (name, account_name) in [
+    ("Local", "Studio"),
+    (ADDRESS, "team@example.org"),
+    ("[private]", "Studio"),
+  ] {
     for background in [false, true] {
       let office = Office::new(&[]).await;
       let id = review_account(&office, name, account_name).await;

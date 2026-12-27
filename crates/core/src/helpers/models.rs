@@ -274,7 +274,7 @@ pub struct Named {
 }
 
 pub(crate) fn private(text: &str) -> bool {
-  if text.contains(['@', '\n', '\r']) || text.contains("://") {
+  if text.contains(['@', '\n', '\r']) || text.contains("://") || text.contains("[private]") {
     return true;
   }
   if !text.contains(['.', ':']) {

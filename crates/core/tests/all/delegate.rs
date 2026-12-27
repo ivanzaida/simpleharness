@@ -1106,7 +1106,7 @@ async fn delegate_says_what_can_be_done_when_a_helper_fails() {
         model: None,
         until: None,
       },
-      "Codex is at its limit. It changed no files. Do the task yourself, or give it to another agent: `DeepSeek`.",
+      "The account is at its limit. It changed no files. Do the task yourself, or give it to another agent: `DeepSeek`.",
     ),
     (
       AgentError::SessionLost { agent: "Codex".into() },

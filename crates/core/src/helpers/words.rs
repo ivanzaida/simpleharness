@@ -25,7 +25,7 @@ pub(super) fn reason(told: &Told) -> &str {
     "agent.key_refused" => "The provider refused the account key.",
     "settings.key_gone" => "The account key is missing or damaged.",
     "settings.key_not_read" => "The account key could not be read.",
-    "agent.at_limit" if sensitive => "The account is at its limit.",
+    "agent.at_limit" => "The account is at its limit.",
     "agent.model_at_limit" => "The model is at its limit on this account.",
     "agent.out_of_money" => "The account has no money left.",
     "agent.session_lost" => "The agent no longer has this conversation.",
@@ -35,11 +35,12 @@ pub(super) fn reason(told: &Told) -> &str {
     "codex.too_old" | "claude_code.too_old_for_usage" => "The installed agent is too old. Ask the user to update it.",
     "account.gone" | "account.gone_take_another" | "helper.no_account" => "The account is no longer available.",
     "helper.unknown_account" => "There is no account with that name.",
-    "helper.no_model" | "claude_code.no_model" | "codex.no_model" => {
+    "helper.no_model" | "claude_code.no_model" | "codex.no_model" | "codex.no_such_model" => {
       "The requested model is unavailable on this account."
     }
     "helper.no_models" => "The account has no models available.",
     "helper.no_efforts" | "helper.no_effort" if sensitive => "The requested effort is unavailable for this model.",
+    "codex.no_such_effort" => "The requested effort is unavailable for this model.",
     "codex.no_efforts" => "The model offers no choice of effort.",
     "chat_api.no_default_model" => "The API has no default model. Choose one.",
     "chat_api.strange_key" => "The account key contains invalid characters.",
