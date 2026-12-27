@@ -79827,6 +79827,1714 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "Q7eJKo",
+          "x": 4848,
+          "y": 18040,
+          "name": "Goal at Work",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "KVQOH",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "bPrDF",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "u8s7Zj",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "eC2C7",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "G01Gx",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ER58R",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "CGKG4",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "ISqIE",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "WNXLr",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "/goal All tests pass"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "HrsLK",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "UwOeI",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Fe85e",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Two of the five failures came from the time zone. Both pass now."
+                                        },
+                                        {
+                                          "id": "mt5os",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Folded",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "content": "2 files, ran 3 commands",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 min 12 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "s3JNo",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Check",
+                                          "variant": {
+                                            "state": "failed"
+                                          },
+                                          "descendants": {
+                                            "wdAR6": {
+                                              "content": "Checked the goal"
+                                            },
+                                            "j8qbpk": {
+                                              "content": "cargo test"
+                                            },
+                                            "VWrdF": {
+                                              "content": "3 failed, 14 s"
+                                            },
+                                            "rNMrO": {
+                                              "icon": "chevron-right"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "MZjLu",
+                                          "name": "Turn Line",
+                                          "fill": "$soft",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-caption",
+                                          "fontWeight": "$weight-regular",
+                                          "content": "Turn 4 of 20 for the goal"
+                                        },
+                                        {
+                                          "id": "A9LGy",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The other three read the winter timetable. I’ll look at how it counts past midnight."
+                                        },
+                                        {
+                                          "id": "mvurt",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Reading Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Reading"
+                                            },
+                                            "PX022": {
+                                              "content": "winter.rs",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "r2zwMN": {
+                                              "enabled": false
+                                            },
+                                            "Ql46I": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "eMu2K",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "wpre3",
+                                  "name": "Goal Line",
+                                  "width": "fill_container",
+                                  "height": 44,
+                                  "stroke": "$line",
+                                  "strokeWidth": 1,
+                                  "strokeAlignment": "inner",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "gap": "$space-sm",
+                                  "padding": [
+                                    0,
+                                    "$space-xs",
+                                    0,
+                                    "$space-md"
+                                  ],
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "TQHkB",
+                                      "name": "Goal Icon",
+                                      "width": 14,
+                                      "height": 14,
+                                      "library": "lucide",
+                                      "icon": "target",
+                                      "fill": "$soft"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "MDS6z",
+                                      "name": "Goal",
+                                      "width": "fill_container",
+                                      "fill": "$text",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": "$size-label",
+                                      "fontWeight": "$weight-regular",
+                                      "content": "All tests pass",
+                                      "textGrowth": "fixed-width"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "PpL1c",
+                                      "name": "Goal Note",
+                                      "fill": "$soft",
+                                      "fontFamily": "$font-ui",
+                                      "fontSize": "$size-label",
+                                      "fontWeight": "$weight-regular",
+                                      "content": "turn 4 of 20 · 3 tests fail · 18 min"
+                                    },
+                                    {
+                                      "id": "Khp4d",
+                                      "type": "ref",
+                                      "ref": "xbWyw",
+                                      "name": "Pause",
+                                      "variant": {
+                                        "state": "off"
+                                      },
+                                      "descendants": {
+                                        "zDZ4i": {
+                                          "icon": "pause",
+                                          "width": 14,
+                                          "height": 14
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "j10o3",
+                                      "type": "ref",
+                                      "ref": "xbWyw",
+                                      "name": "Options",
+                                      "variant": {
+                                        "state": "off"
+                                      },
+                                      "descendants": {
+                                        "zDZ4i": {
+                                          "icon": "ellipsis",
+                                          "width": 14,
+                                          "height": 14
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "Nmbup",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Codex is working"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "tHErR",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "nVFPt",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "i74HTZ",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "h8zUn",
+          "x": 6464,
+          "y": 18040,
+          "name": "Goal Set",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "wgFsb",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "sBuRA",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "r8Lg3",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "AK0aT",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "aQZtw",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "nLJf4",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Ko907",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "jdn6R",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "lHbaN",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "x7QOL",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "Va7Fo",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Wlnxv",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Nh4xw",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "oerQ5",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "bgsvM",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegated Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Delegated"
+                                            },
+                                            "nhFzp": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+22"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 min 14 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "bOMVq",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Fixed. A last line without a newline is now kept, and three tests cover it. I haven’t run them yet."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "J17Sl",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Y44pc",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "e75AF3",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "RaBEI",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "jtFOb",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "QJQbF",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "gcFtw",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "i88oC",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "QQ0Bv",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "SND2v",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "EXbo3",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "C82zTd",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "aSIez",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "D9aEB",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Set a goal"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "i9I3O",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "id": "V4EoqE",
+                          "type": "ref",
+                          "ref": "JmwnO",
+                          "name": "Goal Field",
+                          "width": "fill_container",
+                          "descendants": {
+                            "QwFot": {
+                              "content": "Work on until"
+                            },
+                            "jRYny/Tq4qn": {
+                              "content": "All tests pass"
+                            }
+                          }
+                        },
+                        {
+                          "id": "p00nH",
+                          "type": "ref",
+                          "ref": "JmwnO",
+                          "name": "Check Field",
+                          "width": "fill_container",
+                          "descendants": {
+                            "QwFot": {
+                              "content": "Check with a command"
+                            },
+                            "jRYny/Tq4qn": {
+                              "content": "cargo test",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular"
+                            },
+                            "L9BIa": {
+                              "enabled": true,
+                              "content": "It runs after each turn, and the goal is reached when it ends without an error. Without one a model judges, and it can be wrong."
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "P2wW3",
+                          "name": "Limit Field",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "HHcdt",
+                              "name": "Limit Label",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-medium",
+                              "content": "Stop at the latest after"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "rUIn7",
+                              "name": "Limits",
+                              "gap": "$space-sm",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "id": "uwyEQ",
+                                  "type": "ref",
+                                  "ref": "oLnJA",
+                                  "name": "20 turns Menu",
+                                  "variant": {
+                                    "size": "md"
+                                  },
+                                  "descendants": {
+                                    "WhATw": {
+                                      "content": "20 turns"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "f40lH",
+                                  "name": "Or",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "content": "or"
+                                },
+                                {
+                                  "id": "MZy3G",
+                                  "type": "ref",
+                                  "ref": "oLnJA",
+                                  "name": "2 hours Menu",
+                                  "variant": {
+                                    "size": "md"
+                                  },
+                                  "descendants": {
+                                    "WhATw": {
+                                      "content": "2 hours"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Start"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "NElY3",
+          "x": 8080,
+          "y": 18040,
+          "name": "Goal Item",
+          "width": 784,
+          "fill": "$panel",
+          "cornerRadius": "$radius-xl",
+          "layout": "vertical",
+          "gap": "$space-sm",
+          "padding": "$space-xl",
+          "children": [
+            {
+              "type": "text",
+              "id": "uhmyX",
+              "name": "Goal Rule",
+              "width": "fill_container",
+              "fill": "$soft",
+              "fontFamily": "$font-ui",
+              "fontSize": "$size-caption",
+              "fontWeight": "$weight-regular",
+              "lineHeight": "$leading",
+              "content": "The goal of a chat, above the message box and above messages that wait: at work, checking, paused, needs you, reached, only judged by a model, and why it ended. “Go on” gives it as many turns again. The options: change, end, show what was checked. Reached and ended it stays until the cross or the next message. What you write goes first and does not end it.",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "frame",
+              "id": "fl2AK",
+              "name": "At work",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "nIWgh",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "target",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "text",
+                  "id": "r3v5ET",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "CHDVv",
+                  "name": "Goal Note",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "turn 4 of 20 · 3 tests fail · 18 min"
+                },
+                {
+                  "id": "c4b13i",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Pause",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "pause",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                },
+                {
+                  "id": "kPhCZ",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Options",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "ellipsis",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Dbn4q",
+              "name": "Checking",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "K96LVH",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "loader-circle",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "text",
+                  "id": "n1YTUj",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "Hjg0U",
+                  "name": "Goal Note",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "checking with cargo test"
+                },
+                {
+                  "id": "eVlkN",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Pause",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "pause",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                },
+                {
+                  "id": "jnn46",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Options",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "ellipsis",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "TtrIm",
+              "name": "Paused",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "uYX1l",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "pause",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "text",
+                  "id": "Z4pStE",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "SJfhR",
+                  "name": "Goal Note",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "paused at turn 4"
+                },
+                {
+                  "id": "jevEV",
+                  "type": "ref",
+                  "ref": "CBoVA",
+                  "name": "Goal Button",
+                  "variant": {
+                    "kind": "quiet",
+                    "size": "sm"
+                  },
+                  "descendants": {
+                    "Lfd5y": {
+                      "content": "Go on"
+                    }
+                  }
+                },
+                {
+                  "id": "vYMPL",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Options",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "ellipsis",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "sCo32",
+              "name": "Needs you",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "nQDWa",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "target",
+                  "fill": "$attention"
+                },
+                {
+                  "type": "text",
+                  "id": "UGncf",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "ekhoO",
+                  "name": "Goal Note",
+                  "fill": "$attention",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "waits for your answer"
+                },
+                {
+                  "id": "DCpbC",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Pause",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "pause",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                },
+                {
+                  "id": "M2VB42",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Options",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "ellipsis",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "Mydm5",
+              "name": "Reached",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "YzTnL",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "circle-check",
+                  "fill": "$added"
+                },
+                {
+                  "type": "text",
+                  "id": "o1mE5w",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "WfoEt",
+                  "name": "Goal Note",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "reached in 7 turns, 34 min"
+                },
+                {
+                  "id": "jpC7q",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Close",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "x",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "nqOVo",
+              "name": "Judged",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "mRK2P",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "circle-check",
+                  "fill": "$soft"
+                },
+                {
+                  "type": "text",
+                  "id": "n0k9z",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "The readme explains the import",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "hyvEj",
+                  "name": "Goal Note",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "reached, as Haiku 5.5 judges"
+                },
+                {
+                  "id": "fKHu3",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Close",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "x",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "igHA4",
+              "name": "No more turns",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "TmgCC",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "circle-alert",
+                  "fill": "$attention"
+                },
+                {
+                  "type": "text",
+                  "id": "kZooA",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "JZGO3",
+                  "name": "Goal Note",
+                  "fill": "$attention",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "not reached in 20 turns, 1 test fails"
+                },
+                {
+                  "id": "xM335",
+                  "type": "ref",
+                  "ref": "CBoVA",
+                  "name": "Goal Button",
+                  "variant": {
+                    "kind": "quiet",
+                    "size": "sm"
+                  },
+                  "descendants": {
+                    "Lfd5y": {
+                      "content": "Go on"
+                    }
+                  }
+                },
+                {
+                  "id": "ALESl",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Close",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "x",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "QEnLF",
+              "name": "No progress",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "k87zm",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "circle-alert",
+                  "fill": "$attention"
+                },
+                {
+                  "type": "text",
+                  "id": "Z4PRb",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "mebCl",
+                  "name": "Goal Note",
+                  "fill": "$attention",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "nothing changed for 3 turns"
+                },
+                {
+                  "id": "GeQXe",
+                  "type": "ref",
+                  "ref": "CBoVA",
+                  "name": "Goal Button",
+                  "variant": {
+                    "kind": "quiet",
+                    "size": "sm"
+                  },
+                  "descendants": {
+                    "Lfd5y": {
+                      "content": "Go on"
+                    }
+                  }
+                },
+                {
+                  "id": "Vr6Nh",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Close",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "x",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "qRHpj",
+              "name": "Limit",
+              "width": "fill_container",
+              "height": 44,
+              "stroke": "$line",
+              "strokeWidth": 1,
+              "strokeAlignment": "inner",
+              "fill": "$raised",
+              "cornerRadius": "$radius-xl",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-xs",
+                0,
+                "$space-md"
+              ],
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "icon",
+                  "id": "Zu2Et",
+                  "name": "Goal Icon",
+                  "width": 14,
+                  "height": 14,
+                  "library": "lucide",
+                  "icon": "circle-alert",
+                  "fill": "$attention"
+                },
+                {
+                  "type": "text",
+                  "id": "BSHxe",
+                  "name": "Goal",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "All tests pass",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "text",
+                  "id": "NHHzX",
+                  "name": "Goal Note",
+                  "fill": "$attention",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "Claude Code, Work is at its limit until 16:00"
+                },
+                {
+                  "id": "aTGD0",
+                  "type": "ref",
+                  "ref": "xbWyw",
+                  "name": "Close",
+                  "variant": {
+                    "state": "off"
+                  },
+                  "descendants": {
+                    "zDZ4i": {
+                      "icon": "x",
+                      "width": 14,
+                      "height": 14
+                    }
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },
