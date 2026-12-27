@@ -72,6 +72,7 @@ pub(crate) fn shown(address: &str, app: &App) -> String {
   let ruler = Ruler {
     app,
     style: Type::Caption.style(),
+    room: ROOM,
   };
   let (lines, bytes_seen) = ruler.lines(&leads);
   match with_server_in_sight(&leads, bytes_seen) {
@@ -101,6 +102,19 @@ fn with_server_in_sight(address: &str, bytes_seen: usize) -> Option<String> {
 struct Ruler<'a> {
   app: &'a App,
   style: TextStyle,
+  room: f32,
+}
+
+pub(crate) fn parts<'a>(app: &App, mut address: &'a str, room: f32) -> Vec<&'a str> {
+  let ruler = Ruler { app, style: Type::Body.style(), room };
+  let mut parts = Vec::new();
+  while !address.is_empty() {
+    let end = ruler.end_of_line(address, "").max(address.ceil_char_boundary(1));
+    let (part, rest) = address.split_at(end);
+    parts.push(part);
+    address = rest;
+  }
+  parts
 }
 
 impl Ruler<'_> {
@@ -130,11 +144,11 @@ impl Ruler<'_> {
     let too_far = text.char_indices().find(|(_, char)| {
       // Of accents, which have no width of their own, there would be no end.
       width += self.width(char.encode_utf8(&mut [0; 4])).max(1.0);
-      width > ROOM
+      width > self.room
     });
     let mut end = too_far.map_or(text.len(), |(at, _)| at);
     // Beside each other two letters can take more room than each alone.
-    while end > 0 && self.width(&format!("{}{behind}", &text[..end])) > ROOM {
+    while end > 0 && self.width(&format!("{}{behind}", &text[..end])) > self.room {
       end = text.floor_char_boundary(end - 1);
     }
     if end == text.len() {

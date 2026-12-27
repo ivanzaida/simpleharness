@@ -9,6 +9,7 @@ use simpleharness_link::later::Planned;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press};
 
+use crate::chat::transcript::{self, leads_there};
 use crate::chat::making::is_made_a_worktree;
 use crate::chat::message_box::changing::{changes, removes, sends_now};
 use crate::desk::Desk;
@@ -23,6 +24,7 @@ pub struct WaitingRowsProps {
 
 pub struct WaitingRows {
   on_press: OnPress,
+  on_link: transcript::OnPress,
   can_send_planned: Memo<bool>,
   makes_worktree: Memo<bool>,
 }
@@ -43,6 +45,7 @@ impl Component for WaitingRows {
       let chat = chat.clone();
       ctx.memo(move || is_made_a_worktree(&chat))
     };
+    let on_link = leads_there(desk.clone(), chat.clone(), None);
     let on_press = Arc::new(move |number, press| match press {
       Press::Change => changes(&desk, &chat, number),
       Press::Remove => removes(&desk, &chat, number),
@@ -50,6 +53,7 @@ impl Component for WaitingRows {
     });
     Self {
       on_press,
+      on_link,
       can_send_planned,
       makes_worktree,
     }
@@ -75,6 +79,7 @@ impl Component for WaitingRows {
       id: ID.into(),
       messages: waiting.chain(planned).collect(),
       on_press: self.on_press.clone(),
+      on_link: self.on_link.clone(),
     }
   }
 }

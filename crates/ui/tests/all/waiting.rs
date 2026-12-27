@@ -67,11 +67,13 @@ impl List {
 
   fn drawn(&self) -> impl Fn() -> Element + Send + Sync + 'static {
     let (messages, on_press) = (self.messages.clone(), self.on_press());
+    let on_link: simpleharness_ui::reply::OnPress = Arc::new(|_| {});
     move || {
       let waiting = Waiting {
         id: "waiting".into(),
         messages: messages.get().into(),
         on_press: on_press.clone(),
+        on_link: on_link.clone(),
       };
       let below = Row::new().child(quiet("Below").id("below").on_click(|_| {}));
       Column::new().child(Element::from(waiting)).child(below).into()
@@ -246,6 +248,22 @@ fn planned(next: &str, every: Option<Every>, end: Option<End>) -> Goes {
     end,
   };
   Goes::Planned { times }
+}
+
+#[test]
+fn waiting_and_planned_messages_keep_their_addresses() {
+  let list = List::of(vec![
+    message(1, CLAUDE, "See https://example.org/route.", Goes::AfterStep),
+    message(2, CODEX, "http://localhost:3000", planned("2026-03-12 18:30", None, None)),
+  ]);
+  let mut screen = list.screen(WIDTH);
+  assert_eq!(screen.label("waiting-1-page-0"), "https://example.org/route");
+  assert_eq!(screen.label("waiting-2-page-0"), "http://localhost:3000");
+  screen.click("waiting-1-page-0-beside");
+  screen.click("waiting-2-page-0");
+  assert!(list.pressed.lock().unwrap().is_empty());
+  assert!(!screen.is_there("waiting-2-page-0-beside"));
+  assert_eq!(screen.sticks_out_of("waiting"), [""; 0]);
 }
 
 #[test]

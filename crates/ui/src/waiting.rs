@@ -17,7 +17,9 @@ use lurq::ui::ButtonSize;
 use simpleharness_link::later::Times;
 use simpleharness_link::visible::written_out;
 
+use crate::chat::Page;
 use crate::clock::Clock;
+use crate::reply::{self, leads};
 use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
@@ -114,11 +116,12 @@ pub struct Waiting {
   pub messages: Arc<[Message]>,
   /// Made once, in `create`: a new one in each `render` would render all rows each time.
   pub on_press: OnPress,
+  pub on_link: reply::OnPress,
 }
 
 impl PartialEq for Waiting {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.messages) == (&other.id, &other.messages) && Arc::ptr_eq(&self.on_press, &other.on_press)
+    (&self.id, &self.messages) == (&other.id, &other.messages) && Arc::ptr_eq(&self.on_press, &other.on_press) && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
 }
 
@@ -222,7 +225,7 @@ impl Component for Rows {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Waiting { id, messages, on_press } = ctx.props::<Waiting>().clone();
+    let Waiting { id, messages, on_press, on_link } = ctx.props::<Waiting>().clone();
     let new = messages.iter().rposition(|message| self.places.is_new(message.number));
     let is_first = self.places.is_empty();
     let places = self
@@ -263,6 +266,7 @@ impl Component for Rows {
             buttons: self.buttons_of(number),
             is_just_pressed: self.is_just_pressed.clone(),
             on_press: on_press.clone(),
+            on_link: on_link.clone(),
           };
           Element::component_keyed::<Row>(id, row)
         }
@@ -351,11 +355,12 @@ struct RowProps {
   buttons: Buttons,
   is_just_pressed: Arc<AtomicBool>,
   on_press: OnPress,
+  on_link: reply::OnPress,
 }
 
 impl PartialEq for RowProps {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.message) == (&other.id, &other.message) && Arc::ptr_eq(&self.on_press, &other.on_press)
+    (&self.id, &self.message) == (&other.id, &other.message) && Arc::ptr_eq(&self.on_press, &other.on_press) && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
 }
 
@@ -377,14 +382,14 @@ impl Component for Row {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let RowProps { id, message, .. } = ctx.props::<RowProps>().clone();
+    let RowProps { id, message, on_link, .. } = ctx.props::<RowProps>().clone();
     let words = Words::of(ctx);
     let symbol = icon(words::agent_symbol(&message.agent))
       .size(IconSize::Sm)
       .color(Shade::Text);
     let pictures = (message.pictures > 0).then(|| words.t_count("waiting.pictures", message.pictures));
     let line = in_one_line(&message.words);
-    let says = (!message.words.trim().is_empty()).then(|| cut(&line, Type::Label).name().color(Shade::Text));
+    let says = (!message.words.trim().is_empty()).then(|| linked(ctx, &id, &message.words, &line, &on_link));
     let about = components::Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
@@ -411,6 +416,32 @@ impl Component for Row {
       .child(goes)
       .child(controls)
   }
+}
+
+fn linked(ctx: &mut Ctx, id: &str, text: &str, line: &str, on_link: &reply::OnPress) -> Element {
+  let text = joined(text);
+  let names = words::named::names_in(&text).into_iter().map(|name| name.with_sign);
+  let mut pages = leads::pages(&text, 0, names).peekable();
+  let plain = |s: &str| cut(s, Type::Label).name().color(Shade::Text);
+  if pages.peek().is_none() {
+    return plain(line).into();
+  }
+  let mut row = components::Row::new().min_width(0.0).flex_shrink(1.0).align_items(Alignment::Center);
+  let mut from = 0;
+  for (number, (at, page)) in pages.enumerate() {
+    if from < at.start {
+      row = row.child(plain(&written_out(&text[from..at.start])));
+    }
+    let id = format!("{id}-page-{number}");
+    let whole = written_out(&text[at.clone()]);
+    let page = Page::new(ctx, &id, &page, &whole, on_link);
+    row = row.child(page.draw(ctx, &whole, 0, true, true, Type::Label));
+    from = at.end;
+  }
+  if from < text.len() {
+    row = row.child(plain(&written_out(&text[from..])));
+  }
+  row.into()
 }
 
 impl Row {
@@ -444,6 +475,7 @@ impl Row {
       buttons,
       is_just_pressed,
       on_press,
+      ..
     } = ctx.props::<RowProps>().clone();
     let begins = match message.words.trim().is_empty() {
       true => words.t_count("waiting.pictures", message.pictures),

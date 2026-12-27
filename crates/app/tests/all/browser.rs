@@ -152,6 +152,24 @@ fn browser_takes_the_addresses_of_this_pc_and_leaves_the_others_to_the_persons_o
 }
 
 #[test]
+fn chat_opens_addresses_in_your_message_as_in_a_reply() {
+  let mut chat = csv_server_runs();
+  chat.said(&format!("Compare {OFFICE} with {TIMES}."));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = screen_on(&stage);
+  let link = screen.ids("message-").into_iter().find(|id| id.ends_with("-page-0")).unwrap();
+  screen.click(&link);
+  screen.settle();
+  assert_eq!(stage.shown(), [OFFICE]);
+  screen.click(&format!("{link}-beside"));
+  screen.settle();
+  assert_eq!(addresses(&stage), [OFFICE]);
+  screen.click(&link.replace("-page-0", "-page-1"));
+  screen.settle();
+  assert_eq!(addresses(&stage), [OFFICE, TIMES]);
+}
+
+#[test]
 fn browser_opens_by_a_press_on_a_link_and_on_the_sign_behind_it() {
   let stage = stage();
   let mut screen = screen_on(&stage);

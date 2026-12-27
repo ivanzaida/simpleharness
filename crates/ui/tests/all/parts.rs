@@ -345,7 +345,12 @@ fn naming(text: &str, opened: &Pressed) -> Screen {
     let is_open = is_open.clone();
     Arc::new(move || is_open.update(|is_open| *is_open = !*is_open))
   };
-  let on_file: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |path| opened.add(path));
+  use simpleharness_ui::reply::Pressed as Link;
+  let on_file: simpleharness_ui::reply::OnPress = Arc::new(move |link| match link {
+    Link::File(path) => opened.add(&path),
+    Link::Page(page) => opened.add(page.as_str()),
+    Link::PageBeside(page) => opened.add(&format!("beside:{page}")),
+  });
   Screen::of((800, 1200), move |_| {
     let message = your_message("message", &text, is_open.get(), folds.clone(), on_file.clone());
     Column::new()
@@ -354,6 +359,72 @@ fn naming(text: &str, opened: &Pressed) -> Screen {
       .child(message)
       .into()
   })
+}
+
+#[test]
+fn parts_your_message_links_plain_addresses_and_keeps_the_original_selection() {
+  let _alone = alone();
+  let opened = Pressed::default();
+  let url = "https://docs.example/a_(b)?x=1&amp;y=2";
+  let text = format!("Read @src/a.rs ({url}), then http://localhost:8080/. End");
+  let mut screen = naming(&text, &opened);
+  let first = "message-page-0";
+  assert_eq!(screen.label(first), url);
+  screen.hover(first);
+  screen.wait(REST);
+  assert!(screen.shows(url));
+  screen.key("Tab");
+  screen.key("Enter");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some(first));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(url));
+  screen.key("Enter");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("message-page-0-beside"));
+  screen.key("Enter");
+  screen.click("message-page-1");
+  assert!(!screen.is_there("message-page-1-beside"));
+  assert_eq!(opened.take(), ["src/a.rs", url, &format!("beside:{url}"), "http://localhost:8080/"]);
+  let whole = screen.bounds("message");
+  screen.drag((whole.x + 12.0, whole.y + 12.0), (whole.x + whole.width - 2.0, whole.y + whole.height - 2.0));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(text.as_str()));
+}
+
+#[test]
+fn parts_your_message_keeps_wrapped_addresses_whole_when_folded_or_changed() {
+  let _alone = alone();
+  for theme in THEMES {
+    let url = format!("https://example.org/{}", "a".repeat(2000));
+    let draft = Signal::new(url.clone());
+    let (text, open) = (draft.clone(), Signal::new(false));
+    let folds: Arc<dyn Fn() + Send + Sync> = {
+      let open = open.clone();
+      Arc::new(move || open.update(|fold| *fold = !*fold))
+    };
+    let opened = Pressed::default();
+    let saved = opened.clone();
+    let link: simpleharness_ui::reply::OnPress = Arc::new(move |link| {
+      if let simpleharness_ui::reply::Pressed::Page(page) = link { saved.add(page.as_str()); }
+    });
+    let mut screen = Screen::in_theme(theme, (300, 2400), move |_| {
+      your_message("message", &text.get(), open.get(), folds.clone(), link.clone())
+    });
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some("message-more"));
+    screen.click("message-more");
+    screen.settle();
+    assert_eq!(screen.sticks_out_of("message"), [""; 0]);
+    screen.click("message-page-0-part-1");
+    assert_eq!(opened.take(), [url]);
+    draft.set("https://example.org/тест, ftp://example.org https:// xhttp://example.org".into());
+    screen.settle();
+    assert_eq!(screen.label("message-page-0"), "https://example.org/тест");
+    assert_eq!(screen.ids("message-page-").len(), 2);
+    screen.click("message-page-0");
+    assert_eq!(opened.take(), ["https://example.org/%D1%82%D0%B5%D1%81%D1%82"]);
+  }
 }
 
 #[test]

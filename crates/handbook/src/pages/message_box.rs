@@ -125,6 +125,7 @@ fn boxes() -> Shown {
       "With a command that needs words after it",
       tried(of("message-command-alone", "/plan", 0)),
     )
+    .within(COLUMN, "With a web address", tried(of("message-web", "/plan Check https://ferries.example/ in @src/import.rs", 0)))
     .within(COLUMN, "With pictures", tried(of("message-pictures", lost, 2)))
     .within(
       COLUMN,

@@ -42,6 +42,7 @@ fn draw(ctx: &mut Ctx) -> Element {
   let crlf = |goes| message(CLAUDE, "Keep the old test for CRLF files as well.", goes);
   let review = |goes| message(CODEX, "Review the change and run all tests.", goes);
   let states = [
+    ("With an address", "address", vec![message(CODEX, "Check https://ferries.example/routes", step())]),
     ("One, for the agent at work", "one", vec![crlf(step())]),
     (
       "Another one for another agent",
@@ -205,6 +206,7 @@ struct Begins {
 struct Tried {
   messages: Signal<Vec<Message>>,
   on_press: OnPress,
+  on_link: simpleharness_ui::reply::OnPress,
 }
 
 impl Component for Tried {
@@ -223,7 +225,7 @@ impl Component for Tried {
       // Sent, changed in the box or removed, it leaves its row.
       Arc::new(move |number, _| messages.update(|messages| messages.retain(|message| message.number != number)))
     };
-    Self { messages, on_press }
+    Self { messages, on_press, on_link: Arc::new(|_| {}) }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -233,6 +235,7 @@ impl Component for Tried {
       id: format!("waiting-{id}").into(),
       messages: messages.into(),
       on_press: self.on_press.clone(),
+      on_link: self.on_link.clone(),
     });
     let more = {
       let messages = self.messages.clone();
