@@ -62,7 +62,9 @@ pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>, steer: bool) {
   }
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
-  chat.waits(when, steer);
+  if !chat.waits(when, steer) {
+    return;
+  }
   let draft = chat.in_box_untracked();
   if change(&queue, |queue| queue.sends(draft)) {
     goes(desk, chat);
@@ -75,8 +77,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
   let pictures = draft.pictures.get_untracked();
   let is_empty = pictures.is_empty() && draft.text.with_untracked(|text| text.trim().is_empty());
   let refusal = cannot_go(chat);
-  // What it has waited for can have been no picture, and its account can have gone meanwhile.
-  if is_empty || chat.goes_with().is_none() || refusal.is_some() {
+  if is_empty || refusal.is_some() {
     change(&queue, |queue| queue.becomes(Message::Written));
     chat.waits_no_more();
     if let Some(refusal) = refusal {

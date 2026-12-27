@@ -1057,10 +1057,8 @@ impl OpenChat {
     chats::send(self);
   }
 
-  /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
-  /// is by the time it goes.
-  pub fn waits(&self, when: Option<When>, steer: bool) {
-    chats::waits(self, when, steer);
+  pub fn waits(&self, when: Option<When>, steer: bool) -> bool {
+    chats::waits(self, when, steer)
   }
 
   pub fn goes_later(&self) -> bool {

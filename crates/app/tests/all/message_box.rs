@@ -798,6 +798,60 @@ fn message_box_gives_back_a_message_in_which_nothing_is_left() {
 }
 
 #[test]
+fn message_box_keeps_the_recipient_at_send_while_reading_pictures() {
+  for removed in [false, true] {
+    let stage = Stage::drawn();
+    let first = With {
+      account: CLAUDE.into(),
+      model: Some("claude-opus-5-6".into()),
+      effort: Some("low".into()),
+    };
+    stage.change(|world| {
+      world.settings.general.start_with_last = true;
+      world.settings.general.last = Some(first.clone());
+    });
+    let mut screen = new_chat(&stage);
+    screen.write(LOST);
+    let picture = scene::attached();
+    let read = Read { pictures: vec![picture.clone()], ..Read::default() };
+    let reads = reads_slowly(&screen, 1, read);
+    screen.settle();
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    stage.change(|world| {
+      world.settings.general.last = Some(With {
+        account: CODEX.into(),
+        model: Some("gpt-6.3-astra".into()),
+        effort: Some("medium".into()),
+      });
+      if removed {
+        world.settings.accounts.retain(|account| account.id != CLAUDE);
+      }
+    });
+    screen.until("the other window has sent", |screen| {
+      let settings = screen.desk.known.settings().get();
+      settings.general.last.as_ref().unwrap().account == CODEX
+    });
+    assert!(said(&stage).is_empty());
+    drop(reads);
+    if removed {
+      screen.awaits("This account is no longer there. Take another one.");
+      assert!(said(&stage).is_empty());
+      assert_eq!(screen.value(TEXT), LOST);
+      assert_eq!(shown(&screen).draft.pictures.get_untracked()[0].image, picture.image);
+      assert!(matches!(page(&screen), Place::NewChat { .. }));
+    } else {
+      screen.awaits_id(STOP);
+      let sent = said(&stage);
+      assert_eq!(sent.len(), 1);
+      assert_eq!(sent[0].2, first);
+      assert_eq!(sent[0].1.text, LOST);
+      assert_eq!(sent[0].1.images, [picture.image]);
+    }
+  }
+}
+
+#[test]
 fn message_box_sends_to_the_project_in_which_enter_was_pressed() {
   let stage = Stage::drawn();
   let mut screen = new_chat(&stage);
