@@ -173,8 +173,6 @@ impl Component for Drawn {
         match event.key.as_str() {
           "Escape" => gives(asks.given_up()),
           "Enter" if is_plain && !event.focus_takes_enter => gives(answer()),
-          // With any other Enter lurq takes the focus out of a field, and the next key would be for the window.
-          "Enter" if !event.focus_takes_enter => {}
           _ => return,
         }
         event.stop_propagation();

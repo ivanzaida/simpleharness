@@ -179,6 +179,15 @@ impl<'s> Window<'s> {
     }
   }
 
+  fn hangs(&mut self, site: &Site) {
+    self.goes_to(&site.page("/hangs"), "Hangs");
+    self.rests();
+    let page = self.screen.bounds("browser-page");
+    self.screen.click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
+    // The browser checks for a hang only when it has input to deliver.
+    self.screen.key("a");
+  }
+
   fn tabs(&self) -> usize {
     of_chat(&self.screen).tabs().get_untracked().len()
   }
@@ -509,6 +518,34 @@ fn browser_real_signs_out_without_sending_the_form_again() {
 }
 
 #[test]
+fn browser_real_crash_after_a_link_in_a_form_result_never_repeats_the_post() {
+  let _one = one_at_a_time();
+  let (site, folder) = (Site::new(), Folder::new());
+  let engine = lurq_browser::Browser::start(lurq_browser::EngineOptions {
+    folder: folder.path().join("web"),
+    ..Default::default()
+  })
+  .unwrap();
+  let page = engine.open(&site.page("/stays"), Default::default());
+  let arrives = |name: &str| {
+    let began = Instant::now();
+    while page.title().get_untracked() != name || page.loading().get_untracked() {
+      assert!(began.elapsed() < PATIENCE, "{name}: {:?}", site.asked());
+      thread::sleep(Duration::from_millis(20));
+    }
+  };
+  arrives("Not yet");
+  page.eval("document.forms[0].submit(); 1").wait().unwrap();
+  arrives("Welcome, Kim");
+  page.eval("document.querySelector('a').click(); 1").wait().unwrap();
+  assert_eq!(page.eval("location.hash").wait().unwrap(), "#there");
+  drop(page.cdp("Page.crash", serde_json::json!({})));
+  arrives("Still Kim");
+  assert_eq!(site.posts(), 1, "{:?}", site.asked());
+  assert_eq!(page.eval("location.hash").wait().unwrap(), "#there");
+}
+
+#[test]
 fn browser_real_loads_again_without_sending_the_form_again() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
@@ -632,19 +669,28 @@ fn browser_real_offers_nothing_where_it_has_nothing() {
 }
 
 #[test]
+fn browser_real_tab_reaches_stop_when_the_focused_page_hangs() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.hangs(&site);
+  window.until("it hangs", |screen| screen.is_there("browser-stop-script"));
+  window.screen.key("Tab");
+  window.screen.settle();
+  assert_eq!(window.screen.focus().as_deref(), Some("browser-stop-script"));
+  window.screen.key("Enter");
+  window.until("it reacts again", |screen| !screen.is_there("browser-instead"));
+  window.ends();
+}
+
+#[test]
 fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&format!("{}/hangs", site.address()), "Hangs");
-  window.rests();
-  let page = window.screen.bounds("browser-page");
-  window
-    .screen
-    .click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
-  // The browser only looks whether a page reacts once something is to reach it.
-  window.screen.key("a");
+  window.hangs(&site);
   window.screen.click("message-text");
   let mut written = String::new();
   window.until("it hangs", |screen| {
@@ -670,12 +716,7 @@ fn browser_real_window_is_opened_by_a_person_alone() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  // Not typed: with the focus lurq_browser asks a page for its caret, and to the engine that is as good as a press.
-  window
-    .screen
-    .desk
-    .show_beside(&Url::parse(&site.page("/windows")).unwrap());
-  window.is_called("Windows");
+  window.goes_to(&site.page("/windows"), "Windows");
   window.rests();
   assert_eq!(window.tabs(), 1, "nobody has pressed anything");
   window.presses_once((50.0, 50.0), "a window is opened", |screen| title(screen) == "Opened");
