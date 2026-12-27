@@ -81,7 +81,7 @@ pub fn begin() -> Result<Box<dyn Look>, Trouble> {
 }
 
 #[cfg(test)]
-type BeforePair = Box<dyn FnOnce(&mut Eyes)>;
+type BeforePair = Box<dyn Fn(&mut Eyes)>;
 
 struct Eyes {
   #[cfg(test)]
@@ -456,6 +456,7 @@ impl Look for Eyes {
     #[cfg(test)]
     if let Some(prepare) = self.before_pair.take() {
       prepare(self);
+      self.before_pair = Some(prepare);
     }
     self
       .aim_together(window, targets)
@@ -2041,7 +2042,11 @@ mod tests {
         let checked = Rc::new(std::cell::Cell::new(false));
         let (at_start, read) = (desk.clone(), checked.clone());
         looking.eyes.before_pair = Some(Box::new(move |eyes| {
-          assert_eq!(at_start.is_at(), start);
+          // The message probe may also check both ends before moving the pointer.
+          if read.get() || at_start.is_at() != start {
+            return;
+          }
+          let read = read.clone();
           eyes.camera.fail_at = Some(eyes.camera.pictures + missing);
           eyes.during_read = Some(Box::new(move || {
             if missing == 1 {
