@@ -558,6 +558,9 @@ What the screens share:
   - The card takes at most half the window. Then the question and its answers scroll together, while "2 of 3" with its arrows, the
     cross, your own words and the buttons stay in view. The chat stays scrolled to its end, so that its last line stands above the
     card.
+  - What you answered stays in the chat as a plain card with a thin border: each question small and grey, your answer below it, no line
+    "Asked" above and no ground of its own. It does not fold when the turn is over. A question is cut after two lines and opens with a
+    press; an answer is never cut. What you left out says "Not answered", and questions that you closed "Closed without an answer".
   - Answered questions stand in the chat under "Asked 3 questions", each with what you said. They are open while the turn goes on
     and fold when it is over.
 - Plan that waits for your yes: a card in the place of an approval, with its title, the plan and a line "Or say what should be

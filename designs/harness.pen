@@ -24737,7 +24737,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
-                  "content": "Answer: what you were asked, and what you said. Under one line, which folds when the turn is over"
+                  "content": "Answers: what you were asked, and what you said. It stays in the chat as it is, also when the turn is over"
                 },
                 {
                   "type": "frame",
@@ -24777,50 +24777,143 @@
                   ]
                 },
                 {
-                  "id": "w7lP0",
+                  "type": "frame",
+                  "id": "DPYH2",
+                  "name": "Answers",
+                  "width": "fill_container",
+                  "stroke": "$line",
+                  "strokeWidth": 1,
+                  "strokeAlignment": "inner",
+                  "cornerRadius": "$radius-xl",
+                  "reusable": true,
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "padding": [
+                    "$space-md",
+                    "$space-lg"
+                  ],
+                  "children": [
+                    {
+                      "id": "gGgbR",
+                      "type": "ref",
+                      "ref": "LhaFG",
+                      "name": "Answer to What should the import do with a blank l",
+                      "width": "fill_container",
+                      "descendants": {
+                        "tE7V1": {
+                          "content": "What should the import do with a blank line inside a file?"
+                        },
+                        "Ufjax": {
+                          "content": "Skip it and write it to the log"
+                        }
+                      }
+                    },
+                    {
+                      "id": "Lv3Jq",
+                      "type": "ref",
+                      "ref": "LhaFG",
+                      "name": "Answer to Which cases should the tests cover?",
+                      "width": "fill_container",
+                      "descendants": {
+                        "tE7V1": {
+                          "content": "Which cases should the tests cover?"
+                        },
+                        "Ufjax": {
+                          "content": "One blank line between two rows, Several blank lines at the end\nAnd a line with only commas"
+                        }
+                      }
+                    },
+                    {
+                      "id": "C4iMp",
+                      "type": "ref",
+                      "ref": "LhaFG",
+                      "name": "Answer to What should the log file be called?",
+                      "width": "fill_container",
+                      "descendants": {
+                        "tE7V1": {
+                          "content": "What should the log file be called?"
+                        },
+                        "Ufjax": {
+                          "content": "Not answered",
+                          "fill": "$soft"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "G3xqI",
                   "type": "ref",
-                  "ref": "egk6Z",
-                  "name": "Asked Line",
-                  "variant": {
-                    "state": "done"
-                  },
+                  "ref": "DPYH2",
+                  "name": "Answers, closed without one",
+                  "width": "fill_container",
                   "descendants": {
-                    "mgxcD": {
-                      "content": "Asked"
+                    "gGgbR": {
+                      "id": "Fql7H",
+                      "type": "ref",
+                      "ref": "LhaFG",
+                      "name": "Answer to What should the import do with a blank l",
+                      "width": "fill_container",
+                      "descendants": {
+                        "tE7V1": {
+                          "content": "What should the import do with a blank line inside a file?"
+                        },
+                        "Ufjax": {
+                          "content": "Closed without an answer",
+                          "fill": "$soft"
+                        }
+                      }
                     },
-                    "nhFzp": {
-                      "content": "3 questions",
-                      "fontSize": "$size-label",
-                      "fontFamily": "$font-ui",
-                      "fontWeight": "$weight-regular"
+                    "Lv3Jq": {
+                      "enabled": false
                     },
-                    "hwRjb": {
+                    "C4iMp": {
                       "enabled": false
                     }
                   }
                 },
                 {
-                  "id": "cQ3JE",
+                  "id": "jMewv",
                   "type": "ref",
-                  "ref": "egk6Z",
-                  "name": "Asked and Closed Line",
-                  "variant": {
-                    "state": "done"
-                  },
+                  "ref": "DPYH2",
+                  "name": "Answers, a long question",
+                  "width": "fill_container",
                   "descendants": {
-                    "mgxcD": {
-                      "content": "Asked"
+                    "gGgbR": {
+                      "id": "a4MhmD",
+                      "type": "ref",
+                      "ref": "LhaFG",
+                      "name": "Answer to SH-10 and SH-5 are being worked on, SH-2",
+                      "width": "fill_container",
+                      "descendants": {
+                        "tE7V1": {
+                          "content": "SH-10 and SH-5 are being worked on, SH-25 waits for Claude, and SH-11 and SH-12 wait for SH-10, which you have to merge. DeepSeek is free, and only…"
+                        },
+                        "Ufjax": {
+                          "content": "Yes, but with Codex, and all that is ready tonight"
+                        }
+                      }
                     },
-                    "nhFzp": {
-                      "content": "3 questions",
-                      "fontSize": "$size-label",
-                      "fontFamily": "$font-ui",
-                      "fontWeight": "$weight-regular"
+                    "Lv3Jq": {
+                      "enabled": false
                     },
-                    "hwRjb": {
-                      "content": "closed without an answer"
+                    "C4iMp": {
+                      "enabled": false
                     }
                   }
+                },
+                {
+                  "type": "text",
+                  "id": "YaM43",
+                  "name": "Answers Rule",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "No line \"Asked\" above it and no ground of its own. A question is cut after two lines, and a press on it shows the whole; an answer never is. One that was left out says \"Not answered\".",
+                  "textGrowth": "fixed-width"
                 }
               ]
             },
@@ -36966,95 +37059,11 @@
                                           "content": "That can go several ways, and it changes what your users see."
                                         },
                                         {
-                                          "id": "tIhGo",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Asked Step",
-                                          "variant": {
-                                            "state": "open"
-                                          },
-                                          "descendants": {
-                                            "nCu0J": {
-                                              "content": "Asked"
-                                            },
-                                            "F5HjS": {
-                                              "content": "3 questions",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "rKpNA": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
                                           "id": "WDuHi",
                                           "type": "ref",
-                                          "ref": "UvGjq",
+                                          "ref": "DPYH2",
                                           "name": "Answers",
-                                          "width": "fill_container",
-                                          "descendants": {
-                                            "hhuML": {
-                                              "enabled": false
-                                            },
-                                            "V0XBar": {
-                                              "type": "frame",
-                                              "id": "RoeQc",
-                                              "name": "Answer List",
-                                              "width": "fill_container",
-                                              "layout": "vertical",
-                                              "gap": "$space-md",
-                                              "children": [
-                                                {
-                                                  "id": "Byoda",
-                                                  "type": "ref",
-                                                  "ref": "LhaFG",
-                                                  "name": "Answer to What should the import do with a blank line inside a file?",
-                                                  "width": "fill_container",
-                                                  "descendants": {
-                                                    "tE7V1": {
-                                                      "content": "What should the import do with a blank line inside a file?"
-                                                    },
-                                                    "Ufjax": {
-                                                      "content": "Skip it and write it to the log"
-                                                    }
-                                                  }
-                                                },
-                                                {
-                                                  "id": "D6Kj8L",
-                                                  "type": "ref",
-                                                  "ref": "LhaFG",
-                                                  "name": "Answer to Which cases should the tests cover?",
-                                                  "width": "fill_container",
-                                                  "descendants": {
-                                                    "tE7V1": {
-                                                      "content": "Which cases should the tests cover?"
-                                                    },
-                                                    "Ufjax": {
-                                                      "content": "One blank line between two rows · Several blank lines at the end\nAnd a line with only commas"
-                                                    }
-                                                  }
-                                                },
-                                                {
-                                                  "id": "nQSH6",
-                                                  "type": "ref",
-                                                  "ref": "LhaFG",
-                                                  "name": "Answer to What should the log file be called?",
-                                                  "width": "fill_container",
-                                                  "descendants": {
-                                                    "tE7V1": {
-                                                      "content": "What should the log file be called?"
-                                                    },
-                                                    "Ufjax": {
-                                                      "content": "Not answered",
-                                                      "fill": "$soft"
-                                                    }
-                                                  }
-                                                }
-                                              ]
-                                            }
-                                          }
+                                          "width": "fill_container"
                                         },
                                         {
                                           "id": "VcYGN",
@@ -37334,22 +37343,14 @@
                                         {
                                           "id": "EJrI0",
                                           "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Asked Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
+                                          "ref": "DPYH2",
+                                          "name": "Answers",
+                                          "width": "fill_container",
                                           "descendants": {
-                                            "mgxcD": {
-                                              "content": "Asked"
+                                            "Lv3Jq": {
+                                              "enabled": false
                                             },
-                                            "nhFzp": {
-                                              "content": "3 questions",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
+                                            "C4iMp": {
                                               "enabled": false
                                             }
                                           }
@@ -37802,7 +37803,7 @@
                               "height": "fill_container",
                               "layout": "vertical",
                               "padding": [
-                                "$space-xl",
+                                "$space-lg",
                                 0,
                                 0,
                                 0
@@ -37871,22 +37872,14 @@
                                         {
                                           "id": "u6Aa2",
                                           "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Asked Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
+                                          "ref": "DPYH2",
+                                          "name": "Answers",
+                                          "width": "fill_container",
                                           "descendants": {
-                                            "mgxcD": {
-                                              "content": "Asked"
+                                            "Lv3Jq": {
+                                              "enabled": false
                                             },
-                                            "nhFzp": {
-                                              "content": "3 questions",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
+                                            "C4iMp": {
                                               "enabled": false
                                             }
                                           }
@@ -53472,22 +53465,14 @@
                                         {
                                           "id": "L8aNvu",
                                           "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Asked Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
+                                          "ref": "DPYH2",
+                                          "name": "Answers",
+                                          "width": "fill_container",
                                           "descendants": {
-                                            "mgxcD": {
-                                              "content": "Asked"
+                                            "Lv3Jq": {
+                                              "enabled": false
                                             },
-                                            "nhFzp": {
-                                              "content": "3 questions",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
+                                            "C4iMp": {
                                               "enabled": false
                                             }
                                           }
