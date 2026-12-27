@@ -48,7 +48,12 @@ impl Tool for ListHelpers {
     let Arguments { stop, models, offset } = arguments(call.arguments)?;
     let helpers = self.0.upgrade().ok_or("This conversation is closed.")?;
     let act = match (stop, models, offset) {
-      (None, Some(agent), offset) => Act::run(async move { helpers.list_models(&agent, offset.unwrap_or_default()).await.map(Into::into) }),
+      (None, Some(agent), offset) => Act::run(async move {
+        helpers
+          .list_models(&agent, offset.unwrap_or_default())
+          .await
+          .map(Into::into)
+      }),
       (None, None, None) => Act::look(move |_| Ok(helpers.told_all().into())),
       (Some(_), _, Some(_)) => return Err("Give `models` with `offset`, without `stop`.".into()),
       (Some(_), Some(_), _) => return Err("Give either `models` or `stop`.".into()),

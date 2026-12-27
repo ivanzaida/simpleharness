@@ -25,6 +25,7 @@ use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Reach};
+use crate::helpers::models::Choices;
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
 use crate::instructions::{self, About, Worktree as InWorktree};
@@ -369,19 +370,20 @@ impl Staff for Kit {
     names
   }
 
-  fn known_models(&self, agent: &str) -> Option<crate::helpers::models::Choices> {
+  fn known_models(&self, agent: &str) -> Option<Choices> {
     let settings = self.settings();
     let account = settings.accounts.iter().find(|own| own.agent.name() == agent)?;
     self.parts.models.get(account)
   }
 
-  fn models<'a>(&'a self, seat: &'a Seat) -> BoxFuture<'a, Result<crate::helpers::models::Choices, Told>> {
+  fn models<'a>(&'a self, seat: &'a Seat) -> BoxFuture<'a, Result<Choices, Told>> {
     Box::pin(async move {
       let settings = self.settings();
       let account = settings.account(&seat.account).ok_or_else(|| told!("account.gone"))?;
       let models = seat.agent.models().await;
-      self.parts.models.update(account, models.as_deref().ok());
-      models.map(|list| crate::helpers::models::Choices::new(&account.agent, list)).map_err(|error| error.told())
+      let list = self.parts.models.update(account, models.as_deref().ok());
+      models.map_err(|error| error.told())?;
+      Ok(list.expect("a successful query has a list, even if empty"))
     })
   }
 

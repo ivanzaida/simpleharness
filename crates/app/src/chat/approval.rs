@@ -177,10 +177,16 @@ impl Component for ApprovalRow {
     let mut label = asked_by(&words, &chat, &asked.who);
     if let Some(number) = asked.who.helper
       && let Some(name) = &label
-      && let Some(by) = chat.who_helps.with(|all| all.iter().find(|own| own.number == number).map(|own| own.by.clone()))
+      && let Some(by) = chat
+        .who_helps
+        .with(|all| all.iter().find(|own| own.number == number).map(|own| own.by.clone()))
       && let Some(model) = self.desk.known.model_name(&by.account, by.model.as_deref())
     {
-      label = Some(words.helper(name, &simpleharness_ui::words::in_one_line(&model)).to_string());
+      label = Some(
+        words
+          .helper(name, &simpleharness_ui::words::in_one_line(&model))
+          .to_string(),
+      );
     }
     let row = approval::Approval {
       id: "approval".into(),

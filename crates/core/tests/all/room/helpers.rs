@@ -216,6 +216,159 @@ async fn helper_time_told_counts_only_from_when_it_works() {
   assert!(worked < waited, "it worked {worked} ms of {waited} ms");
 }
 
+fn model(id: &str, name: &str, efforts: &[&str]) -> simpleharness_core::agent::Model {
+  simpleharness_core::agent::Model {
+    id: id.into(),
+    name: name.into(),
+    efforts: efforts.iter().map(|&value| value.into()).collect(),
+    context_window: None,
+    limited_as: None,
+    sees_pictures: None,
+  }
+}
+
+#[tokio::test]
+async fn delegate_lists_validates_and_remembers_the_model_of_each_helper() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(
+    CODEX,
+    vec![
+      model("small", "Small", &["low"]),
+      model("gpt-6.3-astra", "GPT-6.3-Astra", &["low", "high"]),
+    ],
+  );
+  for _ in 0..4 {
+    office.cast.plays(CODEX, says("session", "Done."));
+  }
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let description = || {
+        let tools = stage.turn.tools.definitions();
+        let tool = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+        tool.parameters["properties"]["model"]["description"]
+          .as_str()
+          .unwrap()
+          .to_owned()
+      };
+      assert!(description().contains("Codex: not yet listed"));
+      let list = succeeds(stage.uses("helpers", json!({"models":"Codex"})).await);
+      let line = "gpt-6.3-astra (GPT-6.3-Astra) [low,high]";
+      assert!(list.contains(line) && description().contains(line), "{list}");
+      let order = |more| gives("Codex", "review", more);
+      refused(
+        stage
+          .uses("delegate", order(json!({"model":"GPT-6.3-Astra", "worktree":true})))
+          .await,
+        line,
+      );
+      refused(
+        stage
+          .uses(
+            "delegate",
+            order(json!({"model":"small","effort":"high","background":true})),
+          )
+          .await,
+        "Available efforts: low",
+      );
+      refused(
+        stage.uses("delegate", order(json!({"effort":" "}))).await,
+        "`effort` is empty",
+      );
+      let said = succeeds(
+        stage
+          .uses("delegate", order(json!({"model":"gpt-6.3-astra","effort":"high"})))
+          .await,
+      );
+      assert!(
+        said.contains("Helper 1 (`Codex`, model `gpt-6.3-astra`, effort `high`)"),
+        "{said}"
+      );
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  let seen = screen.done().await;
+  assert_eq!(
+    helped(&seen)
+      .iter()
+      .filter(|news| matches!(news.what, HelperNews::Begun { .. }))
+      .count(),
+    1
+  );
+  is_quiet(&room).await;
+  let id = room.chat().id();
+  drop((room, screen, goes_on));
+  let room = office.open(id).await;
+  let mut screen = Screen::of(&room);
+  office.cast.plays(
+    CLAUDE,
+    hands_out(vec![
+      gives("Codex", "again", json!({"helper":1})),
+      gives("Codex", "switch", json!({"helper":1, "model":"small"})),
+      gives("Codex", "effort", json!({"helper":1, "effort":"low"})),
+    ]),
+  );
+  say(&room, "Continue.", CLAUDE).await;
+  screen.done().await;
+  let given = given_to(&office, CODEX);
+  let choices: Vec<_> = given
+    .iter()
+    .map(|turn| (turn.model.as_deref(), turn.effort.as_deref(), turn.session.as_deref()))
+    .collect();
+  assert_eq!(
+    choices,
+    [
+      (Some("gpt-6.3-astra"), Some("high"), None),
+      (Some("gpt-6.3-astra"), Some("high"), Some("session")),
+      (Some("small"), None, Some("session")),
+      (Some("small"), Some("low"), Some("session")),
+    ]
+  );
+}
+
+#[tokio::test]
+async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
+  let office = Office::new(&[]).await;
+  let local = NewAccount {
+    name: "Main".into(),
+    agent: AgentKind::Api {
+      name: "Local".into(),
+      address: "http://127.0.0.1/".parse().unwrap(),
+      images: false,
+    },
+    key: Some(Typed::new("a-key")),
+    model: None,
+    effort: None,
+  };
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local))
+    .await
+    .unwrap()
+    .unwrap();
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(&id, says("h", "Good."));
+  let order = gives(
+    "Local",
+    "review",
+    json!({"model":"My/Name", "effort":"custom", "background":true}),
+  );
+  office.cast.plays(CLAUDE, hands_out(vec![order]));
+  office.cast.plays(CLAUDE, says("c", "Done."));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  let told = of_helpers(&screen.done().await);
+  assert_eq!(told[0].by.model.as_deref(), Some("My/Name"));
+  assert_eq!(told[0].by.effort.as_deref(), Some("custom"));
+  assert!(
+    given_to(&office, CLAUDE)[1]
+      .prompt
+      .contains("model `My/Name`, effort `custom`")
+  );
+}
+
 #[tokio::test]
 async fn helpers_answer_the_one_call_of_today_as_before() {
   let office = Office::new(&[]).await;
@@ -1221,8 +1374,11 @@ async fn with_repository(files: &[(&str, &str)]) -> Office {
 async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
   let office = with_repository(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(CODEX, vec![model("astra", "Astra", &["high"])]);
   for text in ["first", "second"] {
     let builds = async move |stage: Stage| {
+      assert_eq!(stage.turn.model.as_deref(), Some("astra"));
+      assert_eq!(stage.turn.effort.as_deref(), Some("high"));
       assert!(
         stage.turn.instructions.contains("a copy with the branch `winter"),
         "{}",
@@ -1242,7 +1398,13 @@ async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
   }
   let project = office.path("app");
   let gives_it = async move |stage: Stage| {
-    let order = || gives("Codex", "winter", json!({"worktree": true}));
+    let order = || {
+      gives(
+        "Codex",
+        "winter",
+        json!({"worktree": true, "model":"astra", "effort":"high"}),
+      )
+    };
     let both = join(stage.uses("delegate", order()), stage.uses("delegate", order())).await;
     let mut both = [succeeds(both.0), succeeds(both.1)];
     both.sort_by_key(|said| said.contains("`winter-2`"));

@@ -134,6 +134,7 @@ pub struct Cast(Arc<Mutex<Script>>);
 
 #[derive(Default)]
 struct Script {
+  models: HashMap<String, Vec<agent::Model>>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
   given: Vec<Given>,
 }
@@ -145,6 +146,10 @@ struct Player {
 }
 
 impl Cast {
+  pub fn lists(&self, account: &str, models: Vec<agent::Model>) {
+    self.0.lock().unwrap().models.insert(account.into(), models);
+  }
+
   pub fn plays(&self, account: &str, scene: Scene) {
     self.plays_for(account, "", scene);
   }
@@ -182,6 +187,22 @@ impl Agents for Cast {
 }
 
 impl Agent for Player {
+  fn models(&self) -> BoxFuture<'_, Result<Vec<agent::Model>, AgentError>> {
+    Box::pin(async {
+      Ok(
+        self
+          .cast
+          .0
+          .lock()
+          .unwrap()
+          .models
+          .get(&self.account)
+          .cloned()
+          .unwrap_or_default(),
+      )
+    })
+  }
+
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     let mut script = self.cast.0.lock().unwrap();
     script.given.push(Given {

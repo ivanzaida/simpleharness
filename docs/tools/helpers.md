@@ -10,6 +10,8 @@ that does it is a helper. It belongs to the chat, has a name and a number there,
 | Argument | | |
 |---|---|---|
 | `agent` | text | who gets the task: one of the agents you have set up |
+| `model` | text, optional | the exact model id of the helper, such as `gpt-6.3-astra` |
+| `effort` | text, optional | the effort for that model, such as `high` |
 | `name` | text, optional | what you see the helper as: a few words for its task, such as `tests`. Without one it is the beginning of the task. If another helper of the chat has it already, a number is added |
 | `task` | text | all that the helper has to know, and what it should do and answer |
 | `helper` | number, optional | an earlier helper of this chat that goes on; without it a new one begins |
@@ -18,10 +20,23 @@ that does it is a helper. It belongs to the chat, has a name and a number there,
 | `read_only` | yes or no | the helper can change nothing |
 | `role` | text, optional | one of [your roles](skills.md#roles) or of the project's. It is there only if there are some |
 
-The agent waits, and the answer is what the helper said last, with its number:
+For a review by GPT-6.3-Astra with high effort the agent calls `delegate` with
+`{"agent":"Codex","model":"gpt-6.3-astra","effort":"high","read_only":true,"task":"Review the CSV parser."}`.
+It should never start an agent as a command when `delegate` can do the work. That would leave the helper outside the chat's
+approvals, log and Stop.
+
+A new helper uses the first account of its agent and starts with that account's settings. A role's `model` line is still ignored.
+A helper that goes on keeps its model and effort, even after the chat is reopened. A different model keeps the old effort if it takes
+it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.
+An API with no model list takes an exact name. Where the model menu lets you type an effort, the helper takes it as typed too.
+
+The description gives a short list for each agent. For a longer list or one the account has yet to give, call
+`helpers` with `{"models":"Codex"}`. The model id comes first, then its display name if different and the efforts in brackets.
+
+The agent waits, and the answer is what the helper said last, with its number and any model and effort chosen:
 
 ```
-Helper 1 (`Codex`) is done. To go on with it, call `delegate` with `helper` 1. It says:
+Helper 1 (`Codex`, model `gpt-6.3-astra`, effort `high`) is done. To go on with it, call `delegate` with `helper` 1. It says:
 
 The test fails because `parse` drops the last line.
 ```
@@ -112,6 +127,8 @@ what is in their worktrees. For that git has ten seconds, or three once you pres
 | Argument | | |
 |---|---|---|
 | `stop` | number, optional | the helper to stop |
+| `models` | text, optional | instead of listing or stopping helpers, ask the first account of this agent for model ids and efforts |
+| `offset` | number, optional | how many models to skip. When more remain after a page of 32, the answer gives the next offset |
 
 Lists the helpers of the chat with how each of them stands: works, waits for you, waits for a place, is done, was stopped, or has failed and
 why. With `stop` it ends one of them with its commands, and says what that one has changed and left. It is there whenever `delegate` is.

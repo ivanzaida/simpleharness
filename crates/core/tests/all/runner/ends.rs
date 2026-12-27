@@ -314,7 +314,7 @@ async fn runner_keeps_the_output_of_all_chats_within_one_limit() {
     home,
     outputs: Outputs::with_room(150),
     lists: Default::default(),
-      models: Default::default(),
+    models: Default::default(),
     clock: Played::anywhere(),
   });
   let prints = || Say::call("run_command", json!({"command": "'x' * 100"}));

@@ -722,7 +722,7 @@ impl Work {
     };
     let quiet = match &change {
       Change::AccountKey { account, .. } | Change::RemoveAccount(account) => {
-        Some(self.parts.usage.quiet(account).await)
+        Some((account.clone(), self.parts.usage.quiet(account).await))
       }
       _ => None,
     };
@@ -731,9 +731,9 @@ impl Work {
       _ => None,
     };
     let added = self.parts.settings.change(change).await?;
-    if let Some(quiet) = quiet {
+    if let Some((account, quiet)) = quiet {
       quiet.renew();
-      self.parts.models.clear();
+      self.parts.models.forget(&account);
     }
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);

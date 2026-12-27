@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
-use simpleharness_link::settings::Account;
 
 use simpleharness_link::agent::Model;
-use simpleharness_link::settings::{AgentKind, deepseek};
+use simpleharness_link::settings::{Account, AgentKind, deepseek};
 
 use super::Seat;
 
@@ -14,28 +13,35 @@ const MOST: usize = 3000;
 pub struct Lists(Mutex<HashMap<String, Choices>>);
 
 impl Lists {
-  pub fn update(&self, account: &Account, models: Option<&[Model]>) {
+  pub fn update(&self, account: &Account, models: Option<&[Model]>) -> Option<Choices> {
     let Some(models) = models else {
-      return self.forget(&account.id);
+      self.forget(&account.id);
+      return None;
     };
     let list = Choices::new(&account.agent, models.to_vec());
-    self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(account.id.clone(), list);
+    self
+      .0
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .insert(account.id.clone(), list.clone());
+    Some(list)
   }
 
   pub fn forget(&self, id: &str) {
     self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
   }
 
-  pub fn clear(&self) {
-    self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
-  }
-
   pub fn get(&self, account: &Account) -> Option<Choices> {
-    self.0.lock().unwrap_or_else(PoisonError::into_inner).get(&account.id).cloned()
+    self
+      .0
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .get(&account.id)
+      .cloned()
   }
 }
 
-#[derive(Clone,Default)]
+#[derive(Clone, Default)]
 pub struct Choices {
   models: Arc<[Model]>,
   api: bool,
@@ -45,7 +51,18 @@ pub struct Choices {
 impl Choices {
   pub fn new(kind: &AgentKind, models: Vec<Model>) -> Self {
     let api = matches!(kind, AgentKind::Api { .. });
-    Self { models: models.into(), api, typed_effort: api && kind.name() != deepseek().name() }
+    Self {
+      models: models.into(),
+      api,
+      typed_effort: api && kind.name() != deepseek().name(),
+    }
+  }
+
+  pub(super) fn listed(models: Vec<Model>) -> Self {
+    Self {
+      models: models.into(),
+      ..Self::default()
+    }
   }
 
   fn line(&self, model: &Model) -> String {
@@ -62,8 +79,11 @@ impl Choices {
   }
 
   fn empty(&self) -> &'static str {
-    if self.api { "No list. Give the exact API model and optional effort." }
-    else { "No models available." }
+    if self.api {
+      "No list. Give the exact API model and optional effort."
+    } else {
+      "No models available."
+    }
   }
 
   pub(super) fn page(&self, agent: &str, start: usize) -> String {
@@ -76,7 +96,9 @@ impl Choices {
     }
     let next = start.saturating_add(PAGE);
     if next < self.models.len() {
-      rows.push(format!("For more, call helpers with models=`{agent}` and offset={next}."));
+      rows.push(format!(
+        "For more, call helpers with models=`{agent}` and offset={next}."
+      ));
     }
     rows.join("\n")
   }
@@ -85,7 +107,13 @@ impl Choices {
     (self.typed_effort && model.efforts.is_empty()) || model.efforts.iter().any(|own| own == effort)
   }
 
-  pub(super) fn select(&self, seat: &mut Seat, agent: &str, model: Option<&str>, effort: Option<&str>) -> Result<(), String> {
+  pub(super) fn select(
+    &self,
+    seat: &mut Seat,
+    agent: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+  ) -> Result<(), String> {
     let id = model.or(seat.model.as_deref());
     let chosen = match id {
       Some(id) => self.models.iter().find(|own| own.id == id),
@@ -97,12 +125,24 @@ impl Choices {
       }
     } else {
       let Some(chosen) = chosen else {
-        return Err(format!("{} has no model `{}`. {}", agent, id.unwrap_or_default(), self.page(agent, 0)));
+        return Err(format!(
+          "{} has no model `{}`. {}",
+          agent,
+          id.unwrap_or_default(),
+          self.page(agent, 0)
+        ));
       };
       if let Some(effort) = effort {
         if !self.accepts(chosen, effort) {
-          let available = if chosen.efforts.is_empty() { "none (omit effort)".into() } else { chosen.efforts.join(", ") };
-          return Err(format!("Model `{}` has no effort `{effort}`. Available efforts: {available}.", chosen.id));
+          let available = if chosen.efforts.is_empty() {
+            "none (omit effort)".into()
+          } else {
+            chosen.efforts.join(", ")
+          };
+          return Err(format!(
+            "Model `{}` has no effort `{effort}`. Available efforts: {available}.",
+            chosen.id
+          ));
         }
       } else if model.is_some() {
         seat.effort = seat.effort.take().filter(|old| self.accepts(chosen, old));
@@ -117,7 +157,9 @@ impl Choices {
 }
 
 pub(crate) fn describe(agents: &[String], known: impl Fn(&str) -> Option<Choices>) -> String {
-  let mut text = String::from("Exact model id. For all or unknown ids and [efforts], call helpers with models set to the agent name.\n");
+  let mut text = String::from(
+    "Exact model id. For all or unknown ids and [efforts], call helpers with models set to the agent name.\n",
+  );
   let room = (MOST - text.len()) / agents.len().max(1);
   for agent in agents {
     let mut row = format!("{agent}: ");

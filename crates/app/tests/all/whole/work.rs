@@ -295,6 +295,19 @@ fn whole_asks_questions() {
 }
 
 #[test]
+fn whole_practice_review_has_the_requested_helper_model() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("astra");
+    window.awaits("This is what the review says");
+    window.reads("helper-1");
+    window.press("helper-1");
+    window.awaits_in("place-of-panes", "GPT-6.3-Astra");
+  });
+}
+
+#[test]
 fn whole_has_helpers_and_commands_in_the_background() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();

@@ -758,7 +758,10 @@ async fn delegate_refuses_what_cannot_be_given() {
   );
   let answer = give(to_codex("Break.")).await;
   assert!(!answer.text.contains("To go on"), "{}", answer.text);
-  refused(answer, "Helper 1 (`Codex`, model `large`, effort `low`) failed: It broke.");
+  refused(
+    answer,
+    "Helper 1 (`Codex`, model `large`, effort `low`) failed: It broke.",
+  );
   refused(give(go_on(1, "x")).await, "did not come far enough");
   refused(
     give(json!({"agent": "DeepSeek", "task": "x", "helper": 1})).await,
@@ -814,11 +817,10 @@ async fn delegate_gives_a_helper_its_own_door_at_the_same_desk() {
 
   let log = chat.log();
   let (of_helper, of_chat): (Vec<_>, Vec<_>) = log.iter().partition(|record| record.helper_of.is_some());
-  assert!(
-    of_helper
-      .iter()
-      .all(|record| record.agent == "Codex" && record.helper_of.as_deref() == Some("Claude Code") && record.model.as_deref() == Some("large") && record.effort.as_deref() == Some("low"))
-  );
+  assert!(of_helper.iter().all(|record| record.agent == "Codex"
+    && record.helper_of.as_deref() == Some("Claude Code")
+    && record.model.as_deref() == Some("large")
+    && record.effort.as_deref() == Some("low")));
   let tools: Vec<_> = of_helper.iter().map(|record| record.tool.as_str()).collect();
   assert_eq!(tools, ["delegate", "edit_file", "ask", "ask"]);
   let tools: Vec<_> = of_chat.iter().map(|record| record.tool.as_str()).collect();

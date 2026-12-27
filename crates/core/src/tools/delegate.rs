@@ -56,7 +56,10 @@ impl Tool for Delegate {
   fn definition(&self) -> ToolDefinition {
     let helpers = self.0.upgrade();
     let agents = helpers.as_ref().map(|helpers| helpers.agents()).unwrap_or_default();
-    let models = helpers.as_ref().map(|helpers| helpers.description(&agents)).unwrap_or_default();
+    let models = helpers
+      .as_ref()
+      .map(|helpers| helpers.description(&agents))
+      .unwrap_or_default();
     let roles = helpers.map(|helpers| helpers.roles()).unwrap_or_default();
     let mut agent = json!({"type": "string", "description": "Who gets the task."});
     // Some APIs refuse the whole request over an empty list.

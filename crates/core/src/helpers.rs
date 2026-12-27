@@ -64,8 +64,15 @@ pub trait Staff: Send + Sync + 'static {
     None
   }
 
-  fn models<'a>(&'a self, _seat: &'a Seat) -> BoxFuture<'a, Result<Choices, Told>> {
-    Box::pin(async { Ok(Choices::default()) })
+  fn models<'a>(&'a self, seat: &'a Seat) -> BoxFuture<'a, Result<Choices, Told>> {
+    Box::pin(async {
+      seat
+        .agent
+        .models()
+        .await
+        .map(Choices::listed)
+        .map_err(|error| error.told())
+    })
   }
 
   fn roles(&self) -> Vec<(String, String)> {
@@ -691,7 +698,9 @@ impl Helpers {
     })?;
     if order.model.is_some() || order.effort.is_some() {
       let choices = self.staff.models(&seat).await?;
-      choices.select(&mut seat, &order.agent, order.model.as_deref(), order.effort.as_deref()).map_err(NotGiven::to_agent)?;
+      choices
+        .select(&mut seat, &order.agent, order.model.as_deref(), order.effort.as_deref())
+        .map_err(NotGiven::to_agent)?;
     }
     let keeps = seat.agent.keeps_what_was_cut_off();
     let Some((number, last, session, has_begun, cut_off, terms)) = known else {
@@ -916,11 +925,15 @@ impl Helpers {
       .unwrap_or_else(|| (self.desk.clone(), order.workspace.clone()));
     let tools = self.tools_of(number, &desk, &order.helper_of);
     let rights = Rights::of(&helper.terms);
-    tools.begin(equipment.shelves, With {
-      account: seat.account.clone(),
-      model: seat.model.clone(),
-      effort: seat.effort.clone(),
-    }, rights.read_only);
+    tools.begin(
+      equipment.shelves,
+      With {
+        account: seat.account.clone(),
+        model: seat.model.clone(),
+        effort: seat.effort.clone(),
+      },
+      rights.read_only,
+    );
     let turn = Turn {
       prompt,
       images: Vec::new(),
@@ -1054,7 +1067,8 @@ impl Helpers {
       }
       Ended::Stopped | Ended::Interrupted => Err(format!(
         "The user stopped helper {number} ({}) before it was done. {did} {}{go_on}",
-        words::who(by), words::ASK_THE_USER
+        words::who(by),
+        words::ASK_THE_USER
       )),
       Ended::Failed(Failure { kind, told }) => {
         let sentence = told.sentence.trim_end_matches('.');
@@ -1201,7 +1215,11 @@ impl Beside {
       ),
       false => format!("Helper {number}, `{name}`, works in the background."),
     };
-    let begins = if by.model.is_some() || by.effort.is_some() { format!("{begins} It uses {}.", words::who(by)) } else { begins };
+    let begins = if by.model.is_some() || by.effort.is_some() {
+      format!("{begins} It uses {}.", words::who(by))
+    } else {
+      begins
+    };
     let again = if helper.is_new {
       ""
     } else {
@@ -1271,7 +1289,11 @@ impl Helper {
     if self.last.account != account {
       self.session = None;
     }
-    self.last = With { account: account.into(), model: model.clone(), effort: effort.clone() };
+    self.last = With {
+      account: account.into(),
+      model: model.clone(),
+      effort: effort.clone(),
+    };
   }
 
   fn new(agent: &str, name: &str) -> Self {
@@ -1279,7 +1301,11 @@ impl Helper {
       agent: agent.into(),
       name: name.into(),
       terms: Terms::default(),
-      last: With { account: String::new(), model: None, effort: None },
+      last: With {
+        account: String::new(),
+        model: None,
+        effort: None,
+      },
       session: None,
       has_begun: false,
       cut_off: CutOff::default(),

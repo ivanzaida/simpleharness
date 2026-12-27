@@ -284,7 +284,11 @@ impl Door {
   pub fn used_by(&self, account: &str) -> Self {
     Self {
       inner: self.inner.clone(),
-      with: Some(With { account: account.into(), model: None, effort: None }),
+      with: Some(With {
+        account: account.into(),
+        model: None,
+        effort: None,
+      }),
     }
   }
 
