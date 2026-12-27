@@ -353,6 +353,7 @@ impl Work {
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
       Ask::Say {
+        thinking_since,
         chat,
         message,
         with,
@@ -370,7 +371,9 @@ impl Work {
             self.can_run_first(&listed, &message, &with, &door.given_up).await?;
           }
           door.called = title(&message);
-          let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
+          let say = async |room: &Room, given_up: &CancellationToken| {
+            room.say_at(message, &with, place, thinking_since, given_up).await
+          };
           self.rooms.begin_at(door, say).await?;
         }
       }
@@ -474,6 +477,7 @@ impl Work {
           .await?;
       }
       Ask::SayInstead {
+        thinking_since,
         chat,
         of,
         message,
@@ -485,8 +489,9 @@ impl Work {
           Some(Command::Script { name, .. }) => return Err(refused(told!("script.not_instead", name))),
           _ => {}
         }
-        let say_instead =
-          async |room: &Room, given_up: &CancellationToken| room.say_instead(of, message, &with, given_up).await;
+        let say_instead = async |room: &Room, given_up: &CancellationToken| {
+          room.say_instead(of, message, &with, thinking_since, given_up).await
+        };
         self.rooms.begin(chat, say_instead).await?;
       }
       Ask::TryAgain { chat, with } => {
@@ -919,6 +924,7 @@ mod tests {
 
   fn say() -> Ask {
     Ask::Say {
+      thinking_since: None,
       chat: 1,
       message: Message {
         text: "a secret".into(),

@@ -32,6 +32,7 @@ fn of_task(ended: Option<TaskEnd>) -> OfTask {
 
 fn entry(what: What) -> Entry {
   Entry {
+    thinking_since: None,
     number: 7,
     at: 1_797_000_000_000,
     what,

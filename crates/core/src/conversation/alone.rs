@@ -52,7 +52,7 @@ impl Chat {
       if !state.alone.lets(reason) {
         return Err(ChatError::Alone);
       }
-      Ok(enters(state).then(|| self.begin_turn(state, by, reason)))
+      Ok(enters(state).then(|| self.begin_turn(state, by, reason, None)))
     })?;
     if let Some(begun) = begun {
       // Whatever becomes of it now, the chat has it and shows it.

@@ -640,14 +640,16 @@ async fn thought_survives_a_restart_apart_from_the_reply() {
   let chat = runner.chat().await;
   let thought = Step::Thought("Private preview.".into());
   let agent = by("Codex", &Script::new([does(vec![thought.clone(), text("Reply.")])]));
-  chat.say(message("Go."), agent).await.unwrap();
+  chat.say_at(message("Go."), agent, Some(4567)).await.unwrap();
   let live = to_the_end(&mut chat.watch(0)).await;
+  assert_eq!(live[1].thinking_since, Some(4567));
   let id = chat.id();
   drop(chat);
   let runner = runner.restart().await;
   let chat = runner.chats.chat(id).await.unwrap();
   let saved = to_the_end(&mut chat.watch(0)).await;
   assert_eq!(story(&saved), story(&live));
+  assert_eq!(saved[1].thinking_since, Some(4567));
   assert_eq!(
     story(&saved)[2..],
     [
@@ -739,6 +741,7 @@ async fn conversation_of_ten_chats_at_once_stays_whole() {
       let expected: Vec<_> = (1..)
         .zip(expected)
         .map(|(number, what)| Entry {
+          thinking_since: None,
           number,
           at,
           what,

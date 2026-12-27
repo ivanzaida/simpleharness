@@ -173,6 +173,8 @@ pub enum Ask {
   /// One in JavaScript never waits as a message: it is answered once its run is in the chat, and `with` is for what it tells an
   /// agent.
   Say {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thinking_since: Option<u64>,
     chat: ChatId,
     message: Message,
     with: With,
@@ -238,6 +240,8 @@ pub enum Ask {
   },
   /// Not a field of [`Ask::Say`]: a runner that does not know it would pass over it and only add the message.
   SayInstead {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thinking_since: Option<u64>,
     chat: ChatId,
     of: u64,
     message: Message,

@@ -51,6 +51,7 @@ pub async fn starts(screen: &Screen, set: &(ChatId, String, String), text: &str)
   };
   screen
     .done(Ask::Say {
+      thinking_since: None,
       chat: *chat,
       message,
       with: with(account),
@@ -388,6 +389,7 @@ fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
       ),
       (
         Ask::SayInstead {
+          thinking_since: None,
           chat,
           of: 1,
           message: message.clone(),
@@ -397,6 +399,7 @@ fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
       ),
       (
         Ask::Say {
+          thinking_since: None,
           chat,
           message: Message {
             images: vec![picture],
@@ -409,6 +412,7 @@ fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
       ),
       (
         Ask::Say {
+          thinking_since: None,
           chat,
           message: Message {
             text: "tidy".into(),

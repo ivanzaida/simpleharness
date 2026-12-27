@@ -64,6 +64,7 @@ mod tests {
 
   fn entry(number: u64, what: What) -> Entry {
     Entry {
+      thinking_since: None,
       number,
       at: 1,
       what,

@@ -66,6 +66,7 @@ pub(super) fn begin_from(
   let mut next = copied.last + 1;
   for what in ends {
     let entry = Entry {
+      thinking_since: None,
       number: next,
       at: now,
       what,

@@ -198,6 +198,7 @@ impl Conversation {
       return number;
     }
     self.entries.push(Entry {
+      thinking_since: None,
       number,
       at: self.at,
       what,
@@ -622,17 +623,18 @@ impl Conversation {
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
       let Letter { taken, by, .. } = self.letters.remove(at);
-      self.begins_with(&taken.message, &by);
+      self.begins_with(&taken.message, &by, None);
     }
   }
 
-  pub(super) fn begins_with(&mut self, message: &Message, by: &Begun) {
+  pub(super) fn begins_with(&mut self, message: &Message, by: &Begun, thinking_since: Option<u64>) {
     if let Some(command @ Command::Compact) = &message.command {
       let keep = command.words(&message.text).unwrap_or_default();
       return self.sums_up(by, keep);
     }
     self.said_as(message);
     self.begins(by);
+    self.entries.last_mut().unwrap().thinking_since = thinking_since;
   }
 
   pub fn takes_what_is_for_it(&mut self) {

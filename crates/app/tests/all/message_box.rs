@@ -157,6 +157,37 @@ pub fn reads_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot
 }
 
 #[test]
+fn thought_time_survives_reopening_during_and_after_a_delayed_first_send() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  let begin = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
+  screen.write("Read the timetable");
+  screen.key("Enter");
+  screen.awaits("Thinking");
+  screen.wait(Duration::from_secs(5));
+  begin.go();
+  screen.awaits_id(STOP);
+  let id = shown(&screen).number.get_untracked().unwrap();
+  stage.chat(id, |chat| {
+    chat.step(simpleharness_link::turn::Step::Thought("Check times.".into()))
+  });
+  screen.awaits("Check times.");
+  screen.wait(Duration::from_secs(1));
+  screen.awaits("Thinking 6 s");
+  drop(screen);
+
+  let mut reopened = opened(&stage, id);
+  reopened.awaits("Thinking 6 s");
+  stage.chat(id, |chat| {
+    chat.text("Here.");
+    chat.ends(Ended::Done);
+  });
+  reopened.awaits("Thought 6 s");
+  drop(reopened);
+  opened(&stage, id).awaits("Thought 6 s");
+}
+
+#[test]
 fn thought_counts_from_send_through_begin_say_and_the_first_news() {
   for first in [true, false] {
     let stage = Stage::drawn();

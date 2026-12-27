@@ -189,6 +189,7 @@ fn notice_of_a_turn_comes_once_the_chat_is_summed_up() {
       };
       one
         .done(Ask::Say {
+          thinking_since: None,
           chat,
           message: compact,
           with: by(&account),

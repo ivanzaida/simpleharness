@@ -865,6 +865,7 @@ mod tests {
     let new = [said("Fix it.")];
     for (number, what) in (2..).zip(entries.into_iter().chain(new)) {
       history.add(Entry {
+        thinking_since: None,
         number,
         at: 0,
         what,
@@ -904,6 +905,7 @@ mod tests {
       let mut history = History::of("Codex", "a", Some(1), 0, true);
       for (number, what) in (2..).zip([What::Step(Step::Session("x".into())), what, What::Ended(Ended::Stopped)]) {
         history.add(Entry {
+          thinking_since: None,
           number,
           at: 0,
           what,
@@ -990,6 +992,7 @@ mod tests {
       let mut history = History::of(name, "a", last, 0, keeps);
       for (number, what) in (2..).zip(entries) {
         history.add(Entry {
+          thinking_since: None,
           number,
           at: 0,
           what,

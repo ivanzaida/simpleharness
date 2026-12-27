@@ -71,11 +71,12 @@ pub fn send(chat: &OpenChat) {
     });
     (keeping.waits_on.take(), keeping.goes_at.take())
   };
-  if !begins_no_turn
+  let thinking_since = (!begins_no_turn
     && !chat.is_at_work()
-    && !matches!(message.command, Some(Command::Compact | Command::Script { .. }))
-  {
-    stand(chat).change(|stand| stand.sending(Some(known.0.clock.now())));
+    && !matches!(message.command, Some(Command::Compact | Command::Script { .. })))
+  .then(|| known.0.clock.now());
+  if thinking_since.is_some() {
+    stand(chat).change(|stand| stand.sending(thinking_since));
   }
   chat.sending.set(true);
   set(&chat.refused, None);
@@ -86,6 +87,7 @@ pub fn send(chat: &OpenChat) {
     editing,
     when,
     begins_no_turn,
+    thinking_since,
     page_before: Some(page).filter(|page| matches!(page, Place::NewChat { .. })),
     stop,
     has_stopped: false,
@@ -100,6 +102,7 @@ struct Sending {
   editing: Option<Arc<Editing>>,
   when: Option<When>,
   begins_no_turn: bool,
+  thinking_since: Option<u64>,
   page_before: Option<Place>,
   stop: CancellationToken,
   has_stopped: bool,
@@ -181,6 +184,7 @@ impl Sending {
     let edits = self.editing.as_ref().map(|editing| &editing.what);
     let ask = match (edits, self.when.take()) {
       (Some(Edits::Earlier { entry: of }), _) => Ask::SayInstead {
+        thinking_since: self.thinking_since,
         chat: id,
         of: *of,
         message,
@@ -200,12 +204,14 @@ impl Sending {
         when,
       },
       (Some(Edits::Waiting { row, .. }), None) => Ask::Say {
+        thinking_since: self.thinking_since,
         chat: id,
         message,
         with,
         place: Some(row.number),
       },
       (None, None) => Ask::Say {
+        thinking_since: self.thinking_since,
         chat: id,
         message,
         with,

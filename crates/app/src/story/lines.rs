@@ -211,7 +211,7 @@ impl Chat {
       self.thinking.take(event, &mut self.lane);
     }
     match &event.news {
-      News::Begun(by) => self.begins(number, at, by),
+      News::Begun(by, _) => self.begins(number, at, by),
       News::Handed {
         by,
         name,
@@ -388,7 +388,7 @@ impl Chat {
         let (chat, title) = (*chat, title.clone());
         lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });
       }
-      News::Begun(_) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
+      News::Begun(..) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
       News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
     }
   }

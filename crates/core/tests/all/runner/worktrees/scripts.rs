@@ -111,6 +111,7 @@ impl Set {
   async fn refused(&mut self, chat: ChatId, message: Message, account: &str) -> Refusal {
     let entries = self.one.open[&chat].entries.len();
     let say = Ask::Say {
+      thinking_since: None,
       chat,
       message,
       with: with(account),
@@ -510,6 +511,7 @@ fn runner_makes_no_worktree_for_a_command_that_would_not_be_in_it() {
     set.is_asked_and_runs(chat, "/tidy", Allows::Once).await;
     assert_eq!(shown(&set.one, chat), ["lib"]);
     let say = Ask::Say {
+      thinking_since: None,
       chat,
       message: notes,
       with: with(&account),
@@ -602,6 +604,7 @@ fn runner_finds_a_command_of_ones_own_in_a_user_folder_that_is_the_repository_ar
 
       let skill = set.begin(Mode::Write).await;
       let say = Ask::Say {
+        thinking_since: None,
         chat: skill,
         message: set.message("own").await,
         with: with(&set.account),

@@ -800,6 +800,7 @@ fn with(account: &str) -> With {
 
 fn say(text: &str) -> Ask {
   Ask::Say {
+    thinking_since: None,
     chat: CHAT,
     message: Message {
       text: text.to_owned(),
@@ -1224,6 +1225,7 @@ fn stage_refuses_what_is_no_picture() {
   };
   let says = |images: Vec<Image>| {
     let Ask::Say {
+      thinking_since,
       chat,
       mut message,
       with,
@@ -1234,6 +1236,7 @@ fn stage_refuses_what_is_no_picture() {
     };
     message.images = images;
     line.answer(Ask::Say {
+      thinking_since,
       chat,
       message,
       with,
@@ -1639,6 +1642,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     Ask::Say {
       chat, message, place, ..
     } => Ask::Say {
+      thinking_since: None,
       chat,
       message,
       with: with("claude-code"),

@@ -139,6 +139,7 @@ fn of_task() -> OfTask {
 
 fn entry(what: What) -> Entry {
   Entry {
+    thinking_since: None,
     number: 7,
     at: AT,
     what,

@@ -218,9 +218,20 @@ impl Room {
   /// An error means that the message was not taken. If only saving it fails, it is in the chat, and its turn fails.
   pub async fn say(
     &self,
+    message: Message,
+    with: &With,
+    place: Option<u64>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
+    self.say_at(message, with, place, None, given_up).await
+  }
+
+  pub(super) async fn say_at(
+    &self,
     mut message: Message,
     with: &With,
     place: Option<u64>,
+    thinking_since: Option<u64>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
     // No agent gets it, so it waits for none.
@@ -247,7 +258,7 @@ impl Room {
         command => {
           let by = self.answerer(with).await?;
           self.wants_plan(command);
-          self.chat.say(message.clone(), by).await
+          self.chat.say_at(message.clone(), by, thinking_since).await
         }
       };
       match said {
@@ -386,6 +397,7 @@ impl Room {
     of: u64,
     mut message: Message,
     with: &With,
+    thinking_since: Option<u64>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
@@ -396,7 +408,7 @@ impl Room {
     self.wants_plan(&message.command);
     let said = self
       .chat
-      .say_instead(of, message, by, self.kit.reach().await, self.forget());
+      .say_instead_at(of, message, by, thinking_since, self.kit.reach().await, self.forget());
     said.await.map_err(of_chat)
   }
 

@@ -44,8 +44,8 @@ impl Activity {
     let mut since = at;
     let mut end = ThoughtEnd::Done;
     match &event.news {
-      News::Begun(_) => {
-        since = self.pending.unwrap_or(at);
+      News::Begun(_, thinking_since) => {
+        since = thinking_since.unwrap_or(at);
         self.finish(at, ThoughtEnd::Interrupted, lane);
         *self = Self {
           turn: Some(event.number),

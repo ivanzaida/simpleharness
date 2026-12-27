@@ -120,6 +120,7 @@ impl Again {
     let mut history = History::of(&self.agent, &self.account, known, 0, self.keeps_what_was_cut_off);
     let mut add = |number, at, what| {
       history.add(Entry {
+        thinking_since: None,
         number,
         at,
         what,

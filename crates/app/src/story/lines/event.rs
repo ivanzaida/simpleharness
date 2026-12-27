@@ -32,7 +32,7 @@ pub enum News {
     woken: Woken,
     is_meanwhile: bool,
   },
-  Begun(Begun),
+  Begun(Begun, Option<u64>),
   Handed {
     by: Begun,
     name: String,
@@ -116,7 +116,7 @@ impl From<Entry> for Event {
       What::SaidMeanwhile(text) => (None, said(text, true)),
       What::Woken(all) => (None, woken(&all, false)),
       What::WokenMeanwhile(all) => (None, woken(&all, true)),
-      What::Begun(by) => (None, News::Begun(by)),
+      What::Begun(by) => (None, News::Begun(by, entry.thinking_since)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {
         let news = match what {

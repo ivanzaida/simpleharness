@@ -170,6 +170,9 @@ pub struct Entry {
   /// In milliseconds since 1970.
   pub at: u64,
   pub what: What,
+  // On Begun, the window may have been waiting for the runner since before this entry.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thinking_since: Option<u64>,
   /// Those of a message or of a tool's answer, whose own `images` are empty here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,

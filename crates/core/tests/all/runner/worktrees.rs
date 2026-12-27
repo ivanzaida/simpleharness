@@ -747,6 +747,7 @@ fn runner_begins_a_worktree_with_a_skill_that_was_picked_in_the_project() {
     set
       .one
       .done(Ask::Say {
+        thinking_since: None,
         chat,
         message,
         with: with(&set.account),
@@ -813,6 +814,7 @@ fn runner_begins_a_worktree_with_a_command_in_javascript_and_runs_it_there() {
 
     fs::remove_file(Path::new(&made.folder).join(".git")).unwrap();
     let say = Ask::Say {
+      thinking_since: None,
       chat: first,
       message: Message {
         text: "/tidy".into(),
@@ -838,6 +840,7 @@ fn runner_stops_the_making_of_a_worktree_for_a_command_in_javascript() {
     commit(&set.folder, &[quiet]);
     let chat = set.begin(Mode::Write).await;
     let say = Ask::Say {
+      thinking_since: None,
       chat,
       message: Message {
         text: "/quiet".into(),

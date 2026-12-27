@@ -215,6 +215,7 @@ impl Chatting {
 
   async fn pick(&self, command: Slash, text: &str) {
     let say = Ask::Say {
+      thinking_since: None,
       chat: self.chat,
       message: Message {
         text: text.into(),
@@ -1868,6 +1869,7 @@ async fn practice_has_skills_and_commands_to_pick() {
   let refusal = chatting
     .screen
     .refused(Ask::Say {
+      thinking_since: None,
       chat: chatting.chat,
       message: Message {
         text: "/broken".into(),
@@ -2078,6 +2080,7 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
   );
   is_a_sentence(&chatting.screen.refused(back).await);
   let instead = Ask::SayInstead {
+    thinking_since: None,
     chat,
     of: messages[1],
     message: message("edit"),
