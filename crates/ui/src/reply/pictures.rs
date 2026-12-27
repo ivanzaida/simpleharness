@@ -1,0 +1,176 @@
+use super::{OnPress, leads_to, lock, written::Illustration};
+use crate::controls::{plain, quiet, scroll};
+use crate::i18n::Words;
+use crate::picture::{Got, Picture, Whose};
+use crate::theme::{Shade, Space, Type};
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::{Column, Row, Text};
+use lurq::core::{ElementRef, Signal, VisibilityObserver, VisibilityOptions};
+use lurq::layout::Alignment;
+use lurq::node::{Element, dimension::Dimension};
+use simpleharness_link::messages::ReplyPicture;
+use simpleharness_link::turn::Image;
+use simpleharness_link::visible::written_out;
+use std::sync::{Arc, Mutex};
+
+pub type LoadPicture = Arc<dyn Fn(String, bool, Signal<Option<ReplyPicture>>) -> Box<dyn Send + Sync> + Send + Sync>;
+type Open = Arc<dyn Fn(Image, String, Option<String>) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct ReplyPictures {
+  pub load: LoadPicture,
+  pub open: Open,
+  pub link: OnPress,
+}
+
+pub(super) fn row(group: Vec<Element>) -> Element {
+  Row::new()
+    .wrap()
+    .width(Dimension::Pct(100.))
+    .spacing(Space::Sm)
+    .with_children(group)
+    .into()
+}
+
+pub(super) fn tile(id: String, picture: Illustration) -> Element {
+  let key = format!("{id}:{}:{}", picture.address.len(), picture.address);
+  Element::component_keyed::<Tile>(key, TileProps { id, picture })
+}
+
+#[derive(Clone, PartialEq)]
+struct TileProps {
+  id: String,
+  picture: Illustration,
+}
+
+struct Tile {
+  element: ElementRef,
+  response: Signal<Option<ReplyPicture>>,
+  _watch: VisibilityObserver,
+  show: Arc<dyn Fn() + Send + Sync>,
+  open: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Component for Tile {
+  type Props = TileProps;
+  fn create(ctx: &mut Ctx) -> Self {
+    let service = ctx
+      .use_context::<ReplyPictures>()
+      .expect("only a reply with pictures makes a tile");
+    let picture = ctx.props::<TileProps>().picture.clone();
+    let element = ElementRef::new();
+    let response = Signal::new(None);
+    let ask = {
+      let response = response.clone();
+      let task = Mutex::new(None);
+      Arc::new(move |show: bool| {
+        let mut task = lock(&task);
+        if !show && task.is_some() {
+          return;
+        }
+        if show {
+          response.set(None);
+        }
+        *task = Some((service.load)(picture.address.clone(), show, response.clone()));
+      })
+    };
+    let watch = element.observe_visibility(VisibilityOptions::new(), {
+      let ask = ask.clone();
+      move |seen| {
+        if seen.visible {
+          ask(false)
+        }
+      }
+    });
+    let open = {
+      let response = response.clone();
+      Arc::new(move || {
+        let (image, folder) = match response.get_untracked() {
+          Some(ReplyPicture::Loaded(image)) => (image, None),
+          Some(ReplyPicture::Local { image, folder }) => (image, Some(folder)),
+          _ => return,
+        };
+        (service.open)(image, picture.name.clone(), folder);
+      })
+    };
+    Self {
+      element,
+      response,
+      _watch: watch,
+      show: Arc::new(move || ask(true)),
+      open,
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let TileProps { id, picture } = ctx.props::<TileProps>().clone();
+    let words = Words::of(ctx);
+    let state = self.response.get();
+    let name = written_out(&picture.name);
+    let mut column = Column::new()
+      .ref_element(self.element.clone())
+      .width(160.)
+      .max_width(Dimension::Pct(100.))
+      .height(166.)
+      .spacing(Space::Xs);
+    let caption = Text::new(&name).variant(Type::Label).max_lines(2);
+    let reason = match state {
+      None | Some(ReplyPicture::Loaded(_) | ReplyPicture::Local { .. }) => {
+        let got = match state {
+          Some(ReplyPicture::Loaded(image) | ReplyPicture::Local { image, .. }) => Got::There(image),
+          _ => Got::NotYet,
+        };
+        let small = Picture {
+          id: id.into(),
+          label: name.to_string(),
+          got,
+          whose: Whose::Yours,
+          on_open: self.open.clone(),
+        };
+        return column
+          .child(Column::new().height(120.).align_items(Alignment::Center).child(small))
+          .child(caption);
+      }
+      Some(ReplyPicture::Ask(address)) => {
+        let show = self.show.clone();
+        let site = Text::new(&written_out(&address))
+          .variant(Type::Caption)
+          .color(Shade::Soft)
+          .selectable(true);
+        let button = quiet(&words.t("reply.show"))
+          .id(format!("{id}-show"))
+          .on_click(move |_| show())
+          .mount(ctx);
+        return column
+          .child(caption)
+          .child(scroll(site).id(format!("{id}-address")).height(76.))
+          .child(button);
+      }
+      Some(ReplyPicture::Link) => None,
+      Some(ReplyPicture::Missing) => Some("reply.missing"),
+      Some(ReplyPicture::Large) => Some("reply.large"),
+      Some(ReplyPicture::Broken) => Some("reply.broken"),
+      Some(ReplyPicture::Failed) => Some("reply.failed"),
+      Some(ReplyPicture::Full) => Some("reply.full"),
+    };
+    let address = &picture.address;
+    if let Some(press) = leads_to(address)
+      && let Some(service) = ctx.use_context::<ReplyPictures>()
+    {
+      let link = plain(&name)
+        .id(id.clone())
+        .on_click(move |_| (service.link)(press.clone()))
+        .mount(ctx);
+      column = column.child(link);
+    } else {
+      column = column.child(caption)
+    }
+    let path = Text::new(&written_out(address)).variant(Type::Caption).selectable(true);
+    column = column.child(scroll(path).height(64.).id(format!("{id}-path")));
+    if let Some(key) = reason {
+      column = column.child(Text::new(&words.t(key)).variant(Type::Caption).color(Shade::Soft))
+    }
+    column
+  }
+}

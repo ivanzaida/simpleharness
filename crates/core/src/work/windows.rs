@@ -49,12 +49,19 @@ struct Looks {
 }
 
 struct Look {
+  last: u64,
   number: u64,
   telling: Telling,
 }
 
 impl Looks {
-  fn open(&mut self, chat: ChatId, number: u64, tell: impl Future<Output = Result<(), Untold>> + Send + 'static) {
+  fn open(
+    &mut self,
+    chat: ChatId,
+    number: u64,
+    last: u64,
+    tell: impl Future<Output = Result<(), Untold>> + Send + 'static,
+  ) {
     let newer = self.open.get(&chat).is_some_and(|look| look.number >= number);
     let closed = self.closed.iter().any(|(closed, to)| *closed == chat && *to >= number);
     if newer || closed {
@@ -65,7 +72,7 @@ impl Looks {
     // Those of chats that were deleted have ended by themselves.
     self.open.retain(|_, look| !look.telling.task.is_finished());
     let telling = Telling::begin(before, tell);
-    self.open.insert(chat, Look { number, telling });
+    self.open.insert(chat, Look { number, last, telling });
   }
 
   fn close(&mut self, chat: ChatId, to: u64) -> Option<Telling> {
@@ -151,8 +158,15 @@ impl Windows {
     let watch = opened.watch(after);
     let last = watch.newest_when_made();
     let tell = tell_chat(window.clone(), opened, watch, look, self.commands.clone());
-    locked(&self.seat(window).looks).open(chat, look, tell);
+    locked(&self.seat(window).looks).open(chat, look, last, tell);
     Ok(last)
+  }
+
+  pub fn fresh(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId, entry: u64) -> bool {
+    locked(&self.seat(window).looks)
+      .open
+      .get(&chat)
+      .is_some_and(|look| entry > look.last)
   }
 
   pub async fn close(self: &Arc<Self>, window: &Window<Messages>, chat: ChatId, look: u64) {
@@ -419,20 +433,20 @@ mod tests {
   async fn runner_forgets_what_a_window_has_closed_long_ago() {
     let mut looks = Looks::default();
     for chat in 0..10 * REMEMBERED as u64 {
-      looks.open(chat, 2 * chat + 1, pending());
+      looks.open(chat, 2 * chat + 1, 0, pending());
       assert!(looks.close(chat, 2 * chat + 1).is_some());
-      looks.open(chat, 2 * chat, pending());
+      looks.open(chat, 2 * chat, 0, pending());
       assert!(looks.close(chat, 2 * chat).is_none());
-      looks.open(chat, 2 * chat + 1, pending());
+      looks.open(chat, 2 * chat + 1, 0, pending());
       assert!(looks.open.is_empty());
     }
     assert_eq!(looks.closed.len(), REMEMBERED);
-    looks.open(1, 5000, pending());
-    looks.open(0, 5001, async { Ok(()) });
+    looks.open(1, 5000, 0, pending());
+    looks.open(0, 5001, 0, async { Ok(()) });
     while !looks.open[&0].telling.task.is_finished() {
       tokio::task::yield_now().await;
     }
-    looks.open(2, 5002, pending());
+    looks.open(2, 5002, 0, pending());
     let mut open: Vec<_> = looks.open.keys().copied().collect();
     open.sort_unstable();
     assert_eq!(open, [1, 2]);

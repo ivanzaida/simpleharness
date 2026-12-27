@@ -10,8 +10,10 @@ use lurq::core::Signal;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use simpleharness_link::chat::Picture;
+use simpleharness_link::messages::{Ask, Reply, ReplyPicture};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::{self as drawn, Got, Large, Whose, over};
+use simpleharness_ui::reply::{OnPress, ReplyPictures};
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -20,6 +22,47 @@ use crate::desk::Desk;
 use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Opened, Seen};
 use crate::story::Key;
+
+pub fn replies(desk: Desk, chat: OpenChat, entry: u64, link: OnPress) -> ReplyPictures {
+  let viewing = desk.clone();
+  ReplyPictures {
+    load: Arc::new(move |address, show, response| {
+      let known = desk.known.clone();
+      let number = chat.number.get_untracked();
+      Box::new(AbortOnDropHandle::new(desk.runtime().spawn(async move {
+        let Some(chat) = number else { return };
+        let got = match known
+          .ask(Ask::ReplyPicture {
+            chat,
+            entry,
+            address,
+            show,
+          })
+          .await
+        {
+          Ok(Reply::ReplyPicture(got)) => got,
+          _ => ReplyPicture::Failed,
+        };
+        response.set(Some(got));
+      })))
+    }),
+    open: Arc::new(move |image, name, folder| {
+      let picture = Attached {
+        image,
+        name: Some(name),
+      };
+      let seen = match folder {
+        Some(folder) => Seen::Local { picture, folder },
+        None => Seen::Attached(picture),
+      };
+      viewing.dialogs.open(Dialog::Picture {
+        pictures: Arc::from([seen]),
+        at: 0,
+      });
+    }),
+    link,
+  }
+}
 
 fn label(words: &Words, at: usize, of: usize) -> Arc<str> {
   match of {
@@ -134,9 +177,18 @@ impl Component for PictureOver {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let pictures = ctx.props::<PictureOverProps>().pictures.clone();
+    if let [Seen::Local { folder, .. }] = pictures.as_ref() {
+      let outside = desk.outside.clone();
+      let folder = folder.clone();
+      ctx.provide(drawn::PictureFolder(Arc::new(move || outside.open_folder(&folder))));
+    }
     let got = pictures.iter().map(|seen| match seen {
       Seen::Kept { .. } => Got::NotYet,
-      Seen::Attached(Attached { image, .. }) => Got::There(image.clone()),
+      Seen::Local {
+        picture: Attached { image, .. },
+        ..
+      }
+      | Seen::Attached(Attached { image, .. }) => Got::There(image.clone()),
     });
     let got = Signal::new(got.collect::<Arc<[_]>>());
     let on_shown = {
@@ -175,7 +227,11 @@ impl Component for PictureOver {
     let large = pictures.iter().zip(&*got).enumerate().map(|(at, (seen, got))| {
       let label = label(&words, at, pictures.len());
       let label = match seen {
-        Seen::Attached(Attached { name: Some(name), .. }) => {
+        Seen::Local {
+          picture: Attached { name: Some(name), .. },
+          ..
+        }
+        | Seen::Attached(Attached { name: Some(name), .. }) => {
           words.t_args("pictures.with_name", [("picture", &*label), ("name", name.as_str())])
         }
         _ => label,

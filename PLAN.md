@@ -444,6 +444,10 @@ What the screens share:
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
+  - An agent can show a picture in a reply or a proposed plan with `![Desert](design/desert.png)`. Pictures in view
+    come from the project or trusted folders. The file is read anew when the reply opens. Web pictures in new replies
+    load in Autopilot or from a site allowed for this chat, otherwise only with Show. Long addresses, sign-ins and likely
+    keys always need Show. The runner keeps up to 64 MB of web pictures per chat. Opening history contacts no site.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
     folds it.
   - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and

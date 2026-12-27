@@ -19,7 +19,7 @@ use crate::tools::replacement::{is_held, open_alone};
 mod clock;
 mod context;
 mod devtools;
-mod gate;
+pub(crate) mod gate;
 mod page;
 mod pipe;
 mod script;
@@ -159,6 +159,10 @@ impl Drop for Lease {
 impl Browser {
   pub fn new() -> Arc<Self> {
     Self::with(Options::default())
+  }
+
+  pub(crate) fn net(&self) -> Option<&dyn Net> {
+    self.options.net.as_deref()
   }
 
   pub fn with(options: Options) -> Arc<Self> {

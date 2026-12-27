@@ -11,6 +11,18 @@ between two lines with a random code and is named as coming from outside, so tha
 words. That makes it less likely, not impossible. Addresses that a page names stand there too, and of one with more than 2,000 letters
 only the host.
 
+## Pictures in replies
+
+When a new reply comes into view, the runner loads web pictures automatically in Autopilot, or from sites already
+allowed for `web_fetch` in this chat. Otherwise **Show** loads just that picture. An address longer than 500 characters,
+one with sign-in details or one that looks like it holds a key always waits for Show and displays the address.
+Opening history never contacts a site. Saved pictures work offline and count towards a 64 MB limit per chat.
+
+Only HTTP and HTTPS are used. No cookies, credentials or referrer are sent. The runner checks each destination after
+name lookup, refuses local and private networks and follows at most ten redirects. Outside Autopilot redirects must
+stay on the same host and site. The limit is 20 MB and 40 seconds. Only PNG, JPEG, WebP and GIF are shown, using
+the first frame. Stop cancels loading. The tool log records the site and a fingerprint of the address.
+
 ## `web_fetch`
 
 | Argument | | |

@@ -173,6 +173,11 @@ impl Component for LineRow {
       ..
     } = ctx.props::<RowProps>().clone();
     let key = item.key();
+    if let Some(Key::Entry(entry)) = key {
+      let desk = Desk::of(ctx);
+      let link = ctx.props::<RowProps>().on_press.clone();
+      ctx.provide(crate::chat::picture::replies(desk, of.chat.clone(), entry, link));
+    }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
       Item::Under(_) | Item::Unread(..) | Item::Bottom(_) => 0,

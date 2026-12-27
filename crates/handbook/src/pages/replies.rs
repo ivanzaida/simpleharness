@@ -102,7 +102,7 @@ done
 let nobody = "knows this language"; // 1 colour
 ```"#;
 
-const STRANGE: &str = "`Vec<String>` and Vec<String>, <div class=\"row\"> and <!-- a note -->\n\n![A map of the \
+const STRANGE: &str = "`Vec<String>` and Vec<String>, <div class=\"row\"> and <!-- a note -->\n\n![Timetable](timetable.png)\n![A map of the \
 harbour](https://example.com/map.png?seen=secret)\n\nThis command hides something: `rm notes\u{202e}txt.exe`\n\nSet $HOME, then run `$HOME/bin/import`, for **$5** or **$9**.\n\nIt goes \
 nowhere: [settings](ms-settings:privacy), and one of a file: [the parser](src/csv.rs:12)";
 
@@ -245,6 +245,25 @@ impl Component for Tells {
       let pressed = pressed.clone();
       Arc::new(move |on| pressed.set(Some(on)))
     };
+    ctx.provide(simpleharness_ui::reply::ReplyPictures {
+      load: Arc::new(|address, show, response| {
+        use simpleharness_link::messages::ReplyPicture;
+        let got = if address.starts_with("https:") && !show {
+          ReplyPicture::Ask("example.com".into())
+        } else {
+          ReplyPicture::Loaded(Image {
+            media_type: "image/png".into(),
+            bytes: include_bytes!("../../../../designs/pictures/timetable-page-after.png")
+              .as_slice()
+              .into(),
+          })
+        };
+        response.set(Some(got));
+        Box::new(())
+      }),
+      open: Arc::new(|_, _, _| {}),
+      link: on_press.clone(),
+    });
     Self { pressed, on_press }
   }
 

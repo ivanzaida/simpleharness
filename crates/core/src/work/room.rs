@@ -125,7 +125,7 @@ impl Parts {
 /// allowed for the rest of the chat, and which files its agents have read.
 pub struct Room {
   chat: Arc<Chat>,
-  kit: Arc<Kit>,
+  pub(super) kit: Arc<Kit>,
   helpers: Arc<Helpers>,
   /// Nothing on its shelves may hold the helpers, nor they it: neither would ever go.
   door: Arc<Door>,

@@ -199,3 +199,70 @@ fn runner_takes_no_message_before_one_whose_pictures_it_looks_at() {
     assert_eq!(said.collect::<Vec<_>>(), ["Look.", "And?"]);
   });
 }
+
+#[test]
+fn runner_reply_picture_waits_for_show_and_survives_restart() {
+  use super::{means, near::near_in};
+  use simpleharness_link::messages::ReplyPicture;
+  use std::net::{IpAddr, SocketAddr};
+  use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+  struct Web;
+  impl simpleharness_core::browser::Net for Web {
+    fn asked(&self, _: &str, _: u16, _: bool) {}
+    fn find(&self, _: &str) -> Option<Vec<IpAddr>> {
+      Some(vec![[203, 0, 113, 7].into()])
+    }
+    fn reach(&self, to: SocketAddr) -> SocketAddr {
+      ([127, 0, 0, 1], to.port()).into()
+    }
+  }
+  let folder = tempfile::tempdir().unwrap();
+  let mut setup = means(Arc::new(OfSettings));
+  setup.browser.net = Some(Arc::new(Web));
+  let mut kept = None;
+  near_in(folder.path(), setup, async |near| {
+    let (mut screen, _model, _, project) = near.set_up([]).await;
+    let chat = screen.begin(&project, None).await;
+    screen.open(chat).await;
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://images.test:{}/image", socket.local_addr().unwrap().port());
+    let ask = |show| Ask::ReplyPicture {
+      chat,
+      entry: 1,
+      address: address.clone(),
+      show,
+    };
+    assert!(matches!(
+      screen.ask(ask(false)).await,
+      Ok(Reply::ReplyPicture(ReplyPicture::Ask(_)))
+    ));
+    let image = blank(40, 20);
+    let server = async {
+      let (mut conn, _) = socket.accept().await.unwrap();
+      let mut request = [0; 4096];
+      conn.read_exact(&mut request[..4]).await.unwrap();
+      let n = conn.read(&mut request[4..]).await.unwrap();
+      assert!(n > 0);
+      let header = format!(
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        image.bytes.len()
+      );
+      conn.write_all(header.as_bytes()).await.unwrap();
+      conn.write_all(&image.bytes).await.unwrap();
+    };
+    let ((), result) = super::screen::soon(async { tokio::join!(server, screen.ask(ask(true))) }).await;
+    let got = Reply::ReplyPicture(ReplyPicture::Loaded(image));
+    assert_eq!(result.unwrap(), got);
+    assert_eq!(screen.ask(ask(false)).await.unwrap(), got);
+    kept = Some((chat, ask(false), got));
+  });
+  let (chat, ask, got) = kept.unwrap();
+  let mut setup = means(Arc::new(OfSettings));
+  setup.browser.net = Some(Arc::new(Web));
+  near_in(folder.path(), setup, async |near| {
+    let mut screen = super::screen::Screen::following(near).await;
+    screen.open(chat).await;
+    assert_eq!(screen.ask(ask).await.unwrap(), got);
+  });
+}

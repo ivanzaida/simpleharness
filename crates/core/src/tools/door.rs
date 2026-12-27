@@ -214,6 +214,10 @@ impl Desk {
     Arc::new(named.collect())
   }
 
+  pub(crate) fn record_picture(&self, record: &Record) -> bool {
+    self.log().append(record, || Ok(())).is_ok()
+  }
+
   fn log(&self) -> MutexGuard<'_, ToolLog> {
     self.log.lock().unwrap_or_else(PoisonError::into_inner)
   }
