@@ -14971,6 +14971,19 @@
                           "lineHeight": "$leading",
                           "content": "await page.goto(\"https://www.north-harbours.example/winter\");",
                           "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "text",
+                          "id": "S5HQX",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Command Secrets",
+                          "enabled": false,
+                          "fill": "$soft",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "content": "with the secret GITHUB_TOKEN"
                         }
                       ]
                     },
@@ -21273,131 +21286,6 @@
                       ]
                     }
                   ]
-                }
-              ]
-            },
-            {
-              "type": "frame",
-              "id": "T6HmZ2",
-              "name": "Title bar on a Mac Item",
-              "width": "fill_container",
-              "layout": "vertical",
-              "gap": "$space-sm",
-              "children": [
-                {
-                  "type": "text",
-                  "id": "Nbzgd",
-                  "name": "Mac Caption",
-                  "fill": "$soft",
-                  "fontFamily": "$font-ui",
-                  "fontSize": "$size-caption",
-                  "fontWeight": "$weight-regular",
-                  "content": "Title bar on a Mac. The three lights are drawn by macOS itself, in its own colours"
-                },
-                {
-                  "id": "J2dPaz",
-                  "type": "ref",
-                  "reusable": true,
-                  "ref": "z1OUR1",
-                  "name": "Title Bar Mac",
-                  "width": "fill_container",
-                  "padding": [
-                    0,
-                    "$space-sm"
-                  ],
-                  "descendants": {
-                    "G9Wq2": {
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "Q3dlk",
-                          "name": "Mac Lights",
-                          "context": "macOS draws these itself, also grey in a window behind others and with their signs under the pointer. The app only leaves room for them. The colours are the system's and no role of our theme.",
-                          "width": 76,
-                          "height": 28,
-                          "gap": 9,
-                          "padding": [
-                            0,
-                            0,
-                            0,
-                            7
-                          ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "ellipse",
-                              "id": "fhNKs",
-                              "name": "Close Light",
-                              "width": 14,
-                              "height": 14,
-                              "fill": "#FF5F57"
-                            },
-                            {
-                              "type": "ellipse",
-                              "id": "gZLOp",
-                              "name": "Minimize Light",
-                              "width": 14,
-                              "height": 14,
-                              "fill": "#FEBC2E"
-                            },
-                            {
-                              "type": "ellipse",
-                              "id": "p6iN3o",
-                              "name": "Zoom Light",
-                              "width": 14,
-                              "height": 14,
-                              "fill": "#28C840"
-                            }
-                          ]
-                        },
-                        {
-                          "id": "pqxEH",
-                          "type": "ref",
-                          "ref": "xbWyw",
-                          "name": "Sidebar Button",
-                          "descendants": {
-                            "zDZ4i": {
-                              "icon": "panel-left"
-                            }
-                          }
-                        },
-                        {
-                          "id": "Bb7cr",
-                          "type": "ref",
-                          "ref": "xbWyw",
-                          "name": "Back Button",
-                          "descendants": {
-                            "zDZ4i": {
-                              "icon": "arrow-left"
-                            }
-                          }
-                        },
-                        {
-                          "id": "hcBgu",
-                          "type": "ref",
-                          "ref": "xbWyw",
-                          "name": "Forward Button",
-                          "descendants": {
-                            "zDZ4i": {
-                              "icon": "arrow-right"
-                            }
-                          }
-                        }
-                      ]
-                    },
-                    "jWfvz": {
-                      "enabled": false
-                    },
-                    "pPwap": {
-                      "enabled": false
-                    },
-                    "V0b4v": {
-                      "enabled": false
-                    },
-                    "fIfK3": {
-                      "enabled": false
-                    }
-                  }
                 }
               ]
             },
@@ -79544,1218 +79432,317 @@
         },
         {
           "type": "frame",
-          "id": "UGCjM",
-          "x": 0,
-          "y": 19020,
-          "name": "Mac Window",
-          "width": 1536,
-          "height": 900,
-          "fill": "$frame",
-          "cornerRadius": "$radius-xl",
-          "layout": "none",
-          "clip": true,
-          "children": [
-            {
-              "type": "frame",
-              "id": "UdbC1",
-              "x": 0,
-              "y": 0,
-              "name": "Window Content",
-              "width": 1536,
-              "height": 900,
-              "layout": "vertical",
-              "children": [
-                {
-                  "id": "GYUe2",
-                  "type": "ref",
-                  "ref": "J2dPaz",
-                  "name": "Title Bar",
-                  "width": "fill_container"
-                },
-                {
-                  "type": "frame",
-                  "id": "ahXJs",
-                  "name": "Body",
-                  "width": "fill_container",
-                  "height": "fill_container",
-                  "gap": "$space-sm",
-                  "padding": [
-                    0,
-                    "$space-sm",
-                    "$space-sm",
-                    0
-                  ],
-                  "children": [
-                    {
-                      "id": "bNs7b",
-                      "type": "ref",
-                      "ref": "yvHSe",
-                      "name": "Sidebar",
-                      "height": "fill_container",
-                      "descendants": {
-                        "VsQKU/wZfcb": {
-                          "content": "⌘N"
-                        },
-                        "j8PsNf/wZfcb": {
-                          "content": "⌘K"
-                        },
-                        "cP69y": {
-                          "variant": {
-                            "status": "working"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "type": "frame",
-                      "id": "QQE1Z",
-                      "name": "Main Panel",
-                      "width": "fill_container",
-                      "height": "fill_container",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-xl",
-                      "clip": true,
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "H4tBNu",
-                          "name": "Chat Column",
-                          "width": "fill_container",
-                          "height": "fill_container",
-                          "layout": "vertical",
-                          "padding": [
-                            0,
-                            0,
-                            "$space-sm",
-                            0
-                          ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "frame",
-                              "id": "mYEnL",
-                              "name": "Chat Area",
-                              "width": "fill_container",
-                              "height": "fill_container",
-                              "layout": "vertical",
-                              "padding": [
-                                "$space-xl",
-                                0,
-                                0,
-                                0
-                              ],
-                              "alignItems": "center",
-                              "clip": true,
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "z2Hpp6",
-                                  "name": "Chat",
-                                  "width": 720,
-                                  "layout": "vertical",
-                                  "gap": 40,
-                                  "children": [
-                                    {
-                                      "id": "e9jkZT",
-                                      "type": "ref",
-                                      "ref": "JsivQ",
-                                      "name": "Your Message",
-                                      "width": "fill_container",
-                                      "variant": {
-                                        "length": "long"
-                                      },
-                                      "descendants": {
-                                        "k4FKWd": {
-                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "GRcJk",
-                                      "name": "Claude Code Reply",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": "$space-sm",
-                                      "children": [
-                                        {
-                                          "id": "QFfD4",
-                                          "type": "ref",
-                                          "ref": "vpPBn",
-                                          "name": "Claude Code Byline",
-                                          "descendants": {
-                                            "x7UYnq": {
-                                              "variant": {
-                                                "agent": "claude"
-                                              }
-                                            },
-                                            "fzJ0n": {
-                                              "content": "Claude Code"
-                                            },
-                                            "uTsgT": {
-                                              "content": "Opus 5.6"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "xpLJv",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Explored Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Explored"
-                                            },
-                                            "nhFzp": {
-                                              "content": "1 file, 1 search",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "WWBua",
-                                          "type": "ref",
-                                          "ref": "Tphgc",
-                                          "name": "Reply Text",
-                                          "width": "fill_container",
-                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
-                                        },
-                                        {
-                                          "id": "o4wcc",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Edited Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Edited"
-                                            },
-                                            "nhFzp": {
-                                              "fill": "$link",
-                                              "content": "csv.rs",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "nYAxr": {
-                                              "enabled": true,
-                                              "content": "+1"
-                                            },
-                                            "pzxiI": {
-                                              "enabled": true,
-                                              "content": "−1"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "NxP4w",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Delegating Step",
-                                          "variant": {
-                                            "state": "running"
-                                          },
-                                          "descendants": {
-                                            "Ygmdx": {
-                                              "content": "Delegating"
-                                            },
-                                            "PX022": {
-                                              "content": "tests to DeepSeek",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "r2zwMN": {
-                                              "content": "48 s"
-                                            },
-                                            "Ql46I": {
-                                              "icon": "chevron-right"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "lK1rM",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Helper Status",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "enabled": false
-                                            },
-                                            "nhFzp": {
-                                              "content": "DeepSeek is writing csv_rows.rs",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            },
-                                            "C9YZn": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "e4YUK",
-                              "name": "Input Area",
-                              "width": 760,
-                              "layout": "vertical",
-                              "gap": "$space-sm",
-                              "children": [
-                                {
-                                  "id": "H8h57P",
-                                  "type": "ref",
-                                  "ref": "NB1A9",
-                                  "name": "Message Box",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "gQPt0": {
-                                      "content": "Claude Code is working"
-                                    },
-                                    "uXKJi": {
-                                      "content": "⌘↩ to steer"
-                                    },
-                                    "dThdk": {
-                                      "variant": {
-                                        "agent": "claude"
-                                      }
-                                    },
-                                    "HBAyy": {
-                                      "content": "Claude Code"
-                                    },
-                                    "S6LuQ": {
-                                      "content": "Opus 5.6 High"
-                                    },
-                                    "wfEqy": {
-                                      "enabled": false
-                                    },
-                                    "VhQN1": {
-                                      "enabled": true
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "idUZf",
-                                  "type": "ref",
-                                  "ref": "N6bGX",
-                                  "name": "Settings Row",
-                                  "width": "fill_container"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
-                          "id": "CMYfg",
-                          "name": "Details Area",
-                          "width": 300,
-                          "height": "fill_container",
-                          "children": [
-                            {
-                              "id": "qR82l",
-                              "type": "ref",
-                              "ref": "h8y5b",
-                              "name": "Details",
-                              "width": "fill_container",
-                              "height": "fill_container",
-                              "descendants": {
-                                "lgOnw/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "fNXpa/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "ahZYk/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "o1we2/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "sWx8E/tyjoV": {
-                                  "content": "+1"
-                                },
-                                "g2G6mT": {
-                                  "enabled": false
-                                },
-                                "ERxki/a7wpQg": {
-                                  "content": "22%"
-                                },
-                                "ERxki/EmEuu": {
-                                  "width": 5
-                                },
-                                "VsWF9/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "p3kDrF/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "drVIg/a7wpQg": {
-                                  "content": "Week · 71% used"
-                                },
-                                "drVIg/EmEuu": {
-                                  "width": 14
-                                },
-                                "x94X4l/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "upDMK/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "T1O7Q/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "dsAZw/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "qwOH6/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "fvKIw/zsUY5": {
-                                  "enabled": true
-                                },
-                                "fvKIw/bp4ui": {
-                                  "content": "48 s"
-                                },
-                                "jnrAW": {
-                                  "enabled": false
-                                },
-                                "RHpXy/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "xbXgB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "K40Mcc/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "m3GMz/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "OYr4J/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "HrAVB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "oU8qo/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "TgAN6/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "e1SHB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "AemWr/Qx5cF": {
-                                  "content": "· ~/code"
-                                }
-                              }
-                            }
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "frame",
-          "id": "JrKxc",
-          "x": 1616,
-          "y": 19020,
-          "name": "Mac Window without Sidebar",
-          "width": 1536,
-          "height": 900,
-          "fill": "$frame",
-          "cornerRadius": "$radius-xl",
-          "layout": "none",
-          "clip": true,
-          "children": [
-            {
-              "type": "frame",
-              "id": "mEBpN",
-              "x": 0,
-              "y": 0,
-              "name": "Window Content",
-              "width": 1536,
-              "height": 900,
-              "layout": "vertical",
-              "children": [
-                {
-                  "id": "T5nnV",
-                  "type": "ref",
-                  "ref": "J2dPaz",
-                  "name": "Title Bar",
-                  "width": "fill_container",
-                  "descendants": {
-                    "G9Wq2": {
-                      "width": 186
-                    }
-                  }
-                },
-                {
-                  "type": "frame",
-                  "id": "k7RUOE",
-                  "name": "Body",
-                  "width": "fill_container",
-                  "height": "fill_container",
-                  "gap": "$space-sm",
-                  "padding": [
-                    0,
-                    "$space-sm",
-                    "$space-sm",
-                    "$space-sm"
-                  ],
-                  "children": [
-                    {
-                      "id": "L3hPz",
-                      "type": "ref",
-                      "ref": "yvHSe",
-                      "name": "Sidebar",
-                      "height": "fill_container(848)",
-                      "enabled": false,
-                      "descendants": {
-                        "cP69y": {
-                          "variant": {
-                            "status": "working"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "type": "frame",
-                      "id": "hI2uP",
-                      "name": "Main Panel",
-                      "width": "fill_container",
-                      "height": "fill_container",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-xl",
-                      "clip": true,
-                      "children": [
-                        {
-                          "type": "frame",
-                          "id": "I713Er",
-                          "name": "Chat Column",
-                          "width": "fill_container",
-                          "height": "fill_container",
-                          "layout": "vertical",
-                          "padding": [
-                            0,
-                            0,
-                            "$space-sm",
-                            0
-                          ],
-                          "alignItems": "center",
-                          "children": [
-                            {
-                              "type": "frame",
-                              "id": "FwBYt",
-                              "name": "Chat Area",
-                              "width": "fill_container",
-                              "height": "fill_container",
-                              "layout": "vertical",
-                              "padding": [
-                                "$space-xl",
-                                0,
-                                0,
-                                0
-                              ],
-                              "alignItems": "center",
-                              "clip": true,
-                              "children": [
-                                {
-                                  "type": "frame",
-                                  "id": "bdBZo",
-                                  "name": "Chat",
-                                  "width": 720,
-                                  "layout": "vertical",
-                                  "gap": 40,
-                                  "children": [
-                                    {
-                                      "id": "a2NIMz",
-                                      "type": "ref",
-                                      "ref": "JsivQ",
-                                      "name": "Your Message",
-                                      "width": "fill_container",
-                                      "variant": {
-                                        "length": "long"
-                                      },
-                                      "descendants": {
-                                        "k4FKWd": {
-                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "WseGq",
-                                      "name": "Claude Code Reply",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": "$space-sm",
-                                      "children": [
-                                        {
-                                          "id": "TsaEz",
-                                          "type": "ref",
-                                          "ref": "vpPBn",
-                                          "name": "Claude Code Byline",
-                                          "descendants": {
-                                            "x7UYnq": {
-                                              "variant": {
-                                                "agent": "claude"
-                                              }
-                                            },
-                                            "fzJ0n": {
-                                              "content": "Claude Code"
-                                            },
-                                            "uTsgT": {
-                                              "content": "Opus 5.6"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "B9Bb5X",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Explored Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Explored"
-                                            },
-                                            "nhFzp": {
-                                              "content": "1 file, 1 search",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "S8BobZ",
-                                          "type": "ref",
-                                          "ref": "Tphgc",
-                                          "name": "Reply Text",
-                                          "width": "fill_container",
-                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
-                                        },
-                                        {
-                                          "id": "aSg8O",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Edited Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Edited"
-                                            },
-                                            "nhFzp": {
-                                              "fill": "$link",
-                                              "content": "csv.rs",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "nYAxr": {
-                                              "enabled": true,
-                                              "content": "+1"
-                                            },
-                                            "pzxiI": {
-                                              "enabled": true,
-                                              "content": "−1"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "Z4pJd",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Delegating Step",
-                                          "variant": {
-                                            "state": "running"
-                                          },
-                                          "descendants": {
-                                            "Ygmdx": {
-                                              "content": "Delegating"
-                                            },
-                                            "PX022": {
-                                              "content": "tests to DeepSeek",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "r2zwMN": {
-                                              "content": "48 s"
-                                            },
-                                            "Ql46I": {
-                                              "icon": "chevron-right"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "EViMd",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Helper Status",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "enabled": false
-                                            },
-                                            "nhFzp": {
-                                              "content": "DeepSeek is writing csv_rows.rs",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            },
-                                            "C9YZn": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "t7tOm",
-                              "name": "Input Area",
-                              "width": 760,
-                              "layout": "vertical",
-                              "gap": "$space-sm",
-                              "children": [
-                                {
-                                  "id": "XhqE0",
-                                  "type": "ref",
-                                  "ref": "NB1A9",
-                                  "name": "Message Box",
-                                  "width": "fill_container",
-                                  "descendants": {
-                                    "gQPt0": {
-                                      "content": "Claude Code is working"
-                                    },
-                                    "uXKJi": {
-                                      "content": "⌘↩ to steer"
-                                    },
-                                    "dThdk": {
-                                      "variant": {
-                                        "agent": "claude"
-                                      }
-                                    },
-                                    "HBAyy": {
-                                      "content": "Claude Code"
-                                    },
-                                    "S6LuQ": {
-                                      "content": "Opus 5.6 High"
-                                    },
-                                    "wfEqy": {
-                                      "enabled": false
-                                    },
-                                    "VhQN1": {
-                                      "enabled": true
-                                    }
-                                  }
-                                },
-                                {
-                                  "id": "rnxz4",
-                                  "type": "ref",
-                                  "ref": "N6bGX",
-                                  "name": "Settings Row",
-                                  "width": "fill_container"
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "frame",
-                          "id": "M5x2M",
-                          "name": "Details Area",
-                          "width": 300,
-                          "height": "fill_container",
-                          "children": [
-                            {
-                              "id": "QU3ga",
-                              "type": "ref",
-                              "ref": "h8y5b",
-                              "name": "Details",
-                              "width": "fill_container",
-                              "height": "fill_container",
-                              "descendants": {
-                                "lgOnw/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "fNXpa/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "ahZYk/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "o1we2/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "sWx8E/tyjoV": {
-                                  "content": "+1"
-                                },
-                                "g2G6mT": {
-                                  "enabled": false
-                                },
-                                "ERxki/a7wpQg": {
-                                  "content": "22%"
-                                },
-                                "ERxki/EmEuu": {
-                                  "width": 5
-                                },
-                                "VsWF9/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "p3kDrF/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "drVIg/a7wpQg": {
-                                  "content": "Week · 71% used"
-                                },
-                                "drVIg/EmEuu": {
-                                  "width": 14
-                                },
-                                "x94X4l/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "upDMK/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "T1O7Q/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "dsAZw/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "qwOH6/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "fvKIw/zsUY5": {
-                                  "enabled": true
-                                },
-                                "fvKIw/bp4ui": {
-                                  "content": "48 s"
-                                },
-                                "jnrAW": {
-                                  "enabled": false
-                                },
-                                "RHpXy/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "xbXgB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "K40Mcc/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "m3GMz/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "OYr4J/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "HrAVB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "oU8qo/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "TgAN6/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "e1SHB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "AemWr/Qx5cF": {
-                                  "content": "· ~/code"
-                                }
-                              }
-                            }
-                          ]
-                        }
-                      ]
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "frame",
-          "id": "GmmGz",
+          "id": "tHabP",
           "x": 3232,
-          "y": 19020,
-          "name": "Mac Full Screen",
+          "y": 18040,
+          "name": "Approval With a Secret",
           "width": 1536,
           "height": 900,
           "fill": "$frame",
-          "layout": "none",
+          "cornerRadius": "$radius-xl",
+          "layout": "vertical",
           "clip": true,
           "children": [
             {
+              "id": "ClcHe",
+              "type": "ref",
+              "ref": "z1OUR1",
+              "name": "Title Bar",
+              "width": "fill_container"
+            },
+            {
               "type": "frame",
-              "id": "ioQZM",
-              "x": 0,
-              "y": 0,
-              "name": "Window Content",
-              "width": 1536,
-              "height": 900,
-              "layout": "vertical",
+              "id": "kY8Qu",
+              "name": "Body",
+              "width": "fill_container",
+              "height": "fill_container",
+              "gap": "$space-sm",
+              "padding": [
+                0,
+                "$space-sm",
+                "$space-sm",
+                0
+              ],
               "children": [
                 {
-                  "id": "z6oD9w",
+                  "id": "MwPJm",
                   "type": "ref",
-                  "ref": "J2dPaz",
-                  "name": "Title Bar",
-                  "width": "fill_container",
+                  "ref": "yvHSe",
+                  "name": "Sidebar",
+                  "height": "fill_container",
                   "descendants": {
-                    "Q3dlk": {
-                      "enabled": false
+                    "cP69y": {
+                      "variant": {
+                        "status": "needs"
+                      }
                     }
                   }
                 },
                 {
                   "type": "frame",
-                  "id": "nLYsK",
-                  "name": "Body",
+                  "id": "c1pyL5",
+                  "name": "Chat Panel",
                   "width": "fill_container",
                   "height": "fill_container",
-                  "gap": "$space-sm",
-                  "padding": [
-                    0,
-                    "$space-sm",
-                    "$space-sm",
-                    0
-                  ],
+                  "fill": "$panel",
+                  "cornerRadius": "$radius-xl",
+                  "clip": true,
                   "children": [
                     {
-                      "id": "OdAfm",
-                      "type": "ref",
-                      "ref": "yvHSe",
-                      "name": "Sidebar",
-                      "height": "fill_container",
-                      "descendants": {
-                        "VsQKU/wZfcb": {
-                          "content": "⌘N"
-                        },
-                        "j8PsNf/wZfcb": {
-                          "content": "⌘K"
-                        },
-                        "cP69y": {
-                          "variant": {
-                            "status": "working"
-                          }
-                        }
-                      }
-                    },
-                    {
                       "type": "frame",
-                      "id": "WBbH7",
-                      "name": "Main Panel",
+                      "id": "Wg04l",
+                      "name": "Chat Column",
                       "width": "fill_container",
                       "height": "fill_container",
-                      "fill": "$panel",
-                      "cornerRadius": "$radius-xl",
-                      "clip": true,
+                      "layout": "vertical",
+                      "padding": [
+                        0,
+                        0,
+                        "$space-sm",
+                        0
+                      ],
+                      "alignItems": "center",
                       "children": [
                         {
                           "type": "frame",
-                          "id": "U1cGU5",
-                          "name": "Chat Column",
+                          "id": "BXUrM",
+                          "name": "Chat Area",
                           "width": "fill_container",
                           "height": "fill_container",
                           "layout": "vertical",
                           "padding": [
+                            "$space-xl",
                             0,
                             0,
-                            "$space-sm",
                             0
                           ],
                           "alignItems": "center",
+                          "clip": true,
                           "children": [
                             {
                               "type": "frame",
-                              "id": "D6qZl",
-                              "name": "Chat Area",
-                              "width": "fill_container",
-                              "height": "fill_container",
+                              "id": "YAEHk",
+                              "name": "Chat",
+                              "width": 720,
                               "layout": "vertical",
-                              "padding": [
-                                "$space-xl",
-                                0,
-                                0,
-                                0
-                              ],
-                              "alignItems": "center",
-                              "clip": true,
+                              "gap": 40,
                               "children": [
                                 {
-                                  "type": "frame",
-                                  "id": "xSI2p",
-                                  "name": "Chat",
-                                  "width": 720,
-                                  "layout": "vertical",
-                                  "gap": 40,
-                                  "children": [
-                                    {
-                                      "id": "NpKal",
-                                      "type": "ref",
-                                      "ref": "JsivQ",
-                                      "name": "Your Message",
-                                      "width": "fill_container",
-                                      "variant": {
-                                        "length": "long"
-                                      },
-                                      "descendants": {
-                                        "k4FKWd": {
-                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
-                                        }
-                                      }
-                                    },
-                                    {
-                                      "type": "frame",
-                                      "id": "W8SUG",
-                                      "name": "Claude Code Reply",
-                                      "width": "fill_container",
-                                      "layout": "vertical",
-                                      "gap": "$space-sm",
-                                      "children": [
-                                        {
-                                          "id": "LLKQY",
-                                          "type": "ref",
-                                          "ref": "vpPBn",
-                                          "name": "Claude Code Byline",
-                                          "descendants": {
-                                            "x7UYnq": {
-                                              "variant": {
-                                                "agent": "claude"
-                                              }
-                                            },
-                                            "fzJ0n": {
-                                              "content": "Claude Code"
-                                            },
-                                            "uTsgT": {
-                                              "content": "Opus 5.6"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "F17Qz",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Explored Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Explored"
-                                            },
-                                            "nhFzp": {
-                                              "content": "1 file, 1 search",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "W6n6mF",
-                                          "type": "ref",
-                                          "ref": "Tphgc",
-                                          "name": "Reply Text",
-                                          "width": "fill_container",
-                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
-                                        },
-                                        {
-                                          "id": "o8Lc3W",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Edited Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Edited"
-                                            },
-                                            "nhFzp": {
-                                              "fill": "$link",
-                                              "content": "csv.rs",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "nYAxr": {
-                                              "enabled": true,
-                                              "content": "+1"
-                                            },
-                                            "pzxiI": {
-                                              "enabled": true,
-                                              "content": "−1"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "XinZt",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Delegating Step",
-                                          "variant": {
-                                            "state": "running"
-                                          },
-                                          "descendants": {
-                                            "Ygmdx": {
-                                              "content": "Delegating"
-                                            },
-                                            "PX022": {
-                                              "content": "tests to DeepSeek",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "r2zwMN": {
-                                              "content": "48 s"
-                                            },
-                                            "Ql46I": {
-                                              "icon": "chevron-right"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "g1fmL",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Helper Status",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "enabled": false
-                                            },
-                                            "nhFzp": {
-                                              "content": "DeepSeek is writing csv_rows.rs",
-                                              "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
-                                            },
-                                            "hwRjb": {
-                                              "enabled": false
-                                            },
-                                            "C9YZn": {
-                                              "enabled": false
-                                            }
-                                          }
-                                        }
-                                      ]
-                                    }
-                                  ]
-                                }
-                              ]
-                            },
-                            {
-                              "type": "frame",
-                              "id": "CHSum",
-                              "name": "Input Area",
-                              "width": 760,
-                              "layout": "vertical",
-                              "gap": "$space-sm",
-                              "children": [
-                                {
-                                  "id": "P2MQaB",
+                                  "id": "ngaxp",
                                   "type": "ref",
-                                  "ref": "NB1A9",
-                                  "name": "Message Box",
+                                  "ref": "JsivQ",
+                                  "name": "Your Message",
                                   "width": "fill_container",
+                                  "variant": {
+                                    "length": "long"
+                                  },
                                   "descendants": {
-                                    "gQPt0": {
-                                      "content": "Claude Code is working"
-                                    },
-                                    "uXKJi": {
-                                      "content": "⌘↩ to steer"
-                                    },
-                                    "dThdk": {
-                                      "variant": {
-                                        "agent": "claude"
-                                      }
-                                    },
-                                    "HBAyy": {
-                                      "content": "Claude Code"
-                                    },
-                                    "S6LuQ": {
-                                      "content": "Opus 5.6 High"
-                                    },
-                                    "wfEqy": {
-                                      "enabled": false
-                                    },
-                                    "VhQN1": {
-                                      "enabled": true
+                                    "k4FKWd": {
+                                      "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
                                     }
                                   }
                                 },
                                 {
-                                  "id": "X9k0lj",
+                                  "type": "frame",
+                                  "id": "N7Wko",
+                                  "name": "Claude Code Reply",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": "$space-sm",
+                                  "children": [
+                                    {
+                                      "id": "II31F",
+                                      "type": "ref",
+                                      "ref": "vpPBn",
+                                      "name": "Claude Code Byline",
+                                      "descendants": {
+                                        "x7UYnq": {
+                                          "variant": {
+                                            "agent": "claude"
+                                          }
+                                        },
+                                        "fzJ0n": {
+                                          "content": "Claude Code"
+                                        },
+                                        "uTsgT": {
+                                          "content": "Opus 5.6"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "fqEc5",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Explored Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Explored"
+                                        },
+                                        "nhFzp": {
+                                          "content": "1 file, 1 search",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "hwRjb": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "oW8Tl",
+                                      "type": "ref",
+                                      "ref": "Tphgc",
+                                      "name": "Reply Text",
+                                      "width": "fill_container",
+                                      "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                    },
+                                    {
+                                      "id": "BsUvA",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Edited Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Edited"
+                                        },
+                                        "nhFzp": {
+                                          "fill": "$link",
+                                          "content": "csv.rs",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "nYAxr": {
+                                          "enabled": true,
+                                          "content": "+1"
+                                        },
+                                        "pzxiI": {
+                                          "enabled": true,
+                                          "content": "−1"
+                                        },
+                                        "hwRjb": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "pgqZB",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Delegated Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Delegated"
+                                        },
+                                        "nhFzp": {
+                                          "content": "tests to DeepSeek",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "nYAxr": {
+                                          "enabled": true,
+                                          "content": "+22"
+                                        },
+                                        "hwRjb": {
+                                          "content": "1 min 14 s"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "WbBTi",
+                                      "type": "ref",
+                                      "ref": "Tphgc",
+                                      "name": "Reply Text",
+                                      "width": "fill_container",
+                                      "content": "Fixed. A last line without a newline is now kept, and three tests cover it. I haven’t run them yet."
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": "YZgAG",
                                   "type": "ref",
-                                  "ref": "N6bGX",
-                                  "name": "Settings Row",
-                                  "width": "fill_container"
+                                  "ref": "JsivQ",
+                                  "name": "Your Message",
+                                  "width": "fill_container",
+                                  "variant": {
+                                    "length": "short"
+                                  },
+                                  "descendants": {
+                                    "Z600g": {
+                                      "content": "Publish version 1.4.0."
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "IV847",
+                                  "name": "Codex Reply",
+                                  "width": "fill_container",
+                                  "layout": "vertical",
+                                  "gap": "$space-sm",
+                                  "children": [
+                                    {
+                                      "id": "uWm3N",
+                                      "type": "ref",
+                                      "ref": "vpPBn",
+                                      "name": "Codex Byline",
+                                      "descendants": {
+                                        "x7UYnq": {
+                                          "variant": {
+                                            "agent": "codex"
+                                          }
+                                        },
+                                        "fzJ0n": {
+                                          "content": "Codex"
+                                        },
+                                        "uTsgT": {
+                                          "content": "GPT-6.3-Astra"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "jI9tg",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Explored Step",
+                                      "variant": {
+                                        "state": "done"
+                                      },
+                                      "descendants": {
+                                        "mgxcD": {
+                                          "content": "Explored"
+                                        },
+                                        "nhFzp": {
+                                          "content": "3 files",
+                                          "fontSize": "$size-label",
+                                          "fontFamily": "$font-ui",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "hwRjb": {
+                                          "enabled": false
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "Fq90f",
+                                      "type": "ref",
+                                      "ref": "Tphgc",
+                                      "name": "Reply Text",
+                                      "width": "fill_container",
+                                      "content": "The tag is there and the tests pass, so I’ll publish it."
+                                    }
+                                  ]
                                 }
                               ]
                             }
@@ -80763,112 +79750,75 @@
                         },
                         {
                           "type": "frame",
-                          "id": "jcWdR",
-                          "name": "Details Area",
-                          "width": 300,
-                          "height": "fill_container",
+                          "id": "xhBrW",
+                          "name": "Input Area",
+                          "width": 760,
+                          "layout": "vertical",
+                          "gap": "$space-sm",
                           "children": [
                             {
-                              "id": "Yz3ot",
+                              "id": "YZpBP",
                               "type": "ref",
-                              "ref": "h8y5b",
-                              "name": "Details",
+                              "ref": "I3FemW",
+                              "name": "Approval",
                               "width": "fill_container",
-                              "height": "fill_container",
                               "descendants": {
-                                "lgOnw/Qx5cF": {
-                                  "content": "· ~/code"
+                                "ceqmV": {
+                                  "content": "gh release create v1.4.0 --generate-notes"
                                 },
-                                "fNXpa/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "ahZYk/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "o1we2/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "sWx8E/tyjoV": {
-                                  "content": "+1"
-                                },
-                                "g2G6mT": {
-                                  "enabled": false
-                                },
-                                "ERxki/a7wpQg": {
-                                  "content": "22%"
-                                },
-                                "ERxki/EmEuu": {
-                                  "width": 5
-                                },
-                                "VsWF9/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "p3kDrF/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "drVIg/a7wpQg": {
-                                  "content": "Week · 71% used"
-                                },
-                                "drVIg/EmEuu": {
-                                  "width": 14
-                                },
-                                "x94X4l/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "upDMK/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "T1O7Q/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "dsAZw/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "qwOH6/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "fvKIw/zsUY5": {
+                                "S5HQX": {
                                   "enabled": true
-                                },
-                                "fvKIw/bp4ui": {
-                                  "content": "48 s"
-                                },
-                                "jnrAW": {
-                                  "enabled": false
-                                },
-                                "RHpXy/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "xbXgB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "K40Mcc/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "m3GMz/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "OYr4J/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "HrAVB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "oU8qo/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "TgAN6/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "e1SHB/Qx5cF": {
-                                  "content": "· ~/code"
-                                },
-                                "AemWr/Qx5cF": {
-                                  "content": "· ~/code"
                                 }
                               }
+                            },
+                            {
+                              "id": "srgeE",
+                              "type": "ref",
+                              "ref": "NB1A9",
+                              "name": "Message Box",
+                              "width": "fill_container",
+                              "descendants": {
+                                "gQPt0": {
+                                  "content": "Codex waits for your answer"
+                                },
+                                "wfEqy": {
+                                  "enabled": false
+                                },
+                                "VhQN1": {
+                                  "enabled": true
+                                }
+                              }
+                            },
+                            {
+                              "id": "c9pR7",
+                              "type": "ref",
+                              "ref": "N6bGX",
+                              "name": "Settings Row",
+                              "width": "fill_container"
                             }
                           ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "QkekW",
+                      "name": "Details Area",
+                      "width": 300,
+                      "height": "fill_container",
+                      "children": [
+                        {
+                          "id": "w71De",
+                          "type": "ref",
+                          "ref": "h8y5b",
+                          "name": "Details",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "descendants": {
+                            "jnrAW": {
+                              "enabled": false
+                            }
+                          }
                         }
                       ]
                     }
@@ -93908,6 +92858,1070 @@
                       ]
                     }
                   ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "TKjMs",
+          "x": 4848,
+          "y": 3920,
+          "name": "Settings Project Secrets",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "gpf9R",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "nedrh",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "RRi5l",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "xehd8",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "V1zs7E": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "wthBh",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "LJXWV",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "t92t7E",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "ferry-times"
+                                },
+                                "K1fJWB": {
+                                  "content": "E:\\code\\ferry-times"
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Xwe0q",
+                              "name": "Trusted folders Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "a4VftJ",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Trusted folders Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Trusted folders"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "dAX7K",
+                                  "name": "Folders Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "HYOF9",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "E:\\code\\ferry-data Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "Z0TLrJ": {
+                                          "content": "E:\\code\\ferry-data"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "x"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "y46YUS",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "E:\\shared\\timetables Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "Z0TLrJ": {
+                                          "content": "E:\\shared\\customers\\northwind-ferries\\timetables\\winter-2026\\checked-by-hand"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "x"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "sKRIF",
+                                  "name": "Folders Note",
+                                  "width": "fill_container",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-caption",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "Agents treat these like the project folder: the mode decides what asks first. Anything outside asks, except in Autopilot.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LLKp5",
+                              "name": "Secrets Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "HT1iS",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Secrets Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Secrets"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": true
+                                    },
+                                    "G8ZfLZ/Lfd5y": {
+                                      "content": "Add secret"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "okAeK",
+                                  "name": "Secrets Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "SOoiU",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "GITHUB_TOKEN Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "key-round"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "GITHUB_TOKEN",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· publishes releases"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "used 5 min ago"
+                                        },
+                                        "TmPjI": {
+                                          "icon": "ellipsis",
+                                          "width": 14,
+                                          "height": 14,
+                                          "enabled": true
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "NKFfD",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "FERRY_API_KEY Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "key-round"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "FERRY_API_KEY",
+                                          "fontFamily": "$font-code",
+                                          "fontSize": "$size-code",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· timetables of the harbours, in every project"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "never used"
+                                        },
+                                        "TmPjI": {
+                                          "icon": "ellipsis",
+                                          "width": 14,
+                                          "height": 14,
+                                          "enabled": true
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "MmYcj",
+                                  "name": "Secrets Note",
+                                  "width": "fill_container",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-caption",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "Agents see the name and what it is for. simpleharness gives the value only to a command that names it, and blacks it out in what comes back. Such a command could still send it somewhere, so the first use in a chat asks, in Autopilot too.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "R9VFw",
+                              "name": "New chats in this project Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "nXXh2",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "New chats in this project Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "New chats in this project"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "wiYn8",
+                                  "name": "Project Chats Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "jr70m",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Start With Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Now Claude Code, Work"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Same as General"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "wzz9x",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Mode Row",
+                                      "width": "fill_container",
+                                      "stroke": "$line",
+                                      "strokeWidth": {
+                                        "top": 1
+                                      },
+                                      "strokeAlignment": "inner",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Mode"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Now Workspace write"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Same as General"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "M6H4SH",
+                              "name": "Remove Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "a9q2Jc",
+                                  "name": "Remove Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "DNQaY",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Remove Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Remove from the list"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "The folder and its files stay. Its chats are back when you add it again."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "bi2AW",
+          "x": 6464,
+          "y": 3920,
+          "name": "Add Secret",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "CUK2x",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "IVjtl",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DeEc2": {
+                      "icon": "settings"
+                    },
+                    "z7aOlm": {
+                      "enabled": false
+                    },
+                    "YiW8U": {
+                      "content": "Settings"
+                    },
+                    "Zyx6x": {
+                      "enabled": false
+                    },
+                    "W7jJC": {
+                      "enabled": false
+                    },
+                    "DzBhS": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "bFh9Y",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "gwEwe",
+                      "type": "ref",
+                      "ref": "K1uSh8",
+                      "name": "Settings Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "ZCVKQ": {
+                          "fill": "$frame"
+                        },
+                        "V1zs7E": {
+                          "fill": "$raised"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "WRr0C",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "layout": "vertical",
+                      "padding": [
+                        "$space-section",
+                        0
+                      ],
+                      "alignItems": "center",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "PBoYl",
+                          "name": "Page Column",
+                          "width": 800,
+                          "layout": "vertical",
+                          "gap": "$space-xl",
+                          "children": [
+                            {
+                              "id": "KSPFY",
+                              "type": "ref",
+                              "ref": "Q2X8mD",
+                              "name": "Page Heading",
+                              "width": "fill_container",
+                              "descendants": {
+                                "RLhgv": {
+                                  "content": "ferry-times"
+                                },
+                                "K1fJWB": {
+                                  "content": "E:\\code\\ferry-times"
+                                },
+                                "GogO6": {
+                                  "enabled": false
+                                }
+                              }
+                            },
+                            {
+                              "type": "frame",
+                              "id": "QZAl5",
+                              "name": "Trusted folders Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "Q4cPp",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Trusted folders Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Trusted folders"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "yr5tL",
+                                  "name": "Folders Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "WcTYI",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "E:\\code\\ferry-data Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "Z0TLrJ": {
+                                          "content": "E:\\code\\ferry-data"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "x"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "ajEI8",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "E:\\shared\\timetables Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "Z0TLrJ": {
+                                          "content": "E:\\shared\\customers\\northwind-ferries\\timetables\\winter-2026\\checked-by-hand"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "x"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "k8KPB",
+                                  "name": "Folders Note",
+                                  "width": "fill_container",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-caption",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "Agents treat these like the project folder: the mode decides what asks first. Anything outside asks, except in Autopilot.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "t22v52",
+                              "name": "Secrets Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "fmh5T",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "Secrets Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "Secrets"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": true
+                                    },
+                                    "G8ZfLZ/Lfd5y": {
+                                      "content": "Add secret"
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "z6ouP",
+                                  "name": "Secrets Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "padding": "$space-xs",
+                                  "children": [
+                                    {
+                                      "id": "Lkdss",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "GITHUB_TOKEN Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "key-round"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "GITHUB_TOKEN",
+                                          "fontSize": "$size-code",
+                                          "fontFamily": "$font-code",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· publishes releases"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "used 5 min ago"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "YVrZn",
+                                      "type": "ref",
+                                      "ref": "MFwrd",
+                                      "name": "FERRY_API_KEY Row",
+                                      "width": "fill_container",
+                                      "height": 36,
+                                      "cornerRadius": "$radius-lg",
+                                      "descendants": {
+                                        "K3TEhL": {
+                                          "icon": "key-round"
+                                        },
+                                        "Z0TLrJ": {
+                                          "content": "FERRY_API_KEY",
+                                          "fontSize": "$size-code",
+                                          "fontFamily": "$font-code",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "Qx5cF": {
+                                          "enabled": true,
+                                          "content": "· timetables of the harbours, in every project"
+                                        },
+                                        "bp4ui": {
+                                          "enabled": true,
+                                          "content": "never used"
+                                        },
+                                        "TmPjI": {
+                                          "enabled": true,
+                                          "width": 14,
+                                          "height": 14,
+                                          "icon": "ellipsis"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "iupGT",
+                                  "name": "Secrets Note",
+                                  "width": "fill_container",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-caption",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "Agents see the name and what it is for. simpleharness gives the value only to a command that names it, and blacks it out in what comes back. Such a command could still send it somewhere, so the first use in a chat asks, in Autopilot too.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "bTdBr",
+                              "name": "New chats in this project Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "mRwmP",
+                                  "type": "ref",
+                                  "ref": "lI8qU",
+                                  "name": "New chats in this project Heading",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "d15lTV": {
+                                      "content": "New chats in this project"
+                                    },
+                                    "G8ZfLZ": {
+                                      "enabled": false
+                                    }
+                                  }
+                                },
+                                {
+                                  "type": "frame",
+                                  "id": "l63Ae",
+                                  "name": "Project Chats Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "a6e7Y",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Start With Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Now Claude Code, Work"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Same as General"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "wYOdT",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Mode Row",
+                                      "width": "fill_container",
+                                      "stroke": "$line",
+                                      "strokeWidth": {
+                                        "top": 1
+                                      },
+                                      "strokeAlignment": "inner",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Mode"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "content": "Now Workspace write"
+                                        },
+                                        "MTGop/WhATw": {
+                                          "content": "Same as General"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "zxrqq",
+                              "name": "Remove Section",
+                              "width": "fill_container",
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "LidS8",
+                                  "name": "Remove Card",
+                                  "width": "fill_container",
+                                  "fill": "$raised",
+                                  "cornerRadius": "$radius-xl",
+                                  "layout": "vertical",
+                                  "children": [
+                                    {
+                                      "id": "QMYIV",
+                                      "type": "ref",
+                                      "ref": "v0ENv1",
+                                      "name": "Remove Row",
+                                      "width": "fill_container",
+                                      "descendants": {
+                                        "h3KqLy": {
+                                          "content": "Remove from the list"
+                                        },
+                                        "pzVEJ": {
+                                          "enabled": true,
+                                          "width": "fill_container",
+                                          "content": "The folder and its files stay. Its chats are back when you add it again."
+                                        },
+                                        "MTGop": {
+                                          "enabled": false
+                                        },
+                                        "aLNkQ": {
+                                          "enabled": true
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "QgqYt",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "r0UyM",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Add secret"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "A9Ihw",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "id": "bP2zj",
+                          "type": "ref",
+                          "ref": "JmwnO",
+                          "name": "Name Field",
+                          "width": "fill_container",
+                          "descendants": {
+                            "QwFot": {
+                              "content": "Name"
+                            },
+                            "jRYny/Tq4qn": {
+                              "content": "GITHUB_TOKEN",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular"
+                            },
+                            "L9BIa": {
+                              "enabled": true,
+                              "content": "The command finds it in the environment variable of this name."
+                            }
+                          }
+                        },
+                        {
+                          "id": "v6dMF",
+                          "type": "ref",
+                          "ref": "JmwnO",
+                          "name": "Value Field",
+                          "width": "fill_container",
+                          "descendants": {
+                            "QwFot": {
+                              "content": "Value"
+                            },
+                            "jRYny/Tq4qn": {
+                              "content": "••••••••••••••••••••••••••••••",
+                              "fontFamily": "$font-code",
+                              "fontSize": "$size-code",
+                              "fontWeight": "$weight-regular"
+                            },
+                            "L9BIa": {
+                              "enabled": true,
+                              "content": "It is never shown again, only replaced."
+                            }
+                          }
+                        },
+                        {
+                          "id": "VLU8R",
+                          "type": "ref",
+                          "ref": "JmwnO",
+                          "name": "What For Field",
+                          "width": "fill_container",
+                          "descendants": {
+                            "QwFot": {
+                              "content": "What it is for"
+                            },
+                            "jRYny/Tq4qn": {
+                              "content": "publishes releases"
+                            },
+                            "L9BIa": {
+                              "enabled": true,
+                              "content": "Agents read this to know when to use it."
+                            }
+                          }
+                        },
+                        {
+                          "type": "frame",
+                          "id": "w0665",
+                          "name": "Where Field",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "yE51i",
+                              "name": "Where Label",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-medium",
+                              "content": "Where it can be used"
+                            },
+                            {
+                              "id": "BczwO",
+                              "type": "ref",
+                              "ref": "aLBSI",
+                              "name": "Where Segments",
+                              "width": "fill_container",
+                              "descendants": {
+                                "O9jHbk": {
+                                  "content": "In ferry-times"
+                                },
+                                "E76bW": {
+                                  "content": "In every project"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Add secret"
+                    }
+                  }
                 }
               ]
             }

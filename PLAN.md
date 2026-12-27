@@ -906,6 +906,22 @@ and its helpers is on the page `Worktrees and Helpers`.
 - A click on a held file says who has it, since when and why, and lets you release it. The chat that held it is told, and each one
   that was refused the file goes on; the question names them. Archiving or deleting a chat releases all that it holds.
 
+**Secrets for commands**, decided by the user on 2026-12-28. Drawn as `Settings Project Secrets`, `Add Secret` and
+`Approval With a Secret`.
+
+- A secret has a name, such as `GITHUB_TOKEN`, a value, a few words on what it is for, and belongs to one project or to every project.
+  The value is kept in Windows Credential Manager, or in the Keychain on a Mac, is never shown again and can only be replaced.
+- Agents see the names and what they are for, never a value. `run_command` and `start_program` name the secrets that a command needs,
+  and the runner puts them into the environment of that command alone, under their names.
+- A value that turns up in what comes back is blacked out for the agent, the chat, the log and everything that is saved. That is no
+  lock: a command that has a secret could change it or send it away. So the first use of each secret in a chat asks, in Autopilot
+  too, and the question names it. "Allow in this chat" holds for this secret, not for others.
+- A secret of the project goes before one of the same name for every project.
+- A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
+  a program with `project.run(program, args, { secrets: ["GITHUB_TOKEN"] })`. It never gets the value itself. The question before its first run
+  names them. A command that belongs to no project gets the secret of the project in which it runs, and asks once in each project.
+- If a secret is not there, "Add secret" opens with its name in it; the command goes on once it is saved, and ends if one closes that.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
