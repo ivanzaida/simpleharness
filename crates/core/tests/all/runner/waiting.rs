@@ -383,6 +383,39 @@ fn runner_refuses_a_model_that_would_leave_no_room_to_take_the_message_out() {
 }
 
 #[test]
+fn runner_keeps_the_agents_default_while_a_message_waits() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "One").await;
+    let mut next = say(chat, &account, "Two");
+    let Ask::Say { with: by, .. } = &mut next else {
+      unreachable!()
+    };
+    *by = with(&account).fixed();
+    one.done(next).await;
+    one
+      .change(Change::AccountModel {
+        account: account.clone(),
+        model: Some("another".into()),
+        effort: Some("high".into()),
+      })
+      .await;
+    let settings = Screen::following(near).await.settings.unwrap();
+    assert_eq!(settings.general.last, Some(with(&account)));
+    desk.ends(2);
+    one.until_ended(chat, 2).await;
+    let choices = one.open[&chat].entries.iter().filter_map(|entry| match &entry.what {
+      What::Begun(by) => Some((by.model.as_deref(), by.effort.as_deref())),
+      _ => None,
+    });
+    assert_eq!(choices.collect::<Vec<_>>(), [(Some("scripted"), None), (None, None)]);
+  });
+}
+
+#[test]
 fn runner_counts_the_encoded_model_and_effort_inherited_from_the_account() {
   let desk = Desk::new();
   near(Arc::new(Seats(desk.clone())), async |near| {

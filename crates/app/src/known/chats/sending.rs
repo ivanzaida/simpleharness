@@ -22,8 +22,16 @@ use crate::known::connection::{No, another, asking};
 use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
+fn recipient(chat: &OpenChat) -> Option<With> {
+  let mut with = chat.goes_with()?;
+  if with.model.is_none() {
+    with.model = Known(chat.known.upgrade()?).agent_default(&with.account);
+  }
+  Some(with)
+}
+
 pub fn waits(chat: &OpenChat, when: Option<When>, steer: bool) -> bool {
-  let (Some(known), Some(with)) = (chat.known.upgrade(), chat.goes_with()) else {
+  let (Some(known), Some(with)) = (chat.known.upgrade(), recipient(chat)) else {
     return false;
   };
   {
@@ -57,7 +65,7 @@ pub fn send(chat: &OpenChat) {
   let (page, with) = match waiting {
     Some(sent) => sent,
     None => {
-      let Some(with) = chat.goes_with() else { return };
+      let Some(with) = recipient(chat) else { return };
       (known.0.places.now().get_untracked(), with)
     }
   };
@@ -140,7 +148,7 @@ impl Sending {
 
   async fn go(mut self, message: Message, with: With) {
     let command = message.command.clone();
-    let said = self.say(message, with.clone()).await;
+    let said = self.say(message, with.clone().fixed()).await;
     let Ok(known) = self.known() else {
       return;
     };
@@ -190,7 +198,13 @@ impl Sending {
   }
 
   async fn say(&mut self, message: Message, with: With) -> Result<(), NotTaken> {
-    if self.known()?.settings().get_untracked().account(&with.account).is_none() {
+    if self
+      .known()?
+      .settings()
+      .get_untracked()
+      .account(&with.account)
+      .is_none()
+    {
       return Err(Some(No::Refused(Refusal {
         kind: FailureKind::Other,
         told: told!("account.gone_take_another"),
@@ -411,7 +425,7 @@ pub fn try_again(chat: &OpenChat) {
   let (Some(known), Some(id), Some(with)) = (
     chat.known.upgrade().map(Known),
     chat.number.get_untracked(),
-    chat.goes_with(),
+    recipient(chat),
   ) else {
     return;
   };
@@ -428,7 +442,7 @@ pub fn try_again(chat: &OpenChat) {
         &known,
         Ask::TryAgain {
           chat: id,
-          with: with.clone(),
+          with: with.clone().fixed(),
         },
       );
       drop(known);

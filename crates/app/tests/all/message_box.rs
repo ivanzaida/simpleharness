@@ -813,7 +813,10 @@ fn message_box_keeps_the_recipient_at_send_while_reading_pictures() {
     let mut screen = new_chat(&stage);
     screen.write(LOST);
     let picture = scene::attached();
-    let read = Read { pictures: vec![picture.clone()], ..Read::default() };
+    let read = Read {
+      pictures: vec![picture.clone()],
+      ..Read::default()
+    };
     let reads = reads_slowly(&screen, 1, read);
     screen.settle();
     screen.key("Enter");

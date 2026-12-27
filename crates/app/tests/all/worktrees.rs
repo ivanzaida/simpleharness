@@ -236,7 +236,9 @@ fn worktrees_keep_the_first_recipient_while_the_folder_is_being_made() {
   chooses(&mut screen, "in-worktree");
   sends(&mut screen, TEXT);
   let id = is_being_made(&mut screen);
-  screen.until("the first message waits", |screen| shown(screen).waiting.get().len() == 1);
+  screen.until("the first message waits", |screen| {
+    shown(screen).waiting.get().len() == 1
+  });
   assert!(shown(&screen).answers.get().is_none());
   let mut other = Screen::on(&stage);
   other.open(id);
@@ -249,7 +251,19 @@ fn worktrees_keep_the_first_recipient_while_the_folder_is_being_made() {
   });
   for window in [&mut screen, &mut other] {
     window.settle();
-    assert_eq!(window.desk.known.settings().get().general.last.as_ref().unwrap().account, CODEX);
+    assert_eq!(
+      window
+        .desk
+        .known
+        .settings()
+        .get()
+        .general
+        .last
+        .as_ref()
+        .unwrap()
+        .account,
+      CODEX
+    );
     assert_eq!(shown(window).goes_with().as_ref(), Some(&first));
   }
   sends(&mut screen, "And say why.");

@@ -332,7 +332,11 @@ impl Keeper {
     }
 
     // An unknown project mode inherits a stricter General. Keep its original value on disk.
-    let new = if old.general.mode == new.general.mode { new } else { rows.settings() };
+    let new = if old.general.mode == new.general.mode {
+      new
+    } else {
+      rows.settings()
+    };
     self.rows = rows;
     self.said.send_replace(Arc::new(new));
     self.clear().await;

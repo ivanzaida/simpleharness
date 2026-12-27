@@ -344,7 +344,8 @@ impl Room {
         account: by.account,
         model: by.model,
         effort: by.effort,
-      };
+      }
+      .fixed();
       let ready = async {
         can_begin.map_err(of_chat)?;
         self.can_be_used(&message).await?;
