@@ -198,10 +198,17 @@ impl Copied {
 
   fn put_into(&self, change: &Transaction, old: ChatId, new: ChatId) -> rusqlite::Result<()> {
     let (from, to) = (sql(old), sql(new));
-    let entries = "INSERT INTO chat_entries
-                   SELECT ?1, number, entry FROM chat_entries
-                   WHERE chat = ?2 AND number < ?3 AND number NOT IN (SELECT value FROM json_each(?4))";
-    change.execute(entries, params![to, from, sql(self.before), json(&self.sessions)?])?;
+    // SQLite stages a copy within one table. Copy between sessions so it need not stage the whole chat at once.
+    let mut entries = change.prepare(
+      "INSERT INTO chat_entries
+       SELECT ?1, number, entry FROM chat_entries
+       WHERE chat = ?2 AND number > ?3 AND number < ?4",
+    )?;
+    let mut after = 0;
+    for before in self.sessions.iter().copied().chain([self.before]) {
+      entries.execute([to, from, sql(after), sql(before)])?;
+      after = before;
+    }
     let pictures = "INSERT INTO chat_pictures
                     SELECT ?1, name, media_type, bytes FROM chat_pictures
                     WHERE chat = ?2 AND name IN (SELECT value FROM json_each(?3))";
