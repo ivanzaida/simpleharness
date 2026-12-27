@@ -633,7 +633,7 @@ async fn codex_that_is_missing_or_old_says_so() {
     let (_, end) = played(&fake).await;
     assert_eq!(
       failure(end),
-      expected.replace("{path}", &fake.file("codex.cmd").display().to_string())
+      expected.replace("{{path}}", &fake.file("codex.cmd").display().to_string())
     );
     assert_eq!(fake.arguments(), None, "it was started all the same");
   }

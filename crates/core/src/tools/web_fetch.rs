@@ -220,12 +220,12 @@ enum Fetched {
 }
 
 async fn fetch(browser: &Browser, url: &Url) -> Result<Fetched, String> {
-  if let Some(socket) = browser
+  if let Some(sockets) = browser
     .without_browser(url)
     .await
     .map_err(|error| not_there(url, &error))?
   {
-    return tokio::time::timeout(Duration::from_secs(30), plain::fetch(url, socket))
+    return tokio::time::timeout(Duration::from_secs(30), plain::fetch(url, &sockets))
       .await
       .map_err(|_| format!("{} took too long to answer. Try again later.", short(url)))?;
   }

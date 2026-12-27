@@ -7,13 +7,13 @@ use url::Url;
 use super::{Fetched, LARGEST_FILE, Read, fault, is_text, markdown, not_there, picture, picture_at, short};
 use crate::browser::{PageError, is_same_site};
 
-pub(super) async fn fetch(url: &Url, socket: SocketAddr) -> Result<Fetched, String> {
+pub(super) async fn fetch(url: &Url, sockets: &[SocketAddr]) -> Result<Fetched, String> {
   let host = url.host_str().expect("an HTTP address has a host");
-  // Pin the address checked by the browser gate, including through an upgrade to HTTPS.
+  // Pin the addresses checked by the browser gate, including through an upgrade to HTTPS.
   let client = Client::builder()
     .no_proxy()
     .redirect(redirect::Policy::none())
-    .resolve(host, SocketAddr::new(socket.ip(), 0))
+    .resolve_to_addrs(host, sockets)
     .build()
     .map_err(|_| "The web client could not be prepared.")?;
   let mut at = url.clone();
@@ -22,9 +22,13 @@ pub(super) async fn fetch(url: &Url, socket: SocketAddr) -> Result<Fetched, Stri
       if error.is_timeout() {
         return format!("{} took too long to answer.", short(&at));
       }
+      let why = crate::reach::why("web_fetch", &error.without_url());
+      if why.key == "connection.offline" {
+        return why.whole().sentence;
+      }
       format!(
-        "Could not reach {host}. Check the address and the internet connection, then try again. {}",
-        error.without_url()
+        "Could not reach {host}. {} Check the address and the internet connection, then try again.",
+        why.whole().sentence
       )
     })?;
     let status = response.status();

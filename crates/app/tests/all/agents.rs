@@ -1444,8 +1444,8 @@ fn agents_of_the_first_page_are_in_the_middle_and_scroll_in_a_low_window() {
   let (button, card) = (screen.bounds("first-project"), screen.bounds("agent-Claude Code"));
   assert_eq!(button.x + button.width / 2.0, 500.0);
   assert_eq!((card.x, card.width), (220.0, 560.0));
-  let (above, last) = (button.y - 102.0, screen.bounds("agent-DeepSeek"));
-  let below = 800.0 - 40.0 - (last.y + last.height + 4.0);
+  let (above, last) = (button.y - 102.0, screen.bounds("first-agent-note"));
+  let below = 800.0 - 40.0 - (last.y + last.height);
   assert!((above - below).abs() <= 1.0, "{above} above and {below} below");
 
   screen.resize(360, 260);

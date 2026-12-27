@@ -593,7 +593,7 @@ impl Agent for Watched {
   }
 
   fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(async {
+    Box::pin(async move {
       // A program that asks can write a renewed token of the old account over the new sign-in.
       let quiet = self.list.quiet(&self.account).await;
       self.agent.sign_in_with(method).await?;

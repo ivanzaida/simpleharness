@@ -67,6 +67,7 @@ fn converter(keep: Keep) -> HtmlToMarkdown {
         }
       },
     )
+    .skip_tags(vec!["head", "script", "style", "template", "noscript"])
     .add_handler(vec!["a"], link)
     .add_handler(vec!["img"], picture)
     .build()

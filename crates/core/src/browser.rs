@@ -182,7 +182,7 @@ impl Browser {
     self.minding.wait().await;
   }
 
-  pub(crate) async fn without_browser(&self, address: &Url) -> Result<Option<std::net::SocketAddr>, PageError> {
+  pub(crate) async fn without_browser(&self, address: &Url) -> Result<Option<Vec<std::net::SocketAddr>>, PageError> {
     if self
       .options
       .program
@@ -193,9 +193,17 @@ impl Browser {
       return Ok(None);
     }
     let net = self.options.net.as_deref();
-    let (_, ip) = page::route(address, net).await?;
-    let socket = std::net::SocketAddr::new(ip, address.port_or_known_default().unwrap_or(80));
-    Ok(Some(net.map_or(socket, |net| net.reach(socket))))
+    let (_, addresses) = page::route(address, net).await?;
+    let port = address.port_or_known_default().unwrap_or(80);
+    let sockets = addresses.into_iter().map(|ip| {
+      let socket = std::net::SocketAddr::new(ip, port);
+      let mut target = net.map_or(socket, |net| net.reach(socket));
+      if target.port() == port {
+        target.set_port(0);
+      }
+      target
+    });
+    Ok(Some(sockets.collect()))
   }
 
   /// The page may go to other addresses of its host, and to no other host.

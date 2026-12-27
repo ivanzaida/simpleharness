@@ -435,6 +435,7 @@
     "you_refused": "You refused the sign-in to Codex."
   },
   "connection": {
+    "offline": "no connection to the internet",
     "nobody_answers": "nobody answers there",
     "unknown_name": "its name is not known. Check the address, and whether this computer is on the internet",
     "took_too_long": "it took too long to answer",

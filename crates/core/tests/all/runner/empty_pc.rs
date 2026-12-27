@@ -10,8 +10,9 @@ use simpleharness_link::turn::FailureKind;
 use simpleharness_link::worktree::{Obstacle, Worktrees};
 
 use super::{means, near::near_in, project, screen::Screen};
-use crate::support::model::Say;
+use crate::support::model::{Model, Say};
 use crate::web::Site;
+use simpleharness_link::settings::{Change, Typed};
 
 #[test]
 fn empty_pc_runner_starts_without_each_program_or_network() {
@@ -50,7 +51,7 @@ fn isolated() {
   setup.home = Some(home.clone());
   setup.searchers = None;
   near_in(&home, setup, async |near| {
-    let screen = Screen::following(near).await;
+    let mut screen = Screen::following(near).await;
     match missing.as_str() {
       "claude-code" | "codex" => {
         let ask = || Ask::Standing(missing.clone());
@@ -111,15 +112,34 @@ echo Logged in using ChatGPT 1>&2
         );
       }
       "network" => {
-        let id = screen.add_account("Local", "http://127.0.0.1:1/v1").await;
-        let error = screen.refused(Ask::Standing(id)).await;
+        let account = screen.add_account("Local", "http://127.0.0.1:1/v1").await;
+        let error = screen.refused(Ask::Standing(account.clone())).await;
         assert!(error.told.sentence.contains("cannot be reached"), "{error:?}");
-        let (mut screen, _model, account, project) = near.set_up([Say::text("Back online")]).await;
+        let model = Model::start([Say::text("Back online")]).await;
+        screen
+          .change(Change::Api {
+            name: "Scripted".into(),
+            address: model.url.parse().unwrap(),
+            images: false,
+          })
+          .await;
+        screen
+          .change(Change::AccountKey {
+            account: account.clone(),
+            key: Some(Typed::new("test-key")),
+          })
+          .await;
+        assert!(matches!(
+          screen.ask(Ask::Standing(account.clone())).await,
+          Ok(Reply::Standing(_))
+        ));
+        let project = screen.add_project(&project(&home)).await;
         let chat = screen.begin(&project, Some(Mode::Read)).await;
         screen.open(chat).await;
         screen.say(chat, &account, "Hello").await;
         screen.until_ended(chat, 1).await;
         assert_eq!(screen.open[&chat].text(), "Back online");
+        assert_eq!(model.asked()[0].headers["authorization"], "Bearer test-key");
       }
       _ => unreachable!(),
     }

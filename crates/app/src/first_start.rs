@@ -130,7 +130,7 @@ impl Component for YourAgents {
     });
     let words = Words::of(ctx);
     section(&words.t("agents.first_start.agents"), None, first_start_card(lines))
-      .child(note(&words.t("agents.first_start.one")))
+      .child(note(&words.t("agents.first_start.one")).id("first-agent-note"))
   }
 }
 

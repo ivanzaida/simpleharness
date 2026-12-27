@@ -293,7 +293,7 @@ impl Agent for Watched {
   }
 
   fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(async {
+    Box::pin(async move {
       self.agent.sign_in_with(method).await?;
       // Nobody says whether it is the same person as before. If it is, the next turn meets the limit again.
       self.list.renew(&self.account);

@@ -1471,6 +1471,8 @@ fn ends_wait_dimmed_without_a_runner() {
       screen.awaits_id("agent-instructions");
       screen.click("agent-instructions");
       assert_eq!(stage.shown().len(), 1, "a page needs no runner");
+      screen.key("Esc");
+      screen.settle();
     }
     assert_eq!(tries(&stage), []);
 

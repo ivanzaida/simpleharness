@@ -151,12 +151,13 @@ pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, Pag
   Ok(route(address, net).await?.0)
 }
 
-pub(super) async fn route(address: &Url, net: Option<&dyn Net>) -> Result<(Way, IpAddr), PageError> {
+pub(super) async fn route(address: &Url, net: Option<&dyn Net>) -> Result<(Way, Vec<IpAddr>), PageError> {
   let host = address.host_str().unwrap_or_default().to_owned();
   let port = address.port_or_known_default().unwrap_or(80);
   match gate::way(&host, port, net).await {
     // Allowed with `https`: the certificate proves that what answers belongs to the name.
-    Ok((way, ip)) if way.zone() < Zone::World && address.scheme() == "http" && gate::anybodys(&host) => {
+    Ok((way, addresses)) if way.zone() < Zone::World && address.scheme() == "http" && gate::anybodys(&host) => {
+      let ip = addresses[0];
       let address = match (ip, address.port()) {
         (_, Some(port)) => std::net::SocketAddr::new(ip, port).to_string(),
         (IpAddr::V6(ip), None) => format!("[{ip}]"),

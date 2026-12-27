@@ -226,6 +226,21 @@ async fn web_fetch_refuses_an_address_before_it_starts_a_browser() {
 }
 
 #[tokio::test]
+async fn empty_pc_web_keeps_the_gate_on_a_plain_page() {
+  let site = Site::of(&[("/", "Ferries")]).await;
+  let far = FarAway::at(&site);
+  let web = Web::with(Duration::from_secs(60), |options| {
+    options.program = Some(std::path::PathBuf::from("missing-browser.exe"));
+    options.net = Some(far.clone());
+  });
+  refused(web.fetch("http://near.example/").await, "local network");
+  assert!(site.asked().is_empty());
+  assert_eq!(web.text("http://far.example/").await, "Ferries");
+  assert_eq!(site.asked(), ["/"]);
+  assert_eq!(*far.found.lock().unwrap(), ["near.example", "far.example"]);
+}
+
+#[tokio::test]
 async fn empty_pc_web_reads_without_a_browser() {
   let nowhere = tempfile::tempdir().unwrap().path().join("msedge.exe");
   let web = Web::with(Duration::from_secs(60), |options| options.program = Some(nowhere));
