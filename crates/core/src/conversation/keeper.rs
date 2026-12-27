@@ -344,6 +344,7 @@ impl Keeper {
     match self.shared.go_back(back.before, instead, back.with).await {
       Err(error) => _ = back.done.send(Err(error)),
       Ok(went_back) => {
+        self.refresh.notify_one();
         (back.forget)(&went_back.helpers);
         let _ = back.done.send(Ok((went_back.message, went_back.stay_after_all)));
         if let (Some(begun), Some(by)) = (went_back.begun, by) {

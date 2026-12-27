@@ -300,7 +300,7 @@ impl Files {
       && let Some(other) = self.position(|file| file.is_at(&was.full))
     {
       let file = &mut self.0[other];
-      let disk = file.disk.take();
+      let disk = file.disk.take().and_then(disk::Seen::beside_another_first);
       let (is, by, keys) = (file.is.take(), mem::replace(&mut file.who, who.clone()), file.keys);
       let file = &mut self.0[at];
       file.disk = disk;
