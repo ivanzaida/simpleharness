@@ -480,6 +480,7 @@ impl Keeper {
       turn: given.begun,
     };
     self.shared.end_compacting(compacted, session);
+    self.refresh.notify_one();
   }
 
   async fn hear(&mut self, event: Option<Event>) {

@@ -257,6 +257,13 @@ impl Chats {
     self.list.watch().await
   }
 
+  pub(crate) fn refresh_open_changes(&self, ids: &[ChatId]) {
+    let open = self.chats();
+    for chat in ids.iter().filter_map(|id| open.get(id)) {
+      chat.refresh_changes();
+    }
+  }
+
   pub async fn chat(&self, id: ChatId) -> Result<Arc<Chat>, ChatError> {
     let open = self.chats().get(&id).cloned();
     let chat = match open {

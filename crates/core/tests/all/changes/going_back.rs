@@ -575,7 +575,16 @@ async fn going_back_takes_out_of_the_list_what_a_person_has_undone_whatever_else
     fs::remove_file(runner.path("new.rs")).unwrap();
     let left = runner.disk();
 
-    let stay = [("~b.rs +1 -1", "b.rs stays: ChangedSince")];
+    room.chat.refresh_changes();
+    in_time(until(|| {
+      room
+        .files()
+        .iter()
+        .all(|file| file.path != "new.rs" && file.lines.is_none())
+    }))
+    .await;
+
+    let stay = [("~b.rs", "b.rs stays: ChangedSince")];
     let (listed, stays): (Vec<_>, Vec<_>) = stay.into_iter().filter(|_| another_stays).unzip();
     let goes = async |before: u64| {
       assert_eq!(told(&room.would(before, runner.reach()).await), stays);

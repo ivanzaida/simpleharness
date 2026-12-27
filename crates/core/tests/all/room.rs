@@ -376,6 +376,14 @@ fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
     assert!(all.contains(part), "{part} is missing: {all}");
   };
   says("run_command", "`mcp__harness__task_output` reads what they print.");
+  says("run_command", "Rename, move or delete with `mcp__harness__apply_patch`");
+  says(
+    "apply_patch",
+    "rename or move (`*** Move to`) and delete (`*** Delete File`)",
+  );
+  for tool in ["apply_patch", "run_command"] {
+    says(tool, "Remove-Item, del, rm");
+  }
   says("call_tool", "that `mcp__harness__find_tools` has given you");
   // Such a tool is not offered. It is called by this name, through the other one.
   says("find_tools", "with `mcp__harness__call_tool`");

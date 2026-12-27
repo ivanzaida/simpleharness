@@ -45,7 +45,7 @@ that it prints as well, or of nothing.
 started with `run_in_background` can be typed into, with `send_to_task`.
 - The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
 waits until `send_to_task` closes it.
-- Use file tools to read, search or change files. Rename, move or delete with apply_patch. Avoid Remove-Item, del, rm \
+- Use file tools to read, search or change files. Rename, move or delete with `apply_patch`. Never use Remove-Item, del, rm \
 and mv. Builds, git and formatters are fine.",
 ];
 const TASK_OUTPUT: &str = "\

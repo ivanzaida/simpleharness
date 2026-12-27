@@ -921,11 +921,10 @@ impl Shared {
     loop {
       let Some(file) = looked.find(path) else { return Ok(None) };
       let wanted = file.texts();
-      let count = wanted.iter().collect::<HashSet<_>>().len();
       let texts = self.texts(wanted).await?;
-      // The next change may have been saved in the meantime, and the text removed with it.
+      // The file may have changed or disappeared while its texts were being read.
       let now = files()?;
-      if texts.len() == count || Arc::ptr_eq(&looked, &now) {
+      if Arc::ptr_eq(&looked, &now) || now.find(path) == Some(file) {
         return Ok(Some(file.compared(&texts)));
       }
       looked = now;
