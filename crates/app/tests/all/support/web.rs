@@ -369,6 +369,7 @@ impl Page for PlayedPage {
           lock(&asked).push(format!("key {}", event.key));
         }
       })
+      .child(Text::new(&says).color(Color::new(28, 28, 26, 255)))
       .with_children((2..=STOPS).map(|number| {
         let stop = self.stop.clone();
         Column::new()
@@ -376,7 +377,6 @@ impl Page for PlayedPage {
           .tab_index(0)
           .on_focus(move || stop.store(number, Ordering::Relaxed))
       }))
-      .child(Text::new(&says).color(Color::new(28, 28, 26, 255)))
       .into()
   }
 }
