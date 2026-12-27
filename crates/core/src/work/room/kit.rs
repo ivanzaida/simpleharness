@@ -25,7 +25,7 @@ use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Reach};
-use crate::helpers::models::Choices;
+use crate::helpers::models::{Named, public_name};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
 use crate::instructions::{self, About, Worktree as InWorktree};
@@ -370,10 +370,21 @@ impl Staff for Kit {
     names
   }
 
-  fn known_models(&self, agent: &str) -> Option<Choices> {
-    let settings = self.settings();
-    let account = settings.accounts.iter().find(|own| own.agent.name() == agent)?;
-    self.parts.models.get(account)
+  fn accounts(&self, agent: &str) -> Vec<Named> {
+    self
+      .settings()
+      .accounts
+      .iter()
+      .filter(|own| own.agent.name() == agent)
+      .map(|own| Named {
+        name: public_name(&own.name),
+        choices: self.parts.models.get(own),
+      })
+      .collect()
+  }
+
+  fn at_limit(&self, seat: &Seat) -> bool {
+    self.parts.limits.met_by(&seat.account, seat.model.as_deref()).is_some()
   }
 
   fn roles(&self) -> Vec<(String, String)> {
@@ -388,14 +399,26 @@ impl Staff for Kit {
     roles.read(name, &known.collect::<Vec<_>>())
   }
 
-  fn seat<'a>(&'a self, agent: &'a str, with: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
+  fn seat<'a>(
+    &'a self,
+    agent: &'a str,
+    name: Option<&'a str>,
+    with: Option<&'a With>,
+  ) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       let settings = self.settings();
       let mut own = settings.accounts.iter().filter(|account| account.agent.name() == agent);
-      let wanted = with.and_then(|with| own.clone().find(|account| account.id == with.account));
-      let account = wanted
-        .or_else(|| own.next())
-        .ok_or_else(|| told!("helper.no_account", agent))?;
+      let first = own.clone().next().ok_or_else(|| told!("helper.no_account", agent))?;
+      let several = own.clone().nth(1).is_some();
+      let account = match (name, with) {
+        (Some(name), _) => own
+          .find(|own| own.name == name)
+          .ok_or_else(|| told!("helper.unknown_account", agent, name))?,
+        (None, Some(last)) => own
+          .find(|own| own.id == last.account)
+          .ok_or_else(|| told!("account.gone"))?,
+        (None, None) => first,
+      };
       let listing = self.parts.models.for_account(account);
       let agent = self.agent(&account.id).await;
       let agent = agent.map_err(|error| of_settings(error).told)?;
@@ -406,6 +429,7 @@ impl Staff for Kit {
       };
       let begun = begun(&settings, &with).map_err(|refusal| refusal.told)?;
       Ok(Seat {
+        account_name: several.then(|| public_name(&account.name)),
         listing: Some(listing),
         agent,
         account: begun.account,

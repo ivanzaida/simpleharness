@@ -19,7 +19,7 @@ use crate::worktrees::of_helpers::forget_helpers;
 pub struct Forgotten {
   pub gone: Vec<u32>,
   pub still_there: Vec<u32>,
-  pub(crate) last: BTreeMap<u32, Begun>,
+  pub(crate) last: BTreeMap<u32, (Begun, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -269,7 +269,7 @@ impl Gone {
 
 #[derive(Default)]
 struct Staying {
-  last: Option<Begun>,
+  last: Option<(Begun, Option<String>)>,
   is_open: bool,
   sessions: Vec<(u64, String)>,
 }
@@ -296,13 +296,13 @@ fn staying(
           if let Ok(Entry {
             what:
               What::Helped(Helped {
-                what: HelperNews::Begun { by, .. },
+                what: HelperNews::Begun { by, terms, .. },
                 ..
               }),
             ..
           }) = serde_json::from_str::<Entry>(entry)
           {
-            helper.last = Some(by);
+            helper.last = Some((by, terms.account_name));
           }
         }
         kind::Helped::Ended => helper.is_open = false,

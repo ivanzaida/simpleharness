@@ -59,8 +59,11 @@ pub fn retold(of: &OfHelper) -> String {
   }
 }
 
-pub(super) fn who(by: &simpleharness_link::chat::Begun) -> String {
+pub(super) fn who(by: &simpleharness_link::chat::Begun, account: Option<&str>) -> String {
   let mut name = format!("`{}`", by.agent);
+  if let Some(account) = account {
+    name += &format!(", account `{account}`");
+  }
   if let Some(model) = &by.model {
     name += &format!(", model `{model}`");
   }
@@ -71,7 +74,12 @@ pub(super) fn who(by: &simpleharness_link::chat::Begun) -> String {
 }
 
 fn became(of: &OfHelper) -> String {
-  let who = format!("helper {}, `{}` ({}),", of.helper, of.name, who(&of.by));
+  let who = format!(
+    "helper {}, `{}` ({}),",
+    of.helper,
+    of.name,
+    who(&of.by, of.account_name.as_deref())
+  );
   let time = long(of.worked.unwrap_or_else(|| of.at.saturating_sub(of.begun)));
   match &of.ended {
     Ended::Done => format!("{who} is done after {time}"),
@@ -225,6 +233,7 @@ mod tests {
 
   fn of(ended: Ended) -> OfHelper {
     OfHelper {
+      account_name: None,
       helper: 3,
       name: "winter".into(),
       by: Begun {

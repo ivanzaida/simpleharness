@@ -135,6 +135,7 @@ pub struct Cast(Arc<Mutex<Script>>);
 
 #[derive(Default)]
 struct Script {
+  signed_out: Option<String>,
   models: HashMap<String, Vec<agent::Model>>,
   held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
@@ -148,6 +149,10 @@ struct Player {
 }
 
 impl Cast {
+  pub fn sign_out(&self, account: &str) {
+    self.0.lock().unwrap().signed_out = Some(account.into());
+  }
+
   pub fn hold_next_list(&self, account: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
     let (asks, asked) = oneshot::channel();
     let (release, released) = oneshot::channel();
@@ -196,6 +201,18 @@ impl Agents for Cast {
 }
 
 impl Agent for Player {
+  fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    Box::pin(async {
+      if self.cast.0.lock().unwrap().signed_out.as_ref() == Some(&self.account) {
+        return Err(AgentError::SignedOut {
+          agent: "Codex",
+          command: "codex login",
+        });
+      }
+      Ok(Standing::default())
+    })
+  }
+
   fn models(&self) -> BoxFuture<'_, Result<Vec<agent::Model>, AgentError>> {
     Box::pin(async {
       let held = self.cast.0.lock().unwrap().held.remove(&self.account);

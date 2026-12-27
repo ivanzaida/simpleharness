@@ -1510,6 +1510,7 @@ fn story_a_helper_has_the_same_time_in_the_chat_and_in_its_card() {
   let at = chat.at;
   chat.add(What::Woken(vec![
     simpleharness_link::helper::OfHelper {
+      account_name: None,
       helper: 1,
       name: "docs".into(),
       by: claude(),

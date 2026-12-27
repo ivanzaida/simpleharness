@@ -180,13 +180,21 @@ impl Component for ApprovalRow {
       && let Some(by) = chat
         .who_helps
         .with(|all| all.iter().find(|own| own.number == number).map(|own| own.by.clone()))
-      && let Some(model) = self.desk.known.model_name(&by.account, by.model.as_deref())
     {
-      label = Some(
-        words
-          .helper(name, &simpleharness_ui::words::in_one_line(&model))
-          .to_string(),
-      );
+      let known = &self.desk.known;
+      let mut shown = name.clone();
+      for part in [
+        known.name_beside_others(&by.account),
+        known.model_name(&by.account, by.model.as_deref()),
+      ]
+      .into_iter()
+      .flatten()
+      {
+        shown = words
+          .helper(&shown, &simpleharness_ui::words::in_one_line(&part))
+          .to_string();
+      }
+      label = Some(shown);
     }
     let row = approval::Approval {
       id: "approval".into(),

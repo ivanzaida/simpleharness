@@ -294,9 +294,10 @@ impl Staff for Office {
     vec!["Codex".into()]
   }
 
-  fn seat<'a>(&'a self, _: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
+  fn seat<'a>(&'a self, _: &'a str, _: Option<&'a str>, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async {
       Ok(Seat {
+        account_name: None,
         listing: None,
         agent: self.codex.clone(),
         account: "codex".into(),

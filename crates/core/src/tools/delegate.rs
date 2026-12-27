@@ -18,6 +18,7 @@ const MOST_OF_ROLES: usize = 3000;
 #[serde(deny_unknown_fields)]
 struct Arguments {
   agent: String,
+  account: Option<String>,
   model: Option<String>,
   effort: Option<String>,
   name: Option<String>,
@@ -70,6 +71,7 @@ impl Tool for Delegate {
       "type": "object",
       "properties": {
         "agent": agent,
+        "account": {"type": "string", "description": "Exact settings name when several are listed. Omit for the first on a new task or keep the previous one."},
         "model": {"type": "string", "description": models},
         "effort": {"type": "string", "description": "An effort id for this model. Omit both to keep the previous choice or the account defaults."},
         "name": {
@@ -119,6 +121,7 @@ impl Tool for Delegate {
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let Arguments {
       agent,
+      account,
       model,
       effort,
       name,
@@ -138,6 +141,7 @@ impl Tool for Delegate {
     let wants_worktree = worktree.unwrap_or_else(|| role_file.as_ref().is_some_and(|role| role.wants_worktree));
     let order = Order {
       agent,
+      account,
       model,
       effort,
       name,
@@ -155,7 +159,11 @@ impl Tool for Delegate {
       from: GivenBy::Agent,
     };
     helpers.check(&order)?;
-    for (name, value) in [("model", &order.model), ("effort", &order.effort)] {
+    for (name, value) in [
+      ("account", &order.account),
+      ("model", &order.model),
+      ("effort", &order.effort),
+    ] {
       if value.as_ref().is_some_and(|value| value.trim().is_empty()) {
         return Err(format!("`{name}` is empty. Give an exact id or omit it."));
       }

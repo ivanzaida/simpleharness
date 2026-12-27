@@ -6,11 +6,11 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use crate::tools::log::By;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jiff::ZonedDateTime;
 use serde_json::Value;
-use simpleharness_link::messages::With;
 use simpleharness_link::scripts::{NotNamed, Script};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -222,7 +222,7 @@ impl Desk {
 
 pub struct Door {
   inner: Arc<Inner>,
-  with: Option<With>,
+  with: Option<By>,
 }
 
 struct Inner {
@@ -284,7 +284,8 @@ impl Door {
   pub fn used_by(&self, account: &str) -> Self {
     Self {
       inner: self.inner.clone(),
-      with: Some(With {
+      with: Some(By {
+        name: None,
         account: account.into(),
         model: None,
         effort: None,
@@ -292,7 +293,7 @@ impl Door {
     }
   }
 
-  pub(crate) fn for_helper_turn(&self, with: Option<With>) -> Self {
+  pub(crate) fn for_helper_turn(&self, with: Option<By>) -> Self {
     Self {
       inner: self.inner.clone(),
       with,
@@ -418,7 +419,7 @@ impl Inner {
 
 struct Visit {
   door: Arc<Inner>,
-  with: Option<With>,
+  with: Option<By>,
   who: Who,
   called: String,
   given_up: CancellationToken,

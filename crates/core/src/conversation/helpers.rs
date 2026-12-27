@@ -221,8 +221,10 @@ impl Open {
         told: None,
       };
     };
+    let terms = *terms;
     let told = terms.works_for.map(|to| {
       let of = OfHelper {
+        account_name: terms.account_name,
         helper,
         name,
         by,

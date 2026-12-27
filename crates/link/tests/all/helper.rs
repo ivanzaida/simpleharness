@@ -102,6 +102,7 @@ fn of_helper(ended: Ended) -> OfHelper {
     uncommitted: names(3, &["src/time.rs", "notes.md", "a \u{202e}b.txt"]),
   };
   OfHelper {
+    account_name: None,
     helper: 3,
     name: "winter".into(),
     by: by("Codex"),

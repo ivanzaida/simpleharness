@@ -163,6 +163,7 @@ pub fn became(
     uncommitted: names(files),
   });
   let of = OfHelper {
+    account_name: None,
     helper: number,
     name: order.name.to_owned(),
     by: order.by.clone(),

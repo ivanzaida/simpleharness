@@ -297,6 +297,20 @@ fn whole_asks_questions() {
 }
 
 #[test]
+fn whole_practice_review_shows_the_requested_helper_account() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("work-review");
+    window.awaits_the_end();
+    assert!(window.shows("This is what the review says"));
+    window.reads("helper-1");
+    window.press("helper-1");
+    window.awaits_in("place-of-panes", "Work · Sonnet 5.6");
+  });
+}
+
+#[test]
 fn whole_practice_review_has_the_requested_helper_model() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();

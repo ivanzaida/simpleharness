@@ -116,12 +116,13 @@ impl Staff for Office {
     vec!["Codex".into(), "DeepSeek".into()]
   }
 
-  fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
+  fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a str>, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       if agent != "Codex" {
         return Err(Told::said("its key is missing"));
       }
       Ok(Seat {
+        account_name: None,
         listing: None,
         agent: self.codex.clone(),
         account: "codex".into(),

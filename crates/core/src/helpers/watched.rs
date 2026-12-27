@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::tools::log::By;
 use futures_util::future::BoxFuture;
-use simpleharness_link::messages::With;
 use simpleharness_link::worktree::Names;
 
 use crate::tools::approval::Need;
@@ -17,7 +17,7 @@ pub(super) struct Watched {
   desk: Arc<Desk>,
   door: Door,
   /// A helper that goes on can do so with another one.
-  with: Mutex<Option<With>>,
+  with: Mutex<Option<By>>,
   shelf: Arc<Watching>,
   helper_of: String,
 }
@@ -64,7 +64,7 @@ impl Watched {
     &self.desk
   }
 
-  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, with: With, only_reads: bool) {
+  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, with: By, only_reads: bool) {
     self.door.only_reads(only_reads);
     *self.with.lock().unwrap_or_else(PoisonError::into_inner) = Some(with);
     *self.shelf.shelves.lock().unwrap_or_else(PoisonError::into_inner) = shelves;

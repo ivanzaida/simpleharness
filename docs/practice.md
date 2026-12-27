@@ -52,6 +52,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten |
 | `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
 | `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
+| `work-review` | asks the Work account of Claude Code for a read-only review using Sonnet 5.6 with high effort. Open the helper to see the account and model |
 | `astra` | with the practice Codex installed as described below, asks it for a read-only review using `gpt-6.3-astra` with `high` effort. Open the helper to see GPT-6.3-Astra |
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |

@@ -10,6 +10,7 @@ that does it is a helper. It belongs to the chat, has a name and a number there,
 | Argument | | |
 |---|---|---|
 | `agent` | text | who gets the task: one of the agents you have set up |
+| `account` | text, optional | the exact name in settings, such as `Work`, for this agent |
 | `model` | text, optional | the exact model id of the helper, such as `gpt-6.3-astra` |
 | `effort` | text, optional | the effort for that model, such as `high` |
 | `name` | text, optional | what you see the helper as: a few words for its task, such as `tests`. Without one it is the beginning of the task. If another helper of the chat has it already, a number is added |
@@ -25,13 +26,16 @@ For a review by GPT-6.3-Astra with high effort the agent calls `delegate` with
 It should never start an agent as a command when `delegate` can do the work. That would leave the helper outside the chat's
 approvals, log and Stop.
 
-A new helper uses the first account of its agent and starts with that account's settings. A role's `model` line is still ignored.
-A helper that goes on keeps its model and effort, even after the chat is reopened. A different model keeps the old effort if it takes
+A new helper uses the first account of its agent unless the call names another. Only the call can select an account.
+Project files and roles cannot select one. A role's `model` line is still ignored. The same approvals apply to all accounts.
+For example, `{"agent":"Claude Code","account":"Work","task":"Review the parser."}` uses the account called Work.
+An unavailable account is refused before work starts. The agent can choose another by name.
+A helper that goes on keeps its account, model and effort, even after the chat is reopened. On an account switch it is told its history. A different model keeps the old effort if it takes
 it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.
 An API with no model list takes an exact name. Where the model menu lets you type an effort, the helper takes it as typed too.
 
-The description gives a short list for each agent. For a longer list or one the account has yet to give, call
-`helpers` with `{"models":"Codex"}`. The model id comes first, then its display name if different and the efforts in brackets.
+The description gives a short list for each agent, with account names where there are several. For a longer list or one the account has yet to give, call
+`helpers` with `{"models":"Codex"}` or `{"models":"Claude Code","account":"Work"}`. The model id comes first, then its display name if different and the efforts in brackets.
 
 The agent waits, and the answer is what the helper said last, with its number and any model and effort chosen:
 
@@ -128,6 +132,7 @@ what is in their worktrees. For that git has ten seconds, or three once you pres
 |---|---|---|
 | `stop` | number, optional | the helper to stop |
 | `models` | text, optional | instead of listing or stopping helpers, ask the first account of this agent for model ids and efforts |
+| `account` | text, optional | with `models`, ask this account by name instead |
 | `offset` | number, optional | how many models to skip. When more remain after a page of 32, the answer gives the next offset |
 
 Lists the helpers of the chat with how each of them stands: works, waits for you, waits for a place, is done, was stopped, or has failed and

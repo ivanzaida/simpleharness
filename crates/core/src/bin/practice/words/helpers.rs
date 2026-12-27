@@ -108,8 +108,10 @@ pub async fn look(scene: &mut Scene<'_>) {
   }
 }
 
-pub async fn review(scene: &mut Scene<'_>, astra: bool) {
-  let other = if astra {
+pub async fn review(scene: &mut Scene<'_>, word: &str) {
+  let other = if word == "work-review" {
+    "Claude Code"
+  } else if word == "astra" {
     "Codex"
   } else {
     let Some(other) = other(scene).await else { return };
@@ -122,7 +124,11 @@ pub async fn review(scene: &mut Scene<'_>, astra: bool) {
     "edit: review what is there, and say what is wrong with it.",
   );
   order["read_only"] = json!(true);
-  if astra {
+  if word == "work-review" {
+    order["account"] = json!("Work");
+    order["model"] = json!("claude-sonnet-5-6");
+    order["effort"] = json!("high");
+  } else if word == "astra" {
     order["model"] = json!(crate::models::CODEX);
     order["effort"] = json!("high");
   }

@@ -15,6 +15,7 @@ pub(crate) const NAME: &str = "helpers";
 struct Arguments {
   stop: Option<u32>,
   models: Option<String>,
+  account: Option<String>,
   offset: Option<usize>,
 }
 
@@ -31,7 +32,8 @@ impl Tool for ListHelpers {
       parameters: json!({
         "type": "object",
         "properties": {
-          "models": {"type":"string", "description":"List model ids and efforts for the first account of this agent instead."},
+          "models": {"type":"string", "description":"List this agent's account names and model ids with efforts."},
+          "account": {"type":"string", "description":"With models, the exact account name. Defaults to the first."},
           "offset": {"type":"integer", "minimum":0, "description":"Skip this many models."},
           "stop": {
             "type": "integer",
@@ -45,12 +47,20 @@ impl Tool for ListHelpers {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let Arguments { stop, models, offset } = arguments(call.arguments)?;
+    let Arguments {
+      stop,
+      models,
+      account,
+      offset,
+    } = arguments(call.arguments)?;
+    if account.is_some() && models.is_none() {
+      return Err("Give `models` with `account`.".into());
+    }
     let helpers = self.0.upgrade().ok_or("This conversation is closed.")?;
     let act = match (stop, models, offset) {
       (None, Some(agent), offset) => Act::run(async move {
         helpers
-          .list_models(&agent, offset.unwrap_or_default())
+          .list_models(&agent, account.as_deref(), offset.unwrap_or_default())
           .await
           .map(Into::into)
       }),

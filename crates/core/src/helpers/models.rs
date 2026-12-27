@@ -17,7 +17,10 @@ impl Seat {
     if order.helper.is_some() && same && effort.is_none() {
       effort.clone_from(&self.effort);
     }
-    let validate = model.is_some() || effort.is_some() || (order.helper.is_some() && self.model.is_some());
+    let validate = model.is_some()
+      || effort.is_some()
+      || order.account.is_some()
+      || (self.model.is_some() && order.helper.is_some());
     let mut from_list = None;
     if self.model.is_none() && model.is_none() {
       match ModelDefault::of(self.listing.as_ref().map(|list| &list.kind)) {
@@ -163,18 +166,23 @@ impl Choices {
     }
   }
 
-  pub(super) fn page(&self, agent: &str, start: usize) -> String {
+  pub(super) fn page(&self, agent: &str, account: Option<&str>, start: usize) -> String {
     if self.models.is_empty() {
       return self.empty().into();
     }
-    let mut rows = vec![format!("{agent} model ids and efforts ({} models):", self.models.len())];
+    let on = account.map_or(String::new(), |name| format!(" account `{name}`"));
+    let mut rows = vec![format!(
+      "{agent}{on} model ids and efforts ({} models):",
+      self.models.len()
+    )];
     for model in self.models.iter().skip(start).take(PAGE) {
       rows.push(self.line(model));
     }
     let next = start.saturating_add(PAGE);
     if next < self.models.len() {
+      let account = account.map_or(String::new(), |name| format!(", account=`{name}`"));
       rows.push(format!(
-        "For more, call helpers with models=`{agent}` and offset={next}."
+        "For more, call helpers with models=`{agent}`{account} and offset={next}."
       ));
     }
     rows.join("\n")
@@ -207,7 +215,10 @@ impl Choices {
           told!("helper.no_model", agent, model = id, models)
         };
         return Err(NotGiven {
-          to_agent: format!("{agent} has no model `{id}`. {}", self.page(agent, 0)),
+          to_agent: format!(
+            "{agent} has no model `{id}`. {}",
+            self.page(agent, seat.account_name.as_deref(), 0)
+          ),
           to_person,
         });
       };
@@ -237,31 +248,70 @@ impl Choices {
   }
 }
 
-pub(crate) fn describe(agents: &[String], known: impl Fn(&str) -> Option<Choices>) -> String {
+pub struct Named {
+  pub name: String,
+  pub choices: Option<Choices>,
+}
+
+pub(crate) fn public_name(name: &str) -> String {
+  if name.contains('@') || name.contains("://") || name.contains(['\n', '\r']) {
+    return "[private]".into();
+  }
+  name.to_owned()
+}
+
+pub(super) fn names(accounts: &[Named], include_single: bool) -> String {
+  if accounts.is_empty() || (accounts.len() == 1 && !include_single) {
+    return String::new();
+  }
+  let names = accounts
+    .iter()
+    .map(|own| format!("`{}`", own.name))
+    .collect::<Vec<_>>()
+    .join(", ");
+  format!(" Accounts in order: {names}.")
+}
+
+pub(crate) fn describe(agents: &[String], accounts: impl Fn(&str) -> Vec<Named>) -> String {
   let mut text = String::from(
-    "Exact model id. For all or unknown ids and [efforts], call helpers with models set to the agent name.\n",
+    "Exact model id. For all names, ids and [efforts], call helpers with models set to the agent name and optionally account. First account is the default.\n",
   );
   let room = (MOST - text.len()) / agents.len().max(1);
   for agent in agents {
-    let mut row = format!("{agent}: ");
-    match known(agent) {
-      None => row += "not yet listed",
-      Some(list) if list.models.is_empty() => row += list.empty(),
-      Some(list) => {
-        for model in list.models.iter() {
-          let line = list.line(model);
-          if row.len() + line.len() + 6 > room {
-            row += "...";
-            break;
+    let mut own = accounts(agent);
+    if own.is_empty() {
+      own.push(Named {
+        name: String::new(),
+        choices: None,
+      });
+    }
+    let several = own.len() > 1;
+    let space = room / own.len();
+    for account in own {
+      let mut row = if several {
+        format!("{agent} / `{}`: ", account.name)
+      } else {
+        format!("{agent}: ")
+      };
+      match account.choices {
+        None => row += "not yet listed",
+        Some(list) if list.models.is_empty() => row += list.empty(),
+        Some(list) => {
+          for model in list.models.iter() {
+            let line = list.line(model);
+            if row.len() + line.len() + 6 > space {
+              row += "...";
+              break;
+            }
+            row += &line;
+            row += " ";
           }
-          row += &line;
-          row += " ";
         }
       }
-    }
-    if row.len() < room {
-      text += row.trim_end();
-      text += "\n";
+      if row.len() < space {
+        text += row.trim_end();
+        text += "\n";
+      }
     }
   }
   text
@@ -321,11 +371,26 @@ mod tests {
       .collect();
     let list = Choices::listed(models);
     let agents = ["One".into(), "Two".into()];
-    let text = describe(&agents, |_| Some(list.clone()));
+    let text = describe(&agents, |_| {
+      vec![Named {
+        name: "Private".into(),
+        choices: Some(list.clone()),
+      }]
+    });
     assert!(text.len() <= MOST && text.contains("helpers") && text.contains("..."));
+    assert!(!text.contains("Private"));
+    let many = describe(&agents, |_| {
+      ["Main", "Work", "me@example.org", "https://example.org"]
+        .map(|name| Named {
+          name: public_name(name),
+          choices: Some(list.clone()),
+        })
+        .into()
+    });
+    assert!(many.len() <= MOST && many.contains("Work") && !many.contains("example.org"));
     assert!(text.contains("One: id-0") && text.contains("Two: id-0") && !text.contains("id-99"));
-    assert!(list.page("Two", 0).ends_with("offset=32."));
-    let last = list.page("Two", 96);
+    assert!(list.page("Two", None, 0).ends_with("offset=32."));
+    let last = list.page("Two", None, 96);
     assert!(last.contains("id-99 (Model 99) [low,high]") && !last.contains("offset="));
   }
 }
