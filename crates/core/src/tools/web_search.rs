@@ -134,6 +134,7 @@ impl Searches {
     for searcher in self.best_first(asks) {
       match self.is_ready(&searcher).await {
         Ok(()) => return Ok(searcher),
+        Err(AgentError::Failed(why)) if why.key == "connection.offline" => return Err(why.whole().sentence),
         Err(error) => {
           self.has_failed(&searcher);
           why.push(reason(&searcher.name, &error));
@@ -164,6 +165,9 @@ impl Searches {
       let name = &searcher.name;
       match timeout_at(until, search).await {
         Ok(Ok(found)) => return results::told(name, query, &as_typed_by_a_person(query), found, count).map(Into::into),
+        Ok(Err(SearchError::Unable(AgentError::Failed(why)))) if why.key == "connection.offline" => {
+          return Err(why.whole().sentence);
+        }
         Ok(Err(SearchError::Unable(error))) => {
           self.has_failed(&searcher);
           why.push(reason(name, &error));

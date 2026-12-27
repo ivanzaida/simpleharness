@@ -32,11 +32,22 @@ mod usage;
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
-pub use simpleharness_link::agent::{Model, Standing};
+pub use simpleharness_link::agent::{LoginMethod, Model, Standing};
 pub(crate) use turns::Turns;
 
 /// Whoever has pressed Stop waits for it.
 const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
+
+fn installed(program: &str, root: &str, folder: &str) -> Result<PathBuf, ProcessError> {
+  // An installer can add a folder to PATH only for programs started after it.
+  crate::process::find(program).or_else(|missing| {
+    let Some(root) = std::env::var_os(root) else {
+      return Err(missing);
+    };
+    let path = PathBuf::from(root).join(folder);
+    crate::process::find_in(program, path.as_os_str())
+  })
+}
 
 pub trait Agent: Send + Sync + 'static {
   /// Dropping the future stops the turn. Whatever it started, a program or a request, has to end with it.
@@ -66,7 +77,13 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Vec::new()) })
   }
 
-  /// Dropping the future cancels it.
+  fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
+    match method {
+      None => self.sign_in(),
+      Some(_) => Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) }),
+    }
+  }
+
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) })
   }

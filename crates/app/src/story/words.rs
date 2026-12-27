@@ -107,6 +107,10 @@ fn whole(plain: &mut String) -> Option<Drawn> {
 impl Outcome {
   pub fn says(&self, words: &Words) -> Arc<str> {
     match self {
+      Self::WithoutBrowser => words.t("steps.result.without_browser"),
+      Self::NeedsBrowser => words.t("steps.result.needs_browser"),
+      Self::Offline => words.t("steps.result.offline"),
+      Self::Unreachable => words.t("steps.result.unreachable"),
       Self::AtSite(site) => site.as_str().into(),
       Self::Denied => words.t("steps.result.denied"),
       Self::Failed => words.t("steps.result.failed"),

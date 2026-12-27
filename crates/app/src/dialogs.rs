@@ -13,7 +13,7 @@ use crate::projects::{FolderQuestion, FolderQuestionProps, RemoveProject, Remove
 use crate::settings::accounts::{
   AddAccount, AddAccountProps, AddApi, AddApiProps, EditApi, EditApiProps, KeyOf, KeyOfProps,
 };
-use crate::settings::agents::{RemoveAccount, RemoveAccountProps};
+use crate::settings::agents::{Install, RemoveAccount, RemoveAccountProps};
 use crate::settings::server_form::{ServerForm, ServerFormProps};
 use crate::settings::servers::{RemoveServer, RemoveServerProps};
 
@@ -25,6 +25,7 @@ impl dialogs::Dialog for Dialog {
   fn draw(ctx: &mut Ctx, opened: Opened) -> Element {
     let key = &opened.number().to_string();
     match opened.dialog().clone() {
+      Dialog::Install { .. } => ctx.mount_keyed::<Install>(key, opened),
       Dialog::Folder {
         folder,
         trusted_by,

@@ -88,7 +88,7 @@ fn helps(words: &Words, desk: &Desk, menu: &Handle, account: &Account, mend: Men
     .id(id)
     .disabled(desk.known.is_away() && mend != Mend::Install)
     .on_click(desk.keys.presses().once(id, move || {
-      if matches!(mend, Mend::ReplaceKey | Mend::AddKey) {
+      if matches!(mend, Mend::ReplaceKey | Mend::AddKey | Mend::Install) {
         menu.close();
       }
       helps.help(&account, mend);

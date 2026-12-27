@@ -60,6 +60,10 @@ const LONGEST_LAST: Duration = Duration::from_secs(5);
 const LONGEST_STANDING: Duration = Duration::from_secs(10);
 
 pub trait Agents: Send + Sync + 'static {
+  fn claude_logins<'a>(&self, _data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
+    Box::pin(async { Vec::new() })
+  }
+
   fn agent<'a>(
     &'a self,
     settings: &'a SettingsStore,
@@ -71,6 +75,10 @@ pub trait Agents: Send + Sync + 'static {
 pub struct OfSettings;
 
 impl Agents for OfSettings {
+  fn claude_logins<'a>(&self, data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
+    Box::pin(async move { agent::ClaudeCode::new(None, data).methods().await })
+  }
+
   fn agent<'a>(
     &'a self,
     settings: &'a SettingsStore,

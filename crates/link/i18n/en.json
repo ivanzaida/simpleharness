@@ -383,13 +383,14 @@
     "missing": "missing",
     "unknown_account": "Claude Code did not say who is signed in: {{why}}",
     "no_answer": "it did not answer in time.",
+    "login_changed": "Claude Code no longer offers that way to sign in. Open Add account again.",
     "too_old_for_usage": "This version of Claude Code is too old to say how much of an account is used. Update it with `claude update`.",
     "nobody_signed_in": "Nobody was signed in to Claude Code. The last it wrote about it: {{words}}",
     "no_browser": "Claude Code could not sign in: the browser did not open ({{why}})."
   },
   "codex": {
     "no_results": "Codex searched, but did not say what it found.",
-    "too_old": "Codex {{version}} is too old: simpleharness needs {{oldest}} or newer. Update it with `codex update`.",
+    "too_old": "Codex {{version}} is too old: simpleharness needs {{oldest}} or newer. The program found was {{path}}.",
     "unknown_version": "Codex did not say its version.",
     "unknown_version_code": "Codex did not say its version (exit code {{code}}).",
     "unknown_version_because": "Codex did not say its version: {{why}}",
@@ -436,6 +437,7 @@
     "you_refused": "You refused the sign-in to Codex."
   },
   "connection": {
+    "offline": "no connection to the internet",
     "nobody_answers": "nobody answers there",
     "unknown_name": "its name is not known. Check the address, and whether this computer is on the internet",
     "took_too_long": "it took too long to answer",

@@ -2,8 +2,10 @@ use std::path::Path;
 use std::pin::pin;
 use std::time::Duration;
 
+use crate::process::{Launch, ProcessError};
 use futures_util::future::{Either, select};
 use serde::Deserialize;
+use simpleharness_link::agent::LoginMethod;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::time::{MissedTickBehavior, interval, timeout};
@@ -20,7 +22,58 @@ pub(super) fn signed_out() -> AgentError {
   }
 }
 
+const METHODS: [(LoginMethod, &str); 3] = [
+  (LoginMethod::Subscription, "--claudeai"),
+  (LoginMethod::Console, "--console"),
+  (LoginMethod::Sso, "--sso"),
+];
+
 impl ClaudeCode {
+  async fn switches(&self, args: &[&str]) -> Vec<String> {
+    let read = async {
+      let mut running = self.program(None)?.args(args.iter().copied()).arg("--help").start()?;
+      let mut switches = Vec::new();
+      while let Some(line) = running.next_line().await? {
+        let mut words = line.split_whitespace();
+        let mut first = words.next().unwrap_or_default();
+        if first.starts_with('-') && first.ends_with(',') {
+          first = words.next().unwrap_or_default();
+        }
+        if first.starts_with("--") {
+          switches.push(first.to_owned());
+        }
+      }
+      let exit = running.finish().await;
+      Ok::<_, ProcessError>(if exit.code == Some(0) { switches } else { Vec::new() })
+    };
+    timeout(PATIENCE, read)
+      .await
+      .ok()
+      .and_then(Result::ok)
+      .unwrap_or_default()
+  }
+
+  pub(super) async fn printing(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
+    let (print, general) = tokio::join!(self.switches(&["-p"]), self.switches(&[]));
+    let launch = self.program(folder)?;
+    let off = print
+      .iter()
+      .chain(&general)
+      .find(|flag| matches!(flag.as_str(), "--no-bare" | "--bare=false"));
+    Ok(match off {
+      Some(flag) => launch.arg(flag),
+      None => launch,
+    })
+  }
+
+  pub async fn methods(&self) -> Vec<LoginMethod> {
+    let flags = self.switches(&["auth", "login"]).await;
+    METHODS
+      .into_iter()
+      .filter_map(|(method, flag)| flags.iter().any(|s| s == flag).then_some(method))
+      .collect()
+  }
+
   pub(super) async fn status(&self) -> Result<Standing, AgentError> {
     let (standing, version) = match select(pin!(self.account()), pin!(self.version())).await {
       Either::Left((standing, version)) => (standing?, timeout(self.version_wait, version).await.unwrap_or_default()),
@@ -66,7 +119,18 @@ impl ClaudeCode {
     })
   }
 
-  pub(super) async fn login(&self) -> Result<(), AgentError> {
+  pub(super) async fn login(&self, method: Option<LoginMethod>) -> Result<(), AgentError> {
+    let flag = if let Some(method) = method {
+      if !self.methods().await.contains(&method) {
+        return Err(AgentError::Failed(told!("claude_code.login_changed")));
+      }
+      METHODS
+        .into_iter()
+        .find(|(choice, _)| *choice == method)
+        .map(|(_, flag)| flag)
+    } else {
+      None
+    };
     // A browser that Claude Code opens itself belongs to its job, and would be closed as soon as the person has signed
     // in. So it is given a "browser" that only writes the address down, and the window opens it.
     let folder = self.turns.begin().map_err(unwritten)?;
@@ -76,6 +140,7 @@ impl ClaudeCode {
     let mut running = self
       .program(None)?
       .args(["auth", "login"])
+      .args(flag)
       .env("BROWSER", browser)
       .start()?;
 

@@ -327,6 +327,7 @@ impl Watcher {
     let url = Url::parse(url).ok()?;
     let failure = self.gate.failure(url.host_str()?, url.port_or_known_default()?)?;
     Some(match failure {
+      Failure::Offline => "no connection to the internet",
       Failure::NotFound => "there is no such host",
       Failure::Near(_) | Failure::Moved(_) => {
         "it leads to this computer or into the local network, which a page from outside does not get at"

@@ -226,13 +226,73 @@ async fn web_fetch_refuses_an_address_before_it_starts_a_browser() {
 }
 
 #[tokio::test]
-async fn web_says_which_browser_to_install() {
+async fn empty_pc_web_keeps_the_gate_on_a_plain_page() {
+  let site = Site::of(&[("/", "Ferries")]).await;
+  let far = FarAway::at(&site);
+  let web = Web::with(Duration::from_secs(60), |options| {
+    options.program = Some(std::path::PathBuf::from("missing-browser.exe"));
+    options.net = Some(far.clone());
+  });
+  refused(web.fetch("http://near.example/").await, "local network");
+  assert!(site.asked().is_empty());
+  assert_eq!(web.text("http://far.example/").await, "Ferries");
+  assert_eq!(site.asked(), ["/"]);
+  assert_eq!(*far.found.lock().unwrap(), ["near.example", "far.example"]);
+}
+
+#[tokio::test]
+async fn empty_pc_web_reads_without_a_browser() {
   let nowhere = tempfile::tempdir().unwrap().path().join("msedge.exe");
   let web = Web::with(Duration::from_secs(60), |options| options.program = Some(nowhere));
-  refused(
-    web.fetch("http://127.0.0.1:1/").await,
-    "install Microsoft Edge or Google Chrome",
-  );
+  let site = Site::new(|path| match path {
+    "/start" => to(302, "/read"),
+    "/deep" => answered(
+      200,
+      "text/html",
+      format!("<p>Ferries</p>{}deep", "<article>".repeat(5000)),
+    ),
+    "/utf-16" => answered(
+      200,
+      "text/plain",
+      "\u{feff}Größe ж"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>(),
+    ),
+    "/declared" => answered(200, "text/plain; charset=utf-16be", &b"\0A\0B"[..]),
+    "/bom" => answered(200, "text/plain; charset=windows-1251", &b"\xef\xbb\xbf\xc3\x9f"[..]),
+    "/cyrillic" => answered(200, "text/plain; charset=windows-1251", &b"\xe6"[..]),
+    "/latin" => answered(200, "text/html; charset=iso-8859-1", &b"<p>Gr\xf6\xdfe</p>"[..]),
+    "/unsaid" => answered(200, "text/plain", &b"\x93Gr\xf6\xdfe\x94"[..]),
+    "/binary" => answered(200, "text/plain", &b"A\0B"[..]),
+    "/read" => answered(200, "text/html", "<h1>Ferries</h1><script>hidden()</script>"),
+    "/away" => to(302, "https://example.invalid/"),
+    "/cycle" => to(301, "/cycle"),
+    "/json" => answered(200, "application/json", "{}"),
+    _ => answered(200, "text/plain", "plain words"),
+  })
+  .await;
+  let answer = succeeds(web.fetch(site.url("/start")).await);
+  assert_eq!(inner(&answer), "# Ferries");
+  assert!(answer.contains("Read without a browser") && !answer.contains("hidden()"));
+  for (path, expected) in [
+    ("/json", "{}"),
+    ("/utf-16", "Größe ж"),
+    ("/declared", "AB"),
+    ("/bom", "ß"),
+    ("/cyrillic", "ж"),
+    ("/latin", "Größe"),
+    ("/unsaid", "“Größe”"),
+    ("/deep", "Ferries"),
+  ] {
+    assert_eq!(web.text(site.url(path)).await, expected, "{path}");
+  }
+  refused(web.fetch(site.url("/binary")).await, "Only pages");
+  refused(web.fetch(site.url("/away")).await, "another host");
+  refused(web.fetch(site.url("/cycle")).await, "circles");
+  refused(web.fetch("http://127.0.0.1:1/").await, "Could not reach");
+  assert_eq!(web.text(site.url("/plain")).await, "plain words");
+  assert_eq!(web.profiles(), 0);
 }
 
 #[tokio::test]
