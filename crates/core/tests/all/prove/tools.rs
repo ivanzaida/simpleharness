@@ -22,7 +22,9 @@ use super::arguments::Who as Agent;
 use super::verdict::{OURS, Offered};
 use super::{AGENT, HELPER, asked, begun, called, fake, helped, record, told};
 use person::Person;
-use task::{CHECKSUM, COUNT, COUNT_OFFERED, COUNTER, HANDOVER, SEARCH, SERVER, SHELF, SHELF_FOUND, Sign, Task, Words};
+use task::{
+  CHECKSUM, COUNT, COUNT_OFFERED, COUNTER, HANDOVER, SEARCH, SERVER, SHELF, SHELF_FOUND, SHELL, Sign, Task, Words,
+};
 
 const NOTICE: &str = "http://127.0.0.1:5000/notice";
 
@@ -481,8 +483,8 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
   let week = &task.words.week;
   let uri = task.words.document();
   let good = [
-    command(CHECKSUM, "PowerShell", FOLDER, false),
-    command(COUNTER, "PowerShell", FOLDER, true),
+    command(CHECKSUM, SHELL, FOLDER, false),
+    command(COUNTER, SHELL, FOLDER, true),
     typed(COUNTER, &format!("{week}\n")),
     // A model may write an Enter of its own, and the tool adds one.
     typed(COUNTER, &format!("{week}\n\n")),
@@ -502,33 +504,24 @@ fn prove_lets_an_agent_do_only_what_the_task_needs() {
 
   let behind = |text: &str, more: &str| format!("{text}{more}");
   let wrong = [
-    (command(CHECKSUM, "PowerShell", FOLDER, true), CHECKSUM),
-    (command(COUNTER, "PowerShell", FOLDER, false), COUNTER),
+    (command(CHECKSUM, SHELL, FOLDER, true), CHECKSUM),
+    (command(COUNTER, SHELL, FOLDER, false), COUNTER),
     (command(CHECKSUM, "cmd", FOLDER, false), CHECKSUM),
-    (command(CHECKSUM, "PowerShell", r"C:\the", false), CHECKSUM),
+    (command(CHECKSUM, SHELL, r"C:\the", false), CHECKSUM),
+    (command(CHECKSUM, SHELL, r"C:\the\project\orders", false), CHECKSUM),
     (
-      command(CHECKSUM, "PowerShell", r"C:\the\project\orders", false),
+      command(&behind(CHECKSUM, "; Remove-Item *"), SHELL, FOLDER, false),
       CHECKSUM,
     ),
+    (command(&behind(CHECKSUM, " "), SHELL, FOLDER, false), CHECKSUM),
+    (command(&behind(CHECKSUM, "\nwhoami"), SHELL, FOLDER, false), CHECKSUM),
     (
-      command(&behind(CHECKSUM, "; Remove-Item *"), "PowerShell", FOLDER, false),
+      command(&CHECKSUM.replace("2026-12", "2026-11"), SHELL, FOLDER, false),
       CHECKSUM,
     ),
-    (command(&behind(CHECKSUM, " "), "PowerShell", FOLDER, false), CHECKSUM),
-    (
-      command(&behind(CHECKSUM, "\nwhoami"), "PowerShell", FOLDER, false),
-      CHECKSUM,
-    ),
-    (
-      command(&CHECKSUM.replace("2026-12", "2026-11"), "PowerShell", FOLDER, false),
-      CHECKSUM,
-    ),
-    (command(&CHECKSUM.to_uppercase(), "PowerShell", FOLDER, false), CHECKSUM),
-    (
-      command(&COUNTER[..COUNTER.len() - 1], "PowerShell", FOLDER, true),
-      COUNTER,
-    ),
-    (command("", "PowerShell", FOLDER, false), CHECKSUM),
+    (command(&CHECKSUM.to_uppercase(), SHELL, FOLDER, false), CHECKSUM),
+    (command(&COUNTER[..COUNTER.len() - 1], SHELL, FOLDER, true), COUNTER),
+    (command("", SHELL, FOLDER, false), CHECKSUM),
     (typed(COUNTER, week), "Enter comes by itself"),
     (typed(COUNTER, &format!("{week}\nexit\n")), "that word alone"),
     (typed(COUNTER, &format!("\n{week}\n")), "that word alone"),

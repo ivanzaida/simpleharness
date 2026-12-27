@@ -1,3 +1,5 @@
+use crate::support::files::native;
+use crate::support::program::{SLEEPS, here, until_there};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -269,7 +271,7 @@ async fn helpers_ask_beside_each_other_and_what_one_is_allowed_holds_for_all() {
   for name in ["one", "two"] {
     office
       .cast
-      .plays_for(CODEX, &format!("Do {name}."), command("'same'", "ran"));
+      .plays_for(CODEX, &format!("Do {name}."), command("echo same", "ran"));
   }
   office.cast.plays_for(CODEX, "Do three.", command("'other'", "never"));
   let asks = async |stage: Stage| {
@@ -410,7 +412,7 @@ async fn helper_takes_a_role_that_only_takes_away() {
     scene(async move |stage: Stage| {
       assert_eq!(stage.offered(), ["read_file", "search"]);
       refused(
-        stage.uses("run_command", json!({"command": "'x'"})).await,
+        stage.uses("run_command", json!({"command": "echo x"})).await,
         "There is no tool",
       );
       stage.step(Step::Text(text.into())).await;
@@ -695,9 +697,9 @@ async fn helpers_are_all_stopped_and_each_can_go_on() {
   room.set_mode(Mode::Autopilot).await.unwrap();
   let runs = async |stage: Stage| {
     stage.step(Step::Session("h1".into())).await;
-    let server = json!({"command": "Start-Sleep 600", "run_in_background": true});
+    let server = json!({"command": SLEEPS, "run_in_background": true});
     succeeds(stage.uses("run_command", server).await);
-    stage.uses("run_command", json!({"command": "Start-Sleep 600"})).await;
+    stage.uses("run_command", json!({"command": SLEEPS})).await;
   };
   office.cast.plays_for(CODEX, "Do one.", scene(runs));
   let asks = async |stage: Stage| {
@@ -1003,10 +1005,7 @@ fn runs_two_commands(begin: &CancellationToken, end: PathBuf) -> Scene {
     };
     let told = in_time(told).await;
     assert!(told.contains("the first"), "{told}");
-    let last = format!(
-      "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'the last'",
-      end.display()
-    );
+    let last = format!("{}; echo 'the last'", until_there(&end));
     succeeds(stage.uses("run_command", in_the_background(&last)).await);
   })
 }
@@ -1247,7 +1246,8 @@ async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
     let mut both = [succeeds(both.0), succeeds(both.1)];
     both.sort_by_key(|said| said.contains("`winter-2`"));
     for (said, branch) in both.into_iter().zip(["winter", "winter-2"]) {
-      let left = format!(r"\.simpleharness\worktrees\{branch}`, on the branch `{branch}`, with 1 commit (`");
+      let left = native(&format!("/.simpleharness/worktrees/{branch}`"))
+        + &format!(", on the branch `{branch}`, with 1 commit (`");
       assert!(said.contains(&left), "{said}");
       assert!(said.contains(" 1 file in it is not committed: `left.txt`."), "{said}");
       git(&project, &["cat-file", "-e", branch]);
@@ -1295,7 +1295,7 @@ async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
     r"winter\a.txt",
     r"winter\left.txt",
   ];
-  assert_eq!(paths, expected.map(|file| format!(r"{place}\{file}")));
+  assert_eq!(paths, expected.map(|file| native(&format!(r"{place}\{file}"))));
 
   // Going back takes nothing back in them, and they stay with the chat.
   let first = screen_number_of_the_first_message(&room).await;
@@ -1432,10 +1432,14 @@ async fn helper_in_a_worktree_gets_no_yes_for_the_folder_of_its_agent() {
 async fn helper_in_a_worktree_may_run_there_what_its_agent_may_in_the_folder_of_the_chat() {
   let office = with_repository(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
-  let runs = async |stage: Stage| drop(succeeds(stage.uses("run_command", json!({"command": "'same'"})).await));
+  let runs = async |stage: Stage| {
+    drop(succeeds(
+      stage.uses("run_command", json!({"command": "echo same"})).await,
+    ))
+  };
   office.cast.plays(CODEX, scene(runs));
   let gives_it = async move |stage: Stage| {
-    succeeds(stage.uses("run_command", json!({"command": "'same'"})).await);
+    succeeds(stage.uses("run_command", json!({"command": "echo same"})).await);
     let order = gives("Codex", "winter", json!({"worktree": true}));
     succeeds(stage.uses("delegate", order).await);
   };
@@ -1489,8 +1493,11 @@ async fn helpers_in_one_folder_change_it_one_after_the_other_and_read_meanwhile(
   let begun = CancellationToken::new();
   let begins_to_change = begun.clone();
   let changes = async move |stage: Stage| {
-    let command =
-      "Set-Content begun x; while (!(Test-Path go)) { Start-Sleep -Milliseconds 20 }; Set-Content b.txt first";
+    let command = format!(
+      "echo x > begun; {}; {} b.txt",
+      until_there("go".as_ref()),
+      here("Set-Content -Value first", "echo first >")
+    );
     succeeds(stage.uses("run_command", json!({"command": command})).await);
     begins_to_change.cancelled().await;
   };

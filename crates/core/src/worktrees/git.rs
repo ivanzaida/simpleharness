@@ -2,7 +2,7 @@
 //! folder that [`Repository::at`] has not looked through before, and each call takes away what git would run by itself.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::time::Duration;
 
 use simpleharness_link::told;
@@ -97,7 +97,11 @@ impl GitError {
     if has("No space left on device") {
       return Self::DiskFull;
     }
-    let too_long = said.lines().find_map(|line| line.strip_suffix(": Filename too long"));
+    // As git has it for Windows, and as macOS has it.
+    let too_long = said.lines().find_map(|line| {
+      let ends = [": Filename too long", ": File name too long"];
+      ends.into_iter().find_map(|end| line.strip_suffix(end))
+    });
     if let Some(line) = too_long {
       let path = line
         .rsplit_once("unable to create file ")
@@ -199,7 +203,7 @@ impl Git {
         .env(format!("GIT_CONFIG_VALUE_{number}"), value);
       count += 1;
     }
-    let common = repository.common.to_string_lossy().replace('\\', "/");
+    let common = repository.common.to_string_lossy().replace(MAIN_SEPARATOR, "/");
     let launch = launch
       .env("GIT_CONFIG_COUNT", count.to_string())
       // Otherwise git asks each folder with a `.git` in it for its own, and that can be on a share.

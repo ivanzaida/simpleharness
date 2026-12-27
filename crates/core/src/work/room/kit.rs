@@ -18,7 +18,6 @@ use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
-use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
 use super::refusal::{fault, of_settings, refused};
 use super::{Parts, begun, system};
@@ -44,6 +43,7 @@ use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOu
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
+use crate::tools::replacement::is_held;
 use crate::tools::search::Search;
 use crate::tools::skill::Skill;
 use crate::tools::tool::{Shelf, Tool};
@@ -665,7 +665,10 @@ pub fn is_there(project: &str) -> Result<(), Refusal> {
 }
 
 pub fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
-  refused(told!("project.not_opened", folder = project, why = error))
+  refused(match cfg!(target_os = "macos") {
+    true => told!("project.not_opened_on_a_mac", folder = project, why = error),
+    false => told!("project.not_opened", folder = project, why = error),
+  })
 }
 
 /// The last calls of a turn that was stopped can still have the log open for a moment.
@@ -675,20 +678,17 @@ fn open_log(folder: &Path, chat: ChatId) -> Result<ToolLog, Refusal> {
   let give_up = Instant::now() + PATIENCE;
   loop {
     match ToolLog::open(&file) {
-      Err(error) if is_in_use(&error) && Instant::now() < give_up => thread::sleep(PAUSE),
+      Err(error) if is_held(&error) && Instant::now() < give_up => thread::sleep(PAUSE),
       opened => return opened.map_err(|error| no_log(&file, &error)),
     }
   }
 }
 
-fn is_in_use(error: &io::Error) -> bool {
-  error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
-}
-
 fn no_log(path: &Path, error: &io::Error) -> Refusal {
   let file = path.display().to_string();
-  refused(match is_in_use(error) {
+  refused(match is_held(error) {
     true => told!("chat.log_in_use", file),
+    false if cfg!(target_os = "macos") => told!("chat.log_not_written_on_a_mac", file, why = error),
     false => told!("chat.log_not_written", file, why = error),
   })
 }
@@ -702,16 +702,14 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> +
 
 #[cfg(test)]
 mod tests {
-  use std::os::windows::fs::OpenOptionsExt;
-
   use super::*;
+  use crate::test_files::log_in_use;
 
   #[test]
   fn room_says_what_to_do_about_its_log() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("1.jsonl");
-    let mut open = fs::OpenOptions::new();
-    let _held = open.write(true).create(true).share_mode(0).open(&file).unwrap();
+    let _held = log_in_use(&file);
     let said = |path: &Path| no_log(path, &ToolLog::open(path).err().unwrap()).told.sentence;
     let in_use = said(&file);
     assert!(

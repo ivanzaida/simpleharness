@@ -512,9 +512,12 @@ pub fn times_signed_in(known: &Known, to: &SignInTo) -> Signal<u64> {
   all.entry(to.clone()).or_insert_with(|| Signal::new(0)).clone()
 }
 
-pub fn sign_in(known: &Known, to: SignInTo) {
+pub fn sign_in(known: &Known, to: SignInTo, method: Option<simpleharness_link::agent::LoginMethod>) {
   let ask = match &to {
-    SignInTo::Account(id) => Ask::SignIn(id.clone()),
+    SignInTo::Account(id) => match method {
+      Some(method) => Ask::SignInWith(id.clone(), method),
+      None => Ask::SignIn(id.clone()),
+    },
     SignInTo::Server(name) => Ask::SignInToServer(name.clone()),
   };
   // It is asked while nobody else can change this, so that the runner hears of a cancel after it.

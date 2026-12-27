@@ -7,16 +7,19 @@ const USAGE: &str = include_str!("../recordings/claude-2.1.312-usage.jsonl");
 const WEEK: u64 = 7 * 24 * 60;
 
 fn signed_in(asked: &str) -> TempDir {
-  let folder = fake(&format!(
+  let before = here(
     "if \"%~3\"==\"auth\" type \"%~dp0status\" & exit /b 0\n\
-     echo [%CD%][%GIT_DIR%] %*>>\"%~dp0asked\"\n{asked}"
-  ));
+     echo [%CD%][%GIT_DIR%] %*>>\"%~dp0asked\"\n",
+    "[ \"$3\" = auth ] && { cat \"$here/status\"; exit 0; }\n\
+     echo \"[${PWD#/private}][$GIT_DIR] $(all \"$@\")\" >>\"$here/asked\"\n",
+  );
+  let folder = fake(&format!("{before}{asked}"));
   std::fs::write(folder.path().join("status"), SIGNED_IN_STATUS).unwrap();
   folder
 }
 
 fn that_says(output: &str) -> TempDir {
-  let folder = signed_in("type \"%~dp0output\"");
+  let folder = signed_in(&types("output"));
   std::fs::write(folder.path().join("output"), output).unwrap();
   folder
 }
@@ -62,9 +65,10 @@ async fn claude_code_usage_is_asked_without_tools_servers_settings_and_a_session
   let empty = program.path().join("not-the-project");
   let asked = std::fs::read_to_string(program.path().join("asked")).unwrap();
   let expected = format!(
-    "[{0}][{0}\\no-repository] -p /usage --output-format stream-json --verbose --tools \"\" --strict-mcp-config \
+    "[{0}][{1}] -p /usage --output-format stream-json --verbose --tools \"\" --strict-mcp-config \
      --setting-sources \"\" --no-session-persistence",
-    empty.display()
+    empty.display(),
+    empty.join("no-repository").display()
   );
   assert_eq!(asked.trim(), expected);
   assert_eq!(std::fs::read_dir(empty).unwrap().count(), 0);
@@ -80,7 +84,7 @@ async fn claude_code_that_does_not_know_usage_is_ended_at_its_first_line() {
   let another = "{\"type\":\"system\",\"subtype\":\"status\"}\n".to_owned() + USAGE;
   for said in [without, unsaid, another, "Welcome!\n".into()] {
     let first = said.lines().next().unwrap();
-    let program = signed_in("type \"%~dp0first\"\nping -n 60 127.0.0.1 >\"%~dp0held\"");
+    let program = signed_in(&(types("first") + HANGS));
     std::fs::write(program.path().join("first"), format!("{first}\n")).unwrap();
     let ended = timeout(Duration::from_secs(40), why(agent(&program))).await;
     assert_eq!(
@@ -88,7 +92,7 @@ async fn claude_code_that_does_not_know_usage_is_ended_at_its_first_line() {
       "This version of Claude Code is too old to say how much of an account is used. Update it with `claude update`."
     );
     let held = program.path().join("held");
-    until(|| !held.exists() || std::fs::remove_file(&held).is_ok()).await;
+    until(|| !held.exists() || has_let_go(&held)).await;
   }
 }
 
@@ -111,13 +115,13 @@ async fn claude_code_usage_can_be_not_known() {
   assert_eq!(why(agent(&ends)).await, not_known);
 
   let first = USAGE.lines().next().unwrap();
-  let hangs = signed_in("type \"%~dp0first\"\nping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let hangs = signed_in(&(types("first") + HANGS));
   std::fs::write(hangs.path().join("first"), format!("{first}\n")).unwrap();
   let agent = agent(&hangs).with_usage_wait(Duration::from_secs(2));
   let ended = timeout(Duration::from_secs(40), why(agent)).await;
   assert_eq!(ended.expect("an end in time"), "Claude Code didn’t answer");
   let held = hangs.path().join("held");
-  until(|| !held.exists() || std::fs::remove_file(&held).is_ok()).await;
+  until(|| !held.exists() || has_let_go(&held)).await;
 }
 
 #[tokio::test]

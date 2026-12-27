@@ -20,7 +20,7 @@ use crate::approval::more_wait;
 use crate::clock::Clock;
 use crate::controls::{dimmed_if, focus, growing, icon_button, split_button};
 use crate::i18n::Words;
-use crate::keys::{Keys, Listening, on_page};
+use crate::keys::{CTRL_ENTER, Keys, Listening, on_page};
 use crate::menu::{self, Handle, Menu, item, note};
 use crate::question::{Height, HeightProps};
 use crate::reply::{Pressed, Reply};
@@ -439,7 +439,7 @@ fn ways_to_start(words: &Words, plan: &ProposedPlan, guard: &Guard, handle: &Han
   };
   let (allows, asks) = (starts(true), starts(false));
   let allow = item(&words.t("proposed_plan.start_and_allow"))
-    .shortcut(&words.t("keys.ctrl_enter"))
+    .shortcut(&words.t(CTRL_ENTER))
     .id(plan.part("allow"))
     .on_select(starts(true));
   let ask = item(&words.t("proposed_plan.start_and_ask"))

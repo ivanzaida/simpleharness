@@ -135,6 +135,7 @@ impl World {
 
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
     match ask {
+      Ask::ClaudeLogins => return Ok(Reply::LoginMethods(Vec::new())),
       Ask::Standing(account) => return self.standing(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 
@@ -402,6 +403,7 @@ impl World {
       | Ask::Open { .. }
       | Ask::Close { .. }
       | Ask::Output { .. }
+      | Ask::SignInWith(_, _)
       | Ask::SignIn(_)
       | Ask::CancelSignIn(_)
       | Ask::SignInToServer(_)

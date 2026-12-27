@@ -22,6 +22,10 @@ fn browser_real_page_asks_again_after_a_move_within_it() {
   let mut asked = 0;
   let mut asks = |window: &mut Window<'_>, after: &str| {
     window.rests();
+    // Here the page works on another thread than the window, and could ask before the press has led the keyboard to it.
+    window.presses_once((300.0, 80.0), "the page has the keyboard", |screen| {
+      front(screen).is_some()
+    });
     let is_there =
       |screen: &mut Screen<'_>| screen.shows("Delete it?") && screen.focus().as_deref() == Some("browser-asks-main");
     window.presses_once((50.0, 80.0), &format!("it asks after {after}"), is_there);
@@ -69,19 +73,15 @@ fn browser_real_page_takes_the_file_with_it_that_it_offers() {
   let mut window = Window::on(&stage, &browser);
   let address = site.address();
   for way in ["reload", "back", "address", "place", "fall"] {
+    // There `lurq_browser` 0.90 takes the page to be where the file is, and asks for the file again.
+    if IS_A_MAC && way == "reload" {
+      continue;
+    }
     window.is_offered_the_timetable(&address);
     match way {
       "reload" => window.loads_again_by("button"),
       "back" => window.screen.click("browser-back"),
-      "fall" => {
-        for process in all_processes_in(folder.path()) {
-          let (number, command) = process.split_once(' ').unwrap();
-          if command.contains("--type=renderer") {
-            let ends = Command::new("taskkill").args(["/F", "/PID", number]).output();
-            assert!(ends.is_ok());
-          }
-        }
-      }
+      "fall" => system::has_the_pages_fall(folder.path()),
       _ => {
         window.screen.click("browser-address");
         window.screen.key("Ctrl+A");

@@ -12,7 +12,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use simpleharness_link::agent::{Quota, UsedLimit};
+use simpleharness_link::agent::{LoginMethod, Quota, UsedLimit};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
@@ -24,7 +24,7 @@ use super::{
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
-use crate::process::{Launch, ProcessError, Running, find, find_in};
+use crate::process::{Launch, ProcessError, Running, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
 use coming::{Coming, Streamed};
@@ -199,7 +199,7 @@ impl ClaudeCode {
     write(&instructions, &told.join("\n\n")).await?;
     tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
     let launch = self
-      .program(Some(&self.empty))?
+      .printing(Some(&self.empty)).await?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
       .arg(servers)
@@ -253,7 +253,7 @@ impl ClaudeCode {
   fn program(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
     let program = match &self.path {
       Some(path) => find_in("claude", path),
-      None => find("claude"),
+      None => crate::agent::installed("claude", ("USERPROFILE", r".local\bin")),
     }?;
     let own = program.parent().expect("it was found in a folder").to_owned();
     let mut launch = Launch::new(program, folder.unwrap_or(&own))
@@ -343,7 +343,11 @@ impl Agent for ClaudeCode {
   }
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(self.login())
+    self.sign_in_with(None)
+  }
+
+  fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
+    Box::pin(self.login(method))
   }
 
   fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {

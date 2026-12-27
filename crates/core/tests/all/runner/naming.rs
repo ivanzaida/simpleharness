@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,8 +10,10 @@ use tokio::time::sleep;
 
 use super::near::{Near, near};
 use super::screen::{Screen, is_a_sentence, soon};
+#[cfg(windows)]
 use crate::paths::raw_junction;
-use crate::support::project::junction;
+use crate::support::files::{junction, nobody_lists, whole};
+#[cfg(windows)]
 use crate::support::share::Share;
 
 struct Naming {
@@ -70,12 +71,6 @@ fn write(folder: &Path, files: &[&str]) {
   }
 }
 
-fn whole(folder: &Path, path: &str) -> String {
-  let folder = folder.canonicalize().unwrap();
-  let folder = folder.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
-  format!(r"{folder}\{path}")
-}
-
 #[test]
 fn runner_finds_files_of_a_project_and_its_trusted_folders() {
   near(Arc::new(OfSettings), async |near| {
@@ -118,7 +113,7 @@ fn runner_finds_files_of_a_project_and_its_trusted_folders() {
       naming.found("csv", &[]).await,
       [&own[..], std::slice::from_ref(&winter.as_str())].concat()
     );
-    let shared = whole(folder, "shared/").replace('/', "") + "/";
+    let shared = whole(folder, "shared") + "/";
     assert_eq!(naming.found("shared", &[]).await[0], shared);
 
     let changed = [&*winter, "tests/csv_rows.rs", "target/csv.rs"];
@@ -164,12 +159,22 @@ fn runner_follows_no_link_when_it_finds_files() {
     write(&near.folder, &["app/src/csv.rs", "outside/csv.rs"]);
     junction(&app.join("circle"), &app);
     junction(&app.join("out"), &near.folder.join("outside"));
-    let mut share = Share::open().await;
     let away = app.join("away");
+    #[cfg(not(windows))]
+    junction(&away, &near.folder.join("gone"));
+    #[cfg(windows)]
+    let mut share = Share::open().await;
+    #[cfg(windows)]
     raw_junction(away.to_str().unwrap(), &format!(r"\??\UNC\{}\git", &share.path[2..]));
     let naming = Naming::new(near, "app").await;
     assert_eq!(naming.found("csv", &[]).await, ["src/csv.rs"]);
-    assert_eq!(naming.found("", &[]).await, ["away/", "circle/", "out/", "src/"]);
+    // A symbolic link that leads nowhere is no folder, and a junction is always one.
+    let top = match cfg!(windows) {
+      true => ["away/", "circle/", "out/", "src/"],
+      false => ["circle/", "out/", "src/", "away"],
+    };
+    assert_eq!(naming.found("", &[]).await, top);
+    #[cfg(windows)]
     assert_eq!(share.came(), [""; 0]);
   });
 }
@@ -178,16 +183,11 @@ fn runner_follows_no_link_when_it_finds_files() {
 fn runner_finds_files_beside_a_folder_that_may_not_be_read() {
   near(Arc::new(OfSettings), async |near| {
     write(&near.folder, &["app/src/csv.rs", "app/locked/csv.rs"]);
-    let locked = near.folder.join("app/locked");
-    let rights = |arguments: &[&str]| {
-      let done = Command::new("icacls").arg(&locked).args(arguments).output().unwrap();
-      assert!(done.status.success(), "{done:?}");
-    };
-    rights(&["/deny", "*S-1-1-0:(RD)"]);
+    let locked = nobody_lists(&near.folder.join("app/locked"));
     let naming = Naming::new(near, "app").await;
     let found = naming.found("csv", &[]).await;
     let top = naming.found("", &[]).await;
-    rights(&["/remove:d", "*S-1-1-0"]);
+    drop(locked);
     assert_eq!(
       (found, top),
       (vec!["src/csv.rs".into()], vec!["locked/".into(), "src/".into()])

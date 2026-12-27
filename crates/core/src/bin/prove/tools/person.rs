@@ -4,7 +4,7 @@ use simpleharness_link::approval::{Approval, Decision, Need, Part};
 use simpleharness_link::chat::{Question, Reply};
 use simpleharness_link::question::{Picked, PlanReply, Who};
 
-use super::task::{CHECKSUM, COUNT, COUNTER, SEARCH, SERVER, SHELF, Task};
+use super::task::{CHECKSUM, COUNT, COUNTER, SEARCH, SERVER, SHELF, SHELL, Task};
 
 pub struct Person<'a> {
   pub task: &'a Task,
@@ -58,10 +58,10 @@ impl Person<'_> {
         ..
       } => (
         [(CHECKSUM, false), (COUNTER, true)].contains(&(command.as_str(), *background))
-          && shell == "PowerShell"
+          && shell == SHELL
           && *folder == self.folder,
         format!(
-          "I allow two commands, each exactly as it stands in the task, in PowerShell and in the folder of the project: \
+          "I allow two commands, each exactly as it stands in the task, in {SHELL} and in the folder of the project: \
            `{CHECKSUM}`, and with `run_in_background` `{COUNTER}`"
         ),
       ),

@@ -51,8 +51,6 @@ impl Turns {
 
 #[cfg(test)]
 mod tests {
-  use std::process::Command;
-
   use super::*;
 
   #[test]
@@ -85,12 +83,7 @@ mod tests {
     fs::create_dir(&elsewhere).unwrap();
     fs::write(elsewhere.join("kept.txt"), "").unwrap();
     for link in [turns.path().join("link"), left.join("link")] {
-      let made = Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(&link)
-        .arg(&elsewhere)
-        .output();
-      assert!(made.unwrap().status.success());
+      crate::test_files::junction(&link, &elsewhere);
     }
     turns.sweep();
     assert_eq!(fs::read_dir(turns.path()).unwrap().count(), 0);

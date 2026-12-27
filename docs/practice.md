@@ -16,6 +16,7 @@
 - An address for the browser is not opened but written into `target/practice/data/shown.txt`, one in each line.
 - For a component by itself, `python scripts/dev.py run handbook` opens the handbook instead: every one of them in each of its states, driven and closed in the same way. `dev.py handbook` and `dev.py open` are for a person: they take the focus and cannot be driven.
 - Do not press on the empty title bar of either window: Windows then begins to drag it and takes the focus from the person who works on this computer.
+- On a Mac a page in the side pane is drawn only while a part of the window can be seen: one that is wholly behind others stays empty there.
 - `python scripts/dev.py stop` when you are done, also when something failed.
 
 ## The agents that practise

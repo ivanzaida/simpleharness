@@ -6,7 +6,8 @@ use simpleharness_core::scripts::find::{Folder, Found, Loaded, offered};
 use simpleharness_link::commands::{Offered, Whose};
 use tempfile::TempDir;
 
-use crate::support::project::junction;
+use crate::support::files::junction;
+use crate::support::files::native;
 
 const COMMANDS: &str = "app/.simpleharness/commands";
 
@@ -26,7 +27,7 @@ impl Place {
 
   fn path(&self, path: &str) -> PathBuf {
     let folder = self.0.path().canonicalize().unwrap();
-    folder.join(path.replace('/', "\\"))
+    folder.join(native(path))
   }
 
   fn shown(&self, path: &str) -> String {

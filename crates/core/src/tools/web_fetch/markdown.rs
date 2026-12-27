@@ -67,6 +67,7 @@ fn converter(keep: Keep) -> HtmlToMarkdown {
         }
       },
     )
+    .skip_tags(vec!["head", "script", "style", "template", "noscript"])
     .add_handler(vec!["a"], link)
     .add_handler(vec!["img"], picture)
     .build()
@@ -127,39 +128,40 @@ fn in_article(node: &Node) -> bool {
   around.take(DEEPEST).any(|node| node.tag_name() == Some("article"))
 }
 
+#[derive(Default)]
+struct Parts<'a> {
+  main: Option<(usize, Node<'a>)>,
+  article: Option<(usize, Node<'a>)>,
+}
+
+impl<'a> Parts<'a> {
+  fn count(&mut self, node: Node<'a>, depth: usize) -> usize {
+    if node.node_type() == NodeType::Text {
+      return node.text().map_or(0, |text| text.trim().len());
+    }
+    if depth == DEEPEST {
+      return 0;
+    }
+    let children = iter::successors(node.first_child(), Node::next_sibling);
+    let letters = children.map(|child| self.count(child, depth + 1)).sum();
+    let tag = node.tag_name();
+    let main = tag == Some("main") || node.attr("role").as_deref() == Some("main");
+    if main && self.main.as_ref().is_none_or(|(most, _)| letters >= *most) {
+      self.main = Some((letters, node.clone()));
+    }
+    if tag == Some("article") && self.article.as_ref().is_none_or(|(most, _)| letters >= *most) {
+      self.article = Some((letters, node));
+    }
+    letters
+  }
+}
+
 fn main_part(tree: &Tree) -> Option<Node<'_>> {
-  let all = letters(&tree.root());
-  let enough = |found: &(usize, Node)| found.0 >= SOME_TEXT || found.0 * 4 >= all;
-  let largest = |is: fn(&Node) -> bool| {
-    let found = nodes(tree.root()).filter(is).map(|node| (letters(&node), node));
-    found.max_by_key(|(letters, _)| *letters)
-  };
-  let main = largest(|node| node.tag_name() == Some("main") || node.attr("role").as_deref() == Some("main"));
-  let article = || largest(|node| node.tag_name() == Some("article")).filter(|found| found.0 * 2 >= all);
-  let found = main.filter(|found| found.0 > 0 && enough(found)).or_else(article);
-  found.map(|(_, node)| node)
-}
-
-fn letters(node: &Node) -> usize {
-  let texts = nodes(node.clone()).filter(|node| node.node_type() == NodeType::Text);
-  texts.map(|text| text.text().map_or(0, |text| text.trim().len())).sum()
-}
-
-fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
-  let end = root.clone();
-  iter::successors(Some(root), move |node| {
-    if let Some(child) = node.first_child() {
-      return Some(child);
-    }
-    let mut node = node.clone();
-    while node != end {
-      if let Some(next) = node.next_sibling() {
-        return Some(next);
-      }
-      node = node.parent()?;
-    }
-    None
-  })
+  let mut parts = Parts::default();
+  let all = parts.count(tree.root(), 0);
+  let main = parts.main.filter(|(n, _)| *n > 0 && (*n >= SOME_TEXT || *n * 4 >= all));
+  let article = parts.article.filter(|(n, _)| *n > 0 && *n * 2 >= all);
+  main.or(article).map(|(_, node)| node)
 }
 
 fn tidy(markdown: &str) -> String {
@@ -246,7 +248,7 @@ mod tests {
 
   #[test]
   fn web_markdown_survives_deep_pages() {
-    for tag in ["div", "b", "blockquote", "ul", "section"] {
+    for tag in ["div", "b", "blockquote", "ul", "section", "article", "main"] {
       let html = format!("<p>before</p>{}deep", format!("<{tag}>").repeat(3000));
       assert!(markdown(&html).starts_with("before"), "{tag}");
     }

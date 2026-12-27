@@ -130,7 +130,12 @@ fn usage_page_does_what_the_page_of_the_agents_does() {
   let mut screen = on(&stage);
   assert_eq!(rows(&screen, &row(CLAUDE)), ["Not installed How to install"]);
   screen.click(&format!("how-to-install-{}", row(CLAUDE)));
+  screen.awaits_id("agent-instructions");
+  assert!(stage.shown().is_empty());
+  screen.click("agent-instructions");
   assert_eq!(stage.shown(), ["https://code.claude.com/docs/en/setup"]);
+  screen.key("Esc");
+  screen.settle();
   screen.click(&format!("add-key-{}", row(TEAM)));
   let account = TEAM.to_owned();
   assert_eq!(dialog(&screen), Some(Dialog::Key { account }));

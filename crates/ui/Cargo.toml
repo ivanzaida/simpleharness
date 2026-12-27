@@ -17,7 +17,12 @@ serde_json.workspace = true
 simpleharness-link.workspace = true
 tokio.workspace = true
 url.workspace = true
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
 
 [[test]]
 name = "all"

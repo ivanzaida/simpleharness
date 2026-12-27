@@ -3,11 +3,11 @@ use std::sync::Arc;
 use simpleharness_link::commands::Command;
 use simpleharness_ui::command_menu::Takes;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::{CTRL_K, CTRL_N};
 use simpleharness_ui::words::{in_one_line, split_path};
 
 use super::has_begun;
 use crate::desk::Desk;
-use crate::frame::shortcuts;
 use crate::known::OpenChat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,8 +142,8 @@ impl Ours {
 
   pub fn keys(self) -> Option<&'static str> {
     match self {
-      Self::New => Some(shortcuts::NEW_CHAT),
-      Self::Search => Some(shortcuts::SEARCH),
+      Self::New => Some(CTRL_N),
+      Self::Search => Some(CTRL_K),
       _ => None,
     }
   }

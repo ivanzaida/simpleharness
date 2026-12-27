@@ -15,7 +15,7 @@ use super::clock::Clock;
 use super::context::{Context, text};
 use super::devtools::CallError;
 use super::gate::{self, Gate, Way, Zone};
-use super::page::{self, Site, begin};
+use super::page::{self, PageError, Site, begin};
 use super::script::NewProblem;
 use super::silence::{self, Patience, Silence};
 use super::{Browser, BrowserError, Lease};
@@ -69,6 +69,14 @@ impl Fault {
       ours: ours.into(),
       theirs: theirs.into(),
       again: false,
+    }
+  }
+
+  pub(super) fn opening(error: PageError, named: bool) -> Self {
+    if named || matches!(error, PageError::Offline) {
+      Self::new(error.to_string())
+    } else {
+      could_not_be_opened(error.to_string())
     }
   }
 
@@ -242,12 +250,9 @@ impl Tab {
 
   /// Whoever calls it has asked whether it may.
   async fn go(&mut self, host: &dyn Host, url: Url, limit: Duration) -> Result<(), Fault> {
-    let not_opened = |why: String| match host.has_named(&url) {
-      true => Fault::new(why),
-      false => could_not_be_opened(why),
-    };
+    let not_opened = |error| Fault::opening(error, host.has_named(&url));
     let way = page::way(&url, self.browser.options.net.as_deref()).await;
-    let way = way.map_err(|error| not_opened(error.to_string()))?;
+    let way = way.map_err(not_opened)?;
     self.enter(way).await?;
     let until = host.clock().now() + limit;
     let view = self.view()?;
@@ -278,7 +283,7 @@ impl Tab {
           if !error.is_empty() {
             let (zone, _) = self.view.as_ref().expect("it was entered above");
             let error = page::not_opened(&url, &error, &self.homes[zone].gate, seen.status);
-            break Err(not_opened(error.to_string()));
+            break Err(not_opened(error));
           }
           // Without a document it only went to another place in the one that was there.
           if seen.documents_shown > before || answer.get("loaderId").is_none() {
@@ -291,11 +296,12 @@ impl Tab {
         changed = seen.changed() => changed.map_err(|_| BrowserError::Gone)?,
         () = host.clock().reaches(until) => {
           drop(view.call("Page.stopLoading", json!({})));
-          let host = url.host_str().unwrap_or_default().to_owned();
-          break Err(not_opened(format!(
-            "`{host}` took more than {} seconds to answer. If it is a server of the project, look at what it prints.",
+          let name = url.host_str().unwrap_or_default();
+          let why = format!(
+            "`{name}` took more than {} seconds to answer. If it is a server of the project, look at what it prints.",
             limit.as_secs_f32()
-          )));
+          );
+          break Err(if host.has_named(&url) { Fault::new(why) } else { could_not_be_opened(why) });
         }
       }
     };
@@ -428,7 +434,7 @@ impl Tab {
       ..fault.after("The page went on to another site.")
     };
     let way = page::way(&url, self.browser.options.net.as_deref()).await;
-    let way = way.map_err(|error| there(could_not_be_opened(error.to_string())))?;
+    let way = way.map_err(|error| there(Fault::opening(error, false)))?;
     let (zone, view) = self.view.as_ref().expect("it wanted something");
     match request {
       Some(request) if *zone == way.from() => {

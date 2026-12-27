@@ -1,3 +1,4 @@
+use crate::support::program::{SLEEPS, until_there};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
@@ -69,7 +70,7 @@ async fn waking_begins_a_turn_as_the_one_that_started_the_task_was() {
   };
   office.change(account("large")).await;
   let (room, mut screen, _goes_on) = allowed(&office).await;
-  let command = "'one'; Start-Sleep 1; 'two'; exit 3";
+  let command = "echo one; sleep 1; echo two; exit 3";
   office.cast.plays(CLAUDE, starts_and_ends(command));
   office.cast.plays(CLAUDE, says("a", "It has failed."));
   say(&room, "Start it.").await;
@@ -112,10 +113,7 @@ async fn waking_tells_of_ten_tasks_that_end_together_in_one_turn() {
   let mut screen = Screen::of(&room);
   let _goes_on = goes_on_as_in_rooms(&room);
   let go = office.path("go");
-  let command = format!(
-    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
-    go.display()
-  );
+  let command = until_there(&go);
   office.cast.plays(
     CLAUDE,
     scene(async move |stage: Stage| {
@@ -155,21 +153,21 @@ async fn waking_is_not_needed_by_who_has_read_it_or_wants_no_word() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = allowed(&office).await;
   let plays = async |stage: Stage| {
-    succeeds(stage.uses("run_command", starts("'read'")).await);
+    succeeds(stage.uses("run_command", starts("echo read")).await);
     let read = json!({"task": 1, "wait_for": "end"});
     let said = succeeds(stage.uses("task_output", read).await);
     assert!(said.contains("read"), "{said}");
-    let never = json!({"command": "'never'", "run_in_background": true, "wake": "never"});
+    let never = json!({"command": "echo never", "run_in_background": true, "wake": "never"});
     let said = succeeds(stage.uses("run_command", never).await);
     assert!(!said.contains("You are told"), "{said}");
-    let stopped = json!({"command": "Start-Sleep 600", "run_in_background": true});
+    let stopped = json!({"command": SLEEPS, "run_in_background": true});
     succeeds(stage.uses("run_command", stopped).await);
     succeeds(stage.uses("stop_task", json!({"task": 3})).await);
     for (pattern, says) in [
       ("(a", "not a regular expression"),
       ("a\\n", "each line is looked at alone"),
     ] {
-      let wrong = json!({"command": "'x'", "run_in_background": true, "wake": pattern});
+      let wrong = json!({"command": "echo x", "run_in_background": true, "wake": pattern});
       refused(stage.uses("run_command", wrong).await, says);
     }
   };
@@ -186,10 +184,7 @@ async fn waking_tells_of_a_command_that_took_too_long_and_of_what_was_not_read()
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = allowed(&office).await;
   let go = office.path("go");
-  let command = format!(
-    "'early'; while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'late'",
-    go.display()
-  );
+  let command = format!("echo 'early'; {}; echo 'late'", until_there(&go));
   let plays = async move |stage: Stage| {
     let run = json!({"command": command, "timeout": 3000});
     let said = succeeds(stage.uses("run_command", run).await);
@@ -267,10 +262,7 @@ async fn is_held_at_a_limit_of(model: Option<&'static str>, is_held: bool, sente
   office.change(takes).await;
   let (room, mut screen, _goes_on) = allowed(&office).await;
   let go = office.path("go");
-  let command = format!(
-    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
-    go.display()
-  );
+  let command = until_there(&go);
   office.cast.plays(
     CLAUDE,
     scene(async move |stage: Stage| {
@@ -304,8 +296,8 @@ async fn waking_tells_of_lines_that_fit_while_the_task_goes_on() {
   let (room, mut screen, _goes_on) = allowed(&office).await;
   let go = office.path("go");
   let command = format!(
-    "'Starting'; 'Listening on 8080'; while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'over'",
-    go.display()
+    "echo 'Starting'; echo 'Listening on 8080'; {}; echo 'over'",
+    until_there(&go)
   );
   let plays = async move |stage: Stage| {
     let run = json!({"command": command, "run_in_background": true, "wake": "^Listening on|^error"});
@@ -420,10 +412,7 @@ async fn waking_tells_the_agent_of_the_chat_once_its_helper_is_done() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = allowed(&office).await;
   let go = office.path("go");
-  let command = format!(
-    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'by the helper'",
-    go.display()
-  );
+  let command = format!("{}; echo 'by the helper'", until_there(&go));
   let helps = async move |stage: Stage| {
     succeeds(stage.uses("run_command", starts(&command)).await);
     stage.step(Step::Text("They run.".into())).await;

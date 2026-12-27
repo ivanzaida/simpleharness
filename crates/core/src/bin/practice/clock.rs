@@ -6,14 +6,13 @@ use std::thread;
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
-use simpleharness_core::clock::Clock;
-use simpleharness_core::clock::windows::WindowsClock;
+use simpleharness_core::clock::{Clock, SystemClock};
 use tokio::sync::watch;
 
 const LOOKS: Duration = Duration::from_millis(200);
 
 pub struct AheadClock {
-  own: Arc<WindowsClock>,
+  own: Arc<SystemClock>,
   minutes: Arc<AtomicI64>,
 }
 

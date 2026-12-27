@@ -1,7 +1,7 @@
 use std::io;
 use std::mem;
-use std::os::windows::io::AsHandle;
-use std::path::{Path, PathBuf};
+use std::os::windows::io::{AsHandle, AsRawHandle};
+use std::path::Path;
 use std::ptr::null_mut;
 use std::time::Duration;
 
@@ -15,9 +15,11 @@ use windows_sys::Win32::Security::Authorization::{
   ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 
 use super::person::{check, me, owns};
-use super::{PAUSE, aside};
+use super::{PAUSE, PipeError, aside};
 use crate::told;
 use crate::told::Told;
 
@@ -25,20 +27,14 @@ const LINGER: Duration = Duration::from_secs(5);
 /// The windows of a runner that has crashed hold on to its name, and close their ends one after the other.
 const PATIENCE: Duration = Duration::from_secs(3);
 
+pub type Came = NamedPipeServer;
+pub type Went = NamedPipeClient;
+
 pub struct Pipe {
   address: String,
   /// While it is there, nobody else can take the name.
-  open: NamedPipeServer,
+  open: Came,
   pub(super) linger: Duration,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum PipeError {
-  /// The program then has to end with code 0: the window takes any other for a fault.
-  #[error("another runner already works for {}", folder.display())]
-  Taken { folder: PathBuf },
-  #[error("no window can reach the runner for {}: {source}", folder.display())]
-  Failed { folder: PathBuf, source: io::Error },
 }
 
 impl Pipe {
@@ -117,7 +113,7 @@ impl Pipe {
   }
 
   /// Keeps the name until this is dropped.
-  pub(super) fn close(&self) {
+  pub(super) fn close(&mut self) {
     // If it fails, a window can still come in. It is cut off when we end, and tries again.
     let _ = self.open.disconnect();
   }
@@ -161,8 +157,13 @@ fn instance(address: &str, first: bool) -> io::Result<NamedPipeServer> {
   }
 }
 
+/// Closing alone would leave a window connected that does not read: a write that it has not taken holds the pipe open.
+pub fn cut(window: Came) {
+  let _ = window.disconnect();
+}
+
 pub enum Reached {
-  Runner(NamedPipeClient),
+  Runner(Went),
   Busy,
   Nobody,
 }
@@ -183,14 +184,24 @@ pub fn reach(address: &str) -> Result<Reached, Told> {
   }
 }
 
+/// Windows lets only a program come to the front that the person has just used. That is the one they have started by their
+/// press, and it can pass this on.
+pub fn lets_come_to_the_front(window: &Went) {
+  let mut process = 0;
+  // SAFETY: the pipe is open, and Windows writes one number.
+  unsafe {
+    if GetNamedPipeServerProcessId(window.as_raw_handle(), &mut process) != 0 {
+      AllowSetForegroundWindow(process);
+    }
+  }
+}
+
 fn is(error: &io::Error, code: WIN32_ERROR) -> bool {
   error.raw_os_error() == Some(code as i32)
 }
 
 #[cfg(test)]
 mod tests {
-  use std::os::windows::io::AsRawHandle;
-
   use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
   };
@@ -293,7 +304,7 @@ mod tests {
     assert_eq!(first, address(&inner.join("..").join("Data")).unwrap());
     assert_ne!(first, address(folder.path()).unwrap());
 
-    let pipe = Pipe::claim(&inner).await.unwrap();
+    let mut pipe = Pipe::claim(&inner).await.unwrap();
     assert!(matches!(Pipe::claim(&inner).await, Err(PipeError::Taken { .. })));
     pipe.close();
     assert!(matches!(reach(&first), Ok(Reached::Busy)));

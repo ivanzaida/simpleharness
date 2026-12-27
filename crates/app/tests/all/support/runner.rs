@@ -676,7 +676,9 @@ impl Here {
         };
       }
 
-      Ask::SignIn(account) => return self.sign_in(life, window, SignInTo::Account(account)).await,
+      Ask::SignIn(account) | Ask::SignInWith(account, _) => {
+        return self.sign_in(life, window, SignInTo::Account(account)).await;
+      }
       Ask::SignInToServer(server) => return self.sign_in(life, window, SignInTo::Server(server)).await,
       Ask::CancelSignIn(account) => self.ends_sign_in(life, &SignInTo::Account(account)).await?,
       Ask::CancelSignInToServer(server) => self.ends_sign_in(life, &SignInTo::Server(server)).await?,

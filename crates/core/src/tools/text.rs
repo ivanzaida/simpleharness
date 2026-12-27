@@ -8,7 +8,7 @@ use serde_json::Value;
 use serde_path_to_error::Segment;
 
 use super::log::hash;
-use super::path::{self, Place, shortened};
+use super::path::{self, Place, is_nothing_there, shortened};
 use super::replacement::changed;
 use super::tool::Call;
 
@@ -149,7 +149,9 @@ impl Text {
 
   /// Also `None` for a place outside that this agent has not seen. If something is there, the allowed call is refused.
   pub fn open_if_there(call: &Call, place: &Place) -> Result<Option<Self>, String> {
-    if place.outside && call.known(place).is_none() || matches!(place.full.try_exists(), Ok(false)) {
+    let there = place.full.try_exists();
+    let is_new = there.map_or_else(|error| is_nothing_there(&error), |is_there| !is_there);
+    if is_new || place.outside && call.known(place).is_none() {
       can_be_new(place)?;
       return Ok(None);
     }
@@ -158,9 +160,9 @@ impl Text {
 
   pub fn open(place: &Place) -> Result<Self, String> {
     let shown = &shortened(&place.shown);
-    let unreadable = |error: io::Error| match error.kind() {
-      io::ErrorKind::NotFound => format!("There is no file `{shown}`. Check the path; it begins at the workspace."),
-      _ => format!("`{shown}` cannot be read: {error}."),
+    let unreadable = |error: io::Error| match is_nothing_there(&error) {
+      true => format!("There is no file `{shown}`. Check the path; it begins at the workspace."),
+      false => format!("`{shown}` cannot be read: {error}."),
     };
     let found = fs::metadata(&place.full).map_err(unreadable)?;
     if found.is_dir() {

@@ -2,7 +2,7 @@ mod parse;
 
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
-use std::path::{Component, Path};
+use std::path::{Component, MAIN_SEPARATOR_STR, Path};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -145,7 +145,7 @@ fn is_no_link(call: &Call, path: &str, place: &Place) -> Result<(), String> {
     return Ok(());
   }
   // By the spelling alone, as `Workspace::find` does it before it follows any link.
-  let spelled = path.replace('/', "\\");
+  let spelled = path.replace('/', MAIN_SEPARATOR_STR);
   let mut names = Vec::new();
   for part in Path::new(&spelled).components() {
     match part {

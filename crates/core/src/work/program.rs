@@ -14,7 +14,8 @@ use crate::process::{Limit, leave_no_crash_report, limit_this_program, show_no_b
 /// A window that comes meanwhile has to wait this long for the next runner.
 const FAREWELL: Duration = Duration::from_secs(10);
 
-pub fn run(folder: &Path, means: Means) -> ExitCode {
+/// `path` is `Err` if the PATH of the person could not be had, which can be said only once there is a log.
+pub fn run(folder: &Path, means: Means, path: Result<(), String>) -> ExitCode {
   show_no_box();
   leave_no_crash_report();
   let failed = |why: String| {
@@ -33,6 +34,9 @@ pub fn run(folder: &Path, means: Means) -> ExitCode {
   };
   log::keep_in(folder);
   tracing::info!(version = env!("CARGO_PKG_VERSION"), "the runner begins");
+  if let Err(error) = path {
+    tracing::warn!(%error, "programs that the person has installed may not be found");
+  }
   if let Err(error) = limit_this_program(Limit::ChildrenEndWithUs) {
     // Work goes on: only a child that is just being made when we are killed would be left.
     tracing::warn!(%error, "what the runner starts may not end with it");

@@ -11,18 +11,24 @@ mod chat;
 mod claude_code;
 mod codex;
 mod commands;
+#[cfg(windows)]
 mod computer;
 mod conversation;
 mod delegate;
 mod door;
 mod edit_file;
 mod find_tools;
+#[cfg(windows)]
 mod hands;
+#[cfg(windows)]
 mod hands_act;
+#[cfg(windows)]
 mod hands_look;
 mod instructions;
 mod list_files;
 mod outside;
+#[cfg(target_os = "macos")]
+mod path_of_shell;
 mod paths;
 mod practice;
 mod process;

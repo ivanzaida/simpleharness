@@ -27,6 +27,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::Lines;
 pub use self::row::{OnPress, leads_there, stands};
+pub use self::under::BETWEEN_BLOCKS;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
 use crate::story::{Helper, Line, last_turn_is_over};

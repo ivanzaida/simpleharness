@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::fs::OpenOptions;
 use std::path::Path;
 
 use simpleharness_core::conversation::{ChatError, Reach};
@@ -7,6 +6,7 @@ use simpleharness_link::changes::{Returning, Returns, Stays};
 use simpleharness_link::messages::Until;
 
 use super::*;
+use crate::support::files::{self, junction};
 
 fn told(files: &[Returning]) -> Vec<String> {
   let lines = |lines: &Option<Lines>| match lines {
@@ -68,14 +68,6 @@ impl Runner {
     let texts = find.query_map([], |row| row.get(0)).unwrap();
     texts.map(Result::unwrap).collect()
   }
-}
-
-fn junction(link: &Path, target: &Path) {
-  let made = std::process::Command::new("cmd")
-    .args(["/c", "mklink", "/J"])
-    .args([link, target])
-    .output();
-  assert!(made.unwrap().status.success());
 }
 
 struct WentBack {
@@ -290,11 +282,7 @@ async fn going_back_looks_once_more_when_it_is_done() {
   );
   // The person was told that this one stays.
   runner.has(&[("later.rs", "2"), ("a.rs", "3")]);
-  let held = OpenOptions::new()
-    .read(true)
-    .share_mode(1)
-    .open(runner.path("held.rs"))
-    .unwrap();
+  let held = nobody_changes(&runner.path("held.rs"));
   let still = room.would(one, runner.reach()).await;
   assert!(
     told(&still).contains(&"held.rs stays: CannotBeWritten".to_owned()),
@@ -381,7 +369,7 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   runner.has(&[("linked/b.rs", "1")]);
   let room = runner.chat().await;
   let one = room.message().await;
-  let path = file.to_str().unwrap();
+  let path = &*files::whole(&outside, "a.rs");
   for path in [path, "linked/b.rs"] {
     room.reads(path).await;
     room.writes(path, "2").await;

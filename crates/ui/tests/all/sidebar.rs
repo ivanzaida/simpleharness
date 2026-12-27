@@ -11,7 +11,7 @@ use lurq::node::Element;
 use simpleharness_ui::controls::icon_button;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::rows::{ChatRow, Mark, ProjectRow, button};
-use simpleharness_ui::screen::{time, zone};
+use simpleharness_ui::screen::{time, written_with_ctrl, zone};
 use simpleharness_ui::sidebar::{Near, Pressed, Shows, Sidebar, WIDTH};
 use simpleharness_ui::signals::set;
 
@@ -135,8 +135,8 @@ fn sidebar_says_what_was_pressed() {
     stage.screen.click(id);
     assert_eq!(stage.pressed(), [pressed]);
   }
-  assert!(stage.screen.text("side-new-chat").contains("Ctrl N"));
-  assert!(stage.screen.text("side-search").contains("Ctrl K"));
+  assert!(stage.screen.text("side-new-chat").contains(&written_with_ctrl("N")));
+  assert!(stage.screen.text("side-search").contains(&written_with_ctrl("K")));
   assert!(!stage.screen.is_there("side-back"));
 }
 

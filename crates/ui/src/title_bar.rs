@@ -29,6 +29,10 @@ const FROM_MENU_TO_ITS_WORDS: f32 = Space::Xs.px() + Space::Sm.px();
 const WINDOW_BUTTON: f32 = 46.0;
 const BEFORE_WINDOW_BUTTONS: f32 = 6.0;
 const AT_THE_EDGE: f32 = Space::Xxs.px();
+const LIGHT: f32 = 14.0;
+const BETWEEN_LIGHTS: f32 = 9.0;
+const BEFORE_LIGHTS: f32 = 15.0;
+const LIGHTS: f32 = 78.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -68,6 +72,7 @@ struct Shown {
   id: Arc<str>,
   is_beside_sidebar: bool,
   is_sidebar_over: bool,
+  is_beside_lights: bool,
   states: [State; 5],
   title: Option<Title>,
   on_press: OnPress,
@@ -77,6 +82,7 @@ impl PartialEq for Shown {
   fn eq(&self, other: &Self) -> bool {
     (&self.id, self.states, &self.title) == (&other.id, other.states, &other.title)
       && (self.is_beside_sidebar, self.is_sidebar_over) == (other.is_beside_sidebar, other.is_sidebar_over)
+      && self.is_beside_lights == other.is_beside_lights
       && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
@@ -89,6 +95,7 @@ impl<D: Dialog> TitleBar<D> {
         id: id.into(),
         is_beside_sidebar: true,
         is_sidebar_over: false,
+        is_beside_lights: false,
         states: [
           State::AtRest,
           State::Dimmed,
@@ -112,6 +119,12 @@ impl<D: Dialog> TitleBar<D> {
   /// It then lies over the page, and nothing in the bar makes room for it.
   pub fn sidebar_over(mut self, is_over: bool) -> Self {
     self.shown.is_sidebar_over = is_over;
+    self
+  }
+
+  /// The title then stands where it stands without them, as long as the sidebar is open.
+  pub fn beside_lights(mut self, has_lights: bool) -> Self {
+    self.shown.is_beside_lights = has_lights;
     self
   }
 
@@ -227,9 +240,10 @@ impl<D: Dialog> Component for Bar<D> {
       .padding_horizontal(Space::Sm)
       .child(
         Row::new()
-          .width(match shown.is_beside_sidebar {
-            true => sidebar::WIDTH - Space::Sm.px(),
-            false => WITHOUT_SIDEBAR,
+          .width(match (shown.is_beside_sidebar, shown.is_beside_lights) {
+            (true, true) => sidebar::WIDTH - Space::Sm.px() - LIGHTS,
+            (true, false) => sidebar::WIDTH - Space::Sm.px(),
+            (false, _) => WITHOUT_SIDEBAR,
           })
           .align_items(Alignment::Center)
           .spacing(Space::Xxs)
@@ -435,13 +449,17 @@ pub enum WindowButton {
 pub struct WindowButtons {
   pub id: Arc<str>,
   pub is_maximized: bool,
+  /// Those of a Mac. The system draws its own over the middle of each and hears the presses; these are only seen by a test and by
+  /// whoever drives the window.
+  pub are_lights: bool,
   /// Made once, in `create`.
   pub on_press: Arc<dyn Fn(WindowButton) + Send + Sync>,
 }
 
 impl PartialEq for WindowButtons {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, self.is_maximized) == (&other.id, other.is_maximized) && Arc::ptr_eq(&self.on_press, &other.on_press)
+    (&self.id, self.is_maximized, self.are_lights) == (&other.id, other.is_maximized, other.are_lights)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
   }
 }
 
@@ -465,6 +483,7 @@ impl Component for WindowButtonsView {
     let WindowButtons {
       id,
       is_maximized,
+      are_lights,
       on_press,
     } = ctx.props::<WindowButtons>().clone();
     let button = |button: WindowButton, name: &str, says: &str, glyph: &'static str| {
@@ -478,15 +497,20 @@ impl Component for WindowButtonsView {
         WindowButton::Close => Style::new().background(Shade::Removed).foreground(Shade::OnStrong),
         _ => Style::new().background(Shade::Raised).foreground(Shade::Text),
       };
-      Row::new()
-        .size(WINDOW_BUTTON, height::TITLE_BAR)
+      let drawn = match are_lights {
+        true => Row::new().size(LIGHT, LIGHT),
+        false => Row::new()
+          .size(WINDOW_BUTTON, height::TITLE_BAR)
+          .align_items(Alignment::Center)
+          .justify(Justify::Center)
+          .foreground(Shade::Soft)
+          .hovered_style(pointed.clone())
+          .active_style(pointed)
+          .cursor(CursorIcon::Pointer)
+          .child(icon(glyph).size(size)),
+      };
+      drawn
         .flex_shrink(0.0)
-        .align_items(Alignment::Center)
-        .justify(Justify::Center)
-        .foreground(Shade::Soft)
-        .hovered_style(pointed.clone())
-        .active_style(pointed)
-        .cursor(CursorIcon::Pointer)
         .focusable(false)
         .describe("a11y_role", "button")
         .describe("a11y_name", says)
@@ -496,7 +520,6 @@ impl Component for WindowButtonsView {
           event.stop_propagation();
         })
         .on_click(move |_| on_press(button))
-        .child(icon(glyph).size(size))
         .id(format!("{id}-{name}"))
     };
     let minimize = button(
@@ -515,6 +538,17 @@ impl Component for WindowButtonsView {
       ),
     };
     let close = button(WindowButton::Close, "close", &words.t("common.close"), "x");
+    if are_lights {
+      return Row::new()
+        .size(LIGHTS, height::TITLE_BAR)
+        .flex_shrink(0.0)
+        .align_items(Alignment::Center)
+        .spacing(BETWEEN_LIGHTS)
+        .padding_start(BEFORE_LIGHTS)
+        .child(close)
+        .child(minimize)
+        .child(maximize);
+    }
     Row::new()
       .flex_shrink(0.0)
       .padding_start(BEFORE_WINDOW_BUTTONS)

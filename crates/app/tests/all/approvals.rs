@@ -12,6 +12,7 @@ use simpleharness_link::question::{Choice, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolCall};
 use simpleharness_ui::i18n::{self, Texts};
+use simpleharness_ui::keys::BACK;
 use simpleharness_ui::screen::time;
 
 use crate::support::conversation::{Conversation, helper, who};
@@ -266,6 +267,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
   for (tool, need, expected) in [
     ("run_command", runs("cargo test"), "Run cargo test"),
     ("run_command", runs_in(usual, FERRY_TIMES, false), "Run ls"),
+    ("run_command", runs_in("zsh", FERRY_TIMES, false), "Run ls"),
     (
       "run_command",
       runs_in(usual, FERRY_TIMES, true),
@@ -854,7 +856,7 @@ fn approvals_lead_back_after_a_choice_in_another_pane_and_after_the_settings() {
         screen.key("Ctrl+,");
         screen.settle();
         assert_eq!(screen.focus().as_deref(), Some("settings-general"));
-        screen.key("Alt+Left");
+        screen.key(BACK);
         screen.settle();
         tabs_to(&mut screen, "enlarge-proposed");
       }

@@ -61,7 +61,8 @@
   },
   "keys": {
     "part_missing": "what Windows Credential Manager has under this name cannot be used: a part of it is missing",
-    "not_text": "what Windows Credential Manager has under this name cannot be used: it is not text"
+    "not_text": "what Windows Credential Manager has under this name cannot be used: it is not text",
+    "not_text_on_a_mac": "what the keychain has under this name cannot be used: it is not text"
   },
   "account": {
     "gone": "This account is no longer there.",
@@ -86,13 +87,15 @@
     "has_folder": "`{{folder}}` is in the project already, so agents can use it anyway.",
     "is_trusted": "`{{folder}}` is trusted already.",
     "folder_gone": "The folder of this project is no longer there: `{{folder}}`. Put it back, or go on in a chat of another project.",
-    "not_opened": "The folder of this project cannot be opened: `{{folder}}`. Windows says: {{why}}."
+    "not_opened": "The folder of this project cannot be opened: `{{folder}}`. Windows says: {{why}}.",
+    "not_opened_on_a_mac": "The folder of this project cannot be opened: `{{folder}}`. macOS says: {{why}}."
   },
   "file": {
     "on_the_network": "`{{file}}` is on a network share outside this project. Windows would send your sign-in to that server as soon as anybody looked, so nobody has. If you know the share, add the folder to the project's trusted folders.",
     "from_a_drive": "Nobody can tell which file `{{file}}` is: that depends on the current folder of the drive.",
     "a_stream": "`{{file}}` names a stream inside a file, and only whole files can be shown.",
     "a_device": "`{{file}}` is the name of a device of Windows and not of a file.",
+    "a_device_on_a_mac": "`{{file}}` is a device and not a file.",
     "a_bad_link": "`{{file}}` goes through a link that cannot be followed.",
     "a_folder": "`{{file}}` is a folder, and only files can be shown.",
     "too_deep": {
@@ -102,6 +105,7 @@
     "in_use": "Another program has `{{file}}` open and lets nobody else read it. Close it there, or try again later.",
     "gone": "`{{file}}` is not there. It may have been moved, renamed or deleted.",
     "denied": "Windows does not let you read `{{file}}`.",
+    "denied_on_a_mac": "This Mac does not let you read `{{file}}`.",
     "not_read": "`{{file}}` cannot be read: {{why}}.",
     "leads_elsewhere": "the path to it now leads somewhere else",
     "given_up": "nobody waits for it any more"
@@ -136,6 +140,7 @@
     "next_not_sent": "What comes next in this chat cannot be sent: {{why}}.",
     "log_in_use": "Another program has the log of this chat open, and nothing runs without it: `{{file}}`. Close that program, or start simpleharness again.",
     "log_not_written": "The log of this chat cannot be written, and nothing runs without it: `{{file}}`. Windows says: {{why}}. Mend that and try again.",
+    "log_not_written_on_a_mac": "The log of this chat cannot be written, and nothing runs without it: `{{file}}`. macOS says: {{why}}. Mend that and try again.",
     "choice_too_long": "The account, model and effort together make this message too long. Choose a shorter name or another model.",
     "message_too_long": "This message is too long. Shorten it or send it in parts.",
     "empty_message": "There is nothing in this message. Write something or add a picture.",
@@ -165,6 +170,7 @@
     "busy": "an agent works in this worktree, or a command still runs there. Stop it or wait until it is done",
     "goes_with_chat": "a worktree goes with this chat, and nobody has said what is lost with it",
     "in_use": "Windows does not let go of the folder `{{folder}}`: {{why}}. Another program has something open in it. Close that and try again; nothing was removed",
+    "in_use_on_a_mac": "This Mac does not let go of the folder `{{folder}}`: {{why}}. Mend that and try again; nothing was removed",
     "changed_since": "something was added to this worktree that you have not been told of. Nothing was removed: look at it again",
     "holds_another": "another worktree lies in this one, `{{folder}}`, and would go with it. Remove that one first"
   },
@@ -383,13 +389,14 @@
     "missing": "missing",
     "unknown_account": "Claude Code did not say who is signed in: {{why}}",
     "no_answer": "it did not answer in time.",
+    "login_changed": "Claude Code no longer offers that way to sign in. Open Add account again.",
     "too_old_for_usage": "This version of Claude Code is too old to say how much of an account is used. Update it with `claude update`.",
     "nobody_signed_in": "Nobody was signed in to Claude Code. The last it wrote about it: {{words}}",
     "no_browser": "Claude Code could not sign in: the browser did not open ({{why}})."
   },
   "codex": {
     "no_results": "Codex searched, but did not say what it found.",
-    "too_old": "Codex {{version}} is too old: simpleharness needs {{oldest}} or newer. Update it with `codex update`.",
+    "too_old": "Codex {{version}} is too old: simpleharness needs {{oldest}} or newer. The program found was {{path}}.",
     "unknown_version": "Codex did not say its version.",
     "unknown_version_code": "Codex did not say its version (exit code {{code}}).",
     "unknown_version_because": "Codex did not say its version: {{why}}",
@@ -436,6 +443,7 @@
     "you_refused": "You refused the sign-in to Codex."
   },
   "connection": {
+    "offline": "no connection to the internet",
     "nobody_answers": "nobody answers there",
     "unknown_name": "its name is not known. Check the address, and whether this computer is on the internet",
     "took_too_long": "it took too long to answer",
@@ -511,6 +519,7 @@
     "no_header_value": "The value of the header `{{header}}` has a character that no header can have. Set it again.",
     "reserved_header": "The header `{{header}}` belongs to MCP itself and cannot be set. Take it out.",
     "no_home": "Windows does not say where your user folder is. Name a folder to start in.",
+    "no_home_on_a_mac": "This Mac does not say where your user folder is. Name a folder to start in.",
     "no_folder": "The folder to start in, `{{folder}}`, does not exist. Give its full path.",
     "no_program": "There is no program `{{program}}`. Check the command: it is a full path, or a name that is in the PATH.",
     "not_started": "`{{program}}` did not start: {{why}}.",

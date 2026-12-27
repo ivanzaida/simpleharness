@@ -105,7 +105,7 @@ fn run(folder: &Path) -> Result<ExitCode, String> {
     Ok(Some((place, site)))
   });
   match opened {
-    Ok(Some((place, site))) => Ok(program::run(folder, means(&place, &site, &keys))),
+    Ok(Some((place, site))) => Ok(program::run(folder, means(&place, &site, &keys), Ok(()))),
     // Another one is there already, and that is no fault.
     Ok(None) => Ok(ExitCode::SUCCESS),
     Err(why) => {

@@ -59,11 +59,12 @@ impl Puppet {
     let fake = Fake::new();
     let home = fake.file("home");
     save(&home, &saved_message("Fix the numbers."));
-    let says = format!(
+    let in_cmd = format!(
       "powershell -NoProfile -NonInteractive -Command \"[Net.Sockets.TcpClient]::new('127.0.0.1', {port}).GetStream()\
        .CopyTo([Console]::OpenStandardOutput())\"\r\n"
     );
-    fake.script(&says, 0);
+    let in_sh = format!("nc -d 127.0.0.1 {port}\n");
+    fake.script(here(&in_cmd, &in_sh), 0);
     let tools = Arc::<Tools>::default();
     let turn = Turn {
       tools: tools.clone(),
@@ -375,7 +376,7 @@ impl Agents for Real {
 }
 
 fn runs(word: &str) -> Value {
-  json!({"command": format!("Write-Output {word}")})
+  json!({"command": format!("echo {word}")})
 }
 
 #[tokio::test]
