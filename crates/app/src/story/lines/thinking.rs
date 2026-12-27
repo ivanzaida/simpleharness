@@ -4,7 +4,7 @@ use simpleharness_link::turn::Ended;
 
 use super::event::{Event, News};
 use super::lane::Lane;
-use crate::story::{Key, Says, Thinking, ThoughtEnd};
+use crate::story::{Thinking, ThoughtEnd};
 
 #[derive(Default)]
 pub(super) struct Activity {
@@ -15,6 +15,7 @@ pub(super) struct Activity {
   waiting: bool,
   writing: bool,
   current: Option<Thinking>,
+  place: Option<usize>,
   words: String,
   pub lost: Option<u64>,
 }
@@ -113,20 +114,21 @@ impl Activity {
       now.gap_since = gap;
     }
     if let News::Thought(piece) = &event.news {
-      if self.words.is_empty() {
+      if self.place.is_none() {
         now.first = event.first();
+        self.place = Some(lane.reserve_thought(now.first));
       }
       self.words.push_str(piece);
     }
   }
 
   fn finish(&mut self, at: u64, end: ThoughtEnd, lane: &mut Lane) {
-    if let Some(mut thought) = self.current.take()
+    if let (Some(mut thought), Some(place)) = (self.current.take(), self.place.take())
       && !self.words.trim().is_empty()
     {
       thought.end = Some((at, end));
       thought.words = std::mem::take(&mut self.words).into();
-      lane.says(thought.first, Key::Entry(thought.first), Says::Thought(thought));
+      lane.finish_thought(place, thought);
     }
     self.words.clear();
   }

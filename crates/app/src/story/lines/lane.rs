@@ -12,7 +12,7 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::explored::Looks;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
-use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Word, plan};
+use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {
@@ -113,6 +113,16 @@ impl Lane {
 
   pub fn says(&mut self, number: u64, key: Key, says: Says) {
     self.push(number, What::Says(key, says));
+  }
+
+  // Leading whitespace of the reply may already be in the lane when the thought folds.
+  pub fn reserve_thought(&mut self, number: u64) -> usize {
+    self.push(number, What::Gone)
+  }
+
+  pub fn finish_thought(&mut self, place: usize, thought: Thinking) {
+    self.items[place].what = What::Says(Key::Entry(thought.first), Says::Thought(thought));
+    self.touched.insert(place);
   }
 
   pub fn script(&mut self, run: crate::story::Run) -> usize {

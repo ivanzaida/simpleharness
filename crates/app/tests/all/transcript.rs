@@ -2074,6 +2074,27 @@ fn thought_has_a_three_second_clock_and_no_flash_between_steps() {
 }
 
 #[test]
+fn thought_keeps_the_indentation_when_copying_a_streamed_reply() {
+  let mut chat = begun("Check.");
+  chat.step(Step::Thought("Consider this.".into()));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Consider this.");
+  stage.chat(CSV, |chat| chat.text("    "));
+  screen.settle();
+  assert!(screen.shows("Thinking"));
+  stage.chat(CSV, |chat| {
+    chat.text("code");
+    chat.ends(Ended::Done);
+  });
+  screen.awaits_id("under-2-copy");
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some("    code"));
+}
+
+#[test]
 fn thought_is_plain_text_and_the_keyboard_opens_it_without_changing_copy() {
   let mut chat = begun("Check.");
   let raw = "![pic](https://example.invalid/a) [click](https://example.invalid)";

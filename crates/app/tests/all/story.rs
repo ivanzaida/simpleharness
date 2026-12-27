@@ -3308,6 +3308,21 @@ fn thought_during_a_call_is_kept_after_the_call_live_and_on_replay() {
 }
 
 #[test]
+fn thought_keeps_indentation_in_separate_live_entries_and_joined_replay() {
+  let mut chat = begun();
+  chat.step(Step::Thought("Consider this.".into()));
+  chat.text("    code");
+  chat.ends(Ended::Done);
+  let joined = told(&chat);
+  assert_eq!(after_the_byline(&chat), ["Consider this.", "    code"]);
+  for size in [1, 4] {
+    let separate = cut(&chat.entries, size);
+    assert!(separate.len() > chat.entries.len());
+    assert_eq!(told_of(&separate, 1, &[]), joined);
+  }
+}
+
+#[test]
 fn thought_waits_for_visible_reply_text() {
   let mut chat = begun();
   chat.step(Step::Thought("One moment".into()));
