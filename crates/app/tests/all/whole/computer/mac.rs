@@ -13,10 +13,15 @@ use super::BRIEF;
 
 pub const NO_FILE: &str = "/dev/null";
 
-/// The socket is not in the folder, and a runner that is killed leaves it.
+/// The sockets are not in the folder, and a runner that is killed leaves its own.
 pub fn tidy_up(folder: &Path) {
-  if let Ok(socket) = address(&folder.join("data")) {
-    let _ = fs::remove_file(socket);
+  let Ok(address) = address(&folder.join("data")) else {
+    return;
+  };
+  for place in 0..32 {
+    for end in ["", ".lock"] {
+      let _ = fs::remove_file(format!("{address}.{place}{end}"));
+    }
   }
 }
 
@@ -25,7 +30,7 @@ pub fn quiet(command: &mut Command) -> &mut Command {
 }
 
 pub async fn who_answers(data: &Path) -> Option<u32> {
-  let socket = match UnixStream::connect(address(data).unwrap()) {
+  let socket = match UnixStream::connect(address(data).unwrap() + ".0") {
     Ok(socket) => socket,
     // It was about to end when it answered. The window notices that, and comes again.
     Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => return None,

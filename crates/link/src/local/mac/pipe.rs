@@ -109,6 +109,8 @@ impl Pipe {
     loop {
       match open.accept().await {
         Ok((window, _)) if is_ours(&window) => return window,
+        // It went before it was let in, and nobody can say any more whose it was.
+        Ok((window, _)) if window.peer_cred().is_err() => {}
         Ok(_) => tracing::warn!("a program of somebody else is not let in"),
         Err(error) => {
           tracing::warn!(%error, "no further window can come in for now");

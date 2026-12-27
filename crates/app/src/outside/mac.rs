@@ -18,7 +18,7 @@ struct Rect {
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
-  fn CGGetActiveDisplayList(most: u32, screens: *mut u32, count: *mut u32) -> i32;
+  fn CGGetOnlineDisplayList(most: u32, screens: *mut u32, count: *mut u32) -> i32;
   safe fn CGDisplayBounds(screen: u32) -> Rect;
   safe fn CGDisplayCopyDisplayMode(screen: u32) -> *mut c_void;
   fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
@@ -38,8 +38,8 @@ unsafe extern "C" {
 pub fn is_on_a_screen(strip: Strip) -> bool {
   const MOST: u32 = 32;
   let (mut screens, mut count) = ([0; MOST as usize], 0);
-  // SAFETY: there is room for as many as is said.
-  if unsafe { CGGetActiveDisplayList(MOST, screens.as_mut_ptr(), &mut count) } != 0 {
+  // SAFETY: there is room for as many as is said. Those that sleep are in this list, and not in that of the active ones.
+  if unsafe { CGGetOnlineDisplayList(MOST, screens.as_mut_ptr(), &mut count) } != 0 {
     return false;
   }
   let screens = &screens[..(count as usize).min(screens.len())];

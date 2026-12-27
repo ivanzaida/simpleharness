@@ -106,11 +106,13 @@ fn is_commands(ask: &Ask) -> bool {
   matches!(ask, Ask::Commands(_))
 }
 
+/// The menu asks, and so does what looks at the text, unless the first answer is still awaited then.
 fn asked_for_commands(stage: &Stage) -> Vec<String> {
-  let asked = stage.asked(|ask| match ask {
+  let mut asked = stage.asked(|ask| match ask {
     Ask::Commands(project) => Some(project.clone()),
     _ => None,
   });
+  asked.dedup();
   stage.forget_asked();
   asked
 }

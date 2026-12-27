@@ -1,6 +1,6 @@
 use std::fs;
 
-use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 
 use super::computer::Computer;
 use super::hands::with_both_hands;
@@ -183,7 +183,7 @@ fn whole_window_that_is_opened_again_finds_all_helpers() {
     window.awaits_in("pane-helper-4", "stopped by you");
     window.awaits_that_it_is_gone("question");
     window.awaits("Ask for a follow-up");
-    window.wait(DOUBLE);
+    window.wait(TO_SEE_IT);
     window.press("go-on-pane-helper-2");
     window.awaits_in("pane-helper-2", "done");
     window.awaits_the_end();

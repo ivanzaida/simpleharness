@@ -259,10 +259,7 @@ mod tests {
       status.add(line);
     }
     let uncommitted: Vec<_> = status.uncommitted.iter().map(String::as_str).collect();
-    assert_eq!(
-      uncommitted,
-      ["both.rs", "notes.md", "src/a file.rs", "with \\\"quotes\\\""]
-    );
+    assert_eq!(uncommitted, ["both.rs", "notes.md", "src/a file.rs", "with \"quotes\""]);
     assert_eq!(status.ignored.into_iter().collect::<Vec<_>>(), ["target/"]);
   }
 }
