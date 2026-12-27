@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "THIRD-PARTY-LICENCES.txt"
 TARGET = "x86_64-pc-windows-msvc"
+ICON_NOTICE = "61d4226a8b64ce8dab0d0ae0523a98604bc315bf0d4235c1605efc3543daaf49"
 FONTS = {
     "inter": ("Inter", "40dfe0003dcd0bbde5a51ef5df205076e0e2921bd3ba190dae4ef783d74f919b"),
     "jetbrains-mono": ("JetBrains Mono", "30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad"),
@@ -108,7 +109,6 @@ def notices(package, folders):
     if not files and name in STANDARD:
         other, file = STANDARD[name]
         texts.append(read(folders[other] / file))
-
     if not files and name in MIT_NOTICES and licence == "MIT":
         terms = read(ROOT / "LICENSE").split("\n\n", 2)[2]
         texts.append("MIT License\n\n" + MIT_NOTICES[name] + "\n\n" + terms)
@@ -161,6 +161,10 @@ def generate():
         if hashlib.sha256(text.encode()).hexdigest() != expected:
             sys.exit(f"Review the changed licence of {name} in scripts/licences.py.")
         add(name, [text])
+    icons = read(ROOT / "crates/ui/logos/LICENSE.txt")
+    if hashlib.sha256(icons.encode()).hexdigest() != ICON_NOTICE:
+        sys.exit("Review the changed icon notice in scripts/licences.py.")
+    add("Agent icons in this source build (trademark permissions pending)", [icons])
     index.extend(["", "Crates and their bundled notices", ""])
     for package in crates:
         licence, texts = notices(package, folders)
