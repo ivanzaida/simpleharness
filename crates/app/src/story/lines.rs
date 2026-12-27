@@ -289,7 +289,7 @@ impl Chat {
           self.lane.hands(helping.now());
         }
       }
-      News::Program { call, name, became } => lane.program(call, name, *became),
+      News::Program { call, name, became } => lane.program(number, call, name, *became),
       News::GoesOnFrom { chat, title } => {
         let (chat, title) = (*chat, title.clone());
         lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });

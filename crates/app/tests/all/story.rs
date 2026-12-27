@@ -2511,7 +2511,7 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
       })
       .collect(),
     asks: None,
-    opens_on_picture: false,
+    is_computer: false,
   };
   let mut chat = begun();
   chat.calls("a", "browser", json!({"code": code}));
@@ -2565,6 +2565,30 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
 }
 
 #[test]
+fn story_early_programs_stay_in_their_turn_even_when_stop_cuts_off_the_call() {
+  let mut chat = begun();
+  chat.calls("call-1", "computer", json!({"code": "draw()"}));
+  chat.program("call-1", "Paint", ProgramBecame::Used);
+  chat.wait(2);
+  chat.gives("call-1", "Done");
+  chat.ends(Ended::Done);
+  chat.said("Another");
+  chat.begins(&codex());
+  chat.program("call-1", "Parcel List", ProgramBecame::Used);
+  chat.program("call-1", "Explorer", ProgramBecame::Denied);
+  let mut stopped = chat.clone();
+  stopped.ends(Ended::Stopped);
+  let rows = |chat: &Conversation| {
+    lines(chat).into_iter().filter(|line| line.contains("Paint") || line.contains("Parcel List")).collect::<Vec<_>>()
+  };
+  assert_eq!(rows(&stopped), ["Used Paint (2 s)", "stopped: Used Parcel List (stopped, Explorer denied)"]);
+  chat.calls("call-1", "computer", json!({"code": "list()"}));
+  assert_eq!(rows(&chat), ["Used Paint (2 s)", "running: Using Parcel List (Explorer denied)"]);
+  chat.ends(Ended::Stopped);
+  assert_eq!(rows(&chat), rows(&stopped));
+}
+
+#[test]
 fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used() {
   let code = "const win = computer.open(\"Parcel List\").window();\nshow(win.look());";
   let mut before = begun();
@@ -2609,7 +2633,7 @@ fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used()
     script,
     back,
     pictures,
-    opens_on_picture,
+    is_computer,
     ..
   } = &step.opens
   else {
@@ -2618,11 +2642,22 @@ fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used()
   assert_eq!(&**script, code);
   assert_eq!(back.as_ref().unwrap().text, shown);
   assert_eq!(pictures.len(), 1);
-  assert!(opens_on_picture);
+  assert!(is_computer);
 
   let mut denied = begun();
   denied.calls("a", "computer", json!({"code": code}));
   denied.program("a", "Explorer", ProgramBecame::Denied);
+  assert_eq!(after_the_byline(&denied), ["running: Use Explorer (denied)"]);
+  let mut continued = denied.clone();
+  continued.program("a", "Paint", ProgramBecame::Used);
+  assert_eq!(after_the_byline(&continued), ["running: Using Paint (Explorer denied)"]);
+  continued.ends(Ended::Stopped);
+  assert_eq!(after_the_byline(&continued)[0], "stopped: Used Paint (stopped, Explorer denied)");
+
+  let mut stopped = denied.clone();
+  stopped.ends(Ended::Stopped);
+  assert_eq!(after_the_byline(&stopped)[0], "stopped: Use Explorer (denied, stopped)");
+  denied.fails("a", "Permission denied.");
   let shown = last_step(&denied);
   assert_eq!(step_says(&shown), "Use Explorer (denied)");
   assert_eq!(shown.state, State::Done { after: None });
@@ -2640,20 +2675,13 @@ fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used()
   both.calls("a", "computer", json!({"code": code}));
   both.program("a", "Parcel List", ProgramBecame::Used);
   both.program("a", "Explorer", ProgramBecame::Denied);
+  both.program("a", "1Password", ProgramBecame::NeverAllowed);
+  both.wait(3);
   both.gives("a", "");
   let shown = last_step(&both);
-  assert!(
-    shown
-      .did
-      .says(words(), clock())
-      .1
-      .iter()
-      .any(|word| *word == Word::Plain("Parcel List".to_owned()))
-  );
-  assert!(
-    step_says(&shown).starts_with("Used Parcel List (denied"),
-    "{}",
-    step_says(&shown)
+  assert_eq!(
+    step_says(&shown),
+    "Used Parcel List (Explorer denied, 1Password not allowed for agents, 3 s)"
   );
 
   let mut stopped = begun();

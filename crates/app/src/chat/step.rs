@@ -73,7 +73,7 @@ fn is_open(fold: Fold, step: &Step) -> bool {
         _,
         Opens::Used {
           pictures,
-          opens_on_picture: true,
+          is_computer: true,
           ..
         },
       ) => !pictures.is_empty(),

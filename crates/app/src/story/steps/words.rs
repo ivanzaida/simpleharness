@@ -172,6 +172,10 @@ fn name(path: &str) -> String {
   one_line(split_path(path).0)
 }
 
+pub(super) fn programs(names: &str, form: Form) -> Did {
+  USE.with([("tool", one_word(names))]).in_form(form)
+}
+
 pub fn did(call: &Call, form: Form, is_done: bool) -> Did {
   says(call, is_done).in_form(form)
 }
@@ -239,10 +243,6 @@ fn says(call: &Call, is_done: bool) -> Says {
         key: "steps.what.browser",
       },
     )]),
-    "computer" => match call.programs.target() {
-      Some(names) => USE.with([("tool", Word::Plain(one_line(&names)))]),
-      None => USE.with([("tool", used(call, "computer"))]),
-    },
     "list_mcp_resources" => {
       let all = Word::Text {
         key: "steps.what.all_servers",

@@ -287,6 +287,27 @@ fn browser_agent_opens_a_page_beside_the_chat_that_is_drawn_as_the_drawing_says(
 }
 
 #[test]
+fn browser_agent_step_for_a_computer_script_opens_the_script_even_if_it_mentions_the_browser() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  window.screen.resize(900, 900);
+  window.screen.settle();
+  window.shows(IMPORT, &who("Codex"));
+  let code = r#"show("browser.show(")"#;
+  stage.chat(CSV, |chat| {
+    chat.gives("b1", "It is open.");
+    chat.calls("c", "computer", json!({ "code": code }));
+    chat.program("c", "Paint", simpleharness_link::tools::Became::Used);
+  });
+  window.screen.settle();
+  let steps = window.screen.ids("step-");
+  window.screen.click(steps.last().unwrap());
+  window.screen.settle();
+  assert!(window.screen.shows("browser.show("), "{}", window.screen.texts());
+  assert!(!window.screen.is_there("browser-page"));
+}
+
+#[test]
 fn browser_agent_step_with_a_hidden_page_leads_to_no_page_beside_the_chat() {
   let stage = codex_works_with(IMPORT);
   let (mut window, _, _) = Beside::with_a_page_of_codex(&stage, IMPORT);

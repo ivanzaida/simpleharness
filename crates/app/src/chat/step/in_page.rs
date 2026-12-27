@@ -30,7 +30,7 @@ fn asks(step: &Step) -> Option<&InBrowser> {
 
 /// One that works only with hidden pages has nothing to do with the page that was used before in the same turn.
 fn is_running_there(step: &Step) -> bool {
-  let is_there = matches!(&step.opens, Opens::Used { script, .. } if ["browser.show(", "browser.shown("].iter().any(|calls| script.contains(calls)));
+  let is_there = matches!(&step.opens, Opens::Used { script, is_computer: false, .. } if ["browser.show(", "browser.shown("].iter().any(|calls| script.contains(calls)));
   is_there && matches!(step.state, State::Running { .. })
 }
 

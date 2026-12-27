@@ -205,6 +205,9 @@ impl Call {
   }
 
   fn step(&self, stands: Stands) -> Step {
+    if !self.programs.is_empty() {
+      return self.programs.step(self.opens(stands.state), stands);
+    }
     let Stands {
       state,
       mut result,
@@ -235,22 +238,15 @@ impl Call {
     }
   }
 
-  pub fn program(&mut self, name: String, became: simpleharness_link::tools::Became) {
-    self.programs.add(name, became);
-  }
-
   fn stands(&self, over: Option<&Ended>) -> Stands {
     // Once it has its answer, how its turn ends says nothing of it any more.
     let over = over.filter(|_| self.back.is_none());
-    let mut stands = self.base_stands(over);
-    if self.is("computer") {
-      stands = self.program_stands(stands, over);
+    if self.is("computer") && self.permit.is_withdrawn && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed) {
+      return Stands {
+        form: Form::Wants,
+        ..Stands::stopped(None, over)
+      };
     }
-    stands
-  }
-
-  fn base_stands(&self, over: Option<&Ended>) -> Stands {
-    let over = over.filter(|_| self.back.is_none());
     // A script has done something before it asks, and can go on after a no.
     let asks_on_its_way = self.is("browser") || self.is("computer");
     if self.permit.is_denied && !asks_on_its_way {
@@ -284,7 +280,7 @@ impl Call {
     match (&self.back, over) {
       (Some((at, back)), _) => {
         let after = self.takes_time().then(|| at.saturating_sub(since));
-        if back.answer.failed && self.permit.is_denied {
+        if back.answer.failed && self.permit.is_denied && self.programs.is_empty() {
           Stands {
             result: vec![Outcome::Denied],
             ..Stands::failed(after)
@@ -298,43 +294,6 @@ impl Call {
       (None, Some(_)) => Stands::stopped(None, over),
       (None, None) => Stands::running(since),
     }
-  }
-
-  fn program_stands(&self, stands: Stands, over: Option<&Ended>) -> Stands {
-    if self.programs.is_empty() {
-      if self.permit.is_withdrawn && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed) {
-        return Stands {
-          form: Form::Wants,
-          ..Stands::stopped(None, over)
-        };
-      }
-      return stands;
-    }
-    if !self.programs.has_used() {
-      let result = self.programs.outcomes();
-      if !result.is_empty() {
-        return Stands {
-          state: State::Done { after: None },
-          result,
-          form: Form::Wants,
-        };
-      }
-    }
-    if self.permit.is_withdrawn && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed) {
-      return Stands {
-        form: Form::Did,
-        ..Stands::stopped(None, over)
-      };
-    }
-    let mut stands = stands;
-    if !matches!(stands.state, State::Running { .. }) {
-      for outcome in self.programs.outcomes() {
-        if !stands.result.contains(&outcome) {
-          stands.result.push(outcome);
-        }
-      }
-    }
-    stands
   }
 
   fn command_stands(&self, since: u64, over: Option<&Ended>) -> Stands {
@@ -437,7 +396,7 @@ impl Call {
             call: asked.call,
             words: asked.words.as_str().into(),
           }),
-          opens_on_picture: self.is("computer"),
+          is_computer: self.is("computer"),
         }
       }
       (_, State::Failed { .. }) => sent(),

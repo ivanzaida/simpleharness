@@ -163,6 +163,8 @@
   },
   "result": {
     "denied": "denied",
+    "denied_program": "{{name}} denied",
+    "forbidden_program": "{{name}} not allowed for agents",
     "exit_code": "exit code {{code}}",
     "failed": "failed",
     "in_background": "in the background",

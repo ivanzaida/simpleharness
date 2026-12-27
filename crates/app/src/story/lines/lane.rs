@@ -13,6 +13,7 @@ use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::explored::Looks;
+use crate::story::steps::programs::Programs;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
 use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Word, plan};
 
@@ -64,7 +65,7 @@ struct Ahead {
   in_page: Option<(u64, AskedInPage)>,
   changes: HashMap<String, Vec<usize>>,
   handed: HashMap<String, Handed>,
-  programs: HashMap<String, Vec<(String, Became)>>,
+  programs: HashMap<String, usize>,
 }
 
 pub struct Item {
@@ -81,6 +82,7 @@ pub enum What {
   Text(String),
   Call(Box<Call>),
   Changed(Vec<Edited>),
+  Programs(Programs),
   Waits(Says),
   Gone,
 }
@@ -273,7 +275,7 @@ impl Lane {
           self.touched.insert(place);
         }
         What::Says(..) | What::Call(_) => break,
-        What::Changed(_) | What::Waits(_) | What::Gone => {}
+        What::Changed(_) | What::Programs(_) | What::Waits(_) | What::Gone => {}
       }
     }
   }
@@ -282,8 +284,12 @@ impl Lane {
     let mut call = Call::new(called, at);
     call.aims = aims;
     call.agent = self.by().map(|by| by.agent.clone()).unwrap_or_default();
-    for (name, became) in self.ahead.programs.remove(&called.id).unwrap_or_default() {
-      call.program(name, became);
+    if call.is("computer") && let Some(early) = self.ahead.programs.remove(&called.id) {
+      if let What::Programs(programs) = mem::replace(&mut self.items[early].what, What::Gone) {
+        call.programs = programs;
+      }
+      self.unsettled.remove(&early);
+      self.touched.insert(early);
     }
     let place = self.items.len();
     if let Some(permit) = self.ahead.permits.remove(&called.id) {
@@ -342,21 +348,31 @@ impl Lane {
     goes_on
   }
 
-  pub fn program(&mut self, call: &str, name: &str, became: Became) {
-    let place = self.last_with(call);
-    match place {
-      Some(place) => {
-        if let Some(own) = self.call_mut(place) {
-          own.program(name.to_owned(), became);
-        }
-        self.touched.insert(place);
+  pub fn program(&mut self, number: u64, id: &str, name: &str, became: Became) {
+    if let Some(place) = self.last_with(id)
+      && self.items[place].turn == self.turns.len()
+      && self.over(place).is_none()
+      && let Some(call) = self.call_mut(place)
+      && call.is("computer") && call.back.is_none()
+    {
+      call.programs.add(name, became);
+      self.touched.insert(place);
+      return;
+    }
+
+    // Stop can leave the program as the only record of the call.
+    let place = match self.ahead.programs.get(id) {
+      Some(place) => *place,
+      None => {
+        let place = self.push(number, What::Programs(Programs::default()));
+        self.ahead.programs.insert(id.to_owned(), place);
+        self.unsettled.insert(place);
+        place
       }
-      None => self
-        .ahead
-        .programs
-        .entry(call.to_owned())
-        .or_default()
-        .push((name.to_owned(), became)),
+    };
+    if let What::Programs(programs) = &mut self.items[place].what {
+      programs.add(name, became);
+      self.touched.insert(place);
     }
   }
 
@@ -674,6 +690,10 @@ impl Lane {
       What::Text(_) => (Kind::Text, None),
       What::Waits(says) if !self.has_broken_off => (Kind::Alone, line(says.clone())),
       What::Waits(_) | What::Gone => (Kind::Hidden, None),
+      What::Programs(programs) => match self.over_or_broken_off(place) {
+        None => (Kind::Hidden, None),
+        Some(how) => (Kind::Alone, line(Says::Step(programs.stopped(how)))),
+      },
       What::Changed(files) => match self.turn_of(place) {
         Some(turn) if turn.over.is_none() => (Kind::Hidden, None),
         _ => (Kind::Alone, line(Says::Step(edited_alone(files)))),
