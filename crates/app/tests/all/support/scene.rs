@@ -302,6 +302,7 @@ fn settings() -> Settings {
       project(PHOTO_SORTER),
       project(NOTES_SITE),
     ],
+    secrets: Vec::new(),
   }
 }
 

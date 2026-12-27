@@ -59,6 +59,27 @@
     "no_web_address": "The address has to begin with `https://` or `http://`.",
     "password_in_address": "The address has a name or a password in it. Take it out, and give it as a key or a locked header."
   },
+  "secret": {
+    "no_name": "A name has only letters, digits and `_`, and begins with no digit: `GITHUB_TOKEN`.",
+    "long_name": {
+      "one": "A name has {{count}} character at most.",
+      "other": "A name has {{count}} characters at most."
+    },
+    "changes_programs": "`{{name}}` cannot be a secret: it changes how programs start. Take another name.",
+    "is_there": "There is a secret `{{name}}` in the same place already. Replace its value, or take another name.",
+    "too_short": {
+      "one": "A value needs {{count}} character at least. A shorter one could not be blacked out in what comes back.",
+      "other": "A value needs {{count}} characters at least. A shorter one could not be blacked out in what comes back."
+    },
+    "too_long": {
+      "one": "A value has {{count}} character at most. Windows gives no program a longer one.",
+      "other": "A value has {{count}} characters at most. Windows gives no program a longer one."
+    },
+    "no_text": "This value has a character in it that no program can get.",
+    "gone": "This secret is no longer there.",
+    "value_gone": "the value of `{{name}}` is no longer there or is damaged. Replace it in the settings",
+    "not_read": "the value of `{{name}}` cannot be read now: {{why}}"
+  },
   "keys": {
     "part_missing": "what Windows Credential Manager has under this name cannot be used: a part of it is missing",
     "not_text": "what Windows Credential Manager has under this name cannot be used: it is not text",
