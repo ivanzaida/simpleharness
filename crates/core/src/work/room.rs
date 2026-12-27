@@ -102,6 +102,7 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
+  pub models: crate::helpers::models::Lists,
   pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
 }

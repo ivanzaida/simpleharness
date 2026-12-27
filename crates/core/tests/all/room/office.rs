@@ -312,6 +312,7 @@ impl Office {
       home: Some(path("home")),
       outputs: Outputs::default(),
       lists: Default::default(),
+      models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock: clock.clone(),
     };

@@ -369,6 +369,22 @@ impl Staff for Kit {
     names
   }
 
+  fn known_models(&self, agent: &str) -> Option<crate::helpers::models::Choices> {
+    let settings = self.settings();
+    let account = settings.accounts.iter().find(|own| own.agent.name() == agent)?;
+    self.parts.models.get(account)
+  }
+
+  fn models<'a>(&'a self, seat: &'a Seat) -> BoxFuture<'a, Result<crate::helpers::models::Choices, Told>> {
+    Box::pin(async move {
+      let settings = self.settings();
+      let account = settings.account(&seat.account).ok_or_else(|| told!("account.gone"))?;
+      let models = seat.agent.models().await;
+      self.parts.models.update(account, models.as_deref().ok());
+      models.map(|list| crate::helpers::models::Choices::new(&account.agent, list)).map_err(|error| error.told())
+    })
+  }
+
   fn roles(&self) -> Vec<(String, String)> {
     self.roles.read().unwrap_or_else(PoisonError::into_inner).described()
   }

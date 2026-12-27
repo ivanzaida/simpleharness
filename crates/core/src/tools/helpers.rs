@@ -14,6 +14,8 @@ pub(crate) const NAME: &str = "helpers";
 #[serde(deny_unknown_fields)]
 struct Arguments {
   stop: Option<u32>,
+  models: Option<String>,
+  offset: Option<usize>,
 }
 
 pub struct ListHelpers(pub Weak<Helpers>);
@@ -29,6 +31,8 @@ impl Tool for ListHelpers {
       parameters: json!({
         "type": "object",
         "properties": {
+          "models": {"type":"string", "description":"List model ids and efforts for the first account of this agent instead."},
+          "offset": {"type":"integer", "minimum":0, "description":"Skip this many models."},
           "stop": {
             "type": "integer",
             "minimum": 1,
@@ -41,11 +45,15 @@ impl Tool for ListHelpers {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let Arguments { stop } = arguments(call.arguments)?;
+    let Arguments { stop, models, offset } = arguments(call.arguments)?;
     let helpers = self.0.upgrade().ok_or("This conversation is closed.")?;
-    let act = match stop {
-      None => Act::look(move |_| Ok(helpers.told_all().into())),
-      Some(number) => Act::run(async move { helpers.stop_for_agent(number).await.map(Into::into) }),
+    let act = match (stop, models, offset) {
+      (None, Some(agent), offset) => Act::run(async move { helpers.list_models(&agent, offset.unwrap_or_default()).await.map(Into::into) }),
+      (None, None, None) => Act::look(move |_| Ok(helpers.told_all().into())),
+      (Some(_), _, Some(_)) => return Err("Give `models` with `offset`, without `stop`.".into()),
+      (Some(_), Some(_), _) => return Err("Give either `models` or `stop`.".into()),
+      (None, None, Some(_)) => return Err("Give `models` with `offset`.".into()),
+      (Some(number), None, _) => Act::run(async move { helpers.stop_for_agent(number).await.map(Into::into) }),
     };
     Ok(Plan { needs: Vec::new(), act })
   }

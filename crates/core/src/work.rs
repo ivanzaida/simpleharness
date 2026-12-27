@@ -198,6 +198,7 @@ impl Work {
       home,
       outputs: Outputs::default(),
       lists: Lists::default(),
+      models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock,
     });
@@ -276,7 +277,11 @@ impl Work {
       Ask::Models(account) => {
         let agent = self.agent(&account, no_browser()).await?;
         let models = while_there(window, async {
-          match agent.models().await {
+          let result = agent.models().await;
+          if let Some(own) = self.parts.settings.now().account(&account) {
+            self.parts.models.update(own, result.as_deref().ok());
+          }
+          match result {
             Err(AgentError::ModelsUnsaid { documented, .. }) => Ok(Reply::DocumentedModels(documented)),
             models => Ok(Reply::Models(models?)),
           }
@@ -292,6 +297,7 @@ impl Work {
       Ask::SignIn(account) => {
         let sign_in = async |way: Way| Ok(self.agent(&account, way.browser()).await?.sign_in().await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
+        self.parts.models.forget(&account);
       }
       Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
 
@@ -727,6 +733,7 @@ impl Work {
     let added = self.parts.settings.change(change).await?;
     if let Some(quiet) = quiet {
       quiet.renew();
+      self.parts.models.clear();
     }
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);

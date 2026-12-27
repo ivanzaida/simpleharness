@@ -34,6 +34,8 @@ use rights::Rights;
 use watched::Watched;
 use words::{MOST_OF_BEGINNING, MOST_OF_END, local_time};
 
+pub mod models;
+use models::Choices;
 pub(crate) mod rights;
 mod watched;
 pub(crate) mod words;
@@ -57,6 +59,14 @@ pub(crate) async fn looks_too_long(longest: Duration, stop: &CancellationToken) 
 pub trait Staff: Send + Sync + 'static {
   /// Asked with every request to a model, so it has to answer at once.
   fn agents(&self) -> Vec<String>;
+
+  fn known_models(&self, _agent: &str) -> Option<Choices> {
+    None
+  }
+
+  fn models<'a>(&'a self, _seat: &'a Seat) -> BoxFuture<'a, Result<Choices, Told>> {
+    Box::pin(async { Ok(Choices::default()) })
+  }
 
   fn roles(&self) -> Vec<(String, String)> {
     Vec::new()
@@ -144,7 +154,7 @@ struct Helper {
   agent: String,
   name: String,
   terms: Terms,
-  account_of_session: String,
+  last: With,
   session: Option<String>,
   /// Only from then on an agent has surely kept its last task: a session alone can be that of an earlier one.
   has_begun: bool,
@@ -171,6 +181,8 @@ enum StoppedBy {
 
 pub(crate) struct Order {
   pub agent: String,
+  pub model: Option<String>,
+  pub effort: Option<String>,
   pub name: Option<String>,
   pub task: String,
   pub helper: Option<u32>,
@@ -381,7 +393,7 @@ impl Helpers {
         // What it has done since is gone, and it is told the rest of its conversation if it goes on.
         *helper = Helper {
           terms: helper.terms.clone(),
-          account_of_session: helper.account_of_session.clone(),
+          last: helper.last.clone(),
           ended: Some(Ended::Stopped),
           ..Helper::new(&helper.agent, &helper.name)
         };
@@ -391,6 +403,16 @@ impl Helpers {
 
   pub(crate) fn agents(&self) -> Vec<String> {
     self.staff.agents()
+  }
+
+  pub(crate) fn description(&self, agents: &[String]) -> String {
+    models::describe(agents, |agent| self.staff.known_models(agent))
+  }
+
+  pub(crate) async fn list_models(&self, agent: &str, offset: usize) -> Result<String, String> {
+    let seat = self.staff.seat(agent, None).await.map_err(|why| why.whole().sentence)?;
+    let list = self.staff.models(&seat).await.map_err(|why| why.whole().sentence)?;
+    Ok(list.page(agent, offset))
   }
 
   pub(crate) fn roles(&self) -> Vec<(String, String)> {
@@ -505,6 +527,8 @@ impl Helpers {
       };
       Order {
         agent: helper.agent.clone(),
+        model: None,
+        effort: None,
         name: None,
         task: String::new(),
         helper: Some(number),
@@ -575,7 +599,7 @@ impl Helpers {
       left: None,
     };
     if order.in_background {
-      let _ = has_begun.send(beside.of_one_that_has_begun(&entered).into());
+      let _ = has_begun.send(beside.of_one_that_has_begun(&entered, &by).into());
     }
 
     let mut said = Said::default();
@@ -613,7 +637,7 @@ impl Helpers {
       let of = OfHelper {
         helper: number,
         name: entered.name.clone(),
-        by,
+        by: by.clone(),
         call: order.call.clone(),
         begun,
         at,
@@ -630,7 +654,7 @@ impl Helpers {
     self.tell(number, HelperNews::Ended(ended.clone())).await;
     let did = tools.map_or_else(|| NOTHING_CHANGED.into(), |tools| tools.did());
     let beside = Beside { left, ..beside };
-    let answer = self.answer(number, &order.agent, ended, stopped_by, &said, &did, &beside);
+    let answer = self.answer(number, &by, ended, stopped_by, &said, &did, &beside);
     answer.map_err(NotGiven::to_agent)
   }
 
@@ -640,7 +664,7 @@ impl Helpers {
       let helper = known.get(&number)?;
       Some((
         number,
-        helper.account_of_session.clone(),
+        helper.last.clone(),
         helper.session.clone(),
         helper.has_begun,
         helper.cut_off.clone(),
@@ -652,16 +676,12 @@ impl Helpers {
     {
       grounds.is_usable(worktree).await?;
     }
-    let own_account = known.as_ref().map(|(_, account, ..)| With {
-      account: account.clone(),
-      model: None,
-      effort: None,
-    });
+    let own_account = known.as_ref().map(|(_, last, ..)| last.clone());
     let (is_from_person, with) = match &order.from {
       GivenBy::Agent => (false, own_account),
       GivenBy::Person { with } => (true, with.clone().or(own_account)),
     };
-    let seat = self.staff.seat(&order.agent, with.as_ref()).await.map_err(|why| {
+    let mut seat = self.staff.seat(&order.agent, with.as_ref()).await.map_err(|why| {
       let why = NotGiven::from(why);
       let instead = self.instead_of(&order.agent);
       NotGiven {
@@ -669,8 +689,12 @@ impl Helpers {
         ..why
       }
     })?;
+    if order.model.is_some() || order.effort.is_some() {
+      let choices = self.staff.models(&seat).await?;
+      choices.select(&mut seat, &order.agent, order.model.as_deref(), order.effort.as_deref()).map_err(NotGiven::to_agent)?;
+    }
     let keeps = seat.agent.keeps_what_was_cut_off();
-    let Some((number, account, session, has_begun, cut_off, terms)) = known else {
+    let Some((number, last, session, has_begun, cut_off, terms)) = known else {
       let wanted = match (order.wants_worktree, self.staff.grounds()) {
         (false, _) => None,
         (true, Some(grounds)) => Some(grounds.wanted().await.map_err(NotGiven::to_agent)?),
@@ -691,7 +715,7 @@ impl Helpers {
         session: None,
       });
     };
-    let session = session.filter(|_| account == seat.account);
+    let session = session.filter(|_| last.account == seat.account);
     let told = |prompt: String| match keeps {
       true => prompt,
       false => cut_off.clone().told_before(prompt),
@@ -799,9 +823,7 @@ impl Helpers {
       terms.read_only |= read_only;
       terms.role = Some(role.clone());
     }
-    if helper.account_of_session != seat.account {
-      (helper.account_of_session, helper.session) = (seat.account.clone(), None);
-    }
+    helper.chosen(&seat.account, &seat.model, &seat.effort);
     helper.has_begun = false;
     if let Some(tools) = &helper.tools {
       tools.has_done_nothing();
@@ -989,14 +1011,15 @@ impl Helpers {
   fn answer(
     &self,
     number: u32,
-    agent: &str,
+    by: &Begun,
     ended: Ended,
     stopped_by: Option<StoppedBy>,
     said: &Said,
     did: &str,
     beside: &Beside,
   ) -> Result<Answer, String> {
-    let who = format!("Helper {number} (`{agent}`)");
+    let agent = &by.agent;
+    let who = format!("Helper {number} ({})", words::who(by));
     let has_session = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
     let has_task = said.begun || ended == Ended::Done;
     let go_on = match (has_session, has_task) {
@@ -1026,8 +1049,8 @@ impl Helpers {
         Err(format!("{who} was stopped, as you wanted. {did}{go_on}"))
       }
       Ended::Stopped | Ended::Interrupted => Err(format!(
-        "The user stopped helper {number} (`{agent}`) before it was done. {did} {}{go_on}",
-        words::ASK_THE_USER
+        "The user stopped helper {number} ({}) before it was done. {did} {}{go_on}",
+        words::who(by), words::ASK_THE_USER
       )),
       Ended::Failed(Failure { kind, told }) => {
         let sentence = told.sentence.trim_end_matches('.');
@@ -1078,6 +1101,12 @@ impl Helpers {
         (None, None) => "was cut off".into(),
       };
       let mut beside = Vec::new();
+      if let Some(model) = &helper.last.model {
+        beside.push(format!("model `{model}`"));
+      }
+      if let Some(effort) = &helper.last.effort {
+        beside.push(format!("effort `{effort}`"));
+      }
       if let Some(role) = &helper.terms.role {
         beside.push(format!("as `{}`", role.name));
       }
@@ -1160,7 +1189,7 @@ impl Beside {
     told
   }
 
-  fn of_one_that_has_begun(&self, helper: &Entered) -> String {
+  fn of_one_that_has_begun(&self, helper: &Entered, by: &Begun) -> String {
     let (number, name) = (helper.number, &helper.name);
     let begins = match self.had_to_wait {
       true => format!(
@@ -1168,6 +1197,7 @@ impl Beside {
       ),
       false => format!("Helper {number}, `{name}`, works in the background."),
     };
+    let begins = if by.model.is_some() || by.effort.is_some() { format!("{begins} It uses {}.", words::who(by)) } else { begins };
     let again = if helper.is_new {
       ""
     } else {
@@ -1224,9 +1254,7 @@ impl Past {
   pub fn hear(&mut self, Helped { helper, what }: &Helped) {
     if let HelperNews::Begun { by, name, terms, .. } = what {
       let known = self.0.entry(*helper).or_insert_with(|| Helper::new(&by.agent, name));
-      if known.account_of_session != by.account {
-        (known.account_of_session, known.session) = (by.account.clone(), None);
-      }
+      known.chosen(&by.account, &by.model, &by.effort);
       (known.terms, known.has_begun, known.ended) = ((**terms).clone(), false, None);
     } else if let Some(helper) = self.0.get_mut(helper) {
       helper.hear(what);
@@ -1235,12 +1263,19 @@ impl Past {
 }
 
 impl Helper {
+  fn chosen(&mut self, account: &str, model: &Option<String>, effort: &Option<String>) {
+    if self.last.account != account {
+      self.session = None;
+    }
+    self.last = With { account: account.into(), model: model.clone(), effort: effort.clone() };
+  }
+
   fn new(agent: &str, name: &str) -> Self {
     Self {
       agent: agent.into(),
       name: name.into(),
       terms: Terms::default(),
-      account_of_session: String::new(),
+      last: With { account: String::new(), model: None, effort: None },
       session: None,
       has_begun: false,
       cut_off: CutOff::default(),
