@@ -211,6 +211,7 @@ mod tests {
       ),
     ] {
       let entry = Entry {
+        thinking_since: None,
         number: 7,
         at: 8,
         what,

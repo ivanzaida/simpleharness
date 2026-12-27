@@ -128,6 +128,7 @@ pub(super) fn go_back(
   });
   for (what, number) in helpers.chain(runs).zip(next_free..) {
     let ended = Entry {
+      thinking_since: None,
       number,
       at: now,
       what,

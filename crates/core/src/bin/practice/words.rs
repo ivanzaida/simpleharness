@@ -18,7 +18,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 34] = [
+pub const WORDS: [(&str, &str); 36] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -95,6 +95,8 @@ pub const WORDS: [(&str, &str); 34] = [
     "silent",
     "gets no answer from its model, and tries again for two minutes",
   ),
+  ("think", "thinks aloud, then answers"),
+  ("ponder", "thinks in silence, then answers"),
   ("slow", "answers word by word, for half a minute"),
   (
     "full",
@@ -134,6 +136,14 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "pane" => web::pane(scene).await,
     "search" => web::search(scene).await,
     "server" => web::server(scene).await,
+    "think" | "ponder" => {
+      if word == "think" {
+        scene.aloud().await;
+      } else {
+        scene.think(Duration::from_secs(8)).await;
+      }
+      scene.say("I would skip blank lines before parsing each row.").await;
+    }
     "slow" => faults::slow(scene).await,
     "full" => faults::full(scene).await,
     "much" => faults::much(scene).await,

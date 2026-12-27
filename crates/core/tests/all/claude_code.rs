@@ -162,6 +162,7 @@ fn steps_of_two_tools() -> Vec<Step> {
     session(),
     // Once, though six lines of the recording say it.
     context(),
+    Step::Thought("The reader first.".into()),
     text("I will look at the reader."),
     call("toolu_1", "read_file", json!({"path": "src/reader.py"})),
     result("toolu_1", ToolAnswer::ok("1\treturn line.split(';')")),
@@ -233,7 +234,14 @@ async fn claude_code_says_the_words_as_they_are_written() {
   let (steps, end) = run_replay(IN_PIECES, 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
   let expected = [
-    vec![session(), context(), text("I will look"), text(" at the reader.")],
+    vec![
+      session(),
+      Step::Thought("The reader ".into()),
+      Step::Thought("first.".into()),
+      context(),
+      text("I will look"),
+      text(" at the reader."),
+    ],
     has_read("toolu_1", "src/reader.py").into(),
     vec![Step::Context(121)],
     has_read("toolu_2", "src/other.py").into(),
@@ -250,7 +258,13 @@ async fn claude_code_says_the_words_as_they_are_written() {
 
   let (whole, end) = run_replay(&without_pieces(IN_PIECES), 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(joined(&steps), joined(&whole));
+  let reply = |steps: Vec<Step>| {
+    steps
+      .into_iter()
+      .filter(|s| !matches!(s, Step::Thought(_)))
+      .collect::<Vec<_>>()
+  };
+  assert_eq!(joined(&reply(steps)), joined(&reply(whole.clone())));
   assert!(whole.contains(&text("I will look at the reader.")), "{whole:?}");
 }
 
@@ -424,9 +438,10 @@ async fn claude_code_says_a_long_reply_in_as_many_steps_as_an_api_with_the_same_
     .chain([last]);
   let (steps, end) = run_replay(&lines.collect::<Vec<_>>().join("\n"), 0).await;
   assert!(matches!(end, End::Done), "{end:?}");
-  assert_eq!(steps.len(), pieces.len() + 2);
+  assert_eq!(steps.len(), pieces.len() + 1002);
+  assert_eq!(steps[1..1001], vec![Step::Thought("Hm".into()); 1000]);
   assert!(
-    steps[1..=pieces.len()]
+    steps[1001..=1000 + pieces.len()]
       .iter()
       .eq(&pieces.iter().map(|piece| text(piece)).collect::<Vec<_>>())
   );
@@ -1321,7 +1336,7 @@ async fn claude_code_says_that_the_program_died() {
   let program = fake("type \"%~dp0output\"\necho it broke>&2\nexit 3");
   std::fs::write(program.path().join("output"), &TWO_TOOLS[..cut]).unwrap();
   let (steps, end) = run(agent(&program), turn(&program)).await;
-  assert_eq!(steps, steps_of_two_tools()[..5]);
+  assert_eq!(steps, steps_of_two_tools()[..6]);
   assert_eq!(
     sentence(end),
     "Claude Code ended with exit code 3 before the turn was over. The last it wrote about it: it broke"
@@ -1350,6 +1365,7 @@ async fn claude_code_ends_when_the_turn_is_stopped() {
   let mut events = start(Arc::new(agent(&program)), turn(&program), stop.clone());
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Session(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Context(_)))));
+  assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Thought(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(_)))));
   until(|| held.exists()).await;
   assert!(std::fs::remove_file(&held).is_err(), "it was not running");

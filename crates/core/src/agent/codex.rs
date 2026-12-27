@@ -968,6 +968,10 @@ enum Line {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Item {
+  Reasoning {
+    #[serde(default)]
+    text: Option<String>,
+  },
   AgentMessage {
     text: String,
   },
@@ -1136,6 +1140,9 @@ impl Reader {
         steps.push(answer(call));
       }
       Line::Completed {
+        item: Item::Reasoning { text: Some(text) },
+      } if !text.trim().is_empty() => steps.push(Step::Thought(text)),
+      Line::Completed {
         item: Item::AgentMessage { text },
       } => {
         steps.push(Step::Text(if self.in_text { format!("\n\n{text}") } else { text }));
@@ -1202,7 +1209,7 @@ fn is_own(item: &Item) -> bool {
       true
     }
     Item::McpToolCall(call) => call.server != ToolAccess::SERVER && !call.is_look(),
-    Item::AgentMessage { .. } | Item::Other => false,
+    Item::AgentMessage { .. } | Item::Reasoning { .. } | Item::Other => false,
   }
 }
 

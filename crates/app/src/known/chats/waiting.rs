@@ -167,6 +167,7 @@ pub fn compact(chat: &OpenChat, keep: &str, with: With) {
     command: Some(Command::Compact),
   };
   let ask = |chat| Ask::Say {
+    thinking_since: None,
     chat,
     message,
     with,

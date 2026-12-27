@@ -362,6 +362,7 @@ fn still_open(open: &mut BTreeMap<ChatId, Opened>, chat: ChatId, look: u64) -> O
 
 pub fn say(chat: ChatId, account: &str, text: &str) -> Ask {
   Ask::Say {
+    thinking_since: None,
     chat,
     message: Message {
       text: text.into(),

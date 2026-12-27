@@ -198,6 +198,7 @@ impl Window {
 
   pub async fn say(&self, account: &str, text: &str) -> Result<(), Trouble> {
     let ask = Ask::Say {
+      thinking_since: None,
       chat: self.view.chat,
       message: Message {
         text: text.into(),

@@ -35,6 +35,7 @@ fn put_entries(runner: &Runner, chat: ChatId) {
   for place in 0..ENTRIES {
     let number = place + 1;
     let entry = Entry {
+      thinking_since: None,
       number,
       at: 1_700_000_000_000 + place,
       what: what(place),

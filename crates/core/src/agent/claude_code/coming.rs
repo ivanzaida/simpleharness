@@ -111,5 +111,6 @@ pub struct TextDelta {
 
 #[derive(Deserialize)]
 pub struct Words {
+  #[serde(alias = "thinking")]
   pub text: Piece,
 }

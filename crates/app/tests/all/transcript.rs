@@ -1973,3 +1973,172 @@ fn transcript_has_room_for_what_is_long_and_strange() {
     assert_eq!(screen.sticks_out_of("lines"), Vec::<String>::new(), "after {key}");
   }
 }
+
+#[test]
+fn thought_stream_renders_only_the_preview_and_keeps_the_full_text() {
+  let mut chat = begun("Check.");
+  chat.step(Step::Thought(format!("Beginning{}\nlast line", "a".repeat(200_000))));
+  chat.wait(14);
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("last line");
+  screen.settle();
+  assert!(!screen.shows("Beginning"));
+  assert!(screen.shows("Thinking 14 s"), "{}", screen.texts());
+  let rendered = screen.renders(|screen| {
+    stage.chat(CSV, |chat| {
+      chat.step(Step::Thought(" continued".into()));
+    });
+    screen.awaits("last line continued");
+  });
+  assert_eq!(rendered["ThoughtBody"], 1, "{rendered:?}");
+  assert!(
+    rendered
+      .keys()
+      .all(|name| matches!(*name, "LiveThought" | "ThoughtBody")),
+    "{rendered:?}"
+  );
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  screen.awaits("Thought 14 s, stopped");
+  assert!(!screen.shows("last line"));
+  let id = step(&mut screen, "Thought");
+  screen.click(&id);
+  screen.awaits("Beginning");
+  screen.settle();
+  let body = format!("{id}-words");
+  assert_eq!(screen.bounds(&body).height, 320.0);
+  screen.scroll(&body, 1_000_000.0);
+  screen.awaits("last line continued");
+}
+
+#[test]
+fn thought_folds_for_one_turn_and_an_explicit_open_survives_the_reply() {
+  let mut chat = begun("Compare.");
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Thinking");
+  stage.chat(CSV, |chat| {
+    chat.step(Step::Thought("First clue".into()));
+  });
+  screen.awaits("First clue");
+  let id = step(&mut screen, "Thinking");
+  screen.click(&id);
+  screen.until("folded", |screen| !screen.shows("First clue"));
+  stage.chat(CSV, |chat| {
+    chat.uses("a", "read_file", json!({"path":"a.rs"}), "a");
+    chat.step(Step::Thought("Next clue".into()));
+    chat.ends_at(scene::now() - 4000);
+  });
+  screen.awaits("Thinking 4 s");
+  assert!(!screen.shows("Next clue"));
+  let id = step(&mut screen, "Thinking");
+  screen.click(&id);
+  screen.awaits("Next clue");
+  stage.chat(CSV, |chat| {
+    chat.text("Here it is.");
+    chat.ends(Ended::Done);
+  });
+  screen.awaits("Here it is.");
+  assert!(screen.shows("Next clue"));
+  assert!(!screen.shows("Thinking"));
+}
+
+#[test]
+fn thought_has_a_three_second_clock_and_no_flash_between_steps() {
+  let mut chat = begun("Check.");
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let id = step(&mut screen, "Thinking");
+  screen.wait(Duration::from_millis(2999));
+  assert!(screen.text(&id).ends_with("Thinking"));
+  screen.wait(Duration::from_millis(1));
+  screen.awaits("Thinking 3 s");
+  stage.chat(CSV, |chat| chat.calls("a", "read_file", json!({"path":"a.rs"})));
+  screen.awaits("Reading");
+  assert!(!screen.shows("Thinking"));
+  stage.chat(CSV, |chat| chat.gives("a", "1"));
+  screen.awaits("Explored");
+  screen.wait(Duration::from_millis(299));
+  assert!(!screen.shows("Thinking"));
+  screen.wait(Duration::from_millis(1));
+  screen.awaits("Thinking");
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.until("over", |screen| !screen.shows("Thinking"));
+  assert!(!screen.shows("Thought"));
+}
+
+#[test]
+fn thought_keeps_the_indentation_when_copying_a_streamed_reply() {
+  let mut chat = begun("Check.");
+  chat.step(Step::Thought("Consider this.".into()));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Consider this.");
+  screen.wait(Duration::from_millis(5900));
+  stage.chat(CSV, |chat| chat.text("    "));
+  screen.settle();
+  assert!(screen.shows("Thinking 5 s"));
+  screen.wait(Duration::from_millis(200));
+  stage.chat(CSV, |chat| {
+    chat.text("code");
+    chat.ends(Ended::Done);
+  });
+  screen.awaits_id("under-2-copy");
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some("    code"));
+  screen.awaits("Thought 6 s");
+  drop(screen);
+  let mut reopened = Screen::on(&stage);
+  reopened.open(CSV);
+  reopened.awaits("Thought 6 s");
+}
+
+#[test]
+fn thought_is_plain_text_and_the_keyboard_opens_it_without_changing_copy() {
+  let mut chat = begun("Check.");
+  let raw = "![pic](https://example.invalid/a) [click](https://example.invalid)";
+  chat.step(Step::Thought(raw.into()));
+  chat.text("Reply.");
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let id = step(&mut screen, "Thought");
+  screen.click("lines");
+  for _ in 0..5 {
+    screen.key("Tab");
+  }
+  assert_eq!(screen.focus(), Some(id));
+  screen.key("Enter");
+  screen.awaits(raw);
+  screen.click("under-2-copy");
+  assert_eq!(screen.copied().as_deref(), Some("Reply."));
+}
+
+#[test]
+fn thought_wraps_upwards_in_a_narrow_light_window() {
+  let mut chat = begun("Check.");
+  chat.step(Step::Thought(
+    "These words should wrap into a lot of lines. ".repeat(48),
+  ));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(crate::support::screen::light(&stage));
+  screen.open(CSV);
+  screen.resize(720, 480);
+  let id = step(&mut screen, "Thinking");
+  screen.settle();
+  let frame = screen.bounds(&format!("{id}-words"));
+  let tail = screen.bounds(&format!("{id}-words-tail"));
+  assert_eq!(frame.height, 5.0 * simpleharness_ui::theme::Type::Label.wrapped_line());
+  assert!(tail.y < frame.y, "{frame:?} {tail:?}");
+  assert_eq!(tail.y + tail.height, frame.y + frame.height);
+  screen.picture("thought-narrow");
+}

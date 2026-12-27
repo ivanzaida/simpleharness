@@ -706,6 +706,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       .chain(runs.map(with_time));
     for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
       let entry = Entry {
+        thinking_since: None,
         number,
         at,
         what,

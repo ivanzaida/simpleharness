@@ -248,6 +248,8 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
   let c = call("call_2", json!({"path": "b"}));
   let result = |id: &str, answer| Step::ToolResult { id: id.into(), answer };
   let expected = [
+    Step::Thought("Two files. ".into()),
+    Step::Thought("Read both \u{2013} zuerst a.".into()),
     Step::Text("I read ".into()),
     Step::Text("both files.".into()),
     Step::Context(100 + 40),
@@ -258,6 +260,7 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
     Step::Context(10 + 5),
     Step::ToolCall(c.clone()),
     result("call_2", ToolAnswer::ok("b")),
+    Step::Thought("Enough.".into()),
     Step::Text("Grüße: ".into()),
     Step::Text("文件 🦀 is".into()),
     Step::Text(" fixed.".into()),
@@ -375,7 +378,15 @@ async fn chat_fails_when_the_answer_breaks_off() {
       "The connection to DeepSeek broke off in the middle of the answer. Try again."
     );
     assert_eq!(desk.calls(), []);
-    assert_eq!(steps, [Step::Text("I read ".into()), Step::Text("both files.".into())]);
+    assert_eq!(
+      steps,
+      [
+        Step::Thought("Two files. ".into()),
+        Step::Thought("Read both \u{2013} zuerst a.".into()),
+        Step::Text("I read ".into()),
+        Step::Text("both files.".into()),
+      ]
+    );
     assert_eq!(asked.len(), 1);
   }
 
@@ -1230,8 +1241,8 @@ async fn finish(chat: ChatApi, turn: Turn) -> (Vec<Step>, End) {
 fn session(steps: &[Step]) -> String {
   let sessions = steps.iter().filter(|step| matches!(step, Step::Session(_)));
   assert_eq!(sessions.count(), 1, "{steps:?}");
-  match &steps[0] {
-    Step::Session(session) => session.clone(),
+  match steps.iter().find(|step| !matches!(step, Step::Thought(_))) {
+    Some(Step::Session(session)) => session.clone(),
     step => panic!("{step:?} came before the session"),
   }
 }
@@ -1436,7 +1447,10 @@ async fn chat_goes_on_after_a_stop() {
     );
     let nothing_yet = ["before the answer", "while it thinks"].contains(&state);
     if !nothing_yet {
-      let step = next(&mut events).await;
+      let mut step = next(&mut events).await;
+      while matches!(step, Event::Step(Step::Thought(_))) {
+        step = next(&mut events).await;
+      }
       assert!(
         matches!(&step, Event::Step(Step::Session(told)) if *told == id),
         "{state}: {step:?}"
@@ -1530,6 +1544,9 @@ async fn chat_goes_on_after_a_crash() {
   });
   let crashed = turn("Fix it.", tools.clone(), None);
   let mut first = start(Arc::new(kept.api(&model.url)), crashed, CancellationToken::new());
+  for expected in ["Two files. ", "Read both \u{2013} zuerst a."] {
+    assert!(matches!(next(&mut first).await, Event::Step(Step::Thought(piece)) if piece == expected));
+  }
   let Event::Step(Step::Session(id)) = next(&mut first).await else {
     panic!("no session")
   };

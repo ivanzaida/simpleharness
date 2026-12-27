@@ -1,5 +1,6 @@
 mod helper;
 pub mod output;
+pub mod thought;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -86,6 +87,15 @@ impl Component for StepLine {
       let reading = ctx.use_context::<Reading>();
       Arc::new(move || {
         let line = now(&line);
+        if let Says::Thought(thought) = &line.says {
+          if fold.get_untracked() != Fold::Open
+            && let Some(reading) = &reading
+          {
+            reading.opens(&element);
+          }
+          thought::toggle(&chat, thought);
+          return;
+        }
         let Says::Step(step) = &line.says else { return };
         if let Opens::Pane(pane) = &step.opens {
           desk.side.open(chat.pane_of(&desk.known, helper, pane));
@@ -126,6 +136,13 @@ impl Component for StepLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
     *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
+    if let Says::Thought(thought) = &line.says {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .ref_element(self.element.clone())
+        .child(thought::draw(ctx, &chat, thought, true, self.on_press.clone()));
+    }
     let Says::Step(said) = &line.says else {
       return Column::new();
     };
