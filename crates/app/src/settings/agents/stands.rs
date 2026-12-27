@@ -82,6 +82,9 @@ impl Answers {
       return Some(Help::Cancel);
     }
     let refusal = answer.last?.err()?;
+    if too_old(&refusal).is_some() {
+      return Some(Help::HowToUpdate);
+    }
     known.mend(account, &refusal.kind).map(|mend| match mend {
       Mend::SignIn => Help::SignIn,
       Mend::ReplaceKey => Help::ReplaceKey,
@@ -97,7 +100,25 @@ pub fn newest(of_an_agent: &[Answered]) -> Option<&Answered> {
   answered.max_by_key(|account| (account.number, account.is_missing()))
 }
 
+fn too_old(refusal: &Refusal) -> Option<(&str,&str)> {
+  use simpleharness_link::told::Value;
+  let told = &refusal.told;
+  if told.key != "codex.too_old" { return None }
+  match (told.values.get("version")?, told.values.get("oldest")?) {
+    (Value::Text(version),Value::Text(oldest)) => Some((version,oldest)),
+    _ => None,
+  }
+}
+
+fn update(words: &Words,(version,oldest): (&str,&str)) -> Said {
+  Said::trouble(&*words.t_args("agents.too_old",[("version",version),("oldest",oldest)]))
+}
+
 impl Answered {
+  pub fn update(&self, words: &Words) -> Option<Said> {
+    too_old(self.last.as_ref()?.as_ref().err()?).map(|versions|update(words,versions))
+  }
+
   pub fn is_missing(&self) -> bool {
     matches!(&self.last, Some(Err(refusal)) if refusal.kind == FailureKind::NotInstalled)
   }
@@ -197,6 +218,7 @@ impl Stands {
       Now::IsAsked => Said::waits(&*words.t("agents.checking")),
       Now::Works(standing) => self.works(standing, account, clock, words),
       Now::Fails(refusal) => match self.helps {
+        Some(Help::HowToUpdate) => update(words, too_old(refusal).expect("the program needs updating")),
         Some(Help::HowToInstall) => Said::quiet(&*words.t("agents.not_installed")),
         Some(Help::SignIn) => Said::trouble(&*words.t("agents.signed_out")),
         Some(Help::ReplaceKey) => {
@@ -254,6 +276,7 @@ pub fn press(desk: &Desk, account: &str, help: Help) {
     Help::ReplaceKey => Mend::ReplaceKey,
     Help::AddKey => Mend::AddKey,
     Help::HowToInstall => Mend::Install,
+    Help::HowToUpdate => return desk.instructions(account,true),
     Help::Cancel => return desk.known.cancel(&SignInTo::Account(account.to_owned())),
     Help::AddAccount | Help::Edit => unreachable!("these are for an agent and not for one of its accounts"),
     Help::AddMoney => unreachable!("only an account whose usage is shown has it"),

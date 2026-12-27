@@ -671,6 +671,7 @@ pub type Opened = dialogs::Opened<Dialog>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
+  Install { agent: simpleharness_link::settings::AgentKind, update: bool },
   Folder {
     folder: Folder,
     /// Without one the folder becomes a project itself.

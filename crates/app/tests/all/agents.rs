@@ -338,6 +338,34 @@ fn agents_have_the_words_of_the_runner_for_what_no_button_mends() {
 }
 
 #[test]
+fn empty_pc_first_start_and_update_instructions() {
+  let stage = Stage::new();
+  stage.change(|world| {
+    stands(world,"claude-code",Err(not_installed()));
+    stands(world,"codex",Err(not_installed()));
+  });
+  let mut screen = first(&stage);
+  assert!(screen.shows("One is enough. With a key for DeepSeek or another API there is nothing to install."));
+  assert!(screen.is_there("add-key-agent-DeepSeek"));
+  screen.click("how-to-install-agent-Claude Code");
+  screen.awaits("Install Claude Code");
+  assert!(screen.shows("irm https://claude.ai/install.ps1 | iex"));
+  assert!(screen.is_there("agent-copy-command"));
+  assert!(stage.shown().is_empty());
+
+  let stage = Stage::new();
+  stage.change(|world| {
+    let told = simpleharness_link::told!("codex.too_old",version="0.137.0",oldest="0.164.0",path=r"C:\tools\codex.exe");
+    stands(world,"codex",Err(Refusal{kind: FailureKind::Other,told}));
+  });
+  let mut screen = on(&stage);
+  assert!(screen.shows("version 0.137.0 is too old. It has to be 0.164.0 or newer."),"{}",screen.texts());
+  screen.click("how-to-update-agent-Codex");
+  screen.awaits("Update Codex");
+  assert!(screen.shows("codex update"));
+}
+
+#[test]
 fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
   let stage = Stage::new();
   stage.change(|world| {
@@ -359,7 +387,12 @@ fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
   assert!(!screen.shows("The menu on the right"));
 
   screen.click("how-to-install-agent-Codex");
+  screen.awaits_id("agent-instructions");
+  assert!(stage.shown().is_empty());
+  screen.click("agent-instructions");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+  screen.key("Esc");
+  screen.settle();
   stage.change(|world| stands(world, "codex", Ok(works(None, Some("Plus")))));
   screen.desk.places.in_front().set(false);
   let held = stage.holds(|ask| matches!(ask, Ask::Standing(_)));
@@ -1369,7 +1402,12 @@ fn agents_on_the_first_page_are_asked_again_as_well() {
   screen.settle();
   assert!(says(&mut screen, "agent-Codex").contains("Not installed"));
   screen.click("how-to-install-agent-Codex");
+  screen.awaits_id("agent-instructions");
+  assert!(stage.shown().is_empty());
+  screen.click("agent-instructions");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+  screen.key("Esc");
+  screen.settle();
 
   stage.forget_asked();
   stage.change(|world| stands(world, "codex", Ok(works(None, Some("Plus")))));

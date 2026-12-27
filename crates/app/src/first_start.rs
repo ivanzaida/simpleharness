@@ -12,7 +12,7 @@ use simpleharness_link::settings::Account;
 use simpleharness_ui::accounts::{AgentHeading, Keyed, first_start_card, first_start_heading};
 use simpleharness_ui::controls::{main, scroll};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::page::section;
+use simpleharness_ui::page::{section,note};
 use simpleharness_ui::theme::{NOT_NOW, Space};
 
 use crate::desk::Desk;
@@ -129,7 +129,7 @@ impl Component for YourAgents {
       Keyed { key, agent }
     });
     let words = Words::of(ctx);
-    section(&words.t("agents.first_start.agents"), None, first_start_card(lines))
+    section(&words.t("agents.first_start.agents"), None, first_start_card(lines)).child(note(&words.t("agents.first_start.one")))
   }
 }
 

@@ -64,10 +64,14 @@ impl Component for AgentGroup {
       .iter()
       .map(|account| self.answers.about(known, &account.id))
       .collect();
-    let missing = newest(&answers).filter(|newest| newest.is_missing());
+    let latest = newest(&answers);
+    let update = latest.and_then(|answer| answer.update(&words));
+    let needs_update = update.is_some();
+    let missing = latest.filter(|newest| newest.is_missing());
     let is_missing = missing.is_some();
     let said = match &kind {
       _ if missing.is_some_and(|newest| newest.is_asked) => Some(Said::waits(&*words.t("agents.checking"))),
+      _ if needs_update => update,
       _ if is_missing => Some(Said::quiet(&*words.t("agents.not_installed"))),
       AgentKind::Api { address, .. } => Some(Said::quiet(&address[Position::BeforeHost..Position::AfterPort])),
       AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => {
@@ -82,13 +86,14 @@ impl Component for AgentGroup {
       said,
       helps: match is_missing {
         true => Some(Help::HowToInstall),
+        false if needs_update => Some(Help::HowToUpdate),
         false => is_added.then_some(Help::Edit),
       },
       is_busy: false,
       refused: None,
       on_press: self.on_press.clone(),
     };
-    let shown = accounts.into_iter().filter(|_| !is_missing).enumerate();
+    let shown = accounts.into_iter().filter(|_| !is_missing && !needs_update).enumerate();
     let lines = shown.map(|(at, account)| {
       let key = account.id.clone();
       let props = AccountLineProps {
