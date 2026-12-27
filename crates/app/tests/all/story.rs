@@ -1919,7 +1919,7 @@ fn story_questions_and_their_answers() {
     picked(&[], Some("So")),
   ];
   chat.answered(first, Reply::Picked(reply));
-  let said = "answered, works: Which? a · c\nAnd d | When? - | Why? So";
+  let said = "answered, works: Which? a, c\nAnd d | When? - | Why? So";
   let shown = told(&chat);
   assert_eq!(says(last(&shown)), said);
   assert_eq!(last(&shown).key, Key::Entry(asked_at));
@@ -1941,7 +1941,7 @@ fn story_questions_and_their_answers() {
   let shown = told(&chat);
   assert!(shown.asked.is_empty());
   let said = read(&shown.lines);
-  assert_eq!(said[2], "answered, over: Which? a · c\nAnd d | When? - | Why? So");
+  assert_eq!(said[2], "answered, over: Which? a, c\nAnd d | When? - | Why? So");
   assert_eq!(said[4], "stopped: Asked 3 questions (stopped)");
 }
 
