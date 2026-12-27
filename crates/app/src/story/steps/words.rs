@@ -119,6 +119,10 @@ impl Says {
 }
 
 impl Did {
+  pub(super) fn used(call: &Call) -> Self {
+    used(call).in_form(Form::Did)
+  }
+
   pub fn asked(questions: usize) -> Self {
     several_questions(questions).in_form(Form::Did)
   }
@@ -243,8 +247,7 @@ fn says(call: &Call, is_done: bool) -> Says {
       Some("take_back") => TAKE_PLANNED_OUT.with([]),
       _ => USE.with([("tool", code("schedule"))]),
     },
-    "call_tool" => USE.with([("tool", used(call, given("name").unwrap_or("call_tool")))]),
-    tool => USE.with([("tool", used(call, tool))]),
+    _ => used(call),
   }
 }
 
@@ -281,14 +284,14 @@ fn task(call: &Call) -> Word {
   }
 }
 
-fn used(call: &Call, tool: &str) -> Word {
-  if let Some((server, tool)) = &call.permit.server_tool {
-    return code(&format!("{server} {tool}"));
-  }
-  match tool.split_once("__") {
-    Some((server, tool)) if !server.is_empty() && !tool.is_empty() => code(&format!("{server} {tool}")),
-    _ => code(tool),
-  }
+fn used(call: &Call) -> Says {
+  let name = call.tool_name();
+  let tool = match (&call.permit.server_tool, name.split_once("__")) {
+    (Some((server, tool)), _) => code(&format!("{server} {tool}")),
+    (_, Some((server, tool))) if !server.is_empty() && !tool.is_empty() => code(&format!("{server} {tool}")),
+    _ => code(name),
+  };
+  USE.with([("tool", tool)])
 }
 
 fn folder(call: &Call) -> Option<Word> {
@@ -353,7 +356,7 @@ fn edited(call: &Call) -> Says {
   texts.with([("file", file)])
 }
 
-fn wanted(call: &Call) -> Vec<(&str, bool)> {
+pub(super) fn wanted(call: &Call) -> Vec<(&str, bool)> {
   let Some(patch) = text(&call.arguments, "patch") else {
     return text(&call.arguments, "path")
       .map(|path| (path, false))

@@ -17,7 +17,24 @@
     "did": "Closed the input of {{task}}",
     "helper": "{{helper}} is closing the input of {{task}}"
   },
+  "group": {
+    "edited": "Edited {{what}}{{servers}}",
+    "ran": "Ran {{what}}{{servers}}",
+    "explored": "Explored {{what}}{{servers}}",
+    "used": "Used {{what}}{{servers}}",
+    "also_used": ", used {{names}}",
+    "both": "{{one}} and {{two}}",
+    "more": "{{one}}, {{two}} and {{many}} more"
+  },
   "counts": {
+    "commands": { "one": "{{count}} command", "other": "{{count}} commands" },
+    "ran": { "one": "ran {{count}} command", "other": "ran {{count}} commands" },
+    "explored_files": { "one": "explored {{count}} file", "other": "explored {{count}} files" },
+    "explored_folders": { "one": "explored {{count}} folder", "other": "explored {{count}} folders" },
+    "explored_searches": { "one": "explored {{count}} search", "other": "explored {{count}} searches" },
+    "tools": { "one": "{{count}} tool", "other": "{{count}} tools" },
+    "used": { "one": "used {{count}} tool", "other": "used {{count}} tools" },
+    "times": { "one": "{{count}} time", "other": "{{count}} times" },
     "files": {
       "one": "{{count}} file",
       "other": "{{count}} files"
@@ -64,11 +81,6 @@
     "does": "Editing {{files}}",
     "did": "Edited {{files}}",
     "helper": "{{helper}} is editing {{files}}"
-  },
-  "explore": {
-    "does": "Exploring {{what}}",
-    "did": "Explored {{what}}",
-    "helper": "{{helper}} is exploring {{what}}"
   },
   "list_files": {
     "wants": "List the files",
@@ -165,6 +177,7 @@
     "denied": "denied",
     "exit_code": "exit code {{code}}",
     "failed": "failed",
+    "failed_steps": { "one": "{{count}} failed", "other": "{{count}} failed" },
     "without_browser": "without a browser",
     "needs_browser": "needs Edge or Chrome",
     "offline": "no connection to the internet",

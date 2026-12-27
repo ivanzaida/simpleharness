@@ -65,6 +65,26 @@ impl Did {
         Some(Word::Plain(says) | Word::Link { name: says, .. }) => plain.push_str(says),
         Some(Word::Task { number }) => plain.push_str(&words.t_args("steps.what.task_number", [("number", number)])),
         Some(Word::Text { key }) => plain.push_str(&words.t(key)),
+        Some(Word::Servers(names)) => {
+          let names = match names.as_slice() {
+            [] => continue,
+            [one] => one.clone(),
+            [one, two] => words
+              .t_args("steps.group.both", [("one", one), ("two", two)])
+              .to_string(),
+            [one, two, more @ ..] => {
+              let many = more.len().to_string();
+              words
+                .t_args("steps.group.more", [("one", one), ("two", two), ("many", &many)])
+                .to_string()
+            }
+          };
+          if plain.trim().is_empty() {
+            plain.push_str(&names);
+          } else {
+            plain.push_str(&words.t_args("steps.group.also_used", [("names", names)]));
+          }
+        }
         Some(Word::Counts(counts)) => {
           let counts = counts.iter().map(|(key, many)| words.t_count(key, *many));
           plain.push_str(&counts.collect::<Vec<_>>().join(", "));
@@ -102,6 +122,8 @@ impl Outcome {
       Self::InWorktree => words.t("steps.result.in_worktree"),
       Self::OnlyReads => words.t("steps.result.only_reads"),
       Self::WaitsForPlace => words.t("steps.result.waits_for_place"),
+      Self::Times(many) => words.t_count("steps.counts.times", *many),
+      Self::StepsFailed(many) => words.t_count("steps.result.failed_steps", *many),
       Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
       Self::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
       Self::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),

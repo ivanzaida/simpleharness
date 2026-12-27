@@ -687,7 +687,8 @@ fn helpers_show_the_task_the_steps_and_the_answer_of_the_chosen_one() {
   let order = [
     "tests · DeepSeek",
     "Task from Claude Code Add tests for read_rows",
-    "Explored 2 files",
+    "Read csv.rs",
+    "Read error.rs",
     "Wrote csv_rows.rs",
     "I added three tests in tests/csv_rows.rs",
   ];

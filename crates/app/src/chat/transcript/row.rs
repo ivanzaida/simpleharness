@@ -152,6 +152,7 @@ impl PartialEq for RowProps {
 pub struct LineRow {
   line: Memo<Option<Arc<Line>>>,
   grows: Memo<bool>,
+  has_thought: Option<Memo<bool>>,
   key: Option<Key>,
   reading: Reading,
   element: ElementRef,
@@ -182,6 +183,10 @@ impl Component for LineRow {
       Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) => key,
     };
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
+    let has_thought = (matches!(item, Item::Bottom(_)) && of.helper.is_none()).then(|| {
+      let thinking = of.chat.thinking.clone();
+      ctx.memo(move || thinking.with(Option::is_some))
+    });
     let line = ctx.memo(move || {
       key?;
       let lines = of.lines();
@@ -197,6 +202,7 @@ impl Component for LineRow {
     Self {
       line,
       grows: ctx.memo(move || growing.get().is_some_and(|growing| Some(growing) == key)),
+      has_thought,
       key,
       reading,
       element: ElementRef::new(),
@@ -246,9 +252,10 @@ impl Component for LineRow {
       }
       Item::Bottom(height) => {
         let bottom = Column::new().width(ALL).min_height(*height).overflow_visible();
-        return match props.of.helper {
-          Some(_) => bottom,
-          None => bottom.child(ctx.mount::<crate::chat::step::thought::LiveThought>(props.of.chat.clone())),
+        return if self.has_thought.as_ref().is_some_and(Memo::get) {
+          bottom.child(ctx.mount::<crate::chat::step::thought::LiveThought>(props.of.chat.clone()))
+        } else {
+          bottom
         };
       }
     };
@@ -311,6 +318,7 @@ impl LineRow {
       Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
         "script",
         StepLineProps {
+          nested: false,
           chat,
           helper: None,
           line: line.clone(),
@@ -342,7 +350,15 @@ impl LineRow {
       .into(),
       Says::Thought(_) | Says::Step(_) => {
         let (helper, line) = (props.of.helper, line.clone());
-        ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, helper, line })
+        ctx.mount_keyed::<StepLine>(
+          "step",
+          StepLineProps {
+            chat,
+            helper,
+            line,
+            nested: false,
+          },
+        )
       }
       Says::Plan(plan) => {
         let plan = plan.clone();
