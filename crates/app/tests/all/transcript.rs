@@ -2082,9 +2082,11 @@ fn thought_keeps_the_indentation_when_copying_a_streamed_reply() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits("Consider this.");
+  screen.wait(Duration::from_millis(5900));
   stage.chat(CSV, |chat| chat.text("    "));
   screen.settle();
-  assert!(screen.shows("Thinking"));
+  assert!(screen.shows("Thinking 5 s"));
+  screen.wait(Duration::from_millis(200));
   stage.chat(CSV, |chat| {
     chat.text("code");
     chat.ends(Ended::Done);
@@ -2092,6 +2094,11 @@ fn thought_keeps_the_indentation_when_copying_a_streamed_reply() {
   screen.awaits_id("under-2-copy");
   screen.click("under-2-copy");
   assert_eq!(screen.copied().as_deref(), Some("    code"));
+  screen.awaits("Thought 6 s");
+  drop(screen);
+  let mut reopened = Screen::on(&stage);
+  reopened.open(CSV);
+  reopened.awaits("Thought 6 s");
 }
 
 #[test]

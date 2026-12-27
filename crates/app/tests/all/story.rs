@@ -3323,6 +3323,48 @@ fn thought_keeps_indentation_in_separate_live_entries_and_joined_replay() {
 }
 
 #[test]
+fn thought_ends_on_the_first_word_live_joined_and_read_back() {
+  let mut chat = begun_in(1000);
+  chat.entries.last_mut().unwrap().thinking_since = Some(500);
+  let mut live = chat.entries.clone();
+  for (at, step) in [
+    (2000, Step::Thought("Check.".into())),
+    (6400, Step::Text("    ".into())),
+    (6600, Step::Text("code".into())),
+    (7800, Step::Text(".".into())),
+  ] {
+    chat.at = at;
+    let number = chat.step(step.clone());
+    live.push(Entry {
+      number,
+      at,
+      what: What::Step(step),
+      ..live[0].clone()
+    });
+  }
+  let before_word = told_of(&live[..4], 1, &[]).thinking.unwrap();
+  assert_eq!(before_word.since, 500);
+  let split = told_of(&live, 1, &[]);
+  let Says::Thought(thought) = &split.lines[2].says else {
+    panic!()
+  };
+  assert_eq!(thought.since, before_word.since);
+  assert_eq!(thought.end, Some((6600, story::ThoughtEnd::Done)));
+  assert_eq!(read(&split.lines[2..]), ["Check.", "    code."]);
+  assert_eq!(chat.entries.len(), 4);
+  assert_eq!(told(&chat), split);
+  let saved: Vec<_> = chat
+    .entries
+    .iter()
+    .map(|entry| {
+      let json = serde_json::to_string(entry).unwrap();
+      serde_json::from_str::<Entry>(&json).unwrap()
+    })
+    .collect();
+  assert_eq!(told_of(&saved, usize::MAX, &[]), split);
+}
+
+#[test]
 fn thought_waits_for_visible_reply_text() {
   let mut chat = begun();
   chat.step(Step::Thought("One moment".into()));
