@@ -744,7 +744,7 @@ Each step is one module or more.
    window will talk to. Done when the headless program, connected to a runner like a window, has it work on a task in which one
    agent delegates to another, is ended in the middle, and finds the finished task when it connects again.
    One module, `modules/finish-core.md`: all of it side by side, then put together. It also says what we know of and left as it is.
-3. **Build the window** on lurq 0.89. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
+3. **Build the window** on lurq 0.90. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
    What the window has to know of the runner stands in `modules/finish-core.md` under "For step 3". The runner itself gets three
    things more: it says when a folder is a whole drive or your user folder, and whether you are signed in to a server, and it stops
    what runs in the chats of a project that you remove.
@@ -794,8 +794,9 @@ Decided on 2026-12-25, but for the messages between agents. All are drawn before
 **A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine of Edge that Windows has. It
 is drawn on the page `Side Pane`.
 
-- An address in a chat that is a server on this PC opens in the pane, any other in your own browser, for there you are signed in; a small
-  button beside it opens it in the pane.
+- An address beginning with `http://` or `https://` is blue as you write it. In your messages, including those waiting or set for
+  later, it works as it does in a reply. A server on this PC opens in the pane. Other pages open in your browser, where you are
+  signed in. The small button beside such an address opens it in the pane.
 - Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
   Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
@@ -986,7 +987,7 @@ Parallel comparison, a sandbox for commands.
 ## Version 2: the Mac
 
 The first version is for Windows only. This is what is known on 2026-12-25 from reading our code and lurq's; nothing of it was tried on
-a Mac. lurq 0.89 runs on the latest macOS, web pages with it from macOS 14.4, but our crates name Windows everywhere and do not compile there yet. When something new is
+a Mac. lurq 0.90 runs on the latest macOS, web pages with it from macOS 14.4, but our crates name Windows everywhere and do not compile there yet. When something new is
 tied to Windows, it gets its line here.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and

@@ -245,6 +245,82 @@ fn browser_keyboard_goes_from_the_page_into_its_box_in_a_pause() {
 }
 
 #[test]
+fn browser_keyboard_tab_leaves_the_page_even_before_a_pause_in_typing() {
+  for (key, expected) in [("Tab", "browser-asks-name"), ("Shift+Tab", "browser-more")] {
+    let stage = stage();
+    let mut screen = screen_on(&stage);
+    beside(&mut screen, TIMES);
+    let page = stage.web().last();
+    screen.click("played-page");
+    screen.key("a");
+    page.has_asked(Question::SignIn);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("played-page"));
+    screen.key(key);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(expected));
+    screen.key("b");
+    screen.wait(A_PAUSE);
+    assert_eq!(page.asked(), ["key a"]);
+    assert!(!page.is_with_the_keyboard() && page.is_asking());
+  }
+}
+
+#[test]
+fn browser_keyboard_skips_the_page_behind_a_sign_in() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  screen.click(TEXT);
+  page.has_asked(Question::SignIn);
+  screen.settle();
+  screen.key("F6");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  screen.key("Shift+Tab");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-more"));
+  screen.key("x");
+  screen.key("Tab");
+  screen.settle();
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  screen.key("k");
+  assert_eq!(screen.value("browser-asks-name"), "k");
+  assert!(page.is_asking() && !page.is_with_the_keyboard() && page.asked().is_empty());
+}
+
+#[test]
+fn browser_keyboard_skips_a_page_that_cannot_answer() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  for (stuck, button) in [(true, "browser-stop-script"), (false, "browser-load-again")] {
+    screen.click("played-page");
+    screen.settle();
+    assert!(page.is_with_the_keyboard());
+    page.asked();
+    if stuck {
+      page.is_stuck(true);
+    } else {
+      page.is_missing(Missing::NoAnswer);
+    }
+    screen.settle();
+    screen.key("x");
+    screen.key("Tab");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(button));
+    screen.key("Shift+Tab");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("browser-more"));
+    assert!(!page.is_with_the_keyboard() && page.asked().is_empty());
+    page.has_come();
+    screen.settle();
+  }
+}
+
+#[test]
 fn browser_keyboard_answers_what_a_page_asks() {
   let stage = stage();
   let mut screen = screen_on(&stage);
@@ -914,6 +990,114 @@ fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
   });
   screen.settle();
   screen
+}
+
+#[test]
+fn browser_keyboard_skips_the_buttons_behind_the_project_decision() {
+  for (button, action) in [("browser-stop-script", "stop"), ("browser-load-again", "load again")] {
+    let stage = stage();
+    let mut screen = with_a_new_chat(&stage);
+    beside(&mut screen, TIMES);
+    let page = stage.web().last();
+    page.is_written_in(true);
+    if action == "stop" {
+      page.is_stuck(true);
+    } else {
+      page.is_missing(Missing::Other);
+    }
+    goes_into(&mut screen, PHOTO_SORTER);
+    screen.awaits_id("browser-left-behind");
+    assert!(screen.is_there(button));
+    screen.click(TEXT);
+    for (key, expected) in [
+      ("F6", "browser-keep-left-behind"),
+      ("Shift+Tab", "browser-close-left-behind"),
+      ("Shift+Tab", "browser-more"),
+      ("Tab", "browser-close-left-behind"),
+      ("Tab", "browser-keep-left-behind"),
+    ] {
+      screen.key(key);
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some(expected), "{key} with {button}");
+    }
+    screen.key("Enter");
+    screen.settle();
+    assert!(!screen.is_there("browser-left-behind"));
+    assert!(page.asked().is_empty());
+    screen.key("Tab");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(button));
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(page.asked(), [action]);
+  }
+}
+
+#[test]
+fn browser_keyboard_leaves_stop_when_a_prompt_covers_it() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  screen.click("played-page");
+  page.is_stuck(true);
+  screen.settle();
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("browser-stop-script"));
+  page.has_asked(Question::SignIn);
+  screen.settle();
+  screen.key("Enter");
+  screen.wait(A_PAUSE);
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("browser-more"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  assert!(page.asked().is_empty());
+}
+
+#[test]
+fn browser_keyboard_waits_between_a_prompt_and_the_project_decision() {
+  for expected in ["browser-keep-left-behind", "browser-close-left-behind", TEXT] {
+    let stage = stage();
+    let mut screen = with_a_new_chat(&stage);
+    beside(&mut screen, TIMES);
+    let page = stage.web().last();
+    page.is_written_in(true);
+    goes_into(&mut screen, PHOTO_SORTER);
+    screen.awaits_id("browser-left-behind");
+    screen.click(TEXT);
+    page.has_asked(Question::Prompt {
+      text: "Which timetable?".into(),
+      suggested: "Winter".into(),
+    });
+    screen.settle();
+    screen.key("F6");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("browser-asks-answer"));
+    screen.key("Esc");
+    screen.settle();
+    assert_eq!(page.asked(), ["answer no"]);
+    assert!(screen.is_there("browser-left-behind"));
+    assert_ne!(screen.focus().as_deref(), Some("browser-keep-left-behind"));
+    assert!(!page.is_with_the_keyboard());
+    match expected {
+      TEXT => {
+        screen.click(TEXT);
+        screen.key("m");
+        assert_eq!(screen.value(TEXT), "m");
+      }
+      "browser-close-left-behind" => {
+        screen.key("Tab");
+        assert_eq!(screen.focus().as_deref(), Some(expected), "immediately after Tab");
+      }
+      _ => screen.key("Enter"),
+    }
+    screen.wait(A_PAUSE);
+    assert_eq!(screen.focus().as_deref(), Some(expected));
+    assert!(screen.is_there("browser-left-behind"));
+    assert!(page.asked().is_empty());
+  }
 }
 
 #[test]

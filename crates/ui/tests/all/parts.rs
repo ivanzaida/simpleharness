@@ -12,6 +12,7 @@ use lurq::images::{decoded_images, wait_for_decoded_images};
 use lurq::layout::Alignment;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
@@ -345,15 +346,170 @@ fn naming(text: &str, opened: &Pressed) -> Screen {
     let is_open = is_open.clone();
     Arc::new(move || is_open.update(|is_open| *is_open = !*is_open))
   };
-  let on_file: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |path| opened.add(path));
+  use simpleharness_ui::reply::Pressed as Link;
+  let on_file: simpleharness_ui::reply::OnPress = Arc::new(move |link| match link {
+    Link::File(path) => opened.add(&path),
+    Link::Page(page) => opened.add(page.as_str()),
+    Link::PageBeside(page) => opened.add(&format!("beside:{page}")),
+  });
   Screen::of((800, 1200), move |_| {
     let message = your_message("message", &text, is_open.get(), folds.clone(), on_file.clone());
     Column::new()
-      .width(800.0)
+      .width(Dimension::Pct(100.0))
       .align_items(Alignment::Start)
       .child(message)
       .into()
   })
+}
+
+#[test]
+fn parts_your_message_keeps_keyboard_focus_on_the_same_action_when_links_wrap() {
+  let _alone = alone();
+  let opened = Pressed::default();
+  let first = "https://github.com/ivanzaida/shipmap/issues/1";
+  let second = "https://example.org/another";
+  let mut screen = naming(&format!("{first}\n{second}"), &opened);
+  screen.key("Tab");
+  screen.key("Tab");
+  let beside = "message-page-0-beside";
+  assert_eq!(screen.focus().as_deref(), Some(beside));
+  assert!(!screen.is_there("message-page-0-part-1"));
+  screen.resize(220, 1200);
+  screen.settle();
+  assert!(screen.is_there("message-page-0-part-1"));
+  assert_eq!(screen.focus().as_deref(), Some(beside));
+  screen.key("Enter");
+  assert_eq!(opened.take(), [format!("beside:{first}")]);
+  screen.key("Tab");
+  screen.resize(800, 1200);
+  screen.settle();
+  assert!(!screen.is_there("message-page-0-part-1"));
+  assert_eq!(screen.focus().as_deref(), Some("message-page-1"));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(second));
+  screen.key("Enter");
+  assert_eq!(opened.take(), [second]);
+}
+
+#[test]
+fn parts_your_message_copies_a_selection_over_a_focused_address() {
+  let _alone = alone();
+  let text = "https://example.org/ next";
+  let mut screen = naming(text, &Pressed::default());
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("message-page-0"));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some("https://example.org/"));
+  let link = screen.bounds("message-page-0");
+  let bubble = screen.bounds("message");
+  let y = link.center().1;
+  screen.drag((link.x + 1.0, y), (bubble.x + bubble.width - 4.0, y));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(text));
+}
+
+#[test]
+fn parts_your_message_takes_the_first_of_overlapping_addresses_and_files() {
+  let _alone = alone();
+  let opened = Pressed::default();
+  let page = "https://example.org/(@src/a.rs)";
+  let text = format!("{page} @src/b.rs @\"notes https://example.org/other\"");
+  let mut screen = naming(&text, &opened);
+  assert_eq!(screen.label("message-page-0"), page);
+  assert!(!screen.is_there("message-page-1"));
+  assert_eq!(screen.label("message-file-0"), "@src/b.rs");
+  screen.click("message-page-0");
+  screen.click("message-file-0");
+  screen.click("message-file-1");
+  assert_eq!(opened.take(), [page, "src/b.rs", "notes https://example.org/other"]);
+}
+
+#[test]
+fn parts_your_message_shows_a_single_address_alone() {
+  let _alone = alone();
+  let url = "https://github.com/ivanzaida/shipmap/issues/1";
+  let mut screen = naming(url, &Pressed::default());
+  screen.picture("parts-message-address");
+  screen.hold_still();
+  assert_eq!(painted_in(&screen, Shade::Link), url.len());
+  assert_eq!(screen.ids("message-page-").len(), 2);
+}
+
+#[test]
+fn parts_your_message_links_plain_addresses_and_keeps_the_original_selection() {
+  let _alone = alone();
+  let opened = Pressed::default();
+  let url = "https://docs.example/a_(b)?x=1&amp;y=2";
+  let text = format!("Read @src/a.rs ({url}), then http://localhost:8080/. End");
+  let mut screen = naming(&text, &opened);
+  let first = "message-page-0";
+  assert_eq!(screen.label(first), url);
+  screen.hover(first);
+  screen.wait(REST);
+  assert!(screen.shows(url));
+  screen.key("Tab");
+  screen.key("Enter");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some(first));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(url));
+  screen.key("Enter");
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("message-page-0-beside"));
+  screen.key("Enter");
+  screen.click("message-page-1");
+  assert!(!screen.is_there("message-page-1-beside"));
+  assert_eq!(
+    opened.take(),
+    ["src/a.rs", url, &format!("beside:{url}"), "http://localhost:8080/"]
+  );
+  let whole = screen.bounds("message");
+  screen.drag(
+    (whole.x + 12.0, whole.y + 12.0),
+    (whole.x + whole.width - 2.0, whole.y + whole.height - 2.0),
+  );
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(text.as_str()));
+}
+
+#[test]
+fn parts_your_message_keeps_wrapped_addresses_whole_when_folded_or_changed() {
+  let _alone = alone();
+  for theme in THEMES {
+    let url = format!("https://example.org/{}", "a".repeat(2000));
+    let draft = Signal::new(url.clone());
+    let (text, open) = (draft.clone(), Signal::new(false));
+    let folds: Arc<dyn Fn() + Send + Sync> = {
+      let open = open.clone();
+      Arc::new(move || open.update(|fold| *fold = !*fold))
+    };
+    let opened = Pressed::default();
+    let saved = opened.clone();
+    let link: simpleharness_ui::reply::OnPress = Arc::new(move |link| {
+      if let simpleharness_ui::reply::Pressed::Page(page) = link {
+        saved.add(page.as_str());
+      }
+    });
+    let mut screen = Screen::in_theme(theme, (300, 2400), move |_| {
+      your_message("message", &text.get(), open.get(), folds.clone(), link.clone())
+    });
+    screen.key("Tab");
+    assert_eq!(screen.focus().as_deref(), Some("message-more"));
+    screen.click("message-more");
+    screen.settle();
+    assert_eq!(screen.sticks_out_of("message"), [""; 0]);
+    if theme == Theme::Dark {
+      screen.picture("parts-message-wrapped");
+    }
+    screen.click("message-page-0-part-1");
+    assert_eq!(opened.take(), [url]);
+    draft.set("https://example.org/тест, ftp://example.org https:// xhttp://example.org".into());
+    screen.settle();
+    assert_eq!(screen.label("message-page-0"), "https://example.org/тест");
+    assert_eq!(screen.ids("message-page-").len(), 2);
+    screen.click("message-page-0");
+    assert_eq!(opened.take(), ["https://example.org/%D1%82%D0%B5%D1%81%D1%82"]);
+  }
 }
 
 #[test]

@@ -140,6 +140,25 @@ fn browser_real_page_opens_nothing_once_one_writes_elsewhere() {
 }
 
 #[test]
+fn browser_real_tapping_a_field_moves_typing_from_the_message_to_the_page() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&site.page("/later?"), "Later");
+  window.rests();
+  window.screen.click(TEXT);
+  window.screen.key("m");
+  let page = window.screen.bounds("browser-page");
+  window.screen.tap_at(page.x + 100.0, page.y + 20.0);
+  window.rests();
+  window.screen.key("p");
+  assert_eq!(window.screen.value(TEXT), "m");
+  window.is_called("Later p");
+  window.ends();
+}
+
+#[test]
 fn browser_real_page_lets_go_of_the_keyboard_with_one_press() {
   let _one = one_at_a_time();
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
@@ -263,21 +282,17 @@ fn browser_real_page_is_gone_through_with_tab() {
   window.screen.key("Tab");
   window.is_called("three");
   let is_out = |screen: &mut Screen<'_>| !of_chat(screen).keyboard().is_in_any_part();
-  // WebView2 leads the focus from the end of a page to its beginning, and does not always say so before.
-  let leaves = |window: &mut Window<'_>, key: &str| {
-    for _ in 0..12 {
-      window.screen.key(key);
-      window.rests();
-      if is_out(&mut window.screen) {
-        return;
-      }
-    }
-    panic!("{key} does not lead out of the page");
-  };
-  leaves(&mut window, "Tab");
+  window.screen.key("Tab");
+  window.until("one Tab leaves the page", is_out);
+  window.is_called("Outside");
   window.screen.key("Shift+Tab");
-  window.until("it leads back into it", |screen| !is_out(screen));
-  leaves(&mut window, "Shift+Tab");
+  window.is_called("three");
+  window.screen.key("Shift+Tab");
+  window.is_called("two");
+  window.screen.key("Shift+Tab");
+  window.is_called("one");
+  window.screen.key("Shift+Tab");
+  window.until("one Shift+Tab leaves the page", is_out);
   assert_eq!(window.screen.focus().as_deref(), Some("browser-more"));
   window.ends();
 }
@@ -352,6 +367,21 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
     screen.is_there("browser-left-behind")
   });
   window.has_picture("browser-real-left-behind");
+  window.screen.click(TEXT);
+  for (key, expected) in [
+    ("F6", "browser-keep-left-behind"),
+    ("Shift+Tab", "browser-close-left-behind"),
+    ("Shift+Tab", "browser-more"),
+    ("Tab", "browser-close-left-behind"),
+    ("Tab", "browser-keep-left-behind"),
+  ] {
+    window.screen.key(key);
+    window.screen.settle();
+    assert_eq!(window.screen.focus().as_deref(), Some(expected), "{key}");
+    window.screen.key("x");
+  }
+  window.rests();
+  assert!(is_left_behind(&mut window.screen));
   assert_eq!(title(&window.screen), "Later p", "nothing is lost yet");
   window.screen.click("browser-close-left-behind");
   window.screen.settle();

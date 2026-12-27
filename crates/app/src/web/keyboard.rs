@@ -8,13 +8,11 @@ use crate::known::lock;
 
 #[derive(Default)]
 pub struct Keyboard {
-  is_in: [AtomicBool; 3],
+  is_in: [AtomicBool; 4],
   pane: ElementRef,
+  address: ElementRef,
   was_last_in_the_pane: AtomicBool,
   view: Mutex<ElementRef>,
-  end_of_address: ElementRef,
-  way_out: ElementRef,
-  is_led_out: AtomicBool,
   to_page: Asked,
   to_address: Asked,
   was_in_address: Mutex<HashSet<u64>>,
@@ -23,6 +21,7 @@ pub struct Keyboard {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
   View,
+  Instead,
   Opened,
   Asks,
 }
@@ -77,7 +76,7 @@ impl Keyboard {
   }
 
   pub fn is_in_any_part(&self) -> bool {
-    self.is_with_the_page() || self.is_in(Part::Asks)
+    self.is_with_the_page() || self.is_in(Part::Asks) || self.is_in(Part::Instead)
   }
 
   pub fn view(&self) -> ElementRef {
@@ -87,6 +86,10 @@ impl Keyboard {
   /// With the reference of the page before, lurq takes the focus to be where it was, and tells neither of the two.
   pub fn has_another_view(&self) {
     *lock(&self.view) = ElementRef::new();
+  }
+
+  pub fn address(&self) -> &ElementRef {
+    &self.address
   }
 
   pub fn pane(&self) -> &ElementRef {
@@ -112,21 +115,12 @@ impl Keyboard {
     self.was_last_in_the_pane.store(is_in_the_pane, Ordering::Relaxed);
   }
 
+  pub fn is_on_address(&self, at: (f32, f32)) -> bool {
+    self.address.is_attached() && holds(&self.address, at)
+  }
+
   pub fn goes_with_a_press_at(&self, at: (f32, f32)) -> bool {
     !holds(&self.view(), at) && self.is_in_any_part()
-  }
-
-  pub fn end_of_address(&self) -> &ElementRef {
-    &self.end_of_address
-  }
-
-  pub fn way_out(&self) -> &ElementRef {
-    &self.way_out
-  }
-
-  /// Says whether it was before.
-  pub fn is_led_out(&self, is_led_out: bool) -> bool {
-    self.is_led_out.swap(is_led_out, Ordering::Relaxed)
   }
 
   pub fn leads_to_the_page(&self) {
