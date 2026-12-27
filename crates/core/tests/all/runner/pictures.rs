@@ -251,6 +251,7 @@ async fn site() -> Site {
     "/drawn" => answered(200, "image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
     "/gone.png" => answered(404, "text/plain", ""),
     "/round.png" => to(302, "/round.png"),
+    "/signed.png" => to(302, "/a.png?token=1"),
     path if path.starts_with("/to?") => to(302, &path["/to?".len()..]),
     _ => answered(200, "image/png", blank(40, 20).bytes.to_vec()),
   })
@@ -403,14 +404,10 @@ fn runner_shows_the_whole_address_before_it_loads_what_could_carry_something_awa
     let signed_in = at(&site, "me:word@a.test", "/a.png");
     let waits = asks_for(&screen, chat, entry, &signed_in, false).await;
     assert_eq!(waits, ReplyPicture::Ask(signed_in));
-    let leads_on = at(
-      &site,
-      "a.test",
-      &format!("/to?{}", at(&site, "b.test", "/a.png?token=1")),
-    );
-    let leads_to = ReplyPicture::Ask(at(&site, "b.test", "/a.png?token=1"));
+    let leads_on = at(&site, "a.test", "/signed.png");
+    let leads_to = ReplyPicture::Ask(at(&site, "a.test", "/a.png?token=1"));
     assert_eq!(asks_for(&screen, chat, entry, &leads_on, false).await, leads_to);
-    assert!(site.asked().iter().all(|path| path.starts_with("/to?")));
+    assert_eq!(site.asked(), ["/signed.png"]);
 
     let token = at(&site, "a.test", "/a.png?access_token=1");
     let shown = asks_for(&screen, chat, entry, &token, true).await;

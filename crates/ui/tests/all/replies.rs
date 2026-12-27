@@ -1760,20 +1760,20 @@ fn replies_show_a_picture_in_its_place_and_name_it_once() {
     ("**Look\n![Desert](a.png)\nhere**", "Look Desert here Desert"),
     ("![][map]\n\n[map]: a.png", "Picture"),
     ("`![Desert](a.png)`", "![Desert](a.png)"),
-    ("    ![Desert](a.png)", "Code ![Desert](a.png)"),
+    ("```\n![Desert](a.png)\n```", "Code ![Desert](a.png)"),
   ] {
     let (_, shown) = shows(text);
-    let marks = ["•", "◦", "-"];
-    let shown: Vec<_> = shown.split(' ').filter(|word| !marks.contains(word)).collect();
+    let is_mark = |word: &str| !word.contains(|char: char| char.is_ascii_graphic()) || word == "-";
+    let shown: Vec<_> = shown.split(' ').filter(|word| !is_mark(word)).collect();
     assert_eq!(shown.join(" "), texts, "of {text:?}");
   }
   let (mut screen, _) =
-    shows("One\n![Desert](a.png)\nTwo\n\n![Ocean](b.png)\n![Hill](c.png)\n\n![Lake](d.png) ![Moor](e.png)");
+    shows("One\n![Desert](a.png)\nTwo\n\n![Ocean](b.png)\n![Hill](c.png)\n\n![Lake](d.png) ![Moor](e.png) ![Fen](f.png)");
   let mut at = |number: usize| screen.bounds(&format!("reply-picture-{number}"));
-  let [desert, ocean, hill, lake, moor] = [1, 2, 3, 4, 5].map(&mut at);
+  let [desert, ocean, hill, lake, fen] = [1, 2, 3, 4, 6].map(&mut at);
   assert!(desert.y < ocean.y);
   assert_eq!((hill.y, lake.y), (ocean.y, ocean.y));
-  assert!(moor.y > lake.y && moor.x == ocean.x);
+  assert!(fen.y > lake.y && fen.x == ocean.x);
 }
 
 #[test]

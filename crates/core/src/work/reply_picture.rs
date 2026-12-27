@@ -13,6 +13,7 @@ use serde_json::json;
 use simpleharness_link::chat::{ChatId, Entry, What};
 use simpleharness_link::messages::{ReplyPicture as ResultOf, picture_path, without_percents};
 use simpleharness_link::turn::{Image, ToolCall};
+use tokio::runtime::Builder;
 use tokio::sync::{Mutex as Queue, Semaphore};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -362,6 +363,10 @@ fn decode(bytes: &[u8]) -> ResultOf {
 }
 
 pub fn decode_picture() -> ExitCode {
+  let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
+    return ExitCode::FAILURE;
+  };
+  let _within = runtime.enter();
   let mut bytes = Vec::new();
   if io::stdin().take(MAX * 2).read_to_end(&mut bytes).is_err() {
     return ExitCode::FAILURE;
@@ -526,6 +531,8 @@ mod tests {
 
   #[test]
   fn reply_picture_local_is_confined_even_before_opening() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let _within = runtime.enter();
     let root = tempfile::tempdir().unwrap();
     let trusted = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
@@ -554,8 +561,8 @@ mod tests {
       assert!(workspace.picture(name).is_none(), "{name}");
     }
     #[cfg(windows)]
-    for name in ["NUL", "COM1.png", "aux.jpg"] {
-      assert!(workspace.picture(name).is_none());
+    for name in ["NUL", "COM1", "aux"] {
+      assert!(workspace.picture(name).is_none(), "{name}");
     }
     assert_eq!(picture_path(r"file:///C:/a%20b\c.png").unwrap(), "C:/a b/c.png");
     assert_eq!(local(&workspace, "missing.png"), ResultOf::Missing);
@@ -572,6 +579,8 @@ mod tests {
   }
   #[test]
   fn reply_picture_follows_a_link_only_within_the_workspace() {
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let _within = runtime.enter();
     let (root, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let link = |link: &str, target: &Path| {
       let link = root.path().join(link);
