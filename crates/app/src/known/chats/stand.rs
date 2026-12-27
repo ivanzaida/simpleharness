@@ -112,6 +112,7 @@ impl View {
 
   pub fn show(self, chat: &OpenChat) {
     let told = self.told;
+    crate::chat::step::keep_open(chat, &told);
     set(&chat.lines, told.lines);
     set(&chat.thinking, told.thinking);
     set(&chat.asked, told.asked);

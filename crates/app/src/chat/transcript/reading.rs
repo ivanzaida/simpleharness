@@ -23,6 +23,8 @@ struct Inner {
 
 struct Kept {
   heights: HashMap<Key, f32>,
+  steps: HashMap<Key, ElementRef>,
+  moved: Option<Moved>,
   y: f32,
   is_at_end: bool,
   opened: Option<Opened>,
@@ -33,6 +35,12 @@ struct Kept {
 struct Opened {
   step: ElementRef,
   height: f32,
+}
+
+struct Moved {
+  step: ElementRef,
+  was_at: f32,
+  open: bool,
 }
 
 struct Folded {
@@ -56,6 +64,8 @@ impl Default for Reading {
       is_away: Signal::new(false),
       kept: Mutex::new(Kept {
         heights: HashMap::new(),
+        steps: HashMap::new(),
+        moved: None,
         y: 0.0,
         is_at_end: true,
         opened: None,
@@ -92,7 +102,10 @@ impl Reading {
   }
 
   pub fn comes_back(&self) {
-    self.lock().opened = None;
+    let mut kept = self.lock();
+    kept.opened = None;
+    kept.steps.clear();
+    kept.moved = None;
     self.scrolled().scroll.set_sticks_to_end(true);
   }
 
@@ -119,10 +132,35 @@ impl Reading {
     });
   }
 
+  pub fn step(&self, key: Key, step: &ElementRef, nested: bool, open: bool) {
+    if !matches!(key, Key::Entry(_)) { return; }
+    let mut kept = self.lock();
+    let Some(old) = kept.steps.insert(key, step.clone()) else { return };
+    if !nested || kept.moved.as_ref().is_some_and(|moved| moved.open || !open) { return; }
+    let view = self.scrolled().region.bounds();
+    let was = old.bounds();
+    if was.y < view.y + view.height && was.y + was.height > view.y {
+      kept.moved = Some(Moved {step: step.clone(), was_at: was.y, open});
+    }
+  }
+
+  fn keep_step_in_view(&self) -> bool {
+    let mut kept = self.lock();
+    kept.steps.retain(|_, step| step.is_attached());
+    let Some(moved) = kept.moved.take() else { return false };
+    if !moved.step.is_attached() { return false; }
+    let by = moved.step.y() - moved.was_at;
+    let scroll = &self.scrolled().scroll;
+    if by != 0.0 {
+      scroll.set_scroll(0.0, scroll.scroll_y() + by);
+    }
+    true
+  }
+
   /// lurq itself does not stay at the end if all has fitted before.
   pub fn settle(&self) {
     let scroll = &self.scrolled().scroll;
-    let has_revealed = self.follows_what_was_opened();
+    let has_revealed = self.follows_what_was_opened() | self.keep_step_in_view();
     self.keeps_the_end_of_what_was_folded();
     let (y, goes_to) = (scroll.scroll_y(), scroll.scroll_target().1);
     let left = scroll.content_height() - scroll.viewport_height() - y;

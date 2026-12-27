@@ -1,3 +1,4 @@
+mod groups;
 mod helper;
 pub mod output;
 pub mod thought;
@@ -18,6 +19,7 @@ use simpleharness_ui::sent::{came_back, script, sent};
 use simpleharness_ui::step::{self as drawn, State, Word, step};
 use simpleharness_ui::theme::Space;
 
+pub(crate) use self::groups::keep_open;
 use self::helper::{HelperIsAt, HelperIsAtProps};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
 use crate::chat::picture::small;
@@ -92,6 +94,9 @@ impl Component for StepLine {
     let on_press = {
       let (desk, line, fold, element) = (desk.clone(), line.clone(), fold.clone(), element.clone());
       let reading = ctx.use_context::<Reading>();
+      if let Some(reading) = &reading {
+        reading.step(key, &element, nested, fold.get_untracked() == Fold::Open);
+      }
       Arc::new(move || {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
