@@ -285,6 +285,12 @@ pub fn windows(app: &App) -> Vec<Window> {
   found.into_iter().map(|handle| window(handle, app)).collect()
 }
 
+pub fn window_of(app: &App, handle: Handle) -> Option<Window> {
+  let is_there =
+    can_be_seen(handle) && !window::shows_an_agent(handle) && !click_goes_through(handle) && is_of(app, handle);
+  is_there.then(|| window(handle, app))
+}
+
 pub fn window(handle: Handle, app: &App) -> Window {
   Window {
     handle,

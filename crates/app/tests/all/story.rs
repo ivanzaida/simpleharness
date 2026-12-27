@@ -63,6 +63,8 @@ fn says(line: &Line) -> String {
       ..
     } => format!(">> {text}"),
     Says::You { text, .. } => format!("> {text}"),
+    Says::Script(run) => run.text.clone(),
+    Says::FromScript { script, text, .. } => format!("/{}> {text}", script.name),
     Says::OwnMessage(own) => format!("{}> {}", own.by.agent, own.text),
     Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),
@@ -3506,4 +3508,98 @@ fn story_keeps_what_no_agent_has_been_told_behind_all_that_was_said() {
     "{lines:?}"
   );
   assert_eq!(lines.len(), 6);
+}
+
+#[test]
+fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
+  use simpleharness_link::commands::Whose;
+  use simpleharness_link::scripts::{Script, ScriptEnded, ScriptNews};
+
+  let mut chat = begun();
+  chat.calls("a", "run_command", json!({"command": "mine"}));
+  for id in [3, 4] {
+    let run = chat.add(What::Runs {
+      name: "watch".into(),
+      whose: Whose::Project,
+      file: "watch.js".into(),
+      text: "/watch".into(),
+    });
+    let mut by = who("/watch");
+    by.script = Some(Script {
+      run,
+      name: "watch".into(),
+      whose: Whose::Project,
+    });
+    chat.runs(Task {
+      who: by,
+      background: true,
+      ..command(&chat, id, "a", "serve")
+    });
+    for what in [
+      ScriptNews::Starts,
+      ScriptNews::Shows(format!("starting {id}")),
+      ScriptNews::Step(Step::ToolCall(ToolCall {
+        id: "a".into(),
+        tool: "run_command".into(),
+        arguments: json!({"command":"serve", "run_in_background":true}),
+      })),
+      ScriptNews::Step(Step::ToolResult {
+        id: "a".into(),
+        answer: ToolAnswer::ok(format!(
+          "It runs in the background, as task {id}. `task_output` reads what it prints."
+        )),
+      }),
+      ScriptNews::Ended(ScriptEnded::Done),
+    ] {
+      chat.add(What::OfScript { run, what });
+    }
+  }
+  for before in [false, true] {
+    let mut story = Story::default();
+    if before {
+      story.tasks(&chat.tasks);
+    }
+    story.take(Next::Entries(chat.entries.clone()));
+    if !before {
+      story.tasks(&chat.tasks);
+    }
+    let shown = story.told();
+    let opens = shown
+      .lines
+      .iter()
+      .filter_map(|line| match &line.says {
+        Says::Step(step) => Some(step.opens.clone()),
+        Says::Script(run) => Some(step_of(&run.steps[0]).opens.clone()),
+        _ => None,
+      })
+      .collect::<Vec<_>>();
+    assert_eq!(
+      opens,
+      [
+        Opens::Nothing,
+        Opens::Pane(Pane::Tasks { task: Some(3) }),
+        Opens::Pane(Pane::Tasks { task: Some(4) })
+      ]
+    );
+    story.tasks(&[]);
+    let shown = story.told();
+    let scripts = |told: &Told| {
+      told
+        .lines
+        .iter()
+        .filter(|line| matches!(line.says, Says::Script(_)))
+        .cloned()
+        .collect::<Vec<_>>()
+    };
+    let without = scripts(&shown);
+    let Says::Script(run) = &without[1].says else { panic!() };
+    assert_eq!(step_of(&run.steps[0]).opens, Opens::NotKept);
+    story.tasks(&chat.tasks[1..]);
+    let restored = story.told();
+    assert_eq!(shown.lines.len(), restored.lines.len());
+    let with = scripts(&restored);
+    assert!(Arc::ptr_eq(&without[0], &with[0]));
+    let Says::Script(run) = &with[1].says else { panic!() };
+    assert_eq!(step_of(&run.steps[0]).opens, Opens::Pane(Pane::Tasks { task: Some(4) }));
+  }
 }

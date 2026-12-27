@@ -1,3 +1,6 @@
+mod permissions;
+pub use permissions::Permissions;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -131,6 +134,7 @@ pub struct Approval {
   pub asked_by: Option<String>,
   pub waiting_behind: usize,
   pub wants: Arc<[Want]>,
+  pub permissions: Option<Permissions>,
   pub offers: Arc<[Offer]>,
   pub can_be_allowed: When,
   pub can_be_answered: bool,
@@ -162,6 +166,7 @@ impl From<Approval> for Element {
 impl Approval {
   fn asks_the_same(&self, other: &Self) -> bool {
     (self.number, &self.agent, &self.asked_by) == (other.number, &other.agent, &other.asked_by)
+      && self.permissions == other.permissions
       && (&self.wants, &self.offers) == (&other.wants, &other.offers)
   }
 
@@ -291,6 +296,7 @@ struct Asking {
   unseen: Signal<Unseen>,
   unfolded: Signal<Unfolded>,
   beside_the_buttons: Signal<f32>,
+  row_width: Signal<f32>,
   watching: Watching,
   watching_the_buttons: Watching,
   scrolled: ScrollState,
@@ -333,6 +339,7 @@ impl Component for Asking {
       unseen: Signal::new(Unseen::default()),
       unfolded: ctx.signal(Unfolded::default()),
       beside_the_buttons: Signal::new(0.0),
+      row_width: Signal::new(0.0),
       watching: Watching::default(),
       watching_the_buttons: Watching::default(),
       scrolled: ScrollState::new(),
@@ -363,30 +370,39 @@ impl Component for Asking {
     let side = self.side(ctx, &approval, below.is_some()).ref_element(buttons.clone());
     self.watching_the_buttons.watches_only([&whole, &buttons], {
       let (beside, whole, buttons) = (self.beside_the_buttons.clone(), whole.clone(), buttons.clone());
-      move || set(&beside, whole.width() - buttons.width())
+      let width = self.row_width.clone();
+      move || {
+        set(&beside, whole.width() - buttons.width());
+        set(&width, whole.width());
+      }
     });
-    let body = self.body(ctx, &approval, below.is_some(), generation);
+
     let line = Row::new()
       .ref_element(whole)
       .width(ALL)
       .align_items(Alignment::Start)
       .child(mark);
-    let asked: Element = match below {
-      None => line.flex_shrink(1.0).child(body).child(side).into(),
-      Some(verb) => {
-        let body = Row::new()
-          .width(ALL)
-          .flex_shrink(1.0)
-          .min_height(0.0)
-          .padding_left(MARK)
-          .child(body);
-        Column::new()
-          .width(ALL)
-          .flex_shrink(1.0)
-          .min_height(0.0)
-          .child(line.flex_shrink(0.0).child(verb).child(side))
-          .child(body)
-          .into()
+    let asked: Element = if let Some(permissions) = &approval.permissions {
+      self.permissions(ctx, &approval, permissions, line, side)
+    } else {
+      let body = self.body(ctx, &approval, below.is_some(), generation);
+      match below {
+        None => line.flex_shrink(1.0).child(body).child(side).into(),
+        Some(verb) => {
+          let body = Row::new()
+            .width(ALL)
+            .flex_shrink(1.0)
+            .min_height(0.0)
+            .padding_left(MARK)
+            .child(body);
+          Column::new()
+            .width(ALL)
+            .flex_shrink(1.0)
+            .min_height(0.0)
+            .child(line.flex_shrink(0.0).child(verb).child(side))
+            .child(body)
+            .into()
+        }
       }
     };
     let refused = approval.refused.as_deref().map(|why| {
@@ -718,15 +734,16 @@ impl Asking {
         .wants
         .iter()
         .all(|want| matches!(want.about, About::Program { .. }));
-    let allow_says = match is_a_program {
-      true => words.t("approval.allow_in_chat"),
-      false => words.t("approval.allow"),
+    let (label, primary) = match (&approval.permissions, approval.offers.first()) {
+      (Some(_), Some(offer)) => (Arc::from(offer.says.as_str()), Press::Offer(0)),
+      _ if is_a_program => (words.t("approval.allow_in_chat"), Press::Allow),
+      _ => (words.t("approval.allow"), Press::Allow),
     };
-    let allow = split_button(&allow_says, |button| {
+    let allow = split_button(&label, |button| {
       button
         .id(approval.part("allow"))
         .loading(allows)
-        .on_click(move |event: MouseEvent| click.click(Press::Allow, &event))
+        .on_click(move |event: MouseEvent| click.click(primary, &event))
     })
     .on_mouse_down(move |_| down.goes_down());
     let has_more = !approval.offers.is_empty();
@@ -794,17 +811,21 @@ impl Asking {
         guard.press(press);
       }
     };
-    let once = item(&words.t("approval.allow_once"))
-      .shortcut(&words.t("keys.ctrl_enter"))
-      .id(approval.part("once"))
-      .on_select(presses(Press::Allow));
+    let once = || {
+      item(&words.t("approval.allow_once"))
+        .shortcut(&words.t("keys.ctrl_enter"))
+        .id(approval.part("once"))
+        .on_select(presses(Press::Allow))
+    };
     let mut menu = menu::menu(&self.menu)
       .id(approval.part("menu"))
       .width(MENU)
       .grows()
       .placement(Placement::TopEnd)
-      .offset(Space::Xxs.px(), OVER_THE_BUTTONS)
-      .item(once);
+      .offset(Space::Xxs.px(), OVER_THE_BUTTONS);
+    if approval.permissions.is_none() {
+      menu = menu.item(once());
+    }
     for (at, offer) in approval.offers.iter().enumerate() {
       let (once, this) = (presses(Press::Allow), presses(Press::Offer(at)));
       let mut entry = item(&from_the_left(&offer.says))
@@ -822,6 +843,9 @@ impl Asking {
       if let Some(says) = &offer.note {
         menu = menu.child(note(says));
       }
+    }
+    if approval.permissions.is_some() {
+      menu = menu.item(once());
     }
     menu
   }

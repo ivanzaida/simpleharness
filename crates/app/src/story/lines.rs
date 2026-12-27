@@ -9,6 +9,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use simpleharness_link::approval::{Decision, Need};
 use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply};
+use simpleharness_link::scripts::ScriptNews;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::ToolAnswer;
 use simpleharness_link::woken::Untold;
@@ -34,6 +35,8 @@ pub struct SoFar {
 struct Chat {
   lane: Lane,
   helpers: BTreeMap<u32, Helping>,
+  scripts: BTreeMap<u64, Running>,
+  finished_commands: HashMap<u64, usize>,
   asked: BTreeMap<u64, Arc<Asked>>,
   contexts: Contexts,
   commands: HashMap<u32, Word>,
@@ -64,6 +67,16 @@ impl SoFar {
   }
 
   pub fn tasks(&mut self, tasks: &[Task]) {
+    for run in tasks
+      .iter()
+      .filter_map(|task| task.who.script.as_ref().map(|script| script.run))
+    {
+      if let Some(place) = self.chat.finished_commands.remove(&run) {
+        let mut running = Running::from_history(run, &self.events);
+        running.place = place;
+        self.chat.scripts.insert(run, running);
+      }
+    }
     self.tasks = tasks.to_vec();
     self.chat.runs(&self.tasks);
     self.tell();
@@ -114,6 +127,19 @@ impl SoFar {
       self.chat.runs(&self.tasks);
     }
     let (chat, told) = (&mut self.chat, &mut self.told);
+    chat.scripts.retain(|run, running| {
+      running.steps.settle();
+      running.run.steps = running.steps.lines().clone();
+      chat.lane.update_script(running.place, &running.run);
+      if running.run.end.is_none() || running.steps.has_tasks() {
+        return true;
+      }
+      // A late task can recover its steps from the events we already keep for undo.
+      if running.has_command {
+        chat.finished_commands.insert(*run, running.place);
+      }
+      false
+    });
     chat.lane.settle();
     let lines = chat.lane.lines();
     match self.untold.is_empty() {
@@ -183,7 +209,9 @@ impl Chat {
       News::StoppedBy(stopper) => self.helps(helper, |helping| helping.stopped_by(*stopper)),
       News::Asked(asked) => {
         self.asked.insert(number, asked.clone());
-        if let Some(lane) = self.lane(helper) {
+        if let Some(running) = asked.who.script.as_ref().and_then(|s| self.scripts.get_mut(&s.run)) {
+          running.steps.asks(asked);
+        } else if let Some(lane) = self.lane(helper) {
           lane.asks(asked);
         }
       }
@@ -191,10 +219,52 @@ impl Chat {
       News::Withdrawn(question) => self.answered(*question, at, None),
       _ => {}
     }
+    if let News::Changed { call, files } = &event.news
+      && let Some(run) = files
+        .first()
+        .and_then(|file| file.who.script.as_ref())
+        .and_then(|s| self.scripts.get_mut(&s.run))
+    {
+      run.steps.changed(number, call, files);
+      return;
+    }
     let Some(lane) = self.lane(helper) else {
       return;
     };
     match &event.news {
+      News::Runs(script, text) => {
+        let run = crate::story::Run {
+          script: script.clone(),
+          text: text.clone(),
+          began: None,
+          end: None,
+          steps: Arc::default(),
+        };
+        let place = lane.script(run.clone());
+        self.scripts.insert(
+          number,
+          Running {
+            place,
+            run,
+            steps: Lane::default(),
+            has_command: false,
+          },
+        );
+      }
+      News::OfScript(run, what) => {
+        if let Some(running) = self.scripts.get_mut(run) {
+          self.has_new_command |= running.hears(&mut self.lane, number, at, what);
+        }
+      }
+      News::SentBy(script, text) => lane.said(
+        number,
+        Says::FromScript {
+          script: script.clone(),
+          title: None,
+          text: text.clone(),
+          sent: true,
+        },
+      ),
       News::Said {
         text,
         pictures,
@@ -330,7 +400,16 @@ impl Chat {
     let Some(asked) = self.asked.remove(&question) else {
       return;
     };
-    let Some(lane) = self.lane(asked.who.helper) else {
+    let lane = if let Some(running) = asked
+      .who
+      .script
+      .as_ref()
+      .and_then(|script| self.scripts.get_mut(&script.run))
+    {
+      &mut running.steps
+    } else if let Some(lane) = self.lane(asked.who.helper) {
+      lane
+    } else {
       return;
     };
     lane.answered(question, at, reply);
@@ -347,10 +426,21 @@ impl Chat {
   }
 
   fn runs(&mut self, tasks: &[Task]) {
-    let of = |helper: Option<u32>| -> Vec<&Task> { tasks.iter().filter(|task| task.who.helper == helper).collect() };
-    self.lane.runs(&of(None));
+    let mut scripts = HashMap::<u64, Vec<&Task>>::new();
+    let mut agents = HashMap::<Option<u32>, Vec<&Task>>::new();
+    for task in tasks {
+      if let Some(script) = &task.who.script {
+        scripts.entry(script.run).or_default().push(task);
+      } else {
+        agents.entry(task.who.helper).or_default().push(task);
+      }
+    }
+    self.lane.runs(agents.get(&None).map_or(&[], Vec::as_slice));
     for (helper, helping) in &mut self.helpers {
-      helping.lane.runs(&of(Some(*helper)));
+      helping.lane.runs(agents.get(&Some(*helper)).map_or(&[], Vec::as_slice));
+    }
+    for (run, running) in &mut self.scripts {
+      running.steps.runs(scripts.get(run).map_or(&[], Vec::as_slice));
     }
   }
 
@@ -366,4 +456,75 @@ impl Chat {
 
 fn task_named(arguments: &Value) -> Option<u32> {
   arguments.get("task")?.as_u64()?.try_into().ok()
+}
+
+struct Running {
+  place: usize,
+  run: crate::story::Run,
+  steps: Lane,
+  has_command: bool,
+}
+
+impl Running {
+  fn from_history(run: u64, events: &[Event]) -> Self {
+    let mut chat = Chat::default();
+    let first = events.partition_point(|event| event.number < run);
+    for event in &events[first..] {
+      let belongs = match &event.news {
+        News::Runs(script, _) => script.run == run,
+        News::OfScript(id, what) => *id == run && !matches!(&**what, ScriptNews::Shows(_) | ScriptNews::Notice { .. }),
+        News::Asked(asked) => asked.who.script.as_ref().is_some_and(|s| s.run == run),
+        News::Answered { question, .. } | News::Withdrawn(question) => chat.asked.contains_key(question),
+        News::Changed { files, .. } => files
+          .first()
+          .and_then(|f| f.who.script.as_ref())
+          .is_some_and(|s| s.run == run),
+        _ => false,
+      };
+      if belongs {
+        chat.take(event);
+        if chat.scripts.get(&run).is_some_and(|r| r.run.end.is_some()) {
+          break;
+        }
+      }
+    }
+    chat.scripts.remove(&run).expect("a finished run has a start")
+  }
+
+  fn hears(&mut self, lane: &mut Lane, number: u64, at: u64, what: &ScriptNews) -> bool {
+    match what {
+      ScriptNews::Starts => self.run.began = Some(at),
+      ScriptNews::Ended(end) => {
+        self.run.end = Some((at, end.clone()));
+        self.steps.breaks_off(true);
+      }
+      ScriptNews::Step(step) => match event::of_step(step.clone(), vec![]) {
+        News::Called(call) => {
+          self.steps.calls(number, at, &call, None);
+          if call.tool == "run_command" {
+            self.has_command = true;
+            return true;
+          }
+        }
+        News::CameBack { id, back } => {
+          self.steps.came_back(&id, at, back);
+        }
+        _ => {}
+      },
+      ScriptNews::Shows(text) | ScriptNews::Notice { text, .. } => {
+        let title = match what {
+          ScriptNews::Notice { title, .. } => Some(title.clone()),
+          _ => None,
+        };
+        let says = Says::FromScript {
+          script: self.run.script.clone(),
+          title,
+          text: text.clone(),
+          sent: false,
+        };
+        lane.says(number, Key::Entry(number), says);
+      }
+    }
+    false
+  }
 }

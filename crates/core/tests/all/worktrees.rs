@@ -415,11 +415,11 @@ async fn worktree_begins_where_the_project_is_at_whatever_goes_on_there() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_with_a_path_that_is_too_long_is_none_at_all() {
-  let long = ["a".repeat(60), "b".repeat(60)].join(r"\");
-  let desk = Desk::at(&long).await;
+  // A long repository root can stop git from writing its own objects before checkout.
+  let desk = Desk::new().await;
   // On this computer the person may have allowed it for all.
   git(&desk.project, &["config", "core.longpaths", "false"]);
-  let room = 250 - desk.project.as_os_str().len();
+  let room = 250 - desk.named().encode_utf16().count();
   let file = format!("deep/{}.txt", "c".repeat(room - 10));
   commit(&desk.project, &[(&file, "1\n")]);
   let (id, chat) = desk.wanted().await.unwrap();
@@ -433,7 +433,7 @@ async fn worktree_with_a_path_that_is_too_long_is_none_at_all() {
   git(&desk.project, &["config", "core.longpaths", "true"]);
   let row = desk.makes(id, "Too long", chat).await.unwrap();
   // Longer than any program that knows nothing of it can remove.
-  assert!(top(&row).as_os_str().len() + file.len() > 260);
+  assert!(top(&row).join(&file).to_str().unwrap().encode_utf16().count() > 260);
   assert!(desk.remove(id).await.unwrap().is_empty());
 }
 

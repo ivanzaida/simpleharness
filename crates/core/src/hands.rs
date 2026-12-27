@@ -1,7 +1,7 @@
 //! Who asks an app that hangs waits for it, sometimes for good, and only the end of the program that asks helps. So all of
 //! this runs in one of its own, `simpleharness-hands`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
 
@@ -22,6 +22,7 @@ pub(crate) mod patience;
 pub mod script;
 mod serve;
 mod stop;
+pub(crate) mod timing;
 mod window;
 
 pub use call::{Allowed, Call};
@@ -264,6 +265,10 @@ pub trait Look {
   /// The front one first. Dialogs and menus are among them.
   fn windows(&mut self, app: &Allowed) -> Result<Vec<Window>, Trouble>;
 
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Result<Option<Window>, Trouble> {
+    Ok(self.windows(app)?.into_iter().find(|window| window.handle == handle))
+  }
+
   /// Asked before every key, so it has to be quick. `window` can be any on the screen, also one inside another.
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble>;
 
@@ -283,6 +288,16 @@ pub trait Look {
   /// The same since it was last asked this, several times a second, and of no use the first time. It makes no mark.
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble>;
 
+  fn watch_until(
+    &mut self,
+    window: &Window,
+    before: Option<Mark>,
+    rested: &mut dyn FnMut(bool, bool) -> Result<bool, Trouble>,
+  ) -> Result<bool, Trouble> {
+    while !rested(self.has_moved(window)?, false)? {}
+    before.map_or(Ok(false), |mark| self.has_changed(window, mark))
+  }
+
   /// Before an action that writes. Gives the [`Aim::which`] of the field, for [what comes after it](Self::has_written).
   fn will_write(&mut self, window: &Window, target: Target) -> Result<Option<u32>, Trouble>;
 
@@ -297,6 +312,18 @@ pub trait Look {
   /// [`Trouble::Changed`] if there is something else in its place than at the mark, and with [`Trouble::LooksDifferent`] if only
   /// the colours are others.
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble>;
+
+  fn aim_pair(&mut self, window: &Window, targets: [Target; 2]) -> [Result<Aim, Trouble>; 2] {
+    targets.map(|target| self.aim(window, target))
+  }
+
+  fn for_hover(&mut self, _window: &Window, _target: Target) -> Option<Aim> {
+    None
+  }
+
+  fn aim_mark(&self, _window: &Window) -> Option<Mark> {
+    None
+  }
 }
 
 /// Made for one call. Its drop lifts every key and button that it holds, and puts the front window and the pointer back.
@@ -406,6 +433,8 @@ pub trait Runner {
   fn may(&self, wish: &Wish) -> Result<(), Trouble>;
 
   fn did(&self, did: &Did);
+
+  fn parts_us(&self, _parts: &BTreeMap<String, u64>) {}
 
   fn does(&self, act: &on_screen::Act);
 

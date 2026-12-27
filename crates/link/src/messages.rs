@@ -83,6 +83,7 @@ pub enum Ask {
   /// Those in JavaScript that this folder has, or with `None` the person's own, with what of them is allowed. The yes to one belongs to
   /// the project and holds in all its worktrees, for the same code.
   Scripts(Option<String>),
+  PrepareScriptFolder(Option<String>),
   /// Writes a small one that works, and the types for an editor beside it. The reply is [`Reply::Changed`] with its file.
   NewScript {
     project: Option<String>,
@@ -106,6 +107,11 @@ pub enum Ask {
     project: String,
     /// Without one it is the mode that is set for new chats of this project.
     mode: Option<Mode>,
+  },
+  /// A script opening a draft has made no choice for future chats.
+  BeginDraft {
+    project: String,
+    in_worktree: bool,
   },
   /// If nothing is left of the title on one line, the chat keeps the one it has.
   Rename {

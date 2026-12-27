@@ -14,6 +14,7 @@ pub struct Printer {
   in_text: bool,
   holds: Option<u64>,
   pub quiet: bool,
+  pub full_refusals: bool,
 }
 
 impl Printer {
@@ -122,6 +123,9 @@ impl Printer {
         whose,
         &format!("-> {} {}", call.tool, short(&call.arguments.to_string())),
       ),
+      Step::ToolResult { answer, .. } if answer.failed && self.full_refusals => {
+        self.line(whose, &format!("<- refused: {}", answer.text));
+      }
       Step::ToolResult { answer, .. } => {
         let refused = if answer.failed { "refused: " } else { "" };
         self.line(whose, &format!("<- {refused}{}", short(&answer.text)));

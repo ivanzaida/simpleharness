@@ -529,7 +529,7 @@ fn hear(known: &Known, all: Vec<News>) {
         does,
       }))),
       News::LeavePage(call) => in_pages.push(Wanted::Leaves(call)),
-      News::FromScript { .. } => {}
+      News::FromScript { chat, what, .. } => chats::from_script(known, chat, what),
     }
   }
   if let Some(settings) = settings {

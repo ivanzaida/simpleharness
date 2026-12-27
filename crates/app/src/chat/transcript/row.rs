@@ -98,6 +98,8 @@ pub fn about(says: &Says) -> f32 {
       };
       pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + ROW_BELOW
     }
+    Says::FromScript { text, .. } => ROW + rows(text),
+    Says::Script(_) => ROW,
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
     Says::Answers(card) => {
@@ -296,6 +298,14 @@ impl LineRow {
           .with_children(message)
           .into()
       }
+      Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
+        "script",
+        StepLineProps {
+          chat,
+          helper: None,
+          line: line.clone(),
+        },
+      ),
       Says::OwnMessage(own) => {
         let own = own.clone();
         ctx.mount_keyed::<OwnMessageLine>("own-message", OwnMessageLineProps { chat, key, own })

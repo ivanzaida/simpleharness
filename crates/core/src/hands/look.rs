@@ -23,6 +23,7 @@ use self::controls::{Asker, Found, Limits, Silence, Slow, USUAL_LIMITS};
 use self::picture::{Camera, Compared, NoPicture, Tiles};
 use self::tree::{Controls, HOLDS_OTHERS, Known, Part, is_row};
 pub use self::tree::{Node, Tree};
+use super::timing;
 use super::window::{place_in_sight, root};
 use super::{
   Aim, Allowed, App, Area, Handle, Look, Mark, Offer, Picture, Point, Seen, Since, Stands, Stop, Target, Tells,
@@ -79,7 +80,16 @@ pub fn begin() -> Result<Box<dyn Look>, Trouble> {
   Ok(Box::new(Eyes::new(USUAL_LIMITS)?))
 }
 
+#[cfg(test)]
+type BeforePair = Box<dyn Fn(&mut Eyes)>;
+
 struct Eyes {
+  #[cfg(test)]
+  before_pair: Option<BeforePair>,
+  #[cfg(test)]
+  readings: usize,
+  #[cfg(test)]
+  during_read: Option<Box<dyn FnOnce()>>,
   asker: Asker,
   apps: Apps,
   camera: Camera,
@@ -96,6 +106,7 @@ struct Eyes {
   who: Who,
   marked: u64,
   last_at_rest: Option<Moment>,
+  last_aim: Option<(Handle, Mark)>,
   sees: bool,
 }
 
@@ -127,6 +138,16 @@ impl Spell {
   }
 }
 
+struct PointCheck {
+  is_front: bool,
+  pixels: Option<Result<Rc<Tiles>, Trouble>>,
+  may_blink: bool,
+}
+
+fn missing_picture() -> Trouble {
+  Trouble::Refused("The window or its menu could not be captured to verify the point. Look again.".into())
+}
+
 struct Read {
   tree: Rc<Tree>,
   /// By [`Node::control`], also of those that were read before and not this time.
@@ -136,12 +157,14 @@ struct Read {
 #[derive(Clone)]
 struct Moment {
   window: Handle,
+  popups: Vec<(Handle, Area)>,
   tree: Rc<Tree>,
   tiles: Option<Rc<Tiles>>,
   picture_size: Option<(u32, u32)>,
   is_front: bool,
 }
 
+#[derive(Clone)]
 struct Now {
   window: Window,
   tree: Rc<Tree>,
@@ -189,6 +212,13 @@ impl Look for Eyes {
     self.sees = sees;
   }
 
+  fn aim_mark(&self, window: &Window) -> Option<Mark> {
+    self
+      .last_aim
+      .filter(|(handle, _)| *handle == window.handle)
+      .map(|(_, mark)| mark)
+  }
+
   fn go_on_after(&mut self, last: u32) {
     self.numbers.go_on_after(last);
   }
@@ -210,11 +240,16 @@ impl Look for Eyes {
     Ok(whose::windows(app))
   }
 
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Result<Option<Window>, Trouble> {
+    Ok(whose::window_of(app, handle))
+  }
+
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble> {
     Ok(whose::is_of(app, window))
   }
 
   fn look(&mut self, window: &Window, wanted: &Wanted) -> Result<Seen, Trouble> {
+    let _part = timing::start("look");
     let known = wanted
       .inside
       .map(|number| self.numbers.find(&self.who, window.handle, number));
@@ -271,6 +306,7 @@ impl Look for Eyes {
   }
 
   fn since(&mut self, window: &Window, seen: Option<Mark>) -> Result<Since, Trouble> {
+    let _part = timing::start("since");
     let then = seen.and_then(|seen| self.then(window, seen).ok());
     let now = self.read(window, Depth::AndAllLookedInside, None)?;
     let moment = self.moment(&now)?;
@@ -282,24 +318,84 @@ impl Look for Eyes {
   }
 
   fn mark(&mut self, window: &Window) -> Result<Mark, Trouble> {
+    let _part = timing::start("mark");
     let now = self.glance(window)?;
     let moment = self.moment(&now)?;
     Ok(self.keep(moment))
   }
 
   fn has_changed(&mut self, window: &Window, since: Mark) -> Result<bool, Trouble> {
+    let _part = timing::start("changed");
     let then = self.then(window, since)?;
     let now = self.glance(window)?;
     Ok(then.has_changed_to(&self.moment(&now)?))
   }
 
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble> {
+    let _part = timing::start("moved");
     let now = self.glance(window)?;
     let now = self.moment(&now)?;
     let then = self.last_at_rest.take().filter(|then| then.window == now.window);
     let has_moved = then.as_ref().is_some_and(|then| then.has_changed_to(&now));
     self.last_at_rest = then.filter(|_| !has_moved).or(Some(now));
     Ok(has_moved)
+  }
+
+  fn watch_until(
+    &mut self,
+    window: &Window,
+    before: Option<Mark>,
+    rested: &mut dyn FnMut(bool, bool) -> Result<bool, Trouble>,
+  ) -> Result<bool, Trouble> {
+    let then = before.map(|mark| self.then(window, mark)).transpose()?;
+    let stop = &self.asker.stop;
+    let mut last: Option<(Vec<Handle>, Rc<Tiles>)> = None;
+    let mut watch = None;
+    loop {
+      let part = timing::start("moved");
+      stop.check()?;
+      let attached = popups(window)?;
+      if last.is_none() && attached.is_empty() {
+        watch = self.camera.watch(window.handle, stop)?;
+      }
+      if !attached.is_empty() {
+        watch = None;
+      }
+      let current = match &mut watch {
+        Some(watch) => watch.current(stop)?,
+        None => None,
+      };
+      let tiles = match current {
+        Some(tiles) => tiles,
+        None => {
+          watch = None;
+          let scene = self.camera.take(window, &attached, stop);
+          stop.check()?;
+          let scene = scene.map_err(|_| {
+            Trouble::Refused(
+              "The window or its menu cannot be captured to check that it has settled. Look again.".into(),
+            )
+          })?;
+          Rc::new(scene.tiles())
+        }
+      };
+      let moved = last.as_ref().is_some_and(|(previous, pixels)| {
+        *previous != attached || (!Rc::ptr_eq(pixels, &tiles) && pixels.differ(&tiles))
+      });
+      let changed = then
+        .as_ref()
+        .and_then(|then| then.tiles.as_ref())
+        .is_some_and(|before| before.differ(&tiles));
+      drop(part);
+      if rested(moved, changed)? {
+        drop(watch);
+        let Some(then) = then else { return Ok(false) };
+        let _part = timing::start("changed");
+        let now = self.glance(window)?;
+        return Ok(changed || then.tree.has_changed_to(&now.tree));
+      }
+      last = Some((attached, tiles));
+    }
   }
 
   fn will_write(&mut self, window: &Window, target: Target) -> Result<Option<u32>, Trouble> {
@@ -314,9 +410,16 @@ impl Look for Eyes {
   }
 
   fn has_written(&mut self, window: &Window, field: u32, text: &str, replaces_all: bool) -> Result<(), Trouble> {
-    let now = self.read(window, Depth::AndAllLookedInside, Some(Sought::WithAllInside(field)))?;
-    let (who, handle) = (&self.who, window.handle);
-    self.numbers.has_written(who, handle, &now.tree, text, replaces_all);
+    let _part = timing::start("written");
+    let handle = window.handle;
+    let tree = match self.read.get(&handle) {
+      Some(read) => read.tree.clone(),
+      None => {
+        let now = self.read(window, Depth::AndAllLookedInside, Some(Sought::WithAllInside(field)))?;
+        now.tree
+      }
+    };
+    self.numbers.has_written(&self.who, handle, &tree, text, replaces_all);
     Ok(())
   }
 
@@ -345,25 +448,166 @@ impl Look for Eyes {
   }
 
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
-    let depth = Depth::AndAllLookedInside;
-    let aim = match target {
-      Target::Control(number) => self.aim_at_number(window, number),
-      Target::Point { at, seen } => {
-        let then = self.then(window, seen)?;
-        let now = self.read(window, depth, sought_at(&then, at))?;
-        self.aim_at_point(&then, &now, at)
-      }
-      Target::Focus => {
-        let now = self.read(window, depth, Some(Sought::Focus))?;
-        Ok(self.aim_at_focus(&now))
-      }
-    };
-    self.is_still_wanted()?;
+    let [aim] = self.aim_together(window, [target])?;
     aim
+  }
+
+  fn aim_pair(&mut self, window: &Window, targets: [Target; 2]) -> [Result<Aim, Trouble>; 2] {
+    #[cfg(test)]
+    if let Some(prepare) = self.before_pair.take() {
+      prepare(self);
+      self.before_pair = Some(prepare);
+    }
+    self
+      .aim_together(window, targets)
+      .unwrap_or_else(|why| [Err(why.clone()), Err(why)])
+  }
+
+  fn for_hover(&mut self, window: &Window, target: Target) -> Option<Aim> {
+    let handle = window.handle;
+    let tree = self.read.get(&handle)?.tree.clone();
+    let (_, last) = self
+      .marks
+      .iter()
+      .rev()
+      .find(|(_, mark)| mark.window == handle && Rc::ptr_eq(&tree, &mark.tree))?;
+    let before = last.tiles.as_ref()?;
+    let attached = popups(window).ok()?;
+    let place = place_in_sight(handle);
+    if target == Target::Focus
+      || last.popups != popup_places(&attached)
+      || last.popups.iter().any(|(_, popup)| !picture::is_near(place, *popup))
+    {
+      return None;
+    }
+    let current = self.camera.take(window, &attached, &self.asker.stop).ok()?.tiles();
+    if before.as_ref() != &current
+      || place != place_in_sight(handle)
+      || last.popups != popup_places(&popups(window).ok()?)
+    {
+      return None;
+    }
+    let now = Now {
+      window: whose::window(handle, &window.app),
+      tree,
+      attached,
+    };
+    let mut check = PointCheck {
+      is_front: now.is_front(),
+      pixels: Some(Ok(Rc::new(current))),
+      may_blink: false,
+    };
+    self.aim_in(&now, target, &mut check).ok()
   }
 }
 
 impl Eyes {
+  fn aim_together<const N: usize>(
+    &mut self,
+    window: &Window,
+    targets: [Target; N],
+  ) -> Result<[Result<Aim, Trouble>; N], Trouble> {
+    let _part = timing::start("aim");
+    self.last_aim = None;
+    let began = Instant::now();
+    let mut first = targets[0];
+    let mut tried_again = false;
+    loop {
+      let sought = match first {
+        Target::Point { at, seen } => sought_at(&self.then(window, seen)?, at),
+        Target::Control(number) => {
+          let known = self.numbers.find(&self.who, window.handle, number)?;
+          Some(Sought::WithAllInside(self.what_to_read(window.handle, known)))
+        }
+        Target::Focus => Some(Sought::Focus),
+      };
+      let attached = popups(window)?;
+      let front = is_front(window.handle, &attached);
+      let mut needs_controls = false;
+      for target in targets {
+        needs_controls |= match target {
+          Target::Point { seen, .. } => self.then(window, seen)?.is_front != front,
+          _ => true,
+        };
+      }
+      // A number or a foreground colour exception needs the controls checked after capture.
+      let before = if needs_controls {
+        let scene = self.camera.take(window, &attached, &self.asker.stop);
+        self.is_still_wanted()?;
+        Some(scene.map(|scene| Rc::new(scene.tiles())))
+      } else {
+        None
+      };
+      let now = self.read(window, Depth::AndAllLookedInside, sought)?;
+      let mut moment = Moment::of(&now);
+      let has_point = targets.iter().any(|target| matches!(target, Target::Point { .. }));
+      if has_point && (attached != now.attached || moment.is_front != front) {
+        return Err(Trouble::Changed);
+      }
+      let mut check = PointCheck {
+        is_front: moment.is_front,
+        pixels: None,
+        may_blink: false,
+      };
+      let aims = targets.map(|target| self.aim_in(&now, target, &mut check));
+      self.is_still_wanted()?;
+      moment.tiles = check.pixels.transpose()?;
+      if has_point
+        && (popup_places(&popups(window)?) != moment.popups
+          || now.is_front() != front
+          || place_in_sight(window.handle) != now.window.place)
+      {
+        return Err(Trouble::Changed);
+      }
+      // A late picture can verify the canvas but cannot prove what was under the numbered end during the read.
+      match before {
+        Some(Err(_)) if has_point => return Err(missing_picture()),
+        Some(Ok(before)) => {
+          if moment.tiles.as_ref().is_some_and(|after| *after != before) {
+            return Err(Trouble::Changed);
+          }
+          moment.tiles = Some(before);
+        }
+        // Without a point the picture is only a baseline for detecting a reply.
+        Some(Err(_)) | None => {}
+      }
+      if check.may_blink {
+        // SAFETY: it only asks for a setting.
+        let blink = Duration::from_millis(unsafe { GetCaretBlinkTime() }.into()).min(LONGEST_BLINK) + BLINK_STEP;
+        if began.elapsed() < blink {
+          self.asker.stop.wait(BLINK_STEP)?;
+          continue;
+        }
+      }
+      if !tried_again
+        && now.tree.tells(None) == Tells::Part
+        && let Some(at) = aims.iter().position(|aim| matches!(aim, Err(Trouble::Renumbered(_))))
+      {
+        first = targets[at];
+        tried_again = true;
+        continue;
+      }
+      if aims
+        .iter()
+        .all(|aim| matches!(aim, Ok(_) | Err(Trouble::LooksDifferent(_))))
+      {
+        self.last_aim = Some((window.handle, self.keep(moment)));
+      }
+      return Ok(aims);
+    }
+  }
+
+  fn aim_in(&mut self, now: &Now, target: Target, check: &mut PointCheck) -> Result<Aim, Trouble> {
+    match target {
+      Target::Point { at, seen } => {
+        let then = self.then(&now.window, seen)?;
+        self.aim_at_point(&then, now, at, check)
+      }
+      Target::Control(number) => self.aim_at_number(now, number),
+      Target::Focus => Ok(self.aim_at_focus(now)),
+    }
+  }
+
   fn new(limits: Limits) -> Result<Self, Trouble> {
     let asker = Asker::new(limits).map_err(|error| {
       let why = error.message();
@@ -372,6 +616,12 @@ impl Eyes {
       ))
     })?;
     Ok(Self {
+      #[cfg(test)]
+      readings: 0,
+      #[cfg(test)]
+      before_pair: None,
+      #[cfg(test)]
+      during_read: None,
       asker,
       apps: Apps::default(),
       camera: Camera::default(),
@@ -386,6 +636,7 @@ impl Eyes {
       who: nobody(),
       marked: 0,
       last_at_rest: None,
+      last_aim: None,
       sees: true,
     })
   }
@@ -421,23 +672,13 @@ impl Eyes {
     Rc::new(tree)
   }
 
-  /// An app that is slow for a moment tells all of it the next time.
-  fn aim_at_number(&mut self, window: &Window, number: u32) -> Result<Aim, Trouble> {
-    let mut is_last = false;
-    loop {
-      let known = self.numbers.find(&self.who, window.handle, number)?;
-      let sought = Sought::WithAllInside(self.what_to_read(window.handle, known));
-      let now = self.read(window, Depth::AndAllLookedInside, Some(sought))?;
-      let mut numbers = mem::take(&mut self.numbers);
-      let aimed =
-        |tree: &Tree, at: usize| self.aimed(&now, tree, Some(at), tree.nodes[at].handle, in_the_middle(tree, at));
-      let aim = numbers.aim(&self.who, window.handle, number, (*now.tree).clone(), aimed);
-      self.numbers = numbers;
-      match aim {
-        Err(Trouble::Renumbered(_)) if !is_last && now.tree.tells(None) == Tells::Part => is_last = true,
-        aim => return aim,
-      }
-    }
+  fn aim_at_number(&mut self, now: &Now, number: u32) -> Result<Aim, Trouble> {
+    let mut numbers = mem::take(&mut self.numbers);
+    let aimed =
+      |tree: &Tree, at: usize| self.aimed(now, tree, Some(at), tree.nodes[at].handle, in_the_middle(tree, at));
+    let aim = numbers.aim(&self.who, now.window.handle, number, (*now.tree).clone(), aimed);
+    self.numbers = numbers;
+    aim
   }
 
   /// Of the window itself nothing more is read than of any other time.
@@ -480,6 +721,10 @@ impl Eyes {
 
   fn read(&mut self, window: &Window, depth: Depth, sought: Option<Sought>) -> Result<Now, Trouble> {
     let handle = window.handle;
+    #[cfg(test)]
+    {
+      self.readings += 1;
+    }
     self.read.retain(|read, _| window::is_visible(*read));
     self.looked_inside.retain(|window, _| window::is_visible(*window));
     self.slow.retain(|slow, _| window::is_visible(*slow));
@@ -504,8 +749,7 @@ impl Eyes {
     let began = Instant::now();
     let whole_reading = self.asker.limits.whole_reading;
     let last_question = began + whole_reading;
-    let mut attached = whose::popups_front_first(handle);
-    attached.retain(|popup| whose::is_of(&window.app, *popup));
+    let attached = popups(window)?;
     // The window and what else was looked inside can take all of the time. But without the window nothing has a place.
     let first = sought
       .filter(|_| !self.is_read_at_once(handle))
@@ -522,6 +766,10 @@ impl Eyes {
     }
     self.is_still_wanted()?;
     let now = self.grow(window, &reading);
+    #[cfg(test)]
+    if let Some(change) = self.during_read.take() {
+      change();
+    }
     let Depth::AndInside(control) = depth else {
       return Ok(now);
     };
@@ -782,14 +1030,14 @@ impl Eyes {
 
   fn scene(&mut self, now: &Now) -> Option<Result<picture::Scene, NoPicture>> {
     let stop = &self.asker.stop;
-    (!now.window.minimized).then(|| self.camera.take(now.window.handle, &now.attached, stop))
+    (!now.window.minimized).then(|| self.camera.take(&now.window, &now.attached, stop))
   }
 
   fn moment(&mut self, now: &Now) -> Result<Moment, Trouble> {
-    let scene = self.scene(now).and_then(Result::ok);
+    let tiles = self.scene(now).and_then(Result::ok).map(|scene| Rc::new(scene.tiles()));
     self.is_still_wanted()?;
     Ok(Moment {
-      tiles: scene.map(|scene| Rc::new(scene.tiles())),
+      tiles,
       ..Moment::of(now)
     })
   }
@@ -797,6 +1045,8 @@ impl Eyes {
   fn keep(&mut self, moment: Moment) -> Mark {
     if let Some((mark, last)) = self.marks.iter().rev().find(|(_, last)| last.window == moment.window)
       && Rc::ptr_eq(&last.tree, &moment.tree)
+      && last.popups == moment.popups
+      && last.is_front == moment.is_front
       && last.tiles == moment.tiles
       && moment.picture_size.is_none()
     {
@@ -828,7 +1078,7 @@ impl Eyes {
     Ok(kept.1)
   }
 
-  fn aim_at_point(&mut self, then: &Moment, now: &Now, point: Point) -> Result<Aim, Trouble> {
+  fn aim_at_point(&mut self, then: &Moment, now: &Now, point: Point, check: &mut PointCheck) -> Result<Aim, Trouble> {
     let (Some(tiles), Some(size)) = (&then.tiles, then.picture_size) else {
       return Err(Trouble::Refused(
         "A point is counted in the last picture, and there was none. Look with a picture first.".into(),
@@ -854,7 +1104,7 @@ impl Eyes {
     let was = before.first().map(|before| &then.tree.nodes[*before]);
     // A window that comes to the front draws what is chosen or has the focus in other colours, and each real click brings it
     // there first. Where a control or its row says which one it is, or all that is in it, that is enough then.
-    let is_drawn_anew = same == Same::Yes && then.is_front != now.is_front();
+    let is_drawn_anew = same == Same::Yes && then.is_front != check.is_front;
     let says_the_same = match (was, at) {
       (Some(_), Some(at)) if is_drawn_anew && says_which_it_is(&now.tree, at) => Same::Yes,
       (Some(was), Some(at)) if is_drawn_anew => says_the_same(was, &now.tree.nodes[at], now.window.scale),
@@ -863,7 +1113,25 @@ impl Eyes {
     let is_it = match (same, says_the_same) {
       (Same::No, _) | (_, Same::No) => false,
       (_, Same::Yes) => true,
-      _ => self.looks_the_same(now, tiles, around(place, node)),
+      _ => {
+        // A canvas can repaint without changing a single control during the read.
+        let frame = check.pixels.get_or_insert_with(|| {
+          self
+            .scene(now)
+            .and_then(Result::ok)
+            .map(|scene| Rc::new(scene.tiles()))
+            .ok_or_else(missing_picture)
+        });
+        let current = frame.as_ref().map_err(Clone::clone)?;
+        match tiles.compare(current, around(place, node)) {
+          Compared::Same => true,
+          Compared::MayBlink => {
+            check.may_blink = true;
+            false
+          }
+          Compared::Other => false,
+        }
+      }
     };
     if is_it {
       let numbered = self.numbered(now);
@@ -897,21 +1165,6 @@ impl Eyes {
                there. Look again. If that does not help, use the number of a control there, or a key, instead of a point."
         .into(),
     }))
-  }
-
-  fn looks_the_same(&mut self, now: &Now, before: &Tiles, part: Area) -> bool {
-    let began = Instant::now();
-    // SAFETY: it only asks for a setting.
-    let blink = Duration::from_millis(unsafe { GetCaretBlinkTime() }.into()).min(LONGEST_BLINK) + BLINK_STEP;
-    loop {
-      let Some(Ok(scene)) = self.scene(now) else { return false };
-      match before.compare(&scene.tiles(), part) {
-        Compared::Same => return true,
-        // What blinks looks as before once more.
-        Compared::MayBlink if began.elapsed() < blink => thread::sleep(BLINK_STEP),
-        Compared::MayBlink | Compared::Other => return false,
-      }
-    }
   }
 
   /// In a window that is not in front most apps keep to themselves where the focus will be. Then only the window is known
@@ -966,6 +1219,7 @@ impl Moment {
   fn of(now: &Now) -> Self {
     Self {
       window: now.window.handle,
+      popups: popup_places(&now.attached),
       tree: now.tree.clone(),
       tiles: None,
       picture_size: None,
@@ -1115,6 +1369,19 @@ fn has_a_page(found: &Found) -> bool {
     .raws
     .iter()
     .any(|raw| raw.parent.is_some_and(|parent| is_page(&found.raws[parent])))
+}
+
+fn popup_places(attached: &[Handle]) -> Vec<(Handle, Area)> {
+  attached.iter().map(|&popup| (popup, place_in_sight(popup))).collect()
+}
+
+fn popups(window: &Window) -> Result<Vec<Handle>, Trouble> {
+  if !window::is_visible(window.handle) || !whose::is_of(&window.app, window.handle) {
+    return Err(Trouble::Closed);
+  }
+  let mut attached = whose::popups_front_first(window.handle);
+  attached.retain(|popup| whose::is_of(&window.app, *popup));
+  Ok(attached)
 }
 
 fn has_other_pixels(then: &Moment, now: &Moment) -> bool {
@@ -1491,12 +1758,16 @@ mod tests {
       }
     });
     let (handle, filled) = told.recv().unwrap();
+    (test_window(handle), filled)
+  }
+
+  fn test_window(handle: Handle) -> Window {
     let app = App {
       name: "Test".into(),
       program: Program::File(whose::real_path(&env::current_exe().unwrap())),
       signer: None,
     };
-    (whose::window(handle, &app), filled)
+    whose::window(handle, &app)
   }
 
   fn window_with_lists(all: &'static [(&'static str, usize)]) -> (Window, Vec<Handle>) {
@@ -1648,6 +1919,286 @@ mod tests {
     fn aim_at(&mut self, number: u32) -> Result<Aim, Trouble> {
       self.aim(Target::Control(number))
     }
+  }
+
+  #[allow(dead_code)]
+  mod made {
+    use crate as simpleharness_core;
+    include!("../../tests/all/hands_look/made.rs");
+  }
+
+  #[test]
+  fn look_rejects_a_canvas_repaint_during_the_control_read() {
+    if !apart::on_a_desktop_of_its_own("hands::look::tests::look_rejects_a_canvas_repaint_during_the_control_read") {
+      return;
+    }
+    let canvas = made::made(|| made::window("canvas", Point { x: 100, y: 100 }, (400, 300), None));
+    made::colour(canvas, made::RED);
+    let mut looking = Looking::new(test_window(canvas));
+    let seen = looking.look_with_a_picture();
+    let target = Target::Point {
+      at: Point { x: 80, y: 120 },
+      seen: seen.mark,
+    };
+    looking.aim(target).unwrap();
+    let tree = looking.eyes.read[&canvas].tree.clone();
+    looking.eyes.during_read = Some(Box::new(move || made::colour(canvas, made::GREEN)));
+    assert!(matches!(looking.aim(target), Err(Trouble::LooksDifferent(_))));
+    assert!(Rc::ptr_eq(&tree, &looking.eyes.read[&canvas].tree));
+  }
+
+  #[test]
+  fn look_checks_the_button_after_capture_even_when_brought_forward() {
+    if !apart::on_a_desktop_of_its_own(
+      "hands::look::tests::look_checks_the_button_after_capture_even_when_brought_forward",
+    ) {
+      return;
+    }
+    let (window, button) =
+      window_with(|window| child(window, w!("BUTTON"), "Save", WINDOW_STYLE(0), [10, 10, 120, 40]));
+    let mut looking = Looking::new(window);
+    let seen = looking.look_with_a_picture();
+    let target = Target::Point {
+      seen: seen.mark,
+      at: Point { x: 60, y: 30 },
+    };
+    let (_, then) = looking
+      .eyes
+      .marks
+      .iter_mut()
+      .find(|(mark, _)| *mark == seen.mark)
+      .unwrap();
+    then.is_front = !then.is_front;
+    assert_eq!(looking.aim(target).unwrap().control.unwrap().name, "Save");
+    looking.eyes.camera.during_capture = Some(Box::new(move || send(button, WM_SETTEXT, "Delete")));
+    assert!(looking.aim(target).is_err());
+  }
+
+  #[test]
+  fn look_never_takes_a_second_picture_after_aiming_at_a_point() {
+    if !apart::on_a_desktop_of_its_own("hands::look::tests::look_never_takes_a_second_picture_after_aiming_at_a_point")
+    {
+      return;
+    }
+    let (window, _) = window_with(|_| ());
+    let mut looking = Looking::new(window);
+    let seen = looking.look_with_a_picture();
+    let before = looking.eyes.camera.pictures;
+    looking
+      .aim(Target::Point {
+        seen: seen.mark,
+        at: Point { x: 100, y: 100 },
+      })
+      .unwrap();
+    assert_eq!(looking.eyes.camera.pictures - before, 1);
+  }
+
+  #[allow(dead_code)]
+  mod desk {
+    use crate as simpleharness_core;
+    include!("../../tests/all/hands_act/desk.rs");
+  }
+
+  use crate::hands::{Action, Button, Call, Did, Runner, Way, Wish, act};
+
+  struct Granted;
+  impl Runner for Granted {
+    fn may(&self, _: &Wish) -> Result<(), Trouble> {
+      Ok(())
+    }
+    fn did(&self, _: &Did) {}
+    fn does(&self, _: &simpleharness_link::on_screen::Act) {}
+    fn is_watched(&self) -> bool {
+      false
+    }
+    fn has_lost_sight(&self) -> bool {
+      false
+    }
+  }
+
+  #[test]
+  fn look_never_presses_when_a_mixed_drag_loses_either_frame() {
+    if !apart::on_a_desktop_of_its_own("hands::look::tests::look_never_presses_when_a_mixed_drag_loses_either_frame") {
+      return;
+    }
+    let (window, row) = window_with(|window| child(window, w!("STATIC"), "File A", WINDOW_STYLE(0), [10, 70, 120, 40]));
+    for from_row in [true, false] {
+      for missing in [1, 2] {
+        send(row, WM_SETTEXT, "File A");
+        let mut looking = Looking::new(window.clone());
+        let seen = looking.look_with_a_picture().mark;
+        let file = Target::Control(looking.number("File A").unwrap());
+        let canvas = Target::Point {
+          at: Point { x: 320, y: 360 },
+          seen,
+        };
+        let (from, to) = if from_row { (file, canvas) } else { (canvas, file) };
+        let desk = desk::MadeUpDesk::new(window.handle);
+        desk.covers(window.handle);
+        desk.turns_the_animations_off();
+        let call = Call::new(Stop::after(MINUTE), Rc::new(Granted));
+        let mut hand = act::begin_on(&call, Box::new(desk.clone()), act::Pace::default()).unwrap();
+        let start = looking.eyes.last_place(&window, from).unwrap().1;
+        let checked = Rc::new(std::cell::Cell::new(false));
+        let (at_start, read) = (desk.clone(), checked.clone());
+        looking.eyes.before_pair = Some(Box::new(move |eyes| {
+          // The message probe may also check both ends before moving the pointer.
+          if read.get() || at_start.is_at() != start {
+            return;
+          }
+          let read = read.clone();
+          eyes.camera.fail_at = Some(eyes.camera.pictures + missing);
+          eyes.during_read = Some(Box::new(move || {
+            if missing == 1 {
+              send(row, WM_SETTEXT, "File B");
+            }
+            read.set(true);
+          }));
+        }));
+        let result = hand.act(&mut looking.eyes, &window, &Action::Drag { from, to });
+        assert!(checked.get());
+        assert!(looking.eyes.camera.fail_at.is_none());
+        assert!(result.is_err(), "from row {from_row}, missing frame {missing}");
+        assert!(
+          desk
+            .sent()
+            .iter()
+            .flatten()
+            .all(|event| matches!(event, act::Event::Move(_)))
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn look_requires_a_frame_even_when_a_button_comes_to_the_front() {
+    if !apart::on_a_desktop_of_its_own(
+      "hands::look::tests::look_requires_a_frame_even_when_a_button_comes_to_the_front",
+    ) {
+      return;
+    }
+    let (window, _) = window_with(|window| child(window, w!("BUTTON"), "Save", WINDOW_STYLE(0), [10, 10, 120, 40]));
+    let mut looking = Looking::new(window);
+    let seen = looking.look_with_a_picture().mark;
+    let at = Point { x: 60, y: 30 };
+    for _ in 0..2 {
+      looking.eyes.camera.fail_at = Some(looking.eyes.camera.pictures + 1);
+      assert_eq!(looking.aim(Target::Point { at, seen }).unwrap_err(), missing_picture());
+      assert!(looking.eyes.aim_mark(&looking.window).is_none());
+      let (_, then) = looking.eyes.marks.iter_mut().find(|(mark, _)| *mark == seen).unwrap();
+      then.is_front = !then.is_front;
+    }
+  }
+
+  #[test]
+  fn look_reads_controls_at_most_three_times_per_click_even_without_a_reply() {
+    if !apart::on_a_desktop_of_its_own(
+      "hands::look::tests::look_reads_controls_at_most_three_times_per_click_even_without_a_reply",
+    ) {
+      return;
+    }
+    let (window, button) = window_with(|window| {
+      child(window, w!("STATIC"), "Start", WINDOW_STYLE(0), [10, 70, 120, 40]);
+      child(window, w!("STATIC"), "End", WINDOW_STYLE(0), [160, 70, 120, 40]);
+      child(window, w!("BUTTON"), "Keep", WINDOW_STYLE(0), [10, 10, 120, 40])
+    });
+    let mut looking = Looking::new(window);
+    let seen = looking.look_with_a_picture().mark;
+    let target = Target::Control(looking.number("Keep").unwrap());
+    let [from, to] = ["Start", "End"].map(|name| Target::Control(looking.number(name).unwrap()));
+    let Looking { mut eyes, window } = looking;
+    let call = Call::new(Stop::after(MINUTE), Rc::new(Granted));
+    let desk = desk::MadeUpDesk::new(window.handle);
+    desk.covers(button);
+    desk.turns_the_animations_off();
+    let mut hand = act::begin_on(&call, Box::new(desk.clone()), act::Pace::default()).unwrap();
+    for (keys, way, reads) in [("", Way::Message, 2), ("ctrl", Way::Real, 3)] {
+      let click = Action::Click {
+        target,
+        button: Button::Middle,
+        times: 1,
+        keys: keys.into(),
+      };
+      let began = Instant::now();
+      eyes.readings = 0;
+      let done = hand.act(&mut eyes, &window, &click).unwrap();
+      assert_eq!(done.way, way);
+      assert!(!done.arrived);
+      assert!(began.elapsed() >= Duration::from_secs(1));
+      assert_eq!(eyes.readings, reads, "{way:?}");
+    }
+    desk.covers(window.handle);
+    for action in [
+      Action::Click {
+        target: from,
+        button: Button::Left,
+        times: 1,
+        keys: String::new(),
+      },
+      Action::Drag { from, to },
+      Action::Drag {
+        from: Target::Point {
+          at: Point { x: 70, y: 90 },
+          seen,
+        },
+        to: Target::Point {
+          at: Point { x: 220, y: 90 },
+          seen,
+        },
+      },
+      Action::Scroll {
+        target: to,
+        down: 1,
+        right: 0,
+      },
+    ] {
+      eyes.readings = 0;
+      let done = hand.act(&mut eyes, &window, &action).unwrap();
+      assert_eq!(done.way, Way::Real);
+      assert!(!done.arrived);
+      assert_eq!(eyes.readings, 3, "{action:?}");
+    }
+    assert!(!desk.sent().is_empty());
+
+    let owner = window.handle;
+    let popup = made::made(move || made::popup(owner, Point { x: 150, y: 360 }));
+    made::colour(popup, made::BLUE);
+    assert_eq!(popups(&window).unwrap(), [popup]);
+    let mut looking = Looking { eyes, window };
+    let seen = looking.look_with_a_picture().mark;
+    let [from, to] = ["Start", "End"].map(|name| Target::Control(looking.number(name).unwrap()));
+    let Looking { mut eyes, window } = looking;
+    for action in [
+      Action::Drag { from, to },
+      Action::Drag {
+        from: Target::Point {
+          at: Point { x: 70, y: 90 },
+          seen,
+        },
+        to: Target::Point {
+          at: Point { x: 220, y: 90 },
+          seen,
+        },
+      },
+      Action::Scroll {
+        target: to,
+        down: 1,
+        right: 0,
+      },
+    ] {
+      eyes.readings = 0;
+      let done = hand.act(&mut eyes, &window, &action).unwrap();
+      assert_eq!(done.way, Way::Real);
+      assert!(!done.arrived);
+      assert_eq!(eyes.readings, 3, "{action:?} with popup");
+      assert_eq!(popups(&window).unwrap(), [popup]);
+    }
+    assert!(eyes.for_hover(&window, from).is_some());
+    eyes.camera.during_capture = Some(Box::new(move || made::colour(popup, made::GREEN)));
+    assert!(eyes.for_hover(&window, from).is_none());
+    made::colour(popup, made::BLUE);
+    made::move_to(popup, 160, 360);
+    assert!(eyes.for_hover(&window, from).is_none());
   }
 
   #[test]

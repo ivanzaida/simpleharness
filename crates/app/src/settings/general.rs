@@ -48,6 +48,7 @@ impl Component for GeneralPage {
       .child(ctx.mount::<SearchWith>(()))
       .child(ctx.mount::<Programs>(()))
       .child(ctx.mount::<Look>(()))
+      .child(ctx.mount_keyed::<super::scripts::Scripts>("personal-commands", None))
   }
 }
 

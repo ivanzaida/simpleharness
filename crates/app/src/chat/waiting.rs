@@ -60,7 +60,7 @@ impl Component for WaitingRows {
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
     let (asked_back, makes_worktree) = (chat.asked_back.get(), self.makes_worktree.get());
     let waiting = waiting.iter().map(|waiting| {
-      let message = message(&words, waiting, works.as_deref(), makes_worktree);
+      let message = message(&words, &chat, waiting, works.as_deref(), makes_worktree);
       match asked_back.contains(&waiting.number) {
         true => asked(message),
         false => message,
@@ -101,7 +101,7 @@ fn asked(message: Message) -> Message {
   }
 }
 
-fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>, makes_worktree: bool) -> Message {
+fn message(words: &Words, chat: &OpenChat, waiting: &Waiting, works: Option<&Begun>, makes_worktree: bool) -> Message {
   let is_for_the_agent_at_work = || works == Some(&waiting.by);
   let (goes, can_go_now) = match &waiting.goes {
     Goes::Now if makes_worktree => (drawn::Goes::OnceItHasAWorktree, false),
@@ -127,7 +127,18 @@ fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>, makes_worktr
   Message {
     number: waiting.number,
     agent: waiting.by.agent.clone(),
-    words: waiting.words.clone(),
+    words: match &waiting.script {
+      Some(script) => {
+        let name = super::asking::script_name(words, chat, script);
+        words
+          .t_args(
+            "scripts.queued",
+            [("name", name.as_ref()), ("text", waiting.words.as_str())],
+          )
+          .to_string()
+      }
+      None => waiting.words.clone(),
+    },
     pictures: waiting.pictures.len(),
     goes,
     can_go_now,

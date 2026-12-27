@@ -12,7 +12,7 @@ use simpleharness_core::hands::{Aim, Handle, Point};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
   BeginPaint, COLOR_WINDOW, ClientToScreen, CreateSolidBrush, DeleteObject, EndPaint, FillRect, GetSysColorBrush,
-  PAINTSTRUCT,
+  InvalidateRect, PAINTSTRUCT, UpdateWindow,
 };
 use windows::Win32::UI::Accessibility::{IUIAutomationInvokePattern, UIA_InvokePatternId};
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -112,6 +112,15 @@ pub fn window(title: &str, at: Point, (width, height): (i32, i32), owner: Option
     let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
     window.into()
   }
+}
+
+pub fn popup(owner: Handle, at: Point) -> Handle {
+  let popup = window("menu", at, (180, 120), Some(owner));
+  // SAFETY: the popup belongs to this thread.
+  unsafe {
+    SetWindowLongPtrW(popup.into(), GWL_STYLE, (WS_POPUP | WS_VISIBLE).0 as isize);
+  }
+  popup
 }
 
 pub fn child(parent: Handle, class: &str, text: &str, style: i32, place: [i32; 4]) -> Handle {
@@ -239,7 +248,11 @@ pub fn keep_from_pictures(window: Handle) {
 
 pub fn colour(window: Handle, colour: u32) {
   // SAFETY: only a number is kept with the window.
-  unsafe { SetWindowLongPtrW(window.into(), GWLP_USERDATA, colour as isize) };
+  unsafe {
+    SetWindowLongPtrW(window.into(), GWLP_USERDATA, colour as isize);
+    let _ = InvalidateRect(Some(window.into()), None, false);
+    let _ = UpdateWindow(window.into());
+  }
 }
 
 #[derive(Clone, Copy)]

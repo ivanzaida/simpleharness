@@ -42,7 +42,7 @@ fn whole_chat_works_in_a_worktree_of_its_own() {
     window.press("remove");
     window.awaits_that_it_is_gone("remove-worktree");
     window.awaits_in("branch", "removed");
-    assert_eq!(worktrees(&computer), 0);
+    window.until("its folder is gone", |_| worktrees(&computer) == 0);
     window.reads("branch");
     window.picks("branch", "branch-restore");
     window.awaits_in("branch", "1 commit");

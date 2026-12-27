@@ -139,6 +139,7 @@ impl Agent<'_> {
     });
 
     let mut window = Window::open(&local(&trial.data(), &instead)?).await?;
+    window.printer.full_refusals = true;
     let account = window
       .hire(&[(self.actor, model.as_ref())], self.source)
       .await?

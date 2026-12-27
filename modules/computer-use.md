@@ -334,6 +334,65 @@ person before something is sent, bought, deleted for good, installed or shared; 
 
 Filled in by whoever runs the module: a table for each agent, script against list, ours against the app of its maker, and what follows from it.
 
+### 106: the time of each part
+
+These runs used the scripted model and two off-screen test windows. In PowerShell, run
+`$env:SIMPLEHARNESS_UNSEEN = "1"` and then `python scripts/dev.py prove computer deepseek --fake 6 7 --yes`.
+That mode refuses mouse and keyboard input and uses the fallback for pictures. It cannot measure the continuous
+capture session on a visible desktop.
+
+The first run measured seconds across all the inputs of each task. `act` includes the time to aim and settle.
+`settle` includes `moved` and the pauses between checks. `since` measures the final comparison for the answer.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form: fill it in and send it | 51 | 40.94 | 5.98 | 0.46 | 9.19 | 3.82 | 18.12 | 19.07 | 8.69 | 0.85 |
+| 7. Table: sort it and change a cell | 39 | 28.77 | 7.25 | 1.19 | 5.55 | 4.63 | 11.79 | 12.08 | 5.86 | 0.74 |
+
+Originally each input read the window six to eight times. Reusing the aim as the mark and the last reading for
+`written` brought the form to 34 s and the table to 25 s. Watching pixels between reads brought them to 30 s and
+19 s in one run, 32 s and 23 s in another. After each look began asking about just its window, times ranged
+from 30 to 39 s for the form and 19 to 24 s for the table.
+
+After review, the form used 17 messages and the table used five control actions. Both passed in one call each.
+The last control read now falls inside `settle` and is also timed as `changed`.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 28 | 20.51 | 4.27 | 0.40 | 0 | 7.66 | 9.14 | 12.16 | 2.03 | 0.00 |
+| 7. Table | 20 | 13.63 | 5.08 | 0.81 | 0 | 3.92 | 3.08 | 8.51 | 3.82 | 0.00 |
+
+A second off-screen run after the capture and focus fixes took 22 s on the form and 18 s on the table.
+Both finished in one call with no real input. The form saved 29 s and the table 21 s against the first run.
+These times vary between runs. The visible desktop still needs its own measurement.
+
+After the canvas and popup fixes, two off-screen runs took 33 s and 32 s for the form, 54 s and 27 s for
+the table. Both tasks finished in one call each time with no real input. Other builds were active. The table
+spent 17.28 s in `look` on the first run and 6.98 s on the repeat. Neither run met both time targets.
+
+After the missing-frame fix, a run with no concurrent build observed in 143 samples took 26 s for the
+form and 20 s for the table. That saved 25 s and 19 s against the first off-screen run. Both tasks passed
+in one call each, with 17 messages on the form, five control actions on the table and no real input.
+Three other runs overlapped builds and took 28/20 s, 44/68 s and 26/26 s respectively.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 26 | 19.58 | 3.96 | 0.39 | 0 | 7.17 | 8.86 | 11.79 | 1.90 | 0.00 |
+| 7. Table | 20 | 13.40 | 5.23 | 0.82 | 0 | 3.94 | 3.16 | 8.26 | 3.58 | 0.00 |
+
+With the production reader and a simulated mouse, an unchanged message click reads the controls twice.
+Ctrl+click, a plain click on a control that takes no message, and a drag each take three reads including the
+final comparison. A fixed owned popup clear of the targets also took three reads for a drag or a wheel turn.
+A drag checks both ends against the same control tree just before pressing. Points that depend on pixels
+share a picture taken after that read. When a change of foreground makes the name of a button decisive,
+the name is checked after capture.
+If the person intervenes or the target moves, the hands aim again. A field set takes at most three reads
+including the script's look.
+
+The test window used to be covered before it painted. `made::colour` now requests a paint immediately.
+Both `look_does_not_take_an_old_picture_of_a_covered_window` and `hands_look::covered` saw the new colour
+after a covered test window changed. The menu case on the real screen still needs a live check.
+
 ## Left out
 
 For the third part, found while this one was built:
