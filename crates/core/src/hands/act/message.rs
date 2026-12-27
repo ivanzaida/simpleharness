@@ -427,14 +427,14 @@ impl Taker {
   }
 
   fn post(&self, message: u32, what: usize, about: isize) -> Result<(), Trouble> {
-    self.post_to(self.window, message, what, about)
-  }
-
-  fn post_to(&self, window: HWND, message: u32, what: usize, about: isize) -> Result<(), Trouble> {
     // A key or button already down must still come up.
     if !matches!(message, WM_KEYUP | WM_LBUTTONUP | WM_MBUTTONUP | WM_RBUTTONUP) {
       self.view.check()?;
     }
+    self.post_to(self.window, message, what, about)
+  }
+
+  fn post_to(&self, window: HWND, message: u32, what: usize, about: isize) -> Result<(), Trouble> {
     // SAFETY: none of the messages that are posted points to anything.
     match unsafe { PostMessageW(Some(window), message, WPARAM(what), LPARAM(about)) } {
       Ok(()) => Ok(()),

@@ -132,8 +132,13 @@ async fn computer_uses_no_program_before_it_can_be_seen() {
   drawn.begins("late");
   refused(shown.runs(SETS).await, "is not there yet");
   assert!(shown.project.log()[1].actions.is_empty() && !shown.acts().iter().any(is_use));
+  drawn
+    .until("the first screen has read its instructions", |drawn| {
+      drawn.starts() >= 1
+    })
+    .await;
   drawn.begins("ready");
-  drawn.until("another one starts", |drawn| drawn.starts() == 2).await;
+  drawn.until("another one starts", |drawn| drawn.starts() >= 2).await;
   let began = Instant::now();
   while shown.runs(LOOKS).await.failed {
     assert!(began.elapsed() < LONG);
