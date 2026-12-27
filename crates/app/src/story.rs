@@ -86,6 +86,7 @@ pub enum Key {
   Entry(u64),
   /// The number of the first step, which is in there as an `Entry` of its own.
   Several(u64),
+  Repeated(u64),
   GoesOnAfter(u64),
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
@@ -96,6 +97,7 @@ impl fmt::Display for Key {
   fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       Self::Entry(number) => write!(out, "{number}"),
+      Self::Repeated(number) => write!(out, "{number}-times"),
       Self::Several(number) => write!(out, "{number}-more"),
       Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
       Self::Untold(number) => write!(out, "{number}-untold"),
@@ -216,6 +218,7 @@ pub enum Word {
   Link { name: String, opens: Pane },
   Task { number: String },
   Text { key: &'static str },
+  Servers(Vec<String>),
   Counts(Vec<(&'static str, usize)>),
   Goes(Goes),
 }
@@ -247,6 +250,8 @@ pub enum Outcome {
   InWorktree,
   OnlyReads,
   WaitsForPlace,
+  Times(usize),
+  StepsFailed(usize),
   TestsPassed(usize),
   TestsFailed(usize),
   Exit { code: i32 },

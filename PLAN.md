@@ -451,9 +451,7 @@ What the screens share:
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
-  - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
-    line is opened, for the agent mostly goes on without it.
-  - Drawn, not built: three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
+  - Three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is

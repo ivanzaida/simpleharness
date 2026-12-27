@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
@@ -28,7 +28,7 @@ use tokio::time::timeout;
 use crate::paths::raw_junction;
 #[cfg(windows)]
 use crate::support::files::link_to_folder;
-use crate::support::files::{junction, native, whole};
+use crate::support::files::{junction, whole};
 use crate::support::no_chat;
 use crate::support::program::here;
 use crate::support::project::{call, edit, refused, succeeds};
@@ -1128,11 +1128,12 @@ async fn approval_shows_what_hides_in_a_question() {
   ]);
   let (asked, _) = chat.take(needs.clone(), NO).await;
   let asked = asked.unwrap();
+  let hidden = chat.path("other") + MAIN_SEPARATOR_STR + r"\u{202E}txt.exe";
   let expected = json!([
     {"command": {"command": written, "shell": "PowerShell", "folder": chat.path("app/src"), "is_own_folder": false, "background": false}},
     {"input": {"command": written, "text": {"whole": "y\\u{1B}[A\n"}, "close": false}},
     {"search": {"query": "a\\u{2066}b", "with": "Codex, Work"}},
-    {"read": {"path": native(&chat.path("other/")) + r"\u{202E}txt.exe", "outside": true, "special": null}},
+    {"read": {"path": hidden, "outside": true, "special": null}},
     {"change": {
       "path": "src/u\u{308}ber \u{66f8}\u{3000}\u{985e} \u{2764}\u{fe0f}.txt",
       "outside": false,
@@ -1163,7 +1164,7 @@ async fn approval_shows_what_hides_in_a_question() {
   chat.allow("takes", run(command), Offer::Command(written.into())).await;
   assert!(!chat.asks("takes", run(command)).await);
   assert!(chat.asks("takes", run(written)).await);
-  let file = Offer::File(native(&chat.path("other/")) + r"\u{202E}txt.exe");
+  let file = Offer::File(hidden);
   let read = json!({"needs": [{"read": "../other/\u{202e}txt.exe"}]});
   chat.allow("takes", read.clone(), file).await;
   assert!(!chat.asks("takes", read).await);
@@ -1206,7 +1207,7 @@ async fn approval_tells_two_files_apart_by_their_paths() {
   );
   let (asked, _) = chat.call("apply_patch", json!({"patch": patch}), NO).await;
   let asked = asked.unwrap();
-  let other = chat.path("other/");
+  let other = chat.path("other") + MAIN_SEPARATOR_STR;
   let paths = [r"a\u{200B}.rs", r"a\u{5C}u{200B}.rs"].map(|path| other.clone() + path);
   let changed: Vec<_> = asked.changes.iter().map(|change| &*change.path).collect();
   assert_eq!(changed, paths);
