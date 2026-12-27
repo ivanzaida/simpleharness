@@ -73,6 +73,23 @@ impl Opened {
 }
 
 impl Compared {
+  pub(super) fn source(wanted: Wanted) -> Self {
+    let text = whole(&wanted.change.after).unwrap_or_default();
+    let after = begins(text);
+    let block = match left_out(&wanted.change.after) {
+      Some(bytes) => Block::Note(Note::LeftOut { bytes }),
+      None if text.is_empty() => Block::Note(Note::EmptyFile),
+      None => Block::Same(Same { before: 0, after: 0, many: after.len() - 1 }),
+    };
+    Self {
+      wanted,
+      lines: None,
+      blocks: vec![block],
+      before: vec![0],
+      after,
+    }
+  }
+
   pub(super) fn of(wanted: Wanted) -> Self {
     let change = wanted.change.clone();
     let (before, after) = (whole(&change.before), whole(&change.after));

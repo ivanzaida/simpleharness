@@ -28,6 +28,13 @@ const ALL: Dimension = Dimension::Pct(100.0);
 /// Most changes are compared before anybody sees that they are awaited.
 const MOMENT: Duration = Duration::from_millis(300);
 
+#[derive(Clone, Copy, PartialEq)]
+enum Preview {
+  Edit,
+  Code,
+  CodeChanges,
+}
+
 struct Part {
   change: Arc<FileChange>,
   is_special: bool,
@@ -80,6 +87,7 @@ impl Part {
 struct Placed {
   place: usize,
   file: File,
+  preview: Preview,
 }
 
 impl Item for Placed {
@@ -90,7 +98,10 @@ impl Item for Placed {
   }
 
   fn says(&self, room: Room, words: &Words) -> Says {
-    self.file.says(room, words)
+    match self.preview {
+      Preview::Edit => self.file.says(room, words),
+      Preview::Code | Preview::CodeChanges => self.file.without_status(words),
+    }
   }
 }
 
@@ -101,12 +112,13 @@ struct All {
 }
 
 impl All {
-  fn of(parts: &[Part]) -> Self {
+  fn of(parts: &[Part], preview: Preview) -> Self {
     let mut first: Vec<(usize, &Part)> = parts.iter().enumerate().collect();
     first.sort_by_key(|(_, part)| !(part.is_special || part.shown.has_cut()));
     let rows = first.into_iter().map(|(place, part)| Placed {
       place,
       file: part.file(),
+      preview,
     });
     let rows: Arc<[Placed]> = rows.collect();
     Self {
@@ -119,6 +131,7 @@ impl All {
 struct Watched {
   of: OpenChat,
   question: u64,
+  preview: Preview,
   parts: Arc<[Part]>,
   all: Signal<Option<All>>,
   in_front: Signal<OpenChat>,
@@ -133,7 +146,7 @@ impl Watched {
         return None;
       }
       // Only once: later a line that the person opens would change the order under the pointer.
-      self.all.set(Some(All::of(&self.parts)));
+      self.all.set(Some(All::of(&self.parts, self.preview)));
     }
     let lines = self.all.with_untracked(|all| all.as_ref().map(|all| all.lines))?;
     let question = self.question;
@@ -150,6 +163,7 @@ pub struct Proposed {
   top: Top,
   of: OpenChat,
   question: u64,
+  preview: Preview,
   parts: Arc<[Part]>,
   all: Signal<Option<All>>,
   chosen: Signal<Option<usize>>,
@@ -192,18 +206,22 @@ impl Component for Proposed {
     };
     let asked = chat.asked.get_untracked();
     let asked = asked.iter().find(|asked| asked.number == question);
-    let parts: Arc<[Part]> = match asked.map(|asked| &asked.question) {
-      Some(Question::Approval(asks)) => Part::all_of(asks).into(),
-      Some(Question::ToRun(request)) => request
+    let (preview, parts): (_, Arc<[Part]>) = match asked.map(|asked| &asked.question) {
+      Some(Question::Approval(asks)) => (Preview::Edit, Part::all_of(asks).into()),
+      Some(Question::ToRun(request)) => {
+        let preview = if request.since.is_none() { Preview::Code } else { Preview::CodeChanges };
+        let parts = request
         .code
         .iter()
         .map(|change| Part {
           change: Arc::new(change.clone()),
           is_special: false,
-          shown: Shown::default(),
+          shown: if preview == Preview::Code { Shown::source() } else { Shown::default() },
         })
-        .collect(),
-      _ => Arc::default(),
+        .collect();
+        (preview, parts)
+      }
+      _ => (Preview::Edit, Arc::default()),
     };
     let (all, chosen, proposing) = (ctx.signal(None), ctx.signal(None), Arc::new(desk.side.proposes()));
     // No memo: it stops reading at the first file that is not compared yet, and a memo follows only what its first run has read.
@@ -211,6 +229,7 @@ impl Component for Proposed {
       let watched = Watched {
         of: chat.clone(),
         question,
+        preview,
         parts: parts.clone(),
         all: all.clone(),
         in_front: desk.known.shown().clone(),
@@ -223,6 +242,7 @@ impl Component for Proposed {
       top: Top::new(&desk, &open.pane),
       of: chat,
       question,
+      preview,
       parts,
       all,
       waiting: {
@@ -256,10 +276,15 @@ impl Component for Proposed {
     let (all, chosen) = (self.all.get(), self.chosen.get());
     let note = words.t_count("panes.files", self.parts.len()).to_string();
     let lines = all.as_ref().map(|all| all.lines);
-    let heading = self.top.heading(&props, &words.t("panes.changes"), Some(note), lines);
+    let (title, waiting, files) = match self.preview {
+      Preview::Edit => ("panes.changes", "panes.comparing", "panes.proposed_files"),
+      Preview::Code => ("approval.code", "panes.opening_code", "approval.code"),
+      Preview::CodeChanges => ("panes.changes", "panes.comparing", "approval.code"),
+    };
+    let heading = self.top.heading(&props, &words.t(title), Some(note), lines);
     let Some(All { rows, .. }) = all else {
       let is_long = self.waiting.state().with(|state| state.is_fulfilled());
-      let says = is_long.then(|| nothing(&words.t("panes.comparing")));
+      let says = is_long.then(|| nothing(&words.t(waiting)));
       let below = Column::new().size(ALL, ALL).child(self.comparing()).with_children(says);
       return self.around(pane(heading).below(below));
     };
@@ -267,7 +292,7 @@ impl Component for Proposed {
     let below = chosen.and_then(|place| self.parts.get(place));
     let pane = pane(heading).list(List {
       id: "proposed-file".into(),
-      label: words.t("panes.proposed_files"),
+      label: words.t(files),
       items: rows,
       chosen,
       is_whole: true,
