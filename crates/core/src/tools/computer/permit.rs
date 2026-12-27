@@ -15,7 +15,6 @@ use crate::tools::approval::{Need, name_of};
 use crate::tools::door::Asks;
 use crate::work::on_screen::Showing;
 
-/// Of one call: what it was allowed, and the mouse for as long as it has it.
 pub struct Permit {
   pub showing: Showing,
   computer: Arc<Computer>,

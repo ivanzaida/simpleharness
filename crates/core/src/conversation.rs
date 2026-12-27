@@ -337,7 +337,6 @@ impl Chats {
   }
 }
 
-/// For what agents do with the programs of the person.
 #[derive(Clone)]
 pub struct Programs(Weak<Shared>);
 

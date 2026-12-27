@@ -309,6 +309,11 @@ async fn computer_goes_from_a_call_to_the_window_and_back() {
 
   let log = chat.project.log();
   assert_eq!(log[1].actions, [did("set 2")]);
+  assert!(log.iter().all(|record| record.answer.is_empty()));
+  let logged = serde_json::to_string(&log).unwrap();
+  for private in ["a.txt", "Name", "old", "Save", "Word"] {
+    assert!(!logged.contains(private), "{logged}");
+  }
   assert_eq!(log[1].arguments["description"], "a test");
 
   // The program is the same one, for it knows the numbers.

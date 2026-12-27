@@ -1,6 +1,3 @@
-//! Shows a person on their screen what the agents do there. The program that draws it can break or stand still at any moment,
-//! and nobody works in a program while it is not there.
-
 use std::collections::{BTreeMap, HashSet};
 use std::future::pending;
 use std::sync::atomic::{AtomicU64, Ordering};

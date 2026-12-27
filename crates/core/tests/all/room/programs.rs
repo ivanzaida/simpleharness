@@ -309,10 +309,12 @@ async fn room_offers_programs_from_the_next_message_on_and_ends_them_at_once() {
   assert_eq!(told.recv().await, Some(false));
   screen.done().await;
 
+  let (back_on, waits_for_on) = gate();
   let second = async move |stage: Stage| {
     tell.send(offers(&stage)).unwrap();
     let waits = format!("{LOOKS} computer.open('Notes').window().waitFor({{ text: 'never' }}, 50)");
     refused(stage.uses("computer", script(&waits)).await, "has switched off");
+    waits_for_on.await;
     refused(stage.uses("computer", script(LOOKS)).await, "has switched off");
   };
   office.cast.plays(CLAUDE, scene(second));
@@ -323,7 +325,32 @@ async fn room_offers_programs_from_the_next_message_on_and_ends_them_at_once() {
   assert_eq!(told.recv().await, Some(true));
   screen.until(|what| matches!(what, What::Program(_))).await;
   office.change(Change::Programs(false)).await;
-  screen.done().await;
+  office.change(Change::Programs(true)).await;
+  back_on.send(()).unwrap();
+  assert!(programs(&screen.done().await).is_empty());
+}
+
+#[tokio::test]
+async fn room_switching_programs_back_on_does_not_revive_a_helpers_tool() {
+  let mut using = Using::new(Mode::Autopilot).await;
+  let settings = using.office.parts.settings.clone();
+  let (tell, answer) = oneshot::channel();
+  let helper = async move |stage: Stage| {
+    assert!(stage.offered().contains(&"computer".to_owned()));
+    settings.change(Change::Programs(false)).await.unwrap();
+    settings.change(Change::Programs(true)).await.unwrap();
+    tell.send(stage.uses("computer", script(LOOKS)).await).unwrap();
+  };
+  using.office.cast.plays_for(CODEX, "Look.", scene(helper));
+  using.office.cast.plays(CLAUDE, scene(async |stage: Stage| {
+    succeeds(stage.uses("delegate", json!({"agent": "Codex", "task": "Look."})).await);
+  }));
+  using.room.say(message("Go."), &with(CLAUDE), None, &CancellationToken::new()).await.unwrap();
+  assert!(programs(&using.done().await).is_empty());
+  refused(answer.await.unwrap(), "has switched off");
+  using.begins(CLAUDE, "Again.", &[LOOKS]).await;
+  using.done().await;
+  using.all_went_well();
 }
 
 #[tokio::test]

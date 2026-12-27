@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use simpleharness_link::on_screen::ARGUMENT;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::ToolDefinition;
 use super::text::arguments;
@@ -173,20 +174,13 @@ impl Computer {
     self.proof.is_some() || self.settings.now().general.programs
   }
 
-  async fn is_switched_off(&self) {
-    let mut settings = self.settings.follow();
-    let off = settings.wait_for(|settings| self.proof.is_none() && !settings.general.programs);
-    if off.await.is_err() {
-      std::future::pending().await
-    }
-  }
-
   pub async fn close(&self) {
     self.on_screen.close().await;
   }
 }
 
 pub struct UseComputer {
+  switched_off: CancellationToken,
   chat: Arc<Chat>,
   form: Form,
   sees: Option<Largest>,
@@ -196,14 +190,11 @@ impl Chat {
   /// For a model that takes pictures of this size, or none. There is no tool while the use of programs is switched off.
   pub fn tool(self: &Arc<Self>, sees: Option<Largest>) -> Option<Arc<dyn Tool>> {
     let computer = self.computer();
-    let (form, sees) = match &computer.proof {
-      Some(proof) => (proof.form, proof.sees),
-      None => (Form::Script, sees),
+    let (form, sees, switched_off) = match &computer.proof {
+      Some(proof) => (proof.form, proof.sees, CancellationToken::new()),
+      None => (Form::Script, sees, computer.settings.programs()?),
     };
-    let chat = self.clone();
-    computer
-      .is_on()
-      .then(|| Arc::new(UseComputer { chat, form, sees }) as Arc<dyn Tool>)
+    Some(Arc::new(UseComputer { chat: self.clone(), form, sees, switched_off }))
   }
 }
 
@@ -295,11 +286,12 @@ impl Tool for UseComputer {
       memory: Value::Null,
       last_number: 0,
     };
+    let switched_off = self.switched_off.clone();
     let (chat, actions) = (self.chat.clone(), call.actions.clone());
     Ok(Plan {
       // Each app is asked for when the script comes to it.
       needs: Vec::new(),
-      act: Act::asking(async move |asks| chat.play(run, actions, asks).await),
+      act: Act::asking(async move |asks| chat.play(run, actions, asks, switched_off).await),
     })
   }
 }
