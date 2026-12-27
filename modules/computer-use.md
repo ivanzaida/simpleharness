@@ -363,6 +363,11 @@ Each script look now asks about its one window (`Look::window`) instead of listi
 PC the later runs vary between about 30 and 39 s for the form and 19 and 24 s for the table; all are well below the
 first 51 and 39 s.
 
+The covered-window fault was in the test: it covered the window before it was drawn, and `made::colour` set the colour
+without asking for a paint. A picture of a covered window is not old: both ways of taking it were tried with a covered
+window whose content changed, and both gave the new one; `look_does_not_take_an_old_picture_of_a_covered_window` and
+`hands_look::covered` hold it. `made::colour` asks the window to paint at once, as a real app does.
+
 ## Left out
 
 For the third part, found while this one was built:

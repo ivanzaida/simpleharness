@@ -810,6 +810,10 @@ mod tests {
 
   /// Left of all screens, and nothing of it can take the focus.
   fn hidden_window() -> HWND {
+    hidden_window_of(RED)
+  }
+
+  fn hidden_window_of(colour: u32) -> HWND {
     let more = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
     let title = w!("simpleharness test");
     let (at, size) = (POINT { x: -9000, y: -9000 }, SIZE { cx: 40, cy: 20 });
@@ -851,7 +855,7 @@ mod tests {
       let canvas = CreateCompatibleDC(None);
       let bitmap = CreateDIBSection(Some(canvas), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
       let before = SelectObject(canvas, bitmap.into());
-      std::slice::from_raw_parts_mut(bits.cast::<u32>(), (size.cx * size.cy) as usize).fill(RED);
+      std::slice::from_raw_parts_mut(bits.cast::<u32>(), (size.cx * size.cy) as usize).fill(colour);
       let from = POINT::default();
       let (at, size, from) = (Some(&raw const at), Some(&raw const size), Some(&raw const from));
       let blend = Some(&raw const blend);
@@ -873,6 +877,73 @@ mod tests {
       let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
       window
     }
+  }
+
+  fn repaint_hidden(window: HWND, colour: u32) {
+    let (at, size) = (POINT { x: -9000, y: -9000 }, SIZE { cx: 40, cy: 20 });
+    let info = BITMAPINFO {
+      bmiHeader: BITMAPINFOHEADER {
+        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: size.cx,
+        biHeight: -size.cy,
+        biPlanes: 1,
+        biBitCount: 32,
+        ..Default::default()
+      },
+      ..Default::default()
+    };
+    let blend = BLENDFUNCTION {
+      BlendOp: AC_SRC_OVER as u8,
+      SourceConstantAlpha: 255,
+      AlphaFormat: AC_SRC_ALPHA as u8,
+      ..Default::default()
+    };
+    let mut bits = std::ptr::null_mut();
+    // SAFETY: all that is pointed to outlives the calls, and the bitmap is as large as is written.
+    unsafe {
+      let canvas = CreateCompatibleDC(None);
+      let bitmap = CreateDIBSection(Some(canvas), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+      let before = SelectObject(canvas, bitmap.into());
+      std::slice::from_raw_parts_mut(bits.cast::<u32>(), (size.cx * size.cy) as usize).fill(colour);
+      let from = POINT::default();
+      let (at, size, from) = (Some(&raw const at), Some(&raw const size), Some(&raw const from));
+      let blend = Some(&raw const blend);
+      UpdateLayeredWindow(
+        window,
+        None,
+        at,
+        size,
+        Some(canvas),
+        from,
+        COLORREF(0),
+        blend,
+        ULW_ALPHA,
+      )
+      .unwrap();
+      SelectObject(canvas, before);
+      let _ = DeleteObject(bitmap.into());
+      let _ = DeleteDC(canvas);
+    }
+  }
+
+  #[test]
+  fn look_does_not_take_an_old_picture_of_a_covered_window() {
+    // SAFETY: it lasts as long as the program.
+    unsafe { CoIncrementMTAUsage() }.unwrap();
+    let below = hidden_window();
+    let over = hidden_window_of(0xffff_0000 | 0x0000_00ff);
+    let shot = Camera::default().frame(below.into(), &Stop::never()).unwrap();
+    let middle = shot.pixels[shot.pixels.len() / 2];
+    assert_eq!(middle, RED);
+    repaint_hidden(below, 0xff00_ff00);
+    let shot = Camera::default().frame(below.into(), &Stop::never()).unwrap();
+    let middle = shot.pixels[shot.pixels.len() / 2];
+    // SAFETY: both belong to this thread.
+    unsafe {
+      let _ = DestroyWindow(over);
+      let _ = DestroyWindow(below);
+    }
+    assert_eq!(middle, 0xff00_ff00);
   }
 
   #[test]

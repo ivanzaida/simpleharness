@@ -31,6 +31,7 @@ use windows::core::{PCWSTR, w};
 use crate::support::windows::{Listening, marks_as_showing_an_agent};
 
 mod apart;
+mod covered;
 mod made;
 
 const MINUTE: Duration = Duration::from_secs(60);
