@@ -101,7 +101,7 @@ struct Inner {
   opened: Opened,
   menu: menu::Handle,
   choice: Signal<Choice>,
-  methods: Signal<Vec<LoginMethod>>,
+  methods: Signal<Option<Vec<LoginMethod>>>,
   method: Signal<Option<LoginMethod>>,
   name: Signal<String>,
   address: Signal<String>,
@@ -132,7 +132,7 @@ impl Adding {
       opened,
       menu: menu::Handle::new(ctx),
       choice: Signal::new(choice),
-      methods: Signal::new(Vec::new()),
+      methods: Signal::new(None),
       method: Signal::new(None),
       name: Signal::new(String::new()),
       address: Signal::new(String::new()),
@@ -148,9 +148,11 @@ impl Adding {
     if self.0.choice.get_untracked() != Choice::AnotherApi {
       let (known, methods) = (self.0.desk.known.clone(), self.0.methods.clone());
       self.0.desk.spawn(async move {
-        if let Ok(Reply::LoginMethods(found)) = known.ask(Ask::ClaudeLogins).await {
-          set(&methods, found);
-        }
+        let found = match known.ask(Ask::ClaudeLogins).await {
+          Ok(Reply::LoginMethods(found)) => found,
+          _ => Vec::new(),
+        };
+        set(&methods, Some(found));
       });
     }
   }
@@ -216,12 +218,19 @@ impl Inner {
     self.attempt.forget();
   }
 
+  fn waiting_for_methods(&self, agent: &Agent) -> bool {
+    matches!(agent.kind, AgentKind::ClaudeCode { .. }) && self.methods.with(Option::is_none)
+  }
+
   fn adds(&self, words: &Words) {
     let known = &self.desk.known;
     if self.attempt.is_going() || known.is_away() {
       return;
     }
     if let Some(agent) = self.agent(&known.agents()) {
+      if self.waiting_for_methods(agent) {
+        return;
+      }
       // From here on it stays, also when it turns out that its program is gone.
       set(&self.choice, Choice::Agent(agent.kind.name().to_owned()));
     }
@@ -234,7 +243,7 @@ impl Inner {
       AgentKind::ClaudeCode { .. } => self
         .method
         .get_untracked()
-        .or_else(|| self.methods.with_untracked(|m| m.first().copied())),
+        .or_else(|| self.methods.with_untracked(|m| m.as_ref()?.first().copied())),
       _ => None,
     };
     let adds = async move {
@@ -401,7 +410,7 @@ impl Form<'_> {
     let mut fields = vec![self.name()];
     match self.agent.map(|agent| &agent.kind) {
       Some(AgentKind::ClaudeCode { .. }) => {
-        let methods = self.inner.methods.get();
+        let methods = self.inner.methods.get().unwrap_or_default();
         if let Some(&first) = methods.first() {
           let label = self.words.t("accounts.sign_in_with");
           let choice = self.inner.method.clone();
@@ -528,9 +537,10 @@ impl Form<'_> {
       .keys
       .presses()
       .once("account-add", move || inner.adds(&words));
+    let waiting = self.agent.is_some_and(|agent| self.inner.waiting_for_methods(agent));
     button
       .id("account-add")
-      .disabled(!self.is_going && self.inner.desk.known.is_away())
+      .disabled(!self.is_going && (waiting || self.inner.desk.known.is_away()))
       .on_click(adds)
   }
 }

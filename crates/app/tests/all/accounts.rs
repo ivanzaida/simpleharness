@@ -151,9 +151,16 @@ fn empty_pc_add_account_sends_the_login_method_that_was_chosen() {
   let stage = Stage::drawn();
   stage
     .answers(|ask| matches!(ask, Ask::ClaudeLogins).then(|| Ok(Reply::LoginMethods(vec![Subscription, Console, Sso]))));
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::ClaudeLogins));
   let mut screen = opens(&stage, add_to("Claude Code"));
-  screen.awaits("Anthropic Console");
   types(&mut screen, "account-name", "Freelance");
+  screen.key("Enter");
+  screen.settle();
+  presses(&mut screen, "account-add");
+  assert!(added(&stage).is_empty());
+  assert!(!screen.shows("Waiting for your browser"));
+  held.go();
+  screen.awaits("Anthropic Console");
   screen.click("account-login-method-segment-3");
   screen.settle();
   screen.picture("empty-pc-login");

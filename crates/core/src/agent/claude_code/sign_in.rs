@@ -54,10 +54,11 @@ impl ClaudeCode {
   }
 
   pub(super) async fn printing(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
-    let switches = self.switches(&[]).await;
+    let (print, general) = tokio::join!(self.switches(&["-p"]), self.switches(&[]));
     let launch = self.program(folder)?;
-    let off = switches
+    let off = print
       .iter()
+      .chain(&general)
       .find(|flag| matches!(flag.as_str(), "--no-bare" | "--bare=false"));
     Ok(match off {
       Some(flag) => launch.arg(flag),

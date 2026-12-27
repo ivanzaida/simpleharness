@@ -69,7 +69,7 @@ const SESSION: &str = "00000000-0000-0000-0000-000000000001";
 fn fake(commands: &str) -> TempDir {
   let folder = tempfile::tempdir().unwrap();
   let script = format!(
-    "@echo off\r\nif \"%~1\"==\"--help\" exit 0\r\n{}\r\n",
+    "@echo off\r\nif \"%~1\"==\"--help\" exit 0\r\nif \"%~2\"==\"--help\" exit 0\r\n{}\r\n",
     commands.replace('\n', "\r\n")
   );
   std::fs::write(folder.path().join("claude.cmd"), script).unwrap();
@@ -84,6 +84,7 @@ async fn empty_pc_claude_uses_only_the_methods_and_print_switch_in_help() {
   assert!(agent.methods().await.is_empty());
   let script = r#"@echo off
 if "%~1"=="--help" (type "%~dp0help" & exit 0)
+if "%~1"=="-p" if "%~2"=="--help" (type "%~dp0print" & exit 0)
 if "%~3"=="--help" (echo   --console Use Console & echo   --sso Log in & echo   --email ^<email^> Prefill & exit 0)
 echo %*>"%~dp0arguments"
 exit 0
@@ -100,11 +101,13 @@ exit 0
       format!("auth login {switch}")
     );
   }
-  for (help, off) in [
-    ("--bare  minimal mode, no --no-bare yet", false),
-    ("  --no-bare  keep sign-in", true),
+  for (general, print, off) in [
+    ("--bare  minimal mode, no --no-bare yet", "--bare", false),
+    ("  --no-bare  keep sign-in", "", true),
+    ("--bare", "  --no-bare  keep sign-in", true),
   ] {
-    std::fs::write(file("help"), help).unwrap();
+    std::fs::write(file("help"), general).unwrap();
+    std::fs::write(file("print"), print).unwrap();
     let _ = agent.models().await;
     let args = std::fs::read_to_string(file("arguments")).unwrap();
     assert!(args.contains("-p"), "{args}");
