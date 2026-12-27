@@ -584,10 +584,13 @@ What the screens share:
     tells. The button then offers the next account or agent that is free: "Try again with Work". If there is none, or the limit is
     over, it says "Try again".
   - A turn that you stopped has a grey line with "Try again" instead.
-- An agent that works and has nothing else to show has a line "Thinking", from the moment your message is sent and again between its
-  steps. After three seconds it says for how long. If the agent tells its thoughts, the last five lines of them stand below it in grey
-  while they come, and a press folds them. Then the line is folded by itself and says "Thought" with the time, and a press opens all of
-  it. An agent that tells none has no arrow there.
+- An agent that works while nothing else says so has a line "Thinking": from the moment your message is sent, and again between its
+  steps. It does not stand beside a running step, a reply that is being written, a question, a plan, an approval or "No answer yet".
+  After three seconds it says for how long.
+  - If the agent tells its thoughts, their last five lines stand below in grey and move on. A press folds them for the rest of the turn.
+  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it. After Stop it
+    says "stopped" too. Without words nothing stays behind.
+  - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
 - Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before

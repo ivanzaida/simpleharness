@@ -14279,7 +14279,7 @@
             {
               "type": "frame",
               "id": "I3eGl",
-              "name": "Thinking: at once, after a while, with its words, done Item",
+              "name": "Thinking: at once, after three seconds, with its words, with many words, done, opened, stopped Item",
               "width": "fill_container",
               "layout": "vertical",
               "gap": "$space-sm",
@@ -14294,7 +14294,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Thinking: at once, after three seconds, with its words, done, done without words",
+                  "content": "Thinking: at once, after three seconds, with its words, with many words, done, opened, stopped",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -14398,6 +14398,53 @@
                   ]
                 },
                 {
+                  "id": "dwlvy",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thinking Long",
+                  "variant": {
+                    "state": "running"
+                  },
+                  "descendants": {
+                    "Ygmdx": {
+                      "content": "Thinking"
+                    },
+                    "PX022": {
+                      "enabled": false
+                    },
+                    "r2zwMN": {
+                      "content": "48 s"
+                    },
+                    "Ql46I": {
+                      "icon": "chevron-down"
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "DWfbC",
+                  "name": "Thought while it Comes",
+                  "width": "fill_container",
+                  "height": 98,
+                  "layout": "vertical",
+                  "justifyContent": "end",
+                  "clip": true,
+                  "children": [
+                    {
+                      "id": "W3cDK3",
+                      "type": "ref",
+                      "ref": "U1IXV5",
+                      "name": "Long Thought",
+                      "width": "fill_container",
+                      "descendants": {
+                        "S0sEJb": {
+                          "content": "The import reads one row at a time and hands it to parse_row. parse_row splits at the comma and wants four fields, so a blank line gives one empty field and is refused. The caller takes that as the end and stops, so every row behind it is lost. Nothing says so in the window, for the count at the end is only of the rows that were read. The blank line goes to parse_row, which rejects it. The caller stops at the first error, so everything behind it is lost. I could skip blank lines before parse_row, or have it return nothing for them. The first is smaller and leaves the parser strict. A row with only spaces has to count as blank too, and a test should hold both."
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
                   "id": "B8Fetw",
                   "type": "ref",
                   "ref": "egk6Z",
@@ -14421,10 +14468,42 @@
                   }
                 },
                 {
-                  "id": "n27YKW",
+                  "id": "OuG7Q",
                   "type": "ref",
                   "ref": "egk6Z",
-                  "name": "Thought without Words",
+                  "name": "Thought Open",
+                  "variant": {
+                    "state": "open"
+                  },
+                  "descendants": {
+                    "nCu0J": {
+                      "content": "Thought"
+                    },
+                    "F5HjS": {
+                      "enabled": false
+                    },
+                    "rKpNA": {
+                      "content": "52 s"
+                    }
+                  }
+                },
+                {
+                  "id": "mdndR",
+                  "type": "ref",
+                  "ref": "U1IXV5",
+                  "name": "Whole Thought",
+                  "width": "fill_container",
+                  "descendants": {
+                    "S0sEJb": {
+                      "content": "The import reads one row at a time and hands it to parse_row. parse_row splits at the comma and wants four fields, so a blank line gives one empty field and is refused. The caller takes that as the end and stops, so every row behind it is lost. Nothing says so in the window, for the count at the end is only of the rows that were read. The blank line goes to parse_row, which rejects it. The caller stops at the first error, so everything behind it is lost. I could skip blank lines before parse_row, or have it return nothing for them. The first is smaller and leaves the parser strict. A row with only spaces has to count as blank too, and a test should hold both."
+                    }
+                  }
+                },
+                {
+                  "id": "ZFaxo",
+                  "type": "ref",
+                  "ref": "egk6Z",
+                  "name": "Thought Stopped",
                   "variant": {
                     "state": "done"
                   },
@@ -14436,10 +14515,7 @@
                       "enabled": false
                     },
                     "hwRjb": {
-                      "content": "14 s"
-                    },
-                    "C9YZn": {
-                      "enabled": false
+                      "content": "14 s, stopped"
                     }
                   }
                 },
@@ -14453,7 +14529,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "It is there the moment a message is sent, and again whenever nothing else is at work. The time comes after three seconds. While the agent thinks, its words show their last five lines and move on; a press folds them. Then it folds by itself. An agent that shows no thoughts has no arrow.",
+                  "content": "It is there the moment a message is sent, and again when the agent works and nothing else says so: not beside a running step, a reply that is being written, an approval, a question, a plan or “No answer yet”. The time comes after three seconds. Words show their last five lines and move on, without scrolling; a press folds them, for the rest of the turn. Then it folds by itself, but not one that you opened. Opened, it shows all its words, and past 320 it scrolls. Without words nothing stays behind. Thoughts never divide steps that are put together, and are seen between them when those are opened.",
                   "textGrowth": "fixed-width"
                 }
               ]
@@ -14476,7 +14552,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. A picture, a question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now",
+                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. A picture, a question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -73777,7 +73853,7 @@
         {
           "type": "frame",
           "id": "U0AEEU",
-          "x": 9716,
+          "x": 9696,
           "y": 3920,
           "name": "Thinking",
           "width": 1536,
@@ -74136,7 +74212,7 @@
         {
           "type": "frame",
           "id": "xIMnX",
-          "x": 11352,
+          "x": 11312,
           "y": 3920,
           "name": "Thinking Open",
           "width": 1536,
