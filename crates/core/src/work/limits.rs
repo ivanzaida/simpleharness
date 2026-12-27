@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use simpleharness_link::agent::LoginMethod;
 use std::sync::{self, Arc, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -288,8 +289,12 @@ impl Agent for Watched {
   }
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
+    self.sign_in_with(None)
+  }
+
+  fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async {
-      self.agent.sign_in().await?;
+      self.agent.sign_in_with(method).await?;
       // Nobody says whether it is the same person as before. If it is, the next turn meets the limit again.
       self.list.renew(&self.account);
       Ok(())

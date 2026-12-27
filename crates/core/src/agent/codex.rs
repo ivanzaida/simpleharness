@@ -349,7 +349,7 @@ impl Codex {
   fn program(&self) -> Result<PathBuf, AgentError> {
     Ok(match &self.path {
       Some(path) => process::find_in("codex", path)?,
-      None => process::find("codex")?,
+      None => crate::agent::installed("codex", "LOCALAPPDATA", r"Programs\OpenAI\Codex\bin")?,
     })
   }
 
@@ -370,7 +370,7 @@ impl Codex {
       self.ask(&program, ["features", "list"].into_iter().chain(switches())),
       self.list(&program),
     );
-    is_new_enough(version?)?;
+    is_new_enough(&program, version?)?;
     // Without an account Codex would try for 15 seconds before it gives up.
     let login = login?;
     if login == Login::Out {
@@ -426,7 +426,7 @@ impl Codex {
     let (version, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
     let version = version?;
     let number = version.0.split_whitespace().last().map(Into::into);
-    is_new_enough(version)?;
+    is_new_enough(&program, version)?;
     let (login, home) = (login?, self.home());
     let standing = blocking(move || login.standing(home.as_deref())).await?;
     Ok(Standing {
@@ -442,7 +442,7 @@ impl Codex {
       self.login(&program),
       self.list(&program)
     );
-    is_new_enough(version?)?;
+    is_new_enough(&program, version?)?;
     let login = login?;
     // Codex would give the list that came with the program.
     if login == Login::Out {
@@ -456,7 +456,7 @@ impl Codex {
       return Err(AgentError::Failed(told!("agent.has_no_sign_in")));
     }
     let program = self.program()?;
-    is_new_enough(self.ask(&program, ["--version"]).await?)?;
+    is_new_enough(&program, self.ask(&program, ["--version"]).await?)?;
     if let Some(home) = self.codex_home.clone() {
       // Codex does not make it, and stops without it.
       let made = blocking(move || std::fs::create_dir_all(home)).await;
@@ -822,7 +822,7 @@ fn lost() -> AgentError {
   AgentError::SessionLost { agent: "Codex".into() }
 }
 
-fn is_new_enough((version, exit): (String, Exit)) -> Result<(), AgentError> {
+fn is_new_enough(program: &Path, (version, exit): (String, Exit)) -> Result<(), AgentError> {
   let Some(version) = number(&version) else {
     return Err(AgentError::Failed(match why(&exit, None) {
       Why::Said(why) => told!("codex.unknown_version_because", why),
@@ -833,7 +833,7 @@ fn is_new_enough((version, exit): (String, Exit)) -> Result<(), AgentError> {
   if version < OLDEST {
     let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
     let (version, oldest) = (written(version), written(OLDEST));
-    return Err(AgentError::Failed(told!("codex.too_old", version, oldest)));
+    return Err(AgentError::Failed(told!("codex.too_old", version, oldest, path = program.display().to_string())));
   }
   Ok(())
 }

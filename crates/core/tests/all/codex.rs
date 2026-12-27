@@ -616,7 +616,7 @@ async fn codex_that_is_missing_or_old_says_so() {
   };
   assert_eq!(program, "codex");
 
-  let old = "is too old: simpleharness needs 0.164.0 or newer. Update it with `codex update`.";
+  let old = "is too old: simpleharness needs 0.164.0 or newer. The program found was {{path}}.";
   let answers = [
     ("codex-cli 0.163.9\n", format!("Codex 0.163.9 {old}")),
     ("codex-cli 0.99.0-alpha.2\n", format!("Codex 0.99.0 {old}")),
@@ -631,7 +631,7 @@ async fn codex_that_is_missing_or_old_says_so() {
       .says(&[TWO_CALLS.as_bytes()], 0)
       .with("version.txt", version);
     let (_, end) = played(&fake).await;
-    assert_eq!(failure(end), expected);
+    assert_eq!(failure(end), expected.replace("{path}", &fake.file("codex.cmd").display().to_string()));
     assert_eq!(fake.arguments(), None, "it was started all the same");
   }
   for version in [

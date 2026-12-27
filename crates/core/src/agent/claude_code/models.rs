@@ -27,7 +27,7 @@ impl ClaudeCode {
 
   async fn ask_for_models(&self) -> Result<Option<Vec<Model>>, ProcessError> {
     let mut running = self
-      .program(None)?
+      .printing(None).await?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--input-format", "stream-json"])
       .args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""])

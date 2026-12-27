@@ -18,6 +18,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::address;
 use crate::desk::Desk;
+use simpleharness_link::agent::LoginMethod;
 use crate::known::{Known, SignInTo, SigningIn, Trying};
 use crate::place::Opened;
 
@@ -261,9 +262,9 @@ fn fails(stand: &Signal<Stand>, failed: &Signal<usize>, wrong: Vec<Wrong>) {
   failed.update(|failed| *failed += 1);
 }
 
-pub async fn add_with_sign_in(known: Known, account: NewAccount) -> Result<Trying, Wrong> {
+pub async fn add_with_sign_in(known: Known, account: NewAccount, method: Option<LoginMethod>) -> Result<Trying, Wrong> {
   let trying = try_account(&known, account).await?;
-  let signed_in = sign_in(&known, trying.account()).await;
+  let signed_in = sign_in(&known, trying.account(), method).await;
   signed_in.map_err(|Refusal { told, .. }| Wrong::NotSignedIn { why: told })?;
   Ok(trying)
 }
@@ -295,13 +296,13 @@ pub async fn stands(known: &Known, account: &str) -> Result<(), Refusal> {
   known.ask(Ask::Standing(account.to_owned())).await.map(drop)
 }
 
-async fn sign_in(known: &Known, account: &str) -> Result<(), Refusal> {
+async fn sign_in(known: &Known, account: &str, method: Option<LoginMethod>) -> Result<(), Refusal> {
   let to = SignInTo::Account(account.to_owned());
   let _cancels = CancelsSignIn {
     known: known.clone(),
     to: to.clone(),
   };
-  known.sign_in(to.clone());
+  known.sign_in_with(to.clone(), method);
   let is_over = {
     let to = to.clone();
     move |all: &Arc<[SigningIn]>| !all.iter().any(|own| own.to == to && own.refused.is_none())

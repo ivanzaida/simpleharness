@@ -19,7 +19,7 @@ impl Codex {
     }
     let program = self.program()?;
     // One after the other: only so many programs may run for this at a time.
-    is_new_enough(self.ask(&program, ["--version"]).await?)?;
+    is_new_enough(&program, self.ask(&program, ["--version"]).await?)?;
     match self.login(&program).await? {
       Login::Out => Err(SIGNED_OUT),
       Login::Key(_) => Ok(None),

@@ -8,9 +8,11 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::{self, Field};
+use simpleharness_link::agent::LoginMethod;
+use simpleharness_link::messages::{Ask,Reply};
 use simpleharness_link::settings::{AgentKind, NewAccount, Typed, deepseek};
 use simpleharness_link::visible::written_out;
-use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, symbol, working};
+use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, segments, symbol, working};
 use simpleharness_ui::dialog::{WIDTH, buttons, dialog, refused, says};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{self, item, menu};
@@ -99,6 +101,8 @@ struct Inner {
   opened: Opened,
   menu: menu::Handle,
   choice: Signal<Choice>,
+  methods: Signal<Vec<LoginMethod>>,
+  method: Signal<Option<LoginMethod>>,
   name: Signal<String>,
   address: Signal<String>,
   sees: Signal<bool>,
@@ -128,6 +132,8 @@ impl Adding {
       opened,
       menu: menu::Handle::new(ctx),
       choice: Signal::new(choice),
+      methods: Signal::new(Vec::new()),
+      method: Signal::new(None),
       name: Signal::new(String::new()),
       address: Signal::new(String::new()),
       sees: Signal::new(false),
@@ -139,6 +145,14 @@ impl Adding {
 
   fn looks_for_programs(&self) {
     all_look_again(&self.0.desk.known);
+    if self.0.choice.get_untracked() != Choice::AnotherApi {
+      let (known, methods) = (self.0.desk.known.clone(), self.0.methods.clone());
+      self.0.desk.spawn(async move {
+        if let Ok(Reply::LoginMethods(found)) = known.ask(Ask::ClaudeLogins).await {
+          set(&methods, found);
+        }
+      });
+    }
   }
 
   fn draw(&self, ctx: &mut Ctx) -> ui::Dialog {
@@ -162,7 +176,7 @@ impl Adding {
     });
     dialog(ctx, &inner.opened, &words.t("common.add_account"))
       .child(form.agent())
-      .children(form.fields())
+      .children(form.fields(ctx))
       .children(form.says())
       .footer(buttons([
         cancel("account-cancel", &words, &inner.desk, &inner.opened),
@@ -216,9 +230,13 @@ impl Inner {
       Err(wrong) => return self.attempt.is_wrong(wrong),
     };
     let known = known.clone();
+    let method = match account.agent {
+      AgentKind::ClaudeCode { .. } => self.method.get_untracked().or_else(||self.methods.with_untracked(|m|m.first().copied())),
+      _ => None,
+    };
     let adds = async move {
       match account.agent {
-        AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => add_with_sign_in(known, account).await,
+        AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. } => add_with_sign_in(known, account, method).await,
         AgentKind::Api { .. } => add_with_key(known, account).await,
       }
     };
@@ -376,10 +394,28 @@ impl Form<'_> {
     Column::new().child(field).child(menu)
   }
 
-  fn fields(&self) -> Vec<Element> {
+  fn fields(&self, ctx: &mut Ctx) -> Vec<Element> {
     let mut fields = vec![self.name()];
     match self.agent.map(|agent| &agent.kind) {
-      Some(AgentKind::ClaudeCode { .. } | AgentKind::Codex { .. }) => {}
+      Some(AgentKind::ClaudeCode { .. }) => {
+        let methods = self.inner.methods.get();
+        if let Some(&first) = methods.first() {
+          let label = self.words.t("accounts.sign_in_with");
+          let choice = self.inner.method.clone();
+          let selected = choice.get().unwrap_or(first);
+          let choices = methods.into_iter().map(|method| {
+            let name = match method {
+              LoginMethod::Subscription => self.words.t("accounts.subscription"),
+              LoginMethod::Console => self.words.t("accounts.console"),
+              LoginMethod::Sso => self.words.t("accounts.sso"),
+            };
+            (method, name)
+          });
+          let control = segments(ctx, &label, selected, choices, move |value| set(&choice, Some(*value)), |control| control.id("account-login-method").disabled(self.is_going));
+          fields.push(field(&label, control).into());
+        }
+      }
+      Some(AgentKind::Codex { .. }) => {}
       Some(kind @ AgentKind::Api { .. }) => {
         fields.push(self.key(!is_ours(kind)));
         fields.extend((!is_ours(kind)).then(|| self.model()));

@@ -40,7 +40,7 @@ impl ClaudeCode {
     let folder = self.turns.begin().map_err(unwritten)?;
     tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
     let launch = self
-      .program(Some(&self.empty))
+      .printing(Some(&self.empty)).await
       .map_err(AgentError::from)?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--tools", TOOL, "--allowedTools", TOOL])
