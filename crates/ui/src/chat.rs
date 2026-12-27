@@ -371,16 +371,21 @@ pub(crate) struct Page<'a> {
   page: Arc<Url>,
   whole: Arc<str>,
   address: Arc<str>,
+  open: ElementRef,
+  beside: ElementRef,
   on_press: &'a OnPress,
 }
 
 impl<'a> Page<'a> {
-  pub fn new(ctx: &Ctx, id: &'a str, page: &Url, whole: &str, on_press: &'a OnPress) -> Self {
+  pub fn new(ctx: &mut Ctx, id: &'a str, page: &Url, whole: &str, on_press: &'a OnPress) -> Self {
     Self {
       id,
       page: Arc::new(page.clone()),
       whole: whole.into(),
       address: leads::shown(page.as_str(), ctx.app_ref()).into(),
+      // The pane button moves to a different row when the address wraps. Its ref must follow it.
+      open: ctx.element_ref(),
+      beside: ctx.element_ref(),
       on_press,
     }
   }
@@ -419,7 +424,7 @@ impl<'a> Page<'a> {
       .flex_shrink(1.0)
       .align_items(Alignment::Center)
       .copy_text(part)
-      .child(tip(address).mount(ctx, Element::from(opens).id(id)));
+      .child(tip(address).mount(ctx, Element::from(opens).id(id.clone())));
     if last && !words::is_on_this_pc(&self.page) {
       let beside = Words::of(ctx).t("reply.beside");
       let id = format!("{}-beside", self.id);
@@ -431,40 +436,42 @@ impl<'a> Page<'a> {
         .child(icon("panel-right").size(IconSize::Sm));
       row = row.child(tip(&format!("{beside}\n{address}")).mount(ctx, Element::from(button).id(id)));
     }
-    row.into()
+    Element::from(row).key(id)
   }
 
   fn button(&self, ctx: &mut Ctx, id: &str, beside: bool, tab: bool) -> components::Button {
     let on_press = self.on_press.clone();
     let page = self.page.clone();
     let whole = self.whole.clone();
-    let button = ctx.element_ref();
     let label = if beside {
       format!("{}\n{whole}", Words::of(ctx).t("reply.beside")).into()
     } else {
       whole.clone()
     };
-    components::Button::empty()
+    let button = components::Button::empty()
       .rounded(Radius::Sm)
       .focus_visible(|style| style.outline(focus().offset(0.0)))
       .cursor(CursorIcon::Pointer)
       .tab_index(if tab { 0 } else { -1 })
       .describe("a11y_role", "link")
       .describe("a11y_name", label)
-      .ref_element(button.clone())
-      .on_copy(move |event: CopyEvent| {
-        // A drag leaves the button focused but takes away its keyboard focus ring.
-        if button.focus_visible() && !event.is_cut() {
-          event.set_text(whole.to_string());
-        }
-      })
       .on_click(Keys::of(ctx).presses().once(id, move || {
         on_press(if beside {
           Pressed::PageBeside((*page).clone())
         } else {
           Pressed::Page((*page).clone())
         })
-      }))
+      }));
+    if !tab {
+      return button;
+    }
+    let focus = if beside { &self.beside } else { &self.open }.clone();
+    button.ref_element(focus.clone()).on_copy(move |event: CopyEvent| {
+      // A drag leaves the button focused but takes away its keyboard focus ring.
+      if focus.focus_visible() && !event.is_cut() {
+        event.set_text(whole.to_string());
+      }
+    })
   }
 }
 

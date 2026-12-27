@@ -12,6 +12,7 @@ use lurq::images::{decoded_images, wait_for_decoded_images};
 use lurq::layout::Alignment;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::node::Element;
+use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
@@ -354,11 +355,40 @@ fn naming(text: &str, opened: &Pressed) -> Screen {
   Screen::of((800, 1200), move |_| {
     let message = your_message("message", &text, is_open.get(), folds.clone(), on_file.clone());
     Column::new()
-      .width(800.0)
+      .width(Dimension::Pct(100.0))
       .align_items(Alignment::Start)
       .child(message)
       .into()
   })
+}
+
+#[test]
+fn parts_your_message_keeps_keyboard_focus_on_the_same_action_when_links_wrap() {
+  let _alone = alone();
+  let opened = Pressed::default();
+  let first = "https://github.com/ivanzaida/shipmap/issues/1";
+  let second = "https://example.org/another";
+  let mut screen = naming(&format!("{first}\n{second}"), &opened);
+  screen.key("Tab");
+  screen.key("Tab");
+  let beside = "message-page-0-beside";
+  assert_eq!(screen.focus().as_deref(), Some(beside));
+  assert!(!screen.is_there("message-page-0-part-1"));
+  screen.resize(220, 1200);
+  screen.settle();
+  assert!(screen.is_there("message-page-0-part-1"));
+  assert_eq!(screen.focus().as_deref(), Some(beside));
+  screen.key("Enter");
+  assert_eq!(opened.take(), [format!("beside:{first}")]);
+  screen.key("Tab");
+  screen.resize(800, 1200);
+  screen.settle();
+  assert!(!screen.is_there("message-page-0-part-1"));
+  assert_eq!(screen.focus().as_deref(), Some("message-page-1"));
+  screen.key("Ctrl+C");
+  assert_eq!(screen.copied().as_deref(), Some(second));
+  screen.key("Enter");
+  assert_eq!(opened.take(), [second]);
 }
 
 #[test]
