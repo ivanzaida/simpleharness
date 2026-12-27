@@ -16,12 +16,15 @@ use tokio::sync::Notify;
 use tokio::time::timeout;
 use tokio_util::task::AbortOnDropHandle;
 
+#[cfg(target_os = "macos")]
+use crate::address::mac;
 use crate::address::{Started, listens, started};
 use crate::closing;
 use crate::desk::Desk;
 use crate::frame::{Frame, size};
 use crate::icon;
 use crate::outside::{Outside, System};
+#[cfg(windows)]
 use crate::registered;
 use crate::web::system::Browser;
 
@@ -55,6 +58,7 @@ pub fn window() -> ExitCode {
   let Started::AsWindow { door, chat } = started else {
     return ExitCode::SUCCESS;
   };
+  #[cfg(windows)]
   if !is_driven {
     runtime.spawn_blocking(registered::keep);
   }
@@ -85,6 +89,8 @@ pub fn window() -> ExitCode {
   );
   tree.mount_root::<Frame>(&mut app, desk.clone());
   closing::watch(&desk);
+  #[cfg(target_os = "macos")]
+  mac::hears(&desk);
   if let Some(chat) = chat {
     desk.opens(chat);
   }
@@ -137,19 +143,28 @@ fn told(is_driven: bool, name: &str) -> Option<PathBuf> {
 
 pub(crate) fn data(is_driven: bool) -> PathBuf {
   told(is_driven, "SIMPLEHARNESS_DATA").unwrap_or_else(|| {
-    env::var_os("LOCALAPPDATA")
-      .map(PathBuf::from)
-      .or_else(|| env::home_dir().map(|home| home.join("AppData/Local")))
-      .expect("Windows knows the folder of the person")
+    folder_for_data()
+      .expect("the system knows the folder of the person")
       .join("simpleharness")
   })
+}
+
+#[cfg(windows)]
+fn folder_for_data() -> Option<PathBuf> {
+  let told = env::var_os("LOCALAPPDATA").map(PathBuf::from);
+  told.or_else(|| env::home_dir().map(|home| home.join("AppData/Local")))
+}
+
+#[cfg(target_os = "macos")]
+fn folder_for_data() -> Option<PathBuf> {
+  env::home_dir().map(|home| home.join("Library/Application Support"))
 }
 
 fn runner(is_driven: bool) -> PathBuf {
   told(is_driven, "SIMPLEHARNESS_RUNNER").unwrap_or_else(|| {
     env::current_exe()
-      .expect("Windows knows where this program lies")
-      .with_file_name("simpleharness-runner.exe")
+      .expect("the system knows where this program lies")
+      .with_file_name(format!("simpleharness-runner{}", env::consts::EXE_SUFFIX))
   })
 }
 

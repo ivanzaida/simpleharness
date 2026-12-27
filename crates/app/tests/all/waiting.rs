@@ -127,7 +127,7 @@ fn sends(screen: &mut Screen<'_>, text: &str, with: With) {
 fn steer(screen: &mut Screen<'_>, words: &str) {
   shown(screen).chosen.set(Some(with_the_same()));
   screen.write(words);
-  screen.awaits("Ctrl+Enter to steer");
+  screen.awaits(screen::STEERS);
   screen.key("Ctrl+Enter");
   screen.awaits(UNREAD);
   screen.until("unread in the chat", |screen| screen.text("lines").contains(words));
@@ -1360,7 +1360,7 @@ fn waiting_steering_stays_expanded_when_read_or_taken_as_the_next_turn() {
     shown(&screen).chosen.set(Some(with_the_same()));
     screen.paste(ClipboardContent::text(text.clone()));
     assert_eq!(screen.value(TEXT), text);
-    screen.awaits("Ctrl+Enter to steer");
+    screen.awaits(screen::STEERS);
     screen.key("Ctrl+Enter");
     screen.awaits(UNREAD);
     let more = "message-1-unread-more";
@@ -1438,7 +1438,7 @@ fn waiting_ctrl_enter_queues_for_another_agent_or_model() {
     shown(&screen).chosen.set(Some(recipient));
     screen.write(REVIEW);
     screen.settle();
-    assert!(!screen.shows("Ctrl+Enter to steer"));
+    assert!(!screen.shows(screen::STEERS));
     screen.key("Ctrl+Enter");
     waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
     assert!(!has_arrow(&mut screen, REVIEW));
@@ -1452,7 +1452,7 @@ fn waiting_steering_tips_explain_both_keys() {
   sends(&mut screen, REVIEW, with_the_same());
   steer(&mut screen, KEEP);
   screen.write(DRAFT);
-  screen.awaits("Ctrl+Enter to steer");
+  screen.awaits(screen::STEERS);
   screen.leave();
   screen.picture("queue-and-steer");
   screen.hover(SEND);
@@ -1515,7 +1515,7 @@ fn waiting_ctrl_enter_belongs_to_the_card_even_with_a_draft() {
       screen.click(TEXT);
     }
     assert_eq!(screen.focus().as_deref(), Some(TEXT));
-    assert!(!screen.shows("Ctrl+Enter to steer"));
+    assert!(!screen.shows(screen::STEERS));
     screen.key("Ctrl+Enter");
     screen.until(card, |screen| !screen.is_there(card));
     assert_eq!(screen.value(TEXT), DRAFT);

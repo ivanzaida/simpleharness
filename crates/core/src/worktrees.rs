@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::Hash;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rusqlite::Transaction;
@@ -76,6 +76,7 @@ impl WorktreeError {
       Self::NoSuchCommit { from } => told!("worktree.no_such_commit", commit = from),
       Self::BranchGone { branch } => told!("worktree.branch_gone", branch),
       Self::Forgotten { folder } => told!("worktree.forgotten", folder),
+      Self::InUse { folder, why } if cfg!(target_os = "macos") => told!("worktree.in_use_on_a_mac", folder, why),
       Self::InUse { folder, why } => told!("worktree.in_use", folder, why),
       Self::ChangedSince => told!("worktree.changed_since"),
       Self::HoldsAnother { folder } => told!("worktree.holds_another", folder),
@@ -996,7 +997,7 @@ impl Worktrees {
     let own = blocking(move || {
       let own = own_of(&beside)?.ok_or_else(|| GitError::fault("the new worktree is not there"))?;
       fs::write(own.join(MARK), mark)?;
-      let git = there.join(".git").to_string_lossy().replace('\\', "/");
+      let git = there.join(".git").to_string_lossy().replace(MAIN_SEPARATOR, "/");
       fs::write(own.join("gitdir"), format!("{git}\n"))?;
       fs::copy(beside.join(".git"), there.join(".git"))?;
       folder::clear(&beside)?;

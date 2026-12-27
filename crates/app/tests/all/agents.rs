@@ -1,3 +1,4 @@
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::presses::DOUBLE;
 use std::time::Duration;
 
@@ -350,8 +351,21 @@ fn empty_pc_first_start_and_update_instructions() {
   screen.picture("empty-pc-first-start");
   screen.click("how-to-install-agent-Claude Code");
   screen.awaits("Install Claude Code");
-  assert!(screen.shows("irm https://claude.ai/install.ps1 | iex"));
+  let (command, place) = if IS_A_MAC {
+    (
+      "curl -fsSL https://claude.ai/install.sh | bash",
+      "Run this in Terminal.",
+    )
+  } else {
+    ("irm https://claude.ai/install.ps1 | iex", "Run this in PowerShell.")
+  };
+  assert!(
+    screen.shows(command) && screen.texts().contains(place),
+    "{}",
+    screen.texts()
+  );
   assert!(screen.is_there("agent-copy-command"));
+  assert_eq!(screen.sticks_out_of("agent-install"), [""; 0]);
   screen.picture("empty-pc-install");
   assert!(stage.shown().is_empty());
 

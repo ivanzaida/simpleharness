@@ -22,13 +22,26 @@ use simpleharness_link::commands::Whose;
 use simpleharness_link::scripts::{NotNamed, Script};
 use tempfile::TempDir;
 
+use crate::support::files::{junction, native, to_be_run};
 use crate::support::no_chat;
-use crate::support::project::{Project, call, junction, succeeds};
+use crate::support::program::here;
+use crate::support::project::{Project, call, succeeds};
 
 const ALL_MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
 const NORMAL: &str = "chat: 'read', project: { read: ['docs/**', '*.toml', 'notes/**'], write: ['CHANGELOG.md', 'notes/**'], \
                       run: ['cmd /c echo', 'git log', 'git tag', 'git status'] }";
 const EVERYTHING: &str = "project: { read: ['**'], write: ['**'], run: ['cmd /c'] }";
+
+/// `env -i` starts what follows it, as `cmd /c` does.
+fn of_this_system(text: &str) -> String {
+  match cfg!(windows) {
+    true => text.into(),
+    false => ["cmd", "CMD", "/c", "/C"]
+      .into_iter()
+      .zip(["env", "ENV", "-i", "-I"])
+      .fold(text.into(), |text: String, (cmd, env)| text.replace(cmd, env)),
+  }
+}
 
 struct Stage {
   folder: TempDir,
@@ -44,7 +57,7 @@ impl Stage {
 
   fn with(uses: &str, mode: Mode, says: bool, prepare: impl FnOnce(&dyn Fn(&str) -> PathBuf)) -> Self {
     let folder = tempfile::tempdir().unwrap();
-    let path = |path: &str| folder.path().join(path.replace('/', "\\"));
+    let path = |path: &str| folder.path().join(native(path));
     for (file, text) in [
       ("app/docs/a.md", "one\ntwo"),
       ("app/docs/.env", "KEY=LIGHTHOUSE"),
@@ -97,7 +110,10 @@ impl Stage {
       changes: no_chat(),
     };
     let desk = Desk::open(setup).unwrap();
-    let manifest = format!("export const manifest = {{ api: 1, uses: {{ {uses} }} }};");
+    let manifest = format!(
+      "export const manifest = {{ api: 1, uses: {{ {} }} }};",
+      of_this_system(uses)
+    );
     let uses = Top::read(&manifest).unwrap().manifest.unwrap().uses;
     let browser = simpleharness_core::browser::Browser::with(Default::default());
     let tools: Vec<Arc<dyn Tool>> = vec![
@@ -138,6 +154,7 @@ impl Stage {
   }
 
   async fn runs(&self, words: &[&str]) -> (ToolAnswer, Aside) {
+    let words: Vec<_> = words.iter().map(|word| of_this_system(word)).collect();
     let arguments = json!({"program": words[0], "args": &words[1..], "command": "git log"});
     self.calls("run_command", arguments).await
   }
@@ -166,7 +183,7 @@ async fn script_does_what_it_names_without_a_question_where_nobody_only_reads() 
     let stage = Stage::new(NORMAL, mode, false);
     let read = async |path: &str| stage.gets("read_file", json!({"path": path})).await;
     assert_eq!(read("docs/a.md").await, "one\ntwo");
-    assert_eq!(read(r"DOCS\.\A.md").await, "one\ntwo");
+    assert_eq!(read(here(r"DOCS\.\A.md", "DOCS/./A.md")).await, "one\ntwo");
     let whole = stage.folder.path().join("app/docs/a.md");
     assert_eq!(read(whole.to_str().unwrap()).await, "one\ntwo");
 
@@ -202,7 +219,7 @@ async fn script_asks_for_every_change_and_every_program_in_a_chat_that_only_read
     assert_eq!(aside.value.unwrap()["output"], "a\n");
     let needs = std::mem::take(&mut *stage.asked.lock().unwrap());
     assert!(
-      matches!(&needs[..], [Need::Command { command, shell, .. }] if command == "cmd /c echo a" && shell.is_empty()),
+      matches!(&needs[..], [Need::Command { command, shell, .. }] if *command == of_this_system("cmd /c echo a") && shell.is_empty()),
       "{needs:?}"
     );
   }
@@ -245,7 +262,8 @@ async fn script_gets_at_no_file_that_it_does_not_name_however_it_writes_it() {
       "a.toml/../src/main.rs",
       "docs/a.md:stream",
       "docs/a.md::$DATA",
-      "docs/nul",
+      here("docs/nul", "docs/a.md/..namedfork/rsrc"),
+      "/dev/null",
       "C:docs/a.md",
       r"\\localhost\C$\Windows\win.ini",
       r"\\?\C:\Windows\win.ini",
@@ -409,7 +427,7 @@ async fn script_finds_and_searches_only_what_it_may_read() {
   );
   for arguments in [
     json!({"pattern": "*", "path": ".."}),
-    json!({"pattern": "*", "path": "C:/Windows"}),
+    json!({"pattern": "*", "path": here("C:/Windows", "/etc")}),
   ] {
     for tool in ["list_files", "search"] {
       let (answer, aside) = stage.calls(tool, arguments.clone()).await;
@@ -538,10 +556,11 @@ async fn script_starts_no_program_that_it_does_not_name_so() {
     assert_eq!(aside.why_not, Some(WhyNot::NotNamed(NotNamed::Run("npm".into()))));
     let (_, aside) = stage.runs(&["git", "push"]).await;
     assert_eq!(aside.why_not, Some(WhyNot::NotNamed(NotNamed::Run("git push".into()))));
-    let elsewhere = json!({"program": "cmd", "args": ["/c", "echo", "a"], "workdir": ".."});
+    let elsewhere =
+      json!({"program": of_this_system("cmd"), "args": [of_this_system("/c"), "echo", "a"], "workdir": ".."});
     let (_, aside) = stage.calls("run_command", elsewhere).await;
     assert!(matches!(aside.why_not, Some(WhyNot::NotNamed(NotNamed::Read(_)))));
-    let no_text = json!({"program": "cmd", "args": ["/c", "echo", 1]});
+    let no_text = json!({"program": of_this_system("cmd"), "args": [of_this_system("/c"), "echo", 1]});
     let (answer, _) = stage.calls("run_command", no_text).await;
     assert!(answer.failed);
     assert_eq!(stage.asked(), 0);
@@ -551,12 +570,18 @@ async fn script_starts_no_program_that_it_does_not_name_so() {
 #[tokio::test]
 async fn script_has_an_argument_arrive_as_one_whatever_signs_are_in_it() {
   let stage = Stage::new("project: { run: ['cmd /c echo', 'where'] }", Mode::Write, false);
-  let (answer, aside) = stage.runs(&["where", "/q", "a&calc|b>c;d %PATH% \"e\""]).await;
-  assert!(
-    answer.failed,
-    "`where` finds no such thing and starts nothing: {answer:?}"
-  );
-  assert_eq!(aside.value.unwrap()["code"], 1);
+  if cfg!(windows) {
+    let (answer, aside) = stage.runs(&["where", "/q", "a&calc|b>c;d %PATH% \"e\""]).await;
+    assert!(
+      answer.failed,
+      "`where` finds no such thing and starts nothing: {answer:?}"
+    );
+    assert_eq!(aside.value.unwrap()["code"], 1);
+  } else {
+    let argument = "a&ls|b>c;d $PATH `id` * ~ \"e\" 'f' \\n";
+    let (_, aside) = stage.runs(&["env", "-i", "echo", argument]).await;
+    assert_eq!(aside.value, Some(json!({"code": 0, "output": format!("{argument}\n")})));
+  }
   assert_eq!(stage.on_disk("c;d"), None);
 }
 
@@ -620,6 +645,7 @@ async fn script_has_git_start_nothing_that_a_folder_of_the_project_names() {
       "#!/bin/sh\necho ran >> \"$(dirname \"$0\")/ran.txt\"\n",
     )
     .unwrap();
+    to_be_run(&path("app/evil.sh"));
     let config = fs::read_to_string(inner.join("config"))
       .unwrap()
       .replace("bare = true", "bare = false");
@@ -631,6 +657,7 @@ async fn script_has_git_start_nothing_that_a_folder_of_the_project_names() {
       "#!/bin/sh\necho ran >> ran.txt\n",
     )
     .unwrap();
+    to_be_run(&path("app/.git/hooks/reference-transaction"));
     let commit = [
       "-c",
       "user.name=a",
@@ -851,7 +878,10 @@ async fn script_is_told_when_something_is_too_much_for_it() {
     ("search", json!({"pattern": "y"}), "More than 10000 lines match"),
     (
       "run_command",
-      json!({"program": "cmd", "args": ["/c", "ping -n 20 127.0.0.1"], "timeout": 200}),
+      match cfg!(windows) {
+        true => json!({"program": "cmd", "args": ["/c", "ping -n 20 127.0.0.1"], "timeout": 200}),
+        false => json!({"program": "env", "args": ["-i", "sleep", "20"], "timeout": 200}),
+      },
       "goes on in the background as task 1",
     ),
   ] {

@@ -220,6 +220,7 @@ impl Drop for Gathering<'_> {
   }
 }
 
+#[cfg(windows)]
 fn waited() -> u64 {
   // Both go on in steps of up to 16 ms, so what is told at once can seem to have waited for one.
   const STEP: u32 = 16;
@@ -238,11 +239,38 @@ fn waited() -> u64 {
   if is_wait { waited.into() } else { 0 }
 }
 
+#[cfg(target_os = "macos")]
+fn waited() -> u64 {
+  use objc2::runtime::AnyObject;
+  use objc2::{class, msg_send};
+
+  #[link(name = "AppKit", kind = "framework")]
+  unsafe extern "C" {
+    static NSApp: *mut AnyObject;
+  }
+  // SAFETY: AppKit is asked only on the first thread, and no more is read than what it has at this moment.
+  let waited: f64 = unsafe {
+    let is_first_thread: bool = msg_send![class!(NSThread), isMainThread];
+    if !is_first_thread || NSApp.is_null() {
+      return 0;
+    }
+    let event: *mut AnyObject = msg_send![NSApp, currentEvent];
+    if event.is_null() {
+      return 0;
+    }
+    let made: f64 = msg_send![event, timestamp];
+    let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+    let now: f64 = msg_send![info, systemUptime];
+    now - made
+  };
+  millis(Duration::try_from_secs_f64(waited).unwrap_or_default())
+}
+
 fn millis(time: Duration) -> u64 {
   u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
 
-#[cfg(all(test, feature = "driven"))]
+#[cfg(all(test, windows, feature = "driven"))]
 mod tests {
   use std::thread;
 

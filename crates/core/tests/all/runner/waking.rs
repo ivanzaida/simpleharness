@@ -33,7 +33,7 @@ fn woken(screen: &Screen, chat: ChatId) -> usize {
 fn runner_stays_until_an_agent_has_heard_of_its_task_though_no_window_is_there() {
   near(Arc::new(OfSettings), async |near| {
     let script = [
-      starts("Start-Sleep 2; 'done'"),
+      starts("sleep 2; echo done"),
       Say::text("I wait for it."),
       Say::text("It is done."),
     ];
@@ -53,7 +53,7 @@ fn runner_stays_until_an_agent_has_heard_of_its_task_though_no_window_is_there()
     let asked = model.asked().pop().unwrap();
     let last = asked.body["messages"].as_array().unwrap().last().unwrap().to_string();
     assert!(
-      last.contains("Background task 1, `Start-Sleep 2; 'done'`, has ended"),
+      last.contains("Background task 1, `sleep 2; echo done`, has ended"),
       "{last}"
     );
   });

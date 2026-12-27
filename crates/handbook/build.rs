@@ -2,5 +2,7 @@
 
 fn main() {
   println!("cargo:rerun-if-changed=build.rs");
-  println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+  if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
+    println!("cargo:rustc-link-arg-bins=/STACK:8388608");
+  }
 }

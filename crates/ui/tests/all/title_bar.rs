@@ -61,6 +61,7 @@ impl Component for Window {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let bar = title_bar::<Own>(Element::component::<Holds>(self.0.clone()));
     let bar = match self.0.of_window.clone() {
+      Some(buttons) if buttons.are_lights => bar.leading(buttons),
       Some(buttons) => bar.trailing(buttons),
       None => bar,
     };
@@ -403,6 +404,7 @@ fn title_bar_has_the_buttons_of_the_window_beside_it() {
     let buttons = WindowButtons {
       id: "window".into(),
       is_maximized,
+      are_lights: false,
       on_press: Arc::new(move |button| hears.lock().unwrap().push(button)),
     };
     let mut stage = Stage::with(SIZE, Some(buttons), |bar, handle| {
@@ -426,6 +428,41 @@ fn title_bar_has_the_buttons_of_the_window_beside_it() {
     );
     assert_eq!(right(screen, "title-bar-details"), SIZE.0 as f32 - 154.0);
     assert_eq!(screen.window_button(SIZE.0 as f32 - 154.0, 22.0), None);
+  }
+}
+
+#[test]
+fn title_bar_leaves_room_for_the_lights_of_a_mac() {
+  for (has_sidebar, name) in [(true, 272.0), (false, 198.0)] {
+    let pressed = Arc::<Mutex<Vec<WindowButton>>>::default();
+    let hears = pressed.clone();
+    let lights = WindowButtons {
+      id: "window".into(),
+      is_maximized: false,
+      are_lights: true,
+      on_press: Arc::new(move |button| hears.lock().unwrap().push(button)),
+    };
+    let mut stage = Stage::with(SIZE, Some(lights), move |bar, handle| {
+      with_all(bar, State::AtRest)
+        .beside_sidebar(has_sidebar)
+        .beside_lights(true)
+        .title(Title::of(NAME).menu(handle))
+    });
+    let screen = &mut stage.screen;
+    for (button, control, id, x) in [
+      (WindowButton::Close, WindowControl::Close, "window-close", 22.0),
+      (WindowButton::Minimize, WindowControl::Minimize, "window-minimize", 45.0),
+      (WindowButton::Maximize, WindowControl::Maximize, "window-maximize", 68.0),
+    ] {
+      let middle = screen.bounds(id).center();
+      assert_eq!(middle, (x, TITLE_BAR / 2.0), "{id}");
+      assert_eq!(screen.window_button(middle.0, middle.1), Some(control), "{id}");
+      assert!(!screen.click_drags(middle), "{id} drags the window");
+      assert_eq!(std::mem::take(&mut *pressed.lock().unwrap()), [button]);
+    }
+    assert_eq!(screen.bounds("title-bar-sidebar").x, 86.0);
+    assert_eq!(screen.bounds("title-bar-name").x, name);
+    assert_eq!(right(screen, "title-bar-details"), SIZE.0 as f32 - 8.0);
   }
 }
 

@@ -342,7 +342,7 @@ that fades happen at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; an agent that thinks, a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; an agent that thinks, a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses; the window on a Mac, also without the sidebar and in full screen |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
@@ -353,13 +353,18 @@ name, both in the crate `ui`. The crate `handbook` shows them in a window of its
 
 The app icon is drawn once for each size that Windows shows, on its own pixels, because a large one scaled down gets blurred.
 The pictures in `designs/icon` are exported from the frame `Logo` on `Foundations` at a scale of 1, those up to 96 from its dark row.
-They are never changed by hand.
+They are never changed by hand. `mac/1024.png` is the App Icon 256 of that frame at 824 pixels, in the middle of 1024 as Apple has it,
+and the other sizes of a Mac are made from it.
 
 What the screens share:
 
 - Title bar: our own, through lurq's window chrome, so dragging, resizing and Windows snap layouts keep working. It holds
   the sidebar button, back and forward, the project and chat name with the menu of the chat, and two buttons: changes, and the
   details column.
+  - On a Mac the three lights stand at the left, before the sidebar button, and the bar ends with the details button. macOS draws them
+    itself, also grey in a window behind others, so its menu of tilings and its full screen work. The app only marks three places for
+    lurq, with their middles 22, 45 and 68 from the left edge. In full screen the lights are gone, and the bar begins with the sidebar
+    button and is as narrow there as on Windows.
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
@@ -800,8 +805,8 @@ Decided on 2026-12-25, but for the messages between agents. All are drawn before
 - It takes your mouse and keyboard only where nothing else works, and the sign says so. Then, and only then, Esc stops it, and it waits
   while you use the PC, for 30 seconds at most.
 
-**A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine of Edge that Windows has. It
-is drawn on the page `Side Pane`.
+**A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine that the
+system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `Side Pane`.
 
 - An address beginning with `http://` or `https://` is blue as you write it. In your messages, including those waiting or set for
   later, it works as it does in a reply. A server on this PC opens in the pane. Other pages open in your browser, where you are
@@ -995,9 +1000,14 @@ Parallel comparison, a sandbox for commands.
 
 ## Version 2: the Mac
 
-The first version is for Windows only. This is what is known on 2026-12-25 from reading our code and lurq's; nothing of it was tried on
-a Mac. lurq 0.90 runs on the latest macOS, web pages with it from macOS 14.4, but our crates name Windows everywhere and do not compile there yet. When something new is
-tied to Windows, it gets its line here.
+The first version is for Windows only. Since 2026-12-27 our crates build on a Mac as well and pass their tests there, and the app runs
+with agents that only practise. Claude Code and Codex have each read a file, changed it and run a command there. lurq 0.90 runs on the latest macOS, web pages with it from macOS
+14.4. When something new is tied to Windows, it gets its line here.
+
+**Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
+in to Claude Code; the PATH of your shell for an app that was opened from the Dock; names of files; Cmd in place of Ctrl, also in the words on the screen; the
+system's three lights at the left of the title bar; an app of its own, `simpleharness.app`, signed by its developer;
+notices, and the address `simpleharness://`.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
 the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
@@ -1007,7 +1017,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 
 | Feature | What changes |
 |---|---|
-| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so it has to be asked for |
+| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so the shell is asked for it. Other variables that you set there are not taken |
 | Signing in to Claude Code | a small script of the shell in place of a `.cmd` |
 | Shortcuts | Cmd in place of Ctrl, also in the words on the screen |
 | Files that run by themselves or hold keys | a list of the Mac's own, such as `LaunchAgents` and `.command` |
@@ -1018,21 +1028,21 @@ comparing files; clipboard, files dragged into the window, input of other script
 
 | Feature | Why |
 |---|---|
-| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it |
+| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it, so a small program watches and ends them |
 | Commands of the agents | zsh in place of PowerShell, with a new description for the models |
 | Window and runner | how they find each other, talk, and know that it is the same person |
 | Paths, and changing files safely | approvals rest on where a path really leads, and Windows' locks on open files are missing |
 | Keys of APIs | the Keychain in place of Credential Manager |
-| Notices, and the address `simpleharness://` | notices need a signed app; lurq takes the address already |
+| Notices, and the address `simpleharness://` | macOS takes notices only from the signed app, and asks you before the first one whether you want any. It starts no second program for an address or a press on a notice, but tells the window |
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
-| The browser in the side pane | `lurq_browser` is for Windows only |
+| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge, which does not tell as much. With 0.90 a page never asks for the place or for notices, nor whether you want to leave it with something written in it, and of an address with a `#` nobody hears why it did not come. The tests `browser::real` run on both and leave out on a Mac what waits for lurq. In `simpleharness.app` a page gets no camera and no microphone, for the app does not say to macOS that it wants them |
 | Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
-| Installing and updating | an app bundle, signed and checked by Apple |
+| Installing and updating | the app bundle is there and is signed. For other people Apple has to check it, and the licences of what only a Mac takes have to be listed |
 
-**To be decided then:** what ends the programs if the runner crashes; whether the app stays when its last window closes; which chips and
-versions of macOS. A Mac to build and test on is needed first, and very likely a developer account from the start, for the system
-remembers permissions by an app's signature.
+**To be decided then:** whether the app stays when its last window closes; which chips and
+versions of macOS. Until then it is built for the chip of the Mac that builds it, and for macOS 14.4 and later. The system remembers
+permissions by the app's signature and its name `dev.lurq.simpleharness`, so neither changes.
 
 ## Needed from you
 

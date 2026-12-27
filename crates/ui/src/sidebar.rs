@@ -16,7 +16,7 @@ pub use self::near::Near;
 use self::near::View;
 use crate::controls::{Beside, Scroll, icon_button, scroll};
 use crate::i18n::Words;
-use crate::keys::Keys;
+use crate::keys::{CTRL_K, CTRL_N, Keys};
 use crate::menu::Handle;
 use crate::rows::{Entry, Mark, sidebar_link};
 use crate::theme::{Shade, Space, Type, height};
@@ -136,12 +136,12 @@ impl Component for Drawn {
     };
     let has_projects = matches!(shown.shows, Shows::Chats | Shows::Archived { .. });
     let new_chat = link("square-pen", "sidebar.new_chat", "new-chat", Pressed::NewChat)
-      .note(&*words.t("keys.ctrl_n"))
+      .note(&*words.t(CTRL_N))
       .selected(shown.is_new_chat)
       .disabled(!has_projects)
       .ref_element(shown.new_chat.clone());
     let search = link("search", "sidebar.search", "search", Pressed::Search)
-      .note(&*words.t("keys.ctrl_k"))
+      .note(&*words.t(CTRL_K))
       .disabled(!has_projects);
     let settings =
       link("settings", "sidebar.settings", "settings", Pressed::Settings).disabled(shown.shows == Shows::NothingKnown);

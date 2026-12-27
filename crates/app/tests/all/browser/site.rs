@@ -24,7 +24,7 @@ const OPENED: &str = "<title>Opened</title><body style='margin:0'><script>onclic
 
 const FULL: &str = "<title>Small</title><body style='margin:0'><div id=d style='width:300px;height:300px'>Larger</div>\
   <script>d.onclick=()=>d.requestFullscreen();\
-  document.onfullscreenchange=()=>document.title=document.fullscreenElement?'Full':'Small again'</script>";
+  document.addEventListener('fullscreenchange',()=>document.title=document.fullscreenElement?'Full':'Small again')</script>";
 
 const MEDIA: &str = "<title>Media</title><body style='margin:0'><video src=/clip style='width:300px;height:200px'></video>\
   <select style='position:absolute;left:0;top:220px;width:200px;height:40px'></select>\
@@ -50,7 +50,7 @@ const LATER: &str = "<title>Later</title><body style='margin:0'>\
   <button id=later style='position:absolute;left:0;top:120px;width:200px;height:40px'>Later</button><script>\
   const [what,after]=location.search.slice(1).split(',');\
   const does={alert:()=>alert('Again?'),confirm:()=>confirm('Again?'),prompt:()=>prompt('Again?'),\
-  place:()=>navigator.geolocation.getCurrentPosition(()=>{},()=>{}),staff:()=>location='/staff',\
+  place:()=>WISHES(),staff:()=>location='/staff',\
   loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker()};\
   if(what==='picker')later.onclick=()=>setTimeout(does.picker,after);else if(what)setTimeout(does[what],after);\
   addEventListener('keydown',e=>{if(e.key==='Enter')document.title+=' Enter'})</script>";
@@ -66,7 +66,7 @@ const TWO: &str = "<title>Two</title><iframe src=/staff></iframe><script>\
   const other=document.createElement('iframe');other.src=`http://${location.search.slice(1)}/staff`;document.body.append(other)</script>";
 const OFFERS: &str = "<title>Offers</title><script>location='/file';\
   setTimeout(()=>location=`http://${location.search.slice(1)}/`,1500)</script>";
-const SLOW: &str = "<title>Slow</title><body><script>navigator.geolocation.getCurrentPosition(()=>{},()=>{})</script>\
+const SLOW: &str = "<title>Slow</title><body><script>WISHES()</script>\
   <img src=/late>";
 const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
   <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault()</script>";
@@ -78,6 +78,15 @@ const STOPS: &str = "<title>Stops</title><body><button>one</button><input><butto
   addEventListener('blur',()=>{if(document.title!=='Stops')document.title='Outside'});addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
 const FIELD_STYLE: &str =
   "<style>body{margin:0}input,select,button{position:absolute;left:0;width:200px;height:40px}</style>";
+
+/// `lurq_browser` does not ask on a Mac whether a page may know where one is.
+fn wishes(page: &str) -> String {
+  let wishes = match cfg!(target_os = "macos") {
+    true => "(refused = () => {}) => navigator.clipboard.readText().then(() => {}, refused)",
+    false => "(refused = () => {}) => navigator.geolocation.getCurrentPosition(() => {}, refused)",
+  };
+  page.replacen("<script>", &format!("<script>const WISHES = {wishes};"), 1)
+}
 
 fn fields(title: &str, which: &str) -> String {
   let control = match which {
@@ -163,6 +172,17 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       Ok(read) => asked.extend(&part[..read]),
     }
   }
+  let head = asked.windows(4).position(|end| end == b"\r\n\r\n").unwrap_or_default() + 4;
+  let asked_for = String::from_utf8_lossy(&asked[..head]).to_ascii_lowercase();
+  let form = asked_for.lines().find_map(|line| line.strip_prefix("content-length:"));
+  let whole = head + form.map_or(0, |bytes| bytes.trim().parse().unwrap());
+  // Closed with a part of the form unread, the connection is broken off, and the answer with it.
+  while asked.len() < whole {
+    match stream.read(&mut part) {
+      Ok(0) | Err(_) => return,
+      Ok(read) => asked.extend(&part[..read]),
+    }
+  }
   let asked = String::from_utf8_lossy(&asked).into_owned();
   let mut words = asked.split(' ');
   let (method, path) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
@@ -178,7 +198,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       thread::sleep(Duration::from_secs(3));
       ("404 Not Found", String::new())
     }
-    "/slow" => ("200 OK", SLOW.to_owned()),
+    "/slow" => ("200 OK", wishes(SLOW)),
     "/never" => return thread::sleep(Duration::from_secs(60)),
     "/enter" => (
       "302 Found\r\nLocation: /berths\r\nSet-Cookie: who=kim; Max-Age=86400; HttpOnly; Path=/",
@@ -215,7 +235,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/windows" => ("200 OK", WINDOWS.to_owned()),
     "/opened" | "/by-itself" => ("200 OK", OPENED.to_owned()),
     "/full" => ("200 OK", FULL.to_owned()),
-    "/later" => ("200 OK", LATER.to_owned()),
+    "/later" => ("200 OK", wishes(LATER)),
     "/moves" => ("200 OK", MOVES.to_owned()),
     "/mirrors" => ("200 OK", MIRRORS.to_owned()),
     "/two" => ("200 OK", TWO.to_owned()),
@@ -233,7 +253,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       };
       ("200 OK", fields(title, which))
     }
-    "/asks" => ("200 OK", include_str!("asks.html").to_owned()),
+    "/asks" => ("200 OK", wishes(include_str!("asks.html"))),
     _ => ("200 OK", HOME.to_owned()),
   };
   says(&mut stream, head, &body);

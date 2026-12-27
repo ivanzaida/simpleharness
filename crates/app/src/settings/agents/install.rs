@@ -7,6 +7,7 @@ use simpleharness_ui::code::Stands;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, dialog, says};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::output::{Output, Printed};
 use simpleharness_ui::words::how_to_install;
 use url::Url;
@@ -39,7 +40,12 @@ impl Component for Install {
     let words = Words::of(ctx);
     let title = if *update { "agents.update" } else { "agents.install" };
     let title = words.t_args(title, [("agent", agent.name())]);
-    let note = words.t_args("agents.command_note", [("maker", maker), ("agent", agent.name())]);
+    let note = if IS_A_MAC {
+      "agents.command_note_on_a_mac"
+    } else {
+      "agents.command_note"
+    };
+    let note = words.t_args(note, [("maker", maker), ("agent", agent.name())]);
     let page = how_to_install(agent)
       .and_then(|page| Url::parse(page).ok())
       .expect("both programs have instructions");
@@ -72,6 +78,10 @@ fn instructions(opened: &Opened) -> (&'static str, &'static str) {
     unreachable!()
   };
   match (agent, update) {
+    (AgentKind::ClaudeCode { .. }, false) if IS_A_MAC => {
+      ("Anthropic", "curl -fsSL https://claude.ai/install.sh | bash")
+    }
+    (AgentKind::Codex { .. }, false) if IS_A_MAC => ("OpenAI", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
     (AgentKind::ClaudeCode { .. }, false) => ("Anthropic", "irm https://claude.ai/install.ps1 | iex"),
     (AgentKind::ClaudeCode { .. }, true) => ("Anthropic", "claude update"),
     (AgentKind::Codex { .. }, false) => ("OpenAI", "irm https://chatgpt.com/codex/install.ps1 | iex"),

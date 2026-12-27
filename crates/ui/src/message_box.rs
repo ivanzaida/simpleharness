@@ -30,7 +30,7 @@ use crate::clock::Clock;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::file_menu::Names;
 use crate::i18n::Words;
-use crate::keys::Keys;
+use crate::keys::{CTRL_ENTER, IS_A_MAC, Keys};
 use crate::menu::Handle;
 use crate::picture::Attached;
 use crate::presses::DOUBLE;
@@ -501,20 +501,24 @@ impl Whole {
       false => goes.clone(),
     };
     move |event: KeyboardEvent| {
+      let (has_ctrl, has_other) = match IS_A_MAC {
+        true => (event.meta, event.ctrl),
+        false => (event.ctrl, event.meta),
+      };
       if event.key != "Enter"
         || event.shift
         || event.alt
-        || event.meta
+        || has_other
         || !event.focus_within
         || event.composing
-        || (event.ctrl && card)
+        || (has_ctrl && card)
       {
         return;
       }
       event.stop_propagation();
       event.prevent_default();
       if !keys.is_held() {
-        if event.ctrl {
+        if has_ctrl {
           ctrl();
         } else {
           goes();
@@ -826,7 +830,8 @@ impl Component for SteeringHint {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let hint = Words::of(ctx).t("message_box.steer");
+    let words = Words::of(ctx);
+    let hint = words.t_args("message_box.steer", [("keys", words.t(CTRL_ENTER))]);
     let fits = self.width.get() >= crate::woken::wide(ctx.app_ref(), &hint, Type::Caption);
     let label = fits.then(|| crate::rows::noted(&hint, Type::Caption, Shade::Soft).id(ctx.props::<String>().clone()));
     Row::new()

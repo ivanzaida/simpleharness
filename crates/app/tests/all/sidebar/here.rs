@@ -1,5 +1,6 @@
 use simpleharness::place::Pane;
 use simpleharness_link::messages::Ask;
+use simpleharness_ui::keys::{BACK, FORWARD};
 
 use super::*;
 
@@ -246,7 +247,7 @@ fn sidebar_scrolls_to_the_chat_once_there_is_room_for_it_again() {
   screen.open(CSV);
   screen.settle();
   opens(&mut screen);
-  for (way, id) in [("Alt+Left", OLDEST), ("Alt+Right", CSV)] {
+  for (way, id) in [(BACK, OLDEST), (FORWARD, CSV)] {
     screen.key(way);
     screen.settle();
     assert!(page(&screen) == Place::Chat(id) && !screen.is_there(&chat(id)), "{way}");
@@ -260,7 +261,7 @@ fn sidebar_scrolls_to_the_chat_once_there_is_room_for_it_again() {
   screen.open(CSV);
   screen.settle();
   assert!(screen.in_view(&chat(CSV)) && !screen.in_view(&chat(OLDEST)));
-  screen.key("Alt+Left");
+  screen.key(BACK);
   screen.settle();
   assert!(!screen.is_there(&chat(OLDEST)), "its pane has taken the room");
   side.close(&Pane::Changes { file: None });
@@ -310,7 +311,7 @@ fn sidebar_over_the_page_shows_the_open_chat_each_time_it_opens() {
       does: |screen| {
         screen.key("Ctrl+,");
         screen.settle();
-        screen.key("Alt+Left");
+        screen.key(BACK);
       },
     },
     Meanwhile {

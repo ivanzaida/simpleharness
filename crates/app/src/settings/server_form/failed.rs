@@ -42,7 +42,7 @@ pub fn faults(form: &Form, place: &ServerPlace, why: &Told) -> Vec<Wrong> {
     | "server.variable_not_read" => (value_of(text("name")).into_iter().collect(), said()),
     "server.no_header_value" => (value_of(text("header")).into_iter().collect(), said()),
     "server.no_header_name" | "server.reserved_header" => (name_of(text("header")).into_iter().collect(), said()),
-    "server.no_folder" | "server.no_home" => (vec![At::Folder], said()),
+    "server.no_folder" | "server.no_home" | "server.no_home_on_a_mac" => (vec![At::Folder], said()),
     _ => (Vec::new(), said()),
   };
   if at.is_empty() {

@@ -1,6 +1,8 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+#[cfg(target_os = "macos")]
+use simpleharness_core::process::path_of_shell::take_path_of_shell;
 use simpleharness_core::work::{Means, program};
 
 fn main() -> ExitCode {
@@ -10,5 +12,10 @@ fn main() -> ExitCode {
     );
     return ExitCode::from(2);
   };
-  program::run(Path::new(&folder), Means::of_this_computer())
+  // SAFETY: nothing has started a thread yet.
+  #[cfg(target_os = "macos")]
+  let path = unsafe { take_path_of_shell() }.map_err(|error| error.to_string());
+  #[cfg(not(target_os = "macos"))]
+  let path = Ok(());
+  program::run(Path::new(&folder), Means::of_this_computer(), path)
 }

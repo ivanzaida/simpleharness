@@ -3,6 +3,7 @@ use simpleharness_link::chat::What;
 use simpleharness_link::later::{Every, Times};
 use simpleharness_link::messages::TakenOut;
 use simpleharness_link::turn::Ended;
+use simpleharness_ui::keys::BACK;
 
 use crate::support::conversation::Conversation;
 use crate::support::later::with;
@@ -61,7 +62,7 @@ fn opened(stage: &Stage) -> Screen<'_> {
   screen
 }
 
-const WAYS: [&str; 5] = ["Ctrl+N", "Ctrl+K and Enter", "Ctrl+,", "Alt+Left", "another chat"];
+const WAYS: [&str; 5] = ["Ctrl+N", "Ctrl+K and Enter", "Ctrl+,", BACK, "another chat"];
 const NOT_OF_THE_PAGE: [&str; 4] = ["title-bar", "sidebar", "project-", "chat-"];
 
 fn one_stop_of_each_kind(screen: &mut Screen<'_>) -> Vec<String> {

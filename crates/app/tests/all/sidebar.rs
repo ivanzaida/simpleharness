@@ -22,6 +22,7 @@ use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::rows::Mark;
+use simpleharness_ui::screen::written_with_ctrl;
 use simpleharness_ui::sidebar::WIDTH;
 use simpleharness_ui::theme::Shade;
 
@@ -248,13 +249,13 @@ fn sidebar_opens_chats_the_search_and_the_settings() {
   assert!(selected(&mut screen, &chat(ROUTES)));
   assert!(!selected(&mut screen, &chat(CSV)) && !selected(&mut screen, "sidebar-new-chat"));
 
-  assert!(says(&screen, "sidebar-new-chat").contains("Ctrl N"));
+  assert!(says(&screen, "sidebar-new-chat").contains(&written_with_ctrl("N")));
   screen.click("sidebar-new-chat");
   screen.settle();
   assert_eq!(page(&screen), new_chat(FERRY_TIMES));
   assert!(selected(&mut screen, "sidebar-new-chat") && !selected(&mut screen, &chat(ROUTES)));
 
-  assert!(says(&screen, "sidebar-search").contains("Ctrl K"));
+  assert!(says(&screen, "sidebar-search").contains(&written_with_ctrl("K")));
   screen.click("sidebar-search");
   screen.settle();
   let open = screen.desk.dialogs.all().get_untracked();

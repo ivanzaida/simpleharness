@@ -229,7 +229,9 @@ fn parts_a_new_chat_begins_with_a_name_of_any_length() {
   ] {
     let mut screen = heading(Theme::Dark, project);
     let height = screen.bounds("heading").height;
-    assert!((52.0..=54.0).contains(&height), "it stands in two rows: {height}");
+    // The letters that macOS has for Arabic are higher.
+    let most = if cfg!(target_os = "macos") { 56.0 } else { 54.0 };
+    assert!((52.0..=most).contains(&height), "it stands in two rows: {height}");
     assert_eq!(screen.sticks_out_of("heading"), [""; 0]);
     let (left, right) = left_and_right(&screen);
     assert!(left >= 16.0 && right <= 696.5, "from {left} to {right}");

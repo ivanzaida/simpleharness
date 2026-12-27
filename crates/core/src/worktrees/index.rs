@@ -13,9 +13,9 @@ use super::repository::{Looked, Repository, blocking};
 use crate::tools::path::{is_device, is_junction, shortened};
 
 const LISTED: [&str; 3] = ["ls-files", "-v", "--stage"];
-/// Windows finds the folder by its short name as well.
-const NAMES_OF_GIT: [&str; 2] = [".git", "git~1"];
-const NOT_IN_A_NAME: &str = r#"\:*?"<>|"#;
+/// Windows finds the folder by its short name as well, and git takes it for this name everywhere.
+const SHORT_NAME_OF_GIT: &str = "git~1";
+const NOT_IN_A_NAME_ON_WINDOWS: &str = r#"\:*?"<>|"#;
 
 #[derive(Default)]
 pub struct Index {
@@ -104,10 +104,9 @@ pub async fn commit_has_possible_names(git: &Git, repository: &Repository, commi
 async fn listed(git: &Git, repository: &Repository, arguments: &[&str]) -> Result<Vec<(String, Entry)>, GitError> {
   let arguments = [&["-c", "core.quotePath=true"], arguments].concat();
   let (mut entries, mut impossible) = (Vec::new(), None);
-  // Windows is asked about each part, and the folders come again and again.
+  // The system is asked about each part, and the folders come again and again.
   let mut possible = HashSet::new();
-  let mut is_possible =
-    |part: &str| possible.contains(part) || is_possible_on_windows(part) && possible.insert(part.to_owned());
+  let mut is_possible = |part: &str| possible.contains(part) || is_a_name(part) && possible.insert(part.to_owned());
   let add = |line: &str| {
     let Some((about, name)) = line.split_once('\t') else {
       return;
@@ -122,14 +121,24 @@ async fn listed(git: &Git, repository: &Repository, arguments: &[&str]) -> Resul
   impossible.map_or(Ok(entries), |name| Err(GitError::ImpossibleName { name }))
 }
 
+fn is_a_name(part: &str) -> bool {
+  let is_one = !matches!(part, "" | "." | "..") && !part.contains(|letter| letter < ' ');
+  is_one && !is_git(part) && (!cfg!(windows) || is_possible_on_windows(part))
+}
+
+/// A Mac that has an older kind of disk passes over these letters, as git knows with `core.protectHFS`.
+fn is_git(part: &str) -> bool {
+  let passed_over = |letter: &char| matches!(letter, '\u{200C}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{206A}'..='\u{206F}' | '\u{FEFF}');
+  let name = part
+    .chars()
+    .filter(|letter| !passed_over(letter))
+    .map(|letter| letter.to_ascii_lowercase());
+  name.eq(".git".chars()) || part.eq_ignore_ascii_case(SHORT_NAME_OF_GIT)
+}
+
 fn is_possible_on_windows(part: &str) -> bool {
   let stem = part.split('.').next().unwrap_or(part);
-  let is_allowed = |letter: char| letter >= ' ' && !NOT_IN_A_NAME.contains(letter);
-  !part.is_empty()
-    && !part.ends_with(['.', ' '])
-    && part.chars().all(is_allowed)
-    && !NAMES_OF_GIT.iter().any(|git| part.eq_ignore_ascii_case(git))
-    && !is_device(stem)
+  !part.ends_with(['.', ' ']) && !part.contains(|letter| NOT_IN_A_NAME_ON_WINDOWS.contains(letter)) && !is_device(stem)
 }
 
 /// Git goes on into those that it neither knows nor ignores.
@@ -163,8 +172,9 @@ impl Entry {
   }
 }
 
-/// With `core.quotePath` each byte that is not of ASCII is three digits, and so all of them can be told.
-fn unquoted(name: &str) -> Vec<u8> {
+/// Git puts a name in quotes that has some in it, or a sign that cannot be seen. With `core.quotePath` each byte that is not
+/// of ASCII is three digits, and so all of them can be told.
+pub(super) fn unquoted(name: &str) -> Vec<u8> {
   let Some(quoted) = name.strip_prefix('"').and_then(|name| name.strip_suffix('"')) else {
     return name.into();
   };

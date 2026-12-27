@@ -8,8 +8,13 @@ use crate::server::{Client, read};
 use crate::support::limits::listed;
 use crate::support::mcp::StandIn;
 use crate::support::meeting::Meeting;
-use crate::support::model::{Asked, Model, Say};
-use crate::support::share::{LEADS, Share, git_init};
+#[cfg(windows)]
+use crate::support::model::Asked;
+use crate::support::model::{Model, Say};
+use crate::support::program::{HANGS, has_let_go, here, install, types, waits_for};
+use crate::support::repository::git_init;
+#[cfg(windows)]
+use crate::support::share::{LEADS, Share};
 use crate::support::{NoCommands, passes_with};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
@@ -65,14 +70,15 @@ const SIGNED_OUT_STATUS: &str = include_str!("recordings/claude-2.1.312-status-s
 const PATIENCE: Duration = Duration::from_secs(60);
 const SESSION: &str = "00000000-0000-0000-0000-000000000001";
 
-/// In the commands `%~dp0` is this folder.
+/// The commands are those of [`here`].
 fn fake(commands: &str) -> TempDir {
   let folder = tempfile::tempdir().unwrap();
-  let script = format!(
+  let in_cmd = format!(
     "@echo off\r\nif \"%~1\"==\"--help\" exit 0\r\nif \"%~2\"==\"--help\" exit 0\r\n{}\r\n",
-    commands.replace('\n', "\r\n")
+    commands.replace("\r\n", "\n").replace('\n', "\r\n")
   );
-  std::fs::write(folder.path().join("claude.cmd"), script).unwrap();
+  let in_sh = format!("case --help in \"$1\" | \"$2\") exit 0 ;; esac\n{commands}");
+  install(folder.path(), "claude", here(&in_cmd, &in_sh));
   folder
 }
 
@@ -82,15 +88,23 @@ async fn empty_pc_claude_uses_only_the_methods_and_print_switch_in_help() {
   let program = tempfile::tempdir().unwrap();
   let agent = agent(&program);
   assert!(agent.methods().await.is_empty());
-  let script = r#"@echo off
+  let in_cmd = r#"@echo off
 if "%~1"=="--help" (type "%~dp0help" & exit 0)
 if "%~1"=="-p" if "%~2"=="--help" (type "%~dp0print" & exit 0)
 if "%~3"=="--help" (echo   --console Use Console & echo   --sso Log in & echo   --email ^<email^> Prefill & exit 0)
 echo %*>"%~dp0arguments"
 exit 0
+"#
+  .replace('\n', "\r\n");
+  let in_sh = r#"case "$1 $2 $3" in
+  "--help "*) cat "$here/help"; exit 0 ;;
+  "-p --help "*) cat "$here/print"; exit 0 ;;
+  *" --help") echo "  --console Use Console"; echo "  --sso Log in"; echo "  --email <email> Prefill"; exit 0 ;;
+esac
+echo "$*" >"$here/arguments"
 "#;
   let file = |name: &str| program.path().join(name);
-  std::fs::write(file("claude.cmd"), script.replace('\n', "\r\n")).unwrap();
+  install(program.path(), "claude", here(&in_cmd, in_sh));
   assert_eq!(agent.methods().await, [Console, Sso]);
   assert!(agent.sign_in_with(Some(Subscription)).await.is_err());
   assert!(!file("arguments").exists());
@@ -116,7 +130,7 @@ exit 0
 }
 
 fn replay(output: &str, code: i32) -> TempDir {
-  let folder = fake(&format!("type \"%~dp0output\"\nexit {code}"));
+  let folder = fake(&format!("{}exit {code}", types("output")));
   std::fs::write(folder.path().join("output"), output).unwrap();
   folder
 }
@@ -632,7 +646,14 @@ async fn claude_code_turn_goes_on_after_half_an_emoji() {
 async fn claude_code_puts_a_line_cut_in_two_together() {
   let cut = TWO_TOOLS.find('\u{201c}').unwrap() + 1;
   let (first, second) = TWO_TOOLS.as_bytes().split_at(cut);
-  let program = fake("type \"%~dp0first\"\nping -n 2 127.0.0.1 >nul\ntype \"%~dp0second\"");
+  let program = fake(
+    &[
+      &types("first"),
+      here("ping -n 2 127.0.0.1 >nul\n", "sleep 1\n"),
+      &types("second"),
+    ]
+    .concat(),
+  );
   std::fs::write(program.path().join("first"), first).unwrap();
   std::fs::write(program.path().join("second"), second).unwrap();
   let (steps, end) = run(agent(&program), turn(&program)).await;
@@ -1025,7 +1046,10 @@ async fn claude_code_does_not_go_on_with_the_conversation_of_another_account() {
                  To continue on the current sign-in, add --allow-account-switch (same session)";
   let line = json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": [refusal]});
   let said = replay(&line.to_string(), 1);
-  let written = fake("type \"%~dp0refusal\" 1>&2\nexit 1");
+  let written = fake(here(
+    "type \"%~dp0refusal\" 1>&2\nexit 1",
+    "cat \"$here/refusal\" >&2\nexit 1",
+  ));
   std::fs::write(written.path().join("refusal"), refusal).unwrap();
   for program in [said, written] {
     let (steps, end) = run(agent(&program), turn_with_session(&program)).await;
@@ -1073,9 +1097,11 @@ async fn claude_code_says_who_is_signed_in_and_on_which_plan() {
 }
 
 fn with_version(version: &str) -> TempDir {
-  let folder = fake(&format!(
-    "if \"%~1\"==\"--version\" goto version\ntype \"%~dp0status\"\nexit 0\n:version\n{version}"
-  ));
+  let is_asked = here(
+    "if not \"%~1\"==\"--version\" type \"%~dp0status\" & exit 0\n",
+    "[ \"$1\" = --version ] || { cat \"$here/status\"; exit 0; }\n",
+  );
+  let folder = fake(&format!("{is_asked}{version}"));
   std::fs::write(folder.path().join("status"), SIGNED_IN_STATUS).unwrap();
   folder
 }
@@ -1083,7 +1109,10 @@ fn with_version(version: &str) -> TempDir {
 #[tokio::test]
 async fn claude_code_says_which_version_it_is() {
   for (says, expected) in [
-    ("echo 2.1.312 (Claude Code)", Some("2.1.312")),
+    (
+      here("echo 2.1.312 (Claude Code)", "echo '2.1.312 (Claude Code)'"),
+      Some("2.1.312"),
+    ),
     ("echo 3.0.0-beta.1", Some("3.0.0-beta.1")),
     ("echo Something else", None),
     ("echo error: unknown option>&2\nexit 1", None),
@@ -1098,14 +1127,13 @@ async fn claude_code_says_which_version_it_is() {
 
 #[tokio::test]
 async fn claude_code_does_not_wait_for_its_version() {
-  let program = with_version("ping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let program = with_version(HANGS);
   let began = Instant::now();
   let standing = agent(&program).standing().await.unwrap();
   assert_eq!((standing.plan.as_deref(), standing.version), (Some("Max"), None));
   assert!(began.elapsed() < Duration::from_secs(30), "it waited");
-  // While `ping` runs, nobody can delete the file it writes to.
   let held = program.path().join("held");
-  until(|| !held.exists() || std::fs::remove_file(&held).is_ok()).await;
+  until(|| !held.exists() || has_let_go(&held)).await;
 }
 
 #[tokio::test]
@@ -1220,21 +1248,25 @@ async fn claude_code_model_has_its_version_only_where_it_can_be_read() {
 }
 
 fn signing_in(address: &str, then: &str) -> TempDir {
-  fake(&format!(
-    "if not \"%*\"==\"auth login\" exit 9\ncall \"%BROWSER%\" \"{address}\"\n{then}"
+  fake(here(
+    &format!("if not \"%*\"==\"auth login\" exit 9\ncall \"%BROWSER%\" \"{address}\"\n{then}"),
+    &format!("[ \"$*\" = 'auth login' ] || exit 9\n\"$BROWSER\" '{address}'\n{then}"),
   ))
 }
 
 #[tokio::test]
 async fn claude_code_signs_in_through_the_browser_we_open() {
   const ADDRESS: &str = "https://example.com/authorize?scope=a+b&state=c";
-  let wait = ":wait\nif exist \"%~dp0done\" goto done\nping -n 2 127.0.0.1 >nul\ngoto wait\n:done\n";
+  let writes_down = here(
+    "echo %BROWSER%>\"%~dp0browser\"\n",
+    "echo \"$BROWSER\" >\"$here/browser\"\n",
+  );
   let ends = [
     ("echo Login successful.\nexit 0", None),
     ("echo Login failed: No code>&2\nexit 1", Some("Login failed: No code")),
   ];
   for (end, fault) in ends {
-    let program = signing_in(ADDRESS, &format!("echo %BROWSER%>\"%~dp0browser\"\n{wait}{end}"));
+    let program = signing_in(ADDRESS, &format!("{writes_down}{}{end}", waits_for("done")));
     let done = program.path().join("done");
     let shown = Arc::new(Mutex::new(Vec::new()));
     let seen = shown.clone();
@@ -1271,7 +1303,7 @@ async fn claude_code_opens_nothing_but_pages_to_sign_in() {
     "http://127.0.0.1:8080/",
     "http://localhost:8080/",
   ] {
-    let program = signing_in(address, "ping -n 60 127.0.0.1 >nul");
+    let program = signing_in(address, HANGS);
     let agent = agent(&program).with_browser(Browser::new(|address| panic!("{address} was opened")));
     let ended = timeout(Duration::from_secs(40), agent.sign_in()).await;
     assert_eq!(
@@ -1284,7 +1316,7 @@ async fn claude_code_opens_nothing_but_pages_to_sign_in() {
 
 #[tokio::test]
 async fn claude_code_does_not_wait_for_a_browser_that_did_not_open() {
-  let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let program = signing_in("https://example.com/", HANGS);
   let held = program.path().join("held");
   let begun = held.clone();
   let agent = agent(&program).with_browser(Browser::new(move |_| {
@@ -1299,12 +1331,12 @@ async fn claude_code_does_not_wait_for_a_browser_that_did_not_open() {
     ended.unwrap_err().to_string(),
     "Claude Code could not sign in: the browser did not open (no window is open)."
   );
-  until(|| std::fs::remove_file(&held).is_ok()).await;
+  until(|| has_let_go(&held)).await;
 }
 
 #[tokio::test]
 async fn claude_code_signs_nobody_in_without_a_browser() {
-  let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >nul");
+  let program = signing_in("https://example.com/", HANGS);
   let ended = timeout(Duration::from_secs(40), agent(&program).sign_in()).await;
   assert_eq!(
     ended.expect("an end at once").unwrap_err().to_string(),
@@ -1316,8 +1348,7 @@ async fn claude_code_signs_nobody_in_without_a_browser() {
 async fn claude_code_can_end_while_its_address_is_shown() {
   let (is_shown, shown) = std::sync::mpsc::channel::<()>();
   let shown = Mutex::new(shown);
-  let wait = ":wait\nif exist \"%~dp0asked\" goto asked\nping -n 2 127.0.0.1 >nul\ngoto wait\n:asked\n";
-  let program = signing_in("https://example.com/", &format!("{wait}exit 0"));
+  let program = signing_in("https://example.com/", &(waits_for("asked") + "exit 0"));
   let asked = program.path().join("asked");
   let agent = agent(&program).with_browser(Browser::new(move |_| {
     std::fs::write(&asked, "")?;
@@ -1331,15 +1362,14 @@ async fn claude_code_can_end_while_its_address_is_shown() {
 
 #[tokio::test]
 async fn claude_code_ends_when_the_sign_in_is_given_up() {
-  let program = signing_in("https://example.com/", "ping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let program = signing_in("https://example.com/", HANGS);
   let held = program.path().join("held");
   let agent = agent(&program).with_browser(Browser::new(|_| Ok(())));
   tokio::select! {
     ended = agent.sign_in() => panic!("{ended:?}"),
     () = until(|| held.exists()) => {}
   }
-  // While `ping` runs, nobody can delete the file it writes to.
-  until(|| std::fs::remove_file(&held).is_ok()).await;
+  until(|| has_let_go(&held)).await;
 }
 
 #[tokio::test]
@@ -1375,7 +1405,7 @@ async fn claude_code_does_not_work_if_it_does_not_say_which_tools_it_has() {
 #[tokio::test]
 async fn claude_code_says_that_the_program_died() {
   let cut = TWO_TOOLS.find("mcp__harness__edit_file\",\"type\"").unwrap();
-  let program = fake("type \"%~dp0output\"\necho it broke>&2\nexit 3");
+  let program = fake(&(types("output") + "echo it broke>&2\nexit 3"));
   std::fs::write(program.path().join("output"), &TWO_TOOLS[..cut]).unwrap();
   let (steps, end) = run(agent(&program), turn(&program)).await;
   assert_eq!(steps, steps_of_two_tools()[..6]);
@@ -1398,7 +1428,7 @@ async fn claude_code_says_that_it_is_not_installed() {
 
 #[tokio::test]
 async fn claude_code_ends_when_the_turn_is_stopped() {
-  let program = fake("type \"%~dp0output\"\nping -n 60 127.0.0.1 >\"%~dp0held\"");
+  let program = fake(&(types("output") + HANGS));
   let output: String = TWO_TOOLS.split_inclusive('\n').take(4).collect();
   std::fs::write(program.path().join("output"), output).unwrap();
   let held = program.path().join("held");
@@ -1410,10 +1440,10 @@ async fn claude_code_ends_when_the_turn_is_stopped() {
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Thought(_)))));
   assert!(matches!(next(&mut events).await, Some(Event::Step(Step::Text(_)))));
   until(|| held.exists()).await;
-  assert!(std::fs::remove_file(&held).is_err(), "it was not running");
+  assert!(!has_let_go(&held), "it was not running");
   stop.cancel();
   assert!(matches!(next(&mut events).await, Some(Event::End(End::Stopped))));
-  until(|| std::fs::remove_file(&held).is_ok()).await;
+  until(|| has_let_go(&held)).await;
 }
 
 async fn until(done: impl Fn() -> bool) {
@@ -1427,11 +1457,14 @@ async fn until(done: impl Fn() -> bool) {
 #[tokio::test]
 async fn claude_code_gets_every_flag_and_the_token_where_nobody_else_sees_it() {
   // The ninth argument is the file that names our server.
-  let commands = "echo %*>\"%~dp0arguments\"\necho %~dp9>\"%~dp0where\"\ncopy \"%~dp9*\" \"%~dp0\" >nul\n\
+  let in_cmd = "echo %*>\"%~dp0arguments\"\necho %~dp9>\"%~dp0where\"\ncopy \"%~dp9*\" \"%~dp0\" >nul\n\
                   echo %HARNESS_TOKEN% %NO_PROXY% %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\n\
                   powershell -NoProfile -NonInteractive -Command \"[Console]::In.ReadLine()\">\"%~dp0input\"\n\
                   type \"%~dp0output\"";
-  let program = fake(commands);
+  let in_sh = "all \"$@\" >\"$here/arguments\"\necho \"$given/\" >\"$here/where\"\ncp \"$given\"/* \"$here\"\n\
+               echo \"$HARNESS_TOKEN $NO_PROXY $CLAUDE_CONFIG_DIR\" >\"$here/environment\"\n\
+               head -n 1 >\"$here/input\"\ncat \"$here/output\"\n";
+  let program = fake(here(in_cmd, in_sh));
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   let account = program.path().join("account");
   let agent = ClaudeCode::new(Some(account.clone()), program.path())
@@ -1503,10 +1536,11 @@ pub struct Held(TempDir);
 
 impl Held {
   pub fn new() -> Self {
-    let program = fake(
-      "copy \"%~dp9*\" \"%~dp0\" >nul\n>\"%~dp0token\" echo %HARNESS_TOKEN%\n>\"%~dp0here\" echo It is.\n\
-       :wait\nif not exist \"%~dp0done\" (ping -n 1 127.0.0.1 >nul & goto wait)\ntype \"%~dp0output\"",
+    let takes = here(
+      "copy \"%~dp9*\" \"%~dp0\" >nul\n>\"%~dp0token\" echo %HARNESS_TOKEN%\n>\"%~dp0here\" echo It is.\n",
+      "cp \"$given\"/* \"$here\"\necho \"$HARNESS_TOKEN\" >\"$here/token\"\necho It is. >\"$here/here\"\n",
     );
+    let program = fake(&[takes, &waits_for("done"), &types("output")].concat());
     std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
     Self(program)
   }
@@ -1638,10 +1672,14 @@ async fn claude_code_reads_the_whole_names_in_what_our_tools_say() {
 
 #[tokio::test]
 async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
-  let commands = "cd>\"%~dp0where\"\ndir /b /a>\"%~dp0found\" 2>nul\necho %*>\"%~dp0arguments\"\n\
+  let in_cmd = "cd>\"%~dp0where\"\ndir /b /a>\"%~dp0found\" 2>nul\necho %*>\"%~dp0arguments\"\n\
                   echo %GIT_DIR%>\"%~dp0git\"\nif exist \"%GIT_DIR%\" echo It is there.>>\"%~dp0git\"\n\
                   copy \"%~dp9instructions.md\" \"%~dp0\" >nul\ntype \"%~dp0output\"";
-  let program = fake(commands);
+  // The temporary files are behind a link, and what a program is told of its folder is without it.
+  let in_sh = "echo \"${PWD#/private}\" >\"$here/where\"\nls -A >\"$here/found\"\nall \"$@\" >\"$here/arguments\"\n\
+               echo \"$GIT_DIR\" >\"$here/git\"\n[ -e \"$GIT_DIR\" ] && echo It is there. >>\"$here/git\"\n\
+               cp \"$given/instructions.md\" \"$here\"\ncat \"$here/output\"";
+  let program = fake(here(in_cmd, in_sh));
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   let folder = program.path().join("not-the-project").display().to_string();
   for session in [None, Some(SESSION.to_owned())] {
@@ -1673,7 +1711,10 @@ async fn claude_code_works_in_one_empty_folder_and_not_in_the_project() {
 
 #[tokio::test]
 async fn claude_code_leaves_no_trace_only_if_it_is_told_so() {
-  let program = fake("echo %*>\"%~dp0arguments\"\ntype \"%~dp0output\"");
+  let program = fake(here(
+    "echo %*>\"%~dp0arguments\"\ntype \"%~dp0output\"",
+    "all \"$@\" >\"$here/arguments\"\ncat \"$here/output\"",
+  ));
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   for (leaves_no_trace, session) in [(false, Some(SESSION)), (true, Some(SESSION)), (true, None)] {
     let project = tempfile::tempdir().unwrap();
@@ -1738,7 +1779,10 @@ async fn claude_code_works_in_the_folder_that_the_person_has_set() {
 
 #[tokio::test]
 async fn claude_code_works_in_its_own_folder() {
-  let program = fake("echo [%CLAUDE_CONFIG_DIR%][%CLAUDE_EFFORT%]>\"%~dp0environment\"\ntype \"%~dp0output\"");
+  let program = fake(here(
+    "echo [%CLAUDE_CONFIG_DIR%][%CLAUDE_EFFORT%]>\"%~dp0environment\"\ntype \"%~dp0output\"",
+    "echo \"[$CLAUDE_CONFIG_DIR][$CLAUDE_EFFORT]\" >\"$here/environment\"\ncat \"$here/output\"",
+  ));
   std::fs::write(program.path().join("output"), TWO_TOOLS).unwrap();
   run(agent(&program), turn(&program)).await;
   let environment = std::fs::read_to_string(program.path().join("environment")).unwrap();
@@ -1886,9 +1930,23 @@ async fn live_claude_code_reads_no_file_that_a_message_names() {
   }
 }
 
+/// The commands are `cd /d` and `set`, and in the arguments `%*` is what it is called with, on either system.
 fn real(commands: &str, arguments: &str) -> TempDir {
   let program = find("claude").unwrap();
-  fake(&format!("{commands}\n\"{}\" {arguments}", program.display()))
+  let in_sh = commands.lines().map(|line| match line.strip_prefix("set ") {
+    Some(set) if set.ends_with('=') => format!("unset {}\n", set.trim_end_matches('=')),
+    Some(set) => format!("export {set}\n"),
+    None => line.replacen("cd /d", "cd", 1) + "\n",
+  });
+  fake(here(
+    &format!("{commands}\n\"{}\" {arguments}", program.display()),
+    &format!(
+      "{}\"{}\" {}",
+      in_sh.collect::<String>(),
+      program.display(),
+      arguments.replace("%*", "\"$@\"")
+    ),
+  ))
 }
 
 fn assert_only_our_tools(request: &Value) {
@@ -1947,6 +2005,7 @@ async fn live_claude_code_tells_the_model_neither_its_memory_nor_what_git_says()
   }
 }
 
+#[cfg(windows)]
 #[tokio::test]
 #[ignore = "runs the installed Claude Code"]
 async fn live_claude_code_does_not_look_where_the_project_leads() {
@@ -2380,7 +2439,10 @@ async fn live_claude_code_goes_on_after_a_stop() {
       script.insert(0, Say::text("Hello."));
     }
     let live = Live::new(script, []).await;
-    let program = real("echo %~dp9>\"%~dp0where\"", "%*");
+    let program = real(
+      here("echo %~dp9>\"%~dp0where\"", "echo \"$given\" >\"$here/where\""),
+      "%*",
+    );
     let agent = || live.agent(live.server.access.clone()).with_path(program.path());
     let mut stopped = turn(&live.project);
     stopped.images = vec![picture()];

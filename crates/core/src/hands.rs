@@ -15,6 +15,7 @@ use crate::tools::Image;
 
 pub mod act;
 mod call;
+mod did;
 pub mod look;
 mod messages;
 pub(crate) mod patience;
@@ -24,7 +25,8 @@ mod stop;
 mod window;
 
 pub use call::{Allowed, Call};
-pub use messages::{Did, End, News, Order, Run, Wish, Work};
+pub use did::{Did, Done, Way};
+pub use messages::{End, News, Order, Run, Wish, Work};
 pub use serve::{Play, serve, serve_with};
 pub use stop::{Stop, Why};
 
@@ -362,21 +364,6 @@ pub enum Button {
   Left,
   Right,
   Middle,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Done {
-  pub way: Way,
-  /// `false` if it cannot be told. In a [`Did`] it is so too for one that failed or was stopped halfway.
-  pub arrived: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Way {
-  Control,
-  Message,
-  Real,
 }
 
 /// Both are made on the thread that runs the scripts, and stay there with all that they hold of COM.

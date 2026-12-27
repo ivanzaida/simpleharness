@@ -9,7 +9,7 @@ use lurq::node::Element;
 use super::ALL;
 use crate::controls::scroll;
 use crate::i18n::Words;
-use crate::keys::Keys;
+use crate::keys::{IS_A_MAC, Keys};
 use crate::pane::in_one_line;
 use crate::rows::{Entry, cut, row};
 use crate::theme::{Shade, Space, Type, height};
@@ -97,9 +97,11 @@ impl Component for Drawn {
     let before: Vec<_> = before.collect();
     let running = (!running.is_empty()).then(|| part(&words.t("browser.new.running"), running));
     let before = (!before.is_empty()).then(|| part(&words.t("browser.new.before"), before));
-    let says = words.t(match page.has_agents {
-      true => "browser.new.sign_ins_and_agents",
-      false => "browser.new.sign_ins",
+    let says = words.t(match (page.has_agents, IS_A_MAC) {
+      (true, false) => "browser.new.sign_ins_and_agents",
+      (false, false) => "browser.new.sign_ins",
+      (true, true) => "browser.new.sign_ins_and_agents_on_a_mac",
+      (false, true) => "browser.new.sign_ins_on_a_mac",
     });
     let says = Text::new(&says).variant(Type::Label.wrapped()).color(Shade::Soft);
     let all = Column::new()

@@ -16,6 +16,7 @@ use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::{REDO, STEERS};
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::controls::{Paper, rgb};
@@ -1239,7 +1240,7 @@ fn message_box_marks_only_addresses_without_rendering_while_typing() {
   );
   screen.key("Ctrl+Z");
   assert_eq!(draft.written(), "");
-  screen.key("Ctrl+Y");
+  screen.key(REDO);
   assert_eq!(draft.written(), plain);
   screen.compose(ImeEvent::Commit("日本".to_owned()));
   assert_eq!(draft.written(), format!("{plain}日本"));
@@ -1449,7 +1450,7 @@ fn message_box_ctrl_enter_steers_only_when_available_and_the_hint_needs_room() {
   screen.click("message-text");
   screen.hold("Ctrl+Enter", 3);
   assert_eq!(draft.taken(), [Press::Steer]);
-  assert_eq!(screen.text("message-steer"), "Ctrl+Enter to steer");
+  assert_eq!(screen.text("message-steer"), STEERS);
   screen.resize(320, 700);
   screen.settle();
   assert!(!screen.is_there("message-steer"));
