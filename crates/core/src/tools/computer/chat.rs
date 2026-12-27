@@ -176,11 +176,11 @@ impl Chat {
                 was_stopped_by_the_person: over == Watched::Stopped,
               };
             }
-            started = self.start() => started,
+            started = async { tokio::try_join!(biased; permit.showing.can_be_seen(), self.start()) } => started,
           };
           match started {
             Err(why) => return Played::from(Err(why)),
-            Ok(hands) => {
+            Ok(((), hands)) => {
               self.programs_started.fetch_add(1, Ordering::Relaxed);
               (hands, false)
             }

@@ -191,13 +191,24 @@ pub struct UseComputer {
   sees: Option<Largest>,
 }
 
+#[derive(Clone)]
+pub struct Access(CancellationToken);
+
 impl Chat {
-  /// For a model that takes pictures of this size, or none. There is no tool while the use of programs is switched off.
-  pub fn tool(self: &Arc<Self>, sees: Option<Largest>) -> Option<Arc<dyn Tool>> {
+  pub fn access(&self) -> Option<Access> {
     let computer = self.computer();
-    let (form, sees, switched_off) = match &computer.proof {
-      Some(proof) => (proof.form, proof.sees, CancellationToken::new()),
-      None => (Form::Script, sees, computer.settings.programs()?),
+    Some(Access(match computer.proof {
+      Some(_) => CancellationToken::new(),
+      None => computer.settings.programs()?,
+    }))
+  }
+
+  /// For a model that takes pictures of this size, or none. There is no tool while the use of programs is switched off.
+  pub fn tool(self: &Arc<Self>, sees: Option<Largest>, access: Option<Access>) -> Option<Arc<dyn Tool>> {
+    let Access(switched_off) = access.filter(|access| !access.0.is_cancelled())?;
+    let (form, sees) = match &self.computer().proof {
+      Some(proof) => (proof.form, proof.sees),
+      None => (Form::Script, sees),
     };
     Some(Arc::new(UseComputer {
       chat: self.clone(),

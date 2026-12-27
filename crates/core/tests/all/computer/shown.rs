@@ -9,7 +9,7 @@ use simpleharness_core::work::on_screen::{Pace, Stopped};
 use simpleharness_link::on_screen::{Act, Order};
 use simpleharness_link::settings::{Change, Theme};
 
-use super::tool::{SCRIPTS, made_up};
+use super::tool::{SCRIPTS, SLOW_HANDS, made_up};
 use crate::support::computer::Bench;
 use crate::support::project::{Project, refused, succeeds};
 
@@ -102,6 +102,21 @@ async fn computer_is_seen_from_the_first_program_until_a_while_after_the_last_ca
   // Whoever comes back is somebody new.
   succeeds(shown.runs(LOOKS).await);
   drawn.until("it begins again", |drawn| drawn.who() != who).await;
+  shown.bench.close().await;
+}
+
+#[tokio::test]
+async fn computer_counts_the_wait_for_the_sign_from_when_the_hands_start() {
+  let pace = Pace {
+    a_call_waits: Duration::from_secs(1),
+    ..Pace::default()
+  };
+  let bench = Bench::with_pace(made_up(SLOW_HANDS), notes_only(), pace).await;
+  let project = Project::with_tools(vec![bench.tool(None)]);
+  let shown = Shown { bench, project };
+  shown.bench.drawn.begins("slow");
+  refused(shown.runs(SETS).await, "is not there yet");
+  assert!(shown.project.log()[1].actions.is_empty() && !shown.acts().iter().any(is_use));
   shown.bench.close().await;
 }
 

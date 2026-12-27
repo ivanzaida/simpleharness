@@ -553,6 +553,7 @@ impl Hand {
 
   fn asked(&self, window: &Window, aim: &Aim) -> Result<Asked, Trouble> {
     Ok(Asked {
+      view: self.call.stop.view(),
       element: Free::new(aim.element.clone().ok_or_else(|| refused(NO_CONTROL))?),
       automation: self.automation.clone(),
       app: window.app.name.clone(),
@@ -567,6 +568,10 @@ impl Hand {
     once_begun: impl FnOnce(&mut Shown),
     work: impl FnOnce(&Asked) -> Result<Went, Failed> + Send + 'static,
   ) -> Result<Went, Trouble> {
+    if self.call.has_lost_sight() {
+      return Err(Trouble::Changed);
+    }
+    asked.view.check()?;
     let leave = Leave::default();
     let asked = Asked {
       leave: leave.clone(),

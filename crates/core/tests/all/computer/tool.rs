@@ -27,6 +27,7 @@ use crate::support::project::{self, Project, call, refused};
 const PROGRAM: &str = env!("CARGO_BIN_EXE_simpleharness-hands");
 const HELPER: &str = "computer::tool::computer_helper_that_serves";
 pub const SCRIPTS: &str = "scene:scripts";
+pub const SLOW_HANDS: &str = "scene:slow-hands";
 const SCRIPTS_THAT_NAME_THEIR_PROCESS: &str = "scene:scripts-that-name-their-process";
 const NAMES_ITS_PROCESS: &str = "scene:names-its-process";
 const ACTS_AFTER_A_STOP: &str = "scene:acts-after-a-stop";
@@ -43,7 +44,10 @@ fn computer_helper_that_serves() {
   // What the test program itself has printed by now is on a line without an end.
   println!();
   match scene.as_deref() {
-    Some(SCRIPTS) => serve_with(|| {
+    Some(SCRIPTS | SLOW_HANDS) => serve_with(move || {
+      if scene.as_deref() == Some(SLOW_HANDS) {
+        thread::sleep(Duration::from_millis(800));
+      }
       let (world, app) = notes();
       world.has_app(App {
         name: "Notes too".into(),

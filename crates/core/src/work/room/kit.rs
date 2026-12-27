@@ -422,6 +422,7 @@ impl Staff for Kit {
     seat: &'a Seat,
     terms: &'a Terms,
     last_desk: Option<Arc<Desk>>,
+    programs: Option<computer::Access>,
   ) -> BoxFuture<'a, Result<Equipment, Told>> {
     Box::pin(async move {
       let rights = Rights::of(terms);
@@ -434,7 +435,7 @@ impl Staff for Kit {
         }
         None => (self.tools.clone(), None),
       };
-      let computer = self.computer.tool(seat.agent.sight(seat.model.as_deref()));
+      let computer = self.computer.tool(seat.agent.sight(seat.model.as_deref()), programs);
       let shelves = self.shelves_of_helper(tools, computer, &rights);
       let offered = shelves.iter().flat_map(|shelf| shelf.tools());
       let offered = offered.filter(|tool| !tool.on_demand());

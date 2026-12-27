@@ -184,6 +184,9 @@ fn computer_helper_that_draws_nothing() {
   };
   let wanted = drawn.wanted();
   thread::spawn(move || {
+    if begins == "slow" {
+      thread::sleep(Duration::from_millis(1500));
+    }
     says(Said::Ready);
     let mut done = 0;
     loop {
@@ -252,7 +255,7 @@ impl Bench {
   }
 
   pub fn tool(&self, sees: Option<Largest>) -> Arc<dyn Tool> {
-    self.chat.tool(sees).unwrap()
+    self.chat.tool(sees, self.chat.access()).unwrap()
   }
 
   pub async fn close(&self) {

@@ -406,6 +406,40 @@ async fn room_switching_programs_back_on_does_not_revive_a_helpers_tool() {
 }
 
 #[tokio::test]
+async fn room_gives_a_new_helper_only_the_programs_of_the_turn_that_delegated() {
+  let mut using = Using::new(Mode::Autopilot).await;
+  let settings = using.office.parts.settings.clone();
+  let (tell, answer) = oneshot::channel();
+  using.office.cast.plays_for(
+    CODEX,
+    "Look.",
+    scene(async move |stage: Stage| {
+      let offered = stage.offered().contains(&"computer".to_owned());
+      tell
+        .send((offered, stage.uses("computer", script(LOOKS)).await))
+        .unwrap();
+    }),
+  );
+  using.office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      settings.change(Change::Programs(false)).await.unwrap();
+      settings.change(Change::Programs(true)).await.unwrap();
+      succeeds(stage.uses("delegate", json!({"agent": "Codex", "task": "Look."})).await);
+    }),
+  );
+  using
+    .room
+    .say(message("Go."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  assert!(programs(&using.done().await).is_empty());
+  let (offered, answer) = answer.await.unwrap();
+  assert!(!offered);
+  refused(answer, "There is no tool");
+}
+
+#[tokio::test]
 async fn room_tells_a_model_of_pictures_only_if_it_sees() {
   let using = Using::new(Mode::Autopilot).await;
   let mut screen = Screen::of(&using.room);

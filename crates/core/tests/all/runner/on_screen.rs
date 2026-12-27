@@ -342,6 +342,37 @@ fn runner_tells_an_agent_who_has_the_mouse_and_does_not_give_it_back() {
 }
 
 #[test]
+fn runner_releases_the_mouse_on_opening_an_approved_program_without_a_question() {
+  with_patience(Duration::from_secs(2), made_up(SCRIPTS), async |_, mut set| {
+    let first = set.begin(Mode::Autopilot).await;
+    let second = set.begin(Mode::Autopilot).await;
+    set.runs(first, "computer.open('Paint');").await;
+    set.one.until_ended(first, 1).await;
+    set
+      .runs(
+        first,
+        &format!("{NOTES} {SETS} computer.open('Paint').window(); {WAITS}"),
+      )
+      .await;
+    set
+      .drawn
+      .until("the first chat has switched to Paint", |drawn| {
+        drawn
+          .all_orders()
+          .iter()
+          .any(|order| matches!(order, Order::Does { act: Act::Uses { app, .. }, .. } if app == "Paint"))
+      })
+      .await;
+    set.runs(second, &format!("{NOTES} {SETS}")).await;
+    set.one.until_ended(second, 1).await;
+    assert_eq!(set.one.open[&second].ends(), [Ended::Done]);
+    assert_eq!(set.one.open[&first].ends(), [Ended::Done]);
+    set.one.done(Ask::Stop(first)).await;
+    set.one.until_ended(first, 2).await;
+  });
+}
+
+#[test]
 fn runner_restores_the_first_hand_before_another_chat_can_take_the_mouse() {
   let folder = tempfile::tempdir().unwrap();
   let mut hands = made_up(SCRIPTS);

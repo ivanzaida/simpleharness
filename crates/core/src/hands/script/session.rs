@@ -222,11 +222,15 @@ impl Session {
 
   pub fn open(&mut self, at: Option<u32>, name: &str) -> Result<usize, Trouble> {
     let app = self.look()?.app(name)?;
-    // Asking can give the mouse to another chat. Restore the pointer and join the Esc listener first.
-    if !self.apps.iter().any(|used| *used.app == app) {
-      self.let_go();
-    }
-    let app = self.call.app(app)?;
+    let known = self.apps.iter().position(|used| *used.app == app);
+    let app = match known {
+      Some(at) => self.apps[at].app.clone(),
+      None => {
+        // Asking gives the mouse to another chat. Restore the pointer and join the Esc listener first.
+        self.let_go();
+        self.call.app(app)?
+      }
+    };
     let mut windows = self.look()?.windows(&app)?;
     if windows.is_empty() {
       if self.kept.starts_since(&app).is_none() {
@@ -240,7 +244,7 @@ impl Session {
       windows = self.first_windows(&app)?;
     }
     self.kept.has_shown_a_window(&app);
-    if let Some(at) = self.apps.iter().position(|used| *used.app == *app) {
+    if let Some(at) = known {
       return Ok(at);
     }
     self.apps.push(Used {

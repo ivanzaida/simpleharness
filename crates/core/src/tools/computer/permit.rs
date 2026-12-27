@@ -2,7 +2,6 @@ use std::fs::File;
 use std::io::Read;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use sha2::{Digest, Sha256};
@@ -34,7 +33,6 @@ pub struct Permit {
   mouse: Mutex<Option<Held>>,
   // Deny writes and replacement from the last check through launch and use.
   files: Mutex<Vec<File>>,
-  gave_the_mouse_back: AtomicBool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -107,12 +105,15 @@ impl Permit {
       told: Mutex::default(),
       mouse: Mutex::default(),
       files: Mutex::default(),
-      gave_the_mouse_back: AtomicBool::new(false),
     }
   }
 
   /// It can take as long as a person takes. The refusal is for the model.
   pub async fn may(&self, wish: &Wish) -> Result<(), String> {
+    // The hands restore the pointer and disarm Esc before asking, even for an already approved app.
+    if matches!(wish, Wish::App(_)) {
+      locked(&self.mouse).take();
+    }
     let app = app(wish);
     self.may_use(app).await?;
     if let Wish::MouseAndKeyboard(_) = wish {
@@ -177,10 +178,6 @@ impl Permit {
     match self.computer.mouse.take(self.computer.patience, agent, waits_for).await {
       Ok(held) => {
         *locked(&self.mouse) = Some(held);
-        // The hands say it only once in a call.
-        if self.gave_the_mouse_back.swap(false, Ordering::Relaxed) {
-          self.showing.does(Act::HasTheMouse(true));
-        }
         Ok(())
       }
       Err(why) => {
@@ -210,15 +207,7 @@ impl Permit {
       },
       Wish::MouseAndKeyboard(_) => Need::MouseAndKeyboard { script },
     };
-    self.asks.allow_and_tell(need, || self.gives_the_mouse_back()).await
-  }
-
-  /// A person can take hours to answer, and others could not use it all that time. The hands ask for it again before they do.
-  fn gives_the_mouse_back(&self) {
-    if locked(&self.mouse).take().is_some() {
-      self.gave_the_mouse_back.store(true, Ordering::Relaxed);
-      self.showing.does(Act::HasTheMouse(false));
-    }
+    self.asks.allow(need).await
   }
 
   fn answered(&self, asked: &Asked) -> Option<Result<(), String>> {
