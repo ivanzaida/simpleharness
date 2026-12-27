@@ -6,6 +6,7 @@ use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, Compacted, Question, Reply};
 use simpleharness_link::question::AskedInPage;
 use simpleharness_link::task::Task;
+use simpleharness_link::tools::Became;
 use simpleharness_link::turn::{Ended, take_back};
 
 use crate::story::asked::{Asking, Permit};
@@ -63,6 +64,7 @@ struct Ahead {
   in_page: Option<(u64, AskedInPage)>,
   changes: HashMap<String, Vec<usize>>,
   handed: HashMap<String, Handed>,
+  programs: HashMap<String, Vec<(String, Became)>>,
 }
 
 pub struct Item {
@@ -280,6 +282,9 @@ impl Lane {
     let mut call = Call::new(called, at);
     call.aims = aims;
     call.agent = self.by().map(|by| by.agent.clone()).unwrap_or_default();
+    for (name, became) in self.ahead.programs.remove(&called.id).unwrap_or_default() {
+      call.program(name, became);
+    }
     let place = self.items.len();
     if let Some(permit) = self.ahead.permits.remove(&called.id) {
       self
@@ -335,6 +340,24 @@ impl Lane {
       turn.plan = (!is_no_plan).then_some(Planned { first, last: place });
     }
     goes_on
+  }
+
+  pub fn program(&mut self, call: &str, name: &str, became: Became) {
+    let place = self.last_with(call);
+    match place {
+      Some(place) => {
+        if let Some(own) = self.call_mut(place) {
+          own.program(name.to_owned(), became);
+        }
+        self.touched.insert(place);
+      }
+      None => self
+        .ahead
+        .programs
+        .entry(call.to_owned())
+        .or_default()
+        .push((name.to_owned(), became)),
+    }
   }
 
   pub fn changed(&mut self, number: u64, id: &str, files: &[Edited]) {
