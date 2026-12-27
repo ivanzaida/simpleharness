@@ -52,6 +52,8 @@ const WHITE: u32 = 0xffff_ffff;
 
 #[derive(Default)]
 pub struct Camera {
+  #[cfg(test)]
+  pub(super) pictures: usize,
   gpu: Option<Rc<Gpu>>,
   has_asked: bool,
   rests_until: Option<Instant>,
@@ -149,6 +151,10 @@ impl Camera {
     popups_front_first: &[Handle],
     stop: &Stop,
   ) -> std::result::Result<Scene, NoPicture> {
+    #[cfg(test)]
+    {
+      self.pictures += 1;
+    }
     let at = place_in_sight(window.handle);
     let own = self.shoot(window.handle, stop)?;
     let mut shots = vec![(at, own)];

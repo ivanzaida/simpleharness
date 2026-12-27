@@ -438,7 +438,7 @@ impl Look for Eyes {
         let then = self.then(window, seen)?;
         let now = self.read(window, depth, sought_at(&then, at))?;
         let mut moment = self.moment(&now)?;
-        let aim = self.aim_at_point(&then, &now, at, &mut moment)?;
+        let aim = self.aim_at_point(&then, &now, at, &mut moment);
         (aim, moment)
       }
       Target::Control(_) | Target::Focus => {
@@ -457,7 +457,7 @@ impl Look for Eyes {
           (self.aim_at_focus(&now), now)
         };
         (
-          aim,
+          Ok(aim),
           Moment {
             tiles,
             ..Moment::of(&now)
@@ -466,8 +466,10 @@ impl Look for Eyes {
       }
     };
     self.is_still_wanted()?;
-    self.last_aim = Some((window.handle, self.keep(moment)));
-    Ok(aim)
+    if matches!(aim, Ok(_) | Err(Trouble::LooksDifferent(_))) {
+      self.last_aim = Some((window.handle, self.keep(moment)));
+    }
+    aim
   }
 }
 
@@ -1778,6 +1780,25 @@ mod tests {
     fn aim_at(&mut self, number: u32) -> Result<Aim, Trouble> {
       self.aim(Target::Control(number))
     }
+  }
+
+  #[test]
+  fn look_never_takes_a_second_picture_after_aiming_at_a_point() {
+    if !apart::on_a_desktop_of_its_own("hands::look::tests::look_never_takes_a_second_picture_after_aiming_at_a_point")
+    {
+      return;
+    }
+    let (window, _) = window_with(|_| ());
+    let mut looking = Looking::new(window);
+    let seen = looking.look_with_a_picture();
+    let before = looking.eyes.camera.pictures;
+    looking
+      .aim(Target::Point {
+        seen: seen.mark,
+        at: Point { x: 100, y: 100 },
+      })
+      .unwrap();
+    assert_eq!(looking.eyes.camera.pictures - before, 1);
   }
 
   #[allow(dead_code)]

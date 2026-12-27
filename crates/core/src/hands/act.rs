@@ -147,6 +147,13 @@ impl Went {
   }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum MouseAt {
+  Elsewhere,
+  DragStart,
+  Target,
+}
+
 enum ByMessage {
   Sent,
   NotTaken,
@@ -1102,8 +1109,12 @@ impl Hand {
     self.go_to(start)?;
     self.wait_until_at_rest(look, window, LIGHTS_UP)?;
     let aims = |target| move |hand: &Self, look: &mut dyn Look| hand.aim_to_press_the_mouse(look, window, target);
-    let start = self.aim_also_without_the_mouse(look, window, &aims(from), true)?.point;
-    let end = self.aim_also_without_the_mouse(look, window, &aims(to), false)?.point;
+    let start = self
+      .aim_also_without_the_mouse(look, window, &aims(from), MouseAt::DragStart)?
+      .point;
+    let end = self
+      .aim_also_without_the_mouse(look, window, &aims(to), MouseAt::Elsewhere)?
+      .point;
     if self.desk.pointer() != Some(start) {
       self.go_to(start)?;
     }
@@ -1179,7 +1190,7 @@ impl Hand {
     self.call.input(&window.app)?;
     loop {
       self.come_to_front(look, window)?;
-      let aim = self.aim_also_without_the_mouse(look, window, &aims, false)?;
+      let aim = self.aim_also_without_the_mouse(look, window, &aims, MouseAt::Elsewhere)?;
       if let Some(rest) = self.until_no_double_click(aim.point) {
         self.call.stop.wait(rest)?;
         continue;
@@ -1222,8 +1233,7 @@ impl Hand {
       }
       self.wait_for_highlight(look, window)?;
       // That has taken its time, and by now something else can be there.
-      let now = self.aim_also_without_the_mouse(look, window, aims, true)?;
-      self.mark_aim(look, window)?;
+      let now = self.aim_also_without_the_mouse(look, window, aims, MouseAt::Target)?;
       if self.call.waits_to_be_seen()? {
         return Ok(None);
       }
@@ -1249,9 +1259,14 @@ impl Hand {
     look: &mut dyn Look,
     window: &Window,
     aims: &impl Fn(&Self, &mut dyn Look) -> Result<Aim, Trouble>,
-    is_over_it: bool,
+    mouse: MouseAt,
   ) -> Result<Aim, Trouble> {
-    let with_the_mouse = match aims(self, look).and_then(if_the_mouse_reaches_it) {
+    let aimed = aims(self, look).and_then(if_the_mouse_reaches_it);
+    // Even when we have to verify the colours without the mouse, the reply must differ from the hover.
+    if mouse == MouseAt::Target && matches!(aimed, Ok(_) | Err(Trouble::LooksDifferent(_))) {
+      self.mark_aim(look, window)?;
+    }
+    let with_the_mouse = match aimed {
       Err(why @ (Trouble::Changed | Trouble::LooksDifferent(_) | Trouble::Renumbered(_) | Trouble::Refused(_))) => why,
       aim => return aim,
     };
@@ -1260,7 +1275,7 @@ impl Hand {
     }
     let without = aims(self, look).and_then(if_the_mouse_reaches_it)?;
     match with_the_mouse {
-      _ if !is_over_it => Ok(without),
+      _ if mouse == MouseAt::Elsewhere => Ok(without),
       Trouble::LooksDifferent(_) => Ok(without),
       Trouble::Refused(why) if why != OUT_OF_SIGHT && !why.starts_with(IN_ITS_MIDDLE) => Err(Trouble::Refused(why)),
       _ => Err(refused(COMES_WITH_THE_MOUSE)),

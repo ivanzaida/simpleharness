@@ -59,9 +59,7 @@ fn look_marks_the_picture_it_checked_before_the_canvas_changes() {
     },
     seen: seen.mark,
   };
-  let prints = made::prints();
   stage.aim(&window, target).unwrap();
-  assert_eq!(made::prints() - prints, 1);
   let mark = stage.look.aim_mark(&window).unwrap();
   made::colour(handle, made::GREEN);
   assert!(stage.look.has_changed(&window, mark).unwrap());
