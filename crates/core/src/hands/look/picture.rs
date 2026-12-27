@@ -1,5 +1,6 @@
 use std::ffi::c_void;
-use std::sync::mpsc;
+use std::rc::Rc;
+use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
 use image::imageops::{self, FilterType};
@@ -7,7 +8,7 @@ use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
   Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind,
-  GraphicsCaptureItem,
+  GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -26,7 +27,7 @@ use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowDisplayAffinity, PW_RENDERFULLCONTENT};
-use windows::core::{Error, Interface, Result, factory};
+use windows::core::{Error, IInspectable, Interface, Result, factory};
 
 use super::super::patience::{Free, within};
 use super::super::window::{place_in_sight, place_with_edges};
@@ -51,9 +52,28 @@ const WHITE: u32 = 0xffff_ffff;
 
 #[derive(Default)]
 pub struct Camera {
-  gpu: Option<Gpu>,
+  gpu: Option<Rc<Gpu>>,
   has_asked: bool,
   rests_until: Option<Instant>,
+  watching: Option<Watching>,
+}
+
+struct Watching {
+  gpu: Rc<Gpu>,
+  window: Handle,
+  _item: GraphicsCaptureItem,
+  pool: Direct3D11CaptureFramePool,
+  session: GraphicsCaptureSession,
+  _handler: TypedEventHandler<Direct3D11CaptureFramePool, IInspectable>,
+  arrived: mpsc::Receiver<()>,
+  last: Tiles,
+}
+
+impl Drop for Watching {
+  fn drop(&mut self) {
+    let _ = self.session.Close();
+    let _ = self.pool.Close();
+  }
 }
 
 struct Gpu {
@@ -102,12 +122,65 @@ pub enum NoPicture {
 }
 
 impl Camera {
+  /// Starts watching `window` once, and after that says whether a frame since the last call looks different.
+  /// `None` if it cannot watch, and then something else has to be asked.
+  pub fn watching(&mut self, window: Handle, stop: &Stop) -> std::result::Result<Option<bool>, Trouble> {
+    let same = self.watching.as_ref().is_some_and(|watching| watching.window == window);
+    if !same {
+      self.watching = None;
+      let is_resting = self.rests_until.is_some_and(|until| Instant::now() < until);
+      if is_resting || is_kept(window) || !is_on_the_usual_desktop() || !is_all_on_the_screen(window) {
+        return Ok(None);
+      }
+      let gpu = match &self.gpu {
+        Some(gpu) => gpu.clone(),
+        None => {
+          let Ok(gpu) = Gpu::new() else {
+            return Ok(None);
+          };
+          let gpu = Rc::new(gpu);
+          self.gpu = Some(gpu.clone());
+          gpu
+        }
+      };
+      let Some(watching) = Watching::start(gpu, window, stop)? else {
+        if stop.check().is_ok() {
+          self.rests_until = Some(Instant::now() + REST);
+        }
+        return Ok(None);
+      };
+      self.watching = Some(watching);
+      return Ok(Some(false));
+    }
+    let watching = self.watching.as_mut().expect("it is there");
+    match watching.poll(stop)? {
+      Some(changed) => Ok(Some(changed)),
+      None => {
+        self.watching = None;
+        Ok(None)
+      }
+    }
+  }
+
+  /// The latest tiles of the open watch of `window`, and closes it.
+  pub fn watching_tiles(&mut self, window: Handle, stop: &Stop) -> std::result::Result<Option<Tiles>, Trouble> {
+    let same = self.watching.as_ref().is_some_and(|watching| watching.window == window);
+    if !same {
+      return Ok(None);
+    }
+    let watching = self.watching.as_mut().expect("it is there");
+    let tiles = watching.current(stop)?;
+    self.watching = None;
+    Ok(tiles)
+  }
+
   pub fn take(
     &mut self,
     window: Handle,
     popups_front_first: &[Handle],
     stop: &Stop,
   ) -> std::result::Result<Scene, NoPicture> {
+    self.watching = None;
     let at = place_in_sight(window);
     let own = self.shoot(window, stop)?;
     let mut shots = vec![(at, own)];
@@ -155,7 +228,7 @@ impl Camera {
         let _ = asked.and_then(|asked| asked.join());
       }
       // After an error the graphics card may have been reset, and then this one is of no use any more.
-      let gpu = gpu.take().map_or_else(Gpu::new, Ok);
+      let gpu = gpu.take().map_or_else(|| Gpu::new().map(Rc::new), Ok);
       Free::new(gpu.and_then(|gpu| Ok((gpu.frame(window)?, gpu))))
     });
     let Some(taken) = taken else {
@@ -170,6 +243,14 @@ impl Camera {
     Some(shot)
   }
 }
+
+type Opened = (
+  GraphicsCaptureItem,
+  Direct3D11CaptureFramePool,
+  GraphicsCaptureSession,
+  TypedEventHandler<Direct3D11CaptureFramePool, IInspectable>,
+  mpsc::Receiver<()>,
+);
 
 impl Gpu {
   fn new() -> Result<Self> {
@@ -204,7 +285,7 @@ impl Gpu {
     })
   }
 
-  fn frame(&self, window: Handle) -> Result<Shot> {
+  fn open(&self, window: Handle) -> Result<Opened> {
     let makes: IGraphicsCaptureItemInterop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     // SAFETY: a window that is gone is an error like any other.
     let item: GraphicsCaptureItem = unsafe { makes.CreateForWindow(window.into()) }?;
@@ -215,11 +296,17 @@ impl Gpu {
     let _ = session.SetIsBorderRequired(false);
     let _ = session.SetIsCursorCaptureEnabled(false);
     let (tell, arrived) = mpsc::channel();
-    pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
+    let handler = TypedEventHandler::new(move |_, _| {
       let _ = tell.send(());
       Ok(())
-    }))?;
+    });
+    pool.FrameArrived(&handler)?;
     session.StartCapture()?;
+    Ok((item, pool, session, handler, arrived))
+  }
+
+  fn frame(&self, window: Handle) -> Result<Shot> {
+    let (_item, pool, session, _handler, arrived) = self.open(window)?;
     let is_there = arrived.recv_timeout(FRAME).is_ok();
     let shot = match is_there {
       true => pool.TryGetNextFrame().and_then(|frame| self.read(&frame)),
@@ -261,6 +348,88 @@ impl Gpu {
       self.context.Unmap(&to, 0);
       Ok(Shot { pixels, width, height })
     }
+  }
+}
+
+impl Watching {
+  fn start(gpu: Rc<Gpu>, window: Handle, stop: &Stop) -> std::result::Result<Option<Self>, Trouble> {
+    let Ok((item, pool, session, handler, arrived)) = gpu.open(window) else {
+      return Ok(None);
+    };
+    let deadline = Instant::now() + FRAME;
+    let last = loop {
+      stop.check()?;
+      if let Ok(()) = arrived.try_recv()
+        && let Ok(frame) = pool.TryGetNextFrame()
+        && let Ok(shot) = gpu.read(&frame)
+      {
+        let at = place_in_sight(window);
+        break put_together(at, &[(at, shot)]).tiles();
+      }
+      if Instant::now() >= deadline {
+        return Ok(None);
+      }
+      match arrived.recv_timeout(Duration::from_millis(50)) {
+        Ok(()) => {}
+        Err(mpsc::RecvTimeoutError::Timeout) => {}
+        Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+      }
+    };
+    Ok(Some(Self {
+      gpu,
+      window,
+      _item: item,
+      pool,
+      session,
+      _handler: handler,
+      arrived,
+      last,
+    }))
+  }
+
+  fn latest(&self, stop: &Stop) -> std::result::Result<Option<Option<Tiles>>, Trouble> {
+    stop.check()?;
+    let mut any = false;
+    loop {
+      match self.arrived.try_recv() {
+        Ok(()) => any = true,
+        Err(TryRecvError::Empty) => break,
+        Err(TryRecvError::Disconnected) => return Ok(None),
+      }
+    }
+    if !any {
+      return Ok(Some(None));
+    }
+    let Ok(frame) = self.pool.TryGetNextFrame() else {
+      return Ok(Some(None));
+    };
+    let Ok(shot) = self.gpu.read(&frame) else {
+      return Ok(None);
+    };
+    let at = place_in_sight(self.window);
+    Ok(Some(Some(put_together(at, &[(at, shot)]).tiles())))
+  }
+
+  fn poll(&mut self, stop: &Stop) -> std::result::Result<Option<bool>, Trouble> {
+    let Some(tiles) = self.latest(stop)? else {
+      return Ok(None);
+    };
+    let Some(tiles) = tiles else {
+      return Ok(Some(false));
+    };
+    let changed = self.last.differ(&tiles);
+    self.last = tiles;
+    Ok(Some(changed))
+  }
+
+  fn current(&mut self, stop: &Stop) -> std::result::Result<Option<Tiles>, Trouble> {
+    let Some(tiles) = self.latest(stop)? else {
+      return Ok(None);
+    };
+    if let Some(tiles) = tiles {
+      self.last = tiles;
+    }
+    Ok(Some(self.last.clone()))
   }
 }
 

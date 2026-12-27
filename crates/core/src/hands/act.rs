@@ -315,6 +315,9 @@ impl Hand {
       Action::Drag { from, to } => self.drag(look, window, *from, *to),
     };
     self.shown.rests_once_there();
+    if went.is_ok() && self.before.is_none() {
+      self.before = Some(look.mark(window)?);
+    }
     let has_arrived = went.and_then(|went| self.has_arrived(look, window, went));
     self.shown.rests();
     has_arrived

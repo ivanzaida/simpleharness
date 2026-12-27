@@ -96,7 +96,8 @@ struct Eyes {
   numbers: Numbers,
   who: Who,
   marked: u64,
-  last_at_rest: Option<Moment>,
+  last_rest: Option<(Handle, Rc<Tiles>)>,
+  attached: HashMap<Handle, Vec<Handle>>,
   last_aim: Option<(Handle, Mark)>,
   aimed_now: Option<(Handle, Now)>,
   sees: bool,
@@ -310,11 +311,23 @@ impl Look for Eyes {
 
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble> {
     let _part = timing::start("moved");
-    let now = self.glance(window)?;
-    let now = self.moment(&now)?;
-    let then = self.last_at_rest.take().filter(|then| then.window == now.window);
-    let has_moved = then.as_ref().is_some_and(|then| then.has_changed_to(&now));
-    self.last_at_rest = then.filter(|_| !has_moved).or(Some(now));
+    self.is_still_wanted()?;
+    let handle = window.handle;
+    if !window::is_visible(handle) || !whose::is_of(&window.app, handle) {
+      return Err(Trouble::Closed);
+    }
+    if let Some(changed) = self.camera.watching(handle, &self.asker.stop)? {
+      return Ok(changed);
+    }
+    self.is_still_wanted()?;
+    let attached = self.attached.get(&handle).cloned().unwrap_or_default();
+    let tiles = match self.camera.take(handle, &attached, &self.asker.stop) {
+      Ok(scene) => Rc::new(scene.tiles()),
+      Err(_) => return Ok(false),
+    };
+    let then = self.last_rest.take().filter(|(then, _)| *then == handle);
+    let has_moved = then.as_ref().is_some_and(|(_, then)| then.differ(&tiles));
+    self.last_rest = Some((handle, tiles));
     Ok(has_moved)
   }
 
@@ -418,7 +431,8 @@ impl Eyes {
       numbers: Numbers::default(),
       who: nobody(),
       marked: 0,
-      last_at_rest: None,
+      last_rest: None,
+      attached: HashMap::new(),
       last_aim: None,
       aimed_now: None,
       sees: true,
@@ -522,6 +536,7 @@ impl Eyes {
   fn read(&mut self, window: &Window, depth: Depth, sought: Option<Sought>) -> Result<Now, Trouble> {
     let handle = window.handle;
     self.read.retain(|read, _| window::is_visible(*read));
+    self.attached.retain(|window, _| window::is_visible(*window));
     self.looked_inside.retain(|window, _| window::is_visible(*window));
     self.slow.retain(|slow, _| window::is_visible(*slow));
     self.awake.retain(|awake| window::is_visible(*awake));
@@ -563,6 +578,7 @@ impl Eyes {
     }
     self.is_still_wanted()?;
     let now = self.grow(window, &reading);
+    self.attached.insert(handle, now.attached.clone());
     let Depth::AndInside(control) = depth else {
       return Ok(now);
     };
@@ -827,10 +843,21 @@ impl Eyes {
   }
 
   fn moment(&mut self, now: &Now) -> Result<Moment, Trouble> {
-    let scene = self.scene(now).and_then(Result::ok);
+    let watched = if now.attached.is_empty() {
+      self
+        .camera
+        .watching_tiles(now.window.handle, &self.asker.stop)?
+        .map(Rc::new)
+    } else {
+      None
+    };
+    let tiles = match watched {
+      Some(tiles) => Some(tiles),
+      None => self.scene(now).and_then(Result::ok).map(|scene| Rc::new(scene.tiles())),
+    };
     self.is_still_wanted()?;
     Ok(Moment {
-      tiles: scene.map(|scene| Rc::new(scene.tiles())),
+      tiles,
       ..Moment::of(now)
     })
   }
