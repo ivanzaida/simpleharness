@@ -175,7 +175,7 @@ async fn woken_agent_that_works_is_told_after_its_step() {
   let agent = Script::taking([over, answers("The third as well.")]);
   chat.say(message("Test it."), by("Codex", &agent)).await.unwrap();
   tells(&chat, "Codex", &of_task(1));
-  waits(&chat, "And b.", "Codex").await;
+  super::meanwhile::steers(&chat, "And b.", "Codex").await;
   tells(&chat, "Claude Code", &of_task(2));
   until_untold(&mut shown, &[(1, None), (2, None)]).await;
   played.sends(read("1")).await;
@@ -565,7 +565,11 @@ async fn woken_turn_that_was_stopped_is_told_to_a_new_agent_with_the_pictures_of
     images: vec![image(b"red")],
     ..message("Should it look like this?")
   };
-  assert!(in_time(chat.wait(with_picture, begun_by("Codex"), None)).await.unwrap());
+  assert!(
+    in_time(chat.wait_for_turn(with_picture, begun_by("Codex"), None, true))
+      .await
+      .unwrap()
+  );
   played.sends(read("1")).await;
   played.takes().await;
   let is_said = |entry: &Entry| matches!(entry.what, What::SaidMeanwhile(_));

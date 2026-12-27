@@ -344,7 +344,7 @@ fn later_messages_stand_below_those_that_wait_and_have_no_arrow_while_an_agent_w
   let series_says = format!("{LOG} every weekday at 9:00, next tomorrow");
   has_rows(
     &mut screen,
-    &[&format!("{keep} after this step"), &evening_says, &series_says],
+    &[&format!("{keep} when Claude Code is done"), &evening_says, &series_says],
   );
   for number in [series, evening] {
     assert!(!screen.is_there(&format!("{}-send", row(number))));

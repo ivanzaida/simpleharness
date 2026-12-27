@@ -172,7 +172,7 @@ fn brings_a_planned(clock: &Clock, chat: &OpenChat, planned: u64, pressed: Durat
 pub fn changes_the_last(desk: &Desk, chat: &OpenChat) {
   let last = chat
     .waiting
-    .with_untracked(|waiting| waiting.last().map(|last| last.number));
+    .with_untracked(|waiting| waiting.iter().map(|row| row.number).max());
   if let Some(last) = last {
     changes(desk, chat, last);
   }

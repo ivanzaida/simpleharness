@@ -244,6 +244,7 @@ fn chat_news_arrive_as_they_were_sent() {
   let goes = [
     Goes::Now,
     Goes::AfterStep,
+    Goes::Unread,
     Goes::AfterTurn("Claude Code".into()),
     Goes::NotSent(None),
     Goes::NotSent(Some(refusal)),
@@ -289,6 +290,9 @@ fn chat_news_arrive_as_they_were_sent() {
   });
   let entries = || vec![entry(What::SaidMeanwhile("Look.".into()))];
   let with_list = Next::Waiting {
+    more: false,
+    entered: Vec::new(),
+    takes_messages: true,
     entries: entries(),
     waiting: waiting.collect(),
     untold: untold.collect(),

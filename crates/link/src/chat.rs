@@ -129,7 +129,7 @@ impl TryFrom<Sent> for Message {
 pub struct Waiting {
   /// Never given twice in a chat, and no entry has it either.
   pub number: u64,
-  /// Its beginning, enough for a line. All of it comes with [`Ask::TakeOut`](crate::messages::Ask::TakeOut).
+  /// All of an unread message, otherwise its beginning. All of it comes with [`Ask::TakeOut`](crate::messages::Ask::TakeOut).
   pub words: String,
   pub pictures: Vec<Picture>,
   /// The same as the [`What::Begun`] of the turn that goes on: then it is for the agent that works.
@@ -156,6 +156,7 @@ pub enum Goes {
   Now,
   /// When the calls of the agent that works have their answers. If it makes none any more, it begins the next turn.
   AfterStep,
+  Unread,
   /// When this agent is done, called by the name that the person knows.
   AfterTurn(String),
   /// Never by itself, not even when another turn begins. It has a reason only if its own turn could not begin.
@@ -231,11 +232,44 @@ pub enum Next {
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
+    // A large snapshot only replaces the previous one with its last piece.
+    #[serde(default)]
+    more: bool,
+    // Waiting number and entry number, even when several messages have the same words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    entered: Vec<(u64, u64)>,
+    #[serde(default)]
+    takes_messages: bool,
     #[serde(default)]
     untold: Vec<Untold>,
     #[serde(default)]
     planned: Vec<Planned>,
   },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WaitingParts {
+  entries: Vec<Entry>,
+  waiting: Vec<Waiting>,
+}
+
+impl WaitingParts {
+  pub fn join(&mut self, mut next: Next) -> Option<Next> {
+    if let Next::Waiting {
+      entries, waiting, more, ..
+    } = &mut next
+      && (*more || !self.entries.is_empty() || !self.waiting.is_empty())
+    {
+      self.entries.append(entries);
+      self.waiting.append(waiting);
+      if *more {
+        return None;
+      }
+      *entries = std::mem::take(&mut self.entries);
+      *waiting = std::mem::take(&mut self.waiting);
+    }
+    Some(next)
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

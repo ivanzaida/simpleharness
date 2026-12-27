@@ -113,7 +113,7 @@ impl Chat {
 
   /// `None` if nobody works any more.
   pub async fn wait_for_run(&self, script: Script, message: Message, by: Begun) -> Result<Option<Sent>, ChatError> {
-    let waits = self.shared.wait(message, by, None, Some(script)).await?;
+    let waits = self.shared.wait(message, by, None, Some(script), false).await?;
     Ok(waits.map(Sent::Waits))
   }
 

@@ -9,7 +9,7 @@ use crate::tools::{Image, picture};
 
 /// In the chat a broken one would make every later request fail. If this is given up or dropped, it does not wait for
 /// the picture that is being unpacked.
-pub async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec<Image>, Refusal> {
+pub(super) async fn fit(images: Vec<Image>, given_up: &CancellationToken) -> Result<Vec<Image>, Refusal> {
   let stop = given_up.child_token();
   let _guard = stop.clone().drop_guard();
   let all = images.len();
