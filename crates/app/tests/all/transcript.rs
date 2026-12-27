@@ -2024,6 +2024,22 @@ fn thought_stream_renders_only_the_preview_and_keeps_the_full_text() {
 }
 
 #[test]
+fn thought_leaves_as_much_room_below_it_as_every_other_line() {
+  let stage = with(long(12));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  stage.chat(CSV, |chat| {
+    chat.said("And now?");
+    chat.begins(&scene::codex());
+  });
+  screen.awaits("Thinking");
+  screen.settle();
+  let line = step(&mut screen, "Thinking");
+  let line = screen.bounds(&line);
+  assert_eq!(line.y + line.height, end(&mut screen) - ROW_AND_REST_BELOW);
+}
+
+#[test]
 fn thought_folds_for_one_turn_and_an_explicit_open_survives_the_reply() {
   let mut chat = long(10);
   chat.said("Compare.");
