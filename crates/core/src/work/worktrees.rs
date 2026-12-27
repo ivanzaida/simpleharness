@@ -50,21 +50,24 @@ pub async fn will_have(
 }
 
 impl Work {
-  pub(super) async fn begin_in_worktree(
+  pub(super) async fn begin_chat(
     &self,
     project: &str,
     mode: Option<Mode>,
+    in_worktree: bool,
     from: Option<&str>,
   ) -> Result<ChatId, Refusal> {
     let mode = self.mode_of_new(project, mode)?;
-    kit::is_there(project)?;
-    let worktree = self.parts.worktrees.wanted(project, from).await?;
-    let chat = self.parts.chats.begin_in(project, mode, Some(worktree)).await?;
-    self.remember_choice(project, true).await;
-    Ok(chat.id())
+    let worktree = if in_worktree {
+      kit::is_there(project)?;
+      Some(self.parts.worktrees.wanted(project, from).await?)
+    } else {
+      None
+    };
+    Ok(self.parts.chats.begin_in(project, mode, worktree).await?.id())
   }
 
-  pub(super) fn mode_of_new(&self, project: &str, mode: Option<Mode>) -> Result<Mode, Refusal> {
+  fn mode_of_new(&self, project: &str, mode: Option<Mode>) -> Result<Mode, Refusal> {
     let settings = self.parts.settings.now();
     if settings.project(project).is_none() {
       return Err(refused(told!("project.not_in_settings", folder = project)));

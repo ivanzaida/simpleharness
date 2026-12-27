@@ -25,7 +25,7 @@ use super::reading::Reading;
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
-use crate::chat::answers::{AnswersLine, AnswersLineProps};
+use crate::chat::answers;
 use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
 use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
@@ -98,14 +98,22 @@ pub fn about(says: &Says) -> f32 {
       };
       pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + ROW_BELOW
     }
+    Says::FromScript { text, .. } => ROW + rows(text),
+    Says::Script(_) => ROW,
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
     Says::Text(text) => rows(text),
+    Says::Answers(card) => {
+      let pairs = card
+        .answers
+        .iter()
+        .map(|pair| rows(&pair.question).min(2.0 * ROW) + Space::Xxs.px() + pair.said.as_deref().map_or(ROW, rows));
+      pairs.sum::<f32>() + (card.answers.len() + 1) as f32 * Space::Md.px()
+    }
     Says::ProposedPlan(plan) if plan.begins_open() => ROW + rows(&plan.plan) + 2.0 * Space::Sm.px(),
     Says::Agent { .. }
     | Says::OwnMessage(_)
     | Says::Step(_)
     | Says::Plan(_)
-    | Says::Answers(_)
     | Says::ProposedPlan(_)
     | Says::Unanswered(_)
     | Says::SumsUp { .. }
@@ -290,6 +298,14 @@ impl LineRow {
           .with_children(message)
           .into()
       }
+      Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
+        "script",
+        StepLineProps {
+          chat,
+          helper: None,
+          line: line.clone(),
+        },
+      ),
       Says::OwnMessage(own) => {
         let own = own.clone();
         ctx.mount_keyed::<OwnMessageLine>("own-message", OwnMessageLineProps { chat, key, own })
@@ -322,10 +338,7 @@ impl LineRow {
         let plan = plan.clone();
         ctx.mount_keyed::<PlanLine>("plan", PlanLineProps { chat, key, plan })
       }
-      Says::Answers(answers) => {
-        let answers = answers.clone();
-        ctx.mount_keyed::<AnswersLine>("answers", AnswersLineProps { chat, key, answers })
-      }
+      Says::Answers(replies) => answers::card(key, replies).into(),
       Says::ProposedPlan(plan) => {
         let (plan, on_link) = (plan.clone(), props.on_press.clone());
         let line = PlannedLineProps {

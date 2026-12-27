@@ -760,6 +760,7 @@ fn panes_show_first_what_has_to_be_looked_at() {
     ]
   );
   assert!(is_chosen(&mut screen, &rows[0]));
+  assert!(says(&screen, "proposed-change").contains("New file"));
   let now = shown(&screen).unwrap();
   let lines = Lines { added: 19, removed: 9 };
   assert!(now.cut && now.lines == lines, "{now:?}");

@@ -37,6 +37,7 @@ pub trait Outside: Send + Sync + 'static {
   fn to_front(&self, window: &WindowHandle);
 
   fn open_folder(&self, folder: &str);
+  fn edit_script(&self, file: &str);
 }
 
 const TOP: i32 = 32;
@@ -47,9 +48,7 @@ pub struct System;
 
 impl Outside for System {
   fn show(&self, url: &Url) {
-    if let Err(error) = lurq::app::open_url(url.as_str()) {
-      tracing::warn!("the browser cannot be opened: {error}");
-    }
+    open_page(url, lurq::app::open_url);
   }
 
   fn folder(&self, title: &str, window: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>> {
@@ -104,19 +103,34 @@ impl Outside for System {
   fn open_folder(&self, folder: &str) {
     let folder = folder.to_owned();
     // Explorer can take its time.
-    thread::spawn(move || explore(&folder));
+    thread::spawn(move || shell("explore", &folder));
+  }
+
+  fn edit_script(&self, file: &str) {
+    // The default verb for JavaScript can execute the file.
+    let file = file.to_owned();
+    thread::spawn(move || shell("edit", &file));
   }
 }
 
+fn open_page(url: &Url, open: impl FnOnce(&str) -> Result<(), lurq::app::OpenUrlError> + Send + 'static) {
+  let url = url.clone();
+  thread::spawn(move || {
+    if let Err(error) = open(url.as_str()) {
+      tracing::warn!("the browser cannot be opened: {error}");
+    }
+  });
+}
+
 /// With `open` Windows would start a program that has taken the place of the folder.
-fn explore(folder: &str) {
+fn shell(verb: &str, folder: &str) {
   let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-  let (verb, folder) = (wide("explore"), wide(folder));
+  let (operation, folder) = (wide(verb), wide(folder));
   // SAFETY: both texts end with a zero and live until the call is over, and Windows only reads them.
   let answer = unsafe {
     ShellExecuteW(
       ptr::null_mut(),
-      verb.as_ptr(),
+      operation.as_ptr(),
       folder.as_ptr(),
       ptr::null(),
       ptr::null(),
@@ -124,7 +138,7 @@ fn explore(folder: &str) {
     )
   };
   if answer as usize <= LARGEST_ERROR {
-    tracing::warn!("Explorer cannot open the folder: {}", answer as usize);
+    tracing::warn!("Explorer cannot perform {verb}: {}", answer as usize);
   }
 }
 
@@ -152,4 +166,70 @@ pub fn is_rounded(window: NonZeroIsize) -> bool {
   };
   // Windows 10 rounds no window and does not know what is asked here.
   answer >= 0 && !is_beside_another
+}
+
+#[cfg(test)]
+mod tests {
+  use std::cell::RefCell;
+  use std::sync::mpsc;
+  use std::time::Duration;
+
+  use tracing::{Level, field::Field, span};
+  use url::Url;
+
+  use super::open_page;
+
+  #[test]
+  fn outside_opening_a_page_does_not_wait_for_the_browser() {
+    let url = Url::parse("https://example.com/a?b=c#d").unwrap();
+    let (returned, wait) = mpsc::channel();
+    let (opened, page) = mpsc::channel();
+    let timeout = Duration::from_secs(5);
+    open_page(&url, move |address| {
+      wait.recv_timeout(timeout).unwrap();
+      opened.send(address.to_owned()).unwrap();
+      Ok(())
+    });
+    returned.send(()).unwrap();
+    assert_eq!(page.recv_timeout(timeout).unwrap(), url.as_str());
+  }
+
+  #[test]
+  fn outside_warns_when_the_browser_cannot_be_opened() {
+    struct Log(mpsc::Sender<(Level, String)>);
+
+    impl tracing::Subscriber for Log {
+      fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+      }
+      fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+        span::Id::from_u64(1)
+      }
+      fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+      fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+      fn enter(&self, _: &span::Id) {}
+      fn exit(&self, _: &span::Id) {}
+      fn event(&self, event: &tracing::Event<'_>) {
+        event.record(&mut |field: &Field, value: &dyn std::fmt::Debug| {
+          if field.name() == "message" {
+            self.0.send((*event.metadata().level(), format!("{value:?}"))).unwrap();
+          }
+        });
+      }
+    }
+
+    // The worker logs after the opener returns, so keep its subscriber until the thread ends.
+    thread_local! {
+      static LOG: RefCell<Option<tracing::subscriber::DefaultGuard>> = const { RefCell::new(None) };
+    }
+    let (send, log) = mpsc::channel();
+    let url = Url::parse("https://example.com/").unwrap();
+    open_page(&url, move |_| {
+      LOG.set(Some(tracing::subscriber::set_default(Log(send))));
+      Err(lurq::app::OpenUrlError::Failed("no browser installed".to_owned()))
+    });
+    let (level, message) = log.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(level, Level::WARN);
+    assert_eq!(message, "the browser cannot be opened: no browser installed");
+  }
 }

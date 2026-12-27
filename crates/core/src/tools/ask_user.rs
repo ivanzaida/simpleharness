@@ -56,7 +56,8 @@ impl Tool for AskUser {
         "Asks the user one to {MOST_QUESTIONS} questions and waits for the answers, however long that takes. Use it when \
          the answer changes what you do and you cannot find it out yourself: a choice that is theirs, or a request that \
          can be meant in two ways. Do not use it to ask whether you may go on or run something: calls that need \
-         permission ask by themselves. Give a question two to {MOST_OPTIONS} options, the one you recommend first, or none \
+         permission ask by themselves. Ask each question in one short sentence. Put any context the user needs in \
+         your preceding message or in an option's description. Give a question two to {MOST_OPTIONS} options, the one you recommend first, or none \
          if only the user can say it. They can always write an answer of their own, so add no option for that."
       ),
       parameters: json!({
@@ -72,7 +73,7 @@ impl Tool for AskUser {
                 "question": {
                   "type": "string",
                   "description": format!(
-                    "The whole question, in at most {LONGEST_QUESTION} characters. The user may not have read what you did."
+                    "One short sentence, at most {LONGEST_QUESTION} characters."
                   ),
                 },
                 "options": {

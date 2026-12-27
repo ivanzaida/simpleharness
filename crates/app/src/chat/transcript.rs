@@ -3,6 +3,7 @@ mod goes_on;
 mod lines;
 pub mod reading;
 mod row;
+mod script;
 mod under;
 mod yours;
 

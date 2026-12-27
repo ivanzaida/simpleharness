@@ -1287,3 +1287,29 @@ fn waiting_messages_are_named_for_a_screen_reader() {
     ]
   );
 }
+
+#[test]
+fn waiting_messages_from_scripts_name_the_command_and_its_origin() {
+  use simpleharness_link::commands::Whose;
+  use simpleharness_link::scripts::Script;
+  use std::sync::Arc;
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  for (whose, name) in [
+    (Whose::Project, "/tidy from ferry-times"),
+    (Whose::Person, "Your own /tidy"),
+  ] {
+    shown(&screen).waiting.update(|queue| {
+      let message = &mut Arc::make_mut(queue)[1];
+      Arc::make_mut(message).script = Some(Script {
+        run: 10,
+        name: "tidy".into(),
+        whose,
+      });
+    });
+    let rows = rows(&mut screen);
+    assert!(rows[0].1.contains(KEEP) && !rows[0].1.contains("/tidy"));
+    assert!(rows[1].1.contains(name) && rows[1].1.contains(REVIEW), "{rows:?}");
+  }
+}
