@@ -16,7 +16,10 @@ const TRIES: usize = 3;
 
 /// Without them a picture that comes back into view would move all that stands below it.
 #[derive(Clone, Default)]
-pub struct Bytes(Arc<Mutex<VecDeque<(String, Image, Option<String>)>>>);
+pub struct Bytes(Arc<Mutex<VecDeque<Kept>>>);
+
+/// Its name, and the folder of a file.
+type Kept = (String, Image, Option<String>);
 
 impl Bytes {
   pub fn of(&self, name: &str) -> Option<Image> {
@@ -45,7 +48,7 @@ impl Bytes {
     }
   }
 
-  fn lock(&self) -> MutexGuard<'_, VecDeque<(String, Image, Option<String>)>> {
+  fn lock(&self) -> MutexGuard<'_, VecDeque<Kept>> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }

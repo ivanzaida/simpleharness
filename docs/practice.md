@@ -33,7 +33,7 @@ The first word of a message says what the agent does, in every chat and with eve
 
 | Word | What there is to see |
 |---|---|
-| `read` | lists, searches and reads files, and a picture |
+| `read` | lists, searches and reads files, and a picture, which it shows in its reply |
 | `edit` | the first time it repairs `src/import/csv.rs` and writes `tests/csv_rows.rs`; after that, and in any other project, it changes `practice.md` |
 | `commit` | changes `practice.md`, and asks for a command that commits all that is changed with git: in a chat with a worktree it is on the branch of that |
 | `project` | changes `practice.md` in the project's own folder; from a worktree it asks for that |

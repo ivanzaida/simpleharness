@@ -571,6 +571,36 @@ mod tests {
     assert_eq!(local(&workspace, one.to_str().unwrap()), ResultOf::Large);
   }
   #[test]
+  fn reply_picture_follows_a_link_only_within_the_workspace() {
+    let (root, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let link = |link: &str, target: &Path| {
+      let link = root.path().join(link);
+      #[cfg(unix)]
+      std::os::unix::fs::symlink(target, link).unwrap();
+      #[cfg(windows)]
+      {
+        let mut make = std::process::Command::new("cmd");
+        make.args(["/c", "mklink", "/J"]).args([&*link, target]);
+        assert!(make.output().unwrap().status.success());
+      }
+    };
+    let picture = include_bytes!("../../../../designs/icon/16.png");
+    let (inside, keys) = (root.path().join("inside"), root.path().join(".ssh"));
+    for folder in [&*inside, &*keys, outside.path()] {
+      std::fs::create_dir_all(folder).unwrap();
+      std::fs::write(folder.join("a.png"), picture).unwrap();
+    }
+    link("near", &inside);
+    link("far", outside.path());
+    link("hidden", &keys);
+    let workspace = Workspace::open(root.path(), &[], None).unwrap();
+    assert!(matches!(local(&workspace, "near/a.png"), ResultOf::Local { .. }));
+    for path in ["far/a.png", "far/none.png", "hidden/a.png"] {
+      assert_eq!(local(&workspace, path), ResultOf::Link, "{path}");
+    }
+  }
+
+  #[test]
   fn reply_picture_sensitive_addresses_always_wait() {
     for raw in [
       "https://a:b@example.com/a",
@@ -579,6 +609,13 @@ mod tests {
       &format!("https://example.com/{}", "x".repeat(501)),
     ] {
       assert!(sensitive(raw, &Url::parse(raw).unwrap()));
+    }
+    for raw in [
+      "https://example.com/monkey.png?keyboard=1",
+      "https://example.com/sk-1.png",
+      "https://example.com/turkey/token.png",
+    ] {
+      assert!(!sensitive(raw, &Url::parse(raw).unwrap()), "{raw}");
     }
   }
   struct TestNet(SocketAddr);

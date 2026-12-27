@@ -13,11 +13,12 @@ use lurq::layout::quad::{Quad, QuadContent};
 use lurq::layout::render_list::{GlyphCmd, RectCmd};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::messages::ReplyPicture;
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::{quiet, scroll, tip};
 use simpleharness_ui::message_box::agent_picker;
-use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::reply::{Pressed, Reply, ReplyPictures};
 use simpleharness_ui::rows::cut;
 use simpleharness_ui::sent::{Sent, sent};
 use simpleharness_ui::step::{State, Word, step};
@@ -1661,7 +1662,6 @@ fn replies_have_a_sign_behind_each_address_that_opens_elsewhere() {
 
 #[test]
 fn reply_picture_only_asks_for_those_in_view() {
-  use simpleharness_ui::reply::ReplyPictures;
   for theme in [Theme::Dark, Theme::Light] {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let seen = calls.clone();
@@ -1692,4 +1692,130 @@ fn reply_picture_only_asks_for_those_in_view() {
     assert!(got.contains(&"0.png".into()));
     assert!(!got.contains(&"199.png".into()));
   }
+}
+
+/// Those whose address begins with `web/` wait for a press, and one that is named for a state gets that.
+fn with_pictures(size: (u32, u32), text: Signal<(String, bool)>) -> (Screen, Arc<Mutex<Vec<String>>>) {
+  let loaded: Arc<Mutex<Vec<String>>> = Arc::default();
+  let seen = loaded.clone();
+  let got = |address: &str, show: bool| match address {
+    "missing.png" => ReplyPicture::Missing,
+    "large.png" => ReplyPicture::Large,
+    "../far.png" => ReplyPicture::Link,
+    address if address.starts_with("web/") && !show => ReplyPicture::Ask(address.into()),
+    _ => ReplyPicture::Loaded(Image {
+      media_type: "image/png".into(),
+      bytes: include_bytes!("../../../../designs/pictures/timetable-page-after.png")
+        .as_slice()
+        .into(),
+    }),
+  };
+  let screen = Screen::of(size, move |ctx| {
+    let seen = seen.clone();
+    ctx.provide(ReplyPictures {
+      known: Arc::new(|_| None),
+      load: Arc::new(move |address, show, response| {
+        response.set(Some(got(&address, show)));
+        seen.lock().unwrap().push(address);
+        Box::new(())
+      }),
+      open: Arc::new(|_, _, _| {}),
+      link: Arc::new(|_| {}),
+    });
+    let (text, grows) = text.get();
+    Reply {
+      id: "reply".into(),
+      text: text.into(),
+      grows,
+      on_press: Arc::new(|_| {}),
+    }
+    .into()
+  });
+  (screen, loaded)
+}
+
+fn shows(text: &str) -> (Screen, String) {
+  let (mut screen, _) = with_pictures(SIZE, Signal::new((text.to_owned(), false)));
+  screen.settle();
+  let texts = screen.text("reply").split_whitespace().collect::<Vec<_>>().join(" ");
+  (screen, texts)
+}
+
+#[test]
+fn replies_show_a_picture_in_its_place_and_name_it_once() {
+  for (text, texts) in [
+    ("Before.\n\n![Desert](a.png)\n\nAfter.", "Before. Desert After."),
+    ("Desert\n![Desert](a.png)\nOcean\n![Ocean](b.png)", "Desert Ocean"),
+    ("**Desert:**\n\n![Desert](a.png)", "Desert:"),
+    ("- ![Desert](a.png)\n- ![Ocean](b.png)", "Desert Ocean"),
+    (
+      "- Desert ![Desert](a.png)\n- Ocean ![Ocean](b.png)",
+      "Desert Ocean Desert Ocean",
+    ),
+    (
+      "As ![the map](a.png) shows, it is far.",
+      "As the map shows, it is far. the map",
+    ),
+    ("Look  \n![Desert](a.png)\\\nhere", "Look Desert here"),
+    ("**Look\n![Desert](a.png)\nhere**", "Look Desert here Desert"),
+    ("![][map]\n\n[map]: a.png", "Picture"),
+    ("`![Desert](a.png)`", "![Desert](a.png)"),
+    ("    ![Desert](a.png)", "Code ![Desert](a.png)"),
+  ] {
+    let (_, shown) = shows(text);
+    let marks = ["•", "◦", "-"];
+    let shown: Vec<_> = shown.split(' ').filter(|word| !marks.contains(word)).collect();
+    assert_eq!(shown.join(" "), texts, "of {text:?}");
+  }
+  let (mut screen, _) =
+    shows("One\n![Desert](a.png)\nTwo\n\n![Ocean](b.png)\n![Hill](c.png)\n\n![Lake](d.png) ![Moor](e.png)");
+  let mut at = |number: usize| screen.bounds(&format!("reply-picture-{number}"));
+  let [desert, ocean, hill, lake, moor] = [1, 2, 3, 4, 5].map(&mut at);
+  assert!(desert.y < ocean.y);
+  assert_eq!((hill.y, lake.y), (ocean.y, ocean.y));
+  assert!(moor.y > lake.y && moor.x == ocean.x);
+}
+
+#[test]
+fn replies_say_why_a_picture_is_not_shown() {
+  let (mut screen, texts) = shows("![A](missing.png) ![B](large.png) ![C](../far.png) ![D](web/d.png)");
+  for says in [
+    "missing.png",
+    "File not found",
+    "large.png",
+    "Picture too large",
+    "../far.png",
+    "web/d.png",
+  ] {
+    assert!(texts.contains(says), "{says} in {texts}");
+  }
+  assert_eq!(
+    screen.said("reply-picture-4-show", "a11y_name").as_deref(),
+    Some("Show D")
+  );
+  screen.click("reply-picture-4-show");
+  screen.settle();
+  assert_eq!(screen.said("reply-picture-4", "a11y_role").as_deref(), Some("button"));
+  assert_eq!(screen.said("reply-picture-4", "a11y_name").as_deref(), Some("D"));
+}
+
+#[test]
+fn replies_do_not_move_a_picture_or_load_it_again_while_more_comes() {
+  let whole =
+    "Desert\n![Desert](a.png)\n![Ocean](b.png)\n\nThat is all, and it is **far** from here.\n\n![Hill](c.png)";
+  let text = Signal::new((String::new(), true));
+  let (mut screen, loaded) = with_pictures((370, 900), text.clone());
+  let mut first = None;
+  for end in 1..=whole.len() {
+    text.set((whole[..end].to_owned(), end < whole.len()));
+    screen.settle();
+    let shown = screen.text("reply");
+    assert!(!shown.contains("](") && !shown.contains(".png"), "{shown}");
+    if end >= whole.find("\n![Ocean").unwrap() {
+      let at = screen.bounds("reply-picture-1");
+      let at = (at.x, at.y, at.width, at.height);
+      assert_eq!(*first.get_or_insert(at), at, "after {:?}", &whole[..end]);
+    }
+  }
+  assert_eq!(*loaded.lock().unwrap(), ["a.png", "b.png", "c.png"]);
 }
