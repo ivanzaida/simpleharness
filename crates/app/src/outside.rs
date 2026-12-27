@@ -47,9 +47,7 @@ pub struct System;
 
 impl Outside for System {
   fn show(&self, url: &Url) {
-    if let Err(error) = lurq::app::open_url(url.as_str()) {
-      tracing::warn!("the browser cannot be opened: {error}");
-    }
+    open_page(url, lurq::app::open_url);
   }
 
   fn folder(&self, title: &str, window: &WindowHandle) -> BoxFuture<'static, Option<PathBuf>> {
@@ -108,6 +106,15 @@ impl Outside for System {
   }
 }
 
+fn open_page(url: &Url, open: impl FnOnce(&str) -> Result<(), lurq::app::OpenUrlError> + Send + 'static) {
+  let url = url.clone();
+  thread::spawn(move || {
+    if let Err(error) = open(url.as_str()) {
+      tracing::warn!("the browser cannot be opened: {error}");
+    }
+  });
+}
+
 /// With `open` Windows would start a program that has taken the place of the folder.
 fn explore(folder: &str) {
   let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
@@ -152,4 +159,67 @@ pub fn is_rounded(window: NonZeroIsize) -> bool {
   };
   // Windows 10 rounds no window and does not know what is asked here.
   answer >= 0 && !is_beside_another
+}
+
+#[test]
+fn outside_opening_a_page_does_not_wait_for_the_browser() {
+  use std::sync::mpsc;
+  use std::time::Duration;
+
+  let url = Url::parse("https://example.com/a?b=c#d").unwrap();
+  let (returned, wait) = mpsc::channel();
+  let (opened, page) = mpsc::channel();
+  let timeout = Duration::from_secs(5);
+  open_page(&url, move |address| {
+    wait.recv_timeout(timeout).unwrap();
+    opened.send(address.to_owned()).unwrap();
+    Ok(())
+  });
+  returned.send(()).unwrap();
+  assert_eq!(page.recv_timeout(timeout).unwrap(), url.as_str());
+}
+
+#[test]
+fn outside_warns_when_the_browser_cannot_be_opened() {
+  use std::cell::RefCell;
+  use std::sync::mpsc;
+  use std::time::Duration;
+
+  use tracing::{Level, field::Field, span};
+
+  struct Log(mpsc::Sender<(Level, String)>);
+
+  impl tracing::Subscriber for Log {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+      true
+    }
+    fn new_span(&self, _: &span::Attributes<'_>) -> span::Id {
+      span::Id::from_u64(1)
+    }
+    fn record(&self, _: &span::Id, _: &span::Record<'_>) {}
+    fn record_follows_from(&self, _: &span::Id, _: &span::Id) {}
+    fn enter(&self, _: &span::Id) {}
+    fn exit(&self, _: &span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+      event.record(&mut |field: &Field, value: &dyn std::fmt::Debug| {
+        if field.name() == "message" {
+          self.0.send((*event.metadata().level(), format!("{value:?}"))).unwrap();
+        }
+      });
+    }
+  }
+
+  // The worker logs after the opener returns, so keep its subscriber until the thread ends.
+  thread_local! {
+    static LOG: RefCell<Option<tracing::subscriber::DefaultGuard>> = const { RefCell::new(None) };
+  }
+  let (send, log) = mpsc::channel();
+  let url = Url::parse("https://example.com/").unwrap();
+  open_page(&url, move |_| {
+    LOG.set(Some(tracing::subscriber::set_default(Log(send))));
+    Err(lurq::app::OpenUrlError::Failed("no browser installed".to_owned()))
+  });
+  let (level, message) = log.recv_timeout(Duration::from_secs(5)).unwrap();
+  assert_eq!(level, Level::WARN);
+  assert_eq!(message, "the browser cannot be opened: no browser installed");
 }
