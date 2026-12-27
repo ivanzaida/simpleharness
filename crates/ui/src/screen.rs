@@ -593,12 +593,15 @@ impl Screen {
   #[track_caller]
   pub fn tap_with_finger(&mut self, id: &str) {
     let (x, y) = self.bounds(id).center();
+    self.tap_at(x, y);
+  }
+
+  pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
     for phase in [TouchPhase::Start, TouchPhase::End] {
-      self.tree.touch_event(1, phase, x, y, None);
+      self.tree.finger(1, phase, x, y, None);
     }
-    self.tree.touch_tap(x, y, Duration::ZERO);
     self.turn();
   }
 

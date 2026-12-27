@@ -288,6 +288,7 @@ fn worktree_menu_is_walked_with_the_arrows() {
   screen.key("Tab");
   assert_eq!(screen.focus().as_deref(), Some("branch"));
   screen.wait(TO_SEE_IT);
+  assert!(screen.shows("from main at 326f4f7"));
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("branch-changes"));

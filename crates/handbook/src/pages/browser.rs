@@ -185,6 +185,7 @@ impl Component for TabsToTry {
 
 fn row(address: &str) -> AddressRow {
   AddressRow {
+    field: ElementRef::new(),
     address: address.into(),
     can_go_back: true,
     can_go_forward: false,
@@ -194,7 +195,6 @@ fn row(address: &str) -> AddressRow {
     zoom_percent: None,
     can_be_closed: false,
     asks_for_focus: 0,
-    end: ElementRef::new(),
     on_press: Arc::new(|_| {}),
   }
 }

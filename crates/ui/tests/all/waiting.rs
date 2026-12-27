@@ -8,6 +8,7 @@ use simpleharness_link::later::{End, Every, Times};
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::reply::{self, Pressed};
 use simpleharness_ui::screen::time;
 use simpleharness_ui::theme::Shade;
 use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Press, Waiting};
@@ -44,6 +45,7 @@ fn after_claude() -> Goes {
 struct List {
   messages: Signal<Vec<Message>>,
   pressed: Arc<Mutex<Vec<(u64, Press)>>>,
+  links: Arc<Mutex<Vec<Pressed>>>,
   is_removed_at_once: bool,
 }
 
@@ -52,6 +54,7 @@ impl List {
     Self {
       messages: Signal::new(messages),
       pressed: Arc::default(),
+      links: Arc::default(),
       is_removed_at_once: false,
     }
   }
@@ -67,11 +70,14 @@ impl List {
 
   fn drawn(&self) -> impl Fn() -> Element + Send + Sync + 'static {
     let (messages, on_press) = (self.messages.clone(), self.on_press());
+    let links = self.links.clone();
+    let on_link: reply::OnPress = Arc::new(move |link| links.lock().unwrap().push(link));
     move || {
       let waiting = Waiting {
         id: "waiting".into(),
         messages: messages.get().into(),
         on_press: on_press.clone(),
+        on_link: on_link.clone(),
       };
       let below = Row::new().child(quiet("Below").id("below").on_click(|_| {}));
       Column::new().child(Element::from(waiting)).child(below).into()
@@ -246,6 +252,63 @@ fn planned(next: &str, every: Option<Every>, end: Option<End>) -> Goes {
     end,
   };
   Goes::Planned { times }
+}
+
+#[test]
+fn waiting_and_planned_messages_end_file_quotes_at_line_breaks() {
+  let page = "https://example.org/";
+  let text = format!("var s = @\"first line\n{page}\";\r\n  \r\n @\"notes https://example.org/other\"");
+  let list = List::of(vec![
+    message(1, CLAUDE, &text, Goes::AfterStep),
+    message(2, CODEX, &text, planned("2026-03-12 18:30", None, None)),
+  ]);
+  let mut screen = list.screen(WIDTH);
+  for id in ["waiting-1", "waiting-2"] {
+    let link = format!("{id}-page-0");
+    assert_eq!(screen.label(&link), page);
+    assert!(!screen.is_there(&format!("{id}-page-1")));
+    screen.click(&link);
+  }
+  let pressed = Pressed::Page(page.parse().unwrap());
+  assert_eq!(*list.links.lock().unwrap(), [pressed.clone(), pressed]);
+}
+
+#[test]
+fn waiting_and_planned_messages_keep_their_addresses() {
+  let list = List::of(vec![
+    message(
+      1,
+      CLAUDE,
+      "See https://example.org/(@src/a.rs). @src/b.rs",
+      Goes::AfterStep,
+    ),
+    message(
+      2,
+      CODEX,
+      "http://localhost:3000",
+      planned("2026-03-12 18:30", None, None),
+    ),
+  ]);
+  let mut screen = list.screen(WIDTH);
+  let page = "https://example.org/(@src/a.rs)";
+  assert_eq!(screen.label("waiting-1-page-0"), page);
+  assert_eq!(screen.label("waiting-2-page-0"), "http://localhost:3000");
+  screen.click("waiting-1-page-0");
+  screen.click("waiting-1-page-0-beside");
+  screen.click("waiting-2-page-0");
+  assert_eq!(
+    *list.links.lock().unwrap(),
+    [
+      Pressed::Page(page.parse().unwrap()),
+      Pressed::PageBeside(page.parse().unwrap()),
+      Pressed::Page("http://localhost:3000/".parse().unwrap()),
+    ]
+  );
+  assert!(list.pressed.lock().unwrap().is_empty());
+  assert!(!screen.is_there("waiting-2-page-0-beside"));
+  let mut screen = list.screen(320);
+  screen.picture("waiting-addresses");
+  assert_eq!(screen.sticks_out_of("waiting"), [""; 0]);
 }
 
 #[test]

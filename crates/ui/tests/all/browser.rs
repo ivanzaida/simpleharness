@@ -53,6 +53,7 @@ fn tab(number: u64, name: &str) -> Tab {
 
 fn row(address: &str, on_press: &Arc<dyn Fn(Press) + Send + Sync>) -> AddressRow {
   AddressRow {
+    field: ElementRef::new(),
     address: address.into(),
     can_go_back: true,
     can_go_forward: false,
@@ -62,7 +63,6 @@ fn row(address: &str, on_press: &Arc<dyn Fn(Press) + Send + Sync>) -> AddressRow
     zoom_percent: None,
     can_be_closed: false,
     asks_for_focus: 0,
-    end: ElementRef::new(),
     on_press: on_press.clone(),
   }
 }
@@ -172,6 +172,24 @@ fn browser_shows_the_whole_address_to_whoever_is_in_it() {
     screen.key(key);
     assert_eq!(screen.focus().as_deref(), Some("browser-address"), "{key}");
   }
+}
+
+#[test]
+fn browser_can_select_part_of_the_address_as_its_tip_goes() {
+  let (_, on_press) = hears();
+  let now = Signal::new(row(OFFICE, &on_press));
+  let mut screen = shows(PANE, &now);
+  let field = screen.bounds("browser-address");
+  screen.hold_down("browser-address");
+  let (_, y) = field.center();
+  screen.hover_at(field.x + 10.0, y);
+  screen.let_go_at(field.x + 10.0, y);
+  screen.write("!");
+  let written = screen.value("browser-address");
+  assert!(
+    written.starts_with('!') && written.len() > 1 && written.len() < OFFICE.len(),
+    "{written}"
+  );
 }
 
 #[test]

@@ -67,12 +67,6 @@ pub trait Page: Send + Sync {
 
   fn has_the_keyboard(&self, has: bool);
 
-  /// Where it has no more stops, `leaves` is called, on any thread.
-  fn tab(&self, is_back: bool, leaves: Box<dyn FnOnce() + Send>);
-
-  /// Where nothing in it has the focus yet, it goes to the first stop, or from behind to the last one.
-  fn is_come_to_by_tab(&self, is_back: bool);
-
   /// Many a page keeps what is typed in a field as if it had always stood there.
   fn hears_typing(&self);
 

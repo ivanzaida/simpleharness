@@ -7,7 +7,7 @@ use std::sync::Arc;
 use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use simpleharness_link::visible::written_out;
 
-use super::leads::{Address, sign_behind};
+use super::leads::{addresses, sign_behind};
 use super::meant::meant;
 
 /// Each round reads what the one before has written. No agent writes so many tags into each other.
@@ -173,6 +173,7 @@ impl<'a> Round<'a> {
     let mut lines: Vec<Range<usize>> = Vec::new();
     let mut links: Vec<(LinkType, String)> = Vec::new();
     let mut read_until = 0;
+    let mut scanned = 0;
     for (event, range) in parser.into_offset_iter() {
       let is_start = matches!(event, Event::Start(_));
       let words_end = mem::replace(&mut read_until, if is_start { range.start } else { range.end });
@@ -245,7 +246,11 @@ impl<'a> Round<'a> {
         Event::Text(_) => {
           if links.is_empty() {
             let most = ends_of_open_tags.last().copied().unwrap_or(source.len());
-            self.addresses(range.clone(), most);
+            // An address can extend beyond the Markdown text event that started it.
+            scanned = scanned.max(self.edits.done);
+            for (at, plain, _) in addresses(source, range.clone(), &mut scanned, most, true) {
+              self.edits.put(at, format!("<{plain}>"));
+            }
           }
           if !links.last().is_some_and(|(link, _)| is_address(*link)) {
             self.dollars(range);
@@ -336,29 +341,6 @@ impl<'a> Round<'a> {
     }
     if source[..block.end].ends_with('\n') && block.end < source.len() {
       self.edits.put(block.end..block.end, empty);
-    }
-  }
-
-  fn addresses(&mut self, text: Range<usize>, most: usize) {
-    let source = self.source;
-    let mut from = text.start.max(self.edits.done);
-    while let Some(at) = source
-      .get(from..text.end)
-      .and_then(|rest| rest.find("://"))
-      .map(|at| from + at)
-    {
-      from = at + 3;
-      let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
-      let begin = at - scheme;
-      // Chinese and Japanese put no space before an address.
-      if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
-        continue;
-      }
-      // What looks like Markdown in an address has parted the text of it.
-      if let Some(Address { plain, bytes_written }) = Address::at_start(&source[begin..most]) {
-        from = begin + bytes_written;
-        self.edits.put(begin..from, format!("<{plain}>"));
-      }
     }
   }
 

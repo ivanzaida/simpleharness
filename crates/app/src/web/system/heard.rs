@@ -68,7 +68,6 @@ impl Heard {
     self.is_where_it_was();
   }
 
-  /// lurq_browser draws nothing of its own over a page that it does not draw.
   pub fn is_stuck(&self, is_stuck: bool) {
     let now = self.stands.get_untracked();
     match (is_stuck, now) {

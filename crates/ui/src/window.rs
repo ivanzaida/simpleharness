@@ -15,7 +15,6 @@ use simpleharness_link::settings::Theme;
 use crate::clock::Clock;
 use crate::dialogs::{Dialog, Dialogs, Host, Opened};
 use crate::keys::Keys;
-use crate::signals::set;
 use crate::theme::{self, Shade, height};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -41,7 +40,6 @@ impl<D: Dialog> Around<D> {
     ctx.provide(self.clock.clone());
     ctx.provide(self.keys.clone());
     ctx.provide(self.dialogs.clone());
-    ctx.provide(IsMaximized(Signal::new(false)));
     ctx.provide(window);
   }
 
@@ -90,22 +88,11 @@ pub fn chrome(title_bar: ChromeTitleBar) -> WindowChrome {
   WindowChrome::new().title_bar(title_bar).border(line)
 }
 
-/// A render that asked the window for it would come with each step in which that is moved.
-#[derive(Clone)]
-struct IsMaximized(Signal<bool>);
-
-impl IsMaximized {
-  fn of(ctx: &mut Ctx) -> Self {
-    ctx.use_context().expect("`Around::provide` has provided it")
-  }
-}
-
 struct Holds<D> {
   dialogs: Dialogs<D>,
   keys: Keys,
   bar: ElementRef,
-  window: WindowHandle,
-  is_maximized: IsMaximized,
+  leave_field: Signal<bool>,
 }
 
 impl<D: Dialog> Component for Holds<D> {
@@ -116,8 +103,7 @@ impl<D: Dialog> Component for Holds<D> {
       dialogs: Dialogs::of(ctx),
       keys: Keys::of(ctx),
       bar: ElementRef::new(),
-      window: ctx.use_context().expect("`Around::provide` has provided it"),
-      is_maximized: IsMaximized::of(ctx),
+      leave_field: ctx.signal(false),
     }
   }
 
@@ -128,7 +114,10 @@ impl<D: Dialog> Component for Holds<D> {
       false => HitTestBehavior::Auto,
     };
     let (dialogs, keys, bar) = (self.dialogs.clone(), self.keys.clone(), self.bar.clone());
-    let (window, IsMaximized(is_maximized)) = (self.window.clone(), self.is_maximized.clone());
+    if self.leave_field.get() {
+      ctx.blur();
+    }
+    let (leave, left) = (self.leave_field.clone(), self.leave_field.clone());
     // As high as the bar, or a press at its edge would go by.
     Row::new()
       .width(ALL)
@@ -136,25 +125,16 @@ impl<D: Dialog> Component for Holds<D> {
       .align_items(Alignment::Center)
       .ref_element(self.bar.clone())
       .hit_test(hears)
-      .on_mouse_down(move |event: MouseEvent| {
+      .on_blur(move || crate::signals::set(&left, false))
+      .on_mouse_down_passive(move |event: MouseEvent| {
         keys.pressed(&event, &[]);
         if event.button != MouseButton::Middle {
           dialogs.close_topmost();
         }
-        if event.button != MouseButton::Left {
-          return;
+        // Chrome keeps the focus while dragging. A press beside the title being edited ends that edit.
+        if event.button == MouseButton::Left && bar.focus_visible_within_signal().get_untracked() {
+          leave.set(true);
         }
-        // A field on the page keeps the focus: who drags the window while writing there writes on. Once a mouse is pressed,
-        // only a field still shows that it has it.
-        if !bar.focus_visible_within_signal().get_untracked() {
-          event.prevent_default();
-        }
-        // lurq's bar would do this only for a press that nobody in it hears.
-        match event.click_count % 2 {
-          0 => window.set_maximized(!is_maximized.get_untracked()),
-          _ => window.start_drag(),
-        }
-        event.stop_propagation();
       })
       .with_children(ctx.children().to_vec())
   }
@@ -228,23 +208,18 @@ impl<D: Dialog> Component for Dimmed<D> {
 /// By itself, because it renders with whatever happens to the window.
 struct Front {
   keys: Keys,
-  is_maximized: IsMaximized,
 }
 
 impl Component for Front {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    Self {
-      keys: Keys::of(ctx),
-      is_maximized: IsMaximized::of(ctx),
-    }
+    Self { keys: Keys::of(ctx) }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let window = ctx.window().info();
     self.keys.window_is_in_front(window.is_focused);
-    set(&self.is_maximized.0, window.is_maximized);
     Column::new()
   }
 }
