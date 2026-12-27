@@ -2031,6 +2031,10 @@ fn thought_folds_for_one_turn_and_an_explicit_open_survives_the_reply() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
   screen.awaits("Thinking");
+  screen.settle();
+  let line = step(&mut screen, "Thinking");
+  let line = screen.bounds(&line);
+  assert_eq!(line.y + line.height, end(&mut screen) - ROW_AND_REST_BELOW);
   stage.chat(CSV, |chat| {
     chat.step(Step::Thought("First clue".into()));
   });
