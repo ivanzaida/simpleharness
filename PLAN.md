@@ -931,6 +931,16 @@ and its helpers is on the page `Worktrees and Helpers`.
 - In the chat it is a step of the agent, with the steps of the command below it. A command that an agent has called gives no orders to an
   agent: `chat.send`, `chat.fill` and `chats.open` are not there then. Commands do not call each other in a circle.
 
+**A goal**, moved into the first version by the user on 2026-12-28. It is drawn before it is built.
+
+- `/goal` with a condition, such as "all tests pass", has an agent work on, turn after turn, until it holds. The runner leads the loop, so it
+  is the same for every agent, and goes on with the window closed.
+- Whether it holds is told by a command that the person names, such as `cargo test`, by its exit code. Without one a model judges by what
+  stands in the chat, and the chat says that it was only judged.
+- It ends by itself: reached, no more turns or time, an account at its limit, an agent that needs the person, or some turns one after the other
+  that change nothing. Each says why. The person can pause it, change it and stop it, and what they write meanwhile goes first.
+- A goal allows nothing: modes, approvals and secrets are as they were, and one chat has one goal.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
