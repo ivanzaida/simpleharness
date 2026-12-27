@@ -4,7 +4,7 @@ use std::time::Duration;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, Interval};
 use lurq::components::Column;
-use lurq::core::{Ref, Signal};
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::browser::{self, Answer, Chosen, Download, Given, LeftBehind, PageAsks, Saves, Saving};
 use simpleharness_ui::i18n::Words;
@@ -13,6 +13,7 @@ use simpleharness_ui::words::split_path;
 
 use super::{ALL, OnePage};
 use crate::desk::Desk;
+use crate::web::Stands;
 use crate::web::keyboard::Part;
 
 const LOOKS_AGAIN: Duration = Duration::from_millis(100);
@@ -21,6 +22,7 @@ pub(super) struct Over {
   desk: Desk,
   keys: Keys,
   led: Ref<Led>,
+  between: ElementRef,
   rests: Signal<u32>,
   on_press: Arc<dyn Fn(u64, Given, bool) + Send + Sync>,
   on_left_behind: Arc<dyn Fn(Answer) + Send + Sync>,
@@ -63,6 +65,7 @@ impl Component for Over {
       keys: Keys::of(ctx),
       desk,
       led: ctx.create_ref(Led::default()),
+      between: ElementRef::new(),
       rests: ctx.signal(0),
       on_press: Arc::new(on_press),
       on_left_behind: Arc::new(on_left_behind),
@@ -87,8 +90,7 @@ impl Component for Over {
     let is_led = keyboard.is_led_to_the_page();
     let mut led = self.led.get();
     let loses_its_box = keyboard.is_in(Part::Asks) && led.shown != shown;
-    // It can be left behind once more.
-    if shown.is_none() {
+    if led.shown != shown {
       led.into = None;
     }
     // What comes by itself takes the keyboard only from the page, and not in the middle of a word.
@@ -97,8 +99,15 @@ impl Component for Over {
     if shown.is_some() && (is_led || is_owed && self.keys.are_at_rest()) {
       led.into = shown;
       led.times += 1;
-    } else if is_led || loses_its_box {
+    } else if shown.is_none() && (is_led || loses_its_box) {
       ctx.focus(&keyboard.view());
+    } else if is_owed
+      && (loses_its_box
+        || keyboard.is_in(Part::Instead)
+        || page.stands().get() != Stands::Shown && keyboard.is_in(Part::View))
+    {
+      // The old control is gone or inert. Keep focus outside the next question until the keys are at rest.
+      ctx.focus(&self.between);
     }
     self.led.set(led);
     let waits = (is_owed && led.into != shown).then(|| ctx.mount_keyed::<Waits>("waits", Rests(self.rests.clone())));
@@ -136,6 +145,9 @@ impl Component for Over {
     let (comes, leaves) = (of.clone(), of);
     let holds = Column::new()
       .size(ALL, ALL)
+      .ref_element(self.between.clone())
+      .focusable(true)
+      .tab_stop(false)
       .on_focus(move || comes.keyboard().comes_into(Part::Asks))
       .on_blur(move || leaves.keyboard().leaves(Part::Asks))
       .child(holds);

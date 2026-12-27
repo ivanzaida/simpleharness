@@ -993,6 +993,88 @@ fn with_a_new_chat(stage: &Stage) -> Screen<'_> {
 }
 
 #[test]
+fn browser_keyboard_skips_the_buttons_behind_the_project_decision() {
+  for (button, action) in [("browser-stop-script", "stop"), ("browser-load-again", "load again")] {
+    let stage = stage();
+    let mut screen = with_a_new_chat(&stage);
+    beside(&mut screen, TIMES);
+    let page = stage.web().last();
+    page.is_written_in(true);
+    if action == "stop" {
+      page.is_stuck(true);
+    } else {
+      page.is_missing(Missing::Other);
+    }
+    goes_into(&mut screen, PHOTO_SORTER);
+    screen.awaits_id("browser-left-behind");
+    assert!(screen.is_there(button));
+    screen.click(TEXT);
+    for (key, expected) in [
+      ("F6", "browser-keep-left-behind"),
+      ("Shift+Tab", "browser-close-left-behind"),
+      ("Shift+Tab", "browser-more"),
+      ("Tab", "browser-close-left-behind"),
+      ("Tab", "browser-keep-left-behind"),
+    ] {
+      screen.key(key);
+      screen.settle();
+      assert_eq!(screen.focus().as_deref(), Some(expected), "{key} with {button}");
+    }
+    screen.key("Enter");
+    screen.settle();
+    assert!(!screen.is_there("browser-left-behind"));
+    assert!(page.asked().is_empty());
+    screen.key("Tab");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(button));
+    screen.key("Enter");
+    screen.settle();
+    assert_eq!(page.asked(), [action]);
+  }
+}
+
+#[test]
+fn browser_keyboard_waits_between_a_prompt_and_the_project_decision() {
+  for leaves in [false, true] {
+    let stage = stage();
+    let mut screen = with_a_new_chat(&stage);
+    beside(&mut screen, TIMES);
+    let page = stage.web().last();
+    page.is_written_in(true);
+    goes_into(&mut screen, PHOTO_SORTER);
+    screen.awaits_id("browser-left-behind");
+    screen.click(TEXT);
+    page.has_asked(Question::Prompt {
+      text: "Which timetable?".into(),
+      suggested: "Winter".into(),
+    });
+    screen.settle();
+    screen.key("F6");
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("browser-asks-answer"));
+    screen.key("Esc");
+    screen.settle();
+    assert_eq!(page.asked(), ["answer no"]);
+    assert!(screen.is_there("browser-left-behind"));
+    assert_ne!(screen.focus().as_deref(), Some("browser-keep-left-behind"));
+    assert!(!page.is_with_the_keyboard());
+    if leaves {
+      screen.click(TEXT);
+      screen.key("m");
+    }
+    screen.wait(A_PAUSE);
+    if leaves {
+      assert_eq!(screen.focus().as_deref(), Some(TEXT));
+      assert_eq!(screen.value(TEXT), "m");
+    } else {
+      assert_eq!(screen.focus().as_deref(), Some("browser-keep-left-behind"));
+    }
+    assert!(screen.is_there("browser-left-behind"));
+    assert!(page.asked().is_empty());
+  }
+}
+
+#[test]
 fn browser_keyboard_goes_into_the_box_of_a_page_that_is_left_behind() {
   let stage = stage();
   let mut screen = with_a_new_chat(&stage);

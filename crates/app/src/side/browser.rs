@@ -248,6 +248,12 @@ struct OnePage {
   of_chat: OfChatProps,
 }
 
+impl OnePage {
+  fn has_box(&self) -> bool {
+    self.left_behind.is_some() || self.page.as_ref().is_some_and(|page| page.asks().with(Option::is_some))
+  }
+}
+
 impl PartialEq for OnePage {
   fn eq(&self, other: &Self) -> bool {
     let is_same = match (&self.page, &other.page) {
@@ -481,19 +487,16 @@ impl Component for Sight {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<OnePage>();
+    let has_box = props.has_box();
     let OnePage {
-      number,
-      page,
-      of_chat,
-      left_behind,
-      ..
-    } = ctx.props::<OnePage>().clone();
+      number, page, of_chat, ..
+    } = props.clone();
     let of = of_chat.of;
     let Some(page) = page else { return Row::new() };
     let keyboard = of.keyboard();
     let view = keyboard.view();
     let focus = ctx.focus_handle();
-    let has_box = left_behind.is_some() || page.asks().get().is_some();
     // A question waits for a pause in typing. Tab goes past the page even during that pause.
     let waits = has_box && self.has_focus.get();
     let inert = has_box && !waits;
@@ -576,8 +579,9 @@ impl Component for InPlaceOfPage {
     let keyboard = of.keyboard();
     let stands = page.stands().get();
     let shown = stands == Stands::Shown;
+    let covered = !shown && props.has_box();
     // Keep the keyboard in the pane during navigation without sending keys to the hidden page.
-    if (!shown && keyboard.is_in(Part::View)) || (shown && keyboard.is_in(Part::Instead)) {
+    if (!shown && !covered && keyboard.is_in(Part::View)) || (shown && keyboard.is_in(Part::Instead)) {
       ctx.focus(&keyboard.view());
     }
     let sight = ctx.mount_keyed::<Sight>("sight", props);
@@ -589,6 +593,7 @@ impl Component for InPlaceOfPage {
       let comes = of.clone();
       let cover = self
         .cover(ctx, page, stands)
+        .inert(covered)
         .focusable(true)
         .tab_stop(false)
         .on_focus(move || comes.keyboard().comes_into(Part::Instead))
