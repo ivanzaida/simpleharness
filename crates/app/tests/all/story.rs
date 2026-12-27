@@ -3186,6 +3186,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
     });
     for what in [
       ScriptNews::Starts,
+      ScriptNews::Shows(format!("starting {id}")),
       ScriptNews::Step(Step::ToolCall(ToolCall {
         id: "a".into(),
         tool: "run_command".into(),
@@ -3231,9 +3232,23 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
     );
     story.tasks(&[]);
     let shown = story.told();
-    let Says::Script(run) = &last(&shown).says else {
-      panic!()
+    let scripts = |told: &Told| {
+      told
+        .lines
+        .iter()
+        .filter(|line| matches!(line.says, Says::Script(_)))
+        .cloned()
+        .collect::<Vec<_>>()
     };
+    let without = scripts(&shown);
+    let Says::Script(run) = &without[1].says else { panic!() };
     assert_eq!(step_of(&run.steps[0]).opens, Opens::NotKept);
+    story.tasks(&chat.tasks[1..]);
+    let restored = story.told();
+    assert_eq!(shown.lines.len(), restored.lines.len());
+    let with = scripts(&restored);
+    assert!(Arc::ptr_eq(&without[0], &with[0]));
+    let Says::Script(run) = &with[1].says else { panic!() };
+    assert_eq!(step_of(&run.steps[0]).opens, Opens::Pane(Pane::Tasks { task: Some(4) }));
   }
 }

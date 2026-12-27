@@ -578,6 +578,17 @@ fn script_open_chat_preserves_the_target_projects_worktree_choice() {
     screen.until("separate draft", |s| s.value("message-text") == "another");
     let draft = screen.desk.known.shown().get_untracked();
     assert_eq!(draft.project.get_untracked().as_deref(), Some(FERRY_TIMES));
+    assert_eq!(
+      stage.asked(|ask| match ask {
+        Ask::BeginInWorktree {
+          project, from: None, ..
+        } if project == FERRY_TIMES => Some(true),
+        Ask::Begin { project, .. } if project == FERRY_TIMES => Some(false),
+        _ => None,
+      }),
+      [on]
+    );
+    screen.until("the new chat is listed", |_| draft.listed.get_untracked().is_some());
     assert_eq!(draft.worktree().is_some(), on);
     assert_eq!(
       stage.world(|w| w.settings.project(FERRY_TIMES).unwrap().in_worktree),
@@ -634,7 +645,7 @@ fn script_workspace_write_distinguishes_protected_files_from_ordinary_writes() {
 
 #[test]
 fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
-  for count in [4, 12] {
+  for (count, added) in [(4, 2), (12, 6), (12, 2)] {
     let stage = stage();
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
@@ -652,7 +663,7 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
       })
       .collect::<Vec<_>>();
     let mut run = request(Some(Since {
-      new: programs[count / 2..].to_vec(),
+      new: programs[count - added..].to_vec(),
       gone: vec![],
     }));
     run.wants = programs;
@@ -682,10 +693,10 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
       code.y >= body.y && code.y + code.height <= body.y + body.height + 1.,
       "{code:?} {body:?}"
     );
-    screen.picture(if count == 4 {
-      "script-sidebar"
-    } else {
-      "script-sidebar-many"
+    screen.picture(match (count, added) {
+      (4, _) => "script-sidebar",
+      (12, 6) => "script-sidebar-many",
+      _ => "script-sidebar-uneven",
     });
     screen.click("approval-link-0");
     screen.until("shown code", |s| s.desk.side.shown().get_untracked().is_some());

@@ -473,6 +473,10 @@ impl Lane {
     }
   }
 
+  pub fn has_tasks(&self) -> bool {
+    !self.tasks.is_empty()
+  }
+
   pub fn runs(&mut self, tasks: &[&Task]) {
     let own = tasks.iter().filter_map(|task| Some((self.call_of(task)?, *task)));
     let own: BTreeMap<usize, &Task> = own.collect();

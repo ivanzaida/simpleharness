@@ -155,7 +155,7 @@ impl Permissions {
                 Column::new()
                   .flex(1.0)
                   .min_width(0.0)
-                  .child(cut(name, Type::Label).color(orange))
+                  .child(cut(name, Type::Label).keeps_both_ends().color(orange))
               }))
           });
           fixed = fixed.child(line(&words.t(verb), Column::new().width(ALL).with_children(rows)));
