@@ -136,6 +136,7 @@ pub struct Cast(Arc<Mutex<Script>>);
 #[derive(Default)]
 struct Script {
   signed_out: Option<String>,
+  unreachable: Option<String>,
   models: HashMap<String, Vec<agent::Model>>,
   held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
@@ -149,6 +150,10 @@ struct Player {
 }
 
 impl Cast {
+  pub fn unreachable(&self, account: &str) {
+    self.0.lock().unwrap().unreachable = Some(account.into());
+  }
+
   pub fn sign_out(&self, account: &str) {
     self.0.lock().unwrap().signed_out = Some(account.into());
   }
@@ -200,6 +205,17 @@ impl Agents for Cast {
   }
 }
 
+impl Player {
+  fn connected(&self) -> Result<(), AgentError> {
+    if self.cast.0.lock().unwrap().unreachable.as_ref() == Some(&self.account) {
+      return Err(AgentError::Failed(simpleharness_link::told!(
+        "chat_api.not_reached", name = &self.name, address = "http://127.0.0.1/private", why = "private diagnostic"
+      )));
+    }
+    Ok(())
+  }
+}
+
 impl Agent for Player {
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async {
@@ -209,12 +225,14 @@ impl Agent for Player {
           command: "codex login",
         });
       }
+      self.connected()?;
       Ok(Standing::default())
     })
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<agent::Model>, AgentError>> {
     Box::pin(async {
+      self.connected()?;
       let held = self.cast.0.lock().unwrap().held.remove(&self.account);
       if let Some((asks, released)) = held {
         asks.send(()).unwrap();

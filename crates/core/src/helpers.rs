@@ -226,7 +226,7 @@ impl From<Told> for NotGiven {
   fn from(why: Told) -> Self {
     let to_person = why.whole();
     Self {
-      to_agent: to_person.sentence.clone(),
+      to_agent: words::reason(&to_person).into(),
       to_person,
     }
   }
@@ -432,15 +432,9 @@ impl Helpers {
 
   pub(crate) async fn list_models(&self, agent: &str, account: Option<&str>, offset: usize) -> Result<String, String> {
     let names = models::names(&self.staff.accounts(agent), account.is_some());
-    let seat = self
-      .staff
-      .seat(agent, account, None)
-      .await
-      .map_err(|why| format!("{}{}", why.whole().sentence, names))?;
-    let list = seat
-      .models()
-      .await
-      .map_err(|why| format!("{}{}", why.whole().sentence, names))?;
+    let failed = |why: Told| format!("{}{names}", words::reason(&why.whole()));
+    let seat = self.staff.seat(agent, account, None).await.map_err(failed)?;
+    let list = seat.models().await.map_err(failed)?;
     let page = list.page(agent, seat.account_name.as_deref(), offset);
     Ok(format!("{page}{names}"))
   }
@@ -1139,7 +1133,7 @@ impl Helpers {
         words::ASK_THE_USER
       )),
       Ended::Failed(Failure { kind, told }) => {
-        let sentence = told.sentence.trim_end_matches('.');
+        let sentence = words::reason(&told).trim_end_matches('.');
         let instead = self.instead_of(agent);
         let what_now = match kind {
           FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused => {

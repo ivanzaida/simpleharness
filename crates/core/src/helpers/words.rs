@@ -1,6 +1,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::helper::{Left, OfHelper, Role};
+use simpleharness_link::told::Told;
 use simpleharness_link::worktree::Names;
 
 use crate::event::{Ended, Failure, FailureKind};
@@ -15,6 +16,18 @@ const MOST_RETOLD: usize = 3;
 
 pub const ASK_THE_USER: &str = "Do not give the task away again by yourself; ask the user how to go on.";
 pub const ONLY_THE_USER: &str = "Only the user can put that right.";
+
+pub(super) fn reason(told: &Told) -> &str {
+  match told.key.as_str() {
+    "chat_api.not_reached" | "chat_api.no_connections" => "The chat API could not be reached. Check the account in settings.",
+    "chat_api.no_stream" | "chat_api.no_stream_because" | "chat_api.not_understood" => "The chat API returned an unexpected response.",
+    "chat_api.refused_because" => "The chat API refused the request.",
+    "chat_api.overloaded_because" => "The chat API has a fault or is overloaded. Try again later.",
+    "chat_api.broke_off_because" | "chat_api.unknown_end" => "The chat API stopped before finishing its answer.",
+    _ if super::models::private(&told.sentence) => "The helper failed. Ask the user to check the local diagnostic.",
+    _ => &told.sentence,
+  }
+}
 
 pub fn told(of: &OfHelper) -> String {
   let mut said = format!("{}.", capital(&became(of)));
@@ -89,7 +102,7 @@ fn became(of: &OfHelper) -> String {
     Ended::Stopped => format!("{who} was stopped by the user after {time}"),
     Ended::Interrupted => format!("{who} was cut off after {time}, for the app has ended"),
     Ended::Failed(Failure { told, .. }) => {
-      format!("{who} has failed after {time}: {}", told.sentence.trim_end_matches('.'))
+      format!("{who} has failed after {time}: {}", reason(told).trim_end_matches('.'))
     }
   }
 }
@@ -100,7 +113,7 @@ pub fn how(ended: &Ended) -> String {
     Ended::Stopped => "was stopped".into(),
     Ended::Interrupted => "was cut off as the app ended".into(),
     Ended::Failed(failure) => {
-      let why = failure.told.sentence.trim_end_matches('.');
+      let why = reason(&failure.told).trim_end_matches('.');
       let what_now = what_now(failure).map(|what_now| format!(". {}", what_now.trim_end_matches('.')));
       format!("has failed: {why}{}", what_now.unwrap_or_default())
     }
@@ -220,7 +233,6 @@ pub fn cut(text: &str, beginning: usize, end: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
   use simpleharness_link::chat::Begun;
-  use simpleharness_link::told::Told;
 
   use super::*;
 
@@ -265,6 +277,17 @@ mod tests {
       unmerged: 2,
       lines: None,
       uncommitted: names(3, &["src/time.rs", "notes.md"]),
+    }
+  }
+
+  #[test]
+  fn helper_keeps_provider_diagnostics_local_even_when_the_failure_is_retold() {
+    let diagnostic = simpleharness_link::told!("chat_api.refused_because", name = "Local", status = "400", why = "private detail");
+    let refused = super::super::NotGiven::from(diagnostic.clone());
+    assert!(refused.to_person.sentence.contains("private detail"));
+    let failed = of(Ended::Failed(Failure { kind: FailureKind::Other, told: diagnostic }));
+    for reply in [refused.to_agent, told(&failed), retold(&failed), how(&failed.ended)] {
+      assert!(reply.contains("refused") && !reply.contains("private detail"), "{reply}");
     }
   }
 

@@ -715,6 +715,28 @@ async fn delegate_and_helpers_resolve_private_aliases_and_log_distinct_accounts(
   assert_eq!(ids.iter().map(|id| given_to(&office, id).len()).collect::<Vec<_>>(), [2, 1, 1]);
 }
 
+#[tokio::test]
+async fn helpers_and_delegate_offer_other_accounts_without_disclosing_connection_details() {
+  let office = Office::new(&[]).await;
+  let id = office.parts.settings.change(Change::AddAccount(local_account("Main"))).await.unwrap().unwrap();
+  office.change(Change::AddAccount(local_account("Backup"))).await;
+  office.cast.unreachable(&id);
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CLAUDE, scene(async |stage: Stage| {
+    for reply in [
+      stage.uses("helpers", json!({"models":"Local"})).await,
+      stage.uses("delegate", gives("Local", "review", json!({"account":"Main"}))).await,
+    ] {
+      assert!(reply.failed);
+      assert!(reply.text.contains("could not be reached") && reply.text.contains("`Main`, `Backup`"), "{}", reply.text);
+      assert!(!reply.text.contains("127.0.0.1") && !reply.text.contains("private"));
+    }
+  }));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert!(given_to(&office, &id).is_empty());
+}
+
 fn local_account(name: &str) -> NewAccount {
   NewAccount {
     name: name.into(),
