@@ -342,7 +342,7 @@ that fades happen at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses; the window on a Mac, also without the sidebar and in full screen |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
@@ -360,6 +360,10 @@ What the screens share:
 - Title bar: our own, through lurq's window chrome, so dragging, resizing and Windows snap layouts keep working. It holds
   the sidebar button, back and forward, the project and chat name with the menu of the chat, and two buttons: changes, and the
   details column.
+  - On a Mac the three lights stand at the left, before the sidebar button, and the bar ends with the details button. macOS draws them
+    itself, also grey in a window behind others, so its menu of tilings and its full screen work. The app only marks three places for
+    lurq, with their middles 22, 45 and 68 from the left edge. In full screen the lights are gone, and the bar begins with the sidebar
+    button and is as narrow there as on Windows.
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.

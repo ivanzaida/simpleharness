@@ -19944,6 +19944,131 @@
             },
             {
               "type": "frame",
+              "id": "D5LSGn",
+              "name": "Title bar on a Mac Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "bQYhH",
+                  "name": "Mac Caption",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "content": "Title bar on a Mac. The three lights are drawn by macOS itself, in its own colours"
+                },
+                {
+                  "id": "wrwee",
+                  "type": "ref",
+                  "reusable": true,
+                  "ref": "z1OUR1",
+                  "name": "Title Bar Mac",
+                  "width": "fill_container",
+                  "padding": [
+                    0,
+                    "$space-sm"
+                  ],
+                  "descendants": {
+                    "G9Wq2": {
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "DMPDe",
+                          "name": "Mac Lights",
+                          "context": "macOS draws these itself, also grey in a window behind others and with their signs under the pointer. The app only leaves room for them. The colours are the system's and no role of our theme.",
+                          "width": 76,
+                          "height": 28,
+                          "gap": 9,
+                          "padding": [
+                            0,
+                            0,
+                            0,
+                            7
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "ellipse",
+                              "id": "Lotm0",
+                              "name": "Close Light",
+                              "width": 14,
+                              "height": 14,
+                              "fill": "#FF5F57"
+                            },
+                            {
+                              "type": "ellipse",
+                              "id": "EyTLJ",
+                              "name": "Minimize Light",
+                              "width": 14,
+                              "height": 14,
+                              "fill": "#FEBC2E"
+                            },
+                            {
+                              "type": "ellipse",
+                              "id": "LUCMC",
+                              "name": "Zoom Light",
+                              "width": 14,
+                              "height": 14,
+                              "fill": "#28C840"
+                            }
+                          ]
+                        },
+                        {
+                          "id": "E2d6M",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Sidebar Button",
+                          "descendants": {
+                            "zDZ4i": {
+                              "icon": "panel-left"
+                            }
+                          }
+                        },
+                        {
+                          "id": "WRb00",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Back Button",
+                          "descendants": {
+                            "zDZ4i": {
+                              "icon": "arrow-left"
+                            }
+                          }
+                        },
+                        {
+                          "id": "CUhmT",
+                          "type": "ref",
+                          "ref": "xbWyw",
+                          "name": "Forward Button",
+                          "descendants": {
+                            "zDZ4i": {
+                              "icon": "arrow-right"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "jWfvz": {
+                      "enabled": false
+                    },
+                    "pPwap": {
+                      "enabled": false
+                    },
+                    "V0b4v": {
+                      "enabled": false
+                    },
+                    "fIfK3": {
+                      "enabled": false
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "frame",
               "id": "ApyWD",
               "name": "Sidebar Item",
               "width": "fill_container",
@@ -73579,6 +73704,1333 @@
                                 },
                                 "jnrAW": {
                                   "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "SrKAu",
+          "x": 0,
+          "y": 17060,
+          "name": "Mac Window",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "B9gzK8",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "DPR48",
+                  "type": "ref",
+                  "ref": "wrwee",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "ZyQi8",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "WcmbP",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU/wZfcb": {
+                          "content": "⌘N"
+                        },
+                        "j8PsNf/wZfcb": {
+                          "content": "⌘K"
+                        },
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "p948Jg",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "gHK3u",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "gaZQi",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "p6SLe",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "gqX4y",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "hcYrM",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "AYG8t",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "BVZCQ",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "PuuDy",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "XUKof",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "KtPJR",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegating Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Delegating"
+                                            },
+                                            "PX022": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "r2zwMN": {
+                                              "content": "48 s"
+                                            },
+                                            "Ql46I": {
+                                              "icon": "chevron-right"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Qj44K",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Helper Status",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "enabled": false
+                                            },
+                                            "nhFzp": {
+                                              "content": "DeepSeek is writing csv_rows.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            },
+                                            "C9YZn": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "fWD6C",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "dK8GM",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Claude Code is working"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "CZ7ir",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "beIsW",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "j7unfS",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "lgOnw/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "fNXpa/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "ahZYk/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "o1we2/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "sWx8E/tyjoV": {
+                                  "content": "+1"
+                                },
+                                "g2G6mT": {
+                                  "enabled": false
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "22%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 5
+                                },
+                                "VsWF9/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "p3kDrF/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "drVIg/a7wpQg": {
+                                  "content": "Week · 71% used"
+                                },
+                                "drVIg/EmEuu": {
+                                  "width": 14
+                                },
+                                "x94X4l/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "upDMK/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "T1O7Q/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "dsAZw/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "qwOH6/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "fvKIw/zsUY5": {
+                                  "enabled": true
+                                },
+                                "fvKIw/bp4ui": {
+                                  "content": "48 s"
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                },
+                                "RHpXy/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "xbXgB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "K40Mcc/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "m3GMz/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "OYr4J/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "HrAVB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "oU8qo/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "TgAN6/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "e1SHB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "AemWr/Qx5cF": {
+                                  "content": "· ~/code"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "jvwPm",
+          "x": 1616,
+          "y": 17060,
+          "name": "Mac Window without Sidebar",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Fma1d",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "SO5hx",
+                  "type": "ref",
+                  "ref": "wrwee",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "G9Wq2": {
+                      "width": 186
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "Dtd2n",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    "$space-sm"
+                  ],
+                  "children": [
+                    {
+                      "id": "AEYDN",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container(848)",
+                      "enabled": false,
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "pH7wN",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "hiFt6",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "uZyag",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "X9iyC",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "Z5pB6r",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "AHQoB",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "eH1CX",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "UKm4I",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "grwbb",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "YTPZJ",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "pf6cc",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegating Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Delegating"
+                                            },
+                                            "PX022": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "r2zwMN": {
+                                              "content": "48 s"
+                                            },
+                                            "Ql46I": {
+                                              "icon": "chevron-right"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "gwK7X",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Helper Status",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "enabled": false
+                                            },
+                                            "nhFzp": {
+                                              "content": "DeepSeek is writing csv_rows.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            },
+                                            "C9YZn": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "DL2PS",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "s2mmD",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Claude Code is working"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "n3pjM",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "C5u4sf",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "Avlxy",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "lgOnw/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "fNXpa/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "ahZYk/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "o1we2/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "sWx8E/tyjoV": {
+                                  "content": "+1"
+                                },
+                                "g2G6mT": {
+                                  "enabled": false
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "22%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 5
+                                },
+                                "VsWF9/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "p3kDrF/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "drVIg/a7wpQg": {
+                                  "content": "Week · 71% used"
+                                },
+                                "drVIg/EmEuu": {
+                                  "width": 14
+                                },
+                                "x94X4l/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "upDMK/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "T1O7Q/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "dsAZw/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "qwOH6/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "fvKIw/zsUY5": {
+                                  "enabled": true
+                                },
+                                "fvKIw/bp4ui": {
+                                  "content": "48 s"
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                },
+                                "RHpXy/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "xbXgB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "K40Mcc/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "m3GMz/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "OYr4J/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "HrAVB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "oU8qo/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "TgAN6/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "e1SHB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "AemWr/Qx5cF": {
+                                  "content": "· ~/code"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "x9uO43",
+          "x": 3232,
+          "y": 17060,
+          "name": "Mac Full Screen",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "Q3EgAe",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "G16Qx2",
+                  "type": "ref",
+                  "ref": "wrwee",
+                  "name": "Title Bar",
+                  "width": "fill_container",
+                  "descendants": {
+                    "DMPDe": {
+                      "enabled": false
+                    }
+                  }
+                },
+                {
+                  "type": "frame",
+                  "id": "Q4NafT",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "cqxcv",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "VsQKU/wZfcb": {
+                          "content": "⌘N"
+                        },
+                        "j8PsNf/wZfcb": {
+                          "content": "⌘K"
+                        },
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "WpYlS",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "aTK0i",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "Rgcxr",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "ZGQ7a",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "dQ6Wp",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "hAIP5",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "q7ayem",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "uKiI0",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "nQC95",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "hgRvO",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "rJumM",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegating Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Delegating"
+                                            },
+                                            "PX022": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "r2zwMN": {
+                                              "content": "48 s"
+                                            },
+                                            "Ql46I": {
+                                              "icon": "chevron-right"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "qRVWF",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Helper Status",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "enabled": false
+                                            },
+                                            "nhFzp": {
+                                              "content": "DeepSeek is writing csv_rows.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            },
+                                            "C9YZn": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "WS26A",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "m9PDo",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "Claude Code is working"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "claude"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "Claude Code"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "Opus 5.6 High"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "kZCZp",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "zX7gx",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "mh1SG",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "lgOnw/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "fNXpa/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "ahZYk/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "o1we2/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "sWx8E/tyjoV": {
+                                  "content": "+1"
+                                },
+                                "g2G6mT": {
+                                  "enabled": false
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "22%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 5
+                                },
+                                "VsWF9/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "p3kDrF/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "drVIg/a7wpQg": {
+                                  "content": "Week · 71% used"
+                                },
+                                "drVIg/EmEuu": {
+                                  "width": 14
+                                },
+                                "x94X4l/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "upDMK/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "T1O7Q/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "dsAZw/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "qwOH6/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "fvKIw/zsUY5": {
+                                  "enabled": true
+                                },
+                                "fvKIw/bp4ui": {
+                                  "content": "48 s"
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                },
+                                "RHpXy/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "xbXgB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "K40Mcc/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "m3GMz/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "OYr4J/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "HrAVB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "oU8qo/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "TgAN6/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "e1SHB/Qx5cF": {
+                                  "content": "· ~/code"
+                                },
+                                "AemWr/Qx5cF": {
+                                  "content": "· ~/code"
                                 }
                               }
                             }
