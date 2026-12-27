@@ -78,7 +78,6 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Of a browser there is none here, and that is what the two tools say that need one.
 #[tokio::test]
 async fn changes_refresh_during_a_turn_after_commands_server_tools_and_background_tasks() {
   let office = Office::new(&[]).await;

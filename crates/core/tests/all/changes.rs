@@ -680,6 +680,55 @@ async fn changes_are_listed_until_a_file_is_as_it_was() {
 }
 
 #[tokio::test]
+async fn changes_with_a_pre_epoch_time_do_not_prevent_saving_the_next_edit() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  room.writes("a.txt", "one\n").await;
+  room.chat.all_saved().await;
+  let path = runner.path("a.txt");
+  fs::write(&path, "two\n").unwrap();
+  let time = std::time::UNIX_EPOCH - Duration::from_secs(86400);
+  fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["+a.txt"])).await;
+  room.writes("b.txt", "three\n").await;
+  room.chat.all_saved().await;
+  assert_eq!(runner.count("chat_notes"), 0);
+  let (_runner, room) = runner.next(room).await;
+  assert_eq!(room.in_short(), ["+a.txt", "+b.txt +1 -0"]);
+  assert_eq!(room.compared("b.txt").await, shown("b.txt", None, whole("three\n")));
+}
+
+#[tokio::test]
+async fn changes_keep_the_refreshed_totals_when_a_drive_is_missing_after_restart() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  room.writes("temporary", "one\ntwo\n").await;
+  room.writes("local", "three\n").await;
+  room.chat.all_saved().await;
+  let entries = runner.count("chat_entries");
+  fs::remove_file(runner.path("temporary")).unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["+local +1 -0"])).await;
+  room.chat.all_saved().await;
+  assert_eq!(runner.count("chat_entries"), entries);
+
+  let mut disks = ('A'..='Z').rev().map(|letter| match cfg!(windows) {
+    true => format!(r"\\?\{letter}:\"),
+    false => format!("/Volumes/no disk {letter}/"),
+  });
+  let gone = disks.find(|disk| fs::metadata(disk).is_err()).unwrap();
+  let path = format!("{gone}temporary");
+  runner.look().execute("UPDATE chat_files SET files = json_set(files, '$[0].is.full', ?)", [path]).unwrap();
+  let (runner, room) = runner.next(room).await;
+  assert_eq!(room.in_short(), ["+local +1 -0"]);
+  fs::remove_file(runner.path("local")).unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().is_empty())).await;
+  assert_eq!(runner.texts(), ["one\ntwo\n", "three\n"]);
+}
+
+#[tokio::test]
 async fn changes_follow_deletions_and_reappearances_across_restarts() {
   let runner = Runner::new().await;
   let room = runner.chat().await;

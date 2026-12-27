@@ -29,8 +29,14 @@ pub(super) enum Content {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Seen {
+  #[serde(default, skip_serializing_if = "before_epoch")]
   stamp: Option<(u64, SystemTime)>,
   content: Content,
+}
+
+// Serde cannot write a SystemTime before 1970. Only its cache is lost on restart.
+fn before_epoch(stamp: &Option<(u64, SystemTime)>) -> bool {
+  stamp.is_some_and(|(_, time)| time < SystemTime::UNIX_EPOCH)
 }
 
 impl File {
