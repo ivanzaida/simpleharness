@@ -9,7 +9,7 @@ use simpleharness_link::messages::Until;
 use simpleharness_link::on_screen::{Asks, Order};
 use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::{NewAccount, deepseek};
-use simpleharness_link::tools::{Became, OfProgram};
+use simpleharness_link::tools::{Became, OfProgram, Refusal};
 
 use super::office::BLIND;
 use super::*;
@@ -19,7 +19,7 @@ const LOOKS: &str = "show(computer.open('Notes').window().look());";
 const SETS: &str =
   "const win = computer.open('Notes').window(); win.set(win.waitFor({ control: 'Name' }, 5), 'typed');";
 const PAINTS: &str = "show(computer.open('Paint').window().look());";
-const TERMINAL: &str = "computer.open('Notes too')";
+const TERMINAL: &str = "computer.open('My  Terminal')";
 
 type Heard = Arc<Mutex<Vec<ToolAnswer>>>;
 
@@ -243,9 +243,58 @@ async fn room_never_lets_some_programs_be_used_in_any_mode() {
     let mut using = Using::new(mode).await;
     using.begins(CLAUDE, "Go.", &[TERMINAL]).await;
     let seen = using.done().await;
-    assert_eq!(programs(&seen), [("call_1", "Notes too", None, Became::NeverAllowed)]);
-    refused(using.heard().remove(0), "Notes too is a terminal");
+    assert_eq!(
+      programs(&seen),
+      [
+        ("call_1", "My Terminal", None, Became::NeverAllowed),
+        ("call_1", "My Terminal", None, Became::EndedBy(Refusal::Rule)),
+      ]
+    );
+    refused(using.heard().remove(0), "My  Terminal is a terminal");
   }
+}
+
+#[tokio::test]
+async fn room_only_reports_the_refusal_that_ended_the_script() {
+  let mut using = Using::new(Mode::Write).await;
+  let export = r#"try { computer.open("Mail") } catch {} throw new Error("Permission denied. Export failed.")"#;
+  using.begins(CLAUDE, "Export.", &[export]).await;
+  using.answers(no()).await;
+  assert_eq!(
+    programs(&using.done().await),
+    [("call_1", "Mail", None, Became::Denied)]
+  );
+  refused(using.heard().remove(0), "Permission denied. Export failed.");
+
+  let again = "try { computer.open('Mail') } catch (error) {
+    try { computer.open('My  Terminal') } catch {}
+    throw error;
+  }";
+  using.begins(CLAUDE, "Again.", &[again]).await;
+  using.answers(no()).await;
+  let seen = using.done().await;
+  assert_eq!(
+    programs(&seen),
+    [
+      ("call_1", "Mail", None, Became::Denied),
+      ("call_1", "My Terminal", None, Became::NeverAllowed),
+      ("call_1", "Mail", None, Became::EndedBy(Refusal::User)),
+    ]
+  );
+  refused(using.heard().remove(0), "Not in there.");
+}
+
+#[tokio::test]
+async fn room_reports_when_a_script_ends_for_lack_of_mouse_and_keyboard_access() {
+  let mut using = Using::new(Mode::Write).await;
+  using.begins(CLAUDE, "Write.", &[SETS]).await;
+  assert!(is_of_notes(&using.allows().await));
+  assert!(matches!(using.answers(no()).await, Need::MouseAndKeyboard { .. }));
+  assert_eq!(
+    programs(&using.done().await),
+    [("call_1", "", None, Became::EndedBy(Refusal::MouseAndKeyboard)),]
+  );
+  refused(using.heard().remove(0), "Not in there.");
 }
 
 #[tokio::test]
@@ -271,7 +320,13 @@ async fn room_takes_a_no_to_a_program_and_asks_not_twice_in_a_call() {
   let need = using.answers(no()).await;
   assert!(matches!(need, Need::App { script: Part::Whole(script), .. } if script == LOOKS));
   let seen = using.done().await;
-  assert_eq!(programs(&seen), [("call_2", "Notes", None, Became::Denied)]);
+  assert_eq!(
+    programs(&seen),
+    [
+      ("call_2", "Notes", None, Became::Denied),
+      ("call_2", "Notes", None, Became::EndedBy(Refusal::User)),
+    ]
+  );
   for answer in using.heard() {
     assert!(answer.failed);
     let (_, after) = answer.text.rsplit_once(" ends -----").unwrap();

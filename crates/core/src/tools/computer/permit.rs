@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use sha2::{Digest, Sha256};
 use simpleharness_link::approval::FarReaching;
 use simpleharness_link::on_screen::Act;
-use simpleharness_link::tools::{Became, OfProgram};
+use simpleharness_link::tools::{Became, OfProgram, Refusal};
 use tokio::task::spawn_blocking;
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
@@ -16,10 +16,13 @@ use super::refused::{always_refused, far_reaching};
 use super::{Computer, app};
 use crate::conversation::Programs;
 use crate::hands::look::{at_original_path, signature};
-use crate::hands::{App, Program, Wish};
+use crate::hands::{App, Program, Refused, Wish};
 use crate::tools::approval::{Need, name_of};
 use crate::tools::door::Asks;
 use crate::work::on_screen::Showing;
+
+// Program decisions are numbered from one in the order reported during this call.
+const INPUT: u32 = 0;
 
 pub struct Permit {
   pub showing: Showing,
@@ -28,7 +31,7 @@ pub struct Permit {
   asks: Asks,
   script: String,
   /// The person is asked for nothing twice in a call, also not after a no.
-  answers: Mutex<Vec<(Asked, Result<(), String>)>>,
+  answers: Mutex<Vec<(Asked, Result<(), Refused>)>>,
   told: Mutex<Vec<(String, Became)>>,
   mouse: Mutex<Option<Held>>,
   // Deny writes and replacement from the last check through launch and use.
@@ -109,7 +112,7 @@ impl Permit {
   }
 
   /// It can take as long as a person takes. The refusal is for the model.
-  pub async fn may(&self, wish: &Wish) -> Result<(), String> {
+  pub async fn may(&self, wish: &Wish) -> Result<(), Refused> {
     // The hands restore the pointer and disarm Esc before asking, even for an already approved app.
     if matches!(wish, Wish::App(_)) {
       locked(&self.mouse).take();
@@ -133,40 +136,50 @@ impl Permit {
   /// What the person has said meanwhile, for no program can say that in their place.
   pub fn refusals(&self) -> Vec<String> {
     let answers = locked(&self.answers);
-    answers.iter().filter_map(|(_, answer)| answer.clone().err()).collect()
+    answers
+      .iter()
+      .filter_map(|(_, answer)| answer.as_ref().err().map(|error| error.why.clone()))
+      .collect()
   }
 
-  async fn may_use(&self, app: &App) -> Result<(), String> {
+  async fn may_use(&self, app: &App) -> Result<(), Refused> {
     let asked = Asked::App(app.clone());
     if let Some(answer) = self.answered(&asked) {
       return answer;
     }
     let simulated = self.computer.simulated_apps;
-    let refused = || self.becomes(app, Became::NeverAllowed);
-    let Checked { digest, warning, file } = check(app, simulated).await.inspect_err(|_| refused())?;
+    let refused = |why| Refused {
+      why,
+      decision: Some(self.becomes(app, Became::NeverAllowed)),
+    };
+    let Checked { digest, warning, file } = check(app, simulated).await.map_err(refused)?;
     drop(file);
-    let answer = self.ask_for(&Wish::App(app.clone()), warning, digest).await;
-    if answer.is_err() {
-      self.becomes(app, Became::Denied);
-      return self.keep(asked, answer);
+    if let Err(why) = self.ask_for(&Wish::App(app.clone()), warning, digest).await {
+      let denial = Refused {
+        why,
+        decision: Some(self.becomes(app, Became::Denied)),
+      };
+      return self.keep(asked, Err(denial));
     }
     if digest.is_some() {
-      let now = check(app, simulated).await.inspect_err(|_| refused())?;
+      let now = check(app, simulated).await.map_err(refused)?;
       if now.digest != digest || now.warning != warning {
-        refused();
-        return self.keep(asked, Err(CHANGED.into()));
+        return self.keep(asked, Err(refused(CHANGED.into())));
       }
       locked(&self.files).extend(now.file);
     }
     self.keep(asked, Ok(()))
   }
 
-  async fn may_have_the_mouse(&self, wish: &Wish) -> Result<(), String> {
+  async fn may_have_the_mouse(&self, wish: &Wish) -> Result<(), Refused> {
     let asked = Asked::MouseAndKeyboard;
     match self.answered(&asked) {
       Some(answer) => answer?,
       None => {
-        let answer = self.ask_for(wish, None, None).await;
+        let answer = self.ask_for(wish, None, None).await.map_err(|why| Refused {
+          why,
+          decision: Some(INPUT),
+        });
         self.keep(asked, answer)?;
       }
     }
@@ -183,7 +196,7 @@ impl Permit {
       Err(why) => {
         // Nothing else would say that it waits no longer.
         self.showing.does(Act::Rests);
-        Err(why)
+        Err(why.into())
       }
     }
   }
@@ -210,25 +223,42 @@ impl Permit {
     self.asks.allow(need).await
   }
 
-  fn answered(&self, asked: &Asked) -> Option<Result<(), String>> {
+  fn answered(&self, asked: &Asked) -> Option<Result<(), Refused>> {
     let answers = locked(&self.answers);
     let known = answers.iter().find(|(known, _)| known == asked);
     known.map(|(_, answer)| answer.clone())
   }
 
-  fn keep(&self, asked: Asked, answer: Result<(), String>) -> Result<(), String> {
+  fn keep(&self, asked: Asked, answer: Result<(), Refused>) -> Result<(), Refused> {
     locked(&self.answers).push((asked, answer.clone()));
     answer
   }
 
-  fn becomes(&self, app: &App, became: Became) {
+  fn becomes(&self, app: &App, became: Became) -> u32 {
     let name = name_of(app);
     let mut told = locked(&self.told);
     let new = (name.clone(), became);
-    if told.contains(&new) {
-      return;
+    if let Some(index) = told.iter().position(|known| known == &new) {
+      return index as u32 + 1;
     }
     told.push(new);
+    self.tell(name, became);
+    told.len() as u32
+  }
+
+  pub fn ended_by(&self, decision: u32) {
+    let (name, refusal) = match decision {
+      INPUT => (String::new(), Refusal::MouseAndKeyboard),
+      number => match locked(&self.told).get(number as usize - 1) {
+        Some((name, Became::Denied)) => (name.clone(), Refusal::User),
+        Some((name, Became::NeverAllowed)) => (name.clone(), Refusal::Rule),
+        _ => return,
+      },
+    };
+    self.tell(name, Became::EndedBy(refusal));
+  }
+
+  fn tell(&self, name: String, became: Became) {
     self.programs.tell(OfProgram {
       call: self.asks.call().into(),
       helper: self.asks.who().helper,

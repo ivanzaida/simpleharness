@@ -49,9 +49,16 @@ fn computer_helper_that_serves() {
         thread::sleep(Duration::from_millis(800));
       }
       let (world, app) = notes();
+      for name in ["Notes too", "My  Terminal"] {
+        world.has_app(App {
+          name: name.into(),
+          program: Program::File(r"C:\Windows\System32\cmd.exe".into()),
+          signer: None,
+        });
+      }
       world.has_app(App {
-        name: "Notes too".into(),
-        program: Program::File(r"C:\Windows\System32\cmd.exe".into()),
+        name: "Mail".into(),
+        program: Program::File(r"C:\Tools\Mail.exe".into()),
         signer: None,
       });
       world.has_app(App {

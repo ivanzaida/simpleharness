@@ -79,4 +79,13 @@ pub enum Became {
   Denied,
   /// Whatever the person says and in every mode, as a terminal or simpleharness itself.
   NeverAllowed,
+  EndedBy(Refusal),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+  User,
+  Rule,
+  MouseAndKeyboard,
 }

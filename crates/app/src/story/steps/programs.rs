@@ -1,4 +1,4 @@
-use simpleharness_link::tools::Became;
+use simpleharness_link::tools::{Became, Refusal};
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::step::State;
 
@@ -12,14 +12,22 @@ pub struct Programs {
   denied: Vec<String>,
   forbidden: Vec<String>,
   pub denied_input: bool,
+  ended_by_refusal: bool,
 }
 
 impl Programs {
   pub fn add(&mut self, name: &str, became: Became) {
+    if matches!(became, Became::EndedBy(_)) {
+      self.ended_by_refusal = true;
+    }
     let names = match became {
+      Became::EndedBy(Refusal::MouseAndKeyboard) => {
+        self.denied_input = true;
+        return;
+      }
       Became::Used => &mut self.used,
-      Became::Denied => &mut self.denied,
-      Became::NeverAllowed => &mut self.forbidden,
+      Became::Denied | Became::EndedBy(Refusal::User) => &mut self.denied,
+      Became::NeverAllowed | Became::EndedBy(Refusal::Rule) => &mut self.forbidden,
     };
     if !names.iter().any(|known| known == name) {
       names.push(name.to_owned());
@@ -39,43 +47,11 @@ impl Programs {
     self.step(Opens::Nothing, stands)
   }
 
-  fn ended_by_refusal(&self, opens: &Opens) -> bool {
-    let Opens::Used { back: Some(back), .. } = opens else {
-      return false;
-    };
-    // The runner repeats refusals after the frame even when the script caught them. Only the leading error says why it ended.
-    let first = back.text.lines().next().unwrap_or_default();
-    let why = first
-      .strip_prefix("Failed: ")
-      .or_else(|| {
-        let place = first.strip_prefix("Failed in ")?;
-        let (_, why) = place.split_once(": ")?;
-        Some(why)
-      })
-      .unwrap_or(first);
-    if (self.denied_input || !self.denied.is_empty())
-      && (why.starts_with("The user said no to this call") || why.starts_with("Permission denied."))
-    {
-      return true;
-    }
-    !self.forbidden.is_empty()
-      && (why.starts_with("simpleharness itself cannot be used")
-        || why.starts_with("The program changed or could not be verified")
-        || why.starts_with("In ") && why.contains(" Windows asks about rights, accounts or safety")
-        || self.forbidden.iter().any(|name| {
-          why.strip_prefix(name).is_some_and(|rest| {
-            rest.starts_with(" is a terminal,")
-              || rest.starts_with(" keeps passwords,")
-              || rest.starts_with(" cannot be used.")
-          })
-        }))
-  }
-
   pub(super) fn step(&self, opens: Opens, stands: Stands) -> Step {
     let mut state = stands.state;
     let mut result = stands.result;
     if let State::Failed { after } = state
-      && self.ended_by_refusal(&opens)
+      && self.ended_by_refusal
     {
       state = State::Done { after };
       result.retain(|outcome| *outcome != Outcome::Failed);

@@ -18,7 +18,7 @@ use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::told;
-use simpleharness_link::tools::Became as ProgramBecame;
+use simpleharness_link::tools::{Became as ProgramBecame, Refusal};
 use simpleharness_link::turn::{
   Ended, Failure, FailureKind, Helped, HelperNews, Step, SumsUp, ToolAnswer, ToolCall, Usage,
 };
@@ -2634,8 +2634,13 @@ fn story_a_refusal_and_the_later_failure_of_the_script_are_both_visible() {
     )
   };
   let mut simple = chat.clone();
+  simple.program("a", "Mail", ProgramBecame::EndedBy(Refusal::User));
   simple.fails("a", &answer(refused));
   assert_eq!(after_the_byline(&simple), ["Use Mail (denied)"]);
+  let mut export = chat.clone();
+  export.wait(3);
+  export.fails("a", &answer("Permission denied. Export failed."));
+  assert_eq!(after_the_byline(&export), ["failed: Use Mail (denied, failed, 3 s)"]);
   chat.wait(5);
   chat.fails("a", &answer("The time for this call was over before it was done."));
   assert_eq!(after_the_byline(&chat), ["failed: Use Mail (denied, failed, 5 s)"]);
@@ -2653,6 +2658,16 @@ fn story_a_refusal_and_the_later_failure_of_the_script_are_both_visible() {
     after_the_byline(&forbidden),
     ["failed: Use Terminal (not allowed for agents, failed, 2 s)"]
   );
+}
+
+#[test]
+fn story_a_rule_refusal_uses_the_display_name_even_when_the_error_keeps_the_spacing() {
+  let mut chat = begun();
+  chat.calls("a", "computer", json!({"code": "computer.open('My  Terminal')"}));
+  chat.program("a", "My Terminal", ProgramBecame::NeverAllowed);
+  chat.program("a", "My Terminal", ProgramBecame::EndedBy(Refusal::Rule));
+  chat.fails("a", &framed("the programs on this PC", "Failed in line 1: My  Terminal is a terminal, and none can be used from here. Commands have a tool of their own, `run_command`. Nothing was done before that."));
+  assert_eq!(after_the_byline(&chat), ["Use My Terminal (not allowed for agents)"]);
 }
 
 #[test]
@@ -2710,6 +2725,7 @@ fn story_denied_mouse_and_keyboard_stays_separate_from_the_program_that_was_allo
     after_the_byline(&continued),
     ["Used Parcel List (mouse and keyboard denied, 2 s)"]
   );
+  chat.program("a", "", ProgramBecame::EndedBy(Refusal::MouseAndKeyboard));
   chat.fails(
     "a",
     "Failed in line 1: The user said no to this call. Nothing was done before that.",
@@ -2792,6 +2808,7 @@ fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used()
   let mut stopped = denied.clone();
   stopped.ends(Ended::Stopped);
   assert_eq!(after_the_byline(&stopped)[0], "stopped: Use Explorer (denied, stopped)");
+  denied.program("a", "Explorer", ProgramBecame::EndedBy(Refusal::User));
   denied.fails("a", "Permission denied.");
   let shown = last_step(&denied);
   assert_eq!(step_says(&shown), "Use Explorer (denied)");
@@ -2801,6 +2818,7 @@ fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used()
   let mut never = begun();
   never.calls("a", "computer", json!({"code": code}));
   never.program("a", "1Password", ProgramBecame::NeverAllowed);
+  never.program("a", "1Password", ProgramBecame::EndedBy(Refusal::Rule));
   never.fails("a", "1Password cannot be used.");
   let shown = last_step(&never);
   assert_eq!(step_says(&shown), "Use 1Password (not allowed for agents)");

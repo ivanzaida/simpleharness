@@ -6,7 +6,7 @@ use serde_json::json;
 use simpleharness_link::approval::{Approval, FarReaching, Need, Part};
 use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::settings::{Change, General};
-use simpleharness_link::tools::{BUILT_IN, Became, OfProgram, on};
+use simpleharness_link::tools::{BUILT_IN, Became, OfProgram, Refusal, on};
 use simpleharness_link::turn::ToolCall;
 
 #[track_caller]
@@ -52,7 +52,14 @@ fn programs_a_question_about_one_survives_the_way_there_and_back() {
 
 #[test]
 fn programs_what_became_of_one_survives_the_way_there_and_back() {
-  for became in [Became::Used, Became::Denied, Became::NeverAllowed] {
+  for became in [
+    Became::Used,
+    Became::Denied,
+    Became::NeverAllowed,
+    Became::EndedBy(Refusal::User),
+    Became::EndedBy(Refusal::Rule),
+    Became::EndedBy(Refusal::MouseAndKeyboard),
+  ] {
     for helper in [None, Some(2)] {
       survives(Entry {
         number: 7,
