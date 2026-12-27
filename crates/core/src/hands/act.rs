@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
 
 use super::patience::{Free, LONGEST_ANSWER, answers, aside};
+use super::timing;
 use super::{
   Act, Action, Aim, Allowed, App, Area, Button, Call, Did, Done, Handle, Look, Mark, Point, Target, Trouble, Way,
   Window, window,
@@ -211,6 +212,7 @@ impl Act for Hand {
   }
 
   fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
+    let _part = timing::start("act");
     self.sent = None;
     self.waited_for_them = Duration::ZERO;
     self.waited_for_the_sign = Duration::ZERO;
@@ -232,6 +234,7 @@ impl Act for Hand {
 
 impl Hand {
   fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
+    let _part = timing::start("settle");
     self.call.stop.check()?;
     let ends = Instant::now() + limit;
     self.call.waits_to_be_seen()?;

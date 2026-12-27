@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::mem::take;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -75,34 +76,52 @@ impl Call<'_> {
 pub struct Actions(Arc<Noted>);
 
 #[derive(Default)]
-struct Noted(Mutex<(Vec<Did>, Option<End>)>);
+struct Noted(Mutex<NotedContents>);
+
+#[derive(Default)]
+struct NotedContents {
+  did: Vec<Did>,
+  end: Option<End>,
+  parts: BTreeMap<String, u64>,
+}
 
 type End = Box<dyn FnOnce(Vec<Did>) + Send>;
 
 impl Actions {
   pub fn note(&self, did: Did) {
-    self.0.lock().0.push(did);
+    self.0.lock().did.push(did);
+  }
+
+  pub fn note_parts(&self, parts: BTreeMap<String, u64>) {
+    let mut noted = self.0.lock();
+    for (name, took) in parts {
+      *noted.parts.entry(name).or_default() += took;
+    }
   }
 
   pub(super) fn so_far(&self) -> Vec<Did> {
-    self.0.lock().0.clone()
+    self.0.lock().did.clone()
+  }
+
+  pub(super) fn parts(&self) -> BTreeMap<String, u64> {
+    self.0.lock().parts.clone()
   }
 
   /// `end` must not hold a clone of this, or it never comes.
   pub(super) fn at_the_end(&self, end: impl FnOnce(Vec<Did>) + Send + 'static) {
-    self.0.lock().1 = Some(Box::new(end));
+    self.0.lock().end = Some(Box::new(end));
   }
 }
 
 impl Noted {
-  fn lock(&self) -> MutexGuard<'_, (Vec<Did>, Option<End>)> {
+  fn lock(&self) -> MutexGuard<'_, NotedContents> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
 
 impl Drop for Noted {
   fn drop(&mut self) {
-    let (did, end) = take(&mut *self.lock());
+    let NotedContents { did, end, .. } = take(&mut *self.lock());
     if let Some(end) = end {
       end(did);
     }

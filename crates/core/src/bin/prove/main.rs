@@ -59,6 +59,10 @@ fn main() -> ExitCode {
       return ExitCode::from(2);
     }
   };
+  if matches!(&wanted.what, What::Computer(_)) {
+    // SAFETY: there is no other thread yet, and the hands of a proof are told to time each part.
+    unsafe { env::set_var("SIMPLEHARNESS_PARTS", "1") };
+  }
   let source = source(&wanted, key);
   let runtime = Builder::new_multi_thread().enable_all().build().map_err(Trouble::from);
   if let What::Computer(trials) = &wanted.what {

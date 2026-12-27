@@ -23,6 +23,7 @@ use self::controls::{Asker, Found, Limits, Silence, Slow, USUAL_LIMITS};
 use self::picture::{Camera, Compared, NoPicture, Tiles};
 use self::tree::{Controls, HOLDS_OTHERS, Known, Part, is_row};
 pub use self::tree::{Node, Tree};
+use super::timing;
 use super::window::{place_in_sight, root};
 use super::{
   Aim, Allowed, App, Area, Handle, Look, Mark, Offer, Picture, Point, Seen, Since, Stands, Stop, Target, Tells,
@@ -215,6 +216,7 @@ impl Look for Eyes {
   }
 
   fn look(&mut self, window: &Window, wanted: &Wanted) -> Result<Seen, Trouble> {
+    let _part = timing::start("look");
     let known = wanted
       .inside
       .map(|number| self.numbers.find(&self.who, window.handle, number));
@@ -271,6 +273,7 @@ impl Look for Eyes {
   }
 
   fn since(&mut self, window: &Window, seen: Option<Mark>) -> Result<Since, Trouble> {
+    let _part = timing::start("since");
     let then = seen.and_then(|seen| self.then(window, seen).ok());
     let now = self.read(window, Depth::AndAllLookedInside, None)?;
     let moment = self.moment(&now)?;
@@ -282,18 +285,21 @@ impl Look for Eyes {
   }
 
   fn mark(&mut self, window: &Window) -> Result<Mark, Trouble> {
+    let _part = timing::start("mark");
     let now = self.glance(window)?;
     let moment = self.moment(&now)?;
     Ok(self.keep(moment))
   }
 
   fn has_changed(&mut self, window: &Window, since: Mark) -> Result<bool, Trouble> {
+    let _part = timing::start("changed");
     let then = self.then(window, since)?;
     let now = self.glance(window)?;
     Ok(then.has_changed_to(&self.moment(&now)?))
   }
 
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble> {
+    let _part = timing::start("moved");
     let now = self.glance(window)?;
     let now = self.moment(&now)?;
     let then = self.last_at_rest.take().filter(|then| then.window == now.window);
@@ -314,6 +320,7 @@ impl Look for Eyes {
   }
 
   fn has_written(&mut self, window: &Window, field: u32, text: &str, replaces_all: bool) -> Result<(), Trouble> {
+    let _part = timing::start("written");
     let now = self.read(window, Depth::AndAllLookedInside, Some(Sought::WithAllInside(field)))?;
     let (who, handle) = (&self.who, window.handle);
     self.numbers.has_written(who, handle, &now.tree, text, replaces_all);
@@ -345,6 +352,7 @@ impl Look for Eyes {
   }
 
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    let _part = timing::start("aim");
     let depth = Depth::AndAllLookedInside;
     let aim = match target {
       Target::Control(number) => self.aim_at_number(window, number),

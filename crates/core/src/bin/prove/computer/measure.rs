@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use simpleharness_core::hands::Way;
 use simpleharness_core::tools::log::Record;
 use simpleharness_link::chat::{Entry, What};
@@ -12,6 +14,7 @@ pub struct Counts {
   pub control: usize,
   pub message: usize,
   pub real: usize,
+  pub parts: BTreeMap<String, u64>,
 }
 
 impl Counts {
@@ -60,6 +63,9 @@ pub fn counts(log: &[Record]) -> Counts {
         Way::Message => &mut counts.message,
         Way::Real => &mut counts.real,
       } += 1;
+    }
+    for (name, took) in &record.parts {
+      *counts.parts.entry(name.clone()).or_default() += took;
     }
   }
   counts
@@ -173,6 +179,7 @@ mod tests {
       control: 2,
       message: 1,
       real: 1,
+      ..Counts::default()
     };
     assert_eq!(counts(&log), expected);
     assert!(unfinished(&log).is_empty());

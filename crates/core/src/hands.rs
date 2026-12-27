@@ -1,7 +1,7 @@
 //! Who asks an app that hangs waits for it, sometimes for good, and only the end of the program that asks helps. So all of
 //! this runs in one of its own, `simpleharness-hands`.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
 
@@ -22,6 +22,7 @@ pub(crate) mod patience;
 pub mod script;
 mod serve;
 mod stop;
+pub(crate) mod timing;
 mod window;
 
 pub use call::{Allowed, Call};
@@ -395,6 +396,9 @@ pub trait Runner {
   fn may(&self, wish: &Wish) -> Result<(), Trouble>;
 
   fn did(&self, did: &Did);
+
+  /// How long each part of the call took, in microseconds.
+  fn parts(&self, _parts: &BTreeMap<String, u64>) {}
 
   fn does(&self, act: &on_screen::Act);
 
