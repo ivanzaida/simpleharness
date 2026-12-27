@@ -82,11 +82,6 @@
     "did": "Edited {{files}}",
     "helper": "{{helper}} is editing {{files}}"
   },
-  "explore": {
-    "does": "Exploring {{what}}",
-    "did": "Explored {{what}}",
-    "helper": "{{helper}} is exploring {{what}}"
-  },
   "list_files": {
     "wants": "List the files",
     "does": "Listing the files",

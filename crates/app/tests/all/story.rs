@@ -784,9 +784,15 @@ fn story_steps_that_only_read_are_one() {
   chat.uses("s", "search", json!({"pattern": "x"}), "src/0.rs");
   chat.uses("t", "search", json!({"pattern": "y"}), "src/0.rs");
   chat.calls("gone", "read_file", json!({"path": "src/gone.rs"}));
-  assert_eq!(after_the_byline(&chat), ["Explored 3 files, 2 searches", "running: Reading gone.rs"]);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Explored 3 files, 2 searches", "running: Reading gone.rs"]
+  );
   chat.fails("gone", "There is no `src/gone.rs`.");
-  assert_eq!(after_the_byline(&chat), ["failed: Explored 4 files, 2 searches (1 failed)"]);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["failed: Explored 4 files, 2 searches (1 failed)"]
+  );
 
   let one = told(&chat);
   let first = chat.entries[2].number;
@@ -829,7 +835,10 @@ fn story_a_picture_stands_alone() {
   reads(&mut chat, "p", "shots/page.png");
   reads(&mut chat, "b", "b.rs");
   chat.gives("b", "1\tx");
-  assert_eq!(after_the_byline(&chat), ["Read [a.rs]", "running: Reading page.png", "Read [b.rs]"]);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Read [a.rs]", "running: Reading page.png", "Read [b.rs]"]
+  );
   chat.step(Step::ToolResult {
     id: "p".to_owned(),
     answer: ToolAnswer {
@@ -884,8 +893,11 @@ fn story_an_edit_has_its_file_and_lines() {
       .to_vec(),
   }));
   chat.gives("c", "Done.");
-  let step = last_step(&chat);
-  assert_eq!(step_says(&step), "Edited 3 files +412 -96");
+  let group = last_step(&chat);
+  assert_eq!(step_says(&group), "Edited 5 files +420 -97");
+  let Opens::Steps(inside) = &group.opens else { panic!() };
+  let step = step_of(&inside[2]);
+  assert_eq!(step_says(step), "Edited 3 files +412 -96");
   assert_eq!(step.opens, opens(None));
 
   let gone = Edited {
@@ -896,15 +908,23 @@ fn story_an_edit_has_its_file_and_lines() {
   assert_eq!(step_says(&last_step(&chat)), "running: Deleting old.rs");
   chat.edits("d", gone);
   chat.gives("d", "Done.");
-  assert_eq!(step_says(&last_step(&chat)), "Deleted [old.rs] +0 -30");
+  let group = last_step(&chat);
+  let Opens::Steps(inside) = &group.opens else { panic!() };
+  let Opens::Steps(patches) = &step_of(&inside[2]).opens else {
+    panic!()
+  };
+  assert_eq!(says(&patches[1]), "Deleted [old.rs] +0 -30");
 
   chat.calls("a", "edit_file", json!({"path": "src/a.rs"}));
   chat.ends(Ended::Stopped);
   chat.begins(&codex());
   chat.edits("a", edited("src/a.rs", 2, 2, own));
-  let said = after_the_byline(&chat);
-  assert_eq!(said[4], "stopped: Edited [a.rs] +2 -2 (stopped)");
-  assert_eq!(said[0], "Edited [a.rs] +3 -1");
+  let shown = told(&chat);
+  let group = step_of(&shown.lines[2]);
+  assert_eq!(step_says(group), "stopped: Edited 6 files +422 -129 (stopped)");
+  let Opens::Steps(inside) = &group.opens else { panic!() };
+  assert_eq!(says(&inside[3]), "stopped: Edited [a.rs] +2 -2 (stopped)");
+  assert_eq!(says(&inside[0]), "Edited [a.rs] +3 -1");
 }
 
 #[test]
@@ -1393,10 +1413,7 @@ fn story_a_blank_text_separates_nothing() {
   assert_eq!(read(&shown.lines)[2..], ["Read [a]", "Read [b]", " \nNow "]);
   assert_eq!(last(&shown).key, Key::Entry(begins));
   chat.uses("c", "read_file", json!({"path": "c"}), "");
-  assert_eq!(
-    after_the_byline(&chat),
-    ["Read [a]", "Read [b]", " \nNow ", "Read [c]"]
-  );
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Read [b]", " \nNow ", "Read [c]"]);
 
   // Between two that are shown it is what keeps them apart.
   let mut chat = begun();
@@ -2604,9 +2621,16 @@ fn story_a_page_is_shown_without_what_stands_around_it_for_the_agent() {
   let read_on = "[This is part 1 of 2. To read on, call `web_fetch` with the same `url` and `part` 2.]";
   let address = "https://ferries.example/";
   let mut chat = begun();
-  let came_back = |chat: &Conversation| match last_step(chat).opens {
-    Opens::Sent(sent) => sent.back.unwrap().text.clone(),
-    opens => panic!("{opens:?}"),
+  let came_back = |chat: &Conversation| {
+    let shown = told(chat);
+    let mut step = step_of(last(&shown));
+    while let Opens::Steps(steps) = &step.opens {
+      step = step_of(steps.last().unwrap());
+    }
+    let Opens::Sent(sent) = &step.opens else {
+      panic!("{step:?}")
+    };
+    sent.back.as_ref().unwrap().text.clone()
   };
   for (tool, answer, shown) in [
     ("web_fetch", framed(address, page), page),
@@ -3466,31 +3490,44 @@ fn story_folds_edits_reads_and_a_command_as_it_ends() {
     chat.gives(&id, "Done");
   }
   chat.step(Step::Thought("Check these.".into()));
-  for path in ["b.rs","c.rs"] {
+  for path in ["b.rs", "c.rs"] {
     chat.uses(path, "read_file", json!({"path":path}), "");
   }
-  chat.calls("patch","apply_patch",json!({}));
+  chat.calls("patch", "apply_patch", json!({}));
   for path in ["./src/windows_msi.rs", "setup.rs"] {
     chat.edits("patch", edited(path, 5, 2, who("Codex")));
   }
-  chat.gives("patch","Done");
-  chat.calls("again","edit_file",json!({"path":"setup.rs"}));
+  chat.gives("patch", "Done");
+  chat.calls("again", "edit_file", json!({"path":"setup.rs"}));
   chat.edits("again", edited("setup.rs", 1, 1, who("Codex")));
-  chat.gives("again","Done");
-  chat.calls("cmd","run_command",json!({"command":"cargo test"}));
+  chat.gives("again", "Done");
+  chat.calls("cmd", "run_command", json!({"command":"cargo test"}));
   let before = told_of(&chat.entries, 1, &[]);
-  assert_eq!(before,told(&chat));
-  assert_eq!(read(&before.lines)[2..], ["Edited 2 files, explored 3 files +21 -10","running: Running `cargo test`"]);
-  chat.gives("cmd","Exit code 0 after 3.0 s.");
+  assert_eq!(before, told(&chat));
+  assert_eq!(
+    read(&before.lines)[2..],
+    [
+      "Edited 2 files, explored 3 files +21 -10",
+      "running: Running `cargo test`"
+    ]
+  );
+  chat.gives("cmd", "Exit code 0 after 3.0 s.");
   let after = told_of(&chat.entries, 1, &[]);
-  assert_eq!(after,told(&chat));
+  assert_eq!(after, told(&chat));
   assert_eq!(before.lines[2].key, last(&after).key);
-  assert_eq!(says(last(&after)), "Edited 2 files, ran 1 command, explored 3 files +21 -10 (3 s)");
-  let Opens::Steps(inside) = &step_of(last(&after)).opens else {panic!()};
+  assert_eq!(
+    says(last(&after)),
+    "Edited 2 files, ran 1 command, explored 3 files +21 -10 (3 s)"
+  );
+  let Opens::Steps(inside) = &step_of(last(&after)).opens else {
+    panic!()
+  };
   assert_eq!(says(&inside[1]), "Edited 1 file +10 -5 (5 times)");
   assert_eq!(says(&inside[2]), "Check these.");
   assert_eq!(says(&inside[3]), "Explored 2 files");
-  let Opens::Steps(edits) = &step_of(&inside[1]).opens else {panic!()};
+  let Opens::Steps(edits) = &step_of(&inside[1]).opens else {
+    panic!()
+  };
   assert_eq!(edits.len(), 5);
 }
 
@@ -3499,19 +3536,54 @@ fn story_repeated_tools_keep_their_answers_and_an_earlier_failure_is_quiet() {
   let mut chat = begun();
   for i in 0..3 {
     let id = i.to_string();
-    chat.calls(&id, "call_tool",json!({"name":"pencil__execute"}));
+    chat.calls(&id, "call_tool", json!({"name":"pencil__execute"}));
     chat.wait(1);
     chat.gives(&id, &id);
   }
-  chat.calls("f", "multica__get_issue",json!({}));
+  chat.calls("f", "multica__get_issue", json!({}));
   chat.fails("f", "gone");
-  assert_eq!(after_the_byline(&chat), ["failed: Used pencil and multica (1 failed, 3 s)"]);
-  chat.uses("a","another__tool",json!({}),"done");
+  assert_eq!(
+    after_the_byline(&chat),
+    ["failed: Used pencil and multica (1 failed, 3 s)"]
+  );
+  chat.uses("a", "another__tool", json!({}), "done");
   let shown = told(&chat);
   assert_eq!(says(last(&shown)), "Used pencil, multica and 1 more (3 s)");
-  let Opens::Steps(inside) = &step_of(last(&shown)).opens else {panic!()};
+  let Opens::Steps(inside) = &step_of(last(&shown)).opens else {
+    panic!()
+  };
   assert_eq!(says(&inside[0]), "Used `pencil execute` (3 times, 3 s)");
-  let Opens::Steps(all) = &step_of(&inside[0]).opens else {panic!()};
-  assert_eq!(all.len(),3);
-  assert!(matches!(step_of(&inside[1]).state,State::Failed { .. }));
+  let Opens::Steps(all) = &step_of(&inside[0]).opens else {
+    panic!()
+  };
+  assert_eq!(all.len(), 3);
+  assert!(matches!(step_of(&inside[1]).state, State::Failed { .. }));
+}
+
+#[test]
+fn story_two_steps_on_each_side_of_a_standalone_call_do_not_fold() {
+  for (tool, args, answer) in [
+    (
+      "run_command",
+      json!({"command":"serve"}),
+      "It runs in the background, as task 4.",
+    ),
+    ("ask_user", json!({}), "No answer"),
+    ("delegate", json!({"name":"review"}), "Done"),
+    ("present_plan", json!({"plan":"A plan"}), "Done"),
+    ("task_output", json!({"task":4}), "ok"),
+  ] {
+    let mut chat = begun();
+    let pair = |chat: &mut Conversation, id: &str| {
+      chat.uses(&format!("r{id}"), "read_file", json!({"path":"a.rs"}), "ok");
+      chat.uses(&format!("e{id}"), "edit_file", json!({"path":"a.rs"}), "ok");
+    };
+    pair(&mut chat, "1");
+    chat.uses("divider", tool, args, answer);
+    pair(&mut chat, "2");
+    let all = after_the_byline(&chat);
+    assert_eq!(all.len(), 5, "{tool} {all:?}");
+    assert_eq!(&all[..2], &all[3..]);
+    assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
+  }
 }

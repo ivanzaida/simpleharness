@@ -95,7 +95,11 @@ fn shown(screen: &Screen<'_>) -> OpenChat {
 }
 
 fn is_whole(id: &str, begin: &str) -> bool {
-  id[begin.len()..].trim_end_matches("-more").parse::<u64>().is_ok()
+  id[begin.len()..]
+    .trim_end_matches("-more")
+    .trim_end_matches("-times")
+    .parse::<u64>()
+    .is_ok()
 }
 
 fn all(screen: &Screen<'_>, begin: &str) -> Vec<String> {
@@ -510,8 +514,11 @@ fn transcript_marks_the_file_that_its_pane_shows() {
   screen.open(CSV);
   let explored = step(&mut screen, "Explored 3 files");
   screen.click(&explored);
-  let read = step(&mut screen, "Read csv.rs");
   let other = step(&mut screen, "Read error.rs");
+  let read = all(&screen, "step-")
+    .into_iter()
+    .find(|id| screen.text(id).contains("Read csv.rs") && screen.bounds(id).y > screen.bounds(&explored).y)
+    .unwrap();
   assert!(screen.bounds(&read).y > screen.bounds(&explored).y);
   let (unmarked, others) = (screen.text(&read), screen.text(&other));
   assert_eq!(screen.said(&read, "a11y_role"), None, "only its name can be pressed");
@@ -1876,7 +1883,7 @@ fn transcript_shows_the_lines_of_a_helper_from_its_task_on() {
       .find(says)
       .unwrap_or_else(|| panic!("“{says}” is missing in {order}"))
   };
-  assert!(place("DeepSeek") < place("Explored") && place("Explored") < place("Writing"));
+  assert!(place("DeepSeek") < place("Read error.rs") && place("Read error.rs") < place("Writing"));
   screen.picture("helper-lines");
 }
 
@@ -2066,7 +2073,7 @@ fn thought_has_a_three_second_clock_and_no_flash_between_steps() {
   screen.awaits("Reading");
   assert!(!screen.shows("Thinking"));
   stage.chat(CSV, |chat| chat.gives("a", "1"));
-  screen.awaits("Explored");
+  screen.awaits("Read a.rs");
   screen.wait(Duration::from_millis(299));
   assert!(!screen.shows("Thinking"));
   screen.wait(Duration::from_millis(1));
@@ -2170,7 +2177,8 @@ fn transcript_a_step_joining_five_hundred_renders_only_its_line() {
     });
     screen.awaits("Ran 501 commands");
   });
-  assert_eq!(screen.bounds(&line), stood);
+  let now = screen.bounds(&line);
+  assert_eq!((now.x, now.y, now.height), (stood.x, stood.y, stood.height));
   assert_eq!(rendered["LineRow"], 1, "{rendered:?}");
   assert_eq!(rendered["StepLine"], 2, "{rendered:?}");
 }
@@ -2203,4 +2211,53 @@ fn transcript_an_open_group_keeps_its_place_and_failures_begin_folded() {
   assert!(!screen.text(&line).contains("failed"));
   screen.click(&failed);
   screen.awaits("details");
+}
+
+#[test]
+fn transcript_a_long_group_keeps_changes_and_time_in_a_narrow_window() {
+  for light in [false, true] {
+    let mut chat = begun("Check it.");
+    chat.calls("e", "edit_file", json!({"path":"a.rs"}));
+    chat.edits(
+      "e",
+      Edited {
+        path: "a.rs".into(),
+        from: None,
+        how: How::Changed,
+        lines: Some(Lines { added: 41, removed: 8 }),
+        who: who("Codex"),
+      },
+    );
+    chat.gives("e", "done");
+    chat.uses(
+      "cmd",
+      "run_command",
+      json!({"command":"check"}),
+      "Exit code 0 after 1.0 s.",
+    );
+    chat.uses("a", "multica__get_issue", json!({}), "ok");
+    let tool = "pencil_with_a_long_server_name_for_the_narrow_window__execute";
+    chat.calls("b", tool, json!({}));
+    chat.wait(2);
+    chat.gives("b", "ok");
+    chat.uses("c", tool, json!({}), "ok");
+    let stage = with(ended(chat));
+    if light {
+      crate::support::screen::light(&stage);
+    }
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.resize(720, 480);
+    let id = step(&mut screen, "Edited 1 file, ran 1 command, used multica and pencil");
+    screen.settle();
+    assert!(screen.text(&id).contains("3 s"));
+    assert!(screen.bounds(&id).width <= screen.bounds("lines").width);
+    screen.picture(if light { "steps-light" } else { "steps-dark" });
+    screen.click(&id);
+    let twice = step(&mut screen, "2 times");
+    screen.click(&twice);
+    screen.settle();
+    assert_eq!(screen.said(&twice, "a11y_expanded").as_deref(), Some("true"));
+    screen.picture(if light { "steps-open-light" } else { "steps-open-dark" });
+  }
 }
