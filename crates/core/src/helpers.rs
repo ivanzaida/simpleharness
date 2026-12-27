@@ -400,10 +400,12 @@ impl Helpers {
         // What it has done since is gone, and it is told the rest of its conversation if it goes on.
         *helper = Helper {
           terms: helper.terms.clone(),
-          last: helper.last.clone(),
           ended: Some(Ended::Stopped),
           ..Helper::new(&helper.agent, &helper.name)
         };
+        if let Some(by) = forgotten.last.get(number) {
+          helper.chosen(&by.account, &by.model, &by.effort);
+        }
       }
     }
   }
