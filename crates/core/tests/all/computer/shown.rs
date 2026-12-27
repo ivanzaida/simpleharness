@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use simpleharness_core::hands::Program;
 use simpleharness_core::tools::ToolAnswer;
-use simpleharness_core::tools::computer::{Form, Named, Proof};
+use simpleharness_core::tools::computer::{Form, Means, Named, Proof};
 use simpleharness_core::work::on_screen::{Pace, Stopped};
 use simpleharness_link::on_screen::{Act, Order};
 use simpleharness_link::settings::{Change, Theme};
@@ -59,6 +59,18 @@ fn is_use(act: &Act) -> bool {
 
 fn is_used(order: &Order) -> bool {
   matches!(order, Order::Does { act, .. } if is_use(act))
+}
+
+#[test]
+fn computer_waits_no_longer_than_the_person_is_told() {
+  let seconds = Duration::from_secs;
+  let Means { pace, patience, .. } = Means::default();
+  assert_eq!(patience, seconds(30));
+  assert_eq!(pace.a_call_waits, seconds(10));
+  assert_eq!(pace.silent_for, seconds(3));
+  assert_eq!(pace.failures_within, seconds(60));
+  assert_eq!(pace.stays_after_a_call, seconds(30));
+  assert_eq!(pace.unused_for, seconds(5 * 60));
 }
 
 #[tokio::test]
