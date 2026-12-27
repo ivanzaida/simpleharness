@@ -41,6 +41,9 @@ class MacApp(unittest.TestCase):
         identity, name = mac_app.signer(OF_NOBODY + OF_A_DEVELOPER)
         self.assertEqual((identity[:4], name), ("89AB", "Developer ID Application: A Person (BBBBBBBBBB)"))
 
+    def test_lets_pages_come_without_encryption_but_nothing_else(self):
+        self.assertEqual(mac_app.about()["NSAppTransportSecurity"], {"NSAllowsArbitraryLoadsInWebContent": True})
+
     def test_is_whole_signed_and_starts(self):
         programs = self.folder / "programs"
         programs.mkdir()

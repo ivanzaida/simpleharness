@@ -7,6 +7,7 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 
 use super::Strip;
+use crate::first_thread;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -29,11 +30,6 @@ unsafe extern "C" {
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
   static NSApp: *mut AnyObject;
-}
-
-unsafe extern "C" {
-  static _dispatch_main_q: c_void;
-  fn dispatch_async_f(queue: *const c_void, context: *mut c_void, work: extern "C" fn(*mut c_void));
 }
 
 pub fn is_on_a_screen(strip: Strip) -> bool {
@@ -76,15 +72,11 @@ pub fn is_in_front(window: &WindowHandle) -> bool {
 }
 
 pub fn to_front(window: &WindowHandle) {
-  let window = Box::into_raw(Box::new(window.clone()));
-  // AppKit wants to be asked on the first thread, and whoever comes here can be on any.
-  // SAFETY: the queue is there as long as the program, and `bring` takes the box over.
-  unsafe { dispatch_async_f(&raw const _dispatch_main_q, window.cast(), bring) };
+  let window = window.clone();
+  first_thread::does(move || bring(&window));
 }
 
-extern "C" fn bring(window: *mut c_void) {
-  // SAFETY: it comes from `to_front`, once.
-  let window = unsafe { Box::from_raw(window.cast::<WindowHandle>()) };
+fn bring(window: &WindowHandle) {
   let Some(RawWindowHandle::AppKit(handle)) = window.raw_window_handle() else {
     return;
   };

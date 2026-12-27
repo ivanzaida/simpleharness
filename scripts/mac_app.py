@@ -71,6 +71,8 @@ def about():
         "CFBundleVersion": version(),
         "LSApplicationCategoryType": "public.app-category.developer-tools",
         "LSMinimumSystemVersion": OLDEST,
+        # Without it the browser in the side pane opens no page of http://, but for those of this computer.
+        "NSAppTransportSecurity": {"NSAllowsArbitraryLoadsInWebContent": True},
         "NSHighResolutionCapable": True,
         **{f"NS{folder}UsageDescription": why for folder in folders},
     }

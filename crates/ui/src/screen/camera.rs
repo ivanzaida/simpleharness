@@ -12,7 +12,7 @@ use lurq::raw_window_handle::{DisplayHandle, WindowHandle};
 
 pub use aside::Aside;
 
-#[cfg_attr(target_os = "macos", path = "camera/no_aside.rs")]
+#[cfg_attr(target_os = "macos", path = "camera/mac.rs")]
 mod aside;
 
 const PATIENCE: Duration = Duration::from_secs(60);

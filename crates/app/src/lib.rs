@@ -8,6 +8,8 @@ pub mod desk;
 pub mod dialogs;
 pub mod errand;
 pub mod first_start;
+#[cfg(target_os = "macos")]
+mod first_thread;
 pub mod frame;
 pub mod icon;
 pub mod known;

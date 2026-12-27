@@ -4545,6 +4545,7 @@ version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
  "futures-util",
+ "getrandom 0.4.4",
  "jiff",
  "libc",
  "lurq",

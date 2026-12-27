@@ -8,6 +8,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],
   ),
   ("app/src/address/mac.rs", &["C"]),
+  ("app/src/first_thread.rs", &["C"]),
   ("app/src/outside/mac.rs", &["C"]),
   ("app/src/on_screen/order.rs", &["ComboLBox"]),
   ("app/src/on_screen/pane.rs", &["NonRudeHWND"]),
@@ -38,6 +39,16 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   ("app/src/web/rules.rs", &["yours"]),
   ("app/src/web/system.rs", &["Tab"]),
+  (
+    "app/src/web/system/engine/mac.rs",
+    &[
+      "C",
+      "it did not load",
+      "NSAppearanceNameDarkAqua",
+      "NSAppearanceNameAqua",
+      "Err{number}",
+    ],
+  ),
   (
     "app/src/web/system/installed.rs",
     &[

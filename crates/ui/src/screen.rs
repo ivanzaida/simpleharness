@@ -1,6 +1,8 @@
 mod backstage;
 mod camera;
 mod files;
+#[cfg(target_os = "macos")]
+pub mod first_thread;
 mod pen;
 mod pointer;
 
