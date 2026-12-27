@@ -222,6 +222,10 @@ impl Look for Eyes {
     Ok(whose::windows(app))
   }
 
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Option<Window> {
+    whose::window_of(app, handle)
+  }
+
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble> {
     Ok(whose::is_of(app, window))
   }

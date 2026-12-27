@@ -359,6 +359,10 @@ of settling no longer read the controls: **30 s** for the form and **19 s** for 
 32 and 23). An input now reads the controls three times: the script's look, `aim`, and the reading that answers
 `has_changed`; `hands_act::hands_read_a_window_at_most_three_times_for_one_input` holds it.
 
+Each script look now asks about its one window (`Look::window`) instead of listing every window of the app. On the busy
+PC the later runs vary between about 30 and 39 s for the form and 19 and 24 s for the table; all are well below the
+first 51 and 39 s.
+
 ## Left out
 
 For the third part, found while this one was built:

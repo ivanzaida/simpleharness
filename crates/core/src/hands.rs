@@ -254,6 +254,15 @@ pub trait Look {
   /// The front one first. Dialogs and menus are among them.
   fn windows(&mut self, app: &Allowed) -> Result<Vec<Window>, Trouble>;
 
+  /// One window of the app as it is now, without listing all of them.
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Option<Window> {
+    self
+      .windows(app)
+      .ok()?
+      .into_iter()
+      .find(|window| window.handle == handle)
+  }
+
   /// Asked before every key, so it has to be quick. `window` can be any on the screen, also one inside another.
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble>;
 
