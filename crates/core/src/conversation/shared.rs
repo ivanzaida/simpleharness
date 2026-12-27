@@ -498,6 +498,19 @@ impl Shared {
     }
   }
 
+  pub fn refresh_files(&self, before: &Arc<Files>, after: Option<Files>) -> bool {
+    let mut state = self.state();
+    if !Arc::ptr_eq(before, &state.files) {
+      return false;
+    }
+    if let Some(files) = after {
+      state.files = Arc::new(files);
+      drop(state);
+      self.tell_files();
+    }
+    true
+  }
+
   fn tell_files(&self) {
     let shown = self.state().files.shown();
     self.edited.send_if_modified(|now| {

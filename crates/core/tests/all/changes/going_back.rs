@@ -124,6 +124,29 @@ impl Room {
 }
 
 #[tokio::test]
+async fn going_back_keeps_the_original_after_a_disk_refresh() {
+  let runner = Runner::new().await;
+  runner.has(&[("old", "one\n")]);
+  let room = runner.chat().await;
+  let first = room.message().await;
+  room.reads("old").await;
+  room.writes("old", "two\n").await;
+  room.writes("temporary", "created").await;
+  fs::remove_file(runner.path("temporary")).unwrap();
+  fs::remove_file(runner.path("old")).unwrap();
+  room.message().await;
+  in_time(until(|| room.in_short() == ["-old"])).await;
+  assert_eq!(
+    told(&room.would(first, runner.reach()).await),
+    ["old stays: ChangedSince"]
+  );
+  runner.has(&[("old", "two\n")]);
+  assert_eq!(room.goes_back(&runner, first).await, ["old +1 -1"]);
+  assert_eq!(fs::read_to_string(runner.path("old")).unwrap(), "one\n");
+  assert!(room.files().is_empty());
+}
+
+#[tokio::test]
 async fn going_back_puts_files_back_as_they_were() {
   let runner = Runner::new().await;
   let first = [

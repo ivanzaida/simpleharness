@@ -54,10 +54,18 @@ async fn find(scene: &mut Scene<'_>, pattern: &str) -> Vec<String> {
 pub async fn cleanup(scene: &mut Scene<'_>) {
   let path = "practice-cleanup.txt";
   let patch = format!("*** Begin Patch\n*** Add File: {path}\n+temporary\n*** End Patch");
-  if !scene.try_to("apply_patch", json!({"patch": patch})).await.is_some_and(|answer| answer.starts_with("Added ")) {
+  if !scene
+    .try_to("apply_patch", json!({"patch": patch}))
+    .await
+    .is_some_and(|answer| answer.starts_with("Added "))
+  {
     return;
   }
-  let remove = if cfg!(windows) { "Remove-Item -LiteralPath" } else { "rm" };
+  let remove = if cfg!(windows) {
+    "Remove-Item -LiteralPath"
+  } else {
+    "rm"
+  };
   let run = json!({"command": format!("{remove} {path}"), "description": "Delete the temporary practice file"});
   if scene.try_to("run_command", run).await.is_some() {
     scene.say("The temporary file is gone.").await;

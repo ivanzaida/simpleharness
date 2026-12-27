@@ -10,7 +10,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{self as shown, Compacted, Message, Picture, What};
 use simpleharness_link::told;
 use simpleharness_link::turn::{Helped, HelperNews};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::back::Forgotten;
@@ -126,6 +126,7 @@ pub(super) struct Keeper {
   next_news: Option<Helped>,
   questions: mpsc::Receiver<Question>,
   changes: mpsc::Receiver<News>,
+  refresh: Arc<Notify>,
   turn: Option<Running>,
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
 }
@@ -199,6 +200,7 @@ impl Keeper {
     helped: mpsc::Receiver<Helped>,
     questions: mpsc::Receiver<Question>,
     changes: mpsc::Receiver<News>,
+    refresh: Arc<Notify>,
   ) -> Self {
     Self {
       shared,
@@ -207,18 +209,28 @@ impl Keeper {
       next_news: None,
       questions,
       changes,
+      refresh,
       turn: None,
       waiting: FuturesUnordered::new(),
     }
   }
 
   pub async fn run(mut self) {
+    let mut checks = FuturesUnordered::new();
     loop {
       // A helper has begun, and the call that wants it comes behind the answer that was heard just now.
       if self.next_news.is_some() {
         self.catch_up().await;
       }
       tokio::select! {
+        () = self.refresh.notified(), if checks.is_empty() => {
+          checks.push(changes::disk::inspect(self.shared.state().files.clone()));
+        }
+        Some((before, after)) = checks.next(), if !checks.is_empty() => {
+          if !self.shared.refresh_files(&before, after) {
+            self.refresh.notify_one();
+          }
+        }
         event = next(&mut self.turn) => self.hear(event).await,
         Some(helped) = self.helped.recv() => {
           self.next_news = Some(helped);
@@ -282,7 +294,7 @@ impl Keeper {
 
   /// Nothing else is heard meanwhile: so what comes after the change stands after it.
   async fn tell_change(&mut self, news: News) {
-    let (note, what, written_down) = match news {
+    let (note, what, modified, written_down) = match news {
       News::Begins { what, noted } => {
         // If the call no longer waits, it has done nothing, and the next runner sees that.
         let _ = noted.send(self.shared.note(what).await);
@@ -296,8 +308,9 @@ impl Keeper {
       News::Made {
         note,
         what,
+        modified,
         written_down,
-      } => (note, what, written_down),
+      } => (note, what, modified, written_down),
     };
     let (list, gone) = {
       let state = self.shared.state();
@@ -305,6 +318,7 @@ impl Keeper {
     };
     if !gone {
       let mut told = changes::told(&self.shared, &COUNTING, &list, &what.who, what.files.clone()).await;
+      told.files.written(&what.files, modified);
       told.kept.add_new_folders(&what.new_folders);
       self.shared.append_changed(note, what.call.clone(), told);
     }
@@ -536,6 +550,7 @@ impl Keeper {
       session.into_iter().for_each(|session| state.remember(session));
       state.end(ended);
     });
+    self.refresh.notify_one();
     asked.into_iter().for_each(|question| self.ask(question));
   }
 

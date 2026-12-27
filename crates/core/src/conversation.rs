@@ -352,7 +352,7 @@ impl Chat {
     let (questions, asked) = Questions::new();
     let (changes, made) = Changes::new();
     let (helped, news) = mpsc::channel(64);
-    let keeper = Keeper::new(shared.clone(), given, news, asked, made);
+    let keeper = Keeper::new(shared.clone(), given, news, asked, made, changes.refresh.clone());
     let saver = shared.clone();
     let tasks = [
       tokio::spawn(keeper.run()),
@@ -403,6 +403,10 @@ impl Chat {
 
   pub fn changes(&self) -> Changes {
     self.changes.clone()
+  }
+
+  pub fn refresh_changes(&self) {
+    self.changes.refresh.notify_one();
   }
 
   pub fn changed_files(&self) -> latest::Receiver<Arc<Vec<Edited>>> {

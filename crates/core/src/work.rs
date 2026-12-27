@@ -586,6 +586,7 @@ impl Work {
         return Ok(Reply::Picture(picture));
       }
 
+      Ask::RefreshChanges(chat) => chats.chat(chat).await?.refresh_changes(),
       Ask::FileChange { chat, path } => {
         let change = chats.chat(chat).await?.file_change(&path).await?;
         return Ok(Reply::FileChange(change));

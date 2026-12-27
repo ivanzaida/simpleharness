@@ -80,6 +80,44 @@ fn helped(seen: &[What]) -> Vec<Helped> {
 
 /// Of a browser there is none here, and that is what the two tools say that need one.
 #[tokio::test]
+async fn changes_refresh_during_a_turn_after_commands_server_tools_and_background_tasks() {
+  let office = Office::new(&[]).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let path = office.path("app/server.txt");
+  let files = room.chat().changed_files();
+  let play = async move |stage: Stage| {
+    for path in ["command.txt", "server.txt", "background.txt"] {
+      succeeds(stage.uses("write_file", json!({"path":path, "content":"one\n"})).await);
+    }
+    let command = here("Remove-Item -LiteralPath command.txt", "rm command.txt");
+    succeeds(stage.uses("run_command", json!({"command":command})).await);
+    until(|| files.borrow().len() == 2).await;
+    succeeds(stage.uses("find_tools", json!({"query":"note 7"})).await);
+    fs::remove_file(path).unwrap();
+    succeeds(
+      stage
+        .uses("call_tool", json!({"name":"notes__note_7","arguments":{}}))
+        .await,
+    );
+    until(|| files.borrow().len() == 1).await;
+    let command = here(
+      "[Console]::In.ReadLine(); Remove-Item -LiteralPath background.txt",
+      "read -r line; rm background.txt",
+    );
+    let run = json!({"command":command, "run_in_background":true, "wake":"never"});
+    succeeds(stage.uses("run_command", run).await);
+    succeeds(stage.uses("send_to_task", json!({"task":2,"text":"go"})).await);
+    until(|| files.borrow().is_empty()).await;
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  screen.say(&room, "Clean up.", CLAUDE).await;
+  assert!(room.chat().changed_files().borrow().is_empty());
+}
+
+#[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
   let notes = Notes::start().await;

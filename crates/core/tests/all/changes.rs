@@ -680,6 +680,57 @@ async fn changes_are_listed_until_a_file_is_as_it_was() {
 }
 
 #[tokio::test]
+async fn changes_follow_deletions_and_reappearances_across_restarts() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  let path = runner.path("a.txt");
+  fs::write(&path, "first\n").unwrap();
+  room.reads("a.txt").await;
+  room.writes("a.txt", "second\n").await;
+  room.writes("tree/new.txt", "row\n").await;
+  room.chat.all_saved().await;
+  fs::remove_file(&path).unwrap();
+  fs::remove_dir_all(runner.path("tree")).unwrap();
+  let (runner, room) = runner.next(room).await;
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["-a.txt"])).await;
+  assert_eq!(room.files()[0].who, who(""));
+  assert_eq!(room.compared("a.txt").await, shown("a.txt", whole("first\n"), None));
+  assert_eq!(room.compared("tree/new.txt").await, None);
+
+  fs::write(&path, "first\n").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().is_empty())).await;
+  fs::write(&path, "by someone else").unwrap();
+  fs::create_dir(runner.path("tree")).unwrap();
+  fs::write(runner.path("tree/new.txt"), "different").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().len() == 2)).await;
+  assert_eq!(room.in_short(), ["~a.txt", "+tree/new.txt"]);
+  assert_eq!(
+    room.compared("a.txt").await,
+    shown("a.txt", whole("first\n"), left_out(15))
+  );
+  assert_eq!(
+    room.compared("tree/new.txt").await,
+    shown("tree/new.txt", None, left_out(9))
+  );
+  fs::write(&path, "second\n").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files()[0].lines.is_some())).await;
+  assert_eq!(room.files()[0].who, who("Codex"));
+  assert_eq!(
+    room.compared("a.txt").await,
+    shown("a.txt", whole("first\n"), whole("second\n"))
+  );
+  room.reads("a.txt").await;
+  room.patches("*** Delete File: a.txt").await;
+  fs::write(path, "first\n").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["+tree/new.txt"])).await;
+}
+
+#[tokio::test]
 async fn changes_name_who_made_them() {
   let runner = Runner::new().await;
   let room = runner.chat().await;
@@ -701,6 +752,10 @@ async fn changes_name_who_made_them() {
     ..who("Codex")
   };
   assert_eq!(by, [("a.txt".into(), helping), ("b.txt".into(), who("Codex"))]);
+  fs::remove_file(runner.path("a.txt")).unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().len() == 1)).await;
+  assert_eq!(room.in_short(), ["+b.txt +1 -0"]);
 }
 
 #[tokio::test]
