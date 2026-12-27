@@ -223,8 +223,9 @@ impl Reading {
       step: step.clone(),
       height,
     });
+    // A regrouped step already anchors the scroll. Revealing its taller parent would scroll twice.
+    let has_grown = height > was && kept.moved.is_none();
     drop(kept);
-    let has_grown = height > was;
     if has_grown {
       self.reveal(&step);
     }

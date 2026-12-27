@@ -32,37 +32,40 @@ fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>) {
   {
     return;
   }
-  let mut opened = HashSet::new();
-  collect(chat, &old[..old.len() - end], &mut opened);
-  if !opened.is_empty() {
+  let mut keep = HashSet::new();
+  collect(chat, &old[..old.len() - end], false, &mut keep);
+  if !keep.is_empty() {
     for line in new {
-      restore(chat, line, &opened);
+      restore(chat, line, &keep);
     }
   }
 }
 
-fn collect(chat: &OpenChat, lines: &[Arc<Line>], opened: &mut HashSet<Key>) {
+fn collect(chat: &OpenChat, lines: &[Arc<Line>], in_group: bool, keep: &mut HashSet<Key>) {
   for line in lines {
     if let Says::Script(run) = &line.says {
-      collect(chat, &run.steps, opened);
+      collect(chat, &run.steps, false, keep);
+    } else if in_group && matches!(line.key, Key::Entry(_)) {
+      // A visible file link has no fold of its own when a new subgroup forms around it.
+      keep.insert(line.key);
     } else if matches!(line.says, Says::Step(_) | Says::Thought(_)) && chat.fold(line.key).get_untracked() == Fold::Open
     {
-      opened.insert(line.key);
+      keep.insert(line.key);
       if let Says::Step(Step {
         opens: Opens::Steps(children),
         ..
       }) = &line.says
       {
-        collect(chat, children, opened);
+        collect(chat, children, true, keep);
       }
     }
   }
 }
 
-fn restore(chat: &OpenChat, line: &Line, opened: &HashSet<Key>) {
+fn restore(chat: &OpenChat, line: &Line, keep: &HashSet<Key>) {
   if let Says::Script(run) = &line.says {
     for step in run.steps.iter() {
-      restore(chat, step, opened);
+      restore(chat, step, keep);
     }
     return;
   }
@@ -77,8 +80,8 @@ fn restore(chat: &OpenChat, line: &Line, opened: &HashSet<Key>) {
   let mut reveal = |step: &Arc<Line>| {
     let Key::Entry(n) = step.key else { return false };
     // An open summary carries over to its replacement, without unfolding the first tool in it.
-    let inside = opened.contains(&step.key) || opened.contains(&Key::Repeated(n));
-    reveal_group |= inside || opened.contains(&Key::Several(n));
+    let inside = keep.contains(&step.key) || keep.contains(&Key::Repeated(n));
+    reveal_group |= inside || keep.contains(&Key::Several(n));
     inside
   };
   for step in steps.iter() {

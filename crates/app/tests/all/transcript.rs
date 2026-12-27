@@ -2025,7 +2025,9 @@ fn thought_stream_renders_only_the_preview_and_keeps_the_full_text() {
 
 #[test]
 fn thought_folds_for_one_turn_and_an_explicit_open_survives_the_reply() {
-  let mut chat = begun("Compare.");
+  let mut chat = long(10);
+  chat.said("Compare.");
+  chat.begins(&scene::codex());
   chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
@@ -2271,6 +2273,44 @@ fn before_group() -> Conversation {
   chat.said("Check it.");
   chat.begins(&scene::codex());
   chat
+}
+
+#[test]
+fn transcript_keeps_visible_reads_in_place_when_an_edit_joins_them() {
+  let mut chat = before_group();
+  for path in ["first.rs", "middle.rs", "last.rs"] {
+    chat.uses(path, "read_file", json!({"path":path}), "contents");
+  }
+  chat.calls("edit", "edit_file", json!({"path":"changed.rs"}));
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "Explored 3 files");
+  screen.click(&group);
+  let middle = step(&mut screen, "Read middle.rs");
+  screen.settle();
+  let y = screen.bounds(&middle).y;
+
+  stage.chat(CSV, |chat| chat.gives("edit", "done"));
+  screen.awaits("Edited 1 file, explored 3 files");
+  screen.settle();
+  let reads = step(&mut screen, "Explored 3 files");
+  assert_ne!(reads, group);
+  assert_eq!(screen.said(&reads, "a11y_expanded").as_deref(), Some("true"));
+  assert!(screen.in_view(&middle) && screen.text(&middle).contains("middle.rs"));
+  assert_eq!(screen.bounds(&middle).y, y);
+
+  screen.wait(Duration::from_secs(1));
+  screen.click(&reads);
+  screen.settle();
+  assert!(!screen.shows("middle.rs"));
+  stage.chat(CSV, |chat| {
+    chat.uses("check", "run_command", json!({"command":"check"}), "ok")
+  });
+  screen.awaits("Edited 1 file, ran 1 command, explored 3 files");
+  screen.settle();
+  assert_eq!(screen.said(&reads, "a11y_expanded").as_deref(), Some("false"));
+  assert!(!screen.shows("middle.rs"));
 }
 
 #[test]
