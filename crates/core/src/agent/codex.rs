@@ -847,6 +847,15 @@ fn not_kept_from_writing(why: Told) -> AgentError {
   AgentError::Failed(told!("codex.can_write", why))
 }
 
+fn check_network(message: &str) -> Result<(), AgentError> {
+  let trouble = message.strip_prefix(WHILE_SHORTENING).unwrap_or(message);
+  // Unlike a numbered retry, Codex repeats this event indefinitely, even in a one-shot search.
+  if trouble.strip_prefix(AGAIN).is_some_and(|why| why.starts_with("waiting for network")) {
+    return Err(AgentError::Failed(told!("connection.offline").whole()));
+  }
+  Ok(())
+}
+
 fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
   if exit.errors.contains("required MCP servers failed to initialize") {
     return AgentError::Failed(told!("codex.no_tools"));
@@ -1171,8 +1180,12 @@ impl Reader {
         }));
         self.end = Some(Ok(()));
       }
-      Line::Failed { error } => self.end = Some(Err(error.message)),
+      Line::Failed { error } => {
+        check_network(&error.message)?;
+        self.end = Some(Err(error.message));
+      }
       Line::Trouble { message } => {
+        check_network(&message)?;
         tracing::info!(message, "Codex has trouble");
         steps.extend(self.retry(&message));
         self.trouble = Some(message);
@@ -1184,8 +1197,7 @@ impl Reader {
     Ok(steps)
   }
 
-  /// Codex counts the times that it asks again and not the first one, and says so 0.2 to 3.5 seconds later. Without a
-  /// network it says `Reconnecting... waiting for network (...)` every 20 seconds or so, and has no end.
+  // Codex counts the times it asks again and leaves out the first attempt.
   fn retry(&mut self, trouble: &str) -> Option<Step> {
     let said = trouble.strip_prefix(AGAIN)?;
     let counted = said.split_whitespace().next().and_then(|word| word.split_once('/'));
