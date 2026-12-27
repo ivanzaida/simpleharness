@@ -45,6 +45,7 @@ impl Round {
     } = &self.questions[self.at];
     let of = self.questions.len();
     Question {
+      placeholder:None,
       id: id.into(),
       agent: agent.to_owned(),
       asked_by: None,
@@ -78,6 +79,10 @@ impl Round {
       Press::Close => return Some(End::Closed),
     }
     None
+  }
+
+  pub fn chosen(&self) -> Option<usize> {
+    self.chosen[self.at].first().copied()
   }
 
   fn last(&self) -> usize {

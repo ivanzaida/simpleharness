@@ -179,6 +179,7 @@ pub struct Question {
   pub asked_by: Option<String>,
   pub waiting_behind: usize,
   pub asks: String,
+  pub placeholder: Option<String>,
   pub choices: Arc<[Choice]>,
   pub takes_several: bool,
   pub chosen: Vec<usize>,
@@ -197,7 +198,7 @@ pub struct Question {
 impl PartialEq for Question {
   fn eq(&self, other: &Self) -> bool {
     let begins = |question: &Self| question.begins.as_ref().map(|begins| begins.focus_signal().id());
-    (&self.id, &self.agent, &self.asked_by, &self.asks) == (&other.id, &other.agent, &other.asked_by, &other.asks)
+    self.placeholder == other.placeholder && (&self.id, &self.agent, &self.asked_by, &self.asks) == (&other.id, &other.agent, &other.asked_by, &other.asks)
       && (&self.choices, self.takes_several, &self.chosen) == (&other.choices, other.takes_several, &other.chosen)
       && (self.place, self.is_busy, &self.refused) == (other.place, other.is_busy, &other.refused)
       && self.waiting_behind == other.waiting_behind
@@ -512,8 +513,9 @@ impl Card {
     } else {
       "question.own_words"
     });
-    let field = growing(&hint, &question.own_words, OWN_WORDS)
-      .placeholder(&hint)
+    let hint = question.placeholder.as_deref().filter(|s| !s.is_empty()).unwrap_or(&hint);
+    let field = growing(hint, &question.own_words, OWN_WORDS)
+      .placeholder(hint)
       .read_only(question.is_busy)
       .id(question.part("words"));
     let mut place = Column::new().flex(1.0).min_width(0.0);
@@ -524,7 +526,7 @@ impl Card {
       .width(ALL)
       .spacing(Space::Sm)
       .align_items(Alignment::End)
-      .child(place.child(field))
+      .with_children((!has_choices || question.placeholder.is_none()).then(|| place.child(field)))
       .child(Element::component::<Buttons>(ButtonsProps {
         question: question.clone(),
         is_pressed: self.is_pressed.clone(),

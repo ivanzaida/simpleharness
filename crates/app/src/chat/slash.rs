@@ -53,13 +53,13 @@ impl What {
 /// of what is only called so elsewhere.
 fn meant(text: &str, picked: Option<&Command>, skills: &[Skill]) -> Option<Meant> {
   let until = |name: &str| slash::written(text, name).map(|at| at.end);
-  let picked = picked.filter(|picked| matches!(picked, Command::Skill { .. }));
+  let picked = picked.filter(|picked| matches!(picked, Command::Skill { .. } | Command::Script { .. }));
   let picked = picked.and_then(|picked| Some((until(picked.name())?, What::Skill(picked.clone()))));
   let of_ours = || ours::all().find_map(|ours| Some((until(ours.name())?, What::Ours(ours))));
   let of_skills = || {
     let usable = skills.iter().filter(|skill| skill.can_be_used());
     let written = usable.filter_map(|skill| Some((until(&skill.offered.name)?, skill)));
-    let longest = written.max_by_key(|(until, _)| *until);
+    let longest = written.rev().max_by_key(|(until, _)| *until);
     longest.map(|(until, skill)| (until, What::Skill(skill.command())))
   };
   let of_others = || {
@@ -106,7 +106,7 @@ fn has_picked_elsewhere(chat: &OpenChat) -> bool {
   let draft = chat.in_box_untracked();
   let stands = |picked: Command| {
     let is_written = |text: &String| slash::written(text, picked.name()).is_some();
-    matches!(picked, Command::Skill { .. }) && draft.text.with_untracked(is_written)
+    matches!(picked, Command::Skill { .. } | Command::Script { .. }) && draft.text.with_untracked(is_written)
   };
   skills::may_be_of_another_project(chat) && draft.picked.get_untracked().is_some_and(stands)
 }
@@ -237,7 +237,7 @@ impl Commands for OfChat {
 
 /// By its file, for two can be called the same.
 fn id_of(skill: &Command) -> Arc<str> {
-  let Command::Skill { file, .. } = skill else {
+  let (Command::Skill { file, .. } | Command::Script {file,..}) = skill else {
     return skill.name().into();
   };
   format!("skill:{file}").into()

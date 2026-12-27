@@ -1110,7 +1110,8 @@ fn plain_choice(name: &str) -> Choice {
 fn question(pressed: &Pressed) -> Question {
   let pressed = pressed.clone();
   Question {
-    id: "question".into(),
+    placeholder:None,
+      id: "question".into(),
     agent: "Codex".to_owned(),
     asked_by: None,
     waiting_behind: 0,

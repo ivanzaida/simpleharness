@@ -43,6 +43,9 @@ impl Skill {
   }
 
   pub fn command(&self) -> Command {
+    if self.offered.is_script {
+      return Command::Script { name:self.offered.name.clone(),file:self.offered.file.clone() };
+    }
     Command::Skill {
       name: self.offered.name.clone(),
       file: self.offered.file.clone(),
@@ -83,11 +86,7 @@ pub fn ask(desk: &Desk, chat: &OpenChat, only_if_unknown: bool) {
   let (known, chat) = (desk.known.clone(), chat.clone());
   desk.runtime().spawn(async move {
     let all: Result<Arc<[Skill]>, Refusal> = match known.ask(Ask::Commands(project.clone())).await {
-      Ok(Reply::Commands(mut all)) => {
-        // Nobody could answer the question before the first run of one. Task 110 takes this line out.
-        all.retain(|one| !one.is_script);
-        Ok(all.into_iter().map(Skill::new).collect())
-      }
+      Ok(Reply::Commands(all)) => Ok(all.into_iter().map(Skill::new).collect()),
       Ok(other) => unreachable!("the runner answers what it is asked and not {other:?}"),
       Err(refusal) => Err(refusal),
     };

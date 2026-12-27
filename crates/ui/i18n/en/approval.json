@@ -41,5 +41,48 @@
     "other": "{{count}} tabs"
   },
   "what_else": "What else to allow",
-  "what_is_asked": "What is asked"
+  "what_is_asked": "What is asked",
+  "wants": "wants to",
+  "changed": "has changed",
+  "changed_more": "has changed and wants to",
+  "run": "Run",
+  "change": "Change",
+  "read": "Read",
+  "tell": "Tell",
+  "open": "Open",
+  "code": "Code",
+  "new": "New",
+  "gone": "No longer requested",
+  "same": "It wants the same as before.",
+  "still": "It may still do what you allowed before, and nothing else that it does not name here.",
+  "nothing_else": "It can show messages, ask questions and put text in your message box.",
+  "any": "It can do anything that you can",
+  "many": {
+    "one": "One unrestricted program",
+    "other": "{{count}} unrestricted programs"
+  },
+  "every": "every file of the project",
+  "trusted": {
+    "one": "every file of the project and its trusted folder",
+    "other": "every file of the project and its {{count}} trusted folders"
+  },
+  "files": {
+    "one": "{{count}} file now",
+    "other": "{{count}} files now"
+  },
+  "at_least": {
+    "one": "at least {{count}} file now",
+    "other": "at least {{count}} files now"
+  },
+  "agent": "the agent what to do, in Autopilot without asking, and read this chat",
+  "chat": "this chat",
+  "chats": "new chats, in which its text waits for you to send it",
+  "history": "only to read the history",
+  "tags": "only to add a tag",
+  "state": "only to read the state",
+  "branches": "only to list branches",
+  "protected": "Files with keys, and files that run by themselves, still ask each time.",
+  "workspace": "In Workspace write it still asks before it changes or runs something.",
+  "reading": "In Read only it still asks before it changes or runs something.",
+  "all_permissions": "All permissions"
 }

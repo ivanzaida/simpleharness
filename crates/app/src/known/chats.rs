@@ -375,3 +375,22 @@ pub fn write_unsent(known: &Known, unsent: Unsent) {
     }
   }
 }
+
+pub fn from_script(known:&Known,id:ChatId,what:simpleharness_link::scripts::ForWindow){
+ use simpleharness_link::scripts::ForWindow;
+ let (chat,text,project)=match what {
+   ForWindow::Fill(text)=>(list(known).change(|list|list.chat(id,known)),text,None),
+   ForWindow::OpenChat{project,text}=>(new_chat(known),text,Some(project)),
+ };
+ let known=known.clone();
+ known.clone().spawn(async move{
+   simpleharness_ui::signals::until(&chat.sending,|sending|!*sending).await;
+   crate::chat::message_box::just_put::is_put(&known.0.clock,&chat);
+   chat.draft.begins_with(&text,&[]);
+   if let Some(project)=project{
+     known.move_new(&project);
+     known.0.places.go(Place::NewChat{project:Some(project)});
+   }
+   known.has_unsent();
+ });
+}

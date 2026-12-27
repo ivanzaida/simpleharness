@@ -111,6 +111,16 @@ impl Lane {
     self.push(number, What::Says(key, says));
   }
 
+  pub fn script(&mut self,run:crate::story::Run)->usize{
+    let number=run.script.run;
+    self.push(number,What::Says(Key::Entry(number),Says::Script(Arc::new(run))))
+  }
+
+  pub fn update_script(&mut self,place:usize,run:&crate::story::Run){
+    self.items[place].what=What::Says(Key::Entry(run.script.run),Says::Script(Arc::new(run.clone())));
+    self.touched.insert(place);
+  }
+
   pub fn said(&mut self, number: u64, says: Says) {
     self.cannot_be_tried();
     self.says(number, Key::Entry(number), says);

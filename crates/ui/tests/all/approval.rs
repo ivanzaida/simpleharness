@@ -1198,7 +1198,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
     let (number, moves, clock) = (number.clone(), moves.clone(), clock.clone());
     move |_| {
       let (next, clock, moves) = (number.clone(), clock.clone(), moves.clone());
-      let asks = Approval {
+      let asks = Approval { permissions:None,
         id: "asks".into(),
         number: number.get(),
         agent: "Codex".to_owned(),
