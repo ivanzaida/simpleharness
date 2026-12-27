@@ -29,8 +29,13 @@ impl Programs {
     self.used.is_empty() && self.denied.is_empty() && self.forbidden.is_empty()
   }
 
-  pub fn stopped(&self, how: &Ended) -> Step {
-    self.step(Opens::Nothing, Stands::stopped(None, Some(how)))
+  pub fn without_call(&self, how: &Ended) -> Step {
+    // Codex can give the script another ID after the runner has already reported the program.
+    let stands = match how {
+      Ended::Done => Stands::done(None),
+      _ => Stands::stopped(None, Some(how)),
+    };
+    self.step(Opens::Nothing, stands)
   }
 
   pub(super) fn step(&self, opens: Opens, stands: Stands) -> Step {

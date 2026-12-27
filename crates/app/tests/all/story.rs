@@ -2565,6 +2565,21 @@ fn story_the_browser_says_its_site_and_opens_the_script_and_what_came_back() {
 }
 
 #[test]
+fn story_late_codex_call_with_another_id_does_not_make_the_program_look_stopped() {
+  let mut chat = begun();
+  chat.program("7", "Paint", ProgramBecame::Used);
+  chat.calls("item_1", "computer", json!({"code": "draw()"}));
+  chat.wait(2);
+  chat.gives("item_1", "Done");
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Used Paint", "Used `computer` (2 s)"]);
+  let told = told(&chat);
+  assert_eq!(step_of(&told.lines[2]).opens, Opens::Nothing);
+  assert!(matches!(&step_of(&told.lines[3]).opens, Opens::Used { script, back: Some(back), .. }
+    if &**script == "draw()" && back.text == "Done"));
+}
+
+#[test]
 fn story_early_programs_stay_in_their_turn_even_when_stop_cuts_off_the_call() {
   let mut chat = begun();
   chat.calls("call-1", "computer", json!({"code": "draw()"}));

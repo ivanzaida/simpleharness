@@ -695,7 +695,7 @@ impl Lane {
       What::Waits(_) | What::Gone => (Kind::Hidden, None),
       What::Programs(programs) => match self.over_or_broken_off(place) {
         None => (Kind::Hidden, None),
-        Some(how) => (Kind::Alone, line(Says::Step(programs.stopped(how)))),
+        Some(how) => (Kind::Alone, line(Says::Step(programs.without_call(how)))),
       },
       What::Changed(files) => match self.turn_of(place) {
         Some(turn) if turn.over.is_none() => (Kind::Hidden, None),
