@@ -137,6 +137,7 @@ pub struct Cast(Arc<Mutex<Script>>);
 #[derive(Default)]
 struct Script {
   signed_out: Option<String>,
+  refused: HashMap<String, AgentError>,
   unreachable: Option<String>,
   models: HashMap<String, Vec<agent::Model>>,
   held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
@@ -153,6 +154,10 @@ struct Player {
 impl Cast {
   pub fn unreachable(&self, account: &str) {
     self.0.lock().unwrap().unreachable = Some(account.into());
+  }
+
+  pub fn refuse_once(&self, account: &str, error: AgentError) {
+    self.0.lock().unwrap().refused.insert(account.into(), error);
   }
 
   pub fn sign_out(&self, account: &str) {
@@ -223,6 +228,9 @@ impl Player {
 impl Agent for Player {
   fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
     Box::pin(async {
+      if let Some(error) = self.cast.0.lock().unwrap().refused.remove(&self.account) {
+        return Err(error);
+      }
       if self.cast.0.lock().unwrap().signed_out.as_ref() == Some(&self.account) {
         return Err(AgentError::SignedOut {
           agent: "Codex",

@@ -103,8 +103,8 @@ fn of_helper(ended: Ended) -> OfHelper {
   };
   OfHelper {
     account_name: None,
-      agent_alias: None,
-      accounts: Vec::new(),
+    agent_alias: None,
+    accounts: Vec::new(),
     helper: 3,
     name: "winter".into(),
     by: by("Codex"),

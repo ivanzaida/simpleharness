@@ -452,7 +452,11 @@ impl Helpers {
     let names = words::accounts(&models::names(self.staff.accounts(agent), account.is_some()));
     let label = agents.shown(agent);
     let failed = |why: NotGiven| format!("`{label}` cannot list models. {}{names}", why.to_agent);
-    let seat = self.staff.seat(agent, account, None).await.map_err(|why| failed(why.into()))?;
+    let seat = self
+      .staff
+      .seat(agent, account, None)
+      .await
+      .map_err(|why| failed(why.into()))?;
     let list = seat.models().await.map_err(failed)?;
     let page = list.page(&label, seat.account_name.as_deref(), offset);
     Ok(format!("{page}{names}"))
@@ -735,9 +739,13 @@ impl Helpers {
         return Err(why);
       }
       Ok(())
-    }.await;
+    }
+    .await;
     if let Err(mut why) = checked {
-      let account = seat.account_name.as_ref().map_or(String::new(), |name| format!(", account `{name}`"));
+      let account = seat
+        .account_name
+        .as_ref()
+        .map_or(String::new(), |name| format!(", account `{name}`"));
       why.to_agent = format!("`{label}`{account} cannot begin: {}", why.to_agent);
       return Err(why);
     }
@@ -892,7 +900,10 @@ impl Helpers {
     if is_new {
       let short = |text: &str| beginning(text, LONGEST_NAME);
       let name = order.name.as_deref().and_then(short).or_else(|| short(&order.task));
-      let name = no_other_has(&known, name.unwrap_or_else(|| models::agent_name(&order.agent, order.agent_alias.as_deref())));
+      let name = no_other_has(
+        &known,
+        name.unwrap_or_else(|| models::agent_name(&order.agent, order.agent_alias.as_deref())),
+      );
       known.insert(number, Helper::new(&order.agent, &name));
     }
     let Some(helper) = known.get_mut(&number) else {
@@ -1127,7 +1138,10 @@ impl Helpers {
     beside: &Beside,
   ) -> Result<Answer, String> {
     let agent = &by.agent;
-    let who = format!("Helper {number} ({})", words::who(by, beside.agent_alias.as_deref(), beside.account.as_deref()));
+    let who = format!(
+      "Helper {number} ({})",
+      words::who(by, beside.agent_alias.as_deref(), beside.account.as_deref())
+    );
     let accounts = self.accounts_on_failure(agent, &ended);
     let has_session = self.known().get(&number).is_some_and(|helper| helper.session.is_some());
     let has_task = said.begun || ended == Ended::Done;
@@ -1176,7 +1190,10 @@ impl Helpers {
           FailureKind::SessionLost => "Leave out `helper`, and give the whole task to a new one.".into(),
           FailureKind::Picture(_) | FailureKind::Other => format!("{instead}{go_on}"),
         };
-        Err(format!("{who} failed: {sentence}. {did} {what_now}{}", words::accounts(&accounts)))
+        Err(format!(
+          "{who} failed: {sentence}. {did} {what_now}{}",
+          words::accounts(&accounts)
+        ))
       }
     }
   }
@@ -1219,7 +1236,9 @@ impl Helpers {
         },
         (None, Some(ended)) => {
           let accounts = self.accounts_on_failure(&helper.agent, ended);
-          format!("{}{}", words::how(ended), words::accounts(&accounts)).trim_end_matches('.').to_owned()
+          format!("{}{}", words::how(ended), words::accounts(&accounts))
+            .trim_end_matches('.')
+            .to_owned()
         }
         (None, None) => "was cut off".into(),
       };
@@ -1327,7 +1346,10 @@ impl Beside {
       false => format!("Helper {number}, `{name}`, works in the background."),
     };
     let begins = if self.agent_alias.is_some() || self.account.is_some() || by.model.is_some() || by.effort.is_some() {
-      format!("{begins} It uses {}.", words::who(by, self.agent_alias.as_deref(), self.account.as_deref()))
+      format!(
+        "{begins} It uses {}.",
+        words::who(by, self.agent_alias.as_deref(), self.account.as_deref())
+      )
     } else {
       begins
     };

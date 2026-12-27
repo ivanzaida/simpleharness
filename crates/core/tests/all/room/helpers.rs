@@ -846,29 +846,7 @@ fn local_account(name: &str) -> NewAccount {
 #[tokio::test]
 async fn delegate_and_helpers_resolve_private_api_and_account_addresses() {
   let office = Office::new(&[]).await;
-  let api = AgentKind::Api {
-    name: "https://private.example.org".into(),
-    address: "http://127.0.0.1/".parse().unwrap(),
-    images: false,
-  };
-  let first = NewAccount {
-    agent: api.clone(),
-    ..local_account("192.0.2.81:8080")
-  };
-  let id = office
-    .parts
-    .settings
-    .change(Change::AddAccount(first))
-    .await
-    .unwrap()
-    .unwrap();
-  office
-    .change(Change::AddAccount(NewAccount {
-      agent: api,
-      ..local_account("Backup")
-    }))
-    .await;
-  office.cast.lists(&id, vec![model("review", "Review", &["high"])]);
+  let id = review_account(&office, "https://private.example.org", "192.0.2.81:8080").await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   office.cast.plays(&id, says("h", "Reviewed."));
   office.cast.plays(
@@ -924,6 +902,269 @@ async fn delegate_and_helpers_resolve_private_api_and_account_addresses() {
   say(&room, "Review.", CLAUDE).await;
   screen.done().await;
   assert_eq!(given_to(&office, &id).len(), 1);
+}
+
+async fn review_account(office: &Office, agent: &str, name: &str) -> String {
+  let api = AgentKind::Api {
+    name: agent.into(),
+    address: "http://127.0.0.1/".parse().unwrap(),
+    images: false,
+  };
+  let account = NewAccount {
+    agent: api.clone(),
+    ..local_account(name)
+  };
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(account))
+    .await
+    .unwrap()
+    .unwrap();
+  office
+    .change(Change::AddAccount(NewAccount {
+      agent: api,
+      ..local_account("Backup")
+    }))
+    .await;
+  office.cast.lists(&id, vec![model("review", "Review", &["high"])]);
+  id
+}
+
+fn offered_review(stage: &Stage) -> (String, String) {
+  let tools = stage.turn.tools.definitions();
+  let tool = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+  let description = tool.parameters["properties"]["model"]["description"].as_str().unwrap();
+  let row = description
+    .lines()
+    .find(|line| line.starts_with("Local /") || line.starts_with("API "))
+    .unwrap();
+  let (agent, rest) = row.split_once(" / `").unwrap();
+  let (account, _) = rest.split_once("`: ").unwrap();
+  assert!(
+    tool.parameters["properties"]["agent"]["enum"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .any(|value| value == agent)
+  );
+  (agent.into(), account.into())
+}
+
+#[tokio::test]
+async fn helper_can_resume_by_the_alias_in_its_background_notice_after_reopening() {
+  let office = Office::new(&[]).await;
+  let id = review_account(&office, "https://private.example.org", "team@example.org").await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  office.cast.plays(&id, waits_for(&go, "Done.".into()));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let (agent, account) = offered_review(&stage);
+      let task = gives(
+        &agent,
+        "review",
+        json!({"account":account, "model":"review", "background":true}),
+      );
+      succeeds(stage.uses("delegate", task).await);
+    }),
+  );
+  office.cast.plays(CLAUDE, says("c", "Read."));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  go.cancel();
+  screen.done().await;
+  is_quiet(&room).await;
+  let chat = room.chat().id();
+  drop((room, screen, goes_on));
+  let prompt = &given_to(&office, CLAUDE)[1].prompt;
+  let (_, names) = prompt.split_once("(`API ").unwrap();
+  let (agent, names) = names.split_once("`, account `").unwrap();
+  let agent = format!("API {agent}");
+  let account = names.split_once('`').unwrap().0.to_owned();
+  let room = office.open(chat).await;
+  let mut screen = Screen::of(&room);
+  screen.done().await;
+  office.cast.plays(&id, says("h", "Again."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      assert_eq!(offered_review(&stage), (agent.clone(), account.clone()));
+      let status = succeeds(stage.uses("helpers", json!({})).await);
+      assert!(status.contains(&agent) && status.contains(&account), "{status}");
+      let task = gives(&agent, "again", json!({"account":account, "helper":1}));
+      succeeds(stage.uses("delegate", task).await);
+    }),
+  );
+  say(&room, "Again.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 2);
+}
+
+fn check_failure(text: &str, agent: &str, account: &str, reason: &str) {
+  for wanted in [agent, account, reason, "`Backup`"] {
+    assert!(text.contains(wanted), "{wanted} missing from {text}");
+  }
+  for hidden in [
+    "example.org",
+    "://",
+    "SyntheticKey",
+    "@",
+    "[private]",
+    "The helper failed.",
+  ] {
+    assert!(!text.contains(hidden), "{text}");
+  }
+  if reason == "at its limit" {
+    assert!(
+      text.contains("It can be used again at ") && text.contains("2099"),
+      "{text}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn delegate_explains_helper_failures_for_named_and_aliased_accounts() {
+  use simpleharness_link::told;
+  const ADDRESS: &str = "https://private.example.org";
+  type Problem = fn(&'static str) -> AgentError;
+  let cases: &[(&str, Problem)] = &[
+    ("signed out", |agent| AgentError::SignedOut {
+      agent,
+      command: "login",
+    }),
+    ("refused the account key", |agent| AgentError::KeyRefused {
+      provider: agent.into(),
+    }),
+    ("could not be reached", |name| {
+      AgentError::Failed(told!(
+        "chat_api.not_reached",
+        name,
+        address = ADDRESS,
+        why = "SyntheticKey"
+      ))
+    }),
+    ("not installed", |_| {
+      AgentError::Failed(told!("program.not_installed", program = ADDRESS))
+    }),
+    ("too old", |_| {
+      AgentError::Failed(told!(
+        "codex.too_old",
+        version = "1",
+        oldest = "2",
+        path = "SyntheticKey"
+      ))
+    }),
+    ("model is unavailable", |agent| {
+      AgentError::Failed(told!("helper.no_model", agent, model = "m", models = ADDRESS))
+    }),
+    ("effort is unavailable", |_| {
+      AgentError::Failed(told!("helper.no_effort", model = "m", effort = "x", efforts = ADDRESS))
+    }),
+    ("no longer available", |_| AgentError::Failed(told!("account.gone"))),
+    ("at its limit", |agent| AgentError::AtLimit {
+      agent: agent.into(),
+      model: None,
+      until: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(4_080_000_000)),
+    }),
+  ];
+  for (name, account_name) in [("Local", "Studio"), (ADDRESS, "team@example.org")] {
+    for background in [false, true] {
+      let office = Office::new(&[]).await;
+      let id = review_account(&office, name, account_name).await;
+      let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+      for &(reason, problem) in cases {
+        let go = CancellationToken::new();
+        let start = go.clone();
+        office.cast.plays(
+          &id,
+          Box::new(move |_: Stage| {
+            Box::pin(async move {
+              if background {
+                start.cancelled().await;
+              }
+              Err(problem(name))
+            })
+          }),
+        );
+        let cast = office.cast.clone();
+        let selected = id.clone();
+        let (send, receive) = tokio::sync::oneshot::channel();
+        office.cast.plays(
+          CLAUDE,
+          scene(async move |stage: Stage| {
+            let (agent, account) = offered_review(&stage);
+            let order = gives(
+              &agent,
+              "review",
+              json!({"account":account, "model":"review", "background":background}),
+            );
+            if reason != "at its limit" {
+              cast.refuse_once(&selected, problem(name));
+              let refused = stage.uses("delegate", order.clone()).await;
+              assert!(refused.failed);
+              check_failure(&refused.text, &agent, &account, reason);
+            }
+            let reply = stage.uses("delegate", order).await;
+            assert_eq!(reply.failed, !background, "{}", reply.text);
+            if background {
+              assert!(
+                reply.text.contains(&agent) && reply.text.contains(&account),
+                "{}",
+                reply.text
+              );
+            } else {
+              check_failure(&reply.text, &agent, &account, reason);
+            }
+            send.send((agent, account)).unwrap();
+          }),
+        );
+        if background {
+          office.cast.plays(CLAUDE, says("c", "Read."));
+        }
+        say(&room, "Review.", CLAUDE).await;
+        screen.done().await;
+        let (agent, account) = receive.await.unwrap();
+        if background {
+          go.cancel();
+          let heard = of_helpers(&screen.done().await);
+          assert_eq!(heard[0].by.agent, name);
+          assert_eq!(heard[0].by.account, id);
+          check_failure(
+            &given_to(&office, CLAUDE).last().unwrap().prompt,
+            &agent,
+            &account,
+            reason,
+          );
+        }
+      }
+      office.cast.plays(
+        CLAUDE,
+        scene(async move |stage: Stage| {
+          let (agent, account) = offered_review(&stage);
+          for (args, reason) in [
+            (json!({"account":"Missing"}), "no account with that name"),
+            (json!({"account":account,"model":"missing"}), "has no model"),
+            (
+              json!({"account":account,"model":"review","effort":"invalid"}),
+              "has no effort",
+            ),
+            (json!({"account":account,"model":"review"}), "at its limit"),
+          ] {
+            let mut task = gives(&agent, "next", args);
+            task["background"] = json!(background);
+            let reply = stage.uses("delegate", task).await;
+            assert!(reply.failed);
+            check_failure(&reply.text, &agent, &account, reason);
+          }
+        }),
+      );
+      say(&room, "Try again.", CLAUDE).await;
+      screen.done().await;
+      assert_eq!(given_to(&office, &id).len(), cases.len());
+    }
+  }
 }
 
 #[tokio::test]

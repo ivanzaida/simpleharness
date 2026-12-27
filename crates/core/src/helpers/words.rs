@@ -35,7 +35,9 @@ pub(super) fn reason(told: &Told) -> &str {
     "codex.too_old" | "claude_code.too_old_for_usage" => "The installed agent is too old. Ask the user to update it.",
     "account.gone" | "account.gone_take_another" | "helper.no_account" => "The account is no longer available.",
     "helper.unknown_account" => "There is no account with that name.",
-    "helper.no_model" | "claude_code.no_model" | "codex.no_model" => "The requested model is unavailable on this account.",
+    "helper.no_model" | "claude_code.no_model" | "codex.no_model" => {
+      "The requested model is unavailable on this account."
+    }
     "helper.no_models" => "The account has no models available.",
     "helper.no_efforts" | "helper.no_effort" if sensitive => "The requested effort is unavailable for this model.",
     "codex.no_efforts" => "The model offers no choice of effort.",
@@ -55,19 +57,27 @@ pub(super) fn reason(told: &Told) -> &str {
       "The chat API returned an unexpected response."
     }
     "chat_api.refused" | "chat_api.refused_because" => "The chat API refused the request.",
-    "chat_api.overloaded" | "chat_api.overloaded_because" => "The chat API has a fault or is overloaded. Try again later.",
-    "chat_api.broke_off" | "chat_api.broke_off_because" | "chat_api.unknown_end" => "The chat API stopped before finishing its answer.",
+    "chat_api.overloaded" | "chat_api.overloaded_because" => {
+      "The chat API has a fault or is overloaded. Try again later."
+    }
+    "chat_api.broke_off" | "chat_api.broke_off_because" | "chat_api.unknown_end" => {
+      "The chat API stopped before finishing its answer."
+    }
     _ if sensitive => "The helper failed. Ask the user to check the local diagnostic.",
     _ => &told.sentence,
   }
 }
 
 pub(super) fn reset_time(until: Option<u64>) -> String {
-  until.and_then(local_time).map_or(String::new(), |at| format!(" It can be used again at {at}."))
+  until
+    .and_then(local_time)
+    .map_or(String::new(), |at| format!(" It can be used again at {at}."))
 }
 
 pub(super) fn accounts(names: &[String]) -> String {
-  if names.is_empty() { return String::new(); }
+  if names.is_empty() {
+    return String::new();
+  }
   format!(" Accounts in order: {}.", super::listed(names))
 }
 
@@ -76,12 +86,15 @@ pub fn told(of: &OfHelper) -> String {
   let mut add = |sentence: &str| said += &format!(" {sentence}");
   match &of.ended {
     Ended::Stopped if of.stopped_by.is_none() => add(ASK_THE_USER),
-    Ended::Failed(failure) => {
-      if matches!(failure.kind, FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused) {
-        add(ONLY_THE_USER);
-      }
+    Ended::Failed(failure)
+      if matches!(
+        failure.kind,
+        FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused
+      ) =>
+    {
+      add(ONLY_THE_USER)
     }
-    Ended::Done | Ended::Interrupted | Ended::Stopped => {}
+    Ended::Done | Ended::Interrupted | Ended::Stopped | Ended::Failed(_) => {}
   }
   if let Some(left) = &of.left {
     add(&left_in(left));
@@ -346,6 +359,28 @@ mod tests {
     for reply in [refused.to_agent, told(&failed), retold(&failed), how(&failed.ended)] {
       assert!(
         reply.contains("refused") && !reply.contains("private detail"),
+        "{reply}"
+      );
+    }
+  }
+
+  #[test]
+  fn helper_replays_the_saved_alias_and_alternatives_even_after_a_collision() {
+    let mut failed = of(Ended::Failed(Failure {
+      kind: FailureKind::KeyRefused,
+      told: simpleharness_link::told!("agent.key_refused", agent = "https://example.org"),
+    }));
+    failed.by.agent = "https://example.org".into();
+    failed.agent_alias = Some("API 1-2".into());
+    failed.account_name = Some("Review".into());
+    failed.accounts = vec!["Review".into(), "Backup".into()];
+    for reply in [told(&failed), retold(&failed)] {
+      assert!(
+        reply.contains("`API 1-2`, account `Review`") && reply.contains("`Backup`"),
+        "{reply}"
+      );
+      assert!(
+        reply.contains("refused the account key") && !reply.contains("example.org"),
         "{reply}"
       );
     }
