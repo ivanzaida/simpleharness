@@ -39,11 +39,6 @@ const LONGEST_ADDRESS: usize = 4096;
 /// A page that says nothing for so long can have something in it that nobody wants to lose.
 const PATIENCE: Duration = Duration::from_secs(1);
 
-const HAS_FOCUS: &str = "document.hasFocus()";
-/// Once Tab has led out of a page at one of its ends, WebView2 leads the focus to the other one a moment later.
-const IS_LEFT: &str = include_str!("system/scripts/is_left.js");
-const HAS_NO_STOP: &str = include_str!("system/scripts/has_no_stop.js");
-const IS_SEEN: &str = include_str!("system/scripts/is_seen.js");
 const IS_WRITTEN_IN: &str = include_str!("system/scripts/is_written_in.js");
 const INITIAL_VALUES: &str = include_str!("system/scripts/initial_values.js");
 
@@ -160,7 +155,6 @@ impl Inner {
           if let Some(page) = own.upgrade() {
             page.is_typed_in.store(false, Ordering::Relaxed);
             tell_the_theme(&page.led.page, page.theme.get_untracked());
-            page.tells_of_the_keyboard();
           }
         } else if heard.has_moved_there(&said) {
           asks.has_come_or_stays();
@@ -181,15 +175,10 @@ impl Inner {
       follows_life(&page, &heard, &asks),
       follows_theme(&page, &self.theme),
     ];
-    // lurq_browser tells each page that the keyboard is with it.
-    tell_of_the_keyboard(&page, false);
     Shown {
       led: Led { page, heard, asks },
-      own: own.clone(),
       theme: self.theme.clone(),
       is_typed_in: AtomicBool::new(false),
-      is_watched: AtomicBool::new(false),
-      leaves: Mutex::default(),
       runtime: self.runtime.clone(),
       _listening: listening,
       _follows: follows,
@@ -405,10 +394,6 @@ fn tell_the_theme(page: &WebPage, theme: Theme) {
   drop(page.cdp("Emulation.setEmulatedMedia", json!({ "features": features })));
 }
 
-fn tell_of_the_keyboard(page: &WebPage, has: bool) {
-  drop(page.cdp("Emulation.setFocusEmulationEnabled", json!({ "enabled": has })));
-}
-
 /// Unlike with `WebPage::eval` this is not as good as a press to the page.
 fn asked(page: &WebPage, script: &str) -> Pending<Value> {
   let script = json!({ "expression": script, "returnByValue": true, "awaitPromise": true });
@@ -418,8 +403,6 @@ fn asked(page: &WebPage, script: &str) -> Pending<Value> {
 fn is_so(said: &Result<Value, Error>) -> Option<bool> {
   said.as_ref().ok()?["result"]["value"].as_bool()
 }
-
-type Leaves = Box<dyn FnOnce() + Send>;
 
 #[derive(Clone)]
 struct Led {
@@ -486,65 +469,12 @@ fn where_a_form_led(history: &Value) -> Option<&str> {
 
 struct Shown {
   led: Led,
-  own: Weak<Shown>,
   theme: Signal<Theme>,
   is_typed_in: AtomicBool,
-  is_watched: AtomicBool,
-  leaves: Mutex<Option<Leaves>>,
   runtime: Handle,
   _listening: Listening,
   _follows: [Effect; 4],
   _counted: Counted,
-}
-
-impl Shown {
-  fn tells_of_the_keyboard(&self) {
-    let has = self.led.asks.keyboard();
-    tell_of_the_keyboard(&self.led.page, has);
-    if has {
-      self.is_watched_at_its_ends();
-    }
-  }
-
-  fn is_watched_at_its_ends(&self) {
-    if self.is_watched.swap(true, Ordering::Relaxed) {
-      return;
-    }
-    let own = self.own.clone();
-    asked(&self.led.page, IS_LEFT).then(move |said| {
-      let Some(page) = own.upgrade() else { return };
-      page.is_watched.store(false, Ordering::Relaxed);
-      // Of another page nobody has asked it yet.
-      if said.is_ok() {
-        page.is_left_by_tab();
-        page.tells_of_the_keyboard();
-      }
-    });
-  }
-
-  fn is_left_by_tab(&self) {
-    let leaves = lock(&self.leaves).take();
-    if let Some(leaves) = leaves {
-      leaves();
-    }
-  }
-
-  fn presses_tab(&self, is_back: bool) -> Pending<Value> {
-    let shift = if is_back { 8 } else { 0 };
-    let key =
-      json!({ "type": "rawKeyDown", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9, "modifiers": shift });
-    self.led.page.cdp("Input.dispatchKeyEvent", key)
-  }
-
-  /// lurq_browser tells a page that is seen again that the keyboard is with it.
-  fn is_seen_again(&self) {
-    let own = self.own.clone();
-    asked(&self.led.page, IS_SEEN).then(move |_| {
-      if let Some(page) = own.upgrade() {
-        page.tells_of_the_keyboard();
-      }
-    });
-  }
 }
 
 impl Page for Shown {
@@ -605,36 +535,7 @@ impl Page for Shown {
   }
 
   fn has_the_keyboard(&self, has: bool) {
-    if self.led.asks.has_the_keyboard(has) {
-      self.tells_of_the_keyboard();
-    }
-  }
-
-  fn tab(&self, is_back: bool, leaves: Leaves) {
-    *lock(&self.leaves) = Some(leaves);
-    let own = self.own.clone();
-    self.presses_tab(is_back).then(move |_| {
-      let Some(page) = own.upgrade() else { return };
-      // Out of a frame at its end the page itself is not told that it is left.
-      asked(&page.led.page, HAS_FOCUS).then(move |said| {
-        let Some(page) = own.upgrade() else { return };
-        match is_so(&said) {
-          Some(false) => page.is_left_by_tab(),
-          _ => drop(lock(&page.leaves).take()),
-        }
-      });
-    });
-  }
-
-  fn is_come_to_by_tab(&self, is_back: bool) {
-    // Without it the key would do nothing there.
-    self.has_the_keyboard(true);
-    let own = self.own.clone();
-    asked(&self.led.page, HAS_NO_STOP).then(move |said| {
-      if let Some(page) = own.upgrade().filter(|_| is_so(&said) == Some(true)) {
-        drop(page.presses_tab(is_back));
-      }
-    });
+    self.led.asks.has_the_keyboard(has);
   }
 
   fn hears_typing(&self) {
@@ -734,8 +635,10 @@ impl Page for Shown {
   }
 
   fn view(&self) -> Element {
-    self.is_seen_again();
-    let view = WebView::new(&self.led.page).captures_keys(false).shows_agent(false);
+    let view = WebView::new(&self.led.page)
+      .captures_keys(false)
+      .shows_agent(false)
+      .shows_stuck(false);
     lurq::components::Row::new().size(ALL, ALL).child(view).into()
   }
 }

@@ -55,21 +55,30 @@ pub fn to_front(window: &WindowHandle) {
 
 /// With `open` Windows would start a program that has taken the place of the folder.
 pub fn show_folder(folder: &str) {
+  shell("explore", folder);
+}
+
+/// The default verb for JavaScript can execute the file.
+pub fn edit_script(file: &str) {
+  shell("edit", file);
+}
+
+fn shell(verb: &str, path: &str) {
   let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-  let (verb, folder) = (wide("explore"), wide(folder));
+  let (operation, path) = (wide(verb), wide(path));
   // SAFETY: both texts end with a zero and live until the call is over, and Windows only reads them.
   let answer = unsafe {
     ShellExecuteW(
       ptr::null_mut(),
-      verb.as_ptr(),
-      folder.as_ptr(),
+      operation.as_ptr(),
+      path.as_ptr(),
       ptr::null(),
       ptr::null(),
       SW_SHOWNORMAL,
     )
   };
   if answer as usize <= LARGEST_ERROR {
-    tracing::warn!("Explorer cannot open the folder: {}", answer as usize);
+    tracing::warn!("Explorer cannot perform {verb}: {}", answer as usize);
   }
 }
 

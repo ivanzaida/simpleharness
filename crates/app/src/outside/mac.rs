@@ -1,4 +1,5 @@
 use std::ffi::{CString, c_void};
+use std::process::Command;
 
 use lurq::app::window::WindowHandle;
 use lurq::raw_window_handle::RawWindowHandle;
@@ -122,4 +123,13 @@ pub fn show_folder(folder: &str) {
       tracing::warn!("the Finder cannot show the folder");
     }
   });
+}
+
+/// With `-t` it is the editor for texts: the program that JavaScript belongs to can execute the file.
+pub fn edit_script(file: &str) {
+  match Command::new("/usr/bin/open").args(["-t", file]).status() {
+    Ok(status) if status.success() => {}
+    Ok(status) => tracing::warn!("no editor opens the script: {status}"),
+    Err(error) => tracing::warn!("no editor opens the script: {error}"),
+  }
 }

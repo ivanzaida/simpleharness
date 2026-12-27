@@ -145,6 +145,30 @@ fn run(command: &str) -> Say {
 }
 
 #[test]
+fn runner_a_draft_in_the_project_keeps_the_worktree_preference() {
+  near(Arc::new(OfSettings), async |near| {
+    let one = Screen::following(near).await;
+    let project = one.add_project(&super::project(&near.folder)).await;
+    one
+      .change(Change::ProjectInWorktree {
+        project: project.clone(),
+        on: true,
+      })
+      .await;
+    let ask = Ask::BeginDraft {
+      project: project.clone(),
+      in_worktree: false,
+    };
+    let Ok(Reply::Begun(chat)) = one.ask(ask).await else {
+      panic!("the draft could not be opened")
+    };
+    let other = Screen::following(near).await;
+    assert!(other.shown(chat).chat.worktree.is_none());
+    assert!(other.settings.unwrap().project(&project).unwrap().in_worktree);
+  });
+}
+
+#[test]
 fn runner_begins_a_chat_in_a_worktree_of_its_own() {
   near(Arc::new(OfSettings), async |near| {
     let script = [

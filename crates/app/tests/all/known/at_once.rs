@@ -173,6 +173,9 @@ impl Outside for Played {
 
   fn to_front(&self, _: &WindowHandle) {}
 
+  fn edit_script(&self, file: &str) {
+    self.open_folder(file)
+  }
   fn open_folder(&self, _: &str) {}
 }
 

@@ -64,6 +64,11 @@ impl Cut {
     self
   }
 
+  pub(crate) fn keeps_both_ends(mut self) -> Self {
+    self.cuts = TextOverflow::ElipsisMiddle;
+    self
+  }
+
   pub(crate) fn keeps_its_end(mut self) -> Self {
     self.cuts = TextOverflow::ElipsisStart;
     self

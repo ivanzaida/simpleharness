@@ -16,6 +16,7 @@ use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::message_box::{Drops, Edits, MessageBox, Press, State, add_account, agent_picker};
 use simpleharness_ui::picture::Attached;
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::REDO;
 use simpleharness_ui::theme::{Shade, Space};
 
 use crate::controls::{Paper, rgb};
@@ -1198,6 +1199,55 @@ fn message_box_is_gone_through_with_tab() {
     "message-send",
   ];
   assert_eq!(passed, expected);
+}
+
+#[test]
+fn message_box_keeps_a_file_inside_an_address_as_part_of_the_address() {
+  let _alone = alone();
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  let url = "https://example.org/(@src/a.rs)";
+  screen.write(url);
+  assert!(draft.taken().is_empty());
+  screen.paste(ClipboardContent::text(" @src/b.rs"));
+  screen.hold_still();
+  assert_eq!(
+    crate::coloured::painted_in(&screen, Shade::Link),
+    url.len() + "@src/b.rs".len()
+  );
+  assert_eq!(draft.written(), format!("{url} @src/b.rs"));
+}
+
+#[test]
+fn message_box_marks_only_addresses_without_rendering_while_typing() {
+  let _alone = alone();
+  let draft = Draft::new("", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  let url = "https://example.org/a_(b)";
+  let plain = format!("ftp://example.org https:// @src/a.rs ({url}), ");
+  screen.paste(ClipboardContent::text(&plain));
+  screen.picture("message-box-addresses");
+  screen.hold_still();
+  assert_eq!(
+    crate::coloured::painted_in(&screen, Shade::Link),
+    url.len() + "@src/a.rs".len()
+  );
+  screen.key("Ctrl+Z");
+  assert_eq!(draft.written(), "");
+  screen.key(REDO);
+  assert_eq!(draft.written(), plain);
+  screen.compose(ImeEvent::Commit("日本".to_owned()));
+  assert_eq!(draft.written(), format!("{plain}日本"));
+  let long = format!("{} https://example.org/", "x".repeat(20_000));
+  screen.paste(ClipboardContent::text(&long));
+  screen.settle();
+  let renders = screen.renders(|screen| screen.write("тест"));
+  assert!(renders.is_empty(), "{renders:?}");
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [Press::Send]);
+  assert_eq!(draft.written(), format!("{plain}日本{long}тест"));
 }
 
 #[test]

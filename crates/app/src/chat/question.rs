@@ -9,6 +9,8 @@ use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{self, Reply};
 use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::question::{Choice, ChoiceOption};
+use simpleharness_link::scripts::{ScriptAnswer, ScriptAsks};
 use simpleharness_link::told::Told;
 use simpleharness_ui::controls::focus;
 use simpleharness_ui::i18n::Words;
@@ -89,11 +91,15 @@ impl Component for Answering {
     let QuestionCardProps { chat, asked, .. } = ctx.props::<QuestionCardProps>().clone();
     let key = Key::Entry(asked.number);
     let (round, sending) = (chat.own::<Option<Round>>(key), chat.own::<Sending>(key));
-    if let chat::Question::Choices(choices) = &asked.question
-      && !choices.is_empty()
-      && round.with_untracked(Option::is_none)
-    {
-      round.set(Some(Round::new(choices)));
+    if round.with_untracked(Option::is_none) {
+      let questions = match &asked.question {
+        chat::Question::Choices(choices) => choices.clone(),
+        chat::Question::OfScript(asks) => vec![from_script(&Words::of(ctx), asks)],
+        _ => vec![],
+      };
+      if !questions.is_empty() {
+        round.set(Some(Round::new(&questions)));
+      }
     }
     let on_press: Arc<dyn Fn(Press) + Send + Sync> = {
       let (desk, round, sending) = (desk.clone(), round.clone(), sending.clone());
@@ -104,7 +110,19 @@ impl Component for Answering {
         let mut end = None;
         round.update(|round| end = round.as_mut().and_then(|round| round.press(press)));
         let reply = match end {
-          Some(End::Answered(picked)) => Reply::Picked(picked),
+          Some(End::Answered(picked)) => match &asked.question {
+            chat::Question::OfScript(asks) => {
+              let chosen = round.with_untracked(|r| r.as_ref()?.chosen());
+              Reply::OfScript(match asks {
+                ScriptAsks::Words { .. } => {
+                  ScriptAnswer::Words(picked.into_iter().next().and_then(|p| p.words).unwrap_or_default())
+                }
+                ScriptAsks::Choice { .. } => ScriptAnswer::Chosen(chosen.expect("a choice has been picked")),
+                ScriptAsks::Confirm { .. } => ScriptAnswer::Confirmed(chosen == Some(0)),
+              })
+            }
+            _ => Reply::Picked(picked),
+          },
           Some(End::Closed) => Reply::Dropped,
           None => return,
         };
@@ -152,6 +170,11 @@ impl Component for Answering {
       Some(round.question("question", &asked.who.agent, self.on_press.clone()))
     });
     let question = question.map(|question| Question {
+      placeholder: match &asked.question {
+        chat::Question::OfScript(ScriptAsks::Words { placeholder, .. }) => Some(placeholder.clone()),
+        chat::Question::OfScript(_) => Some(String::new()),
+        _ => None,
+      },
       asked_by: asked_by(&words, &chat, &asked.who),
       waiting_behind,
       is_busy,
@@ -199,4 +222,23 @@ fn send(desk: &Desk, sending: &Signal<Sending>, answer: Ask) {
       sending.set(Sending::Refused(refusal));
     }
   });
+}
+
+fn from_script(words: &Words, asks: &ScriptAsks) -> Choice {
+  let (question, options) = match asks {
+    ScriptAsks::Words { question, .. } => (question, vec![]),
+    ScriptAsks::Choice { question, options } => (question, options.clone()),
+    ScriptAsks::Confirm { question, yes, no } => {
+      let option = |label: &Option<String>, key: &str| ChoiceOption {
+        label: label.clone().unwrap_or_else(|| words.t(key).to_string()),
+        description: String::new(),
+      };
+      (question, vec![option(yes, "scripts.yes"), option(no, "scripts.no")])
+    }
+  };
+  Choice {
+    question: question.clone(),
+    options,
+    several: false,
+  }
 }

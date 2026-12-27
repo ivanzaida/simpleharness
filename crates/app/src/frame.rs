@@ -196,10 +196,8 @@ impl Component for Middle {
         }
         let chat = desk.known.shown().get_untracked();
         let at = (event.x, event.y);
-        let was_in_the_page = desk.pages.lose_the_keyboard_to_a_press(&chat, &desk.keys, at);
-        // lurq moves the focus for the left button alone, and what is typed next would go on into the page.
-        let is_led = event.button == MouseButton::Left || event.default_prevented();
-        if was_in_the_page && !is_led {
+        let needs_focus = desk.pages.lose_the_keyboard_to_a_press(&chat, &desk.keys, at);
+        if needs_focus && event.button != MouseButton::Left && !event.default_prevented() {
           desk.places.to_message_box();
         }
       })

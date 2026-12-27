@@ -400,7 +400,6 @@ impl Pages {
     });
   }
 
-  /// Says whether they had it. What a page has open is closed with the press, or the next one would take the keyboard back.
   pub fn lose_the_keyboard_to_a_press(&self, chat: &OpenChat, keys: &Keys, at: (f32, f32)) -> bool {
     let Some(own) = self.known_of(chat) else { return false };
     own.keyboard.hears_a_press_at(at);
@@ -417,7 +416,8 @@ impl Pages {
         page.chooses(opened.number, None);
       }
     }
-    true
+    // Even a right or middle press takes the focus to the address by itself.
+    !own.keyboard.is_on_address(at)
   }
 
   pub fn gives_up_what_was_refused(&self, chat: &OpenChat, number: u64) {

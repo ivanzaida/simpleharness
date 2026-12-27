@@ -195,6 +195,8 @@ class Programs(InFolder):
     def test_stacks_say_where_a_program_stands_with_the_innermost_first(self):
         begun = self.begins(self.program, "60")
         self.assertTrue(dev.comes_true(lambda: dev.system.running_in(self.folder)))
+        # One that is only just being loaded stands in several places at once.
+        self.assertTrue(dev.comes_true(lambda: "pause" in "".join(stacks.stacks(begun.pid))))
         (said,) = stacks.stacks(begun.pid)
         lines = said.splitlines()
         self.assertRegex(lines[0], r"^Thread \w+:$")

@@ -24,6 +24,7 @@
     "one": "{{count}} not started",
     "other": "{{count}} not started"
   },
+  "opening_code": "Opening the code",
   "proposed_files": "Files that would change",
   "running": {
     "one": "{{count}} running",

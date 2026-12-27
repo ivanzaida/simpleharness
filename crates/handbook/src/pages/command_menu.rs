@@ -201,6 +201,7 @@ impl Commands for Practice {
     let all = commands(with_message()).into_iter().chain(commands(right_away()));
     all.into_iter().find_map(|command| {
       Some(Counts {
+        hint: None,
         until_byte: slash::written(text, &command.name)?.end,
         needs_words: *command.name == *"plan",
         is_possible: command.can_be_taken(),

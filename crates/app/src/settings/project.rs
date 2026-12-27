@@ -95,7 +95,10 @@ impl Component for ProjectPage {
       .child(ctx.mount::<Trusted>(TrustedProps {
         project: folder.clone(),
       }))
-      .child(ctx.mount::<NewChats>(NewChatsProps { project: folder }))
+      .child(ctx.mount::<NewChats>(NewChatsProps {
+        project: folder.clone(),
+      }))
+      .child(ctx.mount_keyed::<super::scripts::Scripts>(&folder, Some(folder.clone())))
       .child(settings([remove]).key("remove"))
   }
 }

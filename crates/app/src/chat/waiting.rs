@@ -11,6 +11,7 @@ use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press};
 
 use crate::chat::making::is_made_a_worktree;
 use crate::chat::message_box::changing::{changes, removes, sends_now};
+use crate::chat::transcript::{self, leads_there};
 use crate::desk::Desk;
 use crate::known::OpenChat;
 
@@ -23,6 +24,7 @@ pub struct WaitingRowsProps {
 
 pub struct WaitingRows {
   on_press: OnPress,
+  on_link: transcript::OnPress,
   can_send_planned: Memo<bool>,
   makes_worktree: Memo<bool>,
 }
@@ -43,6 +45,7 @@ impl Component for WaitingRows {
       let chat = chat.clone();
       ctx.memo(move || is_made_a_worktree(&chat))
     };
+    let on_link = leads_there(desk.clone(), chat.clone(), None);
     let on_press = Arc::new(move |number, press| match press {
       Press::Change => changes(&desk, &chat, number),
       Press::Remove => removes(&desk, &chat, number),
@@ -50,6 +53,7 @@ impl Component for WaitingRows {
     });
     Self {
       on_press,
+      on_link,
       can_send_planned,
       makes_worktree,
     }
@@ -60,7 +64,7 @@ impl Component for WaitingRows {
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
     let (asked_back, makes_worktree) = (chat.asked_back.get(), self.makes_worktree.get());
     let waiting = waiting.iter().map(|waiting| {
-      let message = message(&words, waiting, works.as_deref(), makes_worktree);
+      let message = message(&words, &chat, waiting, works.as_deref(), makes_worktree);
       match asked_back.contains(&waiting.number) {
         true => asked(message),
         false => message,
@@ -75,6 +79,7 @@ impl Component for WaitingRows {
       id: ID.into(),
       messages: waiting.chain(planned).collect(),
       on_press: self.on_press.clone(),
+      on_link: self.on_link.clone(),
     }
   }
 }
@@ -101,7 +106,7 @@ fn asked(message: Message) -> Message {
   }
 }
 
-fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>, makes_worktree: bool) -> Message {
+fn message(words: &Words, chat: &OpenChat, waiting: &Waiting, works: Option<&Begun>, makes_worktree: bool) -> Message {
   let is_for_the_agent_at_work = || works == Some(&waiting.by);
   let (goes, can_go_now) = match &waiting.goes {
     Goes::Now if makes_worktree => (drawn::Goes::OnceItHasAWorktree, false),
@@ -127,7 +132,18 @@ fn message(words: &Words, waiting: &Waiting, works: Option<&Begun>, makes_worktr
   Message {
     number: waiting.number,
     agent: waiting.by.agent.clone(),
-    words: waiting.words.clone(),
+    words: match &waiting.script {
+      Some(script) => {
+        let name = super::asking::script_name(words, chat, script);
+        words
+          .t_args(
+            "scripts.queued",
+            [("name", name.as_ref()), ("text", waiting.words.as_str())],
+          )
+          .to_string()
+      }
+      None => waiting.words.clone(),
+    },
     pictures: waiting.pictures.len(),
     goes,
     can_go_now,

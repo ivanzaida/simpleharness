@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::ops::Range;
 
 use lurq::app::App;
 use lurq::layout::text_style::TextStyle;
@@ -8,6 +9,7 @@ use url::Url;
 use crate::approval::runs_to_the_left;
 use crate::theme::{Space, Type, letter};
 use crate::words::is_on_this_pc;
+use crate::words::named::names_in;
 
 const WIDEST: f32 = 480.0;
 const ROOM: f32 = WIDEST - 2.0 * Space::Sm.px();
@@ -71,6 +73,7 @@ pub(crate) fn shown(address: &str, app: &App) -> String {
   let ruler = Ruler {
     app,
     style: Type::Caption.style(),
+    room: ROOM,
   };
   let (lines, bytes_seen) = ruler.lines(&leads);
   match with_server_in_sight(&leads, bytes_seen) {
@@ -103,6 +106,26 @@ const JOINER: char = '\u{200d}';
 struct Ruler<'a> {
   app: &'a App,
   style: TextStyle,
+  room: f32,
+}
+
+pub(crate) fn parts<'a>(app: &App, mut address: &'a str, room: f32) -> Vec<&'a str> {
+  let ruler = Ruler {
+    app,
+    style: Type::Body.style(),
+    room,
+  };
+  if ruler.width(address) <= room {
+    return vec![address];
+  }
+  let mut parts = Vec::new();
+  while !address.is_empty() {
+    let end = ruler.end_of_line(address, "").max(address.ceil_char_boundary(1));
+    let (part, rest) = address.split_at(end);
+    parts.push(part);
+    address = rest;
+  }
+  parts
 }
 
 impl Ruler<'_> {
@@ -132,11 +155,11 @@ impl Ruler<'_> {
     let too_far = text.char_indices().find(|(_, char)| {
       // Of accents, which have no width of their own, there would be no end.
       width += self.width(char.encode_utf8(&mut [0; 4])).max(1.0);
-      width > ROOM
+      width > self.room
     });
     let mut end = too_far.map_or(text.len(), |(at, _)| at);
     // Beside each other two letters can take more room than each alone.
-    while end > 0 && self.width(&format!("{}{behind}", &text[..end])) > ROOM {
+    while end > 0 && self.width(&format!("{}{behind}", &text[..end])) > self.room {
       end = text.floor_char_boundary(end - 1);
     }
     if end == text.len() {
@@ -236,24 +259,103 @@ pub(crate) struct Address {
   pub bytes_written: usize,
 }
 
+fn candidates(source: &str, text: Range<usize>, from: &mut usize, most: usize) -> impl Iterator<Item = Range<usize>> {
+  *from = (*from).max(text.start);
+  std::iter::from_fn(move || {
+    loop {
+      let at = *from + source.get(*from..text.end)?.find("://")?;
+      *from = at + 3;
+      let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
+      let begin = at - scheme;
+      // Chinese and Japanese put no space before an address.
+      if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
+        continue;
+      }
+      // Even an invalid host can have thousands of further schemes in its path.
+      if let Some(written) = candidate(&source[begin..most]) {
+        *from = begin + written.len();
+        return Some(begin..*from);
+      }
+    }
+  })
+}
+
+fn candidate(source: &str) -> Option<&str> {
+  let begins = |scheme: &str| {
+    source
+      .get(..scheme.len())
+      .is_some_and(|begin| begin.eq_ignore_ascii_case(scheme))
+  };
+  if !begins("http://") && !begins("https://") {
+    return None;
+  }
+  let end = source.find(ends_address).unwrap_or(source.len());
+  Some(&source[..end])
+}
+
+pub(super) fn addresses<'a>(
+  source: &'a str,
+  text: Range<usize>,
+  from: &mut usize,
+  most: usize,
+  markdown: bool,
+) -> impl Iterator<Item = (Range<usize>, Cow<'a, str>, Url)> {
+  candidates(source, text, from, most).filter_map(move |at| {
+    let (len, plain, page) = parse(&source[at.clone()], markdown)?;
+    Some((at.start..at.start + len, plain, page))
+  })
+}
+
+pub(crate) enum Mention {
+  File(String),
+  Page(Url),
+}
+
+pub(crate) fn mentions(source: &str, behind: usize) -> Vec<(Range<usize>, Mention)> {
+  let mut from = behind;
+  let mut pages = addresses(source, behind..source.len(), &mut from, source.len(), false)
+    .map(|(at, _, page)| (at, Mention::Page(page)))
+    .peekable();
+  let mut files = names_in(source)
+    .into_iter()
+    .map(|name| (name.with_sign, Mention::File(name.path)))
+    .peekable();
+  let ordered = std::iter::from_fn(|| {
+    let next = pages.peek().map_or(source.len(), |(at, _)| at.start);
+    files.next_if(|(at, _)| at.start < next).or_else(|| pages.next())
+  });
+  // A page can contain (@src/a.rs), and a quoted file name can contain a page.
+  let mut end = behind;
+  ordered
+    .filter(|(at, _)| {
+      if at.start < end {
+        return false;
+      }
+      end = at.end;
+      true
+    })
+    .collect()
+}
+
 impl Address {
   pub fn at_start(markdown: &str) -> Option<Self> {
-    let begins = |scheme: &str| {
-      let begin = markdown.get(..scheme.len());
-      begin.is_some_and(|begin| begin.eq_ignore_ascii_case(scheme))
-    };
-    if !begins("http://") && !begins("https://") {
-      return None;
-    }
-    let end = markdown.find(ends_address).unwrap_or(markdown.len());
-    let written = &markdown[..end_in_sentence(&markdown[..end])];
-    let plain = unescaped(written).into_owned();
-    let page = Url::parse(&plain).ok()?;
-    page.has_host().then_some(Self {
-      plain,
-      bytes_written: written.len(),
+    let (bytes_written, plain, _) = parse(candidate(markdown)?, true)?;
+    Some(Self {
+      plain: plain.into_owned(),
+      bytes_written,
     })
   }
+}
+
+fn parse(candidate: &str, markdown: bool) -> Option<(usize, Cow<'_, str>, Url)> {
+  let written = &candidate[..end_in_sentence(candidate)];
+  let plain = if markdown {
+    unescaped(written)
+  } else {
+    Cow::Borrowed(written)
+  };
+  let page = web_page(&plain)?;
+  Some((written.len(), plain, page))
 }
 
 fn ends_address(char: char) -> bool {
@@ -265,11 +367,24 @@ fn ends_address(char: char) -> bool {
 /// A bracket behind an address belongs to it only if it was opened in it.
 fn end_in_sentence(address: &str) -> usize {
   let mut end = address.len();
+  let excess = |close, open| {
+    address
+      .matches(close)
+      .count()
+      .saturating_sub(address.matches(open).count())
+  };
+  let mut round = excess(')', '(');
+  let mut square = excess(']', '[');
   while let Some(last) = address[..end].chars().next_back() {
-    let many = |char: char| address[..end].matches(char).count();
     let belongs = match last {
-      ')' => many(')') <= many('('),
-      ']' => many(']') <= many('['),
+      ')' if round > 0 => {
+        round -= 1;
+        false
+      }
+      ']' if square > 0 => {
+        square -= 1;
+        false
+      }
       _ => !matches!(
         last,
         '?' | '!' | '.' | ',' | ':' | ';' | '*' | '_' | '~' | '\'' | '’' | '\\' | '|'
@@ -294,4 +409,23 @@ fn unescaped(address: &str) -> Cow<'_, str> {
     plain.push(chars.next_if(|_| escapes).unwrap_or(char));
   }
   Cow::Owned(plain.replace("&amp;", "&"))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn message_box_scans_each_malformed_address_only_once() {
+    let mut text = "http://[".repeat(2500);
+    for (suffix, valid) in [("", 0), ("a", 0), (" https://example.org/", 1)] {
+      text.push_str(suffix);
+      let mut from = 0;
+      let bytes: usize = candidates(&text, 0..text.len(), &mut from, text.len())
+        .map(|at| at.len())
+        .sum();
+      assert_eq!(bytes, text.len() - valid);
+      assert_eq!(mentions(&text, 0).len(), valid);
+    }
+  }
 }

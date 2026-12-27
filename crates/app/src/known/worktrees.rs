@@ -152,6 +152,14 @@ impl Known {
     possible.entry(project.to_owned()).or_default().can_have.0.clone()
   }
 
+  pub(super) fn defaults_to_worktree(&self, project: &str) -> bool {
+    remembered(self, project)
+      && !matches!(
+        self.worktrees_of(project).get().as_deref(),
+        Some(Worktrees::Impossible(_))
+      )
+  }
+
   /// In a large project it takes seconds, so a second question waits for the answer to the first.
   pub fn asks_for_worktrees_of(&self, project: &str) {
     {
@@ -247,12 +255,10 @@ impl OpenChat {
   /// reason. What was only remembered gives way.
   pub fn begins_in_worktree(&self, known: &Known) -> bool {
     let project = self.project.get().unwrap_or_default();
-    let is_possible = || {
-      let worktrees = known.worktrees_of(&project).get();
-      !matches!(worktrees.as_deref(), Some(Worktrees::Impossible(_)))
-    };
-    let chosen = self.in_worktree.get();
-    chosen.unwrap_or_else(|| remembered(known, &project) && is_possible())
+    self
+      .in_worktree
+      .get()
+      .unwrap_or_else(|| known.defaults_to_worktree(&project))
   }
 }
 

@@ -1154,6 +1154,8 @@ fn general_works_by_the_keyboard_alone() {
     &folders[1],
     "start-with",
     "mode",
+    "commands-folder",
+    "new-command",
     "remove-from-list",
   ];
   for _ in 0..30 {
@@ -1166,7 +1168,9 @@ fn general_works_by_the_keyboard_alone() {
     screen.key("Tab");
     assert_eq!(screen.focus().as_deref(), Some(*id));
   }
-  screen.key("Shift+Tab");
+  for _ in 0..3 {
+    screen.key("Shift+Tab");
+  }
   screen.key("Enter");
   screen.settle();
   assert!(screen.is_there("mode-read"));

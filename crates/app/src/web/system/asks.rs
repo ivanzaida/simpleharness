@@ -20,7 +20,6 @@ use crate::web::{Asked, Opened, Saved};
 /// A page can ask for each picture in it who one is.
 const MOST: usize = 20;
 
-/// lurq_browser would draw each of these over the window, and with the focus.
 pub struct Asking {
   asks: Signal<Option<Asked>>,
   opens: Signal<Option<Opened>>,
@@ -105,12 +104,8 @@ impl Asking {
     &self.rules
   }
 
-  pub fn keyboard(&self) -> bool {
-    self.has_the_keyboard.load(Ordering::Relaxed)
-  }
-
-  pub fn has_the_keyboard(&self, has: bool) -> bool {
-    self.has_the_keyboard.swap(has, Ordering::Relaxed) != has
+  pub fn has_the_keyboard(&self, has: bool) {
+    self.has_the_keyboard.store(has, Ordering::Relaxed);
   }
 
   pub fn takes(&self, request: Request, page: Option<&WebPage>) -> Option<Request> {
