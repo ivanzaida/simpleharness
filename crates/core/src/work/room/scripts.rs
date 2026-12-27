@@ -16,8 +16,8 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{News, Refusal, With};
 use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::{
-  Allows, Fault, FaultKind, ForWindow, NotNamed, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptNews, Since,
-  ToRun,
+  Allows, Fault, FaultKind, ForWindow, NotNamed, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptNews,
+  Secret as AskedFor, Since, ToRun,
 };
 use simpleharness_link::settings::Project;
 use simpleharness_link::told;
@@ -41,6 +41,7 @@ use crate::scripts::find::Loaded;
 use crate::scripts::named::in_words;
 use crate::scripts::trust::{Allowed, MOST_BYTES_KEPT, Owner};
 use crate::scripts::uses::{OfChat, Uses};
+use crate::settings::secrets::is_same_name;
 use crate::skills::apart;
 use crate::tools::commands::{RunProgram, command_line};
 use crate::tools::list_files::ListFiles;
@@ -280,14 +281,27 @@ impl Begins {
       tracing::error!(%error, "what was allowed of a command cannot be read, and it is asked about again");
       Vec::new()
     });
-    if allowed.iter().any(|allowed| allowed.holds_for(loaded)) {
+    let is_allowed = allowed.iter().any(|allowed| allowed.holds_for(loaded));
+    let project = &self.kit.project;
+    let has_secrets = trust.has_secrets_in(project, loaded).await.unwrap_or_else(|error| {
+      tracing::error!(%error, "which secrets a command is allowed cannot be read, and it is asked about again");
+      false
+    });
+    if is_allowed && has_secrets {
       return true;
     }
-    let to_run = self.to_run(loaded, allowed.into_iter().next()).await;
+    // Nothing of it has changed if only the project is another, so the question is that before a first run.
+    let before = allowed.into_iter().next().filter(|_| !is_allowed);
+    let to_run = self.to_run(loaded, before).await;
     match self.chat.questions().may_run(&self.who(), to_run).await {
       Some(Allows::Once) => true,
       Some(Allows::UntilItChanges) => {
-        if let Err(error) = trust.allow(&owner, loaded).await {
+        let kept = trust.allow(&owner, loaded).await;
+        let kept = match kept {
+          Ok(()) => trust.allow_secrets_in(project, loaded).await,
+          failed => failed,
+        };
+        if let Err(error) = kept {
           tracing::error!(%error, "what was allowed of a command cannot be kept, and holds for this run alone");
         }
         true
@@ -425,7 +439,10 @@ impl Host {
       Arc::new(Search),
       Arc::new(EditFile),
       Arc::new(WriteFile),
-      Arc::new(RunProgram(begins.kit.tasks.clone())),
+      Arc::new(RunProgram {
+        tasks: begins.kit.tasks.clone(),
+        secrets: begins.kit.secrets.clone(),
+      }),
     ];
     let shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(tools)];
     let (script, uses) = (begins.script.clone(), Arc::new(uses));
@@ -475,7 +492,7 @@ impl Host {
       file: broke.file.map(|file| written_out(&file).into_owned()),
       line: broke.line,
       kind,
-      words: written_out(&broke.words).into_owned(),
+      words: written_out(&self.covered(&broke.words)).into_owned(),
     }
   }
 
@@ -553,7 +570,7 @@ impl Host {
         )));
       }
     }
-    self.of_run(ScriptNews::Shows(written_out(&text).into_owned()));
+    self.of_run(ScriptNews::Shows(written_out(&self.covered(&text)).into_owned()));
     Ok(Json::Null)
   }
 
@@ -572,8 +589,8 @@ impl Host {
       }
     }
     self.of_run(ScriptNews::Notice {
-      title: written_out(&title).into_owned(),
-      text: written_out(&text).into_owned(),
+      title: written_out(&self.covered(&title)).into_owned(),
+      text: written_out(&self.covered(&text)).into_owned(),
     });
     Ok(Json::Null)
   }
@@ -582,7 +599,8 @@ impl Host {
     self.has_window()?;
     let (ScriptAsks::Words { question, .. }
     | ScriptAsks::Choice { question, .. }
-    | ScriptAsks::Confirm { question, .. }) = &asks;
+    | ScriptAsks::Confirm { question, .. }
+    | ScriptAsks::Secret(AskedFor { name: question, .. })) = &asks;
     if question.trim().is_empty() {
       return Err(AppError::new(Code::Failed, "There is no question in this."));
     }
@@ -595,8 +613,8 @@ impl Host {
     let (question, placeholder): (String, String) = (at(values, 0)?, at(values, 1)?);
     fits(&placeholder, LONGEST_LABEL, "`placeholder`")?;
     let asks = ScriptAsks::Words {
-      question: readable(&question),
-      placeholder: readable(&placeholder),
+      question: self.readable(&question),
+      placeholder: self.readable(&placeholder),
     };
     Ok(match self.asks(asks).await? {
       Some(ScriptAnswer::Words(words)) => words.into(),
@@ -622,11 +640,11 @@ impl Host {
       fits(&choice.about, LONGEST_QUESTION, "`about` of a choice")?;
     }
     let options = choices.iter().map(|choice| ChoiceOption {
-      label: readable(&choice.label),
-      description: readable(&choice.about),
+      label: self.readable(&choice.label),
+      description: self.readable(&choice.about),
     });
     let asks = ScriptAsks::Choice {
-      question: readable(&question),
+      question: self.readable(&question),
       options: options.collect(),
     };
     Ok(match self.asks(asks).await? {
@@ -642,9 +660,9 @@ impl Host {
       fits(label, LONGEST_LABEL, "The label of a button")?;
     }
     let asks = ScriptAsks::Confirm {
-      question: readable(&question),
-      yes: yes.as_deref().map(readable),
-      no: no.as_deref().map(readable),
+      question: self.readable(&question),
+      yes: yes.as_deref().map(|label| self.readable(label)),
+      no: no.as_deref().map(|label| self.readable(label)),
     };
     let answer = self.asks(asks).await?;
     Ok((answer == Some(ScriptAnswer::Confirmed(true))).into())
@@ -666,7 +684,7 @@ impl Host {
   async fn fill(&self, values: &[Json]) -> Answer {
     let text: String = at(values, 0)?;
     can_be_said(&text)?;
-    self.tell_window(ForWindow::Fill(text)).await
+    self.tell_window(ForWindow::Fill(self.covered(&text))).await
   }
 
   async fn open(&self, values: &[Json]) -> Answer {
@@ -682,7 +700,7 @@ impl Host {
         return Err(too_much(format!("A command can open {MOST_CHATS} chats in one run.")));
       }
     }
-    let project = self.begins.kit.project.clone();
+    let (project, text) = (self.begins.kit.project.clone(), self.covered(&text));
     self.tell_window(ForWindow::OpenChat { project, text }).await
   }
 
@@ -720,6 +738,7 @@ impl Host {
       return Err(self.not_named(NotNamed::TellAgent));
     }
     can_be_said(&text)?;
+    let text = self.covered(&text);
     if text.trim().is_empty() {
       return Err(AppError::new(Code::Failed, "There is nothing to send in this."));
     }
@@ -820,7 +839,8 @@ impl Host {
   }
 
   async fn set(&self, values: &[Json]) -> Answer {
-    let (key, value): (String, Json) = (at(values, 0)?, at(values, 1)?);
+    let (key, mut value): (String, Json) = (at(values, 0)?, at(values, 1)?);
+    self.begins.kit.desk.hidden().json(&mut value);
     self.keep(&key, Some(value)).await
   }
 
@@ -842,6 +862,7 @@ impl Host {
 
   async fn uses_tool(&self, does: &str, values: &[Json]) -> Answer {
     let (tool, arguments) = tool(does, values)?;
+    self.has_its_secrets(&arguments).await?;
     let number = self.calls.fetch_add(1, Ordering::Relaxed);
     let call = ToolCall {
       id: format!("command_{}_{number}", self.begins.script.run),
@@ -884,6 +905,41 @@ impl Host {
       }
       (None, None) => Ok(Json::Null),
     }
+  }
+
+  /// One that the manifest does not name is left to the door, which refuses it.
+  async fn has_its_secrets(&self, arguments: &Json) -> Result<(), AppError> {
+    let names = arguments["secrets"].as_array().into_iter().flatten();
+    for name in names.filter_map(Json::as_str) {
+      let Some(wanted) = self.uses.secrets.iter().find(|secret| is_same_name(&secret.name, name)) else {
+        continue;
+      };
+      // Before the first look, so that none is missed.
+      let mut settings = self.begins.kit.follow_settings();
+      let is_there = async { while !self.begins.kit.secrets.has(name) && settings.changed().await.is_ok() {} };
+      let asks = ScriptAsks::Secret(AskedFor {
+        name: wanted.name.clone(),
+        purpose: self.readable(&wanted.purpose),
+      });
+      tokio::select! {
+        biased;
+        () = is_there => {}
+        no = self.asks(asks) => {
+          no?;
+          return Err(AppError::new(Code::Denied, format!("You have not added the secret `{name}`.")));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// A command can have read a value out of a file that one of its programs has written.
+  fn covered(&self, text: &str) -> String {
+    self.begins.kit.desk.hidden().text(text.to_owned())
+  }
+
+  fn readable(&self, text: &str) -> String {
+    written_out(self.covered(text).trim()).into_owned()
   }
 
   /// Of what the manifest does not name it is never said, for that is more than the command may know. A search gets this far also
@@ -929,6 +985,8 @@ fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
         folder: Option<String>,
         seconds: Option<f64>,
         background: bool,
+        #[serde(default)]
+        secrets: Vec<String>,
       }
       let (program, options): (String, Options) = (text(0)?, at(values, 1)?);
       let mut arguments = json!({
@@ -946,6 +1004,9 @@ fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
       }
       if options.background {
         arguments["run_in_background"] = true.into();
+      }
+      if !options.secrets.is_empty() {
+        arguments["secrets"] = options.secrets.into();
       }
       ("run_command", arguments)
     }
@@ -1008,8 +1069,4 @@ fn can_be_said(text: &str) -> Result<(), AppError> {
     ))),
     false => Ok(()),
   }
-}
-
-fn readable(text: &str) -> String {
-  written_out(text.trim()).into_owned()
 }

@@ -22,10 +22,14 @@ use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, plain, shortened};
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
+use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
 use crate::scripts::{named, written};
 use crate::worktrees;
+
+const LOSES_A_SECRET: &str = "The file has a secret of the user in it, which you read as `[hidden]`, and this would write that word in its \
+                              place. Nothing was done; change only the other parts of the file, with `edit_file`.";
 
 pub struct Setup {
   pub workspace: PathBuf,
@@ -57,6 +61,8 @@ pub struct Desk {
   working: TaskTracker,
   log: Arc<Mutex<ToolLog>>,
   changes: Changes,
+  /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
+  hidden: Hidden,
   is_of_a_helper: bool,
 }
 
@@ -80,6 +86,7 @@ impl Desk {
       working,
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
+      hidden: Hidden::default(),
       is_of_a_helper: false,
     }))
   }
@@ -97,6 +104,7 @@ impl Desk {
       working: self.working.clone(),
       log: self.log.clone(),
       changes: self.changes.clone(),
+      hidden: self.hidden.clone(),
       is_of_a_helper: true,
     }))
   }
@@ -115,6 +123,10 @@ impl Desk {
 
   pub fn workspace(&self) -> &Workspace {
     &self.workspace
+  }
+
+  pub(crate) fn hidden(&self) -> &Hidden {
+    &self.hidden
   }
 
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
@@ -596,6 +608,9 @@ impl Visit {
         .iter_mut()
         .for_each(|need| need.newly_trusted_is_outside(workspace));
     }
+    if self.door.script.is_none() && changes.iter().any(|change| self.would_lose_a_secret(change)) {
+      return Next::Answered(self.refuse(&about, LOSES_A_SECRET.into()));
+    }
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
       let mut each = needs.iter().zip(shown);
@@ -664,6 +679,16 @@ impl Visit {
     (!place.outside && (changes_files || uses.may_read(&place.shown))).then_some(place)
   }
 
+  /// An agent that writes a whole file writes what it has read.
+  fn would_lose_a_secret(&self, change: &FileChange) -> bool {
+    let (Some(before), Some(after)) = (&change.before, &change.after) else {
+      return false;
+    };
+    let marks = |text: &str| text.matches(MARK).count();
+    let before = before.whole.to_string();
+    marks(&after.whole) > marks(&before) && self.door.desk.hidden.text(before.clone()) != before
+  }
+
   fn of_commands(&self, changes: &[FileChange]) -> String {
     if self.door.script.is_some() {
       return String::new();
@@ -711,7 +736,7 @@ impl Visit {
       noted.refused();
       return given_up();
     }
-    let told = ToolAnswer::ok(answer.text.clone());
+    let told = ToolAnswer::ok(self.door.desk.hidden.text(answer.text.clone()));
     // Before the record is written, so that after it only the last step can still fail.
     let ready = Ready::make(&noted).map_err(NotDone::Act);
     let done = ready.and_then(|ready| {
@@ -790,10 +815,18 @@ impl Visit {
   }
 
   fn logged(&self, about: &About, answer: ToolAnswer) -> ToolAnswer {
+    let answer = self.covered(answer);
     let record = Record::new(&self.who, about, &answer, Vec::new());
     match self.door.desk.log().append(&record, || Ok(())) {
       Err(NotDone::Record(error)) => not_logged(&error),
       _ => answer,
+    }
+  }
+
+  fn covered(&self, answer: ToolAnswer) -> ToolAnswer {
+    ToolAnswer {
+      text: self.door.desk.hidden.text(answer.text),
+      ..answer
     }
   }
 
@@ -921,6 +954,7 @@ impl Open {
       Ok(Err(refusal)) => ToolAnswer::failed(refusal),
       Err(_) => broken(),
     };
+    let answer = self.visit.covered(answer);
     self.answer = Some(answer.clone());
     // Its drop writes to the log, so it belongs on a thread that may block.
     let _ = tokio::task::spawn_blocking(move || drop(self)).await;

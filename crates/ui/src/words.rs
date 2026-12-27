@@ -108,6 +108,24 @@ impl Words {
     }
   }
 
+  pub fn used(&self, ago: Option<Ago>) -> Arc<str> {
+    let Some(Ago(ago)) = ago else {
+      return self.t("words.used.never");
+    };
+    let Some((many, unit)) = ago else {
+      return self.t("words.used.now");
+    };
+    let key = match unit {
+      "words.ago.minutes" => "words.used.minutes",
+      "words.ago.hours" => "words.used.hours",
+      "words.ago.days" => "words.used.days",
+      "words.ago.weeks" => "words.used.weeks",
+      "words.ago.months" => "words.used.months",
+      _ => "words.used.years",
+    };
+    self.t_count(key, whole(many))
+  }
+
   pub fn took(&self, millis: u64) -> Arc<str> {
     let seconds = (millis / SECOND).max(1);
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);

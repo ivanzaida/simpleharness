@@ -15,6 +15,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use self::output::Output;
 use self::wake::{Listener, Pace, Wake, Waker};
+use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
 
@@ -74,6 +75,7 @@ struct Inner {
   list: watch::Sender<Vec<Task>>,
   known: Mutex<Known>,
   outputs: Outputs,
+  hidden: Hidden,
   listener: OnceLock<Arc<dyn Listener>>,
 }
 
@@ -163,9 +165,15 @@ impl Tasks {
   }
 
   pub fn keeping_in(outputs: &Outputs) -> Self {
+    Self::hiding(outputs, Hidden::default())
+  }
+
+  /// Also what is added to `hidden` later, when a command runs already.
+  pub fn hiding(outputs: &Outputs, hidden: Hidden) -> Self {
     let outputs = outputs.clone();
     Self(Arc::new(Inner {
       outputs,
+      hidden,
       ..Inner::default()
     }))
   }
@@ -268,7 +276,7 @@ impl Tasks {
 
   /// Has to be called inside tokio.
   pub(crate) fn start(&self, launch: Launch, order: Order) -> Result<Front, TaskError> {
-    let output = Arc::new(Output::new().map_err(TaskError::NoRoom)?);
+    let output = Arc::new(Output::new(self.0.hidden.clone()).map_err(TaskError::NoRoom)?);
     let (mut program, pipe) = launch.start_watched(order.background)?;
     let collected = output.clone();
     // A thread of its own: it waits for as long as the command runs.

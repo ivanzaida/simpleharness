@@ -478,6 +478,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("globe", '\u{e0e8}'),
   ("image", '\u{e0f6}'),
   ("image-off", '\u{e1c0}'),
+  ("key-round", '\u{e4a3}'),
   ("keyboard", '\u{e284}'),
   ("list-checks", '\u{e1d0}'),
   ("list-filter", '\u{e460}'),

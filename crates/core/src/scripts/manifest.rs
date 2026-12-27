@@ -4,7 +4,8 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::literal::{Literal, Placed, Reader, Wrong};
-use super::uses::{MOST, OfChat, OfProject, Pattern, Program, Uses};
+use super::uses::{MOST, OfChat, OfProject, Pattern, Program, Secret, Uses};
+use crate::settings::secrets::is_same_name;
 
 const API: f64 = 1.0;
 
@@ -179,7 +180,7 @@ fn manifest(reader: &mut Reader) -> Result<Manifest, Unusable> {
 }
 
 fn uses(value: Placed) -> Result<Uses, Wrong> {
-  let mut fields = Fields::of(value, "uses", &["chat", "chats", "project"])?;
+  let mut fields = Fields::of(value, "uses", &["chat", "chats", "project", "secrets"])?;
   let chat = fields.one_of("chat", &[("read", OfChat::Read), ("send", OfChat::Send)])?;
   let chats = fields.one_of("chats", &[("open", ())])?;
   let project = fields.take("project").map(|project| {
@@ -194,7 +195,30 @@ fn uses(value: Placed) -> Result<Uses, Wrong> {
     chat,
     opens_chats: chats.is_some(),
     project: project.transpose()?,
+    secrets: fields.take("secrets").map_or(Ok(Vec::new()), secrets)?,
   })
+}
+
+fn secrets(Placed { line, value }: Placed) -> Result<Vec<Secret>, Wrong> {
+  let wrong = |line, why| Err(Wrong { line, why });
+  let Literal::Object(all) = value else {
+    return wrong(line, told!("script.no_object", name = "secrets"));
+  };
+  if all.len() > MOST {
+    return wrong(line, told!("script.too_many_entries", name = "secrets", count = MOST));
+  }
+  let mut secrets: Vec<Secret> = Vec::new();
+  for (name, Placed { line, value }) in all {
+    let Literal::Text(purpose) = value else {
+      return wrong(line, told!("script.no_text", name = shortened(&name)));
+    };
+    let secret = Secret::new(&name, &purpose).map_err(|why| Wrong { line, why })?;
+    if secrets.iter().any(|other| is_same_name(&other.name, &name)) {
+      return wrong(line, told!("script.named_twice", name));
+    }
+    secrets.push(secret);
+  }
+  Ok(secrets)
 }
 
 struct Fields(Vec<(String, Placed)>);

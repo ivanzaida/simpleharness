@@ -22,6 +22,7 @@ use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
 use super::plan_first;
 use crate::question::{Questions, Who};
 use crate::scripts::uses::{Named, Uses};
+use crate::secrets;
 
 const MOST_SHOWN: usize = LONGEST / 4;
 
@@ -42,6 +43,8 @@ pub enum Need {
     folder: Place,
     background: bool,
   },
+  /// For the command beside it. It is asked for in every mode, until the person has allowed it for the chat.
+  Secret(secrets::Named),
   Input {
     command: String,
     text: String,
@@ -118,11 +121,16 @@ impl Need {
       Self::Page { url } | Self::Open { url, .. } => url.origin().ascii_serialization(),
       Self::Command { command, .. } | Self::Input { command, .. } => command.clone(),
       Self::Program { shown, .. } => shown.clone(),
+      Self::Secret(secret) => format!("the secret {}", secret.name),
       Self::Search { query, .. } => query.clone(),
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
       Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
       Self::Later { message, .. } => message.clone(),
     }
+  }
+
+  fn is_secret(&self) -> bool {
+    matches!(self, Self::Secret(_))
   }
 
   /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything. Neither is a
@@ -136,7 +144,7 @@ impl Need {
       Self::Command {
         command, shell, folder, ..
       } => vec![Grant::Command { command, shell, folder }],
-      Self::Program { .. } | Self::Input { .. } | Self::Later { .. } => Vec::new(),
+      Self::Program { .. } | Self::Secret(_) | Self::Input { .. } | Self::Later { .. } => Vec::new(),
       Self::Search { .. } => vec![tool()],
       Self::Page { url } | Self::Open { url, .. } => site(&url).map(Grant::Site).into_iter().collect(),
       Self::ServerTool { server, tool, .. } => vec![
@@ -163,8 +171,16 @@ impl Need {
     }
   }
 
-  fn shown(&self, special: Option<shown::Special>, works_in: &Path, room: &mut Room) -> shown::Need {
-    match self {
+  /// `None` for a secret: it stands with its command.
+  fn shown(
+    &self,
+    special: Option<shown::Special>,
+    works_in: &Path,
+    secrets: &[String],
+    room: &mut Room,
+  ) -> Option<shown::Need> {
+    Some(match self {
+      Self::Secret(_) => return None,
       Self::Read(place) => shown::Need::Read {
         path: name_written_out(&place.shown),
         outside: place.outside,
@@ -186,6 +202,7 @@ impl Need {
         folder: name_written_out(&plain(folder)),
         is_own_folder: folder == works_in,
         background: *background,
+        secrets: secrets.to_vec(),
       },
       Self::Program {
         shown,
@@ -198,6 +215,7 @@ impl Need {
         folder: name_written_out(&plain(&folder.full)),
         is_own_folder: folder.full == works_in,
         background: *background,
+        secrets: secrets.to_vec(),
       },
       Self::Input { command, text, close } => shown::Need::Input {
         command: visible(command),
@@ -231,7 +249,7 @@ impl Need {
         message: visible(message),
         times: times.clone(),
       },
-    }
+    })
   }
 }
 
@@ -243,6 +261,7 @@ struct Looked<'a> {
 impl Looked<'_> {
   fn asks(&self, mode: Mode) -> bool {
     match (mode, self.need) {
+      (_, Need::Secret(_)) => true,
       (Mode::Autopilot, _) => false,
       (_, Need::Read(place)) => place.outside || self.special.is_some(),
       // To write a file with keys is no more than to write any other.
@@ -267,6 +286,7 @@ impl Looked<'_> {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
         mode == Mode::Read || folder.outside || matches!(uses.may_run(&words), Named::Not | Named::ButNotSo)
       }
+      Need::Secret(secret) => !uses.may_use(&secret.name),
       _ => true,
     }
   }
@@ -346,8 +366,13 @@ impl Request {
   /// What hides in it is [written out](written_out), but not in the texts of files.
   pub fn shown(&self) -> shown::Approval {
     let mut room = Room(MOST_SHOWN);
+    let secrets = self.needs.iter().filter_map(|need| match need {
+      Need::Secret(secret) => Some(visible(&secret.name)),
+      _ => None,
+    });
+    let secrets: Vec<_> = secrets.collect();
     let needs = self.needs.iter().zip(&self.special);
-    let needs = needs.map(|(need, special)| need.shown(special.clone(), &self.works_in, &mut room));
+    let needs = needs.filter_map(|(need, special)| need.shown(special.clone(), &self.works_in, &secrets, &mut room));
     let needs = needs.collect();
     let changes = self.changes.iter().map(|change| room.change(change)).collect();
     let arguments = all_visible(&self.call.arguments);
@@ -465,6 +490,7 @@ pub enum Grant {
   /// With the port, `example.com:443`.
   Site(String),
   Folder(PathBuf),
+  Secrets(Vec<secrets::Named>),
 }
 
 impl Grant {
@@ -495,6 +521,7 @@ impl Grant {
       (Self::Server(allowed), Need::ServerTool { server, .. } | Need::ServerResource { server, .. }) => {
         allowed == server
       }
+      (Self::Secrets(allowed), Need::Secret(secret)) => allowed.iter().any(|allowed| allowed.id == secret.id),
       (Self::Site(allowed), Need::Page { url } | Need::Open { url, .. }) => site(url).as_ref() == Some(allowed),
       _ => false,
     }
@@ -512,6 +539,7 @@ impl Grant {
       Self::Server(server) => shown::Offer::Server(visible(&server.name)),
       Self::Site(site) => shown::Offer::Site(site.strip_suffix(":443").unwrap_or(site).into()),
       Self::Folder(folder) => shown::Offer::Folder(name_written_out(&plain(folder))),
+      Self::Secrets(secrets) => shown::Offer::Secrets(secrets.iter().map(|secret| visible(&secret.name)).collect()),
     }
   }
 }
@@ -522,6 +550,14 @@ fn site(url: &Url) -> Option<String> {
 
 fn offers(workspace: &Workspace, tool: &str, asking: &[&Looked]) -> Vec<Grant> {
   let mut offers = Vec::new();
+  let secrets = asking.iter().filter_map(|looked| match looked.need {
+    Need::Secret(secret) => Some(secret.clone()),
+    _ => None,
+  });
+  let secrets: Vec<_> = secrets.collect();
+  if !secrets.is_empty() {
+    offers.push(Grant::Secrets(secrets));
+  }
   for grant in asking.iter().flat_map(|looked| looked.need.grants(tool)) {
     if !offers.contains(&grant) && asking.iter().all(|looked| grant.covers(tool, looked)) {
       offers.push(grant);
@@ -615,7 +651,7 @@ impl Approval {
       return Verdict::Refuses(plan_first::REFUSED);
     }
     let mode = self.mode();
-    if mode == Mode::Autopilot {
+    if mode == Mode::Autopilot && !needs.iter().any(Need::is_secret) {
       return Verdict::Runs(Decided::Mode(mode));
     }
     let looked = look_at(needs);
@@ -633,7 +669,8 @@ impl Approval {
 
   /// A question that is there already stays when somebody changes only the mode.
   pub(super) fn is_granted(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> bool {
-    self.mode() != Mode::Autopilot && matches!(self.verdict(workspace, call, needs), Verdict::Runs(_))
+    let asks = self.mode() != Mode::Autopilot || needs.iter().any(Need::is_secret);
+    asks && matches!(self.verdict(workspace, call, needs), Verdict::Runs(_))
   }
 
   pub(super) fn granting(&self) -> watch::Receiver<Vec<Kept>> {

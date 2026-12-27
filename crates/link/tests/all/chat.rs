@@ -77,6 +77,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     folder: r"C:\code\app".into(),
     is_own_folder: true,
     background: false,
+    secrets: vec!["GITHUB_TOKEN".into()],
   };
   let approval = Approval {
     call: call.clone(),

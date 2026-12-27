@@ -286,7 +286,6 @@ fn written(form: &str) -> [String; 4] {
 }
 
 /// Of a stream it holds back what could be the beginning of a value, until the next piece says what it is.
-#[derive(Default)]
 pub struct Covered {
   hidden: Hidden,
   waiting: Vec<u8>,
@@ -298,10 +297,6 @@ impl Covered {
       hidden,
       waiting: Vec::new(),
     }
-  }
-
-  pub fn hidden(&self) -> &Hidden {
-    &self.hidden
   }
 
   pub fn add(&mut self, piece: &[u8]) -> Vec<u8> {

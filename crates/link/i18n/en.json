@@ -246,6 +246,7 @@
       "other": "`{{name}}` has more than {{count}} entries"
     },
     "no_pattern": "`{{pattern}}` is no path in the project, such as `docs/**` or `*.toml`",
+    "no_purpose": "`{{name}}` has to say in one line of 200 characters at most what it is for, such as `\"publishes releases\"`",
     "no_program": "`{{program}}` is no program with the beginning of its arguments, such as `git log`",
     "not_named": "it imports `{{name}}` from `app`, which its manifest does not name",
     "not_named_line": "it imports `{{name}}` from `app` in line {{line}}, which its manifest does not name",
@@ -363,6 +364,7 @@
     "not_summed_up": "{{agent}} could not sum up the chat",
     "command_of_project": "/{{name}} from {{project}}",
     "command_of_person": "Your own /{{name}}",
+    "command_needs_secret": "It needs the secret {{name}}, which is not there.",
     "command_first_run": "It wants to run for the first time.",
     "command_changed": "It has changed since you allowed it.",
     "from_command": "{{command}}: {{title}}",

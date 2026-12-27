@@ -53,6 +53,7 @@ fn runs(command: &str) -> Need {
     folder: FERRY_TIMES.to_owned(),
     is_own_folder: true,
     background: false,
+    secrets: Vec::new(),
   }
 }
 
@@ -242,6 +243,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
     close,
   };
   let runs_in = |shell: &str, folder: &str, background| Need::Command {
+    secrets: Vec::new(),
     command: "ls".to_owned(),
     shell: shell.to_owned(),
     folder: folder.to_owned(),
