@@ -13,8 +13,9 @@ use simpleharness::place::{Dialog, Pane, Place};
 use simpleharness::story::Key;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::{Edited, How, Lines};
-use simpleharness_link::chat::What;
+use simpleharness_link::chat::{Question, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::turn::{Ended, Step, SumsUp, ToolAnswer};
 
@@ -257,6 +258,49 @@ fn transcript_waits_quietly_for_a_chat_and_says_why_one_is_lost() {
   screen.desk.places.go(Place::Chat(ROUTES));
   screen.awaits("The chat can’t be read from chats.db.");
   assert!(!screen.is_there("lines"));
+}
+
+#[test]
+fn transcript_keeps_answers_between_other_steps_after_reopening() {
+  let mut chat = begun("Check it.");
+  let question = "Which cases should the tests cover? ".repeat(9);
+  let choices = vec![Choice {
+    question,
+    options: vec![],
+    several: false,
+  }];
+  for at in 0..3 {
+    chat.uses(&format!("read-{at}"), "read_file", json!({"path": "a.rs"}), "contents");
+  }
+  chat.calls("q", "ask_user", json!({"questions": choices}));
+  let asked = chat.asks(who("Codex"), Question::Choices(choices));
+  let picked = Picked {
+    labels: vec![],
+    words: Some("Empty files\nand blank lines".into()),
+  };
+  chat.answered(asked, Answer::Picked(vec![picked]));
+  chat.gives("q", "The user answered.");
+  for at in 3..6 {
+    chat.uses(&format!("read-{at}"), "read_file", json!({"path": "b.rs"}), "contents");
+  }
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  for _ in 0..2 {
+    screen.open(CSV);
+    screen.awaits("Empty files");
+    screen.settle();
+    assert!(!screen.shows("Asked 1 question"));
+    let cards = all(&screen, "answers-");
+    assert_eq!(cards.len(), 1);
+    let prompt = format!("{}-0-question", cards[0]);
+    let before = screen.bounds(&cards[0]).height;
+    screen.click(&prompt);
+    screen.settle();
+    assert!(screen.bounds(&cards[0]).height > before);
+    assert!(screen.shows("Empty files\nand blank lines"));
+    screen.open(ROUTES);
+    screen.settle();
+  }
 }
 
 #[test]
