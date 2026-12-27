@@ -2142,3 +2142,55 @@ fn thought_wraps_upwards_in_a_narrow_light_window() {
   assert_eq!(tail.y + tail.height, frame.y + frame.height);
   screen.picture("thought-narrow");
 }
+
+#[test]
+fn transcript_a_step_joining_five_hundred_renders_only_its_line() {
+  let mut chat = begun("Check it.");
+  chat.text("First.");
+  for i in 0..500 {
+    chat.uses(&i.to_string(), "run_command", json!({"command": format!("test {i}")}), "ok");
+  }
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let line = step(&mut screen, "Ran 500 commands");
+  screen.settle();
+  let stood = screen.bounds(&line);
+  let rendered = screen.renders(|screen| {
+    stage.chat(CSV, |chat| chat.uses("last", "run_command", json!({"command":"check"}), "ok"));
+    screen.awaits("Ran 501 commands");
+  });
+  assert_eq!(screen.bounds(&line), stood);
+  assert_eq!(rendered["LineRow"], 1, "{rendered:?}");
+  assert_eq!(rendered["StepLine"], 2, "{rendered:?}");
+}
+
+#[test]
+fn transcript_an_open_group_keeps_its_place_and_failures_begin_folded() {
+  let mut chat = begun("Check it.");
+  for i in 1..=3 {
+    runs(&mut chat, i, &format!("test {i}"));
+    chat.prints(i, "details");
+    over(&mut chat, i, i32::from(i == 3));
+  }
+  runs(&mut chat, 4, "test 4");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let line = step(&mut screen, "Ran 3 commands");
+  assert!(screen.text(&line).contains("1 failed"));
+  assert!(!screen.shows("test 3"));
+  screen.click(&line);
+  let failed = step(&mut screen, "test 3");
+  assert!(!screen.shows("details"));
+  assert!(screen.shows("Running test 4"));
+  screen.settle();
+  let stood = screen.bounds(&failed);
+  stage.chat(CSV, |chat| over(chat, 4, 0));
+  screen.awaits("Ran 4 commands");
+  screen.settle();
+  assert_eq!(screen.bounds(&failed), stood);
+  assert!(!screen.text(&line).contains("failed"));
+  screen.click(&failed);
+  screen.awaits("details");
+}

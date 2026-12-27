@@ -353,7 +353,7 @@ fn edited(call: &Call) -> Says {
   texts.with([("file", file)])
 }
 
-fn wanted(call: &Call) -> Vec<(&str, bool)> {
+pub(super) fn wanted(call: &Call) -> Vec<(&str, bool)> {
   let Some(patch) = text(&call.arguments, "patch") else {
     return text(&call.arguments, "path")
       .map(|path| (path, false))

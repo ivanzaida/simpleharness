@@ -34,6 +34,7 @@ pub struct StepLineProps {
   pub chat: OpenChat,
   pub helper: Option<u32>,
   pub line: Arc<Line>,
+  pub nested: bool,
 }
 
 /// A memo sees no props, so for another pane it is another one.
@@ -62,10 +63,11 @@ pub struct StepLine {
   on_link: Arc<dyn Fn(usize) + Send + Sync>,
 }
 
-fn is_open(fold: Fold, step: &Step) -> bool {
+fn is_open(fold: Fold, step: &Step, nested: bool) -> bool {
   match fold {
     Fold::Open => true,
     Fold::Folded => false,
+    Fold::AsItBegins if nested || matches!(step.opens, Opens::Steps(_)) => false,
     Fold::AsItBegins => matches!(
       (step.state, &step.opens),
       (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_))
@@ -78,7 +80,7 @@ impl Component for StepLine {
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
-    let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps { chat, helper, line, nested } = ctx.props::<StepLineProps>().clone();
     let (key, fold) = (line.key, chat.fold(line.key));
     let line = Arc::new(Mutex::new(line));
     let (element, of_link) = (ElementRef::new(), chat.clone());
@@ -101,7 +103,7 @@ impl Component for StepLine {
           desk.side.open(chat.pane_of(&desk.known, helper, pane));
           return;
         }
-        let was_open = is_open(fold.get_untracked(), step);
+        let was_open = is_open(fold.get_untracked(), step, nested);
         if was_open {
           forget(&chat, key);
         } else if let Some(reading) = &reading {
@@ -134,7 +136,7 @@ impl Component for StepLine {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let StepLineProps { chat, helper, line } = ctx.props::<StepLineProps>().clone();
+    let StepLineProps { chat, helper, line, nested } = ctx.props::<StepLineProps>().clone();
     *self.line.lock().unwrap_or_else(PoisonError::into_inner) = line.clone();
     if let Says::Thought(thought) = &line.says {
       return Column::new()
@@ -147,7 +149,7 @@ impl Component for StepLine {
       return Column::new();
     };
     let id = format!("step-{}", line.key);
-    let is_open = is_open(self.fold.get(), said);
+    let is_open = is_open(self.fold.get(), said, nested);
     let shown_as = |pane| chat.pane_of(&self.desk.known, helper, pane);
     let opens = match &said.opens {
       Opens::Nothing => drawn::Opens::Nothing,
@@ -271,12 +273,14 @@ fn below(
           chat: chat.clone(),
           helper,
           line: line.clone(),
+          nested: true,
         };
         ctx.mount_keyed::<StepLine>(&line.key.to_string(), props)
       });
       let lines = lines.collect::<Vec<_>>();
       let lines = Column::new()
         .width(ALL)
+        .padding_left(Space::Lg)
         .overflow_visible()
         .spacing(Space::Sm)
         .with_children(lines);

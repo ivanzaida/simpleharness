@@ -1,10 +1,12 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::Value;
+use simpleharness_link::changes::Lines;
 use simpleharness_ui::step::State;
 
-use crate::story::steps::words::text;
+use super::words::{one_line, text, wanted};
+use super::{Call, sum};
 use crate::story::{Did, Line, Opens, Outcome, Step, Word};
 
 pub enum Looks {
@@ -32,82 +34,157 @@ fn same(path: &str) -> String {
   parts.map(|(_, part)| part).collect::<Vec<_>>().join("/")
 }
 
-/// Is kept from one step to the next, for a chat can have thousands of them behind one another.
 #[derive(Default)]
-pub struct Explored {
-  files: HashMap<String, usize>,
-  folders: HashMap<String, usize>,
+pub struct Summary {
+  steps: usize,
+  edits: HashSet<String>,
+  commands: usize,
+  files: HashSet<String>,
+  folders: HashSet<String>,
   searches: usize,
-  running: BTreeMap<usize, u64>,
-  stopped: BTreeMap<usize, Vec<Outcome>>,
+  other: usize,
+  servers: Vec<String>,
+  lines: Option<Lines>,
+  millis: u64,
+  failed: usize,
+  last_failed: bool,
+  stopped: Option<Vec<Outcome>>,
 }
 
-impl Explored {
-  pub fn add(&mut self, at: usize, looks: &Looks, step: &Step) {
-    match looks {
-      Looks::At(file) => *self.files.entry(file.clone()).or_default() += 1,
-      Looks::Into(folder) => *self.folders.entry(folder.clone()).or_default() += 1,
-      Looks::For => self.searches += 1,
+impl Call {
+  fn tool_name(&self) -> &str {
+    if self.is("call_tool") && let Some(name) = text(&self.arguments, "name") {
+      return name;
     }
-    self.stands(at, step);
+    &self.tool
   }
 
-  pub fn take(&mut self, at: usize, looks: &Looks) {
-    let less = |places: &mut HashMap<String, usize>, place: &String| {
-      if let Some(many) = places.get_mut(place) {
-        *many -= 1;
-        if *many == 0 {
-          places.remove(place);
+  fn server(&self) -> Option<&str> {
+    if let Some((server, _)) = &self.permit.server_tool {
+      return Some(server);
+    }
+    if matches!(&*self.tool, "list_mcp_resources" | "read_mcp_resource") {
+      return text(&self.arguments, "server");
+    }
+    let (server, tool) = self.tool_name().split_once("__")?;
+    (!server.is_empty() && !tool.is_empty()).then_some(server)
+  }
+
+  pub fn same_tool(&self, other: &Call) -> bool {
+    if self.looks.is_some() && other.looks.is_some() {
+      return true;
+    }
+    self.tool_name() == other.tool_name() && self.permit.server_tool == other.permit.server_tool
+      && self.server() == other.server()
+      && (!self.is("run_command") || self.arguments.get("command") == other.arguments.get("command"))
+  }
+}
+
+impl Summary {
+  pub fn len(&self) -> usize {
+    self.steps
+  }
+
+  pub fn only_reads(&self) -> bool {
+    self.edits.is_empty() && self.commands == 0 && self.other == 0 && self.servers.is_empty()
+  }
+
+  pub fn add(&mut self, call: &Call, step: &Step) {
+    self.steps += 1;
+    self.lines = sum([self.lines, step.lines]);
+    self.last_failed = matches!(step.state, State::Failed { .. });
+    self.failed += usize::from(self.last_failed);
+    let after = match step.state {
+      State::Done { after } | State::Failed { after } => after,
+      State::Stopped { after } => {
+        self.stopped = Some(step.result.clone());
+        after
+      }
+      State::Running { .. } => unreachable!(),
+    };
+    let elapsed = after.or_else(|| call.back.as_ref().map(|(at, _)| at.saturating_sub(call.permit.since(call.at))));
+    self.millis = self.millis.saturating_add(elapsed.unwrap_or_default());
+    match &call.looks {
+      Some(Looks::At(file)) => _ = self.files.insert(file.clone()),
+      Some(Looks::Into(folder)) => _ = self.folders.insert(folder.clone()),
+      Some(Looks::For) => self.searches += 1,
+      None if call.is_edit() => {
+        if !call.changes.is_empty() {
+          self.edits.extend(call.changes.iter().map(|file| same(&file.path)));
+        } else {
+          let paths = wanted(call);
+          if paths.is_empty() || self.last_failed || matches!(step.state, State::Stopped { .. }) {
+            self.other += 1;
+          } else {
+            self.edits.extend(paths.iter().map(|(path, _)| same(path)));
+          }
         }
       }
+      None if call.is("run_command") => self.commands += 1,
+      None => match call.server() {
+        Some(server) => {
+          let name = one_line(server);
+          if !self.servers.contains(&name) {
+            self.servers.push(name);
+          }
+        }
+        None => self.other += 1,
+      }
+    }
+  }
+
+  fn did(&self) -> Did {
+    let mut counts = Vec::new();
+    let mut key = "steps.group.used";
+    if !self.edits.is_empty() {
+      key = "steps.group.edited";
+      counts.push(("steps.counts.files", self.edits.len()));
+    }
+    if self.commands > 0 {
+      if counts.is_empty() {
+        key = "steps.group.ran";
+        counts.push(("steps.counts.commands", self.commands));
+      } else {
+        counts.push(("steps.counts.ran", self.commands));
+      }
+    }
+    let mut first = true;
+    for (many, noun, phrase) in [
+      (self.files.len(), "steps.counts.files", "steps.counts.explored_files"),
+      (self.folders.len(), "steps.counts.folders", "steps.counts.explored_folders"),
+      (self.searches, "steps.counts.searches", "steps.counts.explored_searches"),
+    ] {
+      if many == 0 { continue; }
+      if counts.is_empty() { key = "steps.group.explored"; }
+      counts.push((if first && !counts.is_empty() {phrase} else {noun}, many));
+      first = false;
+    }
+    if self.other > 0 {
+      counts.push((if counts.is_empty() {"steps.counts.tools"} else {"steps.counts.used"}, self.other));
+    }
+    Did {
+      key,
+      key_of_helper: key,
+      places: vec![("what", Word::Counts(counts)), ("servers", Word::Servers(self.servers.clone()))],
+    }
+  }
+
+  pub fn step(&self, inside: Arc<[Arc<Line>]>, repeated: Option<&Step>) -> Step {
+    let after = (self.millis > 0).then_some(self.millis);
+    let (state, mut result) = if self.last_failed {
+      (State::Failed { after }, vec![Outcome::StepsFailed(self.failed)])
+    } else if let Some(result) = &self.stopped {
+      (State::Stopped { after }, result.clone())
+    } else {
+      (State::Done { after }, Vec::new())
     };
-    match looks {
-      Looks::At(file) => less(&mut self.files, file),
-      Looks::Into(folder) => less(&mut self.folders, folder),
-      Looks::For => self.searches -= 1,
+    if repeated.is_some() && !self.only_reads() {
+      result.push(Outcome::Times(self.steps));
     }
-    self.running.remove(&at);
-    self.stopped.remove(&at);
-  }
-
-  pub fn stands(&mut self, at: usize, step: &Step) {
-    self.running.remove(&at);
-    self.stopped.remove(&at);
-    match step.state {
-      State::Running { since } => _ = self.running.insert(at, since),
-      State::Stopped { .. } => _ = self.stopped.insert(at, step.result.clone()),
-      State::Done { .. } | State::Failed { .. } => {}
-    }
-  }
-
-  pub fn is_running(&self) -> bool {
-    !self.running.is_empty()
-  }
-
-  pub fn step(&self, inside: Arc<[Arc<Line>]>) -> Step {
-    let mut counts = vec![
-      ("steps.counts.files", self.files.len()),
-      ("steps.counts.folders", self.folders.len()),
-      ("steps.counts.searches", self.searches),
-    ];
-    counts.retain(|(_, many)| *many > 0);
-    let runs = self.running.values().next();
-    let stopped = self.stopped.values().next_back();
-    let (state, key, result) = match (runs, stopped) {
-      (Some(since), _) => (State::Running { since: *since }, "steps.explore.does", Vec::new()),
-      (None, Some(how)) => (State::Stopped { after: None }, "steps.explore.did", how.clone()),
-      (None, None) => (State::Done { after: None }, "steps.explore.did", Vec::new()),
+    let did = match repeated {
+      Some(first) if !self.only_reads() && self.edits.is_empty() => first.did.clone(),
+      _ => self.did(),
     };
-    Step {
-      state,
-      did: Did {
-        key,
-        key_of_helper: "steps.explore.helper",
-        places: vec![("what", Word::Counts(counts))],
-      },
-      lines: None,
-      result,
-      opens: Opens::Steps(inside),
-    }
+    Step { state, did, lines: self.lines, result, opens: Opens::Steps(inside) }
   }
 }

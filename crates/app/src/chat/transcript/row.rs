@@ -311,6 +311,7 @@ impl LineRow {
       Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
         "script",
         StepLineProps {
+          nested: false,
           chat,
           helper: None,
           line: line.clone(),
@@ -342,7 +343,7 @@ impl LineRow {
       .into(),
       Says::Thought(_) | Says::Step(_) => {
         let (helper, line) = (props.of.helper, line.clone());
-        ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, helper, line })
+        ctx.mount_keyed::<StepLine>("step", StepLineProps { chat, helper, line, nested: false })
       }
       Says::Plan(plan) => {
         let plan = plan.clone();

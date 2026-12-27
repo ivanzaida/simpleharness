@@ -10,7 +10,6 @@ use simpleharness_link::turn::{Ended, take_back};
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
-use crate::story::steps::explored::Looks;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
 use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
 
@@ -86,12 +85,12 @@ impl Item {
     matches!(self.what, What::Says(_, Says::Thought(_)))
   }
 
-  pub fn reads(&self) -> Option<(&Looks, &Step)> {
+  pub fn step(&self) -> Option<(&Call, &Step)> {
     let (What::Call(call), Some(line)) = (&self.what, &self.line) else {
       return None;
     };
-    match (&call.looks, &line.says) {
-      (Some(looks), Says::Step(step)) => Some((looks, step)),
+    match &line.says {
+      Says::Step(step) => Some((call, step)),
       _ => None,
     }
   }
@@ -602,7 +601,7 @@ impl Lane {
       let divides = |item: &Item| item.kind.has_row() && !item.is_thought();
       let next = self.items[place..].iter().find(|item| divides(item));
       let kind = match next.map(|item| item.kind) {
-        Some(Kind::Reads) => Kind::Reads,
+        Some(Kind::Steps) => Kind::Steps,
         _ => Kind::Alone,
       };
       before = place + usize::from(self.items[place].is_thought());
@@ -705,7 +704,7 @@ impl Lane {
         };
         match call.shown(over) {
           Shown::Nothing => (Kind::Between, None),
-          Shown::Reads(step) => (Kind::Reads, line(Says::Step(step))),
+          Shown::Together(step) => (Kind::Steps, line(Says::Step(step))),
           Shown::Alone(says) => (Kind::Alone, line(says)),
         }
       }

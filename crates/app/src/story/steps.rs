@@ -71,7 +71,7 @@ impl Handed {
 
 pub enum Shown {
   Nothing,
-  Reads(Step),
+  Together(Step),
   Alone(Says),
 }
 
@@ -165,12 +165,14 @@ impl Call {
     {
       return Shown::Alone(Says::ProposedPlan(plan));
     }
-    let is_alone = stands.form == Form::Wants || self.has_pictures();
+    let alone = stands.form == Form::Wants
+      || matches!(stands.state, State::Running { .. })
+      || self.has_pictures()
+      || self.is_question()
+      || matches!(&*self.tool, "delegate" | "update_plan" | "task_output" | "list_tasks" | "stop_task" | "send_to_task")
+      || (self.is("run_command") && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let step = self.step(stands);
-    match self.looks {
-      Some(_) if !is_alone => Shown::Reads(step),
-      _ => Shown::Alone(Says::Step(step)),
-    }
+    if alone { Shown::Alone(Says::Step(step)) } else { Shown::Together(step) }
   }
 
   pub fn waits(&self) -> bool {

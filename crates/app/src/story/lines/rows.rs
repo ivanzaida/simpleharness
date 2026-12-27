@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
+use simpleharness_ui::step::State;
+
 use crate::story::lines::lane::{Item, What};
-use crate::story::steps::explored::Explored;
+use crate::story::steps::explored::Summary;
 use crate::story::{Key, Line, Says};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -12,17 +14,17 @@ pub enum Kind {
   Between,
   KeepsTextsApart,
   Text,
-  Reads,
+  Steps,
   Alone,
 }
 
 impl Kind {
   fn is_joined(self) -> bool {
-    matches!(self, Self::Text | Self::Reads)
+    matches!(self, Self::Text | Self::Steps)
   }
 
   pub fn is_seen(self) -> bool {
-    matches!(self, Self::Text | Self::Reads | Self::Alone)
+    matches!(self, Self::Text | Self::Steps | Self::Alone)
   }
 
   pub(super) fn has_row(self) -> bool {
@@ -31,7 +33,7 @@ impl Kind {
 
   fn joins_over(self, between: &[Item]) -> bool {
     match self {
-      Self::Reads => true,
+      Self::Steps => true,
       Self::Text => between.iter().all(|item| item.kind != Self::KeepsTextsApart),
       _ => false,
     }
@@ -41,10 +43,10 @@ impl Kind {
 struct Row {
   kind: Kind,
   items: Vec<usize>,
-  line: Option<Arc<Line>>,
+  lines: Vec<Arc<Line>>,
   is_stale: bool,
-  /// `None` after it was cut or put together, and then it is counted anew.
-  explored: Option<Explored>,
+  summary: Option<Box<Summary>>,
+  counted: usize,
 }
 
 impl Row {
@@ -52,9 +54,10 @@ impl Row {
     Self {
       kind,
       items,
-      line: None,
+      lines: Vec::new(),
       is_stale: true,
-      explored: None,
+      summary: None,
+      counted: 0,
     }
   }
 
@@ -72,7 +75,7 @@ pub struct Rows(Vec<Row>);
 
 impl Rows {
   pub fn lines(&self) -> impl Iterator<Item = &Arc<Line>> {
-    self.0.iter().filter_map(|row| row.line.as_ref())
+    self.0.iter().flat_map(|row| &row.lines)
   }
 
   pub fn turns(&mut self, at: usize, was: Kind, items: &[Item]) {
@@ -97,9 +100,7 @@ impl Rows {
     let row = self.behind(at) - 1;
     let row = &mut self.0[row];
     (row.kind, row.is_stale) = (kind, true);
-    if let (Some(explored), Some((_, step))) = (&mut row.explored, items[at].reads()) {
-      explored.stands(at, step);
-    }
+    row.summary = None;
   }
 
   fn behind(&self, at: usize) -> usize {
@@ -114,18 +115,14 @@ impl Rows {
     };
     row.items.remove(inside);
     row.is_stale = true;
-    if let (Some(explored), Some((looks, _))) = (&mut row.explored, items[at].reads()) {
-      explored.take(at, looks);
-    } else {
-      row.explored = None;
-    }
+    row.summary = None;
     if row.items.is_empty() {
       self.0.remove(place);
       if place > 0 && place < self.0.len() && self.is_one(place, items) {
         let next = self.0.remove(place);
         let row = &mut self.0[place - 1];
         row.items.extend(next.items);
-        (row.explored, row.is_stale) = (None, true);
+        (row.summary, row.is_stale) = (None, true);
       }
     }
   }
@@ -153,7 +150,7 @@ impl Rows {
     if place > 0 && self.0[place - 1].last() > at && !self.joins(Some(place - 1), at, items) {
       let row = &mut self.0[place - 1];
       let rest = row.items.split_off(row.items.partition_point(|item| *item < at));
-      (row.explored, row.is_stale) = (None, true);
+      (row.summary, row.is_stale) = (None, true);
       let rest = Row::new(row.kind, rest);
       self.0.insert(place, rest);
     }
@@ -167,22 +164,36 @@ impl Rows {
     let inside = row.items.partition_point(|item| *item < at);
     row.items.insert(inside, at);
     row.is_stale = true;
-    if let (Some(explored), Some((looks, step))) = (&mut row.explored, items[at].reads()) {
-      explored.add(at, looks, step);
+    if inside + 1 != row.items.len() {
+      row.summary = None;
     }
   }
 
   pub fn build(&mut self, items: &[Item], keep: impl Fn(Option<&Arc<Line>>, Line) -> Arc<Line>) {
     for row in self.0.iter_mut().filter(|row| row.is_stale) {
       row.is_stale = false;
-      let before = row.line.take();
-      let before = before.as_ref();
-      row.line = match row.kind {
-        Kind::Hidden | Kind::Between | Kind::KeepsTextsApart => None,
-        Kind::Alone => items[row.first()].line.clone(),
-        Kind::Text => Some(keep(before, text(row, items))),
-        Kind::Reads => Some(keep(before, explored(row, items))),
-      };
+      let old = std::mem::take(&mut row.lines);
+      let before = old.first();
+      match row.kind {
+        Kind::Hidden | Kind::Between | Kind::KeepsTextsApart => {}
+        Kind::Alone => row.lines.extend(items[row.first()].line.clone()),
+        Kind::Text => row.lines.push(keep(before, text(row, items))),
+        Kind::Steps => {
+          if row.summary.is_none() { row.counted = 0; }
+          let group = row.summary.get_or_insert_default();
+          let steps = row.items.iter().map(|at| &items[*at]);
+          for (call, step) in steps.clone().skip(row.counted).filter_map(Item::step) {
+            group.add(call, step);
+          }
+          row.counted = row.items.len();
+          if group.len() < 3 {
+            row.lines.extend(steps.filter_map(|item| item.line.clone()));
+          } else {
+            let line = folded(group, &row.items, items);
+            row.lines.push(keep(before, line));
+          }
+        }
+      }
     }
   }
 }
@@ -201,34 +212,39 @@ fn text(row: &Row, items: &[Item]) -> Line {
   }
 }
 
-fn explored(row: &mut Row, items: &[Item]) -> Line {
-  let first = row
-    .items
-    .iter()
-    .find(|at| items[**at].reads().is_some())
-    .copied()
-    .unwrap_or(row.first());
-  let key = Key::Several(items[first].number);
-  let explored = row.explored.get_or_insert_with(|| {
-    let mut explored = Explored::default();
-    for at in &row.items {
-      if let Some((looks, step)) = items[*at].reads() {
-        explored.add(*at, looks, step);
-      }
-    }
-    explored
-  });
-  // While the first one still reads, its name says more than "Exploring 1 file".
-  if let [only] = &*row.items
-    && let Some((_, step)) = items[*only].reads()
-    && explored.is_running()
-  {
-    let says = Says::Step(step.clone());
-    return Line { key, says };
-  }
-  let inside = row.items.iter().filter_map(|at| items[*at].line.clone()).collect();
+fn folded(group: &Summary, places: &[usize], items: &[Item]) -> Line {
+  let first = places.iter().map(|at| &items[*at]).find(|item| item.step().is_some()).unwrap();
+  let same = |a: &usize, b: &usize| {
+    let (Some((a, one)), Some((b, two))) = (items[*a].step(), items[*b].step()) else {
+      return false;
+    };
+    // A failed step needs its own line, even between two calls of the same tool.
+    matches!(one.state, State::Done { .. }) && matches!(two.state, State::Done { .. }) && a.same_tool(b)
+  };
+  let inside = if group.only_reads() {
+    places.iter().filter_map(|at| items[*at].line.clone()).collect()
+  } else {
+    places.chunk_by(same).map(|run| repeated(run, items)).collect()
+  };
   Line {
-    key,
-    says: Says::Step(explored.step(inside)),
+    key: Key::Several(first.number),
+    says: Says::Step(group.step(inside, None)),
   }
+}
+
+fn repeated(run: &[usize], items: &[Item]) -> Arc<Line> {
+  let first = &items[run[0]];
+  if run.len() == 1 {
+    return first.line.clone().unwrap();
+  }
+  let mut group = Summary::default();
+  let steps = run.iter().map(|at| &items[*at]);
+  for (call, step) in steps.clone().filter_map(Item::step) {
+    group.add(call, step);
+  }
+  let inside = steps.filter_map(|item| item.line.clone()).collect();
+  Arc::new(Line {
+    key: Key::Repeated(first.number),
+    says: Says::Step(group.step(inside, first.step().map(|(_, step)| step))),
+  })
 }
