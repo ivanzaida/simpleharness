@@ -696,10 +696,14 @@ impl Helpers {
         ..why
       }
     })?;
-    if order.model.is_some() || order.effort.is_some() {
+    let previous = with.as_ref().filter(|_| !is_from_person);
+    let model = order.model.as_deref().or_else(|| previous?.model.as_deref());
+    let same = previous.filter(|old| old.model.as_deref() == model);
+    let effort = order.effort.as_deref().or_else(|| same?.effort.as_deref());
+    if model.is_some() || effort.is_some() {
       let choices = self.staff.models(&seat).await?;
       choices
-        .select(&mut seat, &order.agent, order.model.as_deref(), order.effort.as_deref())
+        .select(&mut seat, &order.agent, model, effort)
         .map_err(NotGiven::to_agent)?;
     }
     let keeps = seat.agent.keeps_what_was_cut_off();

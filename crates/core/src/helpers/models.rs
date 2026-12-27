@@ -185,3 +185,30 @@ pub(crate) fn describe(agents: &[String], known: impl Fn(&str) -> Option<Choices
   }
   text
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn delegate_bounds_its_description_and_lists_the_rest_in_pages() {
+    let models = (0..100)
+      .map(|n| Model {
+        id: format!("id-{n}"),
+        name: format!("Model {n}"),
+        efforts: vec!["low".into(), "high".into()],
+        context_window: None,
+        limited_as: None,
+        sees_pictures: None,
+      })
+      .collect();
+    let list = Choices::listed(models);
+    let agents = ["One".into(), "Two".into()];
+    let text = describe(&agents, |_| Some(list.clone()));
+    assert!(text.len() <= MOST && text.contains("helpers") && text.contains("..."));
+    assert!(text.contains("One: id-0") && text.contains("Two: id-0") && !text.contains("id-99"));
+    assert!(list.page("Two", 0).ends_with("offset=32."));
+    let last = list.page("Two", 96);
+    assert!(last.contains("id-99 (Model 99) [low,high]") && !last.contains("offset="));
+  }
+}

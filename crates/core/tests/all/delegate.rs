@@ -80,6 +80,19 @@ struct Scripted {
 }
 
 impl Agent for Scripted {
+  fn models(&self) -> BoxFuture<'_, Result<Vec<simpleharness_core::agent::Model>, AgentError>> {
+    Box::pin(async {
+      Ok(vec![simpleharness_core::agent::Model {
+        id: "large".into(),
+        name: "Large".into(),
+        efforts: vec!["low".into()],
+        context_window: None,
+        limited_as: None,
+        sees_pictures: None,
+      }])
+    })
+  }
+
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     self.turns.lock().unwrap().push(turn.clone());
     let scene = self.scenes.lock().unwrap().pop_front().expect("a scene for this turn");
@@ -973,7 +986,7 @@ async fn delegate_says_when_the_person_stopped_the_helper() {
   let answer = in_time(work).await.unwrap();
   refused(
     answer.clone(),
-    "The user stopped helper 1 (`Codex`) before it was done.",
+    "The user stopped helper 1 (`Codex`, model `large`, effort `low`) before it was done.",
   );
   refused(answer, "To go on with it, call `delegate` with `helper` 1.");
   assert_eq!(chat.end_of(1).await, Ended::Stopped);

@@ -298,9 +298,11 @@ fn whole_asks_questions() {
 fn whole_practice_review_has_the_requested_helper_model() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
+    fs::write(computer.data().join("practice/codex"), "").unwrap();
     let mut window = Window::open(&computer, hands);
     window.says("astra");
-    window.awaits("This is what the review says");
+    window.awaits_the_end();
+    assert!(window.shows("This is what the review says"));
     window.reads("helper-1");
     window.press("helper-1");
     window.awaits_in("place-of-panes", "GPT-6.3-Astra");

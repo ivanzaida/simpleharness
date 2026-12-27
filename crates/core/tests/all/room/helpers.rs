@@ -301,6 +301,7 @@ async fn delegate_lists_validates_and_remembers_the_model_of_each_helper() {
   drop((room, screen, goes_on));
   let room = office.open(id).await;
   let mut screen = Screen::of(&room);
+  screen.done().await;
   office.cast.plays(
     CLAUDE,
     hands_out(vec![
@@ -325,6 +326,41 @@ async fn delegate_lists_validates_and_remembers_the_model_of_each_helper() {
       (Some("small"), Some("low"), Some("session")),
     ]
   );
+}
+
+#[tokio::test]
+async fn helper_can_no_longer_use_a_model_that_has_gone_from_the_account() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(CLAUDE, vec![model("opus", "Opus", &["high"])]);
+  office.cast.plays(CLAUDE, says("h", "Good."));
+  office.cast.plays(
+    CODEX,
+    hands_out(vec![gives(
+      "Claude Code",
+      "review",
+      json!({"model":"opus","effort":"high"}),
+    )]),
+  );
+  say(&room, "Review.", CODEX).await;
+  screen.done().await;
+  office.cast.lists(CLAUDE, vec![model("sonnet", "Sonnet", &[])]);
+  office.cast.plays(
+    CODEX,
+    scene(async |stage: Stage| {
+      let order = gives("Claude Code", "review", json!({"helper":1}));
+      refused(stage.uses("delegate", order).await, "sonnet (Sonnet)");
+      let order = gives(
+        "Claude Code",
+        "review",
+        json!({"helper":1,"model":"sonnet","effort":"high"}),
+      );
+      refused(stage.uses("delegate", order).await, "none (omit effort)");
+    }),
+  );
+  say(&room, "Continue.", CODEX).await;
+  assert!(helped(&screen.done().await).is_empty());
+  assert_eq!(given_to(&office, CLAUDE).len(), 1);
 }
 
 #[tokio::test]
