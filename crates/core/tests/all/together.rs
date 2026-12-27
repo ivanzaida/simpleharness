@@ -297,6 +297,7 @@ impl Staff for Office {
   fn seat<'a>(&'a self, _: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async {
       Ok(Seat {
+        listing: None,
         agent: self.codex.clone(),
         account: "codex".into(),
         model: None,

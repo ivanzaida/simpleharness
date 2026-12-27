@@ -1,5 +1,7 @@
 use std::fs;
 
+use simpleharness_link::messages::Ask;
+use simpleharness_link::settings::Change;
 use simpleharness_ui::presses::DOUBLE;
 
 use super::computer::Computer;
@@ -300,12 +302,21 @@ fn whole_practice_review_has_the_requested_helper_model() {
     let computer = Computer::with_the_project();
     fs::write(computer.data().join("practice/codex"), "").unwrap();
     let mut window = Window::open(&computer, hands);
+    let settings = Change::AccountModel {
+      account: "codex".into(),
+      model: Some("gpt-6.2-astra".into()),
+      effort: Some("medium".into()),
+    };
+    window.backstage.block_on(window.desk.known.ask(Ask::Change(settings))).unwrap();
     window.says("astra");
     window.awaits_the_end();
     assert!(window.shows("This is what the review says"));
     window.reads("helper-1");
     window.press("helper-1");
     window.awaits_in("place-of-panes", "GPT-6.3-Astra");
+    let helpers = window.desk.known.shown().get_untracked().helpers.get_untracked();
+    assert_eq!(helpers[0].by.model.as_deref(), Some("gpt-6.3-astra"));
+    assert_eq!(helpers[0].by.effort.as_deref(), Some("high"));
   });
 }
 

@@ -275,11 +275,12 @@ impl Work {
         return standing.await.map(Reply::Standing);
       }
       Ask::Models(account) => {
+        let listing = self.parts.settings.now().account(&account).map(|own| self.parts.models.for_account(own));
         let agent = self.agent(&account, no_browser()).await?;
         let models = while_there(window, async {
           let result = agent.models().await;
-          if let Some(own) = self.parts.settings.now().account(&account) {
-            self.parts.models.update(own, result.as_deref().ok());
+          if let Some(listing) = listing {
+            listing.update(result.as_ref().ok().cloned());
           }
           match result {
             Err(AgentError::ModelsUnsaid { documented, .. }) => Ok(Reply::DocumentedModels(documented)),
@@ -716,6 +717,10 @@ impl Work {
       Some(going) => Some(self.sign_ins.close(going).await),
       None => None,
     };
+    let api = match &change {
+      Change::Api { name, .. } => Some(name.clone()),
+      _ => None,
+    };
     let new_key = match &change {
       Change::AccountKey { account, .. } => Some(account.clone()),
       _ => None,
@@ -731,6 +736,9 @@ impl Work {
       _ => None,
     };
     let added = self.parts.settings.change(change).await?;
+    if let Some(name) = api {
+      self.parts.models.forget_api(&name);
+    }
     if let Some((account, quiet)) = quiet {
       quiet.renew();
       self.parts.models.forget(&account);

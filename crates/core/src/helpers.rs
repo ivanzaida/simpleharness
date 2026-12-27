@@ -64,17 +64,6 @@ pub trait Staff: Send + Sync + 'static {
     None
   }
 
-  fn models<'a>(&'a self, seat: &'a Seat) -> BoxFuture<'a, Result<Choices, Told>> {
-    Box::pin(async {
-      seat
-        .agent
-        .models()
-        .await
-        .map(Choices::listed)
-        .map_err(|error| error.told())
-    })
-  }
-
   fn roles(&self) -> Vec<(String, String)> {
     Vec::new()
   }
@@ -128,6 +117,7 @@ pub trait Grounds: Send + Sync {
 }
 
 pub struct Seat {
+  pub listing: Option<Arc<models::Listing>>,
   pub agent: Arc<dyn Agent>,
   pub account: String,
   pub model: Option<String>,
@@ -420,7 +410,7 @@ impl Helpers {
 
   pub(crate) async fn list_models(&self, agent: &str, offset: usize) -> Result<String, String> {
     let seat = self.staff.seat(agent, None).await.map_err(|why| why.whole().sentence)?;
-    let list = self.staff.models(&seat).await.map_err(|why| why.whole().sentence)?;
+    let list = seat.models().await.map_err(|why| why.whole().sentence)?;
     Ok(list.page(agent, offset))
   }
 
@@ -703,7 +693,7 @@ impl Helpers {
     let same = previous.filter(|old| old.model.as_deref() == model);
     let effort = order.effort.as_deref().or_else(|| same?.effort.as_deref());
     if model.is_some() || effort.is_some() {
-      let choices = self.staff.models(&seat).await?;
+      let choices = seat.models().await?;
       choices
         .select(&mut seat, &order.agent, model, effort)
         .map_err(NotGiven::to_agent)?;

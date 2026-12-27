@@ -122,6 +122,7 @@ impl Staff for Office {
         return Err(Told::said("its key is missing"));
       }
       Ok(Seat {
+        listing: None,
         agent: self.codex.clone(),
         account: "codex".into(),
         model: Some("large".into()),

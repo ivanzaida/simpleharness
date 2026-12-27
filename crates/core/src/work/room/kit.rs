@@ -376,17 +376,6 @@ impl Staff for Kit {
     self.parts.models.get(account)
   }
 
-  fn models<'a>(&'a self, seat: &'a Seat) -> BoxFuture<'a, Result<Choices, Told>> {
-    Box::pin(async move {
-      let settings = self.settings();
-      let account = settings.account(&seat.account).ok_or_else(|| told!("account.gone"))?;
-      let models = seat.agent.models().await;
-      let list = self.parts.models.update(account, models.as_deref().ok());
-      models.map_err(|error| error.told())?;
-      Ok(list.expect("a successful query has a list, even if empty"))
-    })
-  }
-
   fn roles(&self) -> Vec<(String, String)> {
     self.roles.read().unwrap_or_else(PoisonError::into_inner).described()
   }
@@ -407,6 +396,7 @@ impl Staff for Kit {
       let account = wanted
         .or_else(|| own.next())
         .ok_or_else(|| told!("helper.no_account", agent))?;
+      let listing = self.parts.models.for_account(account);
       let agent = self.agent(&account.id).await;
       let agent = agent.map_err(|error| of_settings(error).told)?;
       let with = With {
@@ -416,6 +406,7 @@ impl Staff for Kit {
       };
       let begun = begun(&settings, &with).map_err(|refusal| refusal.told)?;
       Ok(Seat {
+        listing: Some(listing),
         agent,
         account: begun.account,
         model: begun.model,

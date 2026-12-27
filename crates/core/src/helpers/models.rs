@@ -5,39 +5,67 @@ use simpleharness_link::agent::Model;
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
 
 use super::Seat;
+use simpleharness_link::told::Told;
+
+impl Seat {
+  pub(super) async fn models(&self) -> Result<Choices, Told> {
+    let result = self.agent.models().await;
+    let Some(list) = &self.listing else {
+      return result.map(Choices::listed).map_err(|error| error.told());
+    };
+    match result {
+      Ok(models) => Ok(list.update(Some(models)).expect("a successful query has a list, even if empty")),
+      Err(error) => {
+        list.update(None);
+        Err(error.told())
+      }
+    }
+  }
+}
 
 const PAGE: usize = 32;
 const MOST: usize = 3000;
 
 #[derive(Default)]
-pub struct Lists(Mutex<HashMap<String, Choices>>);
+pub struct Lists(Mutex<HashMap<String, Arc<Listing>>>);
+
+pub struct Listing {
+  kind: AgentKind,
+  choices: Mutex<Option<Choices>>,
+}
 
 impl Lists {
-  pub fn update(&self, account: &Account, models: Option<&[Model]>) -> Option<Choices> {
-    let Some(models) = models else {
-      self.forget(&account.id);
-      return None;
-    };
-    let list = Choices::new(&account.agent, models.to_vec());
-    self
-      .0
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .insert(account.id.clone(), list.clone());
-    Some(list)
+  // A query keeps its own slot. Once forgotten, even a late reply can only fill that old slot.
+  pub fn for_account(&self, account: &Account) -> Arc<Listing> {
+    let mut lists = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(list) = lists.get(&account.id) && list.kind == account.agent {
+      return list.clone();
+    }
+    let list = Arc::new(Listing { kind: account.agent.clone(), choices: Mutex::default() });
+    lists.insert(account.id.clone(), list.clone());
+    list
   }
 
   pub fn forget(&self, id: &str) {
     self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
   }
 
+  pub fn forget_api(&self, name: &str) {
+    self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, list| list.kind.name() != name);
+  }
+
   pub fn get(&self, account: &Account) -> Option<Choices> {
-    self
-      .0
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .get(&account.id)
-      .cloned()
+    let lists = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let list = lists.get(&account.id).filter(|list| list.kind == account.agent)?;
+    list.choices.lock().unwrap_or_else(PoisonError::into_inner).clone()
+  }
+}
+
+impl Listing {
+  pub fn update(&self, models: Option<Vec<Model>>) -> Option<Choices> {
+    let list = models.map(|models| Choices::new(&self.kind, models));
+    *self.choices.lock().unwrap_or_else(PoisonError::into_inner) = list.clone();
+    list
   }
 }
 
@@ -189,6 +217,34 @@ pub(crate) fn describe(agents: &[String], known: impl Fn(&str) -> Option<Choices
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn delegate_forgets_the_lists_of_an_api_even_if_an_old_query_finishes_late() {
+    let lists = Lists::default();
+    let api = |path: &str| AgentKind::Api {
+      name: "Review".into(),
+      address: format!("https://example.org/{path}").parse().unwrap(),
+      images: false,
+    };
+    let mut account = Account {
+      id: "one".into(), name: "One".into(), agent: api("v1"), key: None, model: None, effort: None,
+    };
+    let other = Account { id: "two".into(), ..account.clone() };
+    let old = lists.for_account(&account);
+    old.update(Some(vec![]));
+    lists.for_account(&other).update(Some(vec![]));
+    assert!(lists.get(&account).is_some());
+    account.agent = api("v2");
+    assert!(lists.get(&account).is_none());
+    lists.forget_api("Review");
+    assert!(lists.get(&other).is_none());
+    let current = lists.for_account(&account);
+    old.update(Some(vec![]));
+    assert!(lists.get(&account).is_none());
+    current.update(Some(vec![]));
+    old.update(None);
+    assert!(lists.get(&account).is_some());
+  }
 
   #[test]
   fn delegate_bounds_its_description_and_lists_the_rest_in_pages() {
