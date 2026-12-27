@@ -3,7 +3,8 @@ use serde::Serialize;
 use serde_json::{Value as Json, json};
 use simpleharness::known::SignInTo;
 use simpleharness::place::{Dialog, Page, Place};
-use simpleharness_link::messages::{Ask, Refusal};
+use simpleharness_link::agent::LoginMethod::{self, Console, Sso, Subscription};
+use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Typed, deepseek};
 use simpleharness_link::told::{Told, Value};
 use simpleharness_link::turn::FailureKind;
@@ -144,13 +145,22 @@ pub fn drawn_without_ollama() -> Stage {
   stage
 }
 
+fn offers(stage: &Stage, methods: &[LoginMethod]) {
+  let methods = methods.to_vec();
+  stage.answers(move |ask| matches!(ask, Ask::ClaudeLogins).then(|| Ok(Reply::LoginMethods(methods.clone()))));
+}
+
+fn requested(stage: &Stage) -> Vec<LoginMethod> {
+  stage.asked(|ask| match ask {
+    Ask::SignInWith(_, method) => Some(*method),
+    _ => None,
+  })
+}
+
 #[test]
 fn empty_pc_add_account_sends_the_login_method_that_was_chosen() {
-  use simpleharness_link::agent::LoginMethod::{Console, Sso, Subscription};
-  use simpleharness_link::messages::Reply;
   let stage = Stage::drawn();
-  stage
-    .answers(|ask| matches!(ask, Ask::ClaudeLogins).then(|| Ok(Reply::LoginMethods(vec![Subscription, Console, Sso]))));
+  offers(&stage, &[Subscription, Console, Sso]);
   let held = stage.holds_replies(|ask| matches!(ask, Ask::ClaudeLogins));
   let mut screen = opens(&stage, add_to("Claude Code"));
   types(&mut screen, "account-name", "Freelance");
@@ -166,13 +176,80 @@ fn empty_pc_add_account_sends_the_login_method_that_was_chosen() {
   screen.picture("empty-pc-login");
   presses(&mut screen, "account-add");
   screen.awaits("Waiting for your browser");
-  assert_eq!(
-    stage.asked(|ask| match ask {
-      Ask::SignInWith(_, method) => Some(*method),
-      _ => None,
-    }),
-    [Sso]
-  );
+  assert_eq!(requested(&stage), [Sso]);
+}
+
+#[test]
+fn empty_pc_add_account_finds_claude_installed_while_the_dialog_is_open() {
+  use crate::agents::{not_installed, on, signed_out, stands};
+  use crate::support::scene::{CLAUDE, PERSONAL};
+
+  let stage = Stage::drawn();
+  for account in [CLAUDE, PERSONAL] {
+    stage.change(|world| stands(world, account, Err(not_installed())));
+  }
+  let mut screen = on(&stage);
+  presses(&mut screen, "agents-add");
+  assert_eq!(screen.text("account-agent-label"), "Codex");
+  chooses(&mut screen, "add-to-Codex");
+  types(&mut screen, "account-name", "Freelance");
+
+  screen.desk.places.in_front().set(false);
+  for account in [CLAUDE, PERSONAL] {
+    stage.change(|world| stands(world, account, Err(signed_out())));
+  }
+  offers(&stage, &[Subscription, Console, Sso]);
+  let held = stage.holds_replies(|ask| matches!(ask, Ask::ClaudeLogins));
+  screen.desk.places.in_front().set(true);
+  screen.awaits_id(PERSONAL);
+  screen.settle();
+  chooses(&mut screen, "add-to-Claude Code");
+  assert_eq!(screen.text("account-agent-label"), "Claude Code");
+  assert!(!screen.is_there("account-login-method"));
+  screen.click("account-name");
+  screen.key("Enter");
+  screen.settle();
+  presses(&mut screen, "account-add");
+  assert!(added(&stage).is_empty());
+
+  held.go();
+  screen.awaits("Anthropic Console");
+  presses(&mut screen, "account-login-method-segment-3");
+  presses(&mut screen, "account-add");
+  screen.awaits("Waiting for your browser");
+  assert_eq!(requested(&stage), [Sso]);
+}
+
+#[test]
+fn empty_pc_add_account_ignores_late_login_methods_after_reselection() {
+  use std::sync::atomic::{AtomicBool, Ordering};
+
+  let stage = Stage::drawn();
+  let first = AtomicBool::new(true);
+  let old = stage.holds_replies(move |ask| matches!(ask, Ask::ClaudeLogins) && first.swap(false, Ordering::Relaxed));
+  let mut screen = opens(&stage, Dialog::AddAccount { agent: None });
+  screen.until("the first lookup began", |_| {
+    !stage
+      .asked(|ask| matches!(ask, Ask::ClaudeLogins).then_some(()))
+      .is_empty()
+  });
+  chooses(&mut screen, "add-to-Codex");
+  offers(&stage, &[Subscription, Console, Sso]);
+  chooses(&mut screen, "add-to-Claude Code");
+  screen.awaits("Anthropic Console");
+  presses(&mut screen, "account-login-method-segment-3");
+  old.go();
+  screen.settle();
+  assert!(screen.shows("Anthropic Console"));
+  offers(&stage, &[Console]);
+  chooses(&mut screen, "add-to-Claude Code");
+  screen.until("only Console remains", |screen| {
+    screen.shows("Anthropic Console") && !screen.is_there("account-login-method-segment-2")
+  });
+  types(&mut screen, "account-name", "Freelance");
+  screen.key("Enter");
+  screen.awaits("Waiting for your browser");
+  assert_eq!(requested(&stage), [Console]);
 }
 
 #[test]
