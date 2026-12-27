@@ -5,7 +5,7 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
 use serde_json::json;
-use simpleharness::chat::answers::{AnswersLine, AnswersLineProps};
+use simpleharness::chat::answers;
 use simpleharness::chat::end::{EndLine, EndLineProps};
 use simpleharness::chat::plan::{PlanLine, PlanLineProps};
 use simpleharness::chat::planned::{PlannedLine, PlannedLineProps};
@@ -54,7 +54,7 @@ fn page_while<'s>(stage: &'s Stage, size: (u32, u32), is_in_sight: &Signal<bool>
       let id = key.to_string();
       own.push(match line.says.clone() {
         Says::Plan(plan) => ctx.mount_keyed::<PlanLine>(&id, PlanLineProps { chat, key, plan }),
-        Says::Answers(answers) => ctx.mount_keyed::<AnswersLine>(&id, AnswersLineProps { chat, key, answers }),
+        Says::Answers(replies) => answers::card(key, &replies).into(),
         Says::ProposedPlan(plan) => {
           let on_link = on_link.clone();
           let line = PlannedLineProps {
@@ -400,26 +400,23 @@ fn ends_questions_stand_with_their_answers() {
   chat.ends_at(now());
   let stage = stage_with(chat);
   let mut screen = page(&stage, SIZE);
-  let line = only(&screen, "answers-");
-  assert_eq!(says(&screen, &line), "Asked 3 questions");
-  assert_eq!(screen.label(&line), "Asked 3 questions");
+  assert!(!screen.shows("Asked 3 questions"));
   let answers = [
     "What should the import do with a blank line inside a file? Skip it and write it to the log",
-    "Which cases should the tests cover? One blank line between two rows · Several blank lines at the end\nAnd a line \
+    "Which cases should the tests cover? One blank line between two rows, Several blank lines at the end\nAnd a line \
      with only commas",
     "What should the log file be called? Not answered",
   ];
   let texts = screen.texts();
   assert!(texts.contains(&answers.join(" ")), "{texts}");
-  screen.click(&line);
-  assert!(!screen.shows("Not answered"));
-  screen.click(&line);
-  assert!(screen.shows("Not answered"));
-
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
-  screen.until("it is folded", |screen| !screen.shows("Not answered"));
-  screen.click(&line);
-  assert!(screen.shows(answers[0]));
+  screen.open(PARSER);
+  screen.settle();
+  assert!(!screen.shows("Not answered"));
+  screen.open(CSV);
+  screen.awaits("Not answered");
+  assert!(screen.shows(&answers.join(" ")));
+  assert!(!screen.shows("Asked 3 questions"));
 }
 
 #[test]
@@ -429,13 +426,10 @@ fn ends_questions_that_were_closed_say_so() {
   chat.ends_at(now());
   let stage = stage_with(chat);
   let mut screen = page(&stage, SIZE);
-  let line = only(&screen, "answers-");
-  assert_eq!(says(&screen, &line), "Asked 3 questions closed without an answer");
-  assert_eq!(screen.texts().matches("Not answered").count(), 3);
+  assert!(!screen.shows("Asked 3 questions"));
+  assert!(!screen.shows("Not answered"));
+  assert_eq!(screen.texts().matches("Closed without an answer").count(), 3);
   screen.picture("ends-questions-closed");
-  stage.chat(CSV, |chat| chat.ends(Ended::Done));
-  screen.until("it is folded", |screen| !screen.shows("Not answered"));
-  assert_eq!(says(&screen, &line), "Asked 3 questions closed without an answer");
 }
 
 fn shows_a_plan(chat: &mut Conversation, call: &str, reply: impl Into<Option<Reply>>) {
@@ -1492,13 +1486,12 @@ fn ends_can_be_reached_with_the_keys_alone() {
   asks(&mut chat, "q1", picked());
   let stage = stage_with(chat);
   let mut screen = page(&stage, SIZE);
-  let answers = only(&screen, "answers-");
   let mut order = Vec::new();
-  for _ in 0..4 {
+  for _ in 0..3 {
     screen.key("Tab");
     order.push(focus(&screen));
   }
-  assert_eq!(order, [&*answers, "plan-3", "plan-3-earlier", "plan-3-more"]);
+  assert_eq!(order, ["plan-3", "plan-3-earlier", "plan-3-more"]);
   screen.key("Enter");
   assert_eq!(steps(&mut screen).last(), Some(&24));
   assert_eq!(focus(&screen), "plan-3-more");
@@ -1588,9 +1581,7 @@ fn ends_hold_long_and_strange_words() {
     let mut labels = again.iter().map(|again| screen.label(again));
     labels.any(|label| label.starts_with("Try again with Work Zeitplan"))
   });
-  for line in ["plan-3".to_owned(), only(&screen, "answers-")] {
-    screen.click(&line);
-  }
+  screen.click("plan-3");
   screen.settle();
   assert!(screen.shows(&whole));
   let out = screen.sticks_out_of("all-lines");

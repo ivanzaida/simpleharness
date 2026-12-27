@@ -326,15 +326,12 @@ fn handbook_lets_one_answer_three_questions_by_pressing() {
   assert!(!screen.is_there("ask-again"));
   screen.wait(SECOND);
   assert!(!screen.is_there("to-try"));
-  assert_eq!(says(&screen, "to-try-asked"), "Asked 3 questions");
-  assert_eq!(screen.said("to-try-asked", "a11y_expanded").as_deref(), Some("true"));
+  assert!(!says(&screen, "to-try-asked").contains("Asked"));
   let answers = "What should the import do with a blank line inside a file? Skip it and write it to the log \
-                 Which cases should the tests cover? One blank line between two rows · Several blank lines at the end \
+                 Which cases should the tests cover? One blank line between two rows, Several blank lines at the end \
                  And a line with only commas What should the log file be called? Not answered Ask again";
   assert!(says(&screen, "question::Question").contains(answers));
   screen.picture("handbook-questions-answered");
-  screen.click("to-try-asked");
-  assert!(!says(&screen, "question::Question").contains("Not answered"));
 
   screen.click("ask-again");
   screen.settle();
@@ -387,9 +384,6 @@ fn handbook_lets_one_answer_three_questions_with_the_keys() {
   assert!(said.contains("be called? import.log Ask again"), "{said}");
 
   assert_eq!(screen.focus().as_deref(), Some("ask-again"));
-  screen.key("Shift+Tab");
-  assert_eq!(screen.focus().as_deref(), Some("to-try-asked"));
-  screen.key("Tab");
   screen.key("Enter");
   screen.settle();
   assert!(says(&screen, "to-try").contains("1 of 3"));
@@ -398,8 +392,10 @@ fn handbook_lets_one_answer_three_questions_with_the_keys() {
   screen.key("Esc");
   screen.settle();
   assert_eq!(
-    says(&screen, "to-try-asked"),
-    "Asked 3 questions closed without an answer"
+    says(&screen, "to-try-asked")
+      .matches("Closed without an answer")
+      .count(),
+    3
   );
   assert_eq!(screen.focus().as_deref(), Some("ask-again"));
   screen.key("Space");
@@ -422,14 +418,14 @@ fn handbook_closes_three_questions_without_an_answer() {
   screen.settle();
   assert!(!screen.is_there("to-try"));
   assert_eq!(
-    says(&screen, "to-try-asked"),
-    "Asked 3 questions closed without an answer"
+    says(&screen, "to-try-asked")
+      .matches("Closed without an answer")
+      .count(),
+    3
   );
   screen.picture("handbook-questions-closed");
   screen.wait(SECOND);
-  screen.click("to-try-asked");
-  let not_answered = says(&screen, "question::Question").matches("Not answered").count();
-  assert_eq!(not_answered, 3);
+  assert!(!says(&screen, "to-try-asked").contains("Not answered"));
   screen.click("ask-again");
   screen.settle();
   assert!(!is_chosen(&mut screen, 0));
