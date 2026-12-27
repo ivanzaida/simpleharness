@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{Transaction, params};
+use simpleharness_link::chat::Begun;
+use simpleharness_link::messages::With;
 use simpleharness_link::project::FolderKind;
 pub use simpleharness_link::settings::{
   Account, AgentKind, Beginning, Change, General, NewAccount, Notify, Project, ServerForm, Settings, Theme, Typed,
@@ -100,6 +102,11 @@ pub struct SettingsStore {
 }
 
 enum Order {
+  Sent {
+    project: String,
+    with: With,
+    done: oneshot::Sender<Result<(), SettingsError>>,
+  },
   Change {
     change: Box<Change>,
     done: oneshot::Sender<Result<Option<String>, SettingsError>>,
@@ -163,6 +170,15 @@ impl SettingsStore {
     result.await.map_err(|_| SettingsError::Broken)?
   }
 
+  pub(crate) async fn sent(&self, project: &str, by: Begun) {
+    let with = With { account: by.account, model: by.model, effort: by.effort };
+    let (done, result) = oneshot::channel();
+    let order = Order::Sent { project: project.to_owned(), with, done };
+    if self.orders.send(order).await.is_err() || !matches!(result.await, Ok(Ok(()))) {
+      tracing::warn!("the last agent could not be saved");
+    }
+  }
+
   /// One that was made before does not follow later changes.
   pub async fn agent(&self, account: &str, browser: Browser) -> Result<Arc<dyn Agent>, SettingsError> {
     let (outside, wanted) = (self.outside.clone(), of_account(&self.now(), account)?);
@@ -210,6 +226,9 @@ impl Keeper {
     while let Some(order) = orders.recv().await {
       // Without a receiver nobody waits for it any more.
       match order {
+        Order::Sent { project, with, done } => {
+          let _ = done.send(self.sent(&project, with).await);
+        }
         Order::Change { change, done } => {
           let _ = done.send(self.change(*change).await);
         }
@@ -233,6 +252,22 @@ impl Keeper {
     agent.await
   }
 
+  async fn sent(&mut self, project: &str, with: With) -> Result<(), SettingsError> {
+    let old = self.said.borrow().clone();
+    let mut new = (*old).clone();
+    if let Some(own) = new.projects.iter_mut().find(|own| own.folder == project) {
+      own.last = Some(with.clone());
+    }
+    new.general.last = Some(with);
+    if new != *old {
+      let rows = self.rows.changed(&old, &new);
+      self.save(&self.rows, &rows, &[], &[]).await?;
+      self.rows = rows;
+      self.said.send_replace(Arc::new(new));
+    }
+    Ok(())
+  }
+
   async fn change(&mut self, change: Change) -> Result<Option<String>, SettingsError> {
     let (change, kind) = on_disk(change).await?;
     let old = self.said.borrow().clone();
@@ -241,7 +276,11 @@ impl Keeper {
       secrets: Vec::new(),
     };
     let added = edit.make(change, kind)?;
-    let Edit { settings: new, secrets } = edit;
+    let Edit { settings: mut new, secrets } = edit;
+    // Older versions would fall through to General for an unknown project account.
+    for project in new.projects.iter_mut().filter(|project| project.start_with_last) {
+      project.start_with = new.accounts.first().map(|account| account.id.clone());
+    }
     if new != *old {
       let mut servers = new.servers.iter().map(|server| &server.name);
       if let Some(name) = servers.find(|name| old.server(name).is_none() && self.rows.has_server(name)) {

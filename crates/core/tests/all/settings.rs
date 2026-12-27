@@ -288,7 +288,7 @@ async fn settings_of_a_new_database_are_ready_to_use() {
   assert_eq!(settings.general, General::default());
   assert_eq!(
     (settings.general.mode, settings.general.theme),
-    (Mode::Write, Theme::Dark)
+    (Mode::Autopilot, Theme::Dark)
   );
   assert!(settings.general.delegation && settings.servers.is_empty() && settings.projects.is_empty());
   let kinds: Vec<_> = settings
@@ -364,6 +364,8 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   let settings = desk.settings.now();
   let general = General {
     start_with: Some(work.clone()),
+    start_with_last: false,
+    last: None,
     mode: Mode::Read,
     theme: Theme::Light,
     delegation: false,
@@ -1191,7 +1193,7 @@ async fn settings_that_this_version_does_not_know_stay_as_they_are() {
   assert_eq!(settings.general.theme, Theme::Dark);
   assert_eq!(names(&settings), ["Main", "Main", "Main key"]);
   assert_eq!((settings.servers.len(), settings.projects.len()), (1, 1));
-  assert_eq!(settings.projects[0].mode, None);
+  assert_eq!(settings.projects[0].mode, Some(Mode::Write));
 
   let account = settings.accounts[2].id.clone();
   let rename = Change::RenameAccount {

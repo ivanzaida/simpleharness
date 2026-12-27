@@ -15,8 +15,21 @@ impl World {
     match change {
       Change::StartWith(account) => {
         self.has_account(account.as_deref())?;
+        self.settings.general.start_with_last = false;
         self.settings.general.start_with = account;
       }
+      Change::StartWithLast { project } => match project {
+        Some(folder) => {
+          let first = self.settings.accounts.first().map(|account| account.id.clone());
+          let project = self.project(&folder)?;
+          project.start_with_last = true;
+          project.start_with = first;
+        }
+        None => {
+          self.settings.general.start_with_last = true;
+          self.settings.general.start_with = None;
+        }
+      },
       Change::SearchWith(account) => {
         self.has_account(account.as_deref())?;
         self.settings.general.search_with = account;
@@ -91,7 +104,9 @@ impl World {
       Change::Distrust { project, folder } => self.project(&project)?.trusted.retain(|other| *other != folder),
       Change::ProjectStartWith { project, account } => {
         self.has_account(account.as_deref())?;
-        self.project(&project)?.start_with = account;
+        let project = self.project(&project)?;
+        project.start_with_last = false;
+        project.start_with = account;
       }
       Change::ProjectMode { project, mode } => self.project(&project)?.mode = mode,
       Change::ProjectInWorktree { project, on } => self.project(&project)?.in_worktree = on,

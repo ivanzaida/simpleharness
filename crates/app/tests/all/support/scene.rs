@@ -216,6 +216,7 @@ fn settings() -> Settings {
   Settings {
     general: General {
       start_with: Some(CLAUDE.to_owned()),
+      mode: Mode::Write,
       ..General::default()
     },
     accounts: vec![

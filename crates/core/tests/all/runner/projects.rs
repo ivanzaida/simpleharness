@@ -433,7 +433,7 @@ fn runner_knows_how_much_is_in_a_folder() {
     let own = screen.add_project(home.as_ref()).await;
     screen.until(|screen| folders(screen).len() > 1).await;
     assert_eq!(folders(&screen), [&*project, &home]);
-    for (project, mode) in [(own, Mode::Read), (project, Mode::Write)] {
+    for (project, mode) in [(own, Mode::Read), (project, Mode::Autopilot)] {
       let chat = screen.begin(&project, None).await;
       screen.until(|screen| screen.now(chat).is_some()).await;
       assert_eq!(screen.shown(chat).chat.mode, mode, "{project}");

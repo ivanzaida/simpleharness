@@ -7,6 +7,7 @@ use std::time::Duration;
 use simpleharness_core::keys::Keys;
 use simpleharness_core::settings::{SettingsError, SettingsStore};
 use simpleharness_core::store::Store;
+use simpleharness_link::approval::Mode;
 use simpleharness_link::server::{Server, ServerPlace};
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, ServerForm, Typed, deepseek};
 use tokio::runtime::Builder;
@@ -128,6 +129,7 @@ async fn fill(place: &Place, site: &Site, settings: &SettingsStore) -> Result<()
   for account in accounts {
     settings.change(Change::AddAccount(account)).await?;
   }
+  settings.change(Change::Mode(Mode::Write)).await?;
   settings.change(Change::StartWith(Some(work))).await?;
 
   let web = |path: &str| ServerPlace::Web {
