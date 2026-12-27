@@ -23,6 +23,7 @@ use self::controls::{Asker, Found, Limits, Silence, Slow, USUAL_LIMITS};
 use self::picture::{Camera, Compared, NoPicture, Tiles};
 use self::tree::{Controls, HOLDS_OTHERS, Known, Part, is_row};
 pub use self::tree::{Node, Tree};
+use super::timing;
 use super::window::{place_in_sight, root};
 use super::{
   Aim, Allowed, App, Area, Handle, Look, Mark, Offer, Picture, Point, Seen, Since, Stands, Stop, Target, Tells,
@@ -96,6 +97,10 @@ struct Eyes {
   who: Who,
   marked: u64,
   last_at_rest: Option<Moment>,
+  last_rest: Option<(Handle, Rc<Tiles>)>,
+  attached: HashMap<Handle, Vec<Handle>>,
+  last_aim: Option<(Handle, Mark)>,
+  aimed_now: Option<(Handle, Now)>,
   sees: bool,
 }
 
@@ -142,6 +147,7 @@ struct Moment {
   is_front: bool,
 }
 
+#[derive(Clone)]
 struct Now {
   window: Window,
   tree: Rc<Tree>,
@@ -189,6 +195,13 @@ impl Look for Eyes {
     self.sees = sees;
   }
 
+  fn aim_mark(&self, window: &Window) -> Option<Mark> {
+    self
+      .last_aim
+      .filter(|(handle, _)| *handle == window.handle)
+      .map(|(_, mark)| mark)
+  }
+
   fn go_on_after(&mut self, last: u32) {
     self.numbers.go_on_after(last);
   }
@@ -210,11 +223,16 @@ impl Look for Eyes {
     Ok(whose::windows(app))
   }
 
+  fn window(&mut self, app: &Allowed, handle: Handle) -> Result<Option<Window>, Trouble> {
+    Ok(whose::window_of(app, handle))
+  }
+
   fn is_of(&mut self, app: &App, window: Handle) -> Result<bool, Trouble> {
     Ok(whose::is_of(app, window))
   }
 
   fn look(&mut self, window: &Window, wanted: &Wanted) -> Result<Seen, Trouble> {
+    let _part = timing::start("look");
     let known = wanted
       .inside
       .map(|number| self.numbers.find(&self.who, window.handle, number));
@@ -271,6 +289,7 @@ impl Look for Eyes {
   }
 
   fn since(&mut self, window: &Window, seen: Option<Mark>) -> Result<Since, Trouble> {
+    let _part = timing::start("since");
     let then = seen.and_then(|seen| self.then(window, seen).ok());
     let now = self.read(window, Depth::AndAllLookedInside, None)?;
     let moment = self.moment(&now)?;
@@ -282,23 +301,48 @@ impl Look for Eyes {
   }
 
   fn mark(&mut self, window: &Window) -> Result<Mark, Trouble> {
+    let _part = timing::start("mark");
     let now = self.glance(window)?;
     let moment = self.moment(&now)?;
     Ok(self.keep(moment))
   }
 
   fn has_changed(&mut self, window: &Window, since: Mark) -> Result<bool, Trouble> {
+    let _part = timing::start("changed");
     let then = self.then(window, since)?;
     let now = self.glance(window)?;
     Ok(then.has_changed_to(&self.moment(&now)?))
   }
 
   fn has_moved(&mut self, window: &Window) -> Result<bool, Trouble> {
+    let _part = timing::start("moved");
     let now = self.glance(window)?;
     let now = self.moment(&now)?;
     let then = self.last_at_rest.take().filter(|then| then.window == now.window);
     let has_moved = then.as_ref().is_some_and(|then| then.has_changed_to(&now));
     self.last_at_rest = then.filter(|_| !has_moved).or(Some(now));
+    Ok(has_moved)
+  }
+
+  fn has_moved_in_pixels(&mut self, window: &Window) -> Result<bool, Trouble> {
+    let _part = timing::start("moved");
+    self.is_still_wanted()?;
+    let handle = window.handle;
+    if !window::is_visible(handle) || !whose::is_of(&window.app, handle) {
+      return Err(Trouble::Closed);
+    }
+    if let Some(changed) = self.camera.watching(handle, &self.asker.stop)? {
+      return Ok(changed);
+    }
+    self.is_still_wanted()?;
+    let attached = self.attached.get(&handle).cloned().unwrap_or_default();
+    let tiles = match self.camera.take(handle, &attached, &self.asker.stop) {
+      Ok(scene) => Rc::new(scene.tiles()),
+      Err(_) => return Ok(false),
+    };
+    let then = self.last_rest.take().filter(|(then, _)| *then == handle);
+    let has_moved = then.as_ref().is_some_and(|(_, then)| then.differ(&tiles));
+    self.last_rest = Some((handle, tiles));
     Ok(has_moved)
   }
 
@@ -314,9 +358,16 @@ impl Look for Eyes {
   }
 
   fn has_written(&mut self, window: &Window, field: u32, text: &str, replaces_all: bool) -> Result<(), Trouble> {
-    let now = self.read(window, Depth::AndAllLookedInside, Some(Sought::WithAllInside(field)))?;
-    let (who, handle) = (&self.who, window.handle);
-    self.numbers.has_written(who, handle, &now.tree, text, replaces_all);
+    let _part = timing::start("written");
+    let handle = window.handle;
+    let tree = match self.read.get(&handle) {
+      Some(read) => read.tree.clone(),
+      None => {
+        let now = self.read(window, Depth::AndAllLookedInside, Some(Sought::WithAllInside(field)))?;
+        now.tree
+      }
+    };
+    self.numbers.has_written(&self.who, handle, &tree, text, replaces_all);
     Ok(())
   }
 
@@ -345,20 +396,30 @@ impl Look for Eyes {
   }
 
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    let _part = timing::start("aim");
     let depth = Depth::AndAllLookedInside;
+    self.aimed_now = None;
+    self.last_aim = None;
     let aim = match target {
       Target::Control(number) => self.aim_at_number(window, number),
       Target::Point { at, seen } => {
         let then = self.then(window, seen)?;
         let now = self.read(window, depth, sought_at(&then, at))?;
+        self.aimed_now = Some((window.handle, now.clone()));
         self.aim_at_point(&then, &now, at)
       }
       Target::Focus => {
         let now = self.read(window, depth, Some(Sought::Focus))?;
+        self.aimed_now = Some((window.handle, now.clone()));
         Ok(self.aim_at_focus(&now))
       }
     };
     self.is_still_wanted()?;
+    if let (Ok(_), Some((handle, now))) = (&aim, self.aimed_now.take()) {
+      let moment = self.moment(&now)?;
+      let mark = self.keep(moment);
+      self.last_aim = Some((handle, mark));
+    }
     aim
   }
 }
@@ -386,6 +447,10 @@ impl Eyes {
       who: nobody(),
       marked: 0,
       last_at_rest: None,
+      last_rest: None,
+      attached: HashMap::new(),
+      last_aim: None,
+      aimed_now: None,
       sees: true,
     })
   }
@@ -433,9 +498,15 @@ impl Eyes {
         |tree: &Tree, at: usize| self.aimed(&now, tree, Some(at), tree.nodes[at].handle, in_the_middle(tree, at));
       let aim = numbers.aim(&self.who, window.handle, number, (*now.tree).clone(), aimed);
       self.numbers = numbers;
+      let tells = now.tree.tells(None);
       match aim {
-        Err(Trouble::Renumbered(_)) if !is_last && now.tree.tells(None) == Tells::Part => is_last = true,
-        aim => return aim,
+        Err(Trouble::Renumbered(_)) if !is_last && tells == Tells::Part => is_last = true,
+        aim => {
+          if aim.is_ok() {
+            self.aimed_now = Some((window.handle, now));
+          }
+          return aim;
+        }
       }
     }
   }
@@ -481,6 +552,7 @@ impl Eyes {
   fn read(&mut self, window: &Window, depth: Depth, sought: Option<Sought>) -> Result<Now, Trouble> {
     let handle = window.handle;
     self.read.retain(|read, _| window::is_visible(*read));
+    self.attached.retain(|window, _| window::is_visible(*window));
     self.looked_inside.retain(|window, _| window::is_visible(*window));
     self.slow.retain(|slow, _| window::is_visible(*slow));
     self.awake.retain(|awake| window::is_visible(*awake));
@@ -522,6 +594,7 @@ impl Eyes {
     }
     self.is_still_wanted()?;
     let now = self.grow(window, &reading);
+    self.attached.insert(handle, now.attached.clone());
     let Depth::AndInside(control) = depth else {
       return Ok(now);
     };
@@ -786,10 +859,21 @@ impl Eyes {
   }
 
   fn moment(&mut self, now: &Now) -> Result<Moment, Trouble> {
-    let scene = self.scene(now).and_then(Result::ok);
+    let watched = if now.attached.is_empty() {
+      self
+        .camera
+        .watching_tiles(now.window.handle, &self.asker.stop)?
+        .map(Rc::new)
+    } else {
+      None
+    };
+    let tiles = match watched {
+      Some(tiles) => Some(tiles),
+      None => self.scene(now).and_then(Result::ok).map(|scene| Rc::new(scene.tiles())),
+    };
     self.is_still_wanted()?;
     Ok(Moment {
-      tiles: scene.map(|scene| Rc::new(scene.tiles())),
+      tiles,
       ..Moment::of(now)
     })
   }

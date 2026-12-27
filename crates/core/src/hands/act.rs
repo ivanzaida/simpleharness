@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
 
 use super::patience::{Free, LONGEST_ANSWER, answers, aside};
+use super::timing;
 use super::{
   Act, Action, Aim, Allowed, App, Area, Button, Call, Did, Done, Handle, Look, Mark, Point, Target, Trouble, Way,
   Window, window,
@@ -211,6 +212,7 @@ impl Act for Hand {
   }
 
   fn act(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<Done, Trouble> {
+    let _part = timing::start("act");
     self.sent = None;
     self.waited_for_them = Duration::ZERO;
     self.waited_for_the_sign = Duration::ZERO;
@@ -232,15 +234,16 @@ impl Act for Hand {
 
 impl Hand {
   fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
+    let _part = timing::start("settle");
     self.call.stop.check()?;
     let ends = Instant::now() + limit;
     self.call.waits_to_be_seen()?;
-    look.has_moved(window)?;
+    look.has_moved_in_pixels(window)?;
     let mut since = Instant::now();
     while since.elapsed() < QUIET && Instant::now() < ends {
       self.call.stop.wait(BEAT)?;
       self.call.waits_to_be_seen()?;
-      if look.has_moved(window)? {
+      if look.has_moved_in_pixels(window)? {
         since = Instant::now();
       }
     }
@@ -295,7 +298,7 @@ impl Hand {
 
   fn does(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<bool, Trouble> {
     self.sets_out(look, window, action);
-    self.before = Some(look.mark(window)?);
+    self.before = None;
     self.looks_different = false;
     let went = match action {
       Action::Press(target) => self.press(look, window, *target),
@@ -312,6 +315,9 @@ impl Hand {
       Action::Drag { from, to } => self.drag(look, window, *from, *to),
     };
     self.shown.rests_once_there();
+    if went.is_ok() && self.before.is_none() {
+      self.before = Some(look.mark(window)?);
+    }
     let has_arrived = went.and_then(|went| self.has_arrived(look, window, went));
     self.shown.rests();
     has_arrived
@@ -342,17 +348,19 @@ impl Hand {
       is_old |= self.shown.waits()?;
       if is_old {
         self.can_be_used(window)?;
-        if self.sent.is_none() {
-          self.before = Some(look.mark(window)?);
-        }
       }
       let aim = aims(self, look)?;
+      let mark = look.aim_mark(window);
       is_old = match self.goes_to(&aim, target) {
         Some(on) => self.waited_for_the_sign(on)?,
         None => false,
       };
       is_old |= self.call.waits_to_be_seen()?;
       if !is_old && !self.shown.is_on_its_way() {
+        self.before = Some(match mark {
+          Some(mark) => mark,
+          None => look.mark(window)?,
+        });
         return Ok(aim);
       }
     }

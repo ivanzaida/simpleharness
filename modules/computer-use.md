@@ -334,6 +334,40 @@ person before something is sent, bought, deleted for good, installed or shared; 
 
 Filled in by whoever runs the module: a table for each agent, script against list, ours against the app of its maker, and what follows from it.
 
+### 106: the time of each part
+
+Before any change, with the scripted model and the windows off the screen, no mouse and no keyboard (`SIMPLEHARNESS_UNSEEN=1`):
+`.\target\debug\simpleharness-prove.exe computer deepseek --fake 6 7 --yes`.
+The columns are seconds: `act` is one input all told; `look` is each script's look; `mark`, `aim`, `changed`
+and `written` are the calls of `Look`; `settle` is waiting until the window is at rest and `moved` is its watches;
+`since` is what the answer reads to say what has changed.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form: fill it in and send it | 51 | 40.94 | 5.98 | 0.46 | 9.19 | 3.82 | 18.12 | 19.07 | 8.69 | 0.85 |
+| 7. Table: sort it and change a cell | 39 | 28.77 | 7.25 | 1.19 | 5.55 | 4.63 | 11.79 | 12.08 | 5.86 | 0.74 |
+
+The plan is right: the window is read 6 to 8 times for each input, and settling reads it and takes a picture anew at
+every beat. `settle` holds `moved` and the sleeping between its watches, so those two are not added together.
+
+After `aim` came to give the mark and `written` took the tree of the last reading (no `mark` call and no read after a
+write): the same run gives **34 s** for the form (was 51) and **25 s** for the table (was 39). `mark` and `written` are
+0 s; their picture and read moved into `aim` (3.82 to 7.30 s and 4.63 to 4.25 s) and the script's looks were quicker.
+
+After settling watched one open capture session (and answered `has_changed` from its latest frame), and the `Look` reads
+of settling no longer read the controls: **30 s** for the form and **19 s** for the table in a quiet run (another gave
+32 and 23). An input now reads the controls three times: the script's look, `aim`, and the reading that answers
+`has_changed`; `hands_act::reads::hands_read_a_window_at_most_three_times_for_one_input` holds it.
+
+Each script look now asks about its one window (`Look::window`) instead of listing every window of the app. On the busy
+PC the later runs vary between about 30 and 39 s for the form and 19 and 24 s for the table; all are well below the
+first 51 and 39 s.
+
+The covered-window fault was in the test: it covered the window before it was drawn, and `made::colour` set the colour
+without asking for a paint. A picture of a covered window is not old: both ways of taking it were tried with a covered
+window whose content changed, and both gave the new one; `look_does_not_take_an_old_picture_of_a_covered_window` and
+`hands_look::covered` hold it. `made::colour` asks the window to paint at once, as a real app does.
+
 ## Left out
 
 For the third part, found while this one was built:

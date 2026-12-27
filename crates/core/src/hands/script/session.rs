@@ -358,8 +358,7 @@ impl Session {
   fn now(&mut self, of: usize) -> Result<Window, Trouble> {
     let handle = self.windows[of].window.handle;
     let app = self.apps[self.windows[of].app].app.clone();
-    let mut windows = self.look()?.windows(&app)?.into_iter();
-    let window = windows.find(|window| window.handle == handle).ok_or(Trouble::Closed)?;
+    let window = self.look()?.window(&app, handle)?.ok_or(Trouble::Closed)?;
     self.windows[of].window = window.clone();
     Ok(window)
   }
