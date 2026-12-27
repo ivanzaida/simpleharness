@@ -287,6 +287,11 @@ pub trait Look {
   /// [`Trouble::Changed`] if there is something else in its place than at the mark, and with [`Trouble::LooksDifferent`] if only
   /// the colours are others.
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble>;
+
+  /// The mark of the state that the last [`aim`](Self::aim) read, if it made one.
+  fn aim_mark(&self, _window: &Window) -> Option<Mark> {
+    None
+  }
 }
 
 /// Made for one call. Its drop lifts every key and button that it holds, and puts the front window and the pointer back.

@@ -298,7 +298,7 @@ impl Hand {
 
   fn does(&mut self, look: &mut dyn Look, window: &Window, action: &Action) -> Result<bool, Trouble> {
     self.sets_out(look, window, action);
-    self.before = Some(look.mark(window)?);
+    self.before = None;
     self.looks_different = false;
     let went = match action {
       Action::Press(target) => self.press(look, window, *target),
@@ -345,17 +345,19 @@ impl Hand {
       is_old |= self.shown.waits()?;
       if is_old {
         self.can_be_used(window)?;
-        if self.sent.is_none() {
-          self.before = Some(look.mark(window)?);
-        }
       }
       let aim = aims(self, look)?;
+      let mark = look.aim_mark(window);
       is_old = match self.goes_to(&aim, target) {
         Some(on) => self.waited_for_the_sign(on)?,
         None => false,
       };
       is_old |= self.call.waits_to_be_seen()?;
       if !is_old && !self.shown.is_on_its_way() {
+        self.before = Some(match mark {
+          Some(mark) => mark,
+          None => look.mark(window)?,
+        });
         return Ok(aim);
       }
     }

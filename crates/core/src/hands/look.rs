@@ -97,6 +97,8 @@ struct Eyes {
   who: Who,
   marked: u64,
   last_at_rest: Option<Moment>,
+  last_aim: Option<(Handle, Mark)>,
+  aimed_now: Option<(Handle, Now)>,
   sees: bool,
 }
 
@@ -143,6 +145,7 @@ struct Moment {
   is_front: bool,
 }
 
+#[derive(Clone)]
 struct Now {
   window: Window,
   tree: Rc<Tree>,
@@ -188,6 +191,13 @@ impl Look for Eyes {
     self.who = who.clone();
     self.asker.stop = stop.clone();
     self.sees = sees;
+  }
+
+  fn aim_mark(&self, window: &Window) -> Option<Mark> {
+    self
+      .last_aim
+      .filter(|(handle, _)| *handle == window.handle)
+      .map(|(_, mark)| mark)
   }
 
   fn go_on_after(&mut self, last: u32) {
@@ -321,9 +331,15 @@ impl Look for Eyes {
 
   fn has_written(&mut self, window: &Window, field: u32, text: &str, replaces_all: bool) -> Result<(), Trouble> {
     let _part = timing::start("written");
-    let now = self.read(window, Depth::AndAllLookedInside, Some(Sought::WithAllInside(field)))?;
-    let (who, handle) = (&self.who, window.handle);
-    self.numbers.has_written(who, handle, &now.tree, text, replaces_all);
+    let handle = window.handle;
+    let tree = match self.read.get(&handle) {
+      Some(read) => read.tree.clone(),
+      None => {
+        let now = self.read(window, Depth::AndAllLookedInside, Some(Sought::WithAllInside(field)))?;
+        now.tree
+      }
+    };
+    self.numbers.has_written(&self.who, handle, &tree, text, replaces_all);
     Ok(())
   }
 
@@ -354,19 +370,28 @@ impl Look for Eyes {
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     let _part = timing::start("aim");
     let depth = Depth::AndAllLookedInside;
+    self.aimed_now = None;
+    self.last_aim = None;
     let aim = match target {
       Target::Control(number) => self.aim_at_number(window, number),
       Target::Point { at, seen } => {
         let then = self.then(window, seen)?;
         let now = self.read(window, depth, sought_at(&then, at))?;
+        self.aimed_now = Some((window.handle, now.clone()));
         self.aim_at_point(&then, &now, at)
       }
       Target::Focus => {
         let now = self.read(window, depth, Some(Sought::Focus))?;
+        self.aimed_now = Some((window.handle, now.clone()));
         Ok(self.aim_at_focus(&now))
       }
     };
     self.is_still_wanted()?;
+    if let (Ok(_), Some((handle, now))) = (&aim, self.aimed_now.take()) {
+      let moment = self.moment(&now)?;
+      let mark = self.keep(moment);
+      self.last_aim = Some((handle, mark));
+    }
     aim
   }
 }
@@ -394,6 +419,8 @@ impl Eyes {
       who: nobody(),
       marked: 0,
       last_at_rest: None,
+      last_aim: None,
+      aimed_now: None,
       sees: true,
     })
   }
@@ -441,9 +468,15 @@ impl Eyes {
         |tree: &Tree, at: usize| self.aimed(&now, tree, Some(at), tree.nodes[at].handle, in_the_middle(tree, at));
       let aim = numbers.aim(&self.who, window.handle, number, (*now.tree).clone(), aimed);
       self.numbers = numbers;
+      let tells = now.tree.tells(None);
       match aim {
-        Err(Trouble::Renumbered(_)) if !is_last && now.tree.tells(None) == Tells::Part => is_last = true,
-        aim => return aim,
+        Err(Trouble::Renumbered(_)) if !is_last && tells == Tells::Part => is_last = true,
+        aim => {
+          if aim.is_ok() {
+            self.aimed_now = Some((window.handle, now));
+          }
+          return aim;
+        }
       }
     }
   }

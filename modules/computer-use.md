@@ -350,6 +350,10 @@ and `written` are the calls of `Look`; `settle` is waiting until the window is a
 The plan is right: the window is read 6 to 8 times for each input, and settling reads it and takes a picture anew at
 every beat. `settle` holds `moved` and the sleeping between its watches, so those two are not added together.
 
+After `aim` came to give the mark and `written` took the tree of the last reading (no `mark` call and no read after a
+write): the same run gives **34 s** for the form (was 51) and **25 s** for the table (was 39). `mark` and `written` are
+0 s; their picture and read moved into `aim` (3.82 to 7.30 s and 4.63 to 4.25 s) and the script's looks were quicker.
+
 ## Left out
 
 For the third part, found while this one was built:
