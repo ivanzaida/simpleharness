@@ -296,17 +296,24 @@ fn whole_asks_questions() {
   });
 }
 
+fn review_byline(window: &mut Window, expected: &str) {
+  window.awaits_the_end();
+  assert!(window.shows("This is what the review says"));
+  window.reads("helper-1");
+  window.press("helper-1");
+  window.awaits_id("lines-of-1");
+  // The transcript opens at the end and only renders the rows in view.
+  window.scroll("lines-of-1", -9000.0);
+  window.awaits_in("lines-of-1", expected);
+}
+
 #[test]
 fn whole_practice_review_shows_the_requested_helper_account() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
     window.says("work-review");
-    window.awaits_the_end();
-    assert!(window.shows("This is what the review says"));
-    window.reads("helper-1");
-    window.press("helper-1");
-    window.awaits_in("place-of-panes", "Work · Sonnet 5.6");
+    review_byline(&mut window, "Work · Sonnet 5.6");
   });
 }
 
@@ -326,11 +333,7 @@ fn whole_practice_review_has_the_requested_helper_model() {
       .block_on(window.desk.known.ask(Ask::Change(settings)))
       .unwrap();
     window.says("astra");
-    window.awaits_the_end();
-    assert!(window.shows("This is what the review says"));
-    window.reads("helper-1");
-    window.press("helper-1");
-    window.awaits_in("place-of-panes", "GPT-6.3-Astra");
+    review_byline(&mut window, "GPT-6.3-Astra");
     let helpers = window.desk.known.shown().get_untracked().helpers.get_untracked();
     assert_eq!(helpers[0].by.model.as_deref(), Some("gpt-6.3-astra"));
     assert_eq!(helpers[0].by.effort.as_deref(), Some("high"));
