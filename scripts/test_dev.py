@@ -2,6 +2,7 @@ import contextlib
 import http.server
 import io
 import json
+import re
 import tempfile
 import threading
 import unittest
@@ -10,6 +11,54 @@ from pathlib import Path
 from unittest import mock
 
 import dev
+
+
+class Github(unittest.TestCase):
+    def test_agent_filters_match_only_the_ignored_tests_of_that_program(self):
+        core = dev.ROOT / dev.CORE_TESTS
+        built = {"target": {"src_path": core}, "manifest_path": "Cargo.toml", "executable": "all.exe"}
+        ignored = {}
+        for path in core.parent.rglob("*.rs"):
+            ignored.update({name: reason for reason, name in re.findall(
+                r'#\[ignore = "([^"]+)"\]\s+(?:async )?fn (\w+)', path.read_text(encoding="utf-8"))})
+        for agent, program in [("claude", "Claude Code"), ("codex", "Codex")]:
+            with self.subTest(agent=agent):
+                tests, = dev.tests_of(built, (), {}, agent)
+                self.assertIn("--ignored", tests.filters)
+                selected = {name for name in ignored if any(part in name for part in tests.filters)}
+                self.assertIn(f"live_changes_of_{program.lower().replace(' ', '_')}_name_its_steps", selected)
+                self.assertEqual(selected, {name for name, reason in ignored.items() if reason == f"runs the installed {program}"})
+                other = dict(built, target={"src_path": dev.ROOT / "crates/app/tests/all/main.rs"})
+                self.assertEqual(dev.tests_of(other, (), {}, agent), [])
+
+    def test_missing_program_or_extra_filter_starts_nothing(self):
+        with mock.patch.object(dev.shutil, "which", return_value=None), mock.patch.object(dev, "seed") as seed:
+            with self.assertRaisesRegex(SystemExit, "codex was not found on PATH"):
+                dev.test("--agent", "codex")
+            for args in [(), ("deepseek",), ("claude", "live_")]:
+                with self.assertRaisesRegex(SystemExit, "use --agent"):
+                    dev.test("--agent", *args)
+            seed.assert_not_called()
+
+    def test_ci_reports_names_and_reasons_except_for_the_separate_agent_steps(self):
+        program = mock.Mock(said=[
+            "test chat::live_deepseek ... ignored, needs a key",
+            "test web::read ... ignored, needs a browser",
+            "test server::wait ... ignored, takes ten minutes",
+            "test hands::act ... ignored, takes the mouse",
+            "test changes::live_changes_of_codex_name_its_steps ... ignored, runs the installed Codex",
+            "test claude_code::search::live_claude_code_search ... ignored, runs the installed Claude Code",
+            "test chat::asked ... ok",
+        ])
+        program.name = dev.CORE_TESTS
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            dev.report_skipped([program])
+        self.assertEqual(output.getvalue().splitlines(), [
+            "test: skipped chat::live_deepseek: needs a key",
+            "test: skipped web::read: needs a browser",
+            "test: skipped server::wait: takes ten minutes",
+            "test: skipped hands::act: takes the mouse",
+        ])
 
 
 class Answers(http.server.BaseHTTPRequestHandler):

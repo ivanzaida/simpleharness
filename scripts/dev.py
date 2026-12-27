@@ -2,6 +2,8 @@
 
   python scripts/dev.py check           check licences, format, then lint every crate (no tests)
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
+  python scripts/dev.py test --ci       run the ordinary tests and report what GitHub leaves out
+  python scripts/dev.py test --agent claude|codex  run only that program's ignored tests with a local model
   python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
@@ -48,7 +50,12 @@ MOST_LINES = 80
 SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
-WAITING_TESTS = {"crates/core/tests/all/main.rs": "", "crates/app/tests/all/main.rs": "whole::"}
+CORE_TESTS = "crates/core/tests/all/main.rs"
+WAITING_TESTS = {CORE_TESTS: "", "crates/app/tests/all/main.rs": "whole::"}
+AGENT_TESTS = {
+    "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
+    "codex": ("live_codex_", "live_changes_of_codex_"),
+}
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
@@ -366,8 +373,12 @@ class Tests:
         return self.is_stuck or not self.running or self.running.returncode != 0 or not any(line.startswith("test result: ok") for line in self.said)
 
 
-def tests_of(built, filters, env):
+def tests_of(built, filters, env, agent=None):
     name = Path(built["target"]["src_path"]).relative_to(ROOT).as_posix()
+    if agent:
+        if name != CORE_TESTS:
+            return []
+        filters = ["--ignored", "--test-threads=2", *AGENT_TESTS[agent]]
     waiting = WAITING_TESTS.get(name)
     if filters or not waiting:
         return [Tests(name, built, filters, env, waits=waiting == "")]
@@ -448,7 +459,28 @@ def test_scripts(filters):
     return many
 
 
+def report_skipped(programs):
+    # libtest prints the #[ignore] reasons. The agent tests get their own steps.
+    for program in programs:
+        for line in program.said:
+            if match := re.fullmatch(r"test (\S+) \.\.\. ignored(?:, (.*))?", line):
+                name, reason = match.groups()
+                if program.name == CORE_TESTS and any(part in name for parts in AGENT_TESTS.values() for part in parts):
+                    continue
+                print(f"test: skipped {name}: {reason or 'marked ignored'}")
+
+
 def test(*filters, variables=None):
+    agent = None
+    if filters[:1] == ("--agent",):
+        if len(filters) != 2 or filters[1] not in AGENT_TESTS:
+            sys.exit("test: use --agent claude or --agent codex")
+        agent = filters[1]
+        if not any(shutil.which(f"{agent}.{ext}") for ext in ("exe", "cmd")):
+            sys.exit(f"test: {agent} was not found on PATH")
+    ci = filters == ("--ci",)
+    if ci:
+        filters = ()
     of_scripts = test_scripts(filters)
     seed()
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
@@ -459,8 +491,10 @@ def test(*filters, variables=None):
         # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
-        programs = [each for one in made for each in tests_of(one, filters, env) if each.may_have_one()]
+        programs = [each for one in made for each in tests_of(one, filters, env, agent) if each.may_have_one()]
         run_tests(programs)
+        if ci:
+            report_skipped(programs)
         failed = [each for each in programs if each.failed()]
         passed = of_scripts + sum(each.passed() for each in programs)
         for each in failed:
@@ -470,6 +504,8 @@ def test(*filters, variables=None):
         if failed:
             print(f"test: failed after {took(began, waited)}, {passed} passed")
             sys.exit(1)
+        if agent and not passed:
+            sys.exit(f"test: no ignored tests ran for {agent}")
         print(f"test: ok, {took(began, waited)}, {passed} passed{built}")
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
