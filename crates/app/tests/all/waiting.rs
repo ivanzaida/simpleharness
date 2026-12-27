@@ -1377,7 +1377,11 @@ fn waiting_steering_stays_expanded_when_read_or_taken_as_the_next_turn() {
     });
     screen.until("read", |s| !s.shows(UNREAD));
     screen.settle();
-    let more = screen.ids("message-").into_iter().find(|id| id.ends_with("-more")).unwrap();
+    let more = screen
+      .ids("message-")
+      .into_iter()
+      .find(|id| id.ends_with("-more"))
+      .unwrap();
     assert_eq!(screen.bounds(more.trim_end_matches("-more")).height, height);
   }
 }

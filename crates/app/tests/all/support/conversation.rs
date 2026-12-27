@@ -634,7 +634,13 @@ impl Conversation {
 
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
-      let Letter { number, taken, by, steers, .. } = self.letters.remove(at);
+      let Letter {
+        number,
+        taken,
+        by,
+        steers,
+        ..
+      } = self.letters.remove(at);
       self.begins_with(&taken.message, &by, None);
       if steers {
         self.entered.push((number, self.entries[self.entries.len() - 2].number));
@@ -653,9 +659,11 @@ impl Conversation {
   }
 
   pub fn takes_what_is_for_it(&mut self) {
-    while let Some(at) = self.letters.iter().position(|letter| {
-      !letter.is_taken_out && letter.steers && self.works() == Some(&letter.by)
-    }) {
+    while let Some(at) = self
+      .letters
+      .iter()
+      .position(|letter| !letter.is_taken_out && letter.steers && self.works() == Some(&letter.by))
+    {
       let Letter { number, taken, .. } = self.letters.remove(at);
       let message = taken.message;
       let pictures = message.images.iter().map(|image| self.keep(image)).collect();

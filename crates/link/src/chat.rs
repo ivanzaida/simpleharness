@@ -247,6 +247,31 @@ pub enum Next {
   },
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct WaitingParts {
+  entries: Vec<Entry>,
+  waiting: Vec<Waiting>,
+}
+
+impl WaitingParts {
+  pub fn join(&mut self, mut next: Next) -> Option<Next> {
+    if let Next::Waiting {
+      entries, waiting, more, ..
+    } = &mut next
+      && (*more || !self.entries.is_empty() || !self.waiting.is_empty())
+    {
+      self.entries.append(entries);
+      self.waiting.append(waiting);
+      if *more {
+        return None;
+      }
+      *entries = std::mem::take(&mut self.entries);
+      *waiting = std::mem::take(&mut self.waiting);
+    }
+    Some(next)
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Picture {
   /// The same picture has the same name, but only within its chat.

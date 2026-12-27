@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Waiting, What};
+use simpleharness_link::chat::{Compacted, Entry, Goes, Next, Waiting, WaitingParts, What};
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::Reply;
 use simpleharness_link::project::Surroundings;
@@ -47,6 +47,7 @@ struct Look {
   /// It can be told before the chat is said to be open.
   gone_behind: Option<u64>,
   has_heard: bool,
+  parts: WaitingParts,
 }
 
 impl Look {
@@ -181,6 +182,7 @@ impl Stand {
       until: None,
       gone_behind: None,
       has_heard: false,
+      parts: WaitingParts::default(),
     });
     Some((number, after))
   }
@@ -247,6 +249,9 @@ impl Stand {
     for news in news {
       match news {
         OfLook::Next(next) => {
+          let Some(next) = self.look.as_mut()?.parts.join(next) else {
+            continue;
+          };
           match &next {
             Next::Entries(entries) | Next::Waiting { entries, .. } => {
               entries.iter().for_each(|entry| self.works.hear(entry, &mut happened))

@@ -253,17 +253,21 @@ impl Queue {
   }
 
   fn has_for(&self, by: &Begun) -> bool {
-    self.sent().take_while(|slot| slot.steers || slot.goes_after_step(by))
+    self
+      .sent()
+      .take_while(|slot| slot.steers || slot.goes_after_step(by))
       .any(|slot| !slot.is_given && slot.goes_after_step(by))
   }
 
   fn give(&mut self, by: &Begun) -> Vec<(u64, Arc<Letter>)> {
     let sent = self.slots.iter_mut().filter(|slot| slot.is_sent && !slot.is_taken_out);
     let for_it = sent.take_while(|slot| slot.steers || slot.goes_after_step(by));
-    let given = for_it.filter(|slot| !slot.is_given && slot.goes_after_step(by)).map(|slot| {
-      (slot.is_given, slot.still_planned) = (true, None);
-      (slot.number, slot.letter.clone())
-    });
+    let given = for_it
+      .filter(|slot| !slot.is_given && slot.goes_after_step(by))
+      .map(|slot| {
+        (slot.is_given, slot.still_planned) = (true, None);
+        (slot.number, slot.letter.clone())
+      });
     let given: Vec<_> = given.collect();
     self.version += u64::from(!given.is_empty());
     given
@@ -535,8 +539,11 @@ impl Queue {
 
   pub fn entered_between(&self, after: u64, through: u64) -> Vec<(u64, u64)> {
     let start = self.entered.partition_point(|item| item.entry <= after);
-    self.entered[start..].iter().take_while(|item| item.entry <= through)
-      .map(|item| (item.waited_as, item.entry)).collect()
+    self.entered[start..]
+      .iter()
+      .take_while(|item| item.entry <= through)
+      .map(|item| (item.waited_as, item.entry))
+      .collect()
   }
 
   pub fn has_entered(&self, number: u64, up_to: u64) -> bool {

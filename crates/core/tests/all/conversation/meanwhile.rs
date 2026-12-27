@@ -572,7 +572,10 @@ async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_
     assert_eq!(shown.waiting.as_ref().unwrap()[0].goes, Goes::Unread);
     drop(codex);
     assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, shown.number(first));
-    assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, shown.number("Later"));
+    assert_eq!(
+      begins_next(&chat, by("Claude Code", &agent)).await,
+      shown.number("Later")
+    );
     shown.until_ended(4).await;
   }
 }

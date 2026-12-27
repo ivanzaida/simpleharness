@@ -160,7 +160,12 @@ impl Queue {
       .is_none_or(|known| (&known.waiting, &known.untold, &known.planned) != (&waiting, &chat.untold, &planned))
       .then(|| Next::Waiting {
         more: false,
-        entered: chat.entered.iter().copied().filter(|(_, entry)| *entry > point).collect(),
+        entered: chat
+          .entered
+          .iter()
+          .copied()
+          .filter(|(_, entry)| *entry > point)
+          .collect(),
         takes_messages: true,
         entries: entries.pop().unwrap_or_default(),
         waiting,

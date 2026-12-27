@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use simpleharness_link::agent::AccountUsage;
-use simpleharness_link::chat::{ChatId, Listed};
+use simpleharness_link::chat::{ChatId, Listed, Next};
 use simpleharness_link::messages::{Messages, News, Refusal, Shown};
 use simpleharness_link::serve::{Untold, Window};
 use simpleharness_link::told;
+use simpleharness_link::wire::{LONGEST, WireError};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
@@ -344,14 +345,14 @@ async fn tell_chat(
       Ok(()) = commands.changed() => continue,
       Ok(()) = changed.changed() => continue,
     };
-    let news = match next {
-      Ok(next) => News::Next { chat, look, next },
+    let next = match next {
+      Ok(next) => next,
       Err(error) => {
         let why = error.told().whole();
         return window.tell_at_its_pace(&News::Lost { chat, look, why }).await;
       }
     };
-    match window.tell_at_its_pace(&news).await {
+    match tell_next(&window, chat, look, next).await {
       Err(Untold::NotSent(error)) => {
         let why = told!("chat.next_not_sent", why = error.told());
         return window.tell_at_its_pace(&News::Lost { chat, look, why }).await;
@@ -359,6 +360,49 @@ async fn tell_chat(
       told => told?,
     }
   }
+}
+
+async fn tell_next(window: &Window<Messages>, chat: ChatId, look: u64, next: Next) -> Result<(), Untold> {
+  // Avoid packing all fifty bodies together. JSON escaping and entries can also put a smaller update over the limit.
+  let large = matches!(&next, Next::Waiting { waiting, .. } if waiting.iter().map(|row| row.words.len()).sum::<usize>() >= LONGEST);
+  let news = News::Next { chat, look, next };
+  if !large {
+    match window.tell_at_its_pace(&news).await {
+      Err(Untold::NotSent(WireError::TooLong { .. })) => {}
+      result => return result,
+    }
+  }
+  let send = async |next| window.tell_at_its_pace(&News::Next { chat, look, next }).await;
+  let part = |entries, waiting| Next::Waiting {
+    entries,
+    waiting,
+    more: true,
+    entered: Vec::new(),
+    takes_messages: false,
+    untold: Vec::new(),
+    planned: Vec::new(),
+  };
+  let News::Next { mut next, .. } = news else {
+    unreachable!()
+  };
+  match &mut next {
+    Next::Waiting { entries, waiting, .. } => {
+      for entry in entries.drain(..) {
+        send(part(vec![entry], Vec::new())).await?;
+      }
+      for row in waiting.drain(..) {
+        send(part(Vec::new(), vec![row])).await?;
+      }
+    }
+    Next::Entries(entries) => {
+      for entry in entries.drain(..) {
+        send(Next::Entries(vec![entry])).await?;
+      }
+      return Ok(());
+    }
+    Next::Back(_) => {}
+  }
+  send(next).await
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

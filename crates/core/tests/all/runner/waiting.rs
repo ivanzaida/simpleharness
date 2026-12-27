@@ -278,6 +278,50 @@ fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
 }
 
 #[test]
+fn runner_reopens_with_two_unread_messages_larger_together_than_one_update() {
+  let desk = Desk::new();
+  desk.takes.store(true, Ordering::SeqCst);
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "Go").await;
+    one.close(chat).await;
+    let size = 33 * 1024 * 1024;
+    for word in ["a", "b"] {
+      one.done(super::screen::steer(chat, &account, &word.repeat(size))).await;
+    }
+    one.open(chat).await;
+    one
+      .until(|screen| {
+        let open = &screen.open[&chat];
+        assert_eq!(open.lost, None);
+        open.waiting.is_some()
+      })
+      .await;
+    let waiting = one.open[&chat].waiting.as_ref().unwrap();
+    assert_eq!(waiting.len(), 2);
+    for (row, letter) in waiting.iter().zip(b"ab") {
+      assert_eq!(row.goes, Goes::Unread);
+      assert_eq!(row.words.len(), size);
+      assert!(row.words.bytes().all(|byte| byte == *letter));
+    }
+    let numbers: Vec<_> = waiting.iter().map(|row| row.number).collect();
+    desk.ends(2);
+    one.until_ended(chat, 1).await;
+    let open = &one.open[&chat];
+    let read = open
+      .entries
+      .iter()
+      .filter(|entry| matches!(entry.what, What::SaidMeanwhile(_)));
+    let expected: Vec<_> = numbers.into_iter().zip(read.map(|entry| entry.number)).collect();
+    assert_eq!(expected.len(), 2);
+    assert_eq!(open.entered, expected);
+    assert!(open.waiting.as_ref().unwrap().is_empty());
+  });
+}
+
+#[test]
 fn runner_does_not_send_what_no_agent_can_get() {
   let desk = Desk::new();
   near(Arc::new(Seats(desk.clone())), async |near| {
