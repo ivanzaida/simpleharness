@@ -251,6 +251,6 @@ fn repeated(run: &[usize], items: &[Item]) -> Arc<Line> {
   let inside = steps.filter_map(|item| item.line.clone()).collect();
   Arc::new(Line {
     key: Key::Repeated(first.number),
-    says: Says::Step(group.step(inside, first.step().map(|(_, step)| step))),
+    says: Says::Step(group.step(inside, first.step())),
   })
 }

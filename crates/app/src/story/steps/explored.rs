@@ -52,7 +52,7 @@ pub struct Summary {
 }
 
 impl Call {
-  fn tool_name(&self) -> &str {
+  pub fn tool_name(&self) -> &str {
     if self.is("call_tool")
       && let Some(name) = text(&self.arguments, "name")
     {
@@ -77,8 +77,7 @@ impl Call {
       return true;
     }
     self.tool_name() == other.tool_name()
-      && self.permit.server_tool == other.permit.server_tool
-      && self.server() == other.server()
+      && (!matches!(&*self.tool, "list_mcp_resources" | "read_mcp_resource") || self.server() == other.server())
       && (!self.is("run_command") || self.arguments.get("command") == other.arguments.get("command"))
   }
 }
@@ -195,7 +194,7 @@ impl Summary {
     }
   }
 
-  pub fn step(&self, inside: Arc<[Arc<Line>]>, repeated: Option<&Step>) -> Step {
+  pub fn step(&self, inside: Arc<[Arc<Line>]>, repeated: Option<(&Call, &Step)>) -> Step {
     let after = (self.millis > 0).then_some(self.millis);
     let (state, mut result) = if self.last_failed {
       (State::Failed { after }, vec![Outcome::StepsFailed(self.failed)])
@@ -208,7 +207,13 @@ impl Summary {
       result.push(Outcome::Times(self.steps));
     }
     let did = match repeated {
-      Some(first) if !self.only_reads() && self.edits.is_empty() => first.did.clone(),
+      Some((call, first)) if !self.only_reads() && self.edits.is_empty() => {
+        if inside.iter().all(|line| matches!(&line.says, Says::Step(step) if step.did == first.did)) {
+          first.did.clone()
+        } else {
+          Did::used(call)
+        }
+      }
       _ => self.did(),
     };
     Step {

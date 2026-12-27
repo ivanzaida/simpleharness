@@ -171,7 +171,7 @@ impl Call {
       || self.is_question()
       || matches!(
         &*self.tool,
-        "delegate" | "update_plan" | "task_output" | "list_tasks" | "stop_task" | "send_to_task"
+        "delegate" | "helpers" | "update_plan" | "task_output" | "list_tasks" | "stop_task" | "send_to_task"
       )
       || (self.is("run_command")
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));

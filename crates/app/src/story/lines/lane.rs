@@ -20,6 +20,7 @@ pub struct Lane {
   rows: Rows,
   /// All with the same id, for it comes again in a later turn.
   calls: HashMap<String, Vec<usize>>,
+  tool_names: HashMap<String, (String, String)>,
   asked: HashMap<u64, usize>,
   tasks: BTreeSet<usize>,
   ahead: Ahead,
@@ -314,6 +315,11 @@ impl Lane {
         .extend(permit.open().iter().map(|question| (*question, place)));
       call.permit = permit;
     }
+    if let Some(names) = &call.permit.server_tool {
+      self.tool_names.insert(call.tool_name().to_owned(), names.clone());
+    } else {
+      call.permit.server_tool = self.tool_names.get(call.tool_name()).cloned();
+    }
     let asks = self.ahead.asking.iter().position(|asking| asking.is_from(&call));
     if let Some(asking) = asks.and_then(|at| self.ahead.asking.remove(at)) {
       self.asked.insert(asking.asked.number, place);
@@ -425,6 +431,11 @@ impl Lane {
           None => self.ahead.permits.entry(id.clone()).or_default(),
         };
         permit.asks(asked.number, approval);
+        if let Some((name, names)) = own.and_then(|place| self.call(place)).and_then(|call| {
+          Some((call.tool_name().to_owned(), call.permit.server_tool.clone()?))
+        }) {
+          self.tool_names.insert(name, names);
+        }
         self.notes_question(asked.number, own);
       }
       Question::Choices(_) | Question::Plan(_) => {

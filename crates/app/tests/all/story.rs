@@ -3570,6 +3570,8 @@ fn story_two_steps_on_each_side_of_a_standalone_call_do_not_fold() {
     ),
     ("ask_user", json!({}), "No answer"),
     ("delegate", json!({"name":"review"}), "Done"),
+    ("helpers", json!({"stop":1}), "Stopped"),
+    ("helpers", json!({}), "Helpers"),
     ("present_plan", json!({"plan":"A plan"}), "Done"),
     ("task_output", json!({"task":4}), "ok"),
   ] {
@@ -3586,4 +3588,42 @@ fn story_two_steps_on_each_side_of_a_standalone_call_do_not_fold() {
     assert_eq!(&all[..2], &all[3..]);
     assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
   }
+}
+
+#[test]
+fn story_repeated_calls_with_different_details_name_only_the_tool() {
+  for (name, field) in [("web_fetch", "url"), ("web_search", "query"), ("skill", "skill"), ("find_tools", "query")] {
+    let mut chat = begun();
+    for id in ["one","two","three"] {
+      chat.uses(id, name, json!({(field):format!("https://{id}.example/")}), "ok");
+    }
+    let group = last_step(&chat);
+    let Opens::Steps(inside) = &group.opens else { panic!() };
+    assert_eq!(read(inside), [format!("Used `{name}` (3 times)")]);
+    let Opens::Steps(calls) = &step_of(&inside[0]).opens else {panic!()};
+    assert_eq!(calls.len(),3);
+    for (line,id) in calls.iter().zip(["one","two","three"]) {
+      assert!(says(line).contains(&format!("https://{id}.example/")), "{line:?}");
+    }
+  }
+}
+
+#[test]
+fn story_a_server_tool_allowed_for_the_chat_keeps_its_name_on_later_calls() {
+  let mut chat = begun();
+  let tool = "My_Notes__add_1a2b";
+  let given = call("a",tool,json!({}));
+  chat.step(Step::ToolCall(given.clone()));
+  let question = chat.asks(who("Codex"), scene::calls_a_server(given, "My Notes", "add.note"));
+  chat.answered(question, Reply::Decision(Decision::Allow { offer: Some(0) }));
+  chat.gives("a", "{}");
+  chat.uses("b",tool,json!({"text":"one"}),"ok");
+  chat.uses("c","call_tool",json!({"name":tool, "arguments":{"text":"two"}}),"ok");
+  let shown = told(&chat);
+  assert_eq!(shown, told_of(&chat.entries,1,&[]));
+  assert_eq!(says(last(&shown)), "Used My Notes");
+  let Opens::Steps(inside) = &step_of(last(&shown)).opens else {panic!()};
+  assert_eq!(read(inside), ["Used `My Notes add.note` (3 times)"]);
+  let Opens::Steps(calls) = &step_of(&inside[0]).opens else {panic!()};
+  assert_eq!(read(calls), ["Used `My Notes add.note` (1 s)"; 3]);
 }
