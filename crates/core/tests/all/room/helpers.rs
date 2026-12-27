@@ -986,6 +986,9 @@ async fn helper_can_resume_by_the_alias_in_its_background_notice_after_reopening
   let room = office.open(chat).await;
   let mut screen = Screen::of(&room);
   screen.done().await;
+  let notices = of_helpers(&screen.done().await);
+  assert_eq!(notices[0].agent_alias.as_ref(), Some(&agent));
+  assert_eq!(notices[0].account_name.as_ref(), Some(&account));
   office.cast.plays(&id, says("h", "Again."));
   office.cast.plays(
     CLAUDE,

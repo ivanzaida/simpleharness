@@ -300,7 +300,7 @@ fn review_byline(window: &mut Window, expected: &str) {
   window.awaits_the_end();
   assert!(window.shows("This is what the review says"));
   window.reads("helper-1");
-  window.press("helper-1");
+  window.press("helpers");
   window.awaits_id("lines-of-1");
   // The transcript opens at the end and only renders the rows in view.
   window.scroll("lines-of-1", -9000.0);
