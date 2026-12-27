@@ -1185,7 +1185,7 @@ async fn claude_code_model_has_its_version_only_where_it_can_be_read() {
 }
 
 fn signing_in(address: &str, then: &str) -> TempDir {
-  fake(&here(
+  fake(here(
     &format!("if not \"%*\"==\"auth login\" exit 9\ncall \"%BROWSER%\" \"{address}\"\n{then}"),
     &format!("[ \"$*\" = 'auth login' ] || exit 9\n\"$BROWSER\" '{address}'\n{then}"),
   ))

@@ -28,7 +28,7 @@ pub fn nobody_changes(file: &Path) -> Held {
 
 pub fn nobody_opens(file: &Path) -> Held {
   let held = held(file);
-  fs::set_permissions(file, Permissions::from_mode(0)).unwrap();
+  fs::set_permissions(file, Permissions::from_mode(0o0)).unwrap();
   assert!(mark(file, libc::UF_IMMUTABLE));
   held
 }
