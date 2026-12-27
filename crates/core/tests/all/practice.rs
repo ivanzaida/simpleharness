@@ -2298,6 +2298,7 @@ async fn practice_has_nothing_of_the_person() {
       ("HOME", below("")),
       ("APPDATA", below("AppData/Roaming")),
       ("LOCALAPPDATA", below("AppData/Local")),
+      ("PSModulePath", below("Documents/WindowsPowerShell/Modules")),
       ("CLAUDE_CONFIG_DIR", below(".claude")),
       ("CODEX_HOME", below(".codex")),
       ("SIMPLEHARNESS_DATA", below("AppData/Local/simpleharness")),
@@ -2346,6 +2347,7 @@ async fn practice_has_nothing_of_the_person() {
       ("USERPROFILE", ""),
       ("APPDATA", r"\AppData\Roaming"),
       ("LOCALAPPDATA", r"\AppData\Local"),
+      ("PSModulePath", r"\Documents\WindowsPowerShell\Modules"),
     ][..],
     false => &[("HOME", "")],
   };
@@ -2391,10 +2393,17 @@ async fn practice_has_nothing_of_the_person() {
     files
   };
   for file in files(practice.folder.path()) {
-    let holds = fs::read(&file)
-      .unwrap()
-      .windows(TRAP.len())
-      .any(|part| part == TRAP.as_bytes());
+    // A byte range can still be locked while Windows finishes closing the runner's files.
+    let bytes = soon(async {
+      loop {
+        match fs::read(&file) {
+          Err(error) if cfg!(windows) && error.raw_os_error() == Some(33) => sleep(Duration::from_millis(20)).await,
+          read => break read.unwrap(),
+        }
+      }
+    })
+    .await;
+    let holds = bytes.windows(TRAP.len()).any(|part| part == TRAP.as_bytes());
     assert!(!holds, "it is in {}", file.display());
   }
   let left = files(person.path());

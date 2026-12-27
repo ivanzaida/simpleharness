@@ -2,6 +2,7 @@ import contextlib
 import http.server
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,104 @@ import dev
 import stacks
 from names import plain
 from stacks_on_mac import threads_in
+
+
+class Github(unittest.TestCase):
+    def run_suite(self, *args, ignored=(), sources=(dev.CORE_TESTS, "crates/link/tests/all/main.rs")):
+        def built(source):
+            return json.dumps({
+                "target": {"src_path": str(dev.ROOT / source)}, "manifest_path": "Cargo.toml",
+                "executable": "all.exe", "profile": {"test": True},
+            })
+
+        def run(programs):
+            if any("--exact" in program.filters for program in programs):
+                self.assertEqual(len(programs), 1)
+            for program in programs:
+                program.running = mock.Mock(returncode=0)
+                program.is_over = True
+                if program.name == dev.CORE_TESTS and "--exact" not in program.filters:
+                    program.said.extend(ignored)
+                program.said.append("test result: ok. 1 passed")
+
+        artifacts = "\n".join(map(built, sources))
+        with (
+            mock.patch.object(dev.shutil, "which", return_value="found.exe"),
+            mock.patch.object(dev, "test_scripts", return_value=0),
+            mock.patch.object(dev, "seed"),
+            mock.patch.object(dev, "temporary_folder", return_value=contextlib.nullcontext({})),
+            mock.patch.object(dev, "turn", return_value=contextlib.nullcontext(0)),
+            mock.patch.object(dev, "build", return_value=(artifacts, "")),
+            mock.patch.object(dev.Tests, "may_have_one", return_value=True),
+            mock.patch.object(dev, "run_tests", side_effect=run) as runner,
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            dev.test(*args)
+        return [program for call in runner.call_args_list for program in call.args[0]], output.getvalue().splitlines()
+
+    def test_only_ci_excludes_capture_from_both_parts_of_the_app(self):
+        sources = ("crates/app/tests/all/main.rs", "crates/core/src/lib.rs")
+        local, _ = self.run_suite(sources=sources)
+        self.assertEqual([program.filters for program in local], [["whole::"], ["--skip", "whole::"], ()])
+        programs, output = self.run_suite("--ci", sources=sources)
+        self.assertEqual(len(programs), 4)
+        self.assertEqual(programs[0].filters, ["--exact", dev.ALONE[dev.APP_TESTS]])
+        for program, ordinary in zip(programs[1:], local):
+            skipped = dev.NEED_CAPTURE[program.name]
+            separate = ["--skip", dev.ALONE[dev.APP_TESTS]] if ordinary.waits else []
+            self.assertEqual(program.filters, [*ordinary.filters, *separate, *(part for name in skipped for part in ("--skip", name))])
+            for name in skipped:
+                self.assertEqual(output.count(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop"), 1)
+        self.assertEqual(sum("test: skipped" in line for line in output), 4)
+
+    def test_ci_can_show_a_panic_after_many_slow_test_notices(self):
+        lines = ["a test is still running"] * dev.MOST_LINES + ["the assertion failed"]
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            dev.show(lines, None)
+        self.assertIn("the assertion failed", output.getvalue())
+
+    def test_agent_filters_match_only_the_ignored_tests_of_that_program(self):
+        core = dev.ROOT / dev.CORE_TESTS
+        ignored = {}
+        for path in core.parent.rglob("*.rs"):
+            ignored.update({name: reason for reason, name in re.findall(
+                r'#\[ignore = "([^"]+)"\]\s+(?:async )?fn (\w+)', path.read_text(encoding="utf-8"))})
+        for agent, program in [("claude", "Claude Code"), ("codex", "Codex")]:
+            with self.subTest(agent=agent):
+                (tests,), _ = self.run_suite("--agent", agent)
+                self.assertEqual(tests.name, dev.CORE_TESTS)
+                self.assertIn("--ignored", tests.filters)
+                selected = {name for name in ignored if any(part in name for part in tests.filters)}
+                self.assertIn(f"live_changes_of_{program.lower().replace(' ', '_')}_name_its_steps", selected)
+                self.assertEqual(selected, {name for name, reason in ignored.items() if reason == f"runs the installed {program}"})
+
+    def test_missing_program_or_extra_filter_starts_nothing(self):
+        with mock.patch.object(dev.shutil, "which", return_value=None), mock.patch.object(dev, "seed") as seed:
+            with self.assertRaisesRegex(SystemExit, "codex was not found on PATH"):
+                dev.test("--agent", "codex")
+            for args in [(), ("deepseek",), ("claude", "live_")]:
+                with self.assertRaisesRegex(SystemExit, "use --agent"):
+                    dev.test("--agent", *args)
+            seed.assert_not_called()
+
+    def test_ci_reports_names_and_reasons_except_for_the_separate_agent_steps(self):
+        programs, output = self.run_suite("--ci", ignored=[
+            "test chat::live_deepseek ... ignored, needs a key",
+            "test web::read ... ignored, needs a browser",
+            "test server::wait ... ignored, takes ten minutes",
+            "test hands::act ... ignored, takes the mouse",
+            "test changes::live_changes_of_codex_name_its_steps ... ignored, runs the installed Codex",
+            "test claude_code::search::live_claude_code_search ... ignored, runs the installed Claude Code",
+        ])
+        self.assertEqual([program.filters for program in programs], [
+            ["--exact", dev.ALONE[dev.CORE_TESTS]], ["--skip", dev.ALONE[dev.CORE_TESTS]], (),
+        ])
+        self.assertEqual([line for line in output if line.startswith("test: skipped")], [
+            "test: skipped chat::live_deepseek: needs a key",
+            "test: skipped web::read: needs a browser",
+            "test: skipped server::wait: takes ten minutes",
+            "test: skipped hands::act: takes the mouse",
+        ])
 
 
 class Answers(http.server.BaseHTTPRequestHandler):

@@ -15,7 +15,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
   EnumChildWindows, EnumThreadWindows, EnumWindows, InternalGetWindowText, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CAPTION,
-  WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+  WS_EX_CONTROLPARENT, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, HSTRING, PWSTR};
 
@@ -369,8 +369,15 @@ fn is_attached(popup: Handle, window: Handle, process: u32) -> bool {
     let nearest = owners.iter().find(|owner| **owner == window || has_caption(**owner));
     return nearest == Some(&window);
   }
-  let is_like_one = [MENU, DROPPED_LIST, TOOLTIP].contains(&&*class(popup))
-    || extended_style(popup) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != WINDOW_EX_STYLE(0);
+  let class = class(popup);
+  let extra = extended_style(popup);
+  // A Windows Forms drop-down can have neither an owner nor a tool window style. Its shadow is a separate window.
+  let is_forms_menu = class.starts_with("windowsforms10.")
+    && extra.contains(WS_EX_CONTROLPARENT | WS_EX_TOPMOST)
+    && WINDOW_STYLE(window::style(popup)).contains(WS_POPUP);
+  let is_like_one = [MENU, DROPPED_LIST, TOOLTIP].contains(&&*class)
+    || extra & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != WINDOW_EX_STYLE(0)
+    || is_forms_menu;
   is_like_one
     && process_of(popup) == process
     && thread_of(popup) == thread_of(window)

@@ -244,13 +244,18 @@ async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() 
       .output()
       .unwrap();
     assert!(done.status.success(), "{done:?}");
-    String::from_utf8_lossy(&done.stdout).into_owned()
+  };
+  let rights = |file: &str| {
+    let saved = crate::edit_file::rights(&project, &project.path(file));
+    let dacl = saved.lines().nth(1).unwrap();
+    assert!(dacl.starts_with("D:P"), "{saved}");
+    dacl.to_owned()
   };
   // S-1-5-32-545 is the group "Users".
   run("icacls", &["a.txt", "/inheritance:r", "/grant:r", "*S-1-5-32-545:(M)"]);
   fs::write(project.path("a.txt:Zone.Identifier"), "ZoneId=3").unwrap();
   run("attrib", &["+h", "a.txt"]);
-  let rights = run("icacls", &["a.txt"]);
+  let before = rights("a.txt");
 
   let answer = patch(&project, "*** Update File: a.txt\n*** Move to: new/b.txt\n-one\n+1").await;
   succeeds(answer);
@@ -259,7 +264,7 @@ async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() 
   let attributes =
     std::os::windows::fs::MetadataExt::file_attributes(&fs::metadata(project.path("new/b.txt")).unwrap());
   assert_ne!(attributes & HIDDEN, 0);
-  assert_eq!(run("icacls", &["new/b.txt"]).replace("new/b.txt", "a.txt"), rights);
+  assert_eq!(rights(r"new\b.txt"), before);
   assert_eq!(project.names(), ["new", "src"]);
 }
 

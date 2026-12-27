@@ -380,6 +380,7 @@ $window.Add_ContentRendered({ [Console]::Out.WriteLine('ready') })
 
 pub const OF_FORMS: &str = r#"
 Add-Type -AssemblyName System.Windows.Forms
+[Windows.Forms.Application]::EnableVisualStyles()
 Add-Type -ReferencedAssemblies System.Windows.Forms 'public class Quiet : System.Windows.Forms.Form {
   protected override bool ShowWithoutActivation { get { return true; } }
 }'
@@ -389,9 +390,11 @@ $window.Left = 50; $window.Top = 50; $window.Width = 700; $window.Height = 500
 $menu = New-Object Windows.Forms.MenuStrip
 $file = $menu.Items.Add('&File')
 [void]$file.DropDownItems.Add('&Open...'); [void]$file.DropDownItems.Add('-'); [void]$file.DropDownItems.Add('E&xit')
+$file.DropDown.MinimumSize = New-Object Drawing.Size(180, 90)
+$window.MainMenuStrip = $menu
 $window.Controls.Add($menu)
-$name = New-Object Windows.Forms.TextBox; $name.Name = 'name'; $name.Top = 40; $name.Text = 'Ada'
-$word = New-Object Windows.Forms.TextBox; $word.Top = 70; $word.Text = 'secret'; $word.UseSystemPasswordChar = $true
+$name = New-Object Windows.Forms.TextBox; $name.Name = 'name'; $name.Left = 250; $name.Top = 40; $name.Text = 'Ada'
+$word = New-Object Windows.Forms.TextBox; $word.Left = 250; $word.Top = 70; $word.Text = 'secret'; $word.UseSystemPasswordChar = $true
 $window.Controls.Add($name); $window.Controls.Add($word)
 $table = New-Object Windows.Forms.DataGridView
 $table.Top = 190; $table.Width = 500; $table.Height = 200; $table.ColumnCount = 2
@@ -400,7 +403,22 @@ $window.Controls.Add($table)
 $sort = New-Object Windows.Forms.Button; $sort.Text = 'Sort'; $sort.Top = 120
 $sort.Add_Click({ $table.Sort($table.Columns[0], 'Descending') })
 $window.Controls.Add($sort)
-$timer = New-Object Windows.Forms.Timer; $timer.Interval = 50
-$timer.Add_Tick({ $timer.Stop(); $file.ShowDropDown(); [Console]::Out.WriteLine('ready') })
-$window.Add_Shown({ $timer.Start() })
+$file.DropDown.Add_Opened({
+  [void]$window.BeginInvoke([Action]{
+    $file.DropDown.Refresh()
+    foreach ($item in $file.DropDownItems) {
+      $bounds = $item.AccessibilityObject.Bounds
+      if (!$item.Visible -or $bounds.IsEmpty -or !$file.DropDown.Bounds.Contains($bounds)) {
+        [Console]::Error.WriteLine("$item at $bounds is outside the menu $($file.DropDown.Bounds)")
+        $window.Close()
+        return
+      }
+    }
+    [Console]::Out.WriteLine('ready')
+  })
+})
+$window.Add_Shown({
+  $file.DropDown.DropShadowEnabled = $false
+  $file.ShowDropDown()
+})
 "#;

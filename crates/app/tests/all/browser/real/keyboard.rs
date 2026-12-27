@@ -352,7 +352,7 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
   screen.desk.show_beside(&Url::parse(&site.page("/sign-in")).unwrap());
   let mut window = Window { screen };
   window.is_called("Sign in");
-  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Signed in as Kim"
   });
   let goes_into = |window: &mut Window<'_>, folder: &str| {
@@ -435,7 +435,7 @@ fn browser_real_page_does_not_count_untouched_controls_as_written_in() {
   screen.desk.show_beside(&Url::parse(&site.page("/sign-in")).unwrap());
   let mut window = Window { screen };
   window.is_called("Sign in");
-  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Signed in as Kim"
   });
   let goes_into = |window: &mut Window<'_>, folder: &str| {
