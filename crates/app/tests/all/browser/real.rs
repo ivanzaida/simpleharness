@@ -179,6 +179,15 @@ impl<'s> Window<'s> {
     }
   }
 
+  fn hangs(&mut self, site: &Site) {
+    self.goes_to(&site.page("/hangs"), "Hangs");
+    self.rests();
+    let page = self.screen.bounds("browser-page");
+    self.screen.click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
+    // The browser checks for a hang only when it has input to deliver.
+    self.screen.key("a");
+  }
+
   fn tabs(&self) -> usize {
     of_chat(&self.screen).tabs().get_untracked().len()
   }
@@ -665,13 +674,7 @@ fn browser_real_tab_reaches_stop_when_the_focused_page_hangs() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&site.page("/hangs"), "Hangs");
-  window.rests();
-  let page = window.screen.bounds("browser-page");
-  window
-    .screen
-    .click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
-  window.screen.key("a");
+  window.hangs(&site);
   window.until("it hangs", |screen| screen.is_there("browser-stop-script"));
   window.screen.key("Tab");
   window.screen.settle();
@@ -687,14 +690,7 @@ fn browser_real_page_that_hangs_says_so_and_takes_no_keyboard() {
   let (stage, site, folder) = (super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  window.goes_to(&format!("{}/hangs", site.address()), "Hangs");
-  window.rests();
-  let page = window.screen.bounds("browser-page");
-  window
-    .screen
-    .click_at(page.x + 50.0, page.y + 50.0, MouseButton::Left, 1);
-  // The browser only looks whether a page reacts once something is to reach it.
-  window.screen.key("a");
+  window.hangs(&site);
   window.screen.click("message-text");
   let mut written = String::new();
   window.until("it hangs", |screen| {

@@ -245,6 +245,28 @@ fn browser_keyboard_goes_from_the_page_into_its_box_in_a_pause() {
 }
 
 #[test]
+fn browser_keyboard_tab_leaves_the_page_even_before_a_pause_in_typing() {
+  for (key, expected) in [("Tab", "browser-asks-name"), ("Shift+Tab", "browser-more")] {
+    let stage = stage();
+    let mut screen = screen_on(&stage);
+    beside(&mut screen, TIMES);
+    let page = stage.web().last();
+    screen.click("played-page");
+    screen.key("a");
+    page.has_asked(Question::SignIn);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("played-page"));
+    screen.key(key);
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some(expected));
+    screen.key("b");
+    screen.wait(A_PAUSE);
+    assert_eq!(page.asked(), ["key a"]);
+    assert!(!page.is_with_the_keyboard() && page.is_asking());
+  }
+}
+
+#[test]
 fn browser_keyboard_skips_the_page_behind_a_sign_in() {
   let stage = stage();
   let mut screen = screen_on(&stage);

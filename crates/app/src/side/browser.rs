@@ -495,8 +495,9 @@ impl Component for Sight {
     let view = keyboard.view();
     let focus = ctx.focus_handle();
     let has_box = left_behind.is_some() || page.asks().get().is_some();
-    // A question waits for a pause in typing. Once focus leaves, Tab must skip the page until the answer.
-    let inert = page.stands().get() != Stands::Shown || (has_box && !self.has_focus.get());
+    // A question waits for a pause in typing. Tab goes past the page even during that pause.
+    let waits = has_box && self.has_focus.get();
+    let inert = page.stands().get() != Stands::Shown || (has_box && !waits);
     let comes = {
       let has_focus = self.has_focus.clone();
       let (page, of) = (page.clone(), of.clone());
@@ -516,10 +517,24 @@ impl Component for Sight {
         page.has_the_keyboard(of.keyboard().is_with_the_page());
       }
     };
-    Row::new()
-      .size(ALL, ALL)
-      .inert(inert)
-      .ref_element(view.clone())
+    let row = Row::new().size(ALL, ALL).inert(inert).ref_element(view.clone());
+    let row = if waits {
+      let focus = focus.clone();
+      row.on_key_down(move |event: KeyboardEvent| {
+        if event.focus_within && event.key == "Tab" && !(event.ctrl || event.alt || event.meta || event.composing) {
+          event.prevent_default();
+          event.stop_propagation();
+          if event.shift {
+            focus.tab(true);
+          } else {
+            of.keyboard().leads_to_the_page();
+          }
+        }
+      })
+    } else {
+      row
+    };
+    row
       // WebView consumes the finger before lurq can turn it into a focusing press.
       .on_touch_start(move |_: TouchEvent| focus.focus(&view))
       .on_focus(comes)
