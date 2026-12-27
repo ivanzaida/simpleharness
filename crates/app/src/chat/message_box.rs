@@ -22,7 +22,7 @@ use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
-use crate::chat::asking::{first, name_of};
+use crate::chat::asking::{first, first_in_a_page, name_of};
 use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
@@ -206,19 +206,27 @@ impl MessageBox {
         "message_box.describe"
       });
     }
-    let asked = first(&chat.asked.get());
+    let asked = chat.asked.with(|asked| first(asked).or_else(|| first_in_a_page(asked)));
     let waits = match &asked {
-      Some(asked) => match (&asked.question, name_of(chat, &asked.who)) {
-        (_, Some(helper)) => return words.t_args("message_box.waits", [("agent", written_out(&helper))]),
-        (Question::Choices(_), None) => return words.t("message_box.answer_above"),
-        (_, None) => true,
-      },
-      None => false,
+      Some(asked) => {
+        let waits = match asked.question {
+          Question::InPage(_) => "message_box.waits_in_browser",
+          _ => "message_box.waits",
+        };
+        match (&asked.question, name_of(chat, &asked.who)) {
+          (_, Some(helper)) => return words.t_args(waits, [("agent", written_out(&helper))]),
+          (Question::Choices(_), None) => return words.t("message_box.answer_above"),
+          (_, None) => Some(waits),
+        }
+      }
+      None => None,
     };
-    if !waits && let Some(helpers) = self.helpers_that_work_on.get() {
+    if waits.is_none()
+      && let Some(helpers) = self.helpers_that_work_on.get()
+    {
       return words.t_count("message_box.helpers_work", helpers);
     }
-    if !waits && is_made_a_worktree(chat) {
+    if waits.is_none() && is_made_a_worktree(chat) {
       return words.t("message_box.makes_worktree");
     }
     let answers = || chat.answers.with(|by| by.as_ref().map(|by| by.agent.clone()));
@@ -226,11 +234,7 @@ impl MessageBox {
     let Some(agent) = self.agent_that_sums_up.get().or_else(answers) else {
       return Arc::default();
     };
-    let agent = [("agent", agent)];
-    match waits {
-      true => words.t_args("message_box.waits", agent),
-      false => words.t_args("message_box.works", agent),
-    }
+    words.t_args(waits.unwrap_or("message_box.works"), [("agent", agent)])
   }
 
   fn sees_no_pictures(&self) -> bool {

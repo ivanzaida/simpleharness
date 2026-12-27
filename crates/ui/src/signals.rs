@@ -100,6 +100,11 @@ impl<T, S> Truth<T, S> {
     }
   }
 
+  /// `look` must not ask for the same again: it is locked meanwhile.
+  pub fn look<R>(&self, look: impl FnOnce(&T) -> R) -> R {
+    look(&self.lock().value)
+  }
+
   fn lock(&self) -> MutexGuard<'_, Kept<T>> {
     self.kept.lock().unwrap_or_else(PoisonError::into_inner)
   }

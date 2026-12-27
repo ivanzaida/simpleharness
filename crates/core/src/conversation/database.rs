@@ -204,8 +204,10 @@ fn as_listed(row: &Row) -> rusqlite::Result<Listed> {
       // Also for anything that we did not write there: it must not allow more than it says.
       _ => Mode::Read,
     },
-    // The database does not know these three, so `List` adds them.
+    // The database does not know these five, so `List` adds them.
     now: Now::Idle,
+    over_before: 0,
+    still_open: Vec::new(),
     next_planned: None,
     agent_has_planned: false,
     ended: outcome(row, 7)?,

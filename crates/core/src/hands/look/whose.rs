@@ -245,7 +245,7 @@ fn on_the_screen() -> Vec<Handle> {
       let _ = EnumWindows(Some(each), list);
     }
   });
-  windows.retain(|window| can_be_seen(*window));
+  windows.retain(|window| can_be_seen(*window) && !window::shows_an_agent(*window));
   windows
 }
 

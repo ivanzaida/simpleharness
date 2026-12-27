@@ -57,6 +57,10 @@ impl Leave {
     *progress == Progress::Begun
   }
 
+  pub fn has_begun(&self) -> bool {
+    *self.progress() == Progress::Begun
+  }
+
   pub fn give_up(&self) -> GaveUp {
     match mem::replace(&mut *self.progress(), Progress::GivenUp) {
       Progress::Begun => GaveUp::Halfway,

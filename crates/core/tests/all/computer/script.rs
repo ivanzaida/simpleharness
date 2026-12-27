@@ -3,6 +3,7 @@ use std::mem;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use simpleharness_core::hands::{Action, Button, Mark, Offer, Point, Target, Window, Wish};
+use simpleharness_link::on_screen::Act;
 
 use super::*;
 use crate::hands::engine::NAMES;
@@ -1211,9 +1212,30 @@ fn computer_ends_when_it_is_stopped_whatever_the_script_does() {
       );
       assert!(end.text.contains("Done before that: line 2 press 3."), "{}", end.text);
       assert_eq!((world.done().len(), end.pictures.len()), (1, 1));
+      assert_eq!(end.by_esc, why == Why::Esc);
       assert_eq!(world.hands_given_back(), 1);
     }
   }
+}
+
+#[test]
+fn computer_tells_which_window_a_script_uses_also_if_it_only_looks() {
+  let (world, app) = notes();
+  let other = world.window(&app, "Secret plans", [button("Send")]);
+  let front = world.window(&app, "b.txt", []);
+  let mut hands = Hands::new(&world);
+  let uses = |window: &Window| Act::Uses {
+    window: window.handle.0 as i64,
+    app: "Notes".into(),
+  };
+  hands.says("computer.apps(); computer.open('Notes').windows()");
+  assert_eq!(*hands.listening.told.borrow(), []);
+  hands.says(WINDOW);
+  assert_eq!(hands.listening.told.take(), [uses(&front)]);
+  hands.says("computer.open('Notes').windows()[1].look()");
+  assert_eq!(hands.listening.told.take(), [uses(&other)]);
+  hands.fails(&format!("{WINDOW} win.press(99)"));
+  assert_eq!(hands.listening.told.take(), [uses(&front), uses(&front)]);
 }
 
 fn is_stopped_after_send(why: Why, while_it_lets_go: bool, then: &str) -> End {
@@ -1248,7 +1270,7 @@ fn computer_ends_when_it_is_stopped_while_it_tells_what_has_changed() {
     for (then, at) in [("", ""), ("win.press(99)", " in line 2")] {
       let end = is_stopped_after_send(Why::Esc, while_it_lets_go, then);
       let said = format!("Failed{at}: The user pressed Esc, and that ends the call.");
-      assert!(end.failed && end.text.starts_with(&said), "{end:?}");
+      assert!(end.failed && end.by_esc && end.text.starts_with(&said), "{end:?}");
     }
   }
 }

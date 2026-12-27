@@ -296,13 +296,21 @@ unsafe extern "system" fn mouse(code: i32, what: WPARAM, about: LPARAM) -> LRESU
     let mouse = unsafe { &*(about.0 as *const MSLLHOOKSTRUCT) };
     let goes_down = [WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN].contains(&(what.0 as u32));
     let touch = match goes_down {
-      true => Touch::Click(window_at(mouse.pt)),
+      true => touch_of_a_click(window_at(mouse.pt)),
       false => Touch::Mouse,
     };
     hears(mouse.dwExtraInfo, touch);
   }
   // SAFETY: it is called with what we got.
   unsafe { CallNextHookEx(None, code, what, about) }
+}
+
+/// What shows an agent never comes to the front, so whoever clicks on it stays where they were.
+fn touch_of_a_click(on: Handle) -> Touch {
+  match window::shows_an_agent(on) {
+    true => Touch::Mouse,
+    false => Touch::Click(on),
+  }
 }
 
 fn window_at(point: POINT) -> Handle {
@@ -320,7 +328,13 @@ fn hears(mark: usize, touch: Touch) {
 
 #[cfg(test)]
 mod tests {
+  use std::ptr;
+
+  use simpleharness_link::on_screen::WINDOW_PROPERTY;
+  use windows::Win32::Foundation::HANDLE;
   use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_LCONTROL, VK_VOLUME_UP};
+  use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, SetPropW, WINDOW_EX_STYLE, WS_POPUP};
+  use windows::core::{HSTRING, w};
 
   use super::*;
 
@@ -356,6 +370,22 @@ mod tests {
     heard.hears(0, Touch::Esc);
     assert_eq!(heard.stop.check(), Err(Trouble::Stopped(Why::Esc)));
     assert!(heard.since().touches.key.is_none());
+  }
+
+  #[test]
+  fn hands_leave_the_person_where_they_are_when_they_click_on_what_shows_an_agent() {
+    let is_so = HANDLE(ptr::without_provenance_mut(1));
+    // SAFETY: the window is never shown, and is gone at the end of the test.
+    unsafe {
+      let (class, no_style) = (w!("STATIC"), WINDOW_EX_STYLE(0));
+      let made = CreateWindowExW(no_style, class, w!(""), WS_POPUP, 0, 0, 9, 9, None, None, None, None);
+      let window = made.unwrap();
+      let on = Handle::from(window);
+      assert_eq!(touch_of_a_click(on), Touch::Click(on));
+      SetPropW(window, &HSTRING::from(WINDOW_PROPERTY), Some(is_so)).unwrap();
+      assert_eq!(touch_of_a_click(on), Touch::Mouse);
+      DestroyWindow(window).unwrap();
+    }
   }
 
   #[test]

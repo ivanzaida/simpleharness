@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -11,7 +11,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
-use simpleharness_link::question::PlanReply;
+use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::spawn_blocking;
@@ -29,6 +29,7 @@ use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
+use crate::tools::computer::Computer;
 use crate::tools::delegate::Delegate;
 use crate::tools::helpers::ListHelpers;
 use crate::tools::present_plan::PresentPlan;
@@ -79,9 +80,6 @@ impl Agents for OfSettings {
   }
 }
 
-/// Called anew for each chat that is opened.
-pub type NewTool = Box<dyn Fn() -> Arc<dyn Tool> + Send + Sync>;
-
 pub struct Parts {
   pub chats: Arc<Chats>,
   pub settings: Arc<SettingsStore>,
@@ -93,7 +91,6 @@ pub struct Parts {
   pub pages: Arc<Pages>,
   /// One for all rooms, for its searches wait for each other.
   pub search: Arc<WebSearch>,
-  pub more_tools: Vec<NewTool>,
   pub data: PathBuf,
   pub logs: PathBuf,
   pub worktrees: Arc<Worktrees>,
@@ -102,6 +99,7 @@ pub struct Parts {
   pub lists: Lists,
   pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
+  pub computer: Arc<Computer>,
 }
 
 impl Parts {
@@ -135,6 +133,8 @@ struct NotForHelpers {
   delegate: Arc<dyn Tool>,
   list_helpers: Arc<dyn Tool>,
   delegates: AtomicBool,
+  /// As it is for the model of this turn. Helpers have their own.
+  computer: RwLock<Option<Arc<dyn Tool>>>,
 }
 
 impl Shelf for NotForHelpers {
@@ -143,6 +143,7 @@ impl Shelf for NotForHelpers {
     if self.delegates.load(Ordering::Relaxed) {
       tools.extend([self.delegate.clone(), self.list_helpers.clone()]);
     }
+    tools.extend(self.computer.read().unwrap_or_else(PoisonError::into_inner).clone());
     tools
   }
 }
@@ -153,13 +154,15 @@ impl Room {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
-    let answering = Arc::downgrade(&chat);
+    let (answering, in_turn) = (Arc::downgrade(&chat), Arc::downgrade(&chat));
     let works = move || {
       answering
         .upgrade()
         .is_some_and(|chat| chat.is_answering() || chat.has_helpers_at_work())
     };
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
+    let turn_of = move |who: &Who| in_turn.upgrade()?.turn_of(who);
+    let (questions, changes, programs) = (chat.questions(), chat.changes(), chat.programs());
+    let kit = Kit::open(parts, listed, questions, changes, programs, works, turn_of).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
@@ -181,6 +184,7 @@ impl Room {
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
       list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
       delegates: AtomicBool::new(false),
+      computer: RwLock::default(),
     });
     Ok(Arc::new_cyclic(|me| Self {
       chat,
@@ -422,11 +426,13 @@ impl Room {
   }
 
   fn forget(&self) -> impl FnOnce(&Forgotten) + Send + 'static {
-    let (helpers, door, browser) = (self.helpers.clone(), self.door.clone(), self.kit.browser.clone());
+    let (helpers, door, kit) = (self.helpers.clone(), self.door.clone(), self.kit.clone());
     move |forgotten| {
       helpers.forget(forgotten);
       door.forget_what_was_read();
-      browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
+      kit.desk.approval().forget_programs_allowed_since(forgotten.since);
+      kit.computer.forget();
+      kit.browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
     }
   }
 
@@ -460,6 +466,12 @@ impl Room {
     self.kit.renew().await?;
     let delegates = &self.not_for_helpers.delegates;
     delegates.store(settings.general.delegation, Ordering::Relaxed);
+    let computer = self.kit.computer.tool(agent.sight(model.as_deref()));
+    *self
+      .not_for_helpers
+      .computer
+      .write()
+      .unwrap_or_else(PoisonError::into_inner) = computer;
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
     let instructions = self.kit.instructions(agent.clone(), offered).await?;
     Ok(Answerer {

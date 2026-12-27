@@ -10,7 +10,7 @@ use simpleharness_link::chat::Now;
 use simpleharness_link::commands::Command;
 use simpleharness_link::server::ServerState;
 use simpleharness_link::settings::Account;
-use simpleharness_link::tools::BUILT_IN;
+use simpleharness_link::tools;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::signals::set;
@@ -345,5 +345,5 @@ fn tools_on(known: &Known) -> usize {
     ServerState::Ready { tools, .. } => tools.len(),
     _ => 0,
   });
-  BUILT_IN.len() + own.sum::<usize>()
+  tools::on(&settings.general).count() + own.sum::<usize>()
 }
