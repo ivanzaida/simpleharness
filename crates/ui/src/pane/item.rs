@@ -186,28 +186,39 @@ impl Item for File {
   }
 
   fn says(&self, _: Room, words: &Words) -> Says {
-    let (name, folder) = words::split_path(&self.path);
-    let moved = |most| self.from.as_deref().map(|from| moved(words, from, name, folder, most));
-    let (was, was_whole) = (moved(LEAST_OF_A_FOLDER), moved(usize::MAX));
     let did = match (&self.applied_by, self.how) {
       (Some(by), How::Deleted) => words.t_args("pane.file.deleted_by", [("agent", by)]),
       (Some(by), How::New | How::Changed) => words.t_args("pane.file.applied_by", [("agent", by)]),
       (None, How::Deleted) => words.t("pane.file.deleted"),
       (None, How::New | How::Changed) => words.t("pane.file.not_applied"),
     };
+    self.describe(words, Some(did))
+  }
+}
+
+impl File {
+  pub fn without_status(&self, words: &Words) -> Says {
+    self.describe(words, None)
+  }
+
+  fn describe(&self, words: &Words, did: Option<Arc<str>>) -> Says {
+    let (name, folder) = words::split_path(&self.path);
+    let moved = |most| self.from.as_deref().map(|from| moved(words, from, name, folder, most));
+    let (was, was_whole) = (moved(LEAST_OF_A_FOLDER), moved(usize::MAX));
     let is_whole = was == was_whole;
     let and = |before: &str, after: &str| words.t_args("pane.file.also", [("before", before), ("after", after)]);
-    let behind = match was {
-      Some(was) => and(&was, &did),
-      None => did,
+    let behind = match (was, did) {
+      (Some(was), Some(did)) => and(&was, &did),
+      (was, did) => was.or(did).unwrap_or_default(),
     };
     let taken = name.chars().count() + behind.chars().count() + 4;
     let left = LETTERS_BESIDE_LINES.saturating_sub(taken);
     let folder = self.instead_of_folder.as_deref().unwrap_or(folder);
     let short = words::short_path(folder, left.max(LEAST_OF_A_FOLDER));
-    let detail = match short.is_empty() {
-      true => behind,
-      false => and(&short, &behind),
+    let detail = match (short.is_empty(), behind.is_empty()) {
+      (true, _) => behind,
+      (_, true) => short.clone().into(),
+      _ => and(&short, &behind),
     };
     Says {
       symbol: words::file_symbol(&self.path),
