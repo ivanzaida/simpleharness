@@ -1,0 +1,67 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: '1'
+      CARGO_TERM_COLOR: never
+      dependencies: |
+        ~/.cargo/registry/index
+        ~/.cargo/registry/cache
+        target/debug/build
+        target/debug/.fingerprint
+        target/debug/deps
+        !target/debug/**/simpleharness-*
+        !target/debug/deps/libsimpleharness*
+        !target/debug/deps/all-*
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ${{ env.dependencies }}
+          key: windows-x64-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+      - name: Fetch dependencies for the offline licence check
+        run: cargo fetch --locked --target x86_64-pc-windows-msvc
+      - run: python scripts/dev.py check
+        id: check
+      - name: Check that formatting left the sources unchanged
+        run: git diff --exit-code
+      # libtest reports the names and reasons from #[ignore] for screen, browser,
+      # long-running and paid tests. Only the local-model groups run separately.
+      - run: python scripts/dev.py test --ci
+        if: "!cancelled() && steps.check.outcome == 'success'"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.event_name == 'push' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.dependencies }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Claude Code 2.1.312
+        if: "!cancelled() && steps.check.outcome == 'success'"
+        uses: ./.github/actions/test-agent
+        with:
+          agent: claude
+          version: '2.1.312'
+      - name: Codex 0.164.0
+        if: "!cancelled() && steps.check.outcome == 'success'"
+        uses: ./.github/actions/test-agent
+        with:
+          agent: codex
+          version: '0.164.0'
+      - name: Codex 0.180.0
+        if: "!cancelled() && steps.check.outcome == 'success'"
+        uses: ./.github/actions/test-agent
+        with:
+          agent: codex
+          version: '0.180.0'
