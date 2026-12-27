@@ -15,6 +15,7 @@ pub enum Step {
   /// Pieces are joined as they are, so an agent that says two whole messages without a tool call between them begins
   /// the second one with an empty line.
   Text(String),
+  Thought(String),
   /// In bytes from the end of the text: the request broke off there, and the model says it anew. Between the text and this
   /// there can be answers to calls, but no call.
   TakenBack(u64),

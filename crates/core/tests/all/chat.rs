@@ -248,6 +248,8 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
   let c = call("call_2", json!({"path": "b"}));
   let result = |id: &str, answer| Step::ToolResult { id: id.into(), answer };
   let expected = [
+    Step::Thought("Two files. ".into()),
+    Step::Thought("Read both \u{2013} zuerst a.".into()),
     Step::Text("I read ".into()),
     Step::Text("both files.".into()),
     Step::Context(100 + 40),
@@ -258,6 +260,7 @@ async fn chat_runs_the_tools_until_the_model_calls_none() {
     Step::Context(10 + 5),
     Step::ToolCall(c.clone()),
     result("call_2", ToolAnswer::ok("b")),
+    Step::Thought("Enough.".into()),
     Step::Text("Grüße: ".into()),
     Step::Text("文件 🦀 is".into()),
     Step::Text(" fixed.".into()),
@@ -375,7 +378,7 @@ async fn chat_fails_when_the_answer_breaks_off() {
       "The connection to DeepSeek broke off in the middle of the answer. Try again."
     );
     assert_eq!(desk.calls(), []);
-    assert_eq!(steps, [Step::Text("I read ".into()), Step::Text("both files.".into())]);
+    assert_eq!(text(&steps), "I read both files.");
     assert_eq!(asked.len(), 1);
   }
 

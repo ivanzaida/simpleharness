@@ -465,6 +465,8 @@ struct Transcript {
   /// Set once its tools were found to be ours alone.
   model: Option<String>,
   coming: Coming,
+  thinking: bool,
+  half: Option<u16>,
   begun: BegunMessage,
   told_context_of: Option<String>,
   /// Not always the one it began with: when that refuses to answer, Claude Code can go on with another one.
@@ -610,12 +612,24 @@ impl Transcript {
     }
     match event["type"].as_str() {
       Some("message_start") => {
+        self.thinking = false;
+        self.half = None;
         let message = &event["message"];
         self.begun = BegunMessage {
           number: self.begun.number + 1,
           id: message["id"].as_str().map(Into::into),
           tokens: tokens_of(&message["usage"]),
         };
+      }
+      Some("content_block_delta") if event["delta"]["type"] == "thinking_delta" => {
+        if let Ok(Streamed { event }) = serde_json::from_str(written) {
+          let (text, half) = event.delta.text.after(self.half.take());
+          self.half = half;
+          if !text.is_empty() {
+            self.thinking = true;
+            return Ok(vec![Step::Thought(text)]);
+          }
+        }
       }
       Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
         // Read anew, for in `line` half an emoji is a letter that is missing.
@@ -661,6 +675,12 @@ impl Transcript {
     // Each line has whole blocks, and no block comes twice.
     for block in line.message.content.blocks() {
       match block {
+        Block::Thinking { thinking } if line.parent_tool_use_id.is_none() => {
+          self.half = None;
+          if !std::mem::take(&mut self.thinking) && !thinking.trim().is_empty() {
+            steps.push(Step::Thought(thinking));
+          }
+        }
         Block::Text { text } if !text.is_empty() => steps.extend(self.coming.whole(text)),
         Block::ToolUse { id, name, input } => {
           steps.extend(self.coming.take_back());
@@ -928,6 +948,7 @@ impl Content {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Block {
+  Thinking { #[serde(default)] thinking: String },
   Text {
     text: String,
   },

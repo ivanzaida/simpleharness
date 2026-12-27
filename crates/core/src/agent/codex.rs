@@ -968,6 +968,7 @@ enum Line {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Item {
+  Reasoning { #[serde(default)] text: Option<String> },
   AgentMessage {
     text: String,
   },
@@ -1135,6 +1136,9 @@ impl Reader {
         }
         steps.push(answer(call));
       }
+      Line::Completed {
+        item: Item::Reasoning { text: Some(text) },
+      } if !text.trim().is_empty() => steps.push(Step::Thought(text)),
       Line::Completed {
         item: Item::AgentMessage { text },
       } => {

@@ -930,6 +930,7 @@ impl Helpers {
   async fn hear(&self, number: u32, mut events: mpsc::Receiver<Event>, said: &mut Said) -> Ended {
     loop {
       match events.recv().await {
+        Some(Event::Step(Step::Thought(_))) => continue,
         Some(Event::Step(step)) => {
           said.hear(&step);
           self.tell(number, HelperNews::Step(find_tools::shown(step))).await;
@@ -1325,7 +1326,8 @@ impl Said {
           self.before = said;
         }
       }
-      Step::ToolResult { .. }
+      Step::Thought(_)
+      | Step::ToolResult { .. }
       | Step::Context(_)
       | Step::Usage(_)
       | Step::Session(_)

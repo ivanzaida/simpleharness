@@ -3,7 +3,7 @@ use simpleharness_link::turn::{Helped, HelperNews, Step};
 
 fn text(what: &What) -> Option<&String> {
   match what {
-    What::Step(Step::Text(text)) => Some(text),
+    What::Step(Step::Text(text) | Step::Thought(text)) => Some(text),
     What::Helped(Helped {
       what: HelperNews::Step(Step::Text(text)),
       ..
@@ -14,7 +14,7 @@ fn text(what: &What) -> Option<&String> {
 
 fn text_mut(what: &mut What) -> Option<&mut String> {
   match what {
-    What::Step(Step::Text(text)) => Some(text),
+    What::Step(Step::Text(text) | Step::Thought(text)) => Some(text),
     What::Helped(Helped {
       what: HelperNews::Step(Step::Text(text)),
       ..
@@ -37,6 +37,7 @@ pub(super) fn join(entries: &mut Vec<Entry>, next: &Entry) {
     _ => None,
   };
   if let Some(last) = entries.last_mut()
+    && matches!(last.what, What::Step(Step::Thought(_))) == matches!(next.what, What::Step(Step::Thought(_)))
     && whose(&last.what) == whose(&next.what)
     && let (Some(joined), Some(more)) = (text_mut(&mut last.what), text(&next.what))
   {
@@ -79,6 +80,17 @@ mod tests {
   fn helper_said(helper: u32, text: &str) -> What {
     let what = HelperNews::Step(Step::Text(text.into()));
     What::Helped(Helped { helper, what })
+  }
+
+  #[test]
+  fn thought_pieces_join_only_each_other_and_resume_by_byte() {
+    let thought = |s: &str| What::Step(Step::Thought(s.into()));
+    let mut entries = vec![entry(1, said("a"))];
+    join(&mut entries, &entry(3, thought("é")));
+    join(&mut entries, &entry(4, thought("b")));
+    join(&mut entries, &entry(5, said("c")));
+    assert_eq!(entries, [entry(1, said("a")), entry(4, thought("éb")), entry(5, said("c"))]);
+    assert_eq!(rest(entries[1].clone(), 3).what, thought("b"));
   }
 
   #[test]
