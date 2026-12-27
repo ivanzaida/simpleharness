@@ -14,7 +14,7 @@ impl Seat {
     let model = order.model.as_deref();
     let same = model.is_none() || model == self.model.as_deref();
     let mut effort = order.effort.clone();
-    if order.helper.is_some() && same && effort.is_none() {
+    if (order.helper.is_some() || order.account.is_some()) && same && effort.is_none() {
       effort.clone_from(&self.effort);
     }
     let validate = model.is_some()
@@ -41,7 +41,7 @@ impl Seat {
     if let Some(find) = from_list {
       self.model = find(&choices.models).map(|own| own.id.clone());
     }
-    if validate {
+    if validate && (model.is_some() || self.model.is_some() || effort.is_some()) {
       choices.select(self, &order.agent, model, effort.as_deref())?;
     }
     Ok(())

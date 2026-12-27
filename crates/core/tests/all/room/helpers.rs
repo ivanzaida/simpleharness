@@ -245,6 +245,23 @@ async fn second_codex(office: &Office) -> String {
 }
 
 #[tokio::test]
+async fn delegate_takes_account_names_only_from_the_call() {
+  let role = "---\ndescription: Review.\naccount: Work\n---\nYou review.";
+  let office = Office::new(&[("app/.claude/agents/reviewer.md", role)]).await;
+  let other = second_codex(&office).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, says("h", "Good."));
+  office.cast.plays(
+    CLAUDE,
+    hands_out(vec![gives("Codex", "review", json!({"role":"reviewer"}))]),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, CODEX).len(), 1);
+  assert!(given_to(&office, &other).is_empty());
+}
+
+#[tokio::test]
 async fn delegate_checks_the_named_account_before_starting_and_keeps_it_after_reopening() {
   let office = Office::new(&[("app/a.txt", "one")]).await;
   let other = second_codex(&office).await;
@@ -654,10 +671,14 @@ async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
     model: None,
     effort: None,
   };
+  office.change(Change::AddAccount(local.clone())).await;
   let id = office
     .parts
     .settings
-    .change(Change::AddAccount(local))
+    .change(Change::AddAccount(NewAccount {
+      name: "Studio".into(),
+      ..local
+    }))
     .await
     .unwrap()
     .unwrap();
@@ -666,19 +687,21 @@ async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
   let order = gives(
     "Local",
     "review",
-    json!({"model":"My/Name", "effort":"custom", "background":true}),
+    json!({"account":"Studio", "model":"My/Name", "effort":"custom", "background":true}),
   );
   office.cast.plays(CLAUDE, hands_out(vec![order]));
   office.cast.plays(CLAUDE, says("c", "Done."));
   say(&room, "Review.", CLAUDE).await;
   screen.done().await;
   let told = of_helpers(&screen.done().await);
+  assert_eq!(told[0].by.account, id);
+  assert_eq!(told[0].account_name.as_deref(), Some("Studio"));
   assert_eq!(told[0].by.model.as_deref(), Some("My/Name"));
   assert_eq!(told[0].by.effort.as_deref(), Some("custom"));
   assert!(
     given_to(&office, CLAUDE)[1]
       .prompt
-      .contains("model `My/Name`, effort `custom`")
+      .contains("account `Studio`, model `My/Name`, effort `custom`")
   );
 }
 
@@ -1735,7 +1758,8 @@ async fn with_repository(files: &[(&str, &str)]) -> Office {
 async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
   let office = with_repository(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
-  office.cast.lists(CODEX, vec![model("astra", "Astra", &["high"])]);
+  let work = second_codex(&office).await;
+  office.cast.lists(&work, vec![model("astra", "Astra", &["high"])]);
   for text in ["first", "second"] {
     let builds = async move |stage: Stage| {
       assert_eq!(stage.turn.model.as_deref(), Some("astra"));
@@ -1755,7 +1779,7 @@ async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
       );
       stage.step(Step::Text(format!("It is {text}."))).await;
     };
-    office.cast.plays(CODEX, scene(builds));
+    office.cast.plays(&work, scene(builds));
   }
   let project = office.path("app");
   let gives_it = async move |stage: Stage| {
@@ -1763,7 +1787,7 @@ async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
       gives(
         "Codex",
         "winter",
-        json!({"worktree": true, "model":"astra", "effort":"high"}),
+        json!({"worktree": true, "account":"Work", "model":"astra", "effort":"high"}),
       )
     };
     let both = join(stage.uses("delegate", order()), stage.uses("delegate", order())).await;

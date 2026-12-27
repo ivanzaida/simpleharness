@@ -91,7 +91,7 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
-- A helper does what the first word of its task says. After a stop, its limit or a fault it can go on, by itself or with its agent. The project has
+- A helper does what the first word of its task says. After a stop or a fault it can go on, by itself or with its agent. While an account is at its limit, use a second account or wait for the limit to pass. The project has
   the role `reviewer`, in whose file something is not followed, and one that is broken.
 - A skill that is picked with `/` is repeated as the agent is told it. The project has `release`, `harbour-times`, `status`, `deploy:site` and one
   that is broken, and you have `commit`, `greet` and a `plan` of your own. Behind `/plan` a word of this list does what it does otherwise, but only
