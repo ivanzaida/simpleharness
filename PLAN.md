@@ -353,7 +353,8 @@ name, both in the crate `ui`. The crate `handbook` shows them in a window of its
 
 The app icon is drawn once for each size that Windows shows, on its own pixels, because a large one scaled down gets blurred.
 The pictures in `designs/icon` are exported from the frame `Logo` on `Foundations` at a scale of 1, those up to 96 from its dark row.
-They are never changed by hand.
+They are never changed by hand. `mac/1024.png` is the App Icon 256 of that frame at 824 pixels, in the middle of 1024 as Apple has it,
+and the other sizes of a Mac are made from it.
 
 What the screens share:
 
@@ -971,7 +972,7 @@ with agents that only practise. Claude Code and Codex have each read a file, cha
 
 **Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
 in to Claude Code; the PATH of your shell for an app that was opened from the Dock; names of files; Cmd in place of Ctrl, also in the words on the screen; the
-system's three lights at the left of the title bar.
+system's three lights at the left of the title bar; an app of its own, `simpleharness.app`, signed by its developer.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
 the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
@@ -1002,10 +1003,11 @@ comparing files; clipboard, files dragged into the window, input of other script
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
 | The browser in the side pane | `lurq_browser` has WebKit there in place of Edge; the tests `browser::real` run on Windows only until then |
 | Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
-| Installing and updating | an app bundle, signed and checked by Apple |
+| Installing and updating | the app bundle is there and is signed. For other people Apple has to check it, and the licences of what only a Mac takes have to be listed |
 
 **To be decided then:** whether the app stays when its last window closes; which chips and
-versions of macOS. Very likely a developer account is needed from the start, for the system remembers permissions by an app's signature.
+versions of macOS. Until then it is built for the chip of the Mac that builds it, and for macOS 14.4 and later. The system remembers
+permissions by the app's signature and its name `dev.lurq.simpleharness`, so neither changes.
 
 ## Needed from you
 

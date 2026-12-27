@@ -70,6 +70,8 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
+| `python3 scripts/mac_app.py` | on a Mac: builds a release, puts it together as `target/release/simpleharness.app` and signs it |
+| `python3 scripts/mac_app.py install` | for a person, never for an agent: does the same and installs or updates the app in `/Applications` |
 | `.\scripts\install.ps1 -Folder D:\apps` | for a person, never for an agent: builds a release into `target/release` and installs or updates the app in `D:\apps\simpleharness` |
 
 On a Mac the command is `python3`, and `notice` and `prove computer` are not there yet.
