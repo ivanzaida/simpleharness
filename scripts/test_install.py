@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,6 +23,7 @@ catch { Write-Output $_.Exception.Message; exit 1 }
 """
 
 
+@unittest.skipUnless(sys.platform == "win32", "the installer of Windows")
 class Install(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(dir=ROOT)

@@ -5,17 +5,11 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ("app/src/chat/transcript/lines.rs", &["bottom", "lines"]),
   (
     "app/src/frame/shortcuts.rs",
-    &[
-      "Ctrl+N",
-      "Ctrl+K",
-      "Ctrl+,",
-      "Alt+Left",
-      "Alt+Right",
-      "BrowserBack",
-      "BrowserForward",
-      "F6",
-    ],
+    &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],
   ),
+  ("app/src/address/mac.rs", &["C"]),
+  ("app/src/first_thread.rs", &["C"]),
+  ("app/src/outside/mac.rs", &["C"]),
   (
     "app/src/settings/agents/install.rs",
     &[
@@ -23,6 +17,8 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "OpenAI",
       "irm https://claude.ai/install.ps1 | iex",
       "irm https://chatgpt.com/codex/install.ps1 | iex",
+      "curl -fsSL https://claude.ai/install.sh | bash",
+      "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
       "claude update",
       "codex update",
     ],
@@ -46,9 +42,12 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   (
     "app/src/side/browser.rs",
-    &["Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
+    &["Ctrl+Enter", "Ctrl+V", "Ctrl+Shift+V", "Shift+Insert", "Ctrl+X"],
   ),
-  ("app/src/start.rs", &["simpleharness (practice)"]),
+  (
+    "app/src/start.rs",
+    &["simpleharness (practice)", "Library/Application Support"],
+  ),
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
     "app/src/story/steps/words.rs",
@@ -56,6 +55,16 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   ("app/src/web/rules.rs", &["yours"]),
   ("app/src/web/system.rs", &["Tab"]),
+  (
+    "app/src/web/system/engine/mac.rs",
+    &[
+      "C",
+      "it did not load",
+      "NSAppearanceNameDarkAqua",
+      "NSAppearanceNameAqua",
+      "Err{number}",
+    ],
+  ),
   (
     "app/src/web/system/installed.rs",
     &[
@@ -65,6 +74,7 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
   ),
   ("ui/src/browser/asks.rs", &["No", "Yes", "Text", "SignIn"]),
   ("ui/src/browser/opened/picker.rs", &["{day}T{}", "{year:04}-W{week:02}"]),
+  ("ui/src/clock.rs", &["C"]),
   ("ui/src/code/lines.rs", &["folded {}", "note {number}"]),
   (
     "ui/src/i18n.rs",
@@ -82,6 +92,12 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
       "Space",
       "Comma",
       "Period",
+      "Ctrl+[",
+      "Ctrl+]",
+      "Alt+Left",
+      "Alt+Right",
+      "BracketLeft",
+      "BracketRight",
       "Arrow{last}",
       "Digit",
       "Key",

@@ -3,14 +3,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lurq::app::events::{HistoryEvent, NavigationCommand, NavigationSource};
 use lurq::components::Column;
-use simpleharness_ui::keys::Listening;
+use simpleharness_ui::keys::{BACK, FORWARD, Listening};
 
 use crate::desk::Desk;
 use crate::place::{Dialog, Page, Pane, Place};
 
-pub const NEW_CHAT: &str = "Ctrl+N";
-pub const SEARCH: &str = "Ctrl+K";
-const STEPS: [&str; 4] = ["Alt+Left", "Alt+Right", "BrowserBack", "BrowserForward"];
+const STEPS: [&str; 4] = [BACK, FORWARD, "BrowserBack", "BrowserForward"];
 
 pub struct Shortcuts {
   is_for_the_page: Arc<AtomicBool>,
@@ -31,8 +29,8 @@ impl Shortcuts {
     };
     let is_for_the_page = Arc::new(AtomicBool::new(false));
     let mut listening = vec![
-      on(NEW_CHAT, true, Desk::new_chat),
-      on(SEARCH, true, search),
+      on("Ctrl+N", true, Desk::new_chat),
+      on("Ctrl+K", true, search),
       on("Ctrl+,", false, |desk| {
         // Whoever is there already stays on the page that they look at.
         if !matches!(desk.places.now().get_untracked(), Place::Settings(_)) {

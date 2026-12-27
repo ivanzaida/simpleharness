@@ -1,5 +1,8 @@
 use std::collections::VecDeque;
-use std::fs::{self, File};
+use std::fs;
+#[cfg(windows)]
+use std::fs::File;
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -515,6 +518,8 @@ async fn delegate_says_what_a_helper_without_words_has_done() {
   );
 }
 
+/// macOS lets nobody keep a file from whoever has it open.
+#[cfg(windows)]
 #[tokio::test]
 async fn delegate_says_nothing_of_a_command_that_never_began() {
   let (sender, path) = oneshot::channel::<PathBuf>();

@@ -14,6 +14,7 @@ use tokio_util::task::TaskTracker;
 use url::Url;
 
 use crate::process::{Launch, Running};
+use crate::tools::replacement::{is_held, open_alone};
 
 mod clock;
 mod context;
@@ -346,9 +347,8 @@ async fn start(
     // Windows sets it for some programs. Edge then starts itself a second time without it, and that one has no pipes.
     .hide_env("__COMPAT_LAYER")
     .memory_of_each(MEMORY_OF_EACH)
-    .args(theirs.arguments())
     .args(arguments(profile, nowhere.port()));
-  let running = theirs.lend(|| launch.start()).map_err(|error| fault(&error))?;
+  let running = theirs.start(launch).map_err(|error| fault(&error))?;
   let mut running = running.map_err(|error| fault(&error))?;
   let devtools = Devtools::on(ours.to, ours.from);
 
@@ -418,6 +418,8 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
     "--disable-features=msSmartScreenProtection,MediaRouter,msEdgeEnclavePrefsBasic",
     // Otherwise Windows gets a list for the taskbar for each new profile, and keeps it for good.
     "--test-type=webdriver",
+    // On a Mac it would ask the person for the key to the passwords that they have saved.
+    "--use-mock-keychain",
     // Started by an administrator it would start itself again without those rights, and outside of our reach.
     "--do-not-de-elevate",
   ];
@@ -428,6 +430,20 @@ fn arguments(profile: &Path, nowhere: u16) -> Vec<String> {
   arguments
 }
 
+#[cfg(target_os = "macos")]
+fn installed() -> Option<PathBuf> {
+  const PROGRAMS: [&str; 2] = [
+    "Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ];
+  let folders = [Some(PathBuf::from("/")), std::env::home_dir()];
+  let mut places = PROGRAMS
+    .iter()
+    .flat_map(|program| folders.iter().flatten().map(move |folder| folder.join(program)));
+  places.find(|program| program.is_file())
+}
+
+#[cfg(windows)]
 fn installed() -> Option<PathBuf> {
   const PLACES: [(&str, &str); 6] = [
     ("ProgramFiles(x86)", r"Microsoft\Edge\Application\msedge.exe"),
@@ -458,7 +474,7 @@ impl Profile {
     let path = folder.path().to_owned();
     fs::create_dir(path.join(TEMP))?;
     Ok(Self {
-      held: File::create(path.join("held"))?,
+      held: hold(&path)?,
       _folder: folder,
       path,
     })
@@ -492,13 +508,23 @@ impl Profile {
   }
 }
 
+fn hold(profile: &Path) -> io::Result<File> {
+  open_alone(
+    &profile.join("held"),
+    File::options().write(true).create(true).truncate(false),
+  )
+}
+
 fn remove_left_over(place: &Path) {
   let Ok(entries) = fs::read_dir(place) else { return };
   for entry in entries.flatten() {
     let name = entry.file_name();
     let old = || entry.metadata().and_then(|found| found.modified()).ok()?.elapsed().ok();
     if name.to_string_lossy().starts_with(PROFILE) && old().is_some_and(|old| old > LEFT_OVER) {
-      // Windows moves no folder in which a file is open, so this only takes one that nobody uses.
+      // Windows moves no folder in which a file is open, but a Mac does.
+      if hold(&entry.path()).is_err_and(|error| is_held(&error)) {
+        continue;
+      }
       let aside = entry.path().with_extension("old");
       if fs::rename(entry.path(), &aside).is_ok() {
         let _ = fs::remove_dir_all(&aside);
@@ -515,6 +541,7 @@ mod tests {
   use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
   use super::*;
+  use crate::test_files::nobody_changes;
 
   #[test]
   fn web_browser_removes_only_profiles_that_nobody_uses() {
@@ -522,17 +549,11 @@ mod tests {
     let make = |name: &str, old: bool| {
       let folder = place.path().join(name);
       fs::create_dir(&folder).unwrap();
-      let file = File::create(folder.join("held")).unwrap();
+      let file = hold(&folder).unwrap();
       if old {
-        // Windows opens a folder only with this flag.
-        use std::os::windows::fs::OpenOptionsExt;
-        const BACKUP_SEMANTICS: u32 = 0x0200_0000;
-        let open = File::options()
-          .write(true)
-          .custom_flags(BACKUP_SEMANTICS)
-          .open(&folder)
+        open_folder(&folder)
+          .set_modified(SystemTime::now() - 2 * LEFT_OVER)
           .unwrap();
-        open.set_modified(SystemTime::now() - 2 * LEFT_OVER).unwrap();
       }
       file
     };
@@ -557,20 +578,28 @@ mod tests {
     drop(used);
   }
 
+  #[cfg(windows)]
+  fn open_folder(folder: &Path) -> File {
+    use std::os::windows::fs::OpenOptionsExt;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    let mut open = File::options();
+    open.write(true).custom_flags(BACKUP_SEMANTICS).open(folder).unwrap()
+  }
+
+  #[cfg(not(windows))]
+  fn open_folder(folder: &Path) -> File {
+    File::open(folder).unwrap()
+  }
+
   #[tokio::test]
   async fn web_browser_removes_its_folder_also_if_that_is_let_go_late() {
     const LATER_THAN_AT_THE_END: Duration = Duration::from_secs(5);
     let place = tempfile::tempdir().unwrap();
     let profile = || {
-      use std::os::windows::fs::OpenOptionsExt;
       let profile = Profile::new(place.path()).unwrap();
-      let alone = File::options()
-        .write(true)
-        .create_new(true)
-        .share_mode(0)
-        .open(profile.path.join("cookies"))
-        .unwrap();
-      (profile.path.clone(), profile, alone)
+      let cookies = profile.path.join("cookies");
+      fs::write(&cookies, "").unwrap();
+      (profile.path.clone(), profile, nobody_changes(&cookies))
     };
     let (its_path, late, let_go_late) = profile();
     let runs = CancellationToken::new();

@@ -1,6 +1,6 @@
 """python scripts/stacks.py <process number>
 
-It needs no debugger: Windows' own `dbghelp` reads the names from the `.pdb` beside the program.
+It needs no debugger: Windows' own `dbghelp` reads the names from the `.pdb` beside the program, and macOS has `sample`.
 """
 
 import ctypes
@@ -9,10 +9,13 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
+import stacks_on_mac
+from names import plain
+
 # Threads that wait for work: in a program that is stuck, all others are of interest.
-IDLE = re.compile(r"NtWaitForWorkViaWorkerFactory|run_tests_console|images::decoded::worker|park::Inner::park|blocking::pool::Inner::run|tokio::runtime::.*::park")
+IDLE = re.compile(r"NtWaitForWorkViaWorkerFactory|__workq_kernreturn|run_tests_console|images::decoded::worker|park::Inner::park|blocking::pool::Inner::run|tokio::runtime::.*::park")
 # What the language puts between the functions that somebody has written.
-DULL = re.compile(r"^(core::ops::function|std::panick|std::panic|core::panic|alloc::boxed|std::sys::|std::rt|__rust|Rtl|BaseThread|std::thread::lifecycle|tokio::runtime::task)|catch_unwind|AssertUnwindSafe|short_backtrace|spawn_unchecked")
+DULL = re.compile(r"^(core::ops::function|std::panick|std::panic|core::panic|alloc::boxed|std::sys::|std::rt|__rust|Rtl|BaseThread|std::thread::lifecycle|tokio::runtime::task|_R[A-Z]|_pthread_start|thread_start)|catch_unwind|AssertUnwindSafe|short_backtrace|spawn_unchecked")
 MOST_FRAMES = 30
 
 
@@ -65,23 +68,9 @@ class Entry(ctypes.Structure):  # THREADENTRY32
     _fields_ = [(name, wintypes.DWORD) for name in ("size_of_this", "usage", "thread", "process", "priority", "delta", "flags")]
 
 
-def plain(name):
-    """`_ZN4lurq2ui5input9InputView7padding17h0123456789abcdefE` as `lurq::ui::input::InputView::padding`."""
-    found = re.match(r"_?ZN(.*)E$", name)
-    if not found:
-        return name
-    rest, parts = found[1], []
-    while number := re.match(r"\d+", rest):
-        ends = number.end() + int(number[0])
-        parts.append(rest[number.end() : ends])
-        rest = rest[ends:]
-    name = "::".join(part for part in parts if not re.fullmatch(r"h[0-9a-f]{16}", part)).replace("..", "::")
-    for mark, sign in {"LT": "<", "GT": ">", "RF": "&", "LP": "(", "RP": ")", "C": ",", "BP": "*"}.items():
-        name = name.replace(f"${mark}$", sign)
-    return re.sub(r"\$u([0-9a-f]+)\$", lambda code: chr(int(code[1], 16)), name)
-
-
 def below(number):
+    if sys.platform == "darwin":
+        return stacks_on_mac.below(number)
     kernel = ctypes.WinDLL("kernel32")
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     listed, entry = wintypes.HANDLE(kernel.CreateToolhelp32Snapshot(2, 0)), Program(size_of_this=ctypes.sizeof(Program))
@@ -96,7 +85,20 @@ def below(number):
     return found[1:]
 
 
+def telling(number, stand):
+    """Nothing for a thread that only waits for work."""
+    if any(IDLE.search(frame) for frame in stand):
+        return []
+    left = [frame for frame in stand if not DULL.search(frame)]
+    cut = [f"... {len(left) - MOST_FRAMES} more"] if len(left) > MOST_FRAMES else []
+    return ["\n".join([f"Thread {number}:", *(f"  {frame}" for frame in left[:MOST_FRAMES] + cut)])]
+
+
 def stacks(number):
+    if sys.platform == "darwin":
+        for thread, stand in stacks_on_mac.threads(number):
+            yield from telling(thread, stand)
+        return
     kernel, helper = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.WinDLL("dbghelp", use_last_error=True)
     handle, pointer, wide = wintypes.HANDLE, ctypes.c_void_p, ctypes.c_uint64
     for call in (kernel.OpenProcess, kernel.OpenThread, kernel.CreateToolhelp32Snapshot):
@@ -147,10 +149,7 @@ def stacks(number):
             finally:
                 kernel.ResumeThread(thread)
                 kernel.CloseHandle(thread)
-            if not any(IDLE.search(frame) for frame in stand):
-                telling = [frame for frame in stand if not DULL.search(frame)]
-                cut = [f"... {len(telling) - MOST_FRAMES} more"] if len(telling) > MOST_FRAMES else []
-                yield "\n".join([f"Thread {entry.thread}:", *(f"  {frame}" for frame in telling[:MOST_FRAMES] + cut)])
+            yield from telling(entry.thread, stand)
         more = kernel.Thread32Next(listed, ctypes.byref(entry))
     helper.SymCleanup(process)
     kernel.CloseHandle(process)

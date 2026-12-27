@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::FolderKind;
@@ -78,7 +76,10 @@ impl World {
       Change::Trust { project, folder } => {
         let folder = self.folder(&folder)?.path;
         let project = self.project(&project)?;
-        if Path::new(&folder).starts_with(&project.folder) {
+        if folder
+          .strip_prefix(&project.folder)
+          .is_some_and(|rest| rest.starts_with('\\'))
+        {
           return refused(&format!(
             "`{folder}` is in the project already, so agents can use it anyway."
           ));

@@ -37,6 +37,7 @@ use super::screen::{Opened, Screen, is_a_sentence, say, soon, with};
 use super::{means, project, waits_for, writes};
 use crate::sign_in::{World, browse};
 use crate::support::model::{Model, Say, serve};
+use crate::support::program::{here, install};
 
 pub struct Near {
   pub work: Arc<Work>,
@@ -266,7 +267,11 @@ impl Agents for ClaudeCodeIn {
 fn runner_tells_a_list_of_claude_code_from_the_documented_models() {
   let program = tempfile::tempdir().unwrap();
   let says = |output: &str| std::fs::write(program.path().join("output"), output).unwrap();
-  std::fs::write(program.path().join("claude.cmd"), "@type \"%~dp0output\"\r\n").unwrap();
+  install(
+    program.path(),
+    "claude",
+    here("@type \"%~dp0output\"\r\n", "cat \"$here/output\"\n"),
+  );
   near(Arc::new(ClaudeCodeIn(program.path().into())), async |near| {
     let screen = Screen::following(near).await;
     let models = || screen.ask(Ask::Models("a".into()));

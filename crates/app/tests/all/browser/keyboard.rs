@@ -7,6 +7,7 @@ use simpleharness::web::{Missing, Page};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Choice, Command, Fault, Opens, Picker, Picks, Question, Wish};
+use simpleharness_ui::keys::BACK;
 
 use super::{OFFICE, TIMES, addresses, answers, beside, screen_on, stage, types, waits_for_approval};
 use crate::support::scene::{CSV, FERRY_TIMES, HEIC, PHOTO_SORTER};
@@ -637,7 +638,7 @@ fn browser_keyboard_allows_no_approval_from_the_pane() {
   });
   screen.settle();
   assert_eq!(screen.focus().as_deref(), Some("browser-asks-answer"));
-  for key in ["Ctrl+Enter", "Ctrl+K", "Ctrl+,", "Alt+Left"] {
+  for key in ["Ctrl+Enter", "Ctrl+K", "Ctrl+,", BACK] {
     screen.key(key);
     screen.settle();
   }

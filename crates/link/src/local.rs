@@ -2,8 +2,11 @@
 //! from then on the next runner can start.
 
 pub mod door;
+#[cfg(windows)]
 mod person;
+#[cfg_attr(target_os = "macos", path = "local/mac/pipe.rs")]
 mod pipe;
+#[cfg_attr(target_os = "macos", path = "local/mac/start.rs")]
 mod start;
 
 use std::ffi::OsString;
@@ -13,7 +16,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 use tokio_util::sync::CancellationToken;
@@ -22,15 +24,24 @@ use crate::runner::{Runner, RunnerError, Talk, Way};
 use crate::serve::{self, Host, Parting, Service, confirm_end};
 use crate::told;
 use crate::told::Told;
-pub use pipe::{Pipe, PipeError, address};
-use pipe::{Reached, reach};
+use pipe::{Came, Reached, cut, reach};
+pub use pipe::{Pipe, address};
 use start::{Started, start};
 
 const PATIENCE: Duration = Duration::from_secs(30);
-/// Windows does not tell when a pipe appears or goes.
+/// The system does not tell when a pipe appears or goes.
 const PAUSE: Duration = Duration::from_millis(20);
 /// A program ends without an error when another one was quicker, and that one can have ended too by the time we look.
 const STARTS: usize = 3;
+
+#[derive(Debug, thiserror::Error)]
+pub enum PipeError {
+  /// The program then has to end with code 0: the window takes any other for a fault.
+  #[error("another runner already works for {}", folder.display())]
+  Taken { folder: PathBuf },
+  #[error("no window can reach the runner for {}: {source}", folder.display())]
+  Failed { folder: PathBuf, source: io::Error },
+}
 
 pub struct Local {
   program: PathBuf,
@@ -110,7 +121,10 @@ impl Local {
 
 impl Runner for Local {
   fn name(&self) -> &str {
-    "This PC"
+    match cfg!(target_os = "macos") {
+      true => "This Mac",
+      false => "This PC",
+    }
   }
 
   fn reach(&self) -> BoxFuture<'_, Result<Way, RunnerError>> {
@@ -196,11 +210,7 @@ pub async fn refuse<T: Talk>(pipe: &mut Pipe, why: &Told) {
 }
 
 /// Gives the connection back only if its window waits to hear that the runner ends.
-async fn converse<S: Service>(
-  host: Arc<Host<S>>,
-  window: NamedPipeServer,
-  over: CancellationToken,
-) -> Option<NamedPipeServer> {
+async fn converse<S: Service>(host: Arc<Host<S>>, window: Came, over: CancellationToken) -> Option<Came> {
   let (mut incoming, mut outgoing) = tokio::io::split(window);
   let parting = tokio::select! {
     parting = host.converse(&mut incoming, &mut outgoing) => parting,
@@ -210,12 +220,11 @@ async fn converse<S: Service>(
   if let Parting::End = parting {
     return Some(window);
   }
-  // Closing alone would leave a window connected that does not read: a write that it has not taken holds the pipe open.
-  let _ = window.disconnect();
+  cut(window);
   None
 }
 
-fn fault(error: JoinError) -> Option<NamedPipeServer> {
+fn fault(error: JoinError) -> Option<Came> {
   tracing::error!(%error, "a fault has cut off a window");
   None
 }

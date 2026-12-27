@@ -1,7 +1,15 @@
 use jiff::{Timestamp, ZonedDateTime};
 use tokio::sync::watch;
 
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(windows)]
 pub mod windows;
+
+#[cfg(target_os = "macos")]
+pub use mac::MacClock as SystemClock;
+#[cfg(windows)]
+pub use windows::WindowsClock as SystemClock;
 
 /// Whoever waits for a time of day asks here and not a timer of the runtime: that one stands still while the computer sleeps, and
 /// knows nothing of a clock that is set.

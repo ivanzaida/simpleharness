@@ -1,5 +1,8 @@
 use std::fs::File;
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
+#[cfg(windows)]
 use std::os::windows::fs::FileExt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -62,6 +65,20 @@ impl Part {
   }
 }
 
+fn write_at(file: &File, bytes: &[u8], place: u64) -> io::Result<usize> {
+  #[cfg(windows)]
+  return file.seek_write(bytes, place);
+  #[cfg(unix)]
+  file.write_at(bytes, place)
+}
+
+fn read_at(file: &File, bytes: &mut [u8], place: u64) -> io::Result<usize> {
+  #[cfg(windows)]
+  return file.seek_read(bytes, place);
+  #[cfg(unix)]
+  file.read_at(bytes, place)
+}
+
 impl Output {
   pub fn new() -> io::Result<Self> {
     Self::with_room(BEGINNING, RECENT)
@@ -103,7 +120,7 @@ impl Output {
     while !bytes.is_empty() && !progress.broken {
       let (place, room) = self.place(progress.printed);
       let part = &bytes[..room.min(bytes.len() as u64) as usize];
-      match file.seek_write(part, place) {
+      match write_at(&file, part, place) {
         Ok(written @ 1..) => {
           progress.printed += written as u64;
           bytes = &bytes[written..];
@@ -144,7 +161,7 @@ impl Output {
     while done < bytes.len() {
       let (place, room) = self.place(from + done as u64);
       let part = room.min((bytes.len() - done) as u64) as usize;
-      match file.seek_read(&mut bytes[done..done + part], place)? {
+      match read_at(&file, &mut bytes[done..done + part], place)? {
         0 => return Err(io::ErrorKind::UnexpectedEof.into()),
         read => done += read,
       }

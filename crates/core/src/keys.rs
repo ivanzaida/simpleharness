@@ -2,7 +2,15 @@ use std::io;
 
 use crate::secret::Secret;
 
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(windows)]
 pub mod windows;
+
+#[cfg(target_os = "macos")]
+pub use mac::MacKeys as SystemKeys;
+#[cfg(windows)]
+pub use windows::WindowsKeys as SystemKeys;
 
 /// Each of these blocks for a moment.
 pub trait Keys: Send + Sync + 'static {

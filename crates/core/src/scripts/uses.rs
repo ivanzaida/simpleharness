@@ -506,7 +506,7 @@ impl Uses {
 
 /// A path that does not count from the project is whole, and only a pattern for every file takes it in.
 fn takes_in(patterns: &[Pattern], path: &str) -> bool {
-  let is_whole = path.contains([':', '\\']);
+  let is_whole = path.starts_with('/') || path.contains([':', '\\']);
   let mut patterns = patterns.iter();
   patterns.any(|pattern| pattern.is_every() || !is_whole && pattern.takes_in(path))
 }
@@ -629,10 +629,16 @@ mod tests {
     let uses = uses(&["docs/**"], &["CHANGELOG.md"], &[]);
     assert!(uses.may_read("docs/a.md") && !uses.may_change("docs/a.md"));
     assert!(uses.may_change("CHANGELOG.md") && !uses.may_read("CHANGELOG.md"));
-    let trusted = r"C:\code\shared\docs\a.md";
-    assert!(!uses.may_read(trusted));
     let every = self::uses(&["**"], &[], &[]);
-    assert!(every.may_read(trusted) && !every.may_change(trusted));
+    let anywhere = self::uses(&["**/a.md", "**/docs/**", "*/shared/docs/*"], &[], &[]);
+    for trusted in [
+      r"C:\code\shared\docs\a.md",
+      "/code/shared/docs/a.md",
+      "/shared/docs/a.md",
+    ] {
+      assert!(!uses.may_read(trusted) && !anywhere.may_read(trusted), "{trusted}");
+      assert!(every.may_read(trusted) && !every.may_change(trusted), "{trusted}");
+    }
     assert!(!Uses::default().may_read("docs/a.md"));
   }
 

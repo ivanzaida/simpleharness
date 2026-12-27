@@ -1,7 +1,8 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Read;
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+#[cfg(windows)]
 use std::path::Path;
+#[cfg(windows)]
 use std::process::Command;
 
 use futures_util::future::join_all;
@@ -9,6 +10,7 @@ use serde_json::json;
 use simpleharness_core::tools::Toolbox;
 use simpleharness_core::tools::log::{Change, hash};
 
+use crate::support::files::nobody_changes;
 use crate::support::project::{Project, call, edit, refused, succeeds};
 
 #[tokio::test]
@@ -141,9 +143,12 @@ async fn edit_does_not_write_what_it_may_not() {
   let answer = project.edit("a.txt", "one", "1").await;
   set_readonly(false);
   refused(answer, "`a.txt` cannot be written");
-  // S-1-1-0 is "Everyone".
-  icacls(&project.path("a.txt"), &["/deny", "*S-1-1-0:(WD)"]);
-  refused(project.edit("a.txt", "one", "1").await, "`a.txt` cannot be written");
+  #[cfg(windows)]
+  {
+    // S-1-1-0 is "Everyone".
+    icacls(&project.path("a.txt"), &["/deny", "*S-1-1-0:(WD)"]);
+    refused(project.edit("a.txt", "one", "1").await, "`a.txt` cannot be written");
+  }
   assert_eq!(project.on_disk("a.txt"), "one");
 
   succeeds(project.read("spaces.txt").await);
@@ -169,11 +174,7 @@ async fn edit_replaces_the_file_in_one_move() {
   assert_eq!(contents, "one\ntwo\n");
   assert_eq!(project.on_disk("a.txt"), "1\ntwo\n");
 
-  let held = OpenOptions::new()
-    .read(true)
-    .share_mode(1)
-    .open(project.path("a.txt"))
-    .unwrap();
+  let held = nobody_changes(&project.path("a.txt"));
   refused(project.edit("a.txt", "two", "2").await, "Nothing was changed");
   drop(held);
   assert_eq!(project.on_disk("a.txt"), "1\ntwo\n");
@@ -206,6 +207,7 @@ async fn edit_waits_for_the_edit_before_it() {
   assert_eq!(changes[39].after, Some(hash(after.as_bytes())));
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn edit_keeps_rights_attributes_and_streams() {
   const HIDDEN: u32 = 2;
@@ -232,7 +234,10 @@ async fn edit_keeps_rights_attributes_and_streams() {
     project.change(path, "one", "1").await;
     assert_eq!(project.on_disk(path), "1");
     assert_eq!(rights(&project, &file), before);
-    assert_ne!(fs::metadata(&file).unwrap().file_attributes() & HIDDEN, 0);
+    assert_ne!(
+      std::os::windows::fs::MetadataExt::file_attributes(&fs::metadata(&file).unwrap()) & HIDDEN,
+      0
+    );
     assert_eq!(project.on_disk(&format!("{path}:Zone.Identifier")), "ZoneId=3");
   }
   let own = [
@@ -246,11 +251,13 @@ async fn edit_keeps_rights_attributes_and_streams() {
   }
 }
 
+#[cfg(windows)]
 fn icacls(file: &Path, arguments: &[&str]) {
   let done = Command::new("icacls").arg(file).args(arguments).output().unwrap();
   assert!(done.status.success(), "{done:?}");
 }
 
+#[cfg(windows)]
 fn rights(project: &Project, file: &Path) -> String {
   let saved = project.folder.path().join("rights");
   icacls(file, &["/save", saved.to_str().unwrap()]);

@@ -1,10 +1,7 @@
-use std::ffi::c_void;
-use std::fs::{self, OpenOptions};
-use std::os::windows::fs::{OpenOptionsExt, symlink_dir, symlink_file};
-use std::os::windows::io::AsRawHandle;
+use std::fs;
 use std::path::Path;
+#[cfg(windows)]
 use std::process::Command;
-use std::ptr;
 
 use serde_json::{Value, json};
 use simpleharness_core::tools::approval::Mode;
@@ -13,7 +10,8 @@ use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::told;
 
 use crate::approval::Chat;
-use crate::support::project::{Project, junction, refused, succeeds};
+use crate::support::files::{junction, link_to_file, link_to_folder, native};
+use crate::support::project::{Project, refused, succeeds};
 
 const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
@@ -29,41 +27,47 @@ async fn path_out_of_the_workspace_asks_in_every_spelling() {
   junction(&app.join("twice"), &app.join("nowhere"));
   fs::remove_dir(&gone).unwrap();
 
+  let [none, old, gone_file, gone] =
+    ["none.txt", "app-old/none.txt", "gone/none.txt", "gone"].map(|path| chat.path(path));
+  let no_drive = r"Q:\none\none.txt".to_owned();
   let (b, d, app) = (chat.path("other/b.txt"), chat.path("other-old/d.txt"), chat.path("app"));
-  let below = &b[2..];
-  let spellings = [
-    ("../other/b.txt", &b),
-    (r"..\other\b.txt", &b),
-    ("src/../../other/b.txt", &b),
-    ("none/../../other/b.txt", &b),
-    ("../OTHER/B.TXT", &b),
-    (b.as_str(), &b),
-    (&b.to_ascii_uppercase(), &b),
-    (&b.to_ascii_lowercase(), &b),
-    (&b.replace('\\', "/"), &b),
-    (below, &b),
-    (&format!(r"\\?\{b}"), &b),
-    (&format!(r"\\?\{app}\..\other\b.txt"), &b),
-    (&format!(r"\\?\{app}\src/../../other/b.txt"), &b),
-    (&format!("//?/{}", b.replace('\\', "/")), &b),
-    ("link/other/b.txt", &b),
-    ("LINK/other/b.txt", &b),
-    ("src/../link/other/b.txt", &b),
-    ("link/app/link/other/b.txt", &b),
-    ("../other-old/d.txt", &d),
-    (&format!("{app}/../other-old/d.txt"), &d),
-    ("../none.txt", &chat.path("none.txt")),
-    (&format!("{app}-old/none.txt"), &chat.path("app-old/none.txt")),
-    ("nowhere/none.txt", &chat.path("gone/none.txt")),
-    ("twice/none.txt", &chat.path("gone/none.txt")),
-    ("nowhere", &chat.path("gone")),
-    ("Q:/none/none.txt", &r"Q:\none\none.txt".to_owned()),
+  let mut spellings = vec![
+    ("../other/b.txt".to_owned(), &b),
+    ("src/../../other/b.txt".to_owned(), &b),
+    ("none/../../other/b.txt".to_owned(), &b),
+    ("../OTHER/B.TXT".to_owned(), &b),
+    (b.clone(), &b),
+    (b.to_ascii_uppercase(), &b),
+    (b.to_ascii_lowercase(), &b),
+    ("link/other/b.txt".to_owned(), &b),
+    ("LINK/other/b.txt".to_owned(), &b),
+    ("src/../link/other/b.txt".to_owned(), &b),
+    ("link/app/link/other/b.txt".to_owned(), &b),
+    ("../other-old/d.txt".to_owned(), &d),
+    (format!("{app}/../other-old/d.txt"), &d),
+    ("../none.txt".to_owned(), &none),
+    (format!("{app}-old/none.txt"), &old),
+    ("nowhere/none.txt".to_owned(), &gone_file),
+    ("twice/none.txt".to_owned(), &gone_file),
+    ("nowhere".to_owned(), &gone),
   ];
-  for (spelled, real) in spellings {
+  if cfg!(windows) {
+    spellings.extend([
+      (r"..\other\b.txt".to_owned(), &b),
+      (b.replace('\\', "/"), &b),
+      (b[2..].to_owned(), &b),
+      (format!(r"\\?\{b}"), &b),
+      (format!(r"\\?\{app}\..\other\b.txt"), &b),
+      (format!(r"\\?\{app}\src/../../other/b.txt"), &b),
+      (format!("//?/{}", b.replace('\\', "/")), &b),
+      ("Q:/none/none.txt".to_owned(), &no_drive),
+    ]);
+  }
+  for (spelled, real) in &spellings {
     let (asked, answer) = chat.call("read_file", json!({"path": spelled}), NO).await;
     refused(answer, "The user said no");
     let shown = Need::Read {
-      path: real.clone(),
+      path: (*real).clone(),
       outside: true,
       special: None,
     };
@@ -79,6 +83,8 @@ async fn path_out_of_the_workspace_asks_in_every_spelling() {
   assert_eq!(log[0].arguments["path"], "../other/b.txt");
 }
 
+/// What names none on macOS is in the tests of `path/mac.rs`.
+#[cfg(windows)]
 #[tokio::test]
 async fn path_that_names_no_file_is_refused_in_every_mode() {
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
@@ -312,6 +318,7 @@ async fn path_in_a_trusted_folder_is_like_one_in_the_project() {
 }
 
 /// Had anybody looked at the share, the answer would be another one.
+#[cfg(windows)]
 #[tokio::test]
 async fn path_through_a_link_to_a_network_share_is_refused_without_following_it() {
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
@@ -337,6 +344,7 @@ async fn path_through_a_link_to_a_network_share_is_refused_without_following_it(
   }
 }
 
+#[cfg(windows)]
 #[test]
 fn path_through_a_disk_that_is_a_folder_is_followed() {
   let project = Project::new();
@@ -359,7 +367,14 @@ fn path_through_a_disk_that_is_a_folder_is_followed() {
 }
 
 /// Windows' own `mklink /J` makes none to a share, and looks at its target.
+#[cfg(windows)]
 pub fn raw_junction(link: &str, target: &str) {
+  use std::ffi::c_void;
+  use std::fs::OpenOptions;
+  use std::os::windows::fs::OpenOptionsExt;
+  use std::os::windows::io::AsRawHandle;
+  use std::ptr;
+
   #[link(name = "kernel32")]
   unsafe extern "system" {
     fn DeviceIoControl(
@@ -443,8 +458,9 @@ async fn path_that_leads_too_deep_is_refused() {
   junction(&project.path("link"), &project.path(r"src\one\two"));
   let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   let root = workspace.find(".").unwrap().full;
-  // All but the drive and the root of it.
-  let left = 1000 - (root.components().count() - 2);
+  // All but the root, and on Windows its drive.
+  let above = if cfg!(windows) { 2 } else { 1 };
+  let left = 1000 - (root.components().count() - above);
   let down = |levels: usize| vec!["d"; levels].join("/");
   for path in [
     down(left),
@@ -479,9 +495,8 @@ async fn path_inside_the_workspace_is_the_same_file_in_every_spelling() {
   let full = full.to_str().unwrap();
   let app = project.path("");
   let app = app.to_str().unwrap().trim_end_matches(['\\', '/']);
-  let spellings = [
+  let mut spellings: Vec<_> = [
     "src/Main.rs",
-    r"src\Main.rs",
     "./src//Main.rs",
     "SRC/main.RS",
     "src/../src/Main.rs",
@@ -491,12 +506,19 @@ async fn path_inside_the_workspace_is_the_same_file_in_every_spelling() {
     "link/../src/main.rs",
     full,
     &full.to_ascii_uppercase(),
-    &full.replace('\\', "/"),
-    &full[2..],
-    &format!(r"\\?\{full}"),
-    &format!(r"\\?\{app}\link\..\src\MAIN.rs"),
-    &format!("//?/{}", full.replace('\\', "/")),
-  ];
+  ]
+  .map(str::to_owned)
+  .into();
+  if cfg!(windows) {
+    spellings.extend([
+      r"src\Main.rs".to_owned(),
+      full.replace('\\', "/"),
+      full[2..].to_owned(),
+      format!(r"\\?\{full}"),
+      format!(r"\\?\{app}\link\..\src\MAIN.rs"),
+      format!("//?/{}", full.replace('\\', "/")),
+    ]);
+  }
   succeeds(project.read(full).await);
   for (number, path) in spellings.iter().enumerate() {
     assert_eq!(succeeds(project.read(path).await), format!("1\t{number}\n"), "{path}");
@@ -516,7 +538,7 @@ async fn path_through_a_symbolic_link_is_followed() {
   let project = Project::with(&[("src/a.txt", "one\n")]);
   let secret = project.folder.path().join("secret.txt");
   fs::write(&secret, "secret\n").unwrap();
-  match symlink_file(&secret, project.path("secret.txt")) {
+  match link_to_file(&project.path("secret.txt"), &secret) {
     // ERROR_PRIVILEGE_NOT_HELD
     Err(error) if error.raw_os_error() == Some(1314) => {
       eprintln!("skipped: Windows does not let this account make symbolic links");
@@ -524,11 +546,9 @@ async fn path_through_a_symbolic_link_is_followed() {
     }
     made => made.unwrap(),
   }
-  symlink_dir(project.folder.path(), project.path("up")).unwrap();
-  symlink_file(project.folder.path().join("gone.txt"), project.path("gone.txt")).unwrap();
-  symlink_file("src/a.txt".replace('/', "\\"), project.path("inside.txt")).unwrap();
-  let share = secret.to_str().unwrap().replacen(":\\", "$\\", 1);
-  symlink_file(format!(r"\\localhost\{share}"), project.path("share.txt")).unwrap();
+  link_to_folder(&project.path("up"), project.folder.path()).unwrap();
+  link_to_file(&project.path("gone.txt"), &project.folder.path().join("gone.txt")).unwrap();
+  link_to_file(&project.path("inside.txt"), native("src/a.txt").as_ref()).unwrap();
   let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   let real = path::plain(&secret.canonicalize().unwrap());
   for path in ["secret.txt", "up/secret.txt"] {
@@ -538,7 +558,11 @@ async fn path_through_a_symbolic_link_is_followed() {
   assert!(workspace.find("up/none.txt").unwrap().outside);
   assert!(workspace.find("gone.txt").unwrap().outside);
   refused(project.read("gone.txt").await, "There is no file");
-  refused(project.read("share.txt").await, "is on a network share");
+  if cfg!(windows) {
+    let share = secret.to_str().unwrap().replacen(":\\", "$\\", 1);
+    link_to_file(&project.path("share.txt"), format!(r"\\localhost\{share}").as_ref()).unwrap();
+    refused(project.read("share.txt").await, "is on a network share");
+  }
 
   project.change("inside.txt", "one", "1").await;
   assert_eq!(project.on_disk("src/a.txt"), "1\n");
@@ -546,6 +570,7 @@ async fn path_through_a_symbolic_link_is_followed() {
   assert_eq!(project.changes()[0].path, "src/a.txt");
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn path_with_short_names_is_the_long_one() {
   let project = Project::new();

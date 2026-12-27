@@ -8,6 +8,7 @@ use tokio::runtime::Builder;
 use tokio::time::sleep;
 
 mod arguments;
+#[cfg_attr(not(windows), path = "computer/none.rs")]
 mod computer;
 mod delegate;
 mod fake;

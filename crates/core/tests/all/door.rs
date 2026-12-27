@@ -1,3 +1,5 @@
+use crate::support::files::native;
+use crate::support::program::{USUAL_SHELL, here};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::sync::Arc;
@@ -348,12 +350,14 @@ fn log_is_not_shared_with_others_that_write() {
   let path = folder.path().join("log.jsonl");
   let log = ToolLog::open(&path).unwrap();
   assert!(ToolLog::open(&path).is_err(), "two would write over each other");
-  assert!(fs::remove_file(&path).is_err());
+  assert!(!cfg!(windows) || fs::remove_file(&path).is_err());
   assert!(File::open(&path).is_ok());
   drop(log);
   assert!(ToolLog::open(&path).is_ok());
 }
 
+/// macOS lets nobody keep a file from whoever has it open.
+#[cfg(windows)]
 #[tokio::test]
 async fn log_that_cannot_be_written_stops_the_edit() {
   let project = Project::with(&[("a.txt", "one")]);
@@ -515,7 +519,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("apply_patch", json!({"patch": ""})),
     (
       "run_command",
-      json!({"command": "echo x", "shell": "powershell", "workdir": "none", "description": "x", "wake": "x"}),
+      json!({"command": "echo x", "shell": USUAL_SHELL, "workdir": "none", "description": "x", "wake": "x"}),
     ),
     ("task_output", json!({"task": 1, "wait_for": "end"})),
     ("send_to_task", json!({"task": 1, "text": "x"})),
@@ -625,8 +629,9 @@ async fn door_refuses_without_repeating_a_long_name() {
 #[tokio::test]
 async fn door_refuses_without_repeating_a_long_path_that_is_there() {
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
-  let deep = vec!["n".repeat(200); 15].join("/");
-  let folder = office.path("app").canonicalize().unwrap().join(deep.replace('/', "\\"));
+  // macOS takes no path of more than 1024 bytes.
+  let deep = vec!["n".repeat(200); if cfg!(windows) { 15 } else { 4 }].join("/");
+  let folder = office.path("app").canonicalize().unwrap().join(native(&deep));
   fs::create_dir_all(folder.join(".git")).unwrap();
   for (name, contents) in [
     ("a.txt", &b"one\n"[..]),
@@ -662,8 +667,8 @@ async fn door_refuses_without_repeating_a_long_path_that_is_there() {
       ("write_file", json!({"path": at("a.txt/b"), "content": "x"}), ""),
       (
         "write_file",
-        json!({"path": at("b."), "content": "x"}),
-        "ends with a dot",
+        json!({"path": at(here("b.", "a.txt/..namedfork/rsrc")), "content": "x"}),
+        here("ends with a dot", "a stream"),
       ),
       ("apply_patch", patch(format!("*** Add File: {}\n+x", at("a.txt"))), ""),
       (
@@ -700,6 +705,7 @@ async fn door_refuses_without_repeating_a_long_path_that_is_there() {
         json!({"command": "echo x", "workdir": at("a.txt")}),
         "There is no folder",
       ),
+      #[cfg(windows)]
       ("run_command", json!({"command": "echo x", "workdir": deep}), ""),
     ] {
       let answer = tools.call("tester", call(tool, arguments)).await;

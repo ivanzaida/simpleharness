@@ -1,7 +1,8 @@
+use crate::support::files::native;
+use crate::support::program::{USUAL_SHELL_SHOWN, here};
 use std::collections::BTreeMap;
 use std::fs;
 use std::mem;
-use std::os::windows::fs::symlink_file;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,8 +40,9 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
+use crate::support::files::{junction, link_to_file};
 use crate::support::no_chat;
-use crate::support::project::{call, edit, junction, refused, succeeds};
+use crate::support::project::{call, edit, refused, succeeds};
 
 const YES: Decision = Decision::Allow { offer: None };
 const NO: Decision = Decision::Deny { why: None };
@@ -82,8 +84,7 @@ impl Chat {
       fs::create_dir_all(path.parent().unwrap()).unwrap();
       fs::write(path, contents).unwrap();
     }
-    // `mklink` takes no `/`.
-    junction(&folder.path().join(r"app\link"), &folder.path().join("other"));
+    junction(&folder.path().join("app/link"), &folder.path().join("other"));
 
     let (asks, questions) = Questions::new();
     let desk = Desk::open(Setup {
@@ -165,7 +166,7 @@ impl Chat {
 
   fn path(&self, path: &str) -> String {
     let real = self.folder.path().canonicalize().unwrap().join(path);
-    real.to_str().unwrap().trim_start_matches(r"\\?\").replace('/', "\\")
+    native(real.to_str().unwrap())
   }
 
   fn on_disk(&self, path: &str) -> String {
@@ -350,8 +351,8 @@ async fn together_the_tools_ask_as_the_table_says() {
       ),
       (write(".vscode/tasks.json"), ALWAYS),
       (write("prod.env"), TO_CHANGE),
-      (("run_command", json!({"command": "Write-Output one"})), ALWAYS),
-      (background("sort.exe"), ALWAYS),
+      (("run_command", json!({"command": "echo one"})), ALWAYS),
+      (background(here("sort.exe", "sort")), ALWAYS),
       // Windows `sort.exe` reads CRLF lines, and `send_to_task` adds another `\n` unless `enter` is false.
       (
         (
@@ -360,7 +361,7 @@ async fn together_the_tools_ask_as_the_table_says() {
         ),
         ALWAYS,
       ),
-      (background("Start-Sleep 60"), ALWAYS),
+      (background("sleep 60"), ALWAYS),
       (read(".env"), ALWAYS),
       (read("id_ed25519"), ALWAYS),
       (read("../other/b.txt"), ALWAYS),
@@ -502,7 +503,7 @@ async fn together_a_call_outside_the_workspace_shows_the_place_and_offers_its_fo
         ("run_command", json!({"command": "dir", "workdir": spelled})),
         vec![Need::Command {
           command: "dir".into(),
-          shell: "PowerShell".into(),
+          shell: USUAL_SHELL_SHOWN.into(),
           folder: other.clone(),
           is_own_folder: false,
           background: false,
@@ -598,7 +599,7 @@ async fn works_in_other(chat: &mut Chat, spelled: &str) {
   let other = chat.path("other");
   let spelled = if spelled == "whole" { &other } else { spelled };
   let at = |below: &str| format!("{spelled}/{below}");
-  let whole = |below: &str| format!("{other}\\{}", below.replace('/', "\\"));
+  let whole = |below: &str| native(&format!("{other}/{below}"));
 
   let new = json!({"path": at("new/n.txt"), "content": "new\n"});
   let said = chat.runs("write_file", new).await;
@@ -663,7 +664,8 @@ async fn works_in_other(chat: &mut Chat, spelled: &str) {
     chat.asks("write_file", hook).await.offers,
     [Offer::File(whole(".git/hooks/pre-commit"))]
   );
-  let run = json!({"command": "(Get-Location).Path; Get-Content added.txt", "workdir": spelled});
+  let run =
+    json!({"command": here("(Get-Location).Path; Get-Content added.txt", "pwd; cat added.txt"), "workdir": spelled});
   let (asked, answer) = chat.call("run_command", run, YES).await;
   assert!(
     matches!(&asked[0].1.needs[..], [Need::Command { folder, .. }] if *folder == other),
@@ -718,11 +720,11 @@ async fn together_skills_and_rules_come_from_a_folder_once_it_is_trusted() {
     said.starts_with(&format!("The skill `release` is in `{folder}`.")),
     "{said}"
   );
-  let steps = json!({"path": format!("{folder}\\steps.md")});
+  let steps = json!({"path": native(&format!("{folder}/steps.md"))});
   assert_eq!(chat.runs("read_file", steps).await, "1\tTag it.\n");
 
   let agents = chat.folder.path().join("app/AGENTS.md");
-  if symlink_file(chat.path("other/rules.md"), &agents).is_ok() {
+  if link_to_file(&agents, chat.path("other/rules.md").as_ref()).is_ok() {
     let rules = "Rules for all projects.\n</file>";
     assert!(chat.begin_turn(vec![chat.path("other").into()]).contains(rules));
     assert!(!chat.begin_turn(Vec::new()).contains(rules));
@@ -762,7 +764,7 @@ async fn together_a_helper_asks_in_the_name_of_the_agent_it_works_for() {
     ("search", json!({"pattern": "one"})),
     ("edit_file", edit("src/a.txt", "one", "1")),
     ("write_file", json!({"path": "../other/n.txt", "content": "new\n"})),
-    ("run_command", json!({"command": "Write-Output done"})),
+    ("run_command", json!({"command": "echo done"})),
   ];
   *chat.codex.0.lock().unwrap() = calls.to_vec();
   let task = json!({"agent": "Codex", "task": "Change it."});

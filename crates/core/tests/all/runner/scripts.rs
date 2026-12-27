@@ -19,7 +19,7 @@ use super::near::{Near, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Seats, Set, set};
 use super::{means, project};
-use crate::support::project::junction;
+use crate::support::files::{junction, native};
 
 const COMMANDS: &str = ".simpleharness/commands";
 
@@ -471,7 +471,7 @@ fn runner_makes_a_first_command_shows_what_is_allowed_and_takes_it_back() {
         panic!("it was not made")
       };
       assert!(
-        Path::new(&file).is_file() && file.ends_with(r"\.simpleharness\commands\hello.js"),
+        Path::new(&file).is_file() && file.ends_with(&native("/.simpleharness/commands/hello.js")),
         "{file}"
       );
       let types = above.join(COMMANDS).join("app.d.ts");

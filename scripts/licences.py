@@ -118,7 +118,7 @@ def cargo(*args):
     result = subprocess.run(["cargo", *args, "--locked", "--offline", "--no-default-features"],
                             cwd=ROOT, capture_output=True, encoding="utf-8")
     if result.returncode:
-        sys.exit("Check Cargo.lock and fetch any missing dependencies before checking licences offline.")
+        sys.exit("Run `cargo fetch --locked` before checking licences offline, and check Cargo.lock if that fails.")
     return result.stdout
 
 

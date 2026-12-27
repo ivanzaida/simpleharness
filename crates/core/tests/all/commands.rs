@@ -15,6 +15,10 @@ use simpleharness_core::tools::{ToolAnswer, Toolbox};
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::support::door;
+use crate::support::files::native;
+#[cfg(target_os = "macos")]
+use crate::support::passes_with;
+use crate::support::program::{SLEEPS, USUAL_SHELL, USUAL_SHELL_SHOWN, here, is_running};
 use crate::support::project::{Project, call, refused, succeeds};
 
 const LONG: Duration = Duration::from_secs(60);
@@ -55,7 +59,7 @@ impl Chat {
       .expect("an answer")
   }
 
-  async fn powershell(&self, command: &str) -> ToolAnswer {
+  async fn usual(&self, command: &str) -> ToolAnswer {
     self.call("run_command", json!({"command": command})).await
   }
 
@@ -130,13 +134,6 @@ fn printed(answer: ToolAnswer, code: i32) -> String {
   }
 }
 
-fn is_running(process: &str) -> bool {
-  let listed = Command::new("tasklist")
-    .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
-    .output();
-  String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\""))
-}
-
 async fn ends(process: &str) {
   let deadline = Instant::now() + LONG;
   while is_running(process) {
@@ -145,59 +142,64 @@ async fn ends(process: &str) {
   }
 }
 
-const START_ANOTHER: &str = "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 300' \
-                             -PassThru -NoNewWindow; \"pid $($p.Id).\"";
+const START_ANOTHER: &str = if cfg!(windows) {
+  "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 300' -PassThru -NoNewWindow; \
+   \"pid $($p.Id).\""
+} else {
+  "sleep 300 & echo \"pid $!.\""
+};
 
 fn number_in(text: &str) -> String {
   text.split_once("pid ").unwrap().1.split_once('.').unwrap().0.to_owned()
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn commands_in_powershell_give_output_and_exit_code() {
   let chat = Chat::new();
   let both = "'one'; [Console]::Error.WriteLine('two'); cmd /c 'echo three& echo four 1>&2'; 'five'";
-  assert_eq!(printed(chat.powershell(both).await, 0), "one\ntwo\nthree\nfour \nfive");
-  assert_eq!(printed(chat.powershell("$null").await, 0), "");
-  assert_eq!(printed(chat.powershell("cmd /c exit 3").await, 3), "");
-  assert_eq!(printed(chat.powershell("cmd /c exit 4 # a comment").await, 4), "");
-  assert_eq!(printed(chat.powershell("cmd /c exit 5 `").await, 5), "");
+  assert_eq!(printed(chat.usual(both).await, 0), "one\ntwo\nthree\nfour \nfive");
+  assert_eq!(printed(chat.usual("$null").await, 0), "");
+  assert_eq!(printed(chat.usual("cmd /c exit 3").await, 3), "");
+  assert_eq!(printed(chat.usual("cmd /c exit 4 # a comment").await, 4), "");
+  assert_eq!(printed(chat.usual("cmd /c exit 5 `").await, 5), "");
   assert_eq!(
-    printed(
-      chat.powershell("cmd /c 'echo a& exit 6' | Select-Object -Last 1").await,
-      6
-    ),
+    printed(chat.usual("cmd /c 'echo a& exit 6' | Select-Object -Last 1").await, 6),
     "a"
   );
   assert_eq!(
     printed(
       chat
-        .powershell("cmd /c exit 7; Get-Item none -ErrorAction Ignore; exit 0")
+        .usual("cmd /c exit 7; Get-Item none -ErrorAction Ignore; exit 0")
         .await,
       0
     ),
     ""
   );
 
-  let failed = printed(chat.powershell("Get-Item none").await, 1);
+  let failed = printed(chat.usual("Get-Item none").await, 1);
   assert!(failed.starts_with("Get-Item : "), "{failed}");
   assert!(failed.contains("+ Get-Item none\n"), "{failed}");
   assert!(
     !failed.contains("OutputEncoding") && !failed.contains("LASTEXITCODE"),
     "{failed}"
   );
-  let syntax = printed(chat.powershell("dir && dir").await, 1);
+  let syntax = printed(chat.usual("dir && dir").await, 1);
   assert!(syntax.contains("&&"), "{syntax}");
   let quotes = r#"Write-Output "a ""b"" 'c' \" 'C:\dir\' '"x"' "$(1 + 1)""#;
   assert_eq!(
-    printed(chat.powershell(quotes).await, 0),
+    printed(chat.usual(quotes).await, 0),
     "a \"b\" 'c' \\\nC:\\dir\\\n\"x\"\n2"
   );
 }
 
 /// It goes on for ever if nobody ends it. The first of its lines is empty.
+#[cfg(windows)]
 const ENDLESS: &str = "ping -t 127.0.0.1";
+#[cfg(windows)]
 const WARNS_AND_IS_ENDLESS: &str = "cmd /c 'echo a warning 1>&2& for /l %i in (0,0,1) do @rem' 2>&1";
 
+#[cfg(windows)]
 #[tokio::test]
 async fn commands_in_powershell_may_cut_what_a_program_prints() {
   let chat = Chat::new();
@@ -216,7 +218,7 @@ async fn commands_in_powershell_may_cut_what_a_program_prints() {
     "cmd /c 'set SIMPLEHARNESS_EXIT' 2>$null; $LASTEXITCODE".to_owned(),
     cut.clone(),
   ];
-  let said = printed(chat.powershell(&forms.join("\n")).await, 0);
+  let said = printed(chat.usual(&forms.join("\n")).await, 0);
   let (states, last) = said.rsplit_once("\n\n").unwrap();
   assert_eq!(
     states.lines().collect::<Vec<_>>(),
@@ -247,7 +249,7 @@ async fn commands_in_powershell_may_cut_what_a_program_prints() {
       -1,
     ),
   ] {
-    let answer = chat.powershell(&command).await;
+    let answer = chat.usual(&command).await;
     let start = format!("Exit code {code} after ");
     assert!(answer.text.starts_with(&start), "{command}: {}", answer.text);
     assert_eq!(answer.failed, code != 0, "{command}");
@@ -262,6 +264,7 @@ async fn commands_in_powershell_may_cut_what_a_program_prints() {
 }
 
 /// PowerShell holds a table back until it has seen more of it.
+#[cfg(windows)]
 #[tokio::test]
 async fn commands_in_powershell_print_all_of_a_table() {
   let chat = Chat::new();
@@ -275,7 +278,7 @@ async fn commands_in_powershell_print_all_of_a_table() {
     ("; Get-Item none", 1, "Get-Item : "),
     (" # and a comment", 0, ""),
   ] {
-    let said = printed(chat.powershell(&format!("{table}{after}")).await, code);
+    let said = printed(chat.usual(&format!("{table}{after}")).await, code);
     assert!(has_row(&said) && said.contains(more), "{after}: {said}");
   }
   // When the command itself ends the shell, PowerShell throws away what it has held back.
@@ -284,17 +287,18 @@ async fn commands_in_powershell_print_all_of_a_table() {
     ("throw 'by hand'", 1),
     ("Get-Item none -ErrorAction Stop", 1),
   ] {
-    let said = printed(chat.powershell(&format!("{table}; 'and more'; {end}")).await, code);
+    let said = printed(chat.usual(&format!("{table}; 'and more'; {end}")).await, code);
     assert!(!has_row(&said), "{end}: {said}");
     let shown = format!("{table} | Out-Host; 'and more'; {end}");
-    let said = printed(chat.powershell(&shown).await, code);
+    let said = printed(chat.usual(&shown).await, code);
     assert!(has_row(&said) && said.contains("and more"), "{end}: {said}");
   }
-  let here = printed(chat.powershell("pwd").await, 0);
+  let here = printed(chat.usual("pwd").await, 0);
   assert!(here.contains("\\app"), "{here}");
 }
 
 /// PowerShell 5.1 takes what a program writes to a stderr that is redirected for a failure of the command.
+#[cfg(windows)]
 #[tokio::test]
 async fn commands_in_powershell_may_redirect_errors() {
   let chat = Chat::new();
@@ -307,20 +311,60 @@ async fn commands_in_powershell_may_redirect_errors() {
     "*> file.txt",
   ] {
     for code in [0, 3] {
-      let answer = chat.powershell(&format!("{} {redirected}", program(code))).await;
+      let answer = chat.usual(&format!("{} {redirected}", program(code))).await;
       let start = format!("Exit code {code} after ");
       assert!(answer.text.starts_with(&start), "{redirected}: {}", answer.text);
       assert_eq!(answer.failed, code != 0, "{redirected}");
     }
     let after = format!("{} {redirected}; Get-Item none", program(0));
-    let failed = printed(chat.powershell(&after).await, 1);
+    let failed = printed(chat.usual(&after).await, 1);
     assert!(failed.contains("Get-Item : "), "{redirected}: {failed}");
   }
   // The exit code 0 of the program before is not that of the command.
-  printed(chat.powershell("cmd /c exit 0; Get-Item none").await, 1);
-  printed(chat.powershell("no-such-program 2>&1").await, 1);
+  printed(chat.usual("cmd /c exit 0; Get-Item none").await, 1);
+  printed(chat.usual("no-such-program 2>&1").await, 1);
   let strict = "Set-StrictMode -Version Latest; 'x'";
-  assert_eq!(printed(chat.powershell(strict).await, 0), "x");
+  assert_eq!(printed(chat.usual(strict).await, 0), "x");
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn commands_in_zsh_give_output_and_exit_code() {
+  let chat = Chat::new();
+  assert_eq!(
+    printed(chat.usual("echo one; echo two >&2 && echo three # a comment").await, 0),
+    "one\ntwo\nthree"
+  );
+  assert_eq!(printed(chat.usual("exit 3").await, 3), "");
+  assert_eq!(printed(chat.usual("-x").await, 127), "zsh:1: command not found: -x");
+  let failed = printed(chat.usual("true\nno-such-program").await, 127);
+  assert_eq!(failed, "zsh:2: command not found: no-such-program");
+  let quotes = r#"printf '%s\n' "a \"b\" 'c'" 'C:\dir\' '*' "$((1 + 1))"; cat <<'END'
+"in" \"here\"
+END"#;
+  let read = printed(chat.usual(quotes).await, 0);
+  assert_eq!(read, "a \"b\" 'c'\nC:\\dir\\\n*\n2\n\"in\" \\\"here\\\"");
+  // As in the other shells, where zsh by itself would run nothing.
+  let as_it_is = "echo --include=*.none HEAD^ ===";
+  assert_eq!(printed(chat.usual(as_it_is).await, 0), "--include=*.none HEAD^ ===");
+}
+
+/// They can have the shell ask something, or give a command another meaning.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn commands_in_zsh_do_not_read_the_settings_of_the_person() {
+  const HOME: &str = "SIMPLEHARNESS_HOME_WITH_SETTINGS";
+  if std::env::var_os(HOME).is_none() {
+    let home = tempfile::tempdir().unwrap();
+    for file in [".zshenv", ".zshrc", ".zprofile"] {
+      std::fs::write(home.path().join(file), "echo from the settings").unwrap();
+    }
+    let test = "commands::commands_in_zsh_do_not_read_the_settings_of_the_person";
+    return passes_with(test, HOME, home.path().to_str().unwrap()).await;
+  }
+  let chat = Chat::new();
+  let run = "ZDOTDIR=$SIMPLEHARNESS_HOME_WITH_SETTINGS zsh -c 'echo a'; echo b";
+  assert_eq!(printed(chat.usual(run).await, 0), "from the settings\na\nb");
 }
 
 #[tokio::test]
@@ -338,12 +382,16 @@ END"#;
   assert_eq!(read, "a \"b\" 'c'\nC:\\dir\\\n\\\\x\n*\n$HOME\n2\n\"in\" \\\"here\\\"");
   let failed = printed(chat.bash("true\nno-such-program").await, 127);
   assert!(
-    failed.contains("line 2: no-such-program: command not found"),
+    failed.contains(here(
+      "line 2: no-such-program: command not found",
+      "line 1: no-such-program: command not found"
+    )),
     "{failed}"
   );
   assert_eq!(printed(chat.bash("env | grep -c ^SIMPLEHARNESS_COMMAND").await, 1), "0");
   // Not the `bash.exe` of Windows, which starts Linux.
-  assert!(printed(chat.bash("uname -s").await, 0).contains("_NT"));
+  let system = if cfg!(windows) { "_NT" } else { "Darwin" };
+  assert!(printed(chat.bash("uname -s").await, 0).contains(system));
 }
 
 #[tokio::test]
@@ -352,19 +400,24 @@ async fn commands_speak_utf8_in_both_shells() {
   let said = "äöüß € 😀";
   let powershell =
     format!("'{said}'; cmd /c echo {said}; '{said}' | findstr /R .; [Console]::Error.WriteLine('{said}')");
-  assert_eq!(printed(chat.powershell(&powershell).await, 0), [said; 4].join("\n"));
+  let others = format!("echo {said}; echo {said} | cat; echo {said} >&2");
+  let zsh = format!("{others}; echo '{said}' | sed 's/€/€/'");
+  let usual = here(&powershell, &zsh);
+  assert_eq!(printed(chat.usual(usual).await, 0), [said; 4].join("\n"));
   // `cmd` writes in the encoding of the console.
-  let bash = format!("echo {said}; echo {said} | cat; echo {said} >&2; cmd //c echo {said}");
+  let bash = format!("{others}; {} echo {said}", here("cmd //c", ""));
   assert_eq!(printed(chat.bash(&bash).await, 0), [said; 4].join("\n"));
+  let letters = here("'äö€'.Length", "x='äö€'; echo ${#x}");
+  assert_eq!(printed(chat.usual(letters).await, 0), "3");
 }
 
 #[tokio::test]
 async fn commands_run_where_they_are_told() {
   let chat = Chat::new();
-  let run = json!({"command": "(Get-Location).Path", "workdir": "src", "description": "Says where it is"});
+  let run = json!({"command": here("(Get-Location).Path", "pwd"), "workdir": "src", "description": "Says where it is"});
   let folder = printed(chat.call("run_command", run).await, 0);
   assert!(
-    folder.ends_with(r"\app\src") && !folder.starts_with(r"\\?\"),
+    folder.ends_with(&native("/app/src")) && !folder.starts_with(r"\\?\"),
     "{folder}"
   );
   assert!(printed(chat.bash("pwd").await, 0).ends_with("/app"));
@@ -372,18 +425,25 @@ async fn commands_run_where_they_are_told() {
   refused(chat.call("run_command", nowhere).await, "There is no folder `none`");
   let deep = ["deep"; 60].join("/");
   std::fs::create_dir_all(chat.project.path(&deep)).unwrap();
-  for shell in ["powershell", "bash"] {
+  for shell in [USUAL_SHELL, "bash"] {
     let run = json!({"command": "echo here", "workdir": deep, "shell": shell});
-    refused(chat.call("run_command", run).await, "has more than 258 characters");
+    let said = chat.call("run_command", run).await;
+    match cfg!(windows) {
+      true => refused(said, "has more than 258 characters"),
+      false => assert_eq!(printed(said, 0), "here"),
+    }
   }
 
-  refused(chat.powershell(" \n").await, "`command` is empty");
+  refused(chat.usual(" \n").await, "`command` is empty");
   refused(
-    chat.powershell(&"x".repeat(32_001)).await,
+    chat
+      .usual(&"x".repeat(if cfg!(windows) { 32_001 } else { 250_001 }))
+      .await,
     "Write it into a file with `write_file`",
   );
-  let long = format!("'{}'.Length", "x".repeat(31_000));
-  assert_eq!(printed(chat.powershell(&long).await, 0), "31000");
+  let long = "x".repeat(31_000);
+  let long = here(&format!("'{long}'.Length"), &format!("x='{long}'; echo ${{#x}}")).to_owned();
+  assert_eq!(printed(chat.usual(&long).await, 0), "31000");
   let long = format!("x='{}'; echo ${{#x}}", "\\\"ä".repeat(7_000));
   assert_eq!(printed(chat.bash(&long).await, 0), "21000");
   refused(
@@ -407,7 +467,10 @@ async fn commands_run_in_folders_with_brackets() {
       }
       let page = chat.project.path(folder).join("page.txt");
       std::fs::write(&page, "the page").unwrap();
-      let command = "(Get-Location).Path; cmd /c cd; Get-Content page.txt; 'made here' > made.txt";
+      let command = here(
+        "(Get-Location).Path; cmd /c cd; Get-Content page.txt; 'made here' > made.txt",
+        "pwd; sh -c pwd; cat page.txt; echo; echo made here > made.txt",
+      );
       let mut run = json!({"command": command});
       if !is_the_project {
         run["workdir"] = folder.into();
@@ -417,7 +480,7 @@ async fn commands_run_in_folders_with_brackets() {
       let [shell, program, "the page"] = lines[..] else {
         panic!("{folder}: {said}");
       };
-      let end = format!(r"\app\{}", folder.replace('/', r"\"));
+      let end = native(&format!("/app/{folder}"));
       assert!(shell.ends_with(&end), "{said}");
       assert_eq!(program, shell);
       assert!(page.with_file_name("made.txt").is_file(), "{folder}");
@@ -429,13 +492,14 @@ async fn commands_run_in_folders_with_brackets() {
 fn commands_are_offered_with_the_shells_that_are_there() {
   let offered = |shells| RunCommand::new(Tasks::new(), shells).definition().parameters["properties"]["shell"].clone();
   let mut shells = Shells::find();
-  assert_eq!(offered(shells.clone())["enum"], json!(["powershell", "bash"]));
+  assert_eq!(offered(shells.clone())["enum"], json!([USUAL_SHELL, "bash"]));
   shells.bash = None;
   let offered = offered(shells);
-  assert_eq!(offered["enum"], json!(["powershell"]));
+  assert_eq!(offered["enum"], json!([USUAL_SHELL]));
   assert!(!offered["description"].as_str().unwrap().contains("Bash"));
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn commands_need_git_bash_for_bash() {
   let shells = Shells {
@@ -453,10 +517,15 @@ async fn commands_need_git_bash_for_bash() {
 #[tokio::test]
 async fn commands_that_ask_do_not_hang() {
   let chat = Chat::new();
-  let read = printed(chat.powershell("Read-Host 'Your name'").await, 1);
-  assert!(read.contains("Read-Host"), "{read}");
-  let input = printed(chat.powershell("cmd /c 'set /p x=name?'; cmd /c pause; 'on'").await, 0);
-  assert!(input.contains("name?") && input.ends_with("on"), "{input}");
+  if cfg!(windows) {
+    let read = printed(chat.usual("Read-Host 'Your name'").await, 1);
+    assert!(read.contains("Read-Host"), "{read}");
+    let input = printed(chat.usual("cmd /c 'set /p x=name?'; cmd /c pause; 'on'").await, 0);
+    assert!(input.contains("name?") && input.ends_with("on"), "{input}");
+  } else {
+    let input = printed(chat.usual("read 'x?name? '; vared -p more? x; echo on").await, 0);
+    assert!(input.ends_with("on"), "{input}");
+  }
   assert_eq!(printed(chat.bash("read name; echo \"[$name]\"").await, 0), "[]");
 
   // The person's own settings may sign with a key that asks.
@@ -485,14 +554,18 @@ async fn commands_that_ask_do_not_hang() {
   let password = printed(chat.bash(&format!("{git}; {password}")).await, 128);
   assert!(password.contains("terminal prompts disabled"), "{password}");
 
-  // The `ssh` of Windows asks at the console, which nobody sees.
-  let keygen = Path::new(r"C:\Windows\System32\OpenSSH\ssh-keygen.exe");
+  // `ssh` asks at the console, which nobody sees.
+  let keygen = Path::new(here(
+    r"C:\Windows\System32\OpenSSH\ssh-keygen.exe",
+    "/usr/bin/ssh-keygen",
+  ));
   if keygen.is_file() && std::env::var_os("SSH_ASKPASS").is_none() {
     let make = format!(
-      "& '{0}' -q -t ed25519 -N secret -f key; & '{0}' -y -f key",
-      keygen.display()
+      "{1} '{0}' -q -t ed25519 -N secret -f key; {1} '{0}' -y -f key",
+      keygen.display(),
+      here("&", "")
     );
-    let answer = chat.powershell(&make).await;
+    let answer = chat.usual(&make).await;
     assert!(
       answer.failed && answer.text.contains("incorrect passphrase"),
       "{}",
@@ -645,14 +718,14 @@ async fn commands_in_the_background_are_listed_and_stopped() {
     chat.call("stop_task", json!({"task": 1})).await,
     "no background task 1. None runs",
   );
-  chat.powershell("'x'").await;
+  chat.usual("echo x").await;
   refused(
     chat.call("task_output", json!({"task": 1})).await,
     "no background task 1.",
   );
 
   let server = json!({
-    "command": format!("{START_ANOTHER}\nStart-Sleep 300"),
+    "command": format!("{START_ANOTHER}\n{SLEEPS}"),
     "description": "Starts the server",
     "run_in_background": true,
     "workdir": "src",
@@ -673,7 +746,8 @@ async fn commands_in_the_background_are_listed_and_stopped() {
     "{listed}"
   );
   assert!(
-    listed.contains("` ... (Starts the server). PowerShell in `") && listed.contains(r"\app\src`, started by tester.")
+    listed.contains(&format!("` ... (Starts the server). {USUAL_SHELL_SHOWN} in `"))
+      && listed.contains(&native("/app/src`, started by tester."))
   );
 
   let stopped = succeeds(chat.call("stop_task", json!({"task": 2})).await);
@@ -687,7 +761,7 @@ async fn commands_in_the_background_are_listed_and_stopped() {
 #[tokio::test]
 async fn commands_leave_what_they_started_in_the_background() {
   let chat = Chat::new();
-  let said = succeeds(chat.powershell(&format!("{START_ANOTHER}; 'done'")).await);
+  let said = succeeds(chat.usual(&format!("{START_ANOTHER}; echo done")).await);
   assert!(
     said.starts_with("Exit code 0 after ") && said.contains(" s. Something that the command started is still running"),
     "{said}"
@@ -728,12 +802,12 @@ async fn commands_leave_what_they_started_in_the_background() {
 async fn commands_in_front_end_with_the_turn() {
   let chat = Chat::new();
   let server = chat
-    .background(&format!("{START_ANOTHER}; Start-Sleep 300"), "powershell")
+    .background(&format!("{START_ANOTHER}; {SLEEPS}"), USUAL_SHELL)
     .await;
   let server = number_in(&chat.until(server, "pid ").await);
 
-  let command = format!("{START_ANOTHER}; Start-Sleep 300");
-  let front = chat.powershell(&command);
+  let command = format!("{START_ANOTHER}; {SLEEPS}");
+  let front = chat.usual(&command);
   let mut printed = String::new();
   tokio::select! {
     said = front => panic!("{}", said.text),
@@ -785,8 +859,11 @@ async fn commands_in_front_can_be_stopped_by_the_person() {
 async fn commands_can_be_typed_into() {
   let chat = Chat::new();
   let said = "äöüß € 😀";
-  let ask = "$a = Read-Host 'first'; $b = Read-Host 'second'; \"[$a][$b]\"; cmd /v:on /c 'set /p x=third& echo [!x!]'";
-  let task = chat.background(ask, "powershell").await;
+  let ask = here(
+    "$a = Read-Host 'first'; $b = Read-Host 'second'; \"[$a][$b]\"; cmd /v:on /c 'set /p x=third& echo [!x!]'",
+    "read 'a?first'; read 'b?second'; echo \"[$a][$b]\"; sh -c 'read x; echo \"[$x]\"'",
+  );
+  let task = chat.background(ask, USUAL_SHELL).await;
   let send = |task: u32, text: &str, enter: bool| {
     let send = json!({"task": task, "text": text, "enter": enter});
     async { succeeds(chat.call("send_to_task", send).await) }
@@ -821,7 +898,7 @@ async fn commands_can_be_typed_into() {
   let end = succeeds(chat.call("task_output", json!({"task": task, "wait_for": "end"})).await);
   assert!(end.contains("exit code 5") && end.ends_with("[]\n[end]\n"), "{end}");
 
-  let deaf = chat.background("Start-Sleep 300", "powershell").await;
+  let deaf = chat.background(SLEEPS, USUAL_SHELL).await;
   let text = "x".repeat(200_000);
   let typed = (0..20).map(|_| chat.call("send_to_task", json!({"task": deaf, "text": text})));
   let (refused, waiting): (Vec<_>, Vec<_>) = join_all(typed).await.into_iter().partition(|said| said.failed);
@@ -853,7 +930,8 @@ async fn commands_get_an_end_of_their_input() {
     "{sorted}"
   );
 
-  let task = chat.background("cmd /c 'findstr /N .*'; 'done'", "powershell").await;
+  let numbers = here("cmd /c 'findstr /N .*'; 'done'", "grep -n '.*'; echo done");
+  let task = chat.background(numbers, USUAL_SHELL).await;
   succeeds(send(json!({"task": task, "text": "one"})).await);
   succeeds(send(json!({"task": task, "close_input": true})).await);
   let found = end(task).await.replace("\r\n", "\n");
@@ -915,11 +993,11 @@ async fn commands_helper_that_crashes() {
   }
   let chat = Chat::new();
   let task = chat
-    .background(&format!("{START_ANOTHER}; Start-Sleep 300"), "powershell")
+    .background(&format!("{START_ANOTHER}; {SLEEPS}"), USUAL_SHELL)
     .await;
   let running = number_in(&chat.until(task, "pid ").await);
-  let left = number_in(&succeeds(chat.powershell(START_ANOTHER).await));
-  println!("\nrunning {running} {left}");
+  let left = number_in(&succeeds(chat.usual(START_ANOTHER).await));
+  println!("\nprocesses {running} {left}");
   leave_no_crash_report();
   std::process::abort();
 }
@@ -942,7 +1020,7 @@ async fn commands_end_with_us_when_we_crash() {
   let running = said
     .lines()
     .map_while(Result::ok)
-    .find_map(|line| Some(line.strip_prefix("running ")?.to_owned()));
+    .find_map(|line| Some(line.strip_prefix("processes ")?.to_owned()));
   assert!(!helper.wait().unwrap().success());
   let running = running.expect("what the helper left running");
   for process in running.split(' ') {

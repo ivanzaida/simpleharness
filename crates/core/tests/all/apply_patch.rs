@@ -1,5 +1,5 @@
 use std::fs;
-use std::os::windows::fs::{MetadataExt, symlink_file};
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::Arc;
 
@@ -8,7 +8,9 @@ use simpleharness_core::tools::apply_patch::ApplyPatch;
 use simpleharness_core::tools::log::{Change, hash};
 use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer};
 
-use crate::support::project::{Project, junction, refused, succeeds};
+use crate::support::files::{junction, link_to_file, made_and_written};
+use crate::support::project::{Project, refused, succeeds};
+#[cfg(windows)]
 use crate::write_file::NOT_FOR_WINDOWS;
 
 async fn project(files: &[(&str, &str)]) -> Project {
@@ -103,10 +105,7 @@ async fn apply_patch_does_all_that_it_says() {
 async fn apply_patch_does_nothing_if_one_file_cannot_be_written() {
   let files = [("a.txt", "one\n"), ("b.txt", "two\n"), ("src/c.txt", "three\n")];
   let project = project(&files).await;
-  let state = |path| {
-    let found = fs::metadata(project.path(path)).unwrap();
-    (found.creation_time(), found.last_write_time())
-  };
+  let state = |path| made_and_written(&project.path(path));
   let before = files.map(|(path, _)| state(path));
   let answer = patch(
     &project,
@@ -187,7 +186,7 @@ async fn apply_patch_does_not_take_a_link_for_its_file() {
   junction(&project.path("link"), &project.path("src"));
   let mut links = vec![("link", "src")];
   // Not every account may make a symbolic link.
-  if symlink_file("AGENTS.md", project.path("CLAUDE.md")).is_ok() {
+  if link_to_file(&project.path("CLAUDE.md"), "AGENTS.md".as_ref()).is_ok() {
     links.push(("CLAUDE.md", "AGENTS.md"));
   }
   for (link, target) in links {
@@ -216,6 +215,7 @@ async fn apply_patch_does_not_take_a_link_for_its_file() {
   assert_eq!(project.on_disk("b.txt"), "two\n");
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn apply_patch_makes_no_name_that_windows_does_not_know() {
   let project = project(&[("a.txt", "one\n")]).await;
@@ -232,6 +232,7 @@ async fn apply_patch_makes_no_name_that_windows_does_not_know() {
   assert!(fs::read(project.path("a.txt:stream")).is_err());
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() {
   const HIDDEN: u32 = 2;
@@ -255,7 +256,8 @@ async fn apply_patch_keeps_rights_attributes_and_streams_of_a_file_that_moves() 
   succeeds(answer);
   assert_eq!(project.on_disk("new/b.txt"), "1\n");
   assert_eq!(project.on_disk("new/b.txt:Zone.Identifier"), "ZoneId=3");
-  let attributes = fs::metadata(project.path("new/b.txt")).unwrap().file_attributes();
+  let attributes =
+    std::os::windows::fs::MetadataExt::file_attributes(&fs::metadata(project.path("new/b.txt")).unwrap());
   assert_ne!(attributes & HIDDEN, 0);
   assert_eq!(run("icacls", &["new/b.txt"]).replace("new/b.txt", "a.txt"), rights);
   assert_eq!(project.names(), ["new", "src"]);

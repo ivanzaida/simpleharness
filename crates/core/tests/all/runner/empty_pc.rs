@@ -11,6 +11,7 @@ use simpleharness_link::worktree::{Obstacle, Worktrees};
 
 use super::{means, near::near_in, project, screen::Screen};
 use crate::support::model::{Model, Say};
+use crate::support::program::{here, install};
 use crate::web::Site;
 use simpleharness_link::settings::{Change, Typed};
 
@@ -20,8 +21,10 @@ fn empty_pc_runner_starts_without_each_program_or_network() {
     let folder = tempfile::tempdir().unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap());
     child.env_clear().env("PATH", "").env("EMPTY_PC", missing);
-    for variable in ["SystemRoot", "ComSpec", "WINDIR"] {
-      child.env(variable, std::env::var_os(variable).unwrap());
+    if cfg!(windows) {
+      for variable in ["SystemRoot", "ComSpec", "WINDIR"] {
+        child.env(variable, std::env::var_os(variable).unwrap());
+      }
     }
     for variable in ["TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"] {
       child.env(variable, folder.path());
@@ -48,6 +51,10 @@ fn isolated() {
   assert_eq!(std::env::var("PATH").unwrap(), "");
   let mut setup = means(Arc::new(OfSettings));
   setup.browser = Default::default();
+  if cfg!(target_os = "macos") {
+    // It is looked for in /Applications, which an empty environment does not hide.
+    setup.browser.program = Some(home.join("no-browser"));
+  }
   setup.home = Some(home.clone());
   setup.searchers = None;
   near_in(&home, setup, async |near| {
@@ -56,26 +63,34 @@ fn isolated() {
       "claude-code" | "codex" => {
         let ask = || Ask::Standing(missing.clone());
         assert_eq!(screen.refused(ask()).await.kind, FailureKind::NotInstalled);
-        let (name, script) = if missing == "claude-code" {
+        let (name, folder, in_cmd, in_sh) = if missing == "claude-code" {
           (
-            r".local\bin\claude.cmd",
+            "claude",
+            r".local\bin",
             r#"@echo off
 if "%~1"=="--version" (echo 2.1.312 & exit 0)
 echo {"loggedIn":true}
 "#,
+            r#"[ "$1" = --version ] && echo 2.1.312 && exit 0
+echo '{"loggedIn":true}'
+"#,
           )
         } else {
           (
-            r"Programs\OpenAI\Codex\bin\codex.cmd",
+            "codex",
+            r"Programs\OpenAI\Codex\bin",
             r#"@echo off
 if "%~1"=="--version" (echo codex-cli 0.164.0 & exit 0)
 echo Logged in using ChatGPT 1>&2
 "#,
+            r#"[ "$1" = --version ] && echo codex-cli 0.164.0 && exit 0
+echo Logged in using ChatGPT >&2
+"#,
           )
         };
-        let file = home.join(name);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, script.replace('\n', "\r\n")).unwrap();
+        let folder = home.join(here(folder, ".local/bin"));
+        fs::create_dir_all(&folder).unwrap();
+        install(&folder, name, here(&in_cmd.replace('\n', "\r\n"), in_sh));
         let answer = screen.ask(ask()).await.unwrap();
         assert!(matches!(answer,Reply::Standing(s) if s.version.is_some()));
       }
