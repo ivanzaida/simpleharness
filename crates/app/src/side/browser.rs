@@ -389,8 +389,7 @@ impl Component for Shown {
       .width(ALL)
       .flex(1.0)
       .min_height(0.0)
-      .child(ctx.mount_keyed::<Sight>("sight", props.clone()))
-      .child(ctx.mount_keyed::<InPlaceOfPage>("instead", PageProps(page.clone())))
+      .child(ctx.mount_keyed::<InPlaceOfPage>("instead", props.clone()))
       .child(ctx.mount_keyed::<Beside>("beside", props.clone()))
       .child(ctx.mount_keyed::<Over>("over", props.clone()));
     Column::new()
@@ -497,7 +496,7 @@ impl Component for Sight {
     let has_box = left_behind.is_some() || page.asks().get().is_some();
     // A question waits for a pause in typing. Tab goes past the page even during that pause.
     let waits = has_box && self.has_focus.get();
-    let inert = page.stands().get() != Stands::Shown || (has_box && !waits);
+    let inert = has_box && !waits;
     let comes = {
       let has_focus = self.has_focus.clone();
       let (page, of) = (page.clone(), of.clone());
@@ -517,7 +516,7 @@ impl Component for Sight {
         page.has_the_keyboard(of.keyboard().is_with_the_page());
       }
     };
-    let row = Row::new().size(ALL, ALL).inert(inert).ref_element(view.clone());
+    let row = Row::new().size(ALL, ALL).inert(inert);
     let row = if waits {
       let focus = focus.clone();
       row.on_key_down(move |event: KeyboardEvent| {
@@ -557,10 +556,10 @@ struct InPlaceOfPage {
 }
 
 impl Component for InPlaceOfPage {
-  type Props = PageProps;
+  type Props = OnePage;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let PageProps(page) = ctx.props::<PageProps>().clone();
+    let page = ctx.props::<OnePage>().page.clone().expect("Shown has a page");
     let on_press = move |does| match does {
       Does::Stop => page.stop(),
       _ => page.load_again(),
@@ -571,15 +570,45 @@ impl Component for InPlaceOfPage {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let PageProps(page) = ctx.props::<PageProps>().clone();
+    let props = ctx.props::<OnePage>().clone();
+    let page = props.page.clone().expect("Shown has a page");
+    let of = props.of_chat.of.clone();
+    let keyboard = of.keyboard();
+    let stands = page.stands().get();
+    let shown = stands == Stands::Shown;
+    // Keep the keyboard in the pane during navigation without sending keys to the hidden page.
+    if (!shown && keyboard.is_in(Part::View)) || (shown && keyboard.is_in(Part::Instead)) {
+      ctx.focus(&keyboard.view());
+    }
+    let sight = ctx.mount_keyed::<Sight>("sight", props);
+    let mut stack = Stack::new()
+      .size(ALL, ALL)
+      .ref_element(keyboard.view())
+      .child(Row::new().size(ALL, ALL).inert(!shown).child(sight));
+    if !shown {
+      let comes = of.clone();
+      let cover = self
+        .cover(ctx, page, stands)
+        .focusable(true)
+        .tab_stop(false)
+        .on_focus(move || comes.keyboard().comes_into(Part::Instead))
+        .on_blur(move || of.keyboard().leaves(Part::Instead));
+      stack = stack.child(cover);
+    }
+    stack
+  }
+}
+
+impl InPlaceOfPage {
+  fn cover(&self, ctx: &mut Ctx, page: Arc<dyn Page>, stands: Stands) -> Column {
     let over = |holds: Option<Element>| {
       Column::new()
         .absolute(0.0, 0.0, ALL, ALL)
         .background(Shade::Panel)
         .with_children(holds)
     };
-    let missing = match page.stands().get() {
-      Stands::Shown => return Column::new().absolute_position(0.0, 0.0),
+    let missing = match stands {
+      Stands::Shown => unreachable!(),
       Stands::Covered(_) => return over(None),
       Stands::Stuck => {
         let instead = Instead {

@@ -8,7 +8,7 @@ use crate::known::lock;
 
 #[derive(Default)]
 pub struct Keyboard {
-  is_in: [AtomicBool; 3],
+  is_in: [AtomicBool; 4],
   pane: ElementRef,
   address: ElementRef,
   was_last_in_the_pane: AtomicBool,
@@ -21,6 +21,7 @@ pub struct Keyboard {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
   View,
+  Instead,
   Opened,
   Asks,
 }
@@ -75,7 +76,7 @@ impl Keyboard {
   }
 
   pub fn is_in_any_part(&self) -> bool {
-    self.is_with_the_page() || self.is_in(Part::Asks)
+    self.is_with_the_page() || self.is_in(Part::Asks) || self.is_in(Part::Instead)
   }
 
   pub fn view(&self) -> ElementRef {
