@@ -130,7 +130,10 @@ fn hands_read_a_window_at_most_three_times_for_one_input() {
 #[test]
 fn hands_refuse_a_key_or_text_if_the_person_clicks_during_foreground_settling() {
   for action in [super::write("a"), super::key("ctrl+s")] {
-    let own = Own::new(vec![super::child("A", own::FIELD, 0, 0), super::child("B", own::FIELD, 0, 1)]);
+    let own = Own::new(vec![
+      super::child("A", own::FIELD, 0, 0),
+      super::child("B", own::FIELD, 0, 1),
+    ]);
     let room = Room::new(own.handle);
     let (first, other) = (own.handle, own.child("B"));
     room.desk.focuses(own.child("A"), false);

@@ -302,6 +302,14 @@ pub trait Look {
   /// the colours are others.
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble>;
 
+  fn aim_pair(&mut self, window: &Window, targets: [Target; 2]) -> [Result<Aim, Trouble>; 2] {
+    targets.map(|target| self.aim(window, target))
+  }
+
+  fn for_hover(&mut self, _window: &Window, _target: Target) -> Option<Aim> {
+    None
+  }
+
   fn aim_mark(&self, _window: &Window) -> Option<Mark> {
     None
   }

@@ -6,13 +6,13 @@ use std::time::{Duration, Instant};
 use image::imageops::{self, FilterType};
 use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use windows::Foundation::TypedEventHandler;
-use windows::Graphics::SizeInt32;
 use windows::Graphics::Capture::{
   Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind,
   GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{E_FAIL, HMODULE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
@@ -55,6 +55,8 @@ const WHITE: u32 = 0xffff_ffff;
 pub struct Camera {
   #[cfg(test)]
   pub(super) pictures: usize,
+  #[cfg(test)]
+  pub(super) during_capture: Option<Box<dyn FnOnce()>>,
   gpu: Option<Rc<Gpu>>,
   has_asked: bool,
   rests_until: Option<Instant>,
@@ -156,6 +158,9 @@ impl Camera {
     #[cfg(test)]
     {
       self.pictures += 1;
+      if let Some(change) = self.during_capture.take() {
+        change();
+      }
     }
     let at = place_in_sight(window.handle);
     let own = self.shoot(window.handle, stop)?;
@@ -363,7 +368,9 @@ impl Capture {
 impl Watching {
   pub(super) fn current(&mut self, stop: &Stop) -> std::result::Result<Option<Rc<Tiles>>, Trouble> {
     if self.capture.item.Size().ok() != Some(self.capture.size)
-      || is_kept(self.capture.window) || !is_all_on_the_screen(self.capture.window) {
+      || is_kept(self.capture.window)
+      || !is_all_on_the_screen(self.capture.window)
+    {
       return Ok(None);
     }
     let mut any = false;
@@ -745,10 +752,26 @@ mod tests {
 
   #[test]
   fn look_rejects_a_frame_clipped_by_the_old_pool_when_the_window_grows() {
-    let old = D3D11_TEXTURE2D_DESC { Width: 300, Height: 200, ..Default::default() };
-    let wider = SizeInt32 { Width: 500, Height: 200 };
+    let old = D3D11_TEXTURE2D_DESC {
+      Width: 300,
+      Height: 200,
+      ..Default::default()
+    };
+    let wider = SizeInt32 {
+      Width: 500,
+      Height: 200,
+    };
     assert!(frame_dimensions(wider, &old).is_err());
-    assert!(frame_dimensions(SizeInt32 { Width: 300, Height: 201 }, &old).is_err());
+    assert!(
+      frame_dimensions(
+        SizeInt32 {
+          Width: 300,
+          Height: 201
+        },
+        &old
+      )
+      .is_err()
+    );
     let new = D3D11_TEXTURE2D_DESC { Width: 500, ..old };
     assert_eq!(frame_dimensions(wider, &new).unwrap(), (500, 200));
     let before = plain(RED, 500, 200);
