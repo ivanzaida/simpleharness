@@ -779,11 +779,13 @@ fn browser_real_page_asks_in_our_words() {
 
   let where_am_i = (100.0, 446.0);
   let asks = "This page wants to know where you are.";
-  window.presses_once(where_am_i, "it asks", |screen| screen.shows(asks));
+  // The question can be drawn before the keyboard has left the page.
+  let ready = |screen: &mut Screen<'_>| screen.shows(asks) && screen.focus().as_deref() == Some("browser-asks-main");
+  window.presses_once(where_am_i, "it asks and takes the keyboard", ready);
   window.has_picture("browser-real-permission");
   window.screen.key("Enter");
   window.is_called("Refused 1");
-  window.presses_once(where_am_i, "it asks again", |screen| screen.shows(asks));
+  window.presses_once(where_am_i, "it asks again and takes the keyboard", ready);
   for key in ["Shift+Tab", "Shift+Tab", "Space", "Tab", "Tab", "Enter"] {
     window.screen.key(key);
   }

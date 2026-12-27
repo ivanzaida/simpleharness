@@ -299,8 +299,6 @@ pub fn script(script: &str) -> Script {
   let script = format!("$ProgressPreference = 'SilentlyContinue'\n{script}\n[void]$window.ShowDialog()");
   let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
   let mut child = Command::new("powershell.exe")
-    // Add-Type treats even a warning about an unrelated library search path as a compilation error.
-    .env_remove("LIB")
     .args(["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand"])
     .arg(STANDARD.encode(bytes))
     // A folder in it that is not there keeps `Add-Type` from building anything.
@@ -390,19 +388,32 @@ $window.Text = 'People'; $window.ShowInTaskbar = $false; $window.StartPosition =
 $window.Left = 50; $window.Top = 50; $window.Width = 700; $window.Height = 500
 $menu = New-Object Windows.Forms.MenuStrip
 $file = $menu.Items.Add('&File')
-[void]$file.DropDownItems.Add('&Open...'); [void]$file.DropDownItems.Add('E&xit'); [void]$file.DropDownItems.Add('-')
+[void]$file.DropDownItems.Add('&Open...'); [void]$file.DropDownItems.Add('-'); [void]$file.DropDownItems.Add('E&xit')
+$file.DropDown.AutoClose = $false
+$file.DropDown.MinimumSize = New-Object Drawing.Size(180, 90)
 $window.Controls.Add($menu)
-$name = New-Object Windows.Forms.TextBox; $name.Name = 'name'; $name.Top = 95; $name.Text = 'Ada'
-$word = New-Object Windows.Forms.TextBox; $word.Top = 125; $word.Text = 'secret'; $word.UseSystemPasswordChar = $true
+$name = New-Object Windows.Forms.TextBox; $name.Name = 'name'; $name.Left = 250; $name.Top = 40; $name.Text = 'Ada'
+$word = New-Object Windows.Forms.TextBox; $word.Left = 250; $word.Top = 70; $word.Text = 'secret'; $word.UseSystemPasswordChar = $true
 $window.Controls.Add($name); $window.Controls.Add($word)
 $table = New-Object Windows.Forms.DataGridView
 $table.Top = 190; $table.Width = 500; $table.Height = 200; $table.ColumnCount = 2
 1..40 | ForEach-Object { [void]$table.Rows.Add("Person $_", $_) }
 $window.Controls.Add($table)
-$sort = New-Object Windows.Forms.Button; $sort.Text = 'Sort'; $sort.Top = 155
+$sort = New-Object Windows.Forms.Button; $sort.Text = 'Sort'; $sort.Top = 120
 $sort.Add_Click({ $table.Sort($table.Columns[0], 'Descending') })
 $window.Controls.Add($sort)
 $timer = New-Object Windows.Forms.Timer; $timer.Interval = 50
-$timer.Add_Tick({ $timer.Stop(); $file.ShowDropDown(); [Console]::Out.WriteLine('ready') })
+$timer.Add_Tick({
+  $timer.Stop()
+  $file.ShowDropDown()
+  foreach ($item in $file.DropDownItems) {
+    if (!$item.Visible -or !$file.DropDown.ClientRectangle.Contains($item.Bounds)) {
+      [Console]::Error.WriteLine("$item at $($item.Bounds) is outside the menu $($file.DropDown.ClientRectangle)")
+      $window.Close()
+      return
+    }
+  }
+  [Console]::Out.WriteLine('ready')
+})
 $window.Add_Shown({ $timer.Start() })
 "#;
