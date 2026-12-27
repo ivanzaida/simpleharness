@@ -922,6 +922,15 @@ and its helpers is on the page `Worktrees and Helpers`.
   names them. A command that belongs to no project gets the secret of the project in which it runs, and asks once in each project.
 - If a secret is not there, "Add secret" opens with its name in it; the command goes on once it is saved, and ends if one closes that.
 
+**Agents call commands**, moved into the first version by the user on 2026-12-28.
+
+- A command that says so in its manifest, `when: { agents: true }`, can be called by agents as well as with `/name`. They see its name, its
+  description and what goes in, and get back what it shows or returns. One that says nothing of it is for the person alone.
+- An agent gets nothing through a command that the person has not allowed it: the command has to be allowed as before, the question
+  before its first run says that agents can call it, and what it does follows the mode of the chat.
+- In the chat it is a step of the agent, with the steps of the command below it. A command that an agent has called gives no orders to an
+  agent: `chat.send`, `chat.fill` and `chats.open` are not there then. Commands do not call each other in a circle.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
