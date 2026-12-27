@@ -1,12 +1,14 @@
 # Using the apps on your computer
 
-Part of [the built-in tools](../tools.md). Approved on 2026-12-24 and not built yet: `modules/computer-use.md` proves it first.
+Part of [the built-in tools](../tools.md).
 
 An agent can work in an app that has no other way in: press its buttons, fill in its fields, read what it shows. It writes a short
 script for that, which works on the windows of one app and gives back what has changed. Every agent has the same tool for it, also one
 whose model sees no pictures.
 
-It is off until you switch it on in the settings. For files, commands and web pages an agent has better tools, and is told so.
+It is off until you switch it on in the settings, for in Autopilot nothing asks. While it is off no agent is told of it. Switched on, it is
+there from your next message on. Switched off, it ends at once, also in the middle of a script. For files, commands and web pages an agent
+has better tools, and is told so.
 
 ## `computer`
 
@@ -26,10 +28,14 @@ does goes through the same check as a call of any other tool.
 | act | press a control, set its value, click, type, press keys, scroll, drag, by the number of a control or by a point in the picture |
 | wait | until a text or a control is there or gone |
 
-- **What comes back.** When the script is over, the agent gets what it asked to see and what has changed in the windows that it used.
+- **What comes back.** When the script is over, the agent gets what it asked to see and what has changed in the windows that it used. It
+  stands between two lines, as with [the web](web.md), as something that does not come from you. If you said no to something, that stands
+  behind them, for no program can say it in your place.
 - **The least disruptive way first.** It presses the control itself. If that is not possible it sends the input to the window, which can stay
   behind others. Only if the app does not take that, it uses your mouse and keyboard.
-- **You come first.** It uses your mouse and keyboard only once you have paused, gives them back when you touch them, and Esc stops it.
+- **You come first.** It uses your mouse and keyboard only once you have paused, and gives them back when you touch them.
+- **One agent at a time** has your mouse and keyboard, over all chats and helpers. Another one waits for 30 seconds and is then told who has
+  them. While you are asked something, whoever had them gives them back. Of one chat only one agent works in programs at a time.
 - **No blind click.** It waits until a window has settled. A number stands for a control together with what is near it: its row or the box around
   it, or of one with more than forty lines the five before it and the two after it, and the names of all that it stands in. If something else is
   there by now, it is another number: nothing is done, and the agent is told what stands there and which number that has. What the agent has
@@ -41,6 +47,21 @@ does goes through the same check as a call of any other tool.
 - **A field for a password** is never read, and nothing is typed into it: that is left to you.
 - **A picture** has the size that the model can take without loss, and its points are counted in that picture.
 
+## What you see of it
+
+A cursor of the agent's own shows where it presses, a frame each window that it uses, and a sign at the lower left names the agent and the
+program. They are there without a window of simpleharness too, for a program of their own draws them, `simpleharness.exe --on-screen`.
+
+- **Nobody works unseen.** That program starts with the first script, and no app is used before it is ready. If that takes more than ten
+  seconds, the agent is told to try again. If it breaks off or says nothing for three seconds, it is started anew, and until then the agent
+  does nothing: it presses nothing, and lets go of what it was dragging. After the third time within a minute the script ends, and in this
+  chat no program is used before your next message.
+- **Stop** on the sign does what Stop in the chat does, and on that of a helper it stops the helper. **Esc** does the same, but only while an
+  agent has your mouse and keyboard, for you press it in your own apps as well.
+- If the agent asks you for a yes, has a question or a plan, the sign says so.
+- All of it goes with the end of the turn, or 30 seconds after the last script. The program itself ends five minutes later, and with the
+  runner.
+
 ## When you are asked
 
 | | Workspace read, Workspace write | Autopilot |
@@ -50,6 +71,12 @@ does goes through the same check as a call of any other tool.
 | simpleharness itself, a terminal, a password manager, Windows' own questions about security | refused | refused |
 
 - The question comes when the script gets to that app, and the script waits for your answer.
+- There is no "only this time": your yes holds for the rest of the chat, for every agent and helper in it. It ends when you go back in the
+  chat to before it, and with the runner. A chat that begins from this one asks anew.
+- For an app opened by file, a yes covers the contents of that file, even when it is unsigned. If the file changes while you
+  are deciding, the call stops there. A replacement needs a new yes.
+- The question names the app as it calls itself, who has signed it, and else its file. Who allows an app allows what it can do: a command
+  typed into the address line of Explorer, or of a box for opening a file, is run.
 - simpleharness is refused because an agent could press "Allow" in it, and a terminal because commands have a tool and a question of their
   own.
 - An app that can reach far is asked with a warning: a browser has your sign-ins, an editor can run commands, Explorer can delete files,

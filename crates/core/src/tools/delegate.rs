@@ -28,7 +28,7 @@ struct Arguments {
 }
 
 /// Weak, for each helper has a door with the chat's tools on it, and would keep itself and the desk for ever.
-pub struct Delegate(pub Weak<Helpers>);
+pub struct Delegate(pub Weak<Helpers>, pub Option<super::computer::Access>);
 
 /// Claude Code 2.1.358 and Codex 0.180.0 run calls of one step at the same time only if the server says that their tool just reads. Else
 /// a second helper would wait for the first.
@@ -127,6 +127,7 @@ impl Tool for Delegate {
     };
     let wants_worktree = worktree.unwrap_or_else(|| role_file.as_ref().is_some_and(|role| role.wants_worktree));
     let order = Order {
+      programs: self.1.clone(),
       agent,
       name,
       task,
@@ -166,7 +167,7 @@ mod tests {
       description,
       parameters,
       ..
-    } = Delegate(Weak::new()).definition();
+    } = Delegate(Weak::new(), None).definition();
     assert!(description.len() <= LONGEST, "{}", description.len());
     assert_eq!(parameters["properties"].get("role"), None);
     assert_eq!(parameters["required"], json!(["agent", "task"]));

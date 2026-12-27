@@ -25,6 +25,7 @@
   "later_end": "{{end}}.",
   "list": "List {{file}}",
   "list_resources": "List {{resources}}",
+  "mouse_and_keyboard": "your mouse and keyboard",
   "offer": {
     "command": "Allow this command in this chat",
     "edits": "Allow changing parts of files in this chat",

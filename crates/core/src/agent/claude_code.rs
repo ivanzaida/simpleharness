@@ -19,11 +19,12 @@ use tempfile::TempDir;
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
-  Turns, Unsettled, UsedUpModel, served,
+  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, SIGHT_OF_CLAUDE, Source, Standing, Steps,
+  ToolAccess, Turn, Turns, Unsettled, UsedUpModel, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
+use crate::hands::Largest;
 use crate::process::{Launch, ProcessError, Running, find, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
@@ -352,6 +353,10 @@ impl Agent for ClaudeCode {
 
   fn tool_name(&self, tool: &str) -> String {
     names::whole(tool)
+  }
+
+  fn sight(&self, _model: Option<&str>) -> Option<Largest> {
+    Some(SIGHT_OF_CLAUDE)
   }
 
   fn takes_messages(&self) -> bool {

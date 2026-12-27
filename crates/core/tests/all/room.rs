@@ -14,10 +14,8 @@ use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError,
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
-use simpleharness_core::tools::computer::{self, Computer, Form, Named};
 use simpleharness_core::tools::log::ToolLog;
-use simpleharness_core::work::Means;
-use simpleharness_core::work::room::{Agents, NewTool, OfSettings, Room};
+use simpleharness_core::work::room::{Agents, OfSettings, Room};
 use simpleharness_link::approval::{Decision, Need, Offer};
 use simpleharness_link::chat::{Now, Question, Reply, What};
 use simpleharness_link::messages::With;
@@ -41,6 +39,7 @@ mod later;
 pub mod notes;
 pub mod office;
 mod plans;
+mod programs;
 mod scripts;
 mod servers;
 mod slash;
@@ -560,33 +559,6 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
 fn gate() -> (oneshot::Sender<()>, impl Future<Output = ()> + Send) {
   let (open, opened) = oneshot::channel();
   (open, async move { opened.await.unwrap() })
-}
-
-#[tokio::test]
-async fn room_has_the_tool_for_apps_only_where_a_proof_gives_it() {
-  let offered = async |more_tools: Vec<NewTool>| {
-    let mut office = Office::new(&[]).await;
-    Arc::get_mut(&mut office.parts).unwrap().more_tools = more_tools;
-    let room = office.room(Mode::Autopilot).await;
-    let (tell, told) = oneshot::channel();
-    let play = async move |stage: Stage| tell.send(stage.offered()).unwrap();
-    office.cast.plays(CLAUDE, scene(play));
-    Screen::of(&room).say(&room, "Begin.", CLAUDE).await;
-    told.await.unwrap()
-  };
-  let ordinary = offered(Means::of_this_computer().more_tools).await;
-  assert!(!ordinary.contains(&"computer".into()), "{ordinary:?}");
-  let new: NewTool = Box::new(|| {
-    Arc::new(Computer::new(computer::Setup {
-      program: "nobody starts it".into(),
-      arguments: Vec::new(),
-      allow: Arc::new(Named(Vec::new())),
-      form: Form::Script,
-      sees: None,
-    }))
-  });
-  let of_a_proof = offered(vec![new]).await;
-  assert!(of_a_proof.contains(&"computer".into()), "{of_a_proof:?}");
 }
 
 #[tokio::test]

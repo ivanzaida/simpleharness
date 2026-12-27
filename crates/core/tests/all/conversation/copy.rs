@@ -85,6 +85,7 @@ async fn conversation_begins_from_another_one_through_a_reply() {
     begun: new.begun,
     changed: new.begun,
     put_away: false,
+    over_before: 0,
     ..old.clone()
   };
   assert_eq!(new, expected);

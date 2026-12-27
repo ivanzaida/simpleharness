@@ -100,7 +100,7 @@ impl Chat {
     let (desk, works) = (desk.unwrap(), Arc::new(AtomicBool::new(false)));
     let answering = works.clone();
     let windows = Arc::new(Pages::default());
-    let pane = Pane::new(windows.clone(), 1, asks);
+    let pane = Pane::new(windows.clone(), 1, |_| None, asks);
     let works_still = move || answering.load(Ordering::Relaxed);
     let tool = UseBrowser::with(Browser::with(options), pane, idle, limit, works_still);
     let tools: Vec<Arc<dyn Tool>> = vec![Arc::new(tool)];

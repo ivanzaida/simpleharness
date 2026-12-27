@@ -10,7 +10,8 @@ use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::log::{Decided, Record, ToolLog, hash};
 use simpleharness_core::tools::tool::{Act, Actions, Answer, Call, Plan, Tool};
 use simpleharness_core::tools::{EditFile, Image, ReadFile, ToolAnswer, ToolDefinition, Toolbox};
-use simpleharness_link::tools::BUILT_IN;
+use simpleharness_link::settings::General;
+use simpleharness_link::tools::on;
 use tokio::sync::{Notify, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -545,7 +546,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("find_tools", json!({"query": "note"})),
     ("call_tool", json!({"name": "notes__note_1", "arguments": {}})),
   ];
-  assert_eq!(calls.len(), BUILT_IN.len());
+  assert_eq!(calls.len(), on(&General::default()).count());
 
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
   let notes = Notes::start().await;
