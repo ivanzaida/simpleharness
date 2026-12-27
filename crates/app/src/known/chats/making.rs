@@ -62,7 +62,7 @@ fn has_come_to_nothing(chat: &OpenChat) -> Option<(ChatId, Waited)> {
   for row in waiting.iter() {
     match &row.goes {
       Goes::NotSent(refusal) => why = why.or_else(|| refusal.clone()),
-      Goes::Now | Goes::AfterStep | Goes::AfterTurn(_) => return None,
+      Goes::Now | Goes::Unread | Goes::AfterStep | Goes::AfterTurn(_) => return None,
     }
   }
   let numbers: Vec<_> = waiting.iter().map(|row| row.number).collect();

@@ -100,6 +100,7 @@ pub(super) struct State {
 pub(super) struct ToldOfQueue {
   at: ([u64; 3], Option<u64>, bool),
   pub waiting: Vec<Waits>,
+  pub takes_messages: bool,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
 }
@@ -107,7 +108,10 @@ pub(super) struct ToldOfQueue {
 impl ToldOfQueue {
   /// Each window is told once, also that nothing waits.
   pub fn is_news_after(&self, told: Option<&Self>) -> bool {
-    told.is_none_or(|told| (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned))
+    told.is_none_or(|told| {
+      told.takes_messages != self.takes_messages
+        || (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned)
+    })
   }
 }
 
@@ -1010,6 +1014,7 @@ impl State {
     Some(ToldOfQueue {
       at,
       waiting: self.queue.shown(turn),
+      takes_messages: turn.is_some_and(|turn| turn.takes_messages),
       untold: self.untold(),
       planned: self.later.shown(),
     })
@@ -1022,6 +1027,7 @@ impl State {
     let planned = told.planned.iter().filter(|planned| stays(planned.number));
     ToldOfQueue {
       at: told.at,
+      takes_messages: told.takes_messages,
       waiting: waiting.cloned().collect(),
       untold: self.news.without_entered(&told.untold, up_to),
       planned: planned.cloned().collect(),

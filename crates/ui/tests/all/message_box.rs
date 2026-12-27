@@ -38,6 +38,7 @@ struct Draft {
   sees_none: Signal<bool>,
   state: Signal<State>,
   works: Signal<bool>,
+  delivery: simpleharness_ui::message_box::Delivery,
   edits: Signal<Option<Edits>>,
   focus: Signal<u64>,
   names: Signal<Option<Names>>,
@@ -53,6 +54,7 @@ impl Draft {
       sees_none: Signal::new(false),
       state: Signal::new(State::Ready),
       works: Signal::new(false),
+      delivery: Default::default(),
       edits: Signal::new(None),
       focus: Signal::new(0),
       names: Signal::new(None),
@@ -118,6 +120,7 @@ impl Draft {
       pictures: self.pictures.get().into(),
       sees_no_pictures: self.sees_none.get(),
       state: self.state.get(),
+      delivery: self.delivery.clone(),
       agent_works: self.works.get(),
       focus: self.focus.clone(),
       names_files: true,
@@ -400,7 +403,8 @@ fn message_box_has_an_empty_last_line_for_the_keys_and_the_pointer() {
 #[test]
 fn message_box_sends_with_enter() {
   let _alone = alone();
-  let draft = Draft::new("", 0);
+  let mut draft = Draft::new("", 0);
+  draft.delivery.card_has_enter = true;
   let mut screen = draft.screen();
   let page = Arc::new(Mutex::new(0));
   let _listens = screen.keys.listen("Ctrl+Enter", {
@@ -1427,4 +1431,28 @@ fn message_box_follows_the_theme() {
     draft.state.set(state);
     Paper(draft.screen()).follows_the_theme();
   }
+}
+
+#[test]
+fn message_box_ctrl_enter_steers_only_when_available_and_the_hint_needs_room() {
+  let mut draft = Draft::new("Look here.", 0);
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.key("Ctrl+Enter");
+  assert_eq!(draft.taken(), [Press::Send]);
+  assert!(!screen.is_there("message-steer"));
+  drop(screen);
+  draft.works.set(true);
+  draft.delivery.can_steer = true;
+  draft.delivery.queue_after = Some("Codex".into());
+  let mut screen = draft.screen();
+  screen.click("message-text");
+  screen.hold("Ctrl+Enter", 3);
+  assert_eq!(draft.taken(), [Press::Steer]);
+  assert_eq!(screen.text("message-steer"), "Ctrl+Enter to steer");
+  screen.resize(320, 700);
+  screen.settle();
+  assert!(!screen.is_there("message-steer"));
+  screen.key("Enter");
+  assert_eq!(draft.taken(), [Press::Send]);
 }

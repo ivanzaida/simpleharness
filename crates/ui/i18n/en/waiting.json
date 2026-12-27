@@ -19,6 +19,11 @@
   "remove_this_one": "Remove this one",
   "send_message_now": "Send the message now: {{begins}}",
   "send_now": "Send now",
+  "steer": "Steer: {{agent}} gets it after this step",
+  "steer_message": "Steer with the message: {{begins}}",
+  "unread": "{{agent}} hasn’t read this yet",
+  "unread_change": "Change the message",
+  "unread_remove": "Remove the message",
   "stop_repeating": "Stop repeating",
   "stop_series": "Stop repeating the message: {{begins}}",
   "was_for": "was for {{when}}, {{not_sent}}"

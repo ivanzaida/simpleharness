@@ -42,7 +42,7 @@ pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {
   }
 }
 
-pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>) {
+pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>, steer: bool) {
   let queue = Queue::of(chat);
   if !matches!(queue.with_untracked(Queue::message), Message::Written | Message::Taken) {
     return;
@@ -62,7 +62,7 @@ pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>) {
   }
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
-  chat.waits(when);
+  chat.waits(when, steer);
   let draft = chat.in_box_untracked();
   if change(&queue, |queue| queue.sends(draft)) {
     goes(desk, chat);

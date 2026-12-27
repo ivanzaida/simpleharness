@@ -126,6 +126,7 @@ impl Writes {
         pictures: Arc::default(),
         sees_no_pictures: false,
         state: own.state.get(),
+        delivery: Default::default(),
         agent_works: false,
         focus: Signal::new(0),
         names_files: own.names_files.get(),

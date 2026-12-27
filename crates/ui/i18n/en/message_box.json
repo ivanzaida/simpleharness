@@ -12,6 +12,8 @@
     "other": "Preparing {{count}} pictures"
   },
   "put_back": "Put it back as it was",
+  "queue": "Enter: send when {{agent}} is done",
+  "steer": "Ctrl+Enter to steer",
   "send": "Send",
   "stop_editing": "Stop editing",
   "take_back": "Take the message back"

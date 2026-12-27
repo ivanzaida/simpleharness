@@ -89,6 +89,7 @@ pub enum Key {
   GoesOnAfter(u64),
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
+  Unread(u64),
 }
 
 impl fmt::Display for Key {
@@ -98,6 +99,7 @@ impl fmt::Display for Key {
       Self::Several(number) => write!(out, "{number}-more"),
       Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
       Self::Untold(number) => write!(out, "{number}-untold"),
+      Self::Unread(number) => write!(out, "{number}-unread"),
     }
   }
 }

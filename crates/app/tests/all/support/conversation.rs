@@ -35,6 +35,7 @@ pub struct Conversation {
   base: u64,
   letters: Vec<Letter>,
   last_letter: u64,
+  pub(super) entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub(super) plans: Vec<Plan>,
   pub(super) last_plan: u64,
@@ -46,6 +47,7 @@ struct Letter {
   taken: TakenOut,
   by: Begun,
   is_sent: bool,
+  steers: bool,
   is_taken_out: bool,
   why: Option<Refusal>,
   was_for: Option<u64>,
@@ -127,6 +129,7 @@ impl Conversation {
       base: 0,
       letters: Vec::new(),
       last_letter: 0,
+      entered: Vec::new(),
       untold: Vec::new(),
       plans: Vec::new(),
       last_plan: 0,
@@ -406,7 +409,7 @@ impl Conversation {
   fn works(&self) -> Option<&Begun> {
     let begun = self.entries.iter().rev().filter(|_| self.open.turn);
     let mut begun = begun.filter_map(|entry| match &entry.what {
-      What::Begun(by) => Some(by),
+      What::Begun(by) | What::Compacts { by, .. } => Some(by),
       _ => None,
     });
     begun.next()
@@ -415,7 +418,7 @@ impl Conversation {
   pub fn waiting(&self) -> Vec<Waiting> {
     let after = |by: &Begun| Goes::AfterTurn(by.agent.clone());
     let mut ahead = self.works();
-    let mut goes = ahead.map_or(Goes::Now, |_| Goes::AfterStep);
+    let mut goes = ahead.map_or(Goes::Now, after);
     let mut all = Vec::new();
     for letter in self.letters.iter().filter(|letter| !letter.is_taken_out) {
       let message = &letter.taken.message;
@@ -438,6 +441,10 @@ impl Conversation {
         all.push(waiting(Goes::NotSent(letter.why.clone())));
         continue;
       }
+      if letter.steers {
+        all.push(waiting(Goes::Unread));
+        continue;
+      }
       if let Some(ahead) = ahead.filter(|ahead| **ahead != letter.by || message.command.is_some()) {
         goes = after(ahead);
       }
@@ -451,18 +458,24 @@ impl Conversation {
     self.letters.iter().filter(|letter| !letter.is_taken_out).count() >= MOST_WAIT
   }
 
-  pub fn waits(&mut self, taken: TakenOut, by: Begun, place: Option<u64>) {
+  pub fn waits(&mut self, taken: TakenOut, by: Begun, place: Option<u64>, steer: bool) {
     let is_its_place = |letter: &Letter| letter.is_taken_out && Some(letter.number) == place;
     let at = self.letters.iter().position(is_its_place);
-    if let Some(at) = at {
-      self.letters.remove(at);
-    }
+    let previous = at.map(|at| self.letters.remove(at)).filter(|letter| letter.steers);
+    let was = previous.as_ref().is_some_and(|letter| letter.by == by);
+    let steers = (was || steer && self.works() == Some(&by)) && taken.message.command.is_none();
+    let at = match (previous.is_some(), steers) {
+      (false, true) => Some(self.letters.partition_point(|letter| letter.steers)),
+      (true, false) => None,
+      _ => at,
+    };
     self.last_letter += 1;
     let letter = Letter {
       number: self.last_letter,
       taken,
       by,
       is_sent: true,
+      steers,
       is_taken_out: false,
       why: None,
       was_for: None,
@@ -474,7 +487,7 @@ impl Conversation {
     if self.listed.title.is_empty() {
       self.listed.title = title(&taken.message.text);
     }
-    self.waits(taken, by, place);
+    self.waits(taken, by, place, false);
     self.letters.iter_mut().for_each(|letter| letter.is_sent = true);
     self.makes_worktree(true);
   }
@@ -537,6 +550,7 @@ impl Conversation {
       number,
       taken,
       by,
+      steers: false,
       is_sent: !is_missed,
       is_taken_out: false,
       why: None,
@@ -577,6 +591,7 @@ impl Conversation {
           number,
           taken,
           by,
+          steers: false,
           is_sent: false,
           is_taken_out: false,
           why: None,
@@ -599,7 +614,12 @@ impl Conversation {
     (letter.is_sent, letter.why) = (true, None);
     let is_ahead = |other: &Letter| self.works().is_some_and(|by| other.is_sent && other.by == *by);
     let ahead = self.letters.iter().take_while(|other| is_ahead(other)).count();
-    let at = if self.works() == Some(&letter.by) { 0 } else { ahead };
+    letter.steers = self.works() == Some(&letter.by) && letter.taken.message.command.is_none();
+    let at = if letter.steers {
+      self.letters.partition_point(|letter| letter.steers)
+    } else {
+      ahead
+    };
     self.letters.insert(at, letter);
     if !self.is_working() {
       self.next_begins();
@@ -615,8 +635,17 @@ impl Conversation {
 
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
-      let Letter { taken, by, .. } = self.letters.remove(at);
+      let Letter {
+        number,
+        taken,
+        by,
+        steers,
+        ..
+      } = self.letters.remove(at);
       self.begins_with(&taken.message, &by, None);
+      if steers {
+        self.entered.push((number, self.entries[self.entries.len() - 2].number));
+      }
     }
   }
 
@@ -631,18 +660,24 @@ impl Conversation {
   }
 
   pub fn takes_what_is_for_it(&mut self) {
-    while let Some(at) = self.next_letter()
-      && self.works() == Some(&self.letters[at].by)
-      && self.letters[at].taken.message.command.is_none()
+    while let Some(at) = self
+      .letters
+      .iter()
+      .position(|letter| !letter.is_taken_out && letter.steers && self.works() == Some(&letter.by))
     {
-      let message = self.letters.remove(at).taken.message;
+      let Letter { number, taken, .. } = self.letters.remove(at);
+      let message = taken.message;
       let pictures = message.images.iter().map(|image| self.keep(image)).collect();
-      self.add_with(What::SaidMeanwhile(message.text), pictures);
+      let entry = self.add_with(What::SaidMeanwhile(message.text), pictures);
+      self.entered.push((number, entry));
     }
   }
 
   fn holds_back(&mut self) {
-    self.letters.iter_mut().for_each(|letter| letter.is_sent = false);
+    self
+      .letters
+      .iter_mut()
+      .for_each(|letter| (letter.is_sent, letter.steers) = (false, false));
   }
 
   pub fn could_not_go(&mut self, number: u64, why: Refusal) {

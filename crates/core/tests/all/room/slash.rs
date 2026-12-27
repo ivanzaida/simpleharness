@@ -408,7 +408,7 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
     succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
     let heard = stage.hears().await;
     let words: Vec<_> = heard.iter().map(|message| &*message.text).collect();
-    assert_eq!(words, ["First."]);
+    assert!(words.is_empty());
   });
   office.cast.plays(CLAUDE, works);
   sends(&room, message("Go."), CLAUDE).await.unwrap();
@@ -447,6 +447,7 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
   let (message, by) = taken;
   room.chat().put_back(rows[1].number, message, by).await.unwrap();
 
+  office.cast.plays(CLAUDE, says("c1", "First done."));
   office.cast.plays(CLAUDE, tries_to_write(Some(NOT_NOW)));
   office.cast.plays(CLAUDE, says("c1", "Released."));
   office.cast.plays(CLAUDE, says("c1", "Seen."));
@@ -475,12 +476,15 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
   assert_eq!(story, expected);
   let given = office.cast.given();
   assert!(
-    given[2].prompt.contains("<skill>\nTag it as v2.\n</skill>"),
+    given[3].prompt.contains("<skill>\nTag it as v2.\n</skill>"),
     "{}",
-    given[2].prompt
+    given[3].prompt
   );
   let sessions: Vec<_> = given.iter().map(|given| given.session.as_deref()).collect();
-  assert_eq!(sessions, [None, Some("c1"), Some("c1"), Some("c1"), Some("c1")]);
+  assert_eq!(
+    sessions,
+    [None, Some("c1"), Some("c1"), Some("c1"), Some("c1"), Some("c1")]
+  );
 }
 
 #[tokio::test]

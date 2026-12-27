@@ -7,6 +7,7 @@ use lurq::core::Memo;
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::padding::Padding;
+use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::chat::to_the_end;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
@@ -29,6 +30,7 @@ pub enum Item {
     head: Option<Key>,
   },
   Under(Under),
+  Unread(Arc<Waiting>, bool),
   Bottom(f32),
 }
 
@@ -36,7 +38,7 @@ impl Item {
   pub fn key(&self) -> Option<Key> {
     match self {
       Self::Line { line, .. } => Some(line.key),
-      Self::Under(_) | Self::Bottom(_) => None,
+      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) => None,
     }
   }
 
@@ -50,14 +52,14 @@ impl Item {
         of: under.head.key,
         line: None,
       }),
-      Self::Bottom(_) => None,
+      Self::Unread(..) | Self::Bottom(_) => None,
     }
   }
 
   fn has_its_row(&self) -> bool {
     match self {
       Self::Line { line, .. } => matches!(line.says, Says::You { .. }),
-      Self::Under(_) => true,
+      Self::Under(_) | Self::Unread(..) => true,
       Self::Bottom(_) => false,
     }
   }
@@ -65,7 +67,7 @@ impl Item {
   fn stands(&self) -> Option<(Key, f32, Option<Key>)> {
     match self {
       Self::Line { line, above, head, .. } => Some((line.key, *above, *head)),
-      Self::Under(_) | Self::Bottom(_) => None,
+      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) => None,
     }
   }
 
@@ -73,6 +75,7 @@ impl Item {
     match self {
       Self::Line { line, .. } => line.key.to_string(),
       Self::Under(under) => under.id(),
+      Self::Unread(row, _) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
     }
   }
@@ -84,6 +87,7 @@ impl Item {
         known.unwrap_or_else(|| above + about(&line.says))
       }
       Self::Under(_) => ROW_BELOW,
+      Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) => *height,
     }
   }
@@ -94,6 +98,7 @@ impl PartialEq for Item {
   fn eq(&self, other: &Self) -> bool {
     match (self, other) {
       (Self::Under(one), Self::Under(two)) => one == two,
+      (Self::Unread(a, asking), Self::Unread(b, other)) => a == b && asking == other,
       (Self::Bottom(one), Self::Bottom(two)) => one == two,
       (Self::Line { .. }, Self::Line { .. }) => self.stands() == other.stands(),
       _ => false,
@@ -209,6 +214,7 @@ pub struct Lines {
   items: Memo<Arc<Vec<Item>>>,
   growing: Memo<Option<Key>>,
   on_press: OnPress,
+  on_waiting: simpleharness_ui::waiting::OnPress,
   on_end: Arc<dyn Fn() + Send + Sync>,
 }
 
@@ -230,7 +236,13 @@ impl Component for Lines {
       ctx.memo(move || {
         let lines = of.lines();
         Arc::new(match of.helper {
-          None => items(&lines),
+          None => {
+            let mut items = items(&lines);
+            let (waiting, asked) = (of.chat.waiting.get(), of.chat.asked_back.get());
+            let unread = waiting.iter().filter(|row| row.goes == Goes::Unread);
+            items.extend(unread.map(|row| Item::Unread(row.clone(), asked.contains(&row.number))));
+            items
+          }
           Some(_) => items_of_helper(&lines),
         })
       })
@@ -250,6 +262,7 @@ impl Component for Lines {
         }
       });
     }
+    let on_waiting = crate::chat::waiting::on_waiting(desk.clone(), of.chat.clone());
     let on_press = leads_there(desk, of.chat.clone(), of.helper);
     let on_end = {
       let (reading, focus) = (reading.clone(), ctx.focus_handle());
@@ -265,6 +278,7 @@ impl Component for Lines {
       items,
       growing,
       on_press,
+      on_waiting,
       on_end,
     }
   }
@@ -277,6 +291,7 @@ impl Component for Lines {
       reading: self.reading.clone(),
       growing: self.growing.clone(),
       on_press: self.on_press.clone(),
+      on_waiting: self.on_waiting.clone(),
     };
     let items = self.items.get();
     let list = self

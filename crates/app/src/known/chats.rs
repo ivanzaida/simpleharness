@@ -56,6 +56,7 @@ pub struct Keeping {
   moves_to: Option<String>,
   waits_on: Option<Place>,
   pub goes_at: Option<When>,
+  steer: bool,
   is_tried_again: bool,
   comes_back: bool,
   stays_begun: bool,
@@ -235,7 +236,7 @@ pub fn heard(known: &Known, id: ChatId, look: u64, news: Vec<OfLook>) {
   if chat.number.get_untracked() != Some(id) {
     return;
   }
-  let Some(happened) = stand(&chat).change(|stand| stand.hear(look, news)) else {
+  let Some(happened) = stand(&chat).change(|stand| stand.hear(&chat, look, news)) else {
     return;
   };
   if happened.has_ended {

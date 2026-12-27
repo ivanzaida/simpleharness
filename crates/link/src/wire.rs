@@ -11,6 +11,8 @@ use crate::told;
 use crate::told::Told;
 
 pub const LONGEST: usize = 64 * MB;
+// Taking a message out for editing and putting it back need more room than sending it.
+pub const LONGEST_MESSAGE: usize = LONGEST - MB;
 const MB: usize = 1024 * 1024;
 pub(crate) const HEAD: usize = 4;
 /// Windows keeps a whole write to a pipe in a memory of which it has little, so a long message goes in pieces.
