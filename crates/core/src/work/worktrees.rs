@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
 use super::room::refusal::fault;
-use super::room::{begun, kit, pictures, takes_no_pictures};
+use super::room::{begun, kit, prepare_message, takes_no_pictures};
 use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
 use crate::worktrees::of_helpers::OfHelper;
@@ -98,7 +98,7 @@ impl Work {
     place: Option<u64>,
   ) -> Result<(), Refusal> {
     self.has_project(listed.id).await?;
-    pictures::prepare(&mut message, &CancellationToken::new()).await?;
+    prepare_message(&mut message, &CancellationToken::new()).await?;
     self.can_be_used(listed.id, &message).await?;
     let by = begun(&self.parts.settings.now(), with)?;
     if let Some(command) = &message.command {

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
@@ -13,6 +14,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::PlanReply;
 use simpleharness_link::told;
+use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -45,7 +47,7 @@ use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
 pub(super) mod kit;
-pub(super) mod pictures;
+mod pictures;
 pub(super) mod refusal;
 mod scripts;
 mod system;
@@ -238,11 +240,11 @@ impl Room {
     // No agent gets it, so it waits for none.
     if let Some(Command::Script { name, file }) = message.command.clone() {
       takes_no_pictures(&message)?;
-      pictures::prepare(&mut message, given_up).await?;
+      prepare_message(&mut message, given_up).await?;
       return self.runs(name, file, message, with).await;
     }
     let _one_at_a_time = self.beginning.lock().await;
-    pictures::prepare(&mut message, given_up).await?;
+    prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     loop {
       let begun = begun(&self.kit.settings(), with)?;
@@ -405,7 +407,7 @@ impl Room {
   ) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
-    pictures::prepare(&mut message, given_up).await?;
+    prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
     self.wants_plan(&message.command);
@@ -601,10 +603,42 @@ impl Room {
   }
 }
 
+pub(super) async fn prepare_message(message: &mut Message, given_up: &CancellationToken) -> Result<(), Refusal> {
+  message.images = pictures::fit(std::mem::take(&mut message.images), given_up).await?;
+  // Count JSON escapes and the fitted pictures as Base64. The two quotes belong to the envelope.
+  let mut room = BytesLeft(LONGEST_MESSAGE + 2);
+  let too_long = |_| refused(told!("chat.message_too_long"));
+  serde_json::to_writer(&mut room, &message.text).map_err(too_long)?;
+  if let Some(command) = &message.command {
+    serde_json::to_writer(&mut room, command).map_err(too_long)?;
+  }
+  if !message.images.is_empty() {
+    serde_json::to_writer(&mut room, &message.images).map_err(too_long)?;
+  }
+  Ok(())
+}
+
+struct BytesLeft(usize);
+
+impl io::Write for BytesLeft {
+  fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    self.0 = self.0.checked_sub(bytes.len()).ok_or(io::ErrorKind::FileTooLarge)?;
+    Ok(bytes.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
+  }
+}
+
 pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> {
-  with
+  let by = with
     .begun(settings)
-    .ok_or_else(|| refused(told!("account.gone_take_another")))
+    .ok_or_else(|| refused(told!("account.gone_take_another")))?;
+  // A row can repeat the agent's name. Leave room for both copies and the rest of the envelope.
+  let mut room = BytesLeft((LONGEST - LONGEST_MESSAGE) / 4);
+  serde_json::to_writer(&mut room, &by).map_err(|_| refused(told!("chat.choice_too_long")))?;
+  Ok(by)
 }
 
 pub(super) fn takes_no_pictures(message: &Message) -> Result<(), Refusal> {

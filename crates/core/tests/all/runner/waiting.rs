@@ -11,6 +11,7 @@ use simpleharness_link::serve::Service;
 use simpleharness_link::settings::Change;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Step};
+use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Semaphore, watch};
 
 use super::means;
@@ -339,6 +340,66 @@ async fn unread(screen: &mut Screen, chat: ChatId, text: &str) -> u64 {
 }
 
 #[test]
+fn runner_refuses_a_model_that_would_leave_no_room_to_take_the_message_out() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.say(chat, &account, "Go").await;
+    let send = |text, model| {
+      let mut by = with(&account);
+      by.model = Some(model);
+      Ask::Say {
+        chat,
+        message: Message {
+          text,
+          ..Message::default()
+        },
+        with: by,
+        place: None,
+        thinking_since: None,
+      }
+    };
+    // The request fits exactly, but the pencil's reply would be larger.
+    let empty = send(String::new(), String::new());
+    let envelope = serde_json::json!({"ask": {"id": 0, "ask": empty}}).to_string().len();
+    let ask = send(
+      "x".repeat(LONGEST_MESSAGE),
+      "m".repeat(LONGEST - LONGEST_MESSAGE - envelope),
+    );
+    let refusal = one.refused(ask).await;
+    assert_eq!(refusal.told.key, "chat.choice_too_long");
+    is_a_sentence(&refusal);
+
+    one.say(chat, &account, "Next").await;
+    until_rows(&mut one, chat, &[("Next", after_it())]).await;
+    desk.ends(2);
+    one.until_ended(chat, 2).await;
+    assert_eq!(said(&one, chat), ["Go", "Next"]);
+  });
+}
+
+#[test]
+fn runner_counts_the_encoded_model_and_effort_inherited_from_the_account() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set { one, chat, account, .. } = set(near).await;
+    let half = (LONGEST - LONGEST_MESSAGE) / 8;
+    one
+      .change(Change::AccountModel {
+        account: account.clone(),
+        model: Some("m".repeat(half)),
+        effort: Some("\"".repeat(half / 2)),
+      })
+      .await;
+    let refusal = one.refused(super::screen::steer(chat, &account, "Go")).await;
+    assert_eq!(refusal.told.key, "chat.choice_too_long");
+    assert!(desk.prompts().is_empty());
+  });
+}
+
+#[test]
 fn runner_keeps_the_longest_message_through_steering_editing_and_delivery() {
   let desk = Desk::new();
   desk.takes.store(true, Ordering::SeqCst);
@@ -347,7 +408,7 @@ fn runner_keeps_the_longest_message_through_steering_editing_and_delivery() {
       mut one, chat, account, ..
     } = set(near).await;
     one.say(chat, &account, "Go").await;
-    let text = "x".repeat(simpleharness_link::wire::LONGEST_MESSAGE);
+    let text = "x".repeat(LONGEST_MESSAGE);
     one.say(chat, &account, &text).await;
     one
       .until(|s| s.open[&chat].waiting.as_ref().is_some_and(|rows| !rows.is_empty()))
@@ -402,7 +463,7 @@ fn runner_begins_a_turn_with_the_longest_steer_and_refuses_an_extra_encoded_byte
       mut one, chat, account, ..
     } = set(near).await;
     one.say(chat, &account, "Go").await;
-    let mut text = "x".repeat(simpleharness_link::wire::LONGEST_MESSAGE - 1);
+    let mut text = "x".repeat(LONGEST_MESSAGE - 1);
     text.push('\n');
     let too_long = one.refused(super::screen::steer(chat, &account, &text)).await;
     assert_eq!(too_long.told.key, "chat.message_too_long");
