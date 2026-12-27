@@ -1034,8 +1034,31 @@ fn browser_keyboard_skips_the_buttons_behind_the_project_decision() {
 }
 
 #[test]
+fn browser_keyboard_leaves_stop_when_a_prompt_covers_it() {
+  let stage = stage();
+  let mut screen = screen_on(&stage);
+  beside(&mut screen, TIMES);
+  let page = stage.web().last();
+  screen.click("played-page");
+  page.is_stuck(true);
+  screen.settle();
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("browser-stop-script"));
+  page.has_asked(Question::SignIn);
+  screen.settle();
+  screen.key("Enter");
+  screen.wait(A_PAUSE);
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  screen.key("Shift+Tab");
+  assert_eq!(screen.focus().as_deref(), Some("browser-more"));
+  screen.key("Tab");
+  assert_eq!(screen.focus().as_deref(), Some("browser-asks-name"));
+  assert!(page.asked().is_empty());
+}
+
+#[test]
 fn browser_keyboard_waits_between_a_prompt_and_the_project_decision() {
-  for leaves in [false, true] {
+  for expected in ["browser-keep-left-behind", "browser-close-left-behind", TEXT] {
     let stage = stage();
     let mut screen = with_a_new_chat(&stage);
     beside(&mut screen, TIMES);
@@ -1058,17 +1081,20 @@ fn browser_keyboard_waits_between_a_prompt_and_the_project_decision() {
     assert!(screen.is_there("browser-left-behind"));
     assert_ne!(screen.focus().as_deref(), Some("browser-keep-left-behind"));
     assert!(!page.is_with_the_keyboard());
-    if leaves {
-      screen.click(TEXT);
-      screen.key("m");
+    match expected {
+      TEXT => {
+        screen.click(TEXT);
+        screen.key("m");
+        assert_eq!(screen.value(TEXT), "m");
+      }
+      "browser-close-left-behind" => {
+        screen.key("Tab");
+        assert_eq!(screen.focus().as_deref(), Some(expected), "immediately after Tab");
+      }
+      _ => screen.key("Enter"),
     }
     screen.wait(A_PAUSE);
-    if leaves {
-      assert_eq!(screen.focus().as_deref(), Some(TEXT));
-      assert_eq!(screen.value(TEXT), "m");
-    } else {
-      assert_eq!(screen.focus().as_deref(), Some("browser-keep-left-behind"));
-    }
+    assert_eq!(screen.focus().as_deref(), Some(expected));
     assert!(screen.is_there("browser-left-behind"));
     assert!(page.asked().is_empty());
   }

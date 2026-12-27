@@ -37,7 +37,7 @@ enum OverThePage {
 #[derive(Clone, Copy, Default)]
 struct Led {
   shown: Option<OverThePage>,
-  into: Option<OverThePage>,
+  entered: bool,
   times: u64,
 }
 
@@ -89,29 +89,33 @@ impl Component for Over {
     };
     let is_led = keyboard.is_led_to_the_page();
     let mut led = self.led.get();
-    let loses_its_box = keyboard.is_in(Part::Asks) && led.shown != shown;
-    if led.shown != shown {
-      led.into = None;
+    let changed = led.shown != shown;
+    let in_box = keyboard.is_in(Part::Asks);
+    if changed {
+      led.shown = shown;
+      led.entered = false;
     }
-    // What comes by itself takes the keyboard only from the page, and not in the middle of a word.
-    let is_owed = shown.is_some() && led.into != shown && keyboard.is_in_any_part();
-    led.shown = shown;
-    if shown.is_some() && (is_led || is_owed && self.keys.are_at_rest()) {
-      led.into = shown;
-      led.times += 1;
-    } else if shown.is_none() && (is_led || loses_its_box) {
-      ctx.focus(&keyboard.view());
-    } else if is_owed
-      && (loses_its_box
+    // Tab may already have led to a button while the question waited for a pause.
+    let is_owed =
+      shown.is_some() && !led.entered && keyboard.is_in_any_part() && (changed || !in_box || self.between.focused());
+    let waits = is_owed && !is_led && !self.keys.are_at_rest();
+    if waits {
+      // A word in the page can finish there. A control that is gone or covered cannot keep the focus.
+      if (in_box && changed)
         || keyboard.is_in(Part::Instead)
-        || page.stands().get() != Stands::Shown && keyboard.is_in(Part::View))
-    {
-      // The old control is gone or inert. Keep focus outside the next question until the keys are at rest.
-      ctx.focus(&self.between);
+        || (keyboard.is_in(Part::View) && page.stands().get() != Stands::Shown)
+      {
+        ctx.focus(&self.between);
+      }
+    } else if shown.is_some() && (is_led || is_owed) {
+      led.entered = true;
+      led.times += 1;
+    } else if shown.is_none() && (is_led || in_box && changed) {
+      ctx.focus(&keyboard.view());
     }
     self.led.set(led);
-    let waits = (is_owed && led.into != shown).then(|| ctx.mount_keyed::<Waits>("waits", Rests(self.rests.clone())));
-    let asks_for_focus = if led.into == shown { led.times } else { 0 };
+    let waits = waits.then(|| ctx.mount_keyed::<Waits>("waits", Rests(self.rests.clone())));
+    let asks_for_focus = if led.entered { led.times } else { 0 };
     let holds: Option<Element> = match (asked, left_behind) {
       (Some(asked), _) => {
         let asks = PageAsks {
@@ -143,13 +147,16 @@ impl Component for Over {
       return Column::new().absolute_position(0.0, 0.0);
     };
     let (comes, leaves) = (of.clone(), of);
-    let holds = Column::new()
-      .size(ALL, ALL)
+    let between = Column::new()
+      .size(0.0, 0.0)
       .ref_element(self.between.clone())
       .focusable(true)
-      .tab_stop(false)
+      .tab_stop(false);
+    let holds = Column::new()
+      .size(ALL, ALL)
       .on_focus(move || comes.keyboard().comes_into(Part::Asks))
       .on_blur(move || leaves.keyboard().leaves(Part::Asks))
+      .child(between)
       .child(holds);
     Column::new()
       .absolute(0.0, 0.0, ALL, ALL)
