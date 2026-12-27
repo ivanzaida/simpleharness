@@ -18,7 +18,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 36] = [
+pub const WORDS: [(&str, &str); 37] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -69,6 +69,7 @@ pub const WORDS: [(&str, &str); 36] = [
     "crowd",
     "gives ten tasks away in the background: four wait for a place, one asks you, one fails, and one meets its limit",
   ),
+  ("astra", "asks Codex for a review with GPT-6.3-Astra and high effort"),
   ("review", "has another agent review the project, which can only read"),
   (
     "later",
@@ -128,7 +129,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "pair" => helpers::pair(scene).await,
     "helpers" => helpers::in_worktrees(scene).await,
     "crowd" => helpers::crowd(scene).await,
-    "review" => helpers::review(scene).await,
+    "review" | "astra" => helpers::review(scene, word == "astra").await,
     "later" => later::later(scene).await,
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,

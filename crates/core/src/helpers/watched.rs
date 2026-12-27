@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_util::future::BoxFuture;
+use simpleharness_link::messages::With;
 use simpleharness_link::worktree::Names;
 
 use crate::tools::approval::Need;
@@ -16,7 +17,7 @@ pub(super) struct Watched {
   desk: Arc<Desk>,
   door: Door,
   /// A helper that goes on can do so with another one.
-  account: Mutex<String>,
+  with: Mutex<Option<With>>,
   shelf: Arc<Watching>,
   helper_of: String,
 }
@@ -48,7 +49,7 @@ impl Watched {
     Self {
       door: Door::for_helper(desk.clone(), vec![shelf.clone()], number, helper_of),
       desk,
-      account: Mutex::default(),
+      with: Mutex::default(),
       shelf,
       helper_of: helper_of.into(),
     }
@@ -63,9 +64,9 @@ impl Watched {
     &self.desk
   }
 
-  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, account: &str, only_reads: bool) {
+  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, with: With, only_reads: bool) {
     self.door.only_reads(only_reads);
-    *self.account.lock().unwrap_or_else(PoisonError::into_inner) = account.into();
+    *self.with.lock().unwrap_or_else(PoisonError::into_inner) = Some(with);
     *self.shelf.shelves.lock().unwrap_or_else(PoisonError::into_inner) = shelves;
     self.has_done_nothing();
   }
@@ -96,7 +97,7 @@ impl Toolbox for Watched {
       lock(&self.shelf.did).planned.insert(id.clone(), Vec::new());
       let door = self
         .door
-        .used_by(&self.account.lock().unwrap_or_else(PoisonError::into_inner));
+        .for_helper_turn(self.with.lock().unwrap_or_else(PoisonError::into_inner).clone());
       let answer = door.call(agent, call).await;
       lock(&self.shelf.did).over(&id, answer.failed);
       answer

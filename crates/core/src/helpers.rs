@@ -916,7 +916,11 @@ impl Helpers {
       .unwrap_or_else(|| (self.desk.clone(), order.workspace.clone()));
     let tools = self.tools_of(number, &desk, &order.helper_of);
     let rights = Rights::of(&helper.terms);
-    tools.begin(equipment.shelves, &seat.account, rights.read_only);
+    tools.begin(equipment.shelves, With {
+      account: seat.account.clone(),
+      model: seat.model.clone(),
+      effort: seat.effort.clone(),
+    }, rights.read_only);
     let turn = Turn {
       prompt,
       images: Vec::new(),

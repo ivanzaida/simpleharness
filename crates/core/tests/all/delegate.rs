@@ -430,7 +430,7 @@ async fn delegate_answers_with_what_the_helper_said_last() {
   let answer = succeeds(chat.give(to_codex("What does a.txt say?")).await);
   assert_eq!(
     answer,
-    "Helper 1 (`Codex`) is done. To go on with it, call `delegate` with `helper` 1. It says:\n\nIt says one."
+    "Helper 1 (`Codex`, model `large`, effort `low`) is done. To go on with it, call `delegate` with `helper` 1. It says:\n\nIt says one."
   );
 
   let turn = chat.turn(0);
@@ -749,7 +749,7 @@ async fn delegate_refuses_what_cannot_be_given() {
   refused(give(json!({"agent": "Codex"})).await, "missing field `task`");
   refused(
     give(json!({"agent": "Codex", "task": "x", "model": "m"})).await,
-    "unknown field `model`",
+    "Codex has no model `m`",
   );
   refused(give(go_on(7, "x")).await, "There is no helper 7");
   refused(
@@ -758,7 +758,7 @@ async fn delegate_refuses_what_cannot_be_given() {
   );
   let answer = give(to_codex("Break.")).await;
   assert!(!answer.text.contains("To go on"), "{}", answer.text);
-  refused(answer, "Helper 1 (`Codex`) failed: It broke.");
+  refused(answer, "Helper 1 (`Codex`, model `large`, effort `low`) failed: It broke.");
   refused(give(go_on(1, "x")).await, "did not come far enough");
   refused(
     give(json!({"agent": "DeepSeek", "task": "x", "helper": 1})).await,
@@ -817,7 +817,7 @@ async fn delegate_gives_a_helper_its_own_door_at_the_same_desk() {
   assert!(
     of_helper
       .iter()
-      .all(|record| record.agent == "Codex" && record.helper_of.as_deref() == Some("Claude Code"))
+      .all(|record| record.agent == "Codex" && record.helper_of.as_deref() == Some("Claude Code") && record.model.as_deref() == Some("large") && record.effort.as_deref() == Some("low"))
   );
   let tools: Vec<_> = of_helper.iter().map(|record| record.tool.as_str()).collect();
   assert_eq!(tools, ["delegate", "edit_file", "ask", "ask"]);

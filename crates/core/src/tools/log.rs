@@ -27,6 +27,10 @@ pub struct Record {
   pub agent: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub model: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub effort: Option<String>,
   pub tool: String,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub through_call_tool: bool,
@@ -60,6 +64,7 @@ pub enum Decided {
 
 #[derive(Clone)]
 pub(super) struct About {
+  pub with: Option<simpleharness_link::messages::With>,
   pub call: Arc<ToolCall>,
   pub through_call_tool: bool,
   pub decided: Option<Decided>,
@@ -81,6 +86,8 @@ impl Record {
       time: now.unwrap_or_default().as_millis() as u64,
       agent: who.agent.clone(),
       helper_of: who.helper_of.clone(),
+      model: about.with.as_ref().and_then(|with| with.model.clone()),
+      effort: about.with.as_ref().and_then(|with| with.effort.clone()),
       tool: about.call.tool.clone(),
       through_call_tool: about.through_call_tool,
       arguments,

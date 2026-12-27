@@ -63,6 +63,8 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
   Record {
     time: 0,
     agent: AGENT.into(),
+    model: None,
+    effort: None,
     tool: tool.into(),
     through_call_tool: false,
     arguments: json!({}),
