@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use simpleharness_link::agent::Model;
@@ -253,11 +253,28 @@ pub struct Named {
   pub choices: Option<Choices>,
 }
 
-pub(crate) fn public_name(name: &str) -> String {
-  if name.contains('@') || name.contains("://") || name.contains(['\n', '\r']) {
-    return "[private]".into();
-  }
-  name.to_owned()
+pub(crate) fn private(text: &str) -> bool {
+  text.contains('@') || text.contains("://") || text.contains(['\n', '\r'])
+}
+
+pub(crate) fn named_accounts<'a>(accounts: &'a [Account], agent: &str) -> Vec<(&'a Account, String)> {
+  let own = accounts.iter().filter(|account| account.agent.name() == agent);
+  let mut reserved: HashSet<_> = own.clone().map(|account| account.name.to_lowercase()).collect();
+  own.map(|account| {
+    if !private(&account.name) {
+      return (account, account.name.clone());
+    }
+    // Reordering accounts must not redirect a saved alias. Literal settings names always come first.
+    let hash = crate::tools::log::hash(account.id.as_bytes());
+    let short = &hash[..12];
+    let mut alias = format!("[private {short}]");
+    let mut suffix = 1;
+    while !reserved.insert(alias.clone()) {
+      suffix += 1;
+      alias = format!("[private {short}-{suffix}]");
+    }
+    (account, alias)
+  }).collect()
 }
 
 pub(super) fn names(accounts: &[Named], include_single: bool) -> String {
@@ -358,6 +375,28 @@ mod tests {
   }
 
   #[test]
+  fn delegate_reserves_literal_account_names_before_assigning_private_aliases() {
+    let masked = Account {
+      id: "one".into(),
+      name: "https://example.org".into(),
+      agent: AgentKind::Codex { own_folder: true },
+      key: None,
+      model: None,
+      effort: None,
+    };
+    let original = named_accounts(std::slice::from_ref(&masked), "Codex")[0].1.clone();
+    assert!(!original.contains("example.org"));
+    let literal = Account { id: "two".into(), name: original.clone(), ..masked.clone() };
+    let mut accounts = [masked, literal];
+    let alias = named_accounts(&accounts, "Codex")[0].1.clone();
+    assert_ne!(alias, original);
+    accounts.reverse();
+    let names = named_accounts(&accounts, "Codex");
+    assert_eq!(names[0].1, original);
+    assert_eq!(names[1].1, alias);
+  }
+
+  #[test]
   fn delegate_bounds_its_description_and_lists_the_rest_in_pages() {
     let models = (0..100)
       .map(|n| Model {
@@ -380,14 +419,12 @@ mod tests {
     assert!(text.len() <= MOST && text.contains("helpers") && text.contains("..."));
     assert!(!text.contains("Private"));
     let many = describe(&agents, |_| {
-      ["Main", "Work", "me@example.org", "https://example.org"]
-        .map(|name| Named {
-          name: public_name(name),
-          choices: Some(list.clone()),
-        })
-        .into()
+      ["Main", "Work"].map(|name| Named {
+        name: name.into(),
+        choices: Some(list.clone()),
+      }).into()
     });
-    assert!(many.len() <= MOST && many.contains("Work") && !many.contains("example.org"));
+    assert!(many.len() <= MOST && many.contains("Work"));
     assert!(text.contains("One: id-0") && text.contains("Two: id-0") && !text.contains("id-99"));
     assert!(list.page("Two", None, 0).ends_with("offset=32."));
     let last = list.page("Two", None, 96);

@@ -25,7 +25,7 @@ use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Reach};
-use crate::helpers::models::{Named, public_name};
+use crate::helpers::models::{Named, named_accounts};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
 use crate::instructions::{self, About, Worktree as InWorktree};
@@ -371,13 +371,10 @@ impl Staff for Kit {
   }
 
   fn accounts(&self, agent: &str) -> Vec<Named> {
-    self
-      .settings()
-      .accounts
-      .iter()
-      .filter(|own| own.agent.name() == agent)
-      .map(|own| Named {
-        name: public_name(&own.name),
+    named_accounts(&self.settings().accounts, agent)
+      .into_iter()
+      .map(|(own, name)| Named {
+        name,
         choices: self.parts.models.get(own),
       })
       .collect()
@@ -407,15 +404,15 @@ impl Staff for Kit {
   ) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       let settings = self.settings();
-      let mut own = settings.accounts.iter().filter(|account| account.agent.name() == agent);
-      let first = own.clone().next().ok_or_else(|| told!("helper.no_account", agent))?;
-      let several = own.clone().nth(1).is_some();
-      let account = match (name, with) {
-        (Some(name), _) => own
-          .find(|own| own.name == name)
+      let own = named_accounts(&settings.accounts, agent);
+      let several = own.len() > 1;
+      let first = own.first().ok_or_else(|| told!("helper.no_account", agent))?;
+      let (account, label) = match (name, with) {
+        (Some(name), _) => own.iter()
+          .find(|(own, label)| own.name == name || label == name)
           .ok_or_else(|| told!("helper.unknown_account", agent, name))?,
-        (None, Some(last)) => own
-          .find(|own| own.id == last.account)
+        (None, Some(last)) => own.iter()
+          .find(|(own, _)| own.id == last.account)
           .ok_or_else(|| told!("account.gone"))?,
         (None, None) => first,
       };
@@ -429,7 +426,7 @@ impl Staff for Kit {
       };
       let begun = begun(&settings, &with).map_err(|refusal| refusal.told)?;
       Ok(Seat {
-        account_name: several.then(|| public_name(&account.name)),
+        account_name: several.then(|| label.clone()),
         listing: Some(listing),
         agent,
         account: begun.account,

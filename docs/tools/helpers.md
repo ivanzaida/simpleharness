@@ -29,6 +29,8 @@ approvals, log and Stop.
 A new helper uses the first account of its agent unless the call names another. Only the call can select an account.
 Project files and roles cannot select one. A role's `model` line is still ignored. The same approvals apply to all accounts.
 For example, `{"agent":"Claude Code","account":"Work","task":"Review the parser."}` uses the account called Work.
+Both tools accept the exact settings name or the alias they show for an account whose name contains an address.
+Helper replies and the tool log use the same alias.
 An unavailable account is refused before work starts. The agent can choose another by name.
 A helper that goes on keeps its account, model and effort, even after the chat is reopened. On an account switch it is told its history.
 If the new account lacks the previous model, name a model that it has. A different model keeps the old effort if it takes it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.

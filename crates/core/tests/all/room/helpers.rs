@@ -658,10 +658,66 @@ async fn helper_can_no_longer_use_a_model_that_has_gone_from_the_account() {
 }
 
 #[tokio::test]
-async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
-  let office = Office::new(&[]).await;
-  let local = NewAccount {
-    name: "Main".into(),
+async fn delegate_and_helpers_resolve_private_aliases_and_log_distinct_accounts() {
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let mut ids = Vec::new();
+  for (name, model_id, calls) in [("Team@A", "one", 2), ("Team@B", "two", 1), ("[private]", "three", 1)] {
+    let id = office.parts.settings.change(Change::AddAccount(local_account(name))).await.unwrap().unwrap();
+    office.cast.lists(&id, vec![model(model_id, model_id, &[])]);
+    for _ in 0..calls {
+      office.cast.plays(&id, scene(async |stage: Stage| {
+        succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+        stage.step(Step::Text("Read.".into())).await;
+      }));
+    }
+    ids.push(id);
+  }
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let (send, labels) = tokio::sync::oneshot::channel();
+  office.cast.plays(CLAUDE, scene(async move |stage: Stage| {
+    let tools = stage.turn.tools.definitions();
+    let delegate = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+    let description = delegate.parameters["properties"]["model"]["description"].as_str().unwrap();
+    assert!(!description.contains("Team@"));
+    let names: Vec<_> = description.lines().filter_map(|row| {
+      let (name, _) = row.strip_prefix("Local / `")?.split_once("`: ")?;
+      Some(name.to_owned())
+    }).collect();
+    assert_eq!(names.len(), 3, "{description}");
+    assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), 3);
+    assert_eq!(names[2], "[private]");
+    for (name, label, id) in [
+      (names[0].as_str(), &names[0], "one"),
+      (names[1].as_str(), &names[1], "two"),
+      (names[2].as_str(), &names[2], "three"),
+      ("Team@A", &names[0], "one"),
+    ] {
+      let page = succeeds(stage.uses("helpers", json!({"models":"Local","account":name})).await);
+      assert!(page.contains(&format!("account `{label}`")) && page.contains(&format!("{id} [any]")), "{page}");
+      assert!(!page.contains("Team@"));
+      let task = gives("Local", "review", json!({"account":name,"model":id}));
+      let reply = succeeds(stage.uses("delegate", task).await);
+      assert!(reply.contains(&format!("account `{label}`")) && !reply.contains("Team@"), "{reply}");
+    }
+    send.send(names).unwrap();
+  }));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  let labels = labels.await.unwrap();
+  let mut read_by = BTreeSet::new();
+  for record in office.log(room.chat().id()) {
+    assert!(!record.arguments.to_string().contains("Team@"));
+    if record.tool == "read_file" {
+      read_by.insert(record.account.unwrap());
+    }
+  }
+  assert_eq!(read_by, labels.into_iter().collect());
+  assert_eq!(ids.iter().map(|id| given_to(&office, id).len()).collect::<Vec<_>>(), [2, 1, 1]);
+}
+
+fn local_account(name: &str) -> NewAccount {
+  NewAccount {
+    name: name.into(),
     agent: AgentKind::Api {
       name: "Local".into(),
       address: "http://127.0.0.1/".parse().unwrap(),
@@ -670,7 +726,13 @@ async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
     key: Some(Typed::new("a-key")),
     model: None,
     effort: None,
-  };
+  }
+}
+
+#[tokio::test]
+async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
+  let office = Office::new(&[]).await;
+  let local = local_account("Main");
   office.change(Change::AddAccount(local.clone())).await;
   let id = office
     .parts
