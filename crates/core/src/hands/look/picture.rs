@@ -56,6 +56,8 @@ pub struct Camera {
   #[cfg(test)]
   pub(super) pictures: usize,
   #[cfg(test)]
+  pub(super) fail_at: Option<usize>,
+  #[cfg(test)]
   pub(super) during_capture: Option<Box<dyn FnOnce()>>,
   gpu: Option<Rc<Gpu>>,
   has_asked: bool,
@@ -158,6 +160,10 @@ impl Camera {
     #[cfg(test)]
     {
       self.pictures += 1;
+      if self.fail_at == Some(self.pictures) {
+        self.fail_at = None;
+        return Err(NoPicture::Failed);
+      }
       if let Some(change) = self.during_capture.take() {
         change();
       }
