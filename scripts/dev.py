@@ -1,6 +1,6 @@
 """The one way to build, check, test and drive simpleharness. Run it from anywhere inside a checkout or a worktree.
 
-  python scripts/dev.py check           format, then lint every crate (no tests)
+  python scripts/dev.py check           check licences, format, then lint every crate (no tests)
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
   python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
@@ -414,7 +414,12 @@ def cargo(name, *args):
 
 
 def check():
-    subprocess.run(["cargo", "fmt", "--all"], cwd=ROOT, check=True, stderr=subprocess.DEVNULL)
+    import licences
+
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        checked = pool.submit(licences.run, check=True)
+        subprocess.run(["cargo", "fmt", "--all"], cwd=ROOT, check=True, stderr=subprocess.DEVNULL)
+        checked.result()
     cargo("lint", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 
 

@@ -110,7 +110,7 @@ impl Asking {
     let nothing = Picked::default();
     let answers = choices.iter().enumerate().map(|(at, choice)| {
       let picked = picked.get(at).unwrap_or(&nothing);
-      Answer::of(&choice.question, picked)
+      Answer::for_card(&choice.question, picked)
     });
     Some(Answers {
       answers: answers.collect(),

@@ -1,5 +1,7 @@
 # simpleharness: plan
 
+This working plan records design decisions and proposed features, some of which are still to be built.
+
 Status: plan and design approved on 2026-12-22. Step 1 was built the same day: Claude Code, Codex and DeepSeek, each with a
 real account, repaired a file through our tools and could not write any other way. Step 2 was finished on 2026-12-23: all that
 works without the window. With real accounts each of the three used all twenty-one tools, handed work to another one while no window
@@ -446,6 +448,13 @@ What the screens share:
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
     line is opened, for the agent mostly goes on without it.
+  - Drawn, not built: three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
+    "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
+    used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
+    Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
+    one line there, "3 times".
+  - Never put together are a picture, a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
+    steps around it. So does the step at work, below the line of those before it.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.
@@ -551,6 +560,9 @@ What the screens share:
   - The card takes at most half the window. Then the question and its answers scroll together, while "2 of 3" with its arrows, the
     cross, your own words and the buttons stay in view. The chat stays scrolled to its end, so that its last line stands above the
     card.
+  - What you answered stays in the chat as a plain card with a thin border: each question small and grey, your answer below it, no line
+    "Asked" above and no ground of its own. It does not fold when the turn is over. A question is cut after two lines and opens with a
+    press; an answer is never cut. What you left out says "Not answered", and questions that you closed "Closed without an answer".
   - Answered questions stand in the chat under "Asked 3 questions", each with what you said. They are open while the turn goes on
     and fold when it is over.
 - Plan that waits for your yes: a card in the place of an approval, with its title, the plan and a line "Or say what should be
@@ -852,6 +864,25 @@ has a line of its own, the version of an agent and the address of an API, stands
 edit the API. The name of an API or an account that is too long is cut, and shown whole while the pointer rests on it. Where a state
 and a model do not both fit, the plan is left out first, then the end of the state is cut, then the model. The time until which an
 account is at its limit is never cut.
+
+Usage of every account in a chat, and its tokens. Both are cards beside the chat, drawn on the page `V2 - Usage`.
+
+- Usage has every account that worked in the chat, also for its helpers and workflows. Folded, it names the one nearest its limit, with
+  the sign of its agent. Opened, each account is one line with its fullest limit or what is left of its money. The account in the
+  message box shows all its limits, the others at a click. What stops work comes first, then what is nearly used up. After four
+  accounts stands "Show more". A chat with one account has the card of the first version.
+- Tokens says how many went to this chat, sent and received, with those of helpers and workflows. Opened, it says who used them: each
+  agent of the chat, each helper and each run of a workflow, the most first. A helper and a workflow open their pane. What was read
+  again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
+  used, there stands "not known", and the sum is "over 610k".
+
+Hooks: something of yours that runs by itself at a certain moment, such as a formatter after each edit or the tests when an agent is done.
+They have all events and kinds of those of Claude Code and are described in `docs/hooks.md`. They run in the runner, so they hold for every
+agent and its helpers. They lie in `.simpleharness/hooks.json`, of the project and on your PC, and those of Claude Code can be imported.
+
+- Nothing runs before you have seen and allowed it, also in Autopilot, and it asks again when a hook has changed.
+- A hook can refuse a call or have you asked. Only one on your PC can allow something in your place, never one of a project.
+- Three events never happen here, `CwdChanged`, `PreSkillShellCommand` and `TeammateIdle`, and the settings say so.
 
 Messages between chats: the agent of one chat writes to that of another, for example to hand over a file or to ask what the other one
 is doing. A helper belongs to its chat and ends with the turn; these are chats that you talk to yourself. The runner carries the

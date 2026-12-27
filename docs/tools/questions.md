@@ -14,9 +14,15 @@ Each question has
 
 | | | |
 |---|---|---|
-| `question` | text | the whole question |
+| `question` | text | one short sentence |
 | `options` | list, optional | two to four answers to choose from, each with a `label` and, if it needs one, a `description` |
 | `multi_select` | yes or no, optional | whether you can take more than one |
+
+The agent is asked to put any context you need in its message before the question or in an option's description.
+
+Your answers stay in the chat under their questions. Press a question or use Enter to read past the first two lines,
+then press again to fold it. Answers always show in full. Your choices are separated by commas, with your own words on
+the next line. A skipped question says "Not answered". If you close the questions, each says "Closed without an answer".
 
 You can always write an answer of your own, in place of the options or beside them, and leave a question out. The agent reads for
 each question what you chose and wrote:

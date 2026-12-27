@@ -1,0 +1,58 @@
+# simpleharness
+
+simpleharness is a Windows desktop app for working on one project with several coding agents.
+It runs Claude Code and Codex, and connects to DeepSeek and other APIs that support OpenAI-style chat completions.
+You can ask one agent to trace a bug, switch to another in the same chat to fix it, and review the changes together.
+The agents share tools for reading files, editing them and running commands.
+
+**There is no finished download yet.** You can build and install the app from this repository on Windows 11 x64.
+
+## What you need
+
+Choose at least one way to talk to a model. simpleharness supplies neither the models nor an account.
+
+- For Claude Code or Codex, install the corresponding command-line program and make sure Windows can find
+  `claude` or `codex` on your `PATH`. Use an account with access to that service.
+- For DeepSeek, have an API key ready. For another compatible API, you also need its base address and a model name.
+
+Online services need a network connection. The provider receives the messages and project context you send to its model.
+Install Git for Windows for version control and worktrees. The browser pane uses the Microsoft Edge WebView2 Runtime.
+
+## Build and install
+
+Install [rustup](https://rustup.rs/) for Windows x64 with the MSVC toolchain and the Visual Studio Build Tools
+**Desktop development with C++** workload, including the Windows SDK and CMake tools.
+The repository pins Rust 1.95.0 in [rust-toolchain.toml](rust-toolchain.toml). Allow network access for the first build.
+
+In PowerShell, from the root of your checkout, run
+
+```powershell
+.\scripts\install.ps1
+```
+
+The script builds the release in `target\release`, installs it under `%LOCALAPPDATA%\Programs\simpleharness`
+and adds **simpleharness** to the Start menu. To choose a different parent folder, use
+`.\scripts\install.ps1 -Folder D:\apps` for an installation in `D:\apps\simpleharness`.
+
+Open **simpleharness**, set up an account in Settings, add a project folder and start a chat.
+Check the chat's permission mode before handing over work. Agents can run programs with your Windows account's
+access, and the runner can keep working after you close the window.
+
+To update, finish your work, close the app and stop the runner before running the same script from updated source.
+The script leaves your chats, keys and settings in place.
+
+## Report a problem
+
+For an ordinary fault, [open an issue](https://github.com/ivanzaida/simpleharness/issues/new/choose).
+Give the commit, Windows version, steps using made-up data, and what you expected and saw.
+Keep secrets, chat history, project files, private paths and raw logs out of the report.
+For a possible security problem, follow [the private reporting instructions](SECURITY.md).
+
+## Licences
+
+simpleharness uses the [MIT licence](LICENSE). See [third-party licences](THIRD-PARTY-LICENCES.txt)
+for the crates, fonts and symbols in the Windows build.
+
+After a dependency change, use Python 3 from the checkout root to run `python scripts/licences.py` and review the
+result. With the dependencies cached, `python scripts/dev.py check` checks the notices, formats the code and lints
+the workspace. A new licence needs review before the generator will accept it.
