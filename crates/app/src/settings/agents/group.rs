@@ -93,7 +93,10 @@ impl Component for AgentGroup {
       refused: None,
       on_press: self.on_press.clone(),
     };
-    let shown = accounts.into_iter().filter(|_| !is_missing && !needs_update).enumerate();
+    let shown = accounts
+      .into_iter()
+      .filter(|_| !is_missing && !needs_update)
+      .enumerate();
     let lines = shown.map(|(at, account)| {
       let key = account.id.clone();
       let props = AccountLineProps {

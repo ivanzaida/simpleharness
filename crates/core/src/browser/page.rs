@@ -148,6 +148,10 @@ pub struct Page {
 }
 
 pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, PageError> {
+  Ok(route(address, net).await?.0)
+}
+
+pub(super) async fn route(address: &Url, net: Option<&dyn Net>) -> Result<(Way, IpAddr), PageError> {
   let host = address.host_str().unwrap_or_default().to_owned();
   let port = address.port_or_known_default().unwrap_or(80);
   match gate::way(&host, port, net).await {
@@ -160,7 +164,7 @@ pub(super) async fn way(address: &Url, net: Option<&dyn Net>) -> Result<Way, Pag
       };
       Err(PageError::Disguised { host, address })
     }
-    Ok((way, _)) => Ok(way),
+    Ok(route) => Ok(route),
     Err(failure) => Err(unreachable(host, failure)),
   }
 }

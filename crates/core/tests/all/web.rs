@@ -226,13 +226,27 @@ async fn web_fetch_refuses_an_address_before_it_starts_a_browser() {
 }
 
 #[tokio::test]
-async fn web_says_which_browser_to_install() {
+async fn empty_pc_web_reads_without_a_browser() {
   let nowhere = tempfile::tempdir().unwrap().path().join("msedge.exe");
   let web = Web::with(Duration::from_secs(60), |options| options.program = Some(nowhere));
-  refused(
-    web.fetch("http://127.0.0.1:1/").await,
-    "install Microsoft Edge or Google Chrome",
-  );
+  let site = Site::new(|path| match path {
+    "/start" => to(302, "/read"),
+    "/read" => answered(200, "text/html", "<h1>Ferries</h1><script>hidden()</script>"),
+    "/away" => to(302, "https://example.invalid/"),
+    "/cycle" => to(301, "/cycle"),
+    "/json" => answered(200, "application/json", "{}"),
+    _ => answered(200, "text/plain", "plain words"),
+  })
+  .await;
+  let answer = succeeds(web.fetch(site.url("/start")).await);
+  assert_eq!(inner(&answer), "# Ferries");
+  assert!(answer.contains("Read without a browser") && !answer.contains("hidden()"));
+  assert_eq!(web.text(site.url("/json")).await, "{}");
+  refused(web.fetch(site.url("/away")).await, "another host");
+  refused(web.fetch(site.url("/cycle")).await, "circles");
+  refused(web.fetch("http://127.0.0.1:1/").await, "Could not reach");
+  assert_eq!(web.text(site.url("/plain")).await, "plain words");
+  assert_eq!(web.profiles(), 0);
 }
 
 #[tokio::test]

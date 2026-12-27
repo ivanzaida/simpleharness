@@ -198,6 +198,25 @@ impl Call {
       mut result,
       form,
     } = stands;
+    if let Some((_, back)) = &self.back {
+      let text = &back.answer.text;
+      if self.is("web_fetch")
+        && !back.answer.failed
+        && in_frame(text).is_some_and(|frame| frame.after.contains("[Read without a browser."))
+      {
+        result.push(Outcome::WithoutBrowser);
+      } else if result == [Outcome::Failed] {
+        if self.is("browser") && text.starts_with("There is no browser to read the web with.") {
+          result[0] = Outcome::NeedsBrowser;
+        } else if self.is("web_fetch") || self.is("browser") || self.is("web_search") {
+          if text.starts_with("No connection to the internet.") || text.contains("ERR_INTERNET_DISCONNECTED") {
+            result[0] = Outcome::Offline;
+          } else if text.starts_with("Could not reach ") || text.starts_with("There is no host ") {
+            result[0] = Outcome::Unreachable;
+          }
+        }
+      }
+    }
     if self.is("browser")
       && let Some(sites) = self.sites()
     {

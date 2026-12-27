@@ -1,0 +1,127 @@
+use std::fs;
+use std::process::Command;
+use std::sync::Arc;
+
+use serde_json::json;
+use simpleharness_core::work::room::OfSettings;
+use simpleharness_link::approval::Mode;
+use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::turn::FailureKind;
+use simpleharness_link::worktree::{Obstacle, Worktrees};
+
+use super::{means, near::near_in, project, screen::Screen};
+use crate::support::model::Say;
+use crate::web::Site;
+
+#[test]
+fn empty_pc_runner_starts_without_each_program_or_network() {
+  for missing in ["claude-code", "codex", "git", "browser", "network"] {
+    let folder = tempfile::tempdir().unwrap();
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child.env_clear().env("PATH", "").env("EMPTY_PC", missing);
+    for variable in ["SystemRoot", "ComSpec", "WINDIR"] {
+      child.env(variable, std::env::var_os(variable).unwrap());
+    }
+    for variable in ["TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"] {
+      child.env(variable, folder.path());
+    }
+    let ran = child
+      .current_dir(folder.path())
+      .args(["--exact", "--ignored", "runner::empty_pc::isolated"])
+      .output()
+      .unwrap();
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(
+      ran.status.success() && said.contains("1 passed"),
+      "{missing}: {said} {}",
+      String::from_utf8_lossy(&ran.stderr)
+    );
+  }
+}
+
+#[test]
+#[ignore = "started with an empty profile by empty_pc_runner"]
+fn isolated() {
+  let missing = std::env::var("EMPTY_PC").unwrap();
+  let home = std::env::current_dir().unwrap();
+  assert_eq!(std::env::var("PATH").unwrap(), "");
+  let mut setup = means(Arc::new(OfSettings));
+  setup.browser = Default::default();
+  setup.home = Some(home.clone());
+  setup.searchers = None;
+  near_in(&home, setup, async |near| {
+    let screen = Screen::following(near).await;
+    match missing.as_str() {
+      "claude-code" | "codex" => {
+        let ask = || Ask::Standing(missing.clone());
+        assert_eq!(screen.refused(ask()).await.kind, FailureKind::NotInstalled);
+        let (name, script) = if missing == "claude-code" {
+          (
+            r".local\bin\claude.cmd",
+            r#"@echo off
+if "%~1"=="--version" (echo 2.1.312 & exit 0)
+echo {"loggedIn":true}
+"#,
+          )
+        } else {
+          (
+            r"Programs\OpenAI\Codex\bin\codex.cmd",
+            r#"@echo off
+if "%~1"=="--version" (echo codex-cli 0.164.0 & exit 0)
+echo Logged in using ChatGPT 1>&2
+"#,
+          )
+        };
+        let file = home.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, script.replace('\n', "\r\n")).unwrap();
+        let answer = screen.ask(ask()).await.unwrap();
+        assert!(matches!(answer,Reply::Standing(s) if s.version.is_some()));
+      }
+      "git" => {
+        let folder = project(&home);
+        fs::create_dir(folder.join(".git")).unwrap();
+        let project = screen.add_project(&folder).await;
+        assert!(
+          matches!(screen.ask(Ask::Surroundings(project.clone())).await.unwrap(),Reply::Surroundings(s) if s.branch.is_none())
+        );
+        assert_eq!(
+          screen.ask(Ask::Worktrees(project)).await,
+          Ok(Reply::Worktrees(Worktrees::Impossible(Obstacle::GitNotInstalled)))
+        );
+      }
+      "browser" => {
+        let site = Site::of(&[("/page", "<h1>Ferry timetable</h1>")]).await;
+        let (mut screen, model, account, project) = near
+          .set_up([
+            Say::call("web_fetch", json!({"url":site.url("/page")})),
+            Say::call("browser", json!({"code":"show(await page.look())"})),
+            Say::text("Finished"),
+          ])
+          .await;
+        let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+        screen.open(chat).await;
+        screen.say(chat, &account, "Read the timetable").await;
+        screen.until_ended(chat, 1).await;
+        let asked = model.asked();
+        let body = asked.last().unwrap().body.to_string();
+        assert!(
+          body.contains("Ferry timetable") && body.contains("install Microsoft Edge or Google Chrome"),
+          "{body}"
+        );
+      }
+      "network" => {
+        let id = screen.add_account("Local", "http://127.0.0.1:1/v1").await;
+        let error = screen.refused(Ask::Standing(id)).await;
+        assert!(error.told.sentence.contains("cannot be reached"), "{error:?}");
+        let (mut screen, _model, account, project) = near.set_up([Say::text("Back online")]).await;
+        let chat = screen.begin(&project, Some(Mode::Read)).await;
+        screen.open(chat).await;
+        screen.say(chat, &account, "Hello").await;
+        screen.until_ended(chat, 1).await;
+        assert_eq!(screen.open[&chat].text(), "Back online");
+      }
+      _ => unreachable!(),
+    }
+  });
+}

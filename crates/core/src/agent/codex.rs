@@ -833,7 +833,12 @@ fn is_new_enough(program: &Path, (version, exit): (String, Exit)) -> Result<(), 
   if version < OLDEST {
     let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
     let (version, oldest) = (written(version), written(OLDEST));
-    return Err(AgentError::Failed(told!("codex.too_old", version, oldest, path = program.display().to_string())));
+    return Err(AgentError::Failed(told!(
+      "codex.too_old",
+      version,
+      oldest,
+      path = program.display().to_string()
+    )));
   }
   Ok(())
 }

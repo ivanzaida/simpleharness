@@ -1,17 +1,17 @@
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column,Text};
+use lurq::components::{Column, Text};
 use lurq::node::Element;
 use simpleharness_link::settings::AgentKind;
-use simpleharness_ui::controls::{main,quiet};
-use simpleharness_ui::dialog::{buttons,dialog,says};
+use simpleharness_ui::controls::{main, quiet};
+use simpleharness_ui::dialog::{buttons, dialog, says};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::theme::{Radius,Shade,Space,Type};
+use simpleharness_ui::theme::{Radius, Shade, Space, Type};
 use simpleharness_ui::words::how_to_install;
 use url::Url;
 
 use crate::desk::Desk;
-use crate::place::{Dialog,Opened};
+use crate::place::{Dialog, Opened};
 
 pub struct Install {
   desk: Desk,
@@ -26,29 +26,44 @@ impl Component for Install {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let opened = ctx.props::<Opened>().clone();
-    let Dialog::Install { agent, update } = opened.dialog() else { unreachable!() };
+    let Dialog::Install { agent, update } = opened.dialog() else {
+      unreachable!()
+    };
     let (maker, command) = match (agent, update) {
-      (AgentKind::ClaudeCode { .. },false) => ("Anthropic","irm https://claude.ai/install.ps1 | iex"),
-      (AgentKind::ClaudeCode { .. },true) => ("Anthropic","claude update"),
-      (AgentKind::Codex { .. },false) => ("OpenAI","irm https://chatgpt.com/codex/install.ps1 | iex"),
-      (AgentKind::Codex { .. },true) => ("OpenAI","codex update"),
-      (AgentKind::Api { .. },_) => unreachable!(),
+      (AgentKind::ClaudeCode { .. }, false) => ("Anthropic", "irm https://claude.ai/install.ps1 | iex"),
+      (AgentKind::ClaudeCode { .. }, true) => ("Anthropic", "claude update"),
+      (AgentKind::Codex { .. }, false) => ("OpenAI", "irm https://chatgpt.com/codex/install.ps1 | iex"),
+      (AgentKind::Codex { .. }, true) => ("OpenAI", "codex update"),
+      (AgentKind::Api { .. }, _) => unreachable!(),
     };
     let words = Words::of(ctx);
     let title = if *update { "agents.update" } else { "agents.install" };
-    let title = words.t_args(title,[("agent",agent.name())]);
-    let note = words.t_args("agents.command_note",[("maker",maker),("agent", agent.name())]);
-    let page = how_to_install(agent).and_then(|page|Url::parse(page).ok()).expect("both programs have instructions");
+    let title = words.t_args(title, [("agent", agent.name())]);
+    let note = words.t_args("agents.command_note", [("maker", maker), ("agent", agent.name())]);
+    let page = how_to_install(agent)
+      .and_then(|page| Url::parse(page).ok())
+      .expect("both programs have instructions");
     let desk = self.desk.clone();
-    let open = quiet(&words.t("agents.instructions")).id("agent-instructions").on_click(move |_| desk.show(&page));
+    let open = quiet(&words.t("agents.instructions"))
+      .id("agent-instructions")
+      .on_click(move |_| desk.show(&page));
     let desk = self.desk.clone();
-    let copy = main(&words.t("agents.copy_command")).id("agent-copy-command").on_click(move |_| {
-      desk.window.copy_to_clipboard(command.to_owned());
-    });
-    dialog(ctx,&opened,&title).id("agent-install")
+    let copy = main(&words.t("agents.copy_command"))
+      .id("agent-copy-command")
+      .on_click(move |_| {
+        desk.window.copy_to_clipboard(command.to_owned());
+      });
+    dialog(ctx, &opened, &title)
+      .id("agent-install")
       .child(says(&note))
-      .child(Column::new().background(Shade::Frame).rounded(Radius::Md).padding_horizontal(Space::Md).padding_vertical(Space::Sm)
-        .child(Text::new(command).variant(Type::Code.wrapped())))
-      .footer(buttons([open,copy]))
+      .child(
+        Column::new()
+          .background(Shade::Frame)
+          .rounded(Radius::Md)
+          .padding_horizontal(Space::Md)
+          .padding_vertical(Space::Sm)
+          .child(Text::new(command).variant(Type::Code.wrapped())),
+      )
+      .footer(buttons([open, copy]))
   }
 }

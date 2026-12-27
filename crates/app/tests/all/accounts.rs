@@ -146,17 +146,24 @@ pub fn drawn_without_ollama() -> Stage {
 
 #[test]
 fn empty_pc_add_account_sends_the_login_method_that_was_chosen() {
-  use simpleharness_link::agent::LoginMethod::{Console,Sso,Subscription};
+  use simpleharness_link::agent::LoginMethod::{Console, Sso, Subscription};
   use simpleharness_link::messages::Reply;
   let stage = Stage::drawn();
-  stage.answers(|ask|matches!(ask,Ask::ClaudeLogins).then(||Ok(Reply::LoginMethods(vec![Subscription,Console,Sso]))));
+  stage
+    .answers(|ask| matches!(ask, Ask::ClaudeLogins).then(|| Ok(Reply::LoginMethods(vec![Subscription, Console, Sso]))));
   let mut screen = opens(&stage, add_to("Claude Code"));
   screen.awaits("Anthropic Console");
-  types(&mut screen,"account-name","Freelance");
+  types(&mut screen, "account-name", "Freelance");
   screen.click("account-login-method-segment-3");
-  presses(&mut screen,"account-add");
+  presses(&mut screen, "account-add");
   screen.awaits("Waiting for your browser");
-  assert_eq!(stage.asked(|ask|match ask { Ask::SignInWith(_,method)=>Some(*method),_=>None }),[Sso]);
+  assert_eq!(
+    stage.asked(|ask| match ask {
+      Ask::SignInWith(_, method) => Some(*method),
+      _ => None,
+    }),
+    [Sso]
+  );
 }
 
 #[test]

@@ -65,7 +65,7 @@ impl Net for Far {
 
   fn find(&self, host: &str) -> Option<Vec<IpAddr>> {
     self.0.lock().unwrap().push(host.into());
-    Some(vec![[203, 0, 113, 5].into()])
+    Some(Vec::new())
   }
 
   fn reach(&self, address: SocketAddr) -> SocketAddr {
@@ -228,7 +228,7 @@ fn of_server(tool: &str, arguments: &Value) -> Need {
 
 #[tokio::test]
 async fn outside_the_tools_ask_as_the_table_says() {
-  const NO_BROWSER: &str = "install Microsoft Edge or Google Chrome";
+  const NO_CONNECTION: &str = "Check the internet connection";
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
     let (mut chat, far, servers) = Chat::without_browser(mode).await;
     let searches = chat.searches.clone();
@@ -258,7 +258,7 @@ async fn outside_the_tools_ask_as_the_table_says() {
           url: "https://docs.example/a?b=c".parse().unwrap(),
         }],
         vec![Offer::Site("docs.example".into())],
-        Err(NO_BROWSER),
+        Err(NO_CONNECTION),
       ),
       (
         SERVERS,

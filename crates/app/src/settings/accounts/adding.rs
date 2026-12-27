@@ -9,7 +9,7 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use lurq::ui::{self, Field};
 use simpleharness_link::agent::LoginMethod;
-use simpleharness_link::messages::{Ask,Reply};
+use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::settings::{AgentKind, NewAccount, Typed, deepseek};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{CODE, chooser, field, input, main, secret, segments, symbol, working};
@@ -231,7 +231,10 @@ impl Inner {
     };
     let known = known.clone();
     let method = match account.agent {
-      AgentKind::ClaudeCode { .. } => self.method.get_untracked().or_else(||self.methods.with_untracked(|m|m.first().copied())),
+      AgentKind::ClaudeCode { .. } => self
+        .method
+        .get_untracked()
+        .or_else(|| self.methods.with_untracked(|m| m.first().copied())),
       _ => None,
     };
     let adds = async move {
@@ -411,7 +414,14 @@ impl Form<'_> {
             };
             (method, name)
           });
-          let control = segments(ctx, &label, selected, choices, move |value| set(&choice, Some(*value)), |control| control.id("account-login-method").disabled(self.is_going));
+          let control = segments(
+            ctx,
+            &label,
+            selected,
+            choices,
+            move |value| set(&choice, Some(*value)),
+            |control| control.id("account-login-method").disabled(self.is_going),
+          );
           fields.push(field(&label, control).into());
         }
       }

@@ -41,7 +41,9 @@ const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
 fn installed(program: &str, root: &str, folder: &str) -> Result<std::path::PathBuf, crate::process::ProcessError> {
   // An installer can add a folder to PATH only for programs started after it.
   crate::process::find(program).or_else(|missing| {
-    let Some(root) = std::env::var_os(root) else { return Err(missing) };
+    let Some(root) = std::env::var_os(root) else {
+      return Err(missing);
+    };
     let path = std::path::PathBuf::from(root).join(folder);
     crate::process::find_in(program, path.as_os_str())
   })

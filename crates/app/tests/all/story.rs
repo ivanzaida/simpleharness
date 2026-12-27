@@ -2605,6 +2605,39 @@ fn story_the_browser_asks_on_its_way_and_can_go_on_after_a_no() {
 }
 
 #[test]
+fn empty_pc_web_steps_name_what_was_missing() {
+  let address = "https://ferries.example/";
+  let mut chat = begun();
+  let answer = format!(
+    "{}\n\n[Read without a browser. Scripts did not run.]",
+    framed(address, "Ferries")
+  );
+  chat.uses("plain", "web_fetch", json!({"url":address}), &answer);
+  assert!(after_the_byline(&chat)[0].contains("without a browser"));
+  for (tool, error, note) in [
+    (
+      "browser",
+      "There is no browser to read the web with. Tell the user to install Microsoft Edge or Google Chrome.",
+      "needs Edge or Chrome",
+    ),
+    (
+      "web_fetch",
+      "No connection to the internet.",
+      "no connection to the internet",
+    ),
+  ] {
+    let mut chat = begun();
+    chat.calls("a", tool, json!({"url":address}));
+    chat.fails("a", error);
+    assert!(
+      after_the_byline(&chat)[0].contains(note),
+      "{:?}",
+      after_the_byline(&chat)
+    );
+  }
+}
+
+#[test]
 fn story_a_page_is_shown_without_what_stands_around_it_for_the_agent() {
   let page = "# Ferries\n\n----- 000000000000 begins -----\nThey go.\n----- 000000000000 ends -----\n\nOften.";
   let read_on = "[This is part 1 of 2. To read on, call `web_fetch` with the same `url` and `part` 2.]";

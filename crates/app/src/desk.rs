@@ -176,8 +176,12 @@ impl Desk {
   pub fn instructions(&self, account: &str, update: bool) {
     let settings = self.known.settings().get_untracked();
     if let Some(account) = settings.account(account)
-      && !matches!(account.agent, simpleharness_link::settings::AgentKind::Api { .. }) {
-      self.dialogs.open(Dialog::Install { agent: account.agent.clone(), update });
+      && !matches!(account.agent, simpleharness_link::settings::AgentKind::Api { .. })
+    {
+      self.dialogs.open(Dialog::Install {
+        agent: account.agent.clone(),
+        update,
+      });
     }
   }
 

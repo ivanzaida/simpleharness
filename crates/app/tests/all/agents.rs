@@ -341,8 +341,8 @@ fn agents_have_the_words_of_the_runner_for_what_no_button_mends() {
 fn empty_pc_first_start_and_update_instructions() {
   let stage = Stage::new();
   stage.change(|world| {
-    stands(world,"claude-code",Err(not_installed()));
-    stands(world,"codex",Err(not_installed()));
+    stands(world, "claude-code", Err(not_installed()));
+    stands(world, "codex", Err(not_installed()));
   });
   let mut screen = first(&stage);
   assert!(screen.shows("One is enough. With a key for DeepSeek or another API there is nothing to install."));
@@ -355,11 +355,27 @@ fn empty_pc_first_start_and_update_instructions() {
 
   let stage = Stage::new();
   stage.change(|world| {
-    let told = simpleharness_link::told!("codex.too_old",version="0.137.0",oldest="0.164.0",path=r"C:\tools\codex.exe");
-    stands(world,"codex",Err(Refusal{kind: FailureKind::Other,told}));
+    let told = simpleharness_link::told!(
+      "codex.too_old",
+      version = "0.137.0",
+      oldest = "0.164.0",
+      path = r"C:\tools\codex.exe"
+    );
+    stands(
+      world,
+      "codex",
+      Err(Refusal {
+        kind: FailureKind::Other,
+        told,
+      }),
+    );
   });
   let mut screen = on(&stage);
-  assert!(screen.shows("version 0.137.0 is too old. It has to be 0.164.0 or newer."),"{}",screen.texts());
+  assert!(
+    screen.shows("version 0.137.0 is too old. It has to be 0.164.0 or newer."),
+    "{}",
+    screen.texts()
+  );
   screen.click("how-to-update-agent-Codex");
   screen.awaits("Update Codex");
   assert!(screen.shows("codex update"));

@@ -18,9 +18,9 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::address;
 use crate::desk::Desk;
-use simpleharness_link::agent::LoginMethod;
 use crate::known::{Known, SignInTo, SigningIn, Trying};
 use crate::place::Opened;
+use simpleharness_link::agent::LoginMethod;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stand {

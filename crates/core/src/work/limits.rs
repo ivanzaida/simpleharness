@@ -1,5 +1,5 @@
-use std::collections::HashMap;
 use simpleharness_link::agent::LoginMethod;
+use std::collections::HashMap;
 use std::sync::{self, Arc, PoisonError};
 use std::time::{Duration, Instant};
 

@@ -68,7 +68,10 @@ const SESSION: &str = "00000000-0000-0000-0000-000000000001";
 /// In the commands `%~dp0` is this folder.
 fn fake(commands: &str) -> TempDir {
   let folder = tempfile::tempdir().unwrap();
-  let script = format!("@echo off\r\nif \"%~1\"==\"--help\" exit 0\r\n{}\r\n", commands.replace('\n', "\r\n"));
+  let script = format!(
+    "@echo off\r\nif \"%~1\"==\"--help\" exit 0\r\n{}\r\n",
+    commands.replace('\n', "\r\n")
+  );
   std::fs::write(folder.path().join("claude.cmd"), script).unwrap();
   folder
 }
@@ -90,16 +93,22 @@ exit 0
   assert_eq!(agent.methods().await, [Console, Sso]);
   assert!(agent.sign_in_with(Some(Subscription)).await.is_err());
   assert!(!file("arguments").exists());
-  for (choice, switch) in [(Console,"--console"),(Sso,"--sso")] {
+  for (choice, switch) in [(Console, "--console"), (Sso, "--sso")] {
     agent.sign_in_with(Some(choice)).await.unwrap();
-    assert_eq!(std::fs::read_to_string(file("arguments")).unwrap().trim(),format!("auth login {switch}"));
+    assert_eq!(
+      std::fs::read_to_string(file("arguments")).unwrap().trim(),
+      format!("auth login {switch}")
+    );
   }
-  for (help, off) in [("--bare  minimal mode, no --no-bare yet",false),("  --no-bare  keep sign-in",true)] {
+  for (help, off) in [
+    ("--bare  minimal mode, no --no-bare yet", false),
+    ("  --no-bare  keep sign-in", true),
+  ] {
     std::fs::write(file("help"), help).unwrap();
     let _ = agent.models().await;
     let args = std::fs::read_to_string(file("arguments")).unwrap();
-    assert!(args.contains("-p"),"{args}");
-    assert_eq!(args.contains("--no-bare"),off);
+    assert!(args.contains("-p"), "{args}");
+    assert_eq!(args.contains("--no-bare"), off);
   }
 }
 

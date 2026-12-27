@@ -1353,7 +1353,10 @@ fn troubles() -> Vec<Trouble> {
       refusal: refusal(FailureKind::NotInstalled, "There is no `codex`."),
       says: "Codex is not installed.",
       helps: ("how-to-install", "How to install"),
-      dialog: Some(Dialog::Install { agent: AgentKind::Codex { own_folder: false },update:false }),
+      dialog: Some(Dialog::Install {
+        agent: AgentKind::Codex { own_folder: false },
+        update: false,
+      }),
     },
   ]
 }

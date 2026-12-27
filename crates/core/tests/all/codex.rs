@@ -631,7 +631,10 @@ async fn codex_that_is_missing_or_old_says_so() {
       .says(&[TWO_CALLS.as_bytes()], 0)
       .with("version.txt", version);
     let (_, end) = played(&fake).await;
-    assert_eq!(failure(end), expected.replace("{path}", &fake.file("codex.cmd").display().to_string()));
+    assert_eq!(
+      failure(end),
+      expected.replace("{path}", &fake.file("codex.cmd").display().to_string())
+    );
     assert_eq!(fake.arguments(), None, "it was started all the same");
   }
   for version in [
