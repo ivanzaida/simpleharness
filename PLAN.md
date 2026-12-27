@@ -970,6 +970,10 @@ Usage of every account in a chat, and its tokens. Both are cards beside the chat
   agent of the chat, each helper and each run of a workflow, the most first. A helper and a workflow open their pane. What was read
   again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
   used, there stands "not known", and the sum is "over 610k".
+- The settings have a second view beside the limits, "Tokens", of all chats together, drawn as `Tokens Filtered`: what was sent new, what
+  came from the cache, what was received, and what it cost where a provider has a price for each token. It is narrowed by period, project,
+  provider, model, account, and by agents of chats or helpers, all together, and put in up to three groups, one within the other, such as
+  project, then account, then model. Each column sorts.
 
 Hooks: something of yours that runs by itself at a certain moment, such as a formatter after each edit or the tests when an agent is done.
 They have all events and kinds of those of Claude Code and are described in `docs/hooks.md`. They run in the runner, so they hold for every
