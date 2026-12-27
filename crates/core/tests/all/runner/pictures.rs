@@ -34,6 +34,7 @@ fn many() -> Vec<Image> {
 
 fn shows(chat: ChatId, account: &str, text: &str, images: Vec<Image>) -> Ask {
   Ask::Say {
+    thinking_since: None,
     chat,
     message: Message {
       text: text.into(),

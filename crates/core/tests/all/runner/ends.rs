@@ -492,6 +492,7 @@ fn runner_takes_a_picture_and_gives_it_back() {
     let chat = screen.begin(&project, None).await;
     screen.open(chat).await;
     let sent = |text: &str, images: Vec<Image>| Ask::Say {
+      thinking_since: None,
       chat,
       message: Message {
         text: text.into(),

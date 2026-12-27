@@ -50,6 +50,7 @@ fn runner_offers_the_commands_of_a_project_and_keeps_which_one_was_picked() {
     };
     one
       .done(Ask::Say {
+        thinking_since: None,
         chat,
         message: picked(&command, "/release v2"),
         with: with(&account),
@@ -110,6 +111,7 @@ fn runner_refuses_a_command_that_cannot_be_meant_so_and_nothing_of_it_is_in_the_
       (picked(&gone, "/release"), "`/release` is no longer there"),
     ] {
       let say = Ask::Say {
+        thinking_since: None,
         chat,
         message: message.clone(),
         with: with(&account),
@@ -132,6 +134,7 @@ fn runner_refuses_a_command_that_cannot_be_meant_so_and_nothing_of_it_is_in_the_
     }
     let instead = one
       .refused(Ask::SayInstead {
+        thinking_since: None,
         chat,
         of: 1,
         message: picked(&Command::Compact, "/compact"),

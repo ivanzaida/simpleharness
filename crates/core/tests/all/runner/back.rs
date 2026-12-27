@@ -40,6 +40,7 @@ pub(super) fn said(opened: &Opened) -> Vec<u64> {
 
 fn instead(of: u64, chat: ChatId, account: &str, message: Message) -> Ask {
   Ask::SayInstead {
+    thinking_since: None,
     chat,
     of,
     message,
@@ -56,6 +57,40 @@ pub(super) async fn late(near: &super::near::Near, chat: ChatId) -> Screen {
   let last = late.open(chat).await;
   late.until(|late| late.open[&chat].last() == last).await;
   late
+}
+
+#[test]
+fn thought_start_reaches_another_window_for_both_say_and_say_instead() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut one, _model, account, project) = near.set_up([Say::text("One."), Say::text("Two.")]).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    for since in [1234, 5678] {
+      let mut ask = match said(&one.open[&chat]).first() {
+        None => say(chat, &account, "First."),
+        Some(of) => instead(*of, chat, &account, message("Second.")),
+      };
+      match &mut ask {
+        Ask::Say { thinking_since, .. } | Ask::SayInstead { thinking_since, .. } => *thinking_since = Some(since),
+        _ => unreachable!(),
+      }
+      one.done(ask).await;
+      one
+        .until(|s| s.open[&chat].entries.iter().any(|e| e.thinking_since == Some(since)))
+        .await;
+      one.until_ended(chat, 1).await;
+      is_quiet(&mut one, chat).await;
+      let reopened = late(near, chat).await;
+      let entries = &reopened.open[&chat].entries;
+      assert!(entries.iter().any(|entry| matches!(entry.what, What::Begun(_))));
+      for entry in entries {
+        assert_eq!(
+          entry.thinking_since,
+          matches!(entry.what, What::Begun(_)).then_some(since)
+        );
+      }
+    }
+  });
 }
 
 #[test]

@@ -89,6 +89,9 @@ fn draw(ctx: &mut Ctx) -> Element {
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
       .state("Without", byline("Claude Code", "")),
     steps(ctx),
+    component("step::Thought")
+      .within(COLUMN, "While thinking", thought("thinking", true))
+      .within(NARROW, "Opened", thought("thought", false)),
     component("chat::changes_line").within(
       COLUMN,
       "At rest",
@@ -328,6 +331,16 @@ fn tests(id: &str, state: State, did: &str) -> Step {
   step(id, state, did)
     .about([code("cargo test --test csv_rows")])
     .result(passed.map(str::to_owned))
+}
+
+fn thought(id: &str, moving: bool) -> simpleharness_ui::step::Thought {
+  simpleharness_ui::step::Thought {
+    id: id.into(),
+    moving,
+    words: "A blank line gives the parser one field. It needs four. I can skip that line in the reader. "
+      .repeat(12)
+      .into(),
+  }
 }
 
 fn steps(ctx: &mut Ctx) -> Shown {

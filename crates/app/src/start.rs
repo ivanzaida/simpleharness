@@ -96,7 +96,11 @@ pub fn window() -> ExitCode {
   let clock = desk.clock.clone();
   desk.spawn(show(desk.clone(), tree.window().clone(), is_made.clone()));
   WinitWindow::new(app, tree)
-    .with_title("simpleharness")
+    .with_title(if is_driven {
+      "simpleharness (practice)"
+    } else {
+      "simpleharness"
+    })
     .with_size(SIZE.0, SIZE.1)
     .with_min_size(LEAST.0, LEAST.1)
     .with_decorations(false)

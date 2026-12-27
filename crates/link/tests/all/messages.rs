@@ -75,6 +75,7 @@ fn of_going_back() -> [Ask; 8] {
       with: None,
     },
     Ask::SayInstead {
+      thinking_since: Some(1234),
       chat: 3,
       of: 7,
       message: message(),
@@ -258,7 +259,17 @@ fn message_that_waits_is_asked_for_and_comes_back_whole() {
   }
   let without_a_place = json!({"say": {"chat": 3, "message": {"text": "Look."}, "with": {"account": "work"}}});
   let ask = serde_json::from_value::<Ask>(without_a_place).unwrap();
-  assert!(matches!(ask, Ask::Say { place: None, .. }), "{ask:?}");
+  assert!(
+    matches!(
+      ask,
+      Ask::Say {
+        place: None,
+        thinking_since: None,
+        ..
+      }
+    ),
+    "{ask:?}"
+  );
 }
 
 #[test]

@@ -74,6 +74,7 @@ fn wants() -> Vec<Want> {
 
 fn entry(what: What) -> Entry {
   Entry {
+    thinking_since: None,
     number: 13,
     at: 1,
     what,
@@ -93,6 +94,7 @@ fn script_is_started_with_a_message_and_managed_in_the_settings() {
   let project = || Some(r"C:\code\ferry-times".to_owned());
   for ask in [
     Ask::Say {
+      thinking_since: None,
       chat: 3,
       message: Message {
         text: "/changelog patch".into(),

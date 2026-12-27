@@ -303,6 +303,8 @@ pub fn script(script: &str) -> Script {
     .env_remove("LIB")
     .args(["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand"])
     .arg(STANDARD.encode(bytes))
+    // A folder in it that is not there keeps `Add-Type` from building anything.
+    .env_remove("LIB")
     .creation_flags(CREATE_NO_WINDOW)
     .stdin(Stdio::null())
     .stdout(Stdio::piped())

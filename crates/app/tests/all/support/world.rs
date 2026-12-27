@@ -198,6 +198,7 @@ impl World {
       }
 
       Ask::Say {
+        thinking_since,
         chat,
         message,
         with,
@@ -226,7 +227,7 @@ impl World {
           if message.command == Some(Command::Compact) && chat.listed.ended.is_none() {
             return refused("Nothing has been said in this chat yet, so there is nothing to sum up.");
           }
-          chat.begins_with(message, &by);
+          chat.begins_with(message, &by, *thinking_since);
         } else if chat.is_full() {
           return refused(&format!(
             "{MOST_WAIT} messages wait here already. Remove one, or send this one later."
@@ -272,6 +273,7 @@ impl World {
         chat.send_now(*waiting);
       }
       Ask::SayInstead {
+        thinking_since,
         chat,
         of,
         message,
@@ -290,8 +292,7 @@ impl World {
         }
         chat.at = now;
         chat.goes_back(*of);
-        chat.said_as(message);
-        chat.begins(&by);
+        chat.begins_with(message, &by, *thinking_since);
       }
       Ask::GoBack { chat, before } => {
         let (message, _) = self.goes_back(*chat, *before, &[])?;

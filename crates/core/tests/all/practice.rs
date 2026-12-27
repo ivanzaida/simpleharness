@@ -49,7 +49,7 @@ use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const WORDS: [&str; 34] = [
+const WORDS: [&str; 36] = [
   "read",
   "edit",
   "commit",
@@ -81,6 +81,8 @@ const WORDS: [&str; 34] = [
   "broken",
   "limit",
   "silent",
+  "think",
+  "ponder",
   "slow",
   "full",
   "much",
@@ -213,6 +215,7 @@ impl Chatting {
 
   async fn pick(&self, command: Slash, text: &str) {
     let say = Ask::Say {
+      thinking_since: None,
       chat: self.chat,
       message: Message {
         text: text.into(),
@@ -1747,6 +1750,26 @@ async fn practice_gets_no_answer() {
 }
 
 #[tokio::test]
+async fn practice_thought_words_are_separate_from_the_answer() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  for word in ["think", "ponder"] {
+    chatting.say(word).await;
+    assert_eq!(chatting.end().await, Ended::Done);
+    let thoughts: String = chatting
+      .since()
+      .into_iter()
+      .filter_map(|what| match what {
+        What::Step(Step::Thought(piece)) => Some(piece),
+        _ => None,
+      })
+      .collect();
+    assert_eq!(thoughts.lines().count(), if word == "think" { 8 } else { 0 });
+    assert_eq!(chatting.text(), "I would skip blank lines before parsing each row.");
+  }
+}
+
+#[tokio::test]
 async fn practice_answers_slowly() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
@@ -1846,6 +1869,7 @@ async fn practice_has_skills_and_commands_to_pick() {
   let refusal = chatting
     .screen
     .refused(Ask::Say {
+      thinking_since: None,
       chat: chatting.chat,
       message: Message {
         text: "/broken".into(),
@@ -2056,6 +2080,7 @@ async fn practice_goes_back_and_begins_a_chat_from_another() {
   );
   is_a_sentence(&chatting.screen.refused(back).await);
   let instead = Ask::SayInstead {
+    thinking_since: None,
     chat,
     of: messages[1],
     message: message("edit"),

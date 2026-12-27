@@ -2,6 +2,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::controls::scrolled::Scrolled;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, StreamEmitter};
 use lurq::app::events::MouseEvent;
@@ -9,6 +10,7 @@ use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text, TextOverflow};
 use lurq::core::ElementRef;
 use lurq::layout::Alignment;
+use lurq::node::border::Border;
 use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use simpleharness_link::changes::Lines;
@@ -585,5 +587,93 @@ impl Component for Counting {
       },
     );
     counts.text(&Words::of(ctx), self.clock.now())
+  }
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Thought {
+  pub id: Arc<str>,
+  pub words: Arc<str>,
+  pub moving: bool,
+}
+
+impl From<Thought> for Element {
+  fn from(thought: Thought) -> Self {
+    Element::component_keyed::<ThoughtBody>(thought.id.clone(), thought)
+  }
+}
+
+#[derive(Default)]
+struct ThoughtBody {
+  reading: Scrolled,
+}
+
+fn grey(text: &str) -> Text {
+  Text::new(&written_out(text))
+    .variant(Type::Label.wrapped())
+    .color(Shade::Soft)
+    .width(ALL)
+}
+
+impl Component for ThoughtBody {
+  type Props = Thought;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self::default()
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let Thought { id, words, moving } = ctx.props::<Thought>().clone();
+    let frame = Column::new()
+      .width(ALL)
+      .padding_left(Space::Md)
+      .border_left(Border::inside(1.0, Shade::Line));
+    if moving {
+      let text = words.trim_end();
+      let from = text.rmatch_indices('\n').nth(4).map_or(0, |(at, _)| at + 1);
+      // Align the bottom of the wrapped text with the bottom of the clip even when the text is taller.
+      let tail = grey(&text[from..])
+        .id(format!("{id}-tail"))
+        .flex_shrink(0.0)
+        .offset_by_size(0.0, -1.0);
+      let room = Column::new()
+        .width(ALL)
+        .max_height(5.0 * Type::Label.wrapped_line())
+        .offset_by_size(0.0, 1.0)
+        .overflow_visible()
+        .child(tail);
+      return frame.id(id).clip().child(room);
+    }
+    let mut pages = Vec::new();
+    let mut rest = &*words;
+    while !rest.is_empty() {
+      let end = rest.floor_char_boundary(rest.len().min(4096));
+      let (page, next) = rest.split_at(end);
+      pages.push((pages.len(), Arc::<str>::from(page)));
+      rest = next;
+    }
+    let label = Words::of(ctx).t("step.thought");
+    let list = self
+      .reading
+      .list(ctx, &Arc::new(pages))
+      .width(ALL)
+      .max_height(320.0)
+      .estimate_height(|(_, page)| Type::Label.wrapped_line() * page.len().div_ceil(90) as f32)
+      .mount_keyed::<Page, _, _, _>(|(at, _)| at.to_string(), |(_, page)| page.clone());
+    self.reading.around(frame, &label).id(id).child(list)
+  }
+}
+
+struct Page;
+
+impl Component for Page {
+  type Props = Arc<str>;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    grey(ctx.props::<Arc<str>>()).selectable(true)
   }
 }

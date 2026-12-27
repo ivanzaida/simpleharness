@@ -187,23 +187,18 @@ impl Conversation {
     self.listed.now = self.open.now();
     self.listed.changed = self.at;
     // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
-    if let Some(last) = self.entries.last_mut()
-      && last.number + length == number
-      && whose(&last.what) == whose(&what)
-      && let (Some(text), Some(more)) = (text_mut(&mut last.what), text_of(&what))
-    {
-      text.push_str(more);
-      last.number = number;
-      return number;
-    }
-    self.entries.push(Entry {
+    let entry = Entry {
+      thinking_since: None,
       number,
       at: self.at,
       what,
       pictures,
       planned_by: None,
       command: None,
-    });
+    };
+    if !self.entries.last_mut().is_some_and(|last| last.join_piece(&entry)) {
+      self.entries.push(entry);
+    }
     number
   }
 
@@ -621,17 +616,18 @@ impl Conversation {
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
       let Letter { taken, by, .. } = self.letters.remove(at);
-      self.begins_with(&taken.message, &by);
+      self.begins_with(&taken.message, &by, None);
     }
   }
 
-  pub(super) fn begins_with(&mut self, message: &Message, by: &Begun) {
+  pub(super) fn begins_with(&mut self, message: &Message, by: &Begun, thinking_since: Option<u64>) {
     if let Some(command @ Command::Compact) = &message.command {
       let keep = command.words(&message.text).unwrap_or_default();
       return self.sums_up(by, keep);
     }
     self.said_as(message);
     self.begins(by);
+    self.entries.last_mut().unwrap().thinking_since = thinking_since;
   }
 
   pub fn takes_what_is_for_it(&mut self) {
@@ -890,14 +886,14 @@ fn step_mut(what: &mut What) -> Option<&mut Step> {
 
 fn text_mut(what: &mut What) -> Option<&mut String> {
   match step_mut(what) {
-    Some(Step::Text(text)) => Some(text),
+    Some(Step::Text(text) | Step::Thought(text)) => Some(text),
     _ => None,
   }
 }
 
 fn text_of(what: &What) -> Option<&str> {
   match what {
-    What::Step(Step::Text(text)) => Some(text),
+    What::Step(Step::Text(text) | Step::Thought(text)) => Some(text),
     What::Helped(Helped {
       what: HelperNews::Step(Step::Text(text)),
       ..
@@ -908,13 +904,6 @@ fn text_of(what: &What) -> Option<&str> {
 
 fn length(what: &What) -> u64 {
   text_of(what).map_or(1, |text| text.len() as u64)
-}
-
-fn whose(what: &What) -> Option<u32> {
-  match what {
-    What::Helped(helped) => Some(helped.helper),
-    _ => None,
-  }
 }
 
 pub(super) fn one_line(text: &str) -> String {

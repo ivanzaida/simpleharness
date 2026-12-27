@@ -109,6 +109,7 @@ impl View {
   pub fn show(self, chat: &OpenChat) {
     let told = self.told;
     set(&chat.lines, told.lines);
+    set(&chat.thinking, told.thinking);
     set(&chat.asked, told.asked);
     set(&chat.who_helps, told.helpers.iter().map(WhoHelps::of).collect());
     set(&chat.helpers, told.helpers);
@@ -150,6 +151,11 @@ impl Stand {
       asked_around: AskedAround::default(),
       view: View::new(opening),
     }
+  }
+
+  pub fn sending(&mut self, since: Option<u64>) {
+    self.story.sending(since);
+    self.view.told.thinking = self.story.told().thinking;
   }
 
   pub fn says(&self) -> View {
@@ -243,6 +249,9 @@ impl Stand {
           }
           self.look.as_mut()?.hears(&next);
           if let Next::Waiting { waiting, planned, .. } = &next {
+            if !waiting.is_empty() {
+              self.story.sending(None);
+            }
             self.planned = as_before(&self.planned, planned.clone());
             self.waiting = as_before(&self.waiting, waiting.clone());
             let is_told = |row: &Arc<Waiting>| waiting.iter().any(|told| told.number == row.number);
