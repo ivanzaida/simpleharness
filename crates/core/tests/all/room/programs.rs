@@ -298,6 +298,43 @@ async fn room_reports_when_a_script_ends_for_lack_of_mouse_and_keyboard_access()
 }
 
 #[tokio::test]
+async fn room_a_log_failure_after_allow_blocks_the_action_without_reporting_a_denial() {
+  for code in ["computer.open('Mail')", SETS] {
+    let mut using = Using::new(Mode::Write).await;
+    using.begins(CLAUDE, "Go.", &[code]).await;
+    if code == SETS {
+      assert!(is_of_notes(&using.allows().await));
+    }
+    let (number, approval) = using.screen.approval().await;
+    if code == SETS {
+      assert!(matches!(&approval.needs[..], [Need::MouseAndKeyboard { .. }]));
+    } else {
+      assert!(matches!(&approval.needs[..], [Need::App { name, .. }] if name == "Mail"));
+    }
+    let chat = using.room.chat().id();
+    let held = fs::File::open(using.office.path(&format!("logs/{chat}.jsonl"))).unwrap();
+    held.lock().unwrap();
+    using
+      .room
+      .answer(number, Reply::Decision(Decision::Allow { offer: None }))
+      .await
+      .unwrap();
+    let seen = using.done().await;
+    held.unlock().unwrap();
+
+    assert!(programs(&seen).is_empty(), "{seen:#?}");
+    let answer = using.heard().remove(0);
+    assert!(answer.failed);
+    assert!(
+      inside(&answer.text).contains("The tool log cannot be written"),
+      "{}",
+      answer.text
+    );
+    assert!(answer.text.ends_with(" ends -----"), "{}", answer.text);
+  }
+}
+
+#[tokio::test]
 async fn room_asks_nothing_in_autopilot_and_asks_again_after_it() {
   let mut using = Using::new(Mode::Autopilot).await;
   using.begins(CLAUDE, "Go.", &[SETS]).await;

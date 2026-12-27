@@ -2707,6 +2707,15 @@ fn story_denied_mouse_and_keyboard_stays_separate_from_the_program_that_was_allo
     },
   );
   chat.answered(question, Reply::Decision(Decision::Allow { offer: None }));
+  let log_error = framed(
+    "the programs on this PC",
+    "Failed in line 1: The tool log cannot be written.",
+  );
+  let mut failed = chat.clone();
+  failed.fails("a", &log_error);
+  let shown = last_step(&failed);
+  assert!(matches!(shown.state, State::Failed { .. }));
+  assert_eq!(shown.result(words()).as_deref(), Some("failed"));
   chat.program("a", "Parcel List", ProgramBecame::Used);
   chat.wait(2);
   let question = ask(&mut chat, input);
@@ -2714,6 +2723,9 @@ fn story_denied_mouse_and_keyboard_stays_separate_from_the_program_that_was_allo
   let mut allowed = chat.clone();
   allowed.answered(question, Reply::Decision(Decision::Allow { offer: None }));
   assert_eq!(after_the_byline(&allowed), ["running: Using Parcel List"]);
+  allowed.wait(3);
+  allowed.fails("a", &log_error);
+  assert_eq!(after_the_byline(&allowed), ["failed: Used Parcel List (failed, 3 s)"]);
   chat.answered(question, deny);
   assert_eq!(
     after_the_byline(&chat),

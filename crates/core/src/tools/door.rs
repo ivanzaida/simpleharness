@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tokio_util::task::task_tracker::TaskTrackerToken;
 
-use super::approval::{Approval, Grant, Mode, Need, Request, Verdict};
+use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
 use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
@@ -160,7 +160,7 @@ impl Desk {
     }
   }
 
-  async fn ask(self: &Arc<Self>, who: &Who, request: &Request) -> Result<Allowed, String> {
+  async fn ask(self: &Arc<Self>, who: &Who, request: &Request) -> Result<Allowed, NotAllowed> {
     // Nothing that an agent is allowed holds for a command in JavaScript, and each yes to that is for one call.
     if who.script.is_some() {
       return self.approval.ask(who, request).await.map(|_| Allowed::ByAnswer);
@@ -463,8 +463,10 @@ impl Visit {
             Ok(Allowed::Meanwhile) => None,
             Ok(Allowed::ByAnswer) => Some((request, Ok(()))),
             Err(no) => {
-              self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
-              Some((request, Err(no)))
+              if matches!(no, NotAllowed::Denied(_)) {
+                self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
+              }
+              Some((request, Err(no.to_string())))
             }
           };
         }
@@ -844,6 +846,10 @@ impl Asks {
 
   /// An error is the no, or the reason why nobody could be asked.
   pub async fn allow(&self, need: Need) -> Result<(), String> {
+    self.permission(need).await.map_err(|error| error.to_string())
+  }
+
+  pub(super) async fn permission(&self, need: Need) -> Result<(), NotAllowed> {
     let asks = self.clone();
     let looked = tokio::task::spawn_blocking(move || {
       asks.files_with_keys().extend(with_keys(std::slice::from_ref(&need)));
@@ -857,10 +863,10 @@ impl Asks {
           offers,
           asks.workspace().root(),
         ))),
-        Verdict::Refuses(why) => Err(why.into()),
+        Verdict::Refuses(why) => Err(NotAllowed::Rule(why)),
       }
     });
-    let Some(request) = looked.await.unwrap_or_else(|error| Err(broke(&error)))? else {
+    let Some(request) = looked.await.map_err(|error| NotAllowed::Failed(broke(&error)))?? else {
       return Ok(());
     };
     let answer = self.visit.door.desk.ask(&self.visit.who, &request).await;
@@ -870,7 +876,9 @@ impl Asks {
       Err(_) => (self.clone(), Decided::Refused),
     };
     let noted = tokio::task::spawn_blocking(move || asks.decided(&request.needs[0], decided));
-    let noted = noted.await.unwrap_or_else(|error| Err(broke(&error)));
+    let noted = noted
+      .await
+      .unwrap_or_else(|error| Err(NotAllowed::Failed(broke(&error))));
     answer.and(noted)
   }
 
@@ -879,7 +887,7 @@ impl Asks {
   }
 
   /// Before it is done, as with every other call.
-  fn decided(&self, need: &Need, decided: Decided) -> Result<(), String> {
+  fn decided(&self, need: &Need, decided: Decided) -> Result<(), NotAllowed> {
     let about = About {
       call: self.call.clone(),
       through_call_tool: self.visit.called != self.call.tool,
@@ -889,7 +897,7 @@ impl Asks {
     };
     let record = Record::on_the_way(&self.visit.who, &about, need.logged());
     match self.visit.door.desk.log().append(&record, || Ok(())) {
-      Err(NotDone::Record(error)) => Err(not_logged(&error).text),
+      Err(NotDone::Record(error)) => Err(NotAllowed::Failed(not_logged(&error).text)),
       _ => Ok(()),
     }
   }

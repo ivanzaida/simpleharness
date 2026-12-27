@@ -672,6 +672,16 @@ pub enum Verdict {
   Refuses(&'static str),
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum NotAllowed {
+  #[error("{0}")]
+  Denied(String),
+  #[error("{0}")]
+  Rule(&'static str),
+  #[error("{0}")]
+  Failed(String),
+}
+
 impl Approval {
   pub fn new(mode: Mode, questions: Questions) -> Self {
     Self {
@@ -745,16 +755,19 @@ impl Approval {
   }
 
   /// What else they allow with it comes back, and does not hold before the caller keeps it.
-  pub async fn ask(&self, who: &Who, request: &Request) -> Result<Option<Grant>, String> {
+  pub async fn ask(&self, who: &Who, request: &Request) -> Result<Option<Grant>, NotAllowed> {
     match self.questions.approve(who, request.clone()).await {
       Some(Decision::Allow { grant }) => {
         let picked = grant.filter(|grant| request.offers.contains(grant));
         Ok(picked.or_else(|| request.granted_by_a_yes()))
       }
-      Some(Decision::Deny { why: Some(why) }) => Err(format!("The user said no to this call: {why}")),
-      Some(Decision::Deny { why: None }) | None => {
-        Err("The user said no to this call. Do not try the same in another way; ask them how to go on.".into())
+      Some(Decision::Deny { why: Some(why) }) => {
+        Err(NotAllowed::Denied(format!("The user said no to this call: {why}")))
       }
+      Some(Decision::Deny { why: None }) => Err(NotAllowed::Denied(
+        "The user said no to this call. Do not try the same in another way; ask them how to go on.".into(),
+      )),
+      None => Err(NotAllowed::Failed("The approval question went unanswered.".into())),
     }
   }
 

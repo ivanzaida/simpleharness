@@ -17,7 +17,7 @@ use super::{Computer, app};
 use crate::conversation::Programs;
 use crate::hands::look::{at_original_path, signature};
 use crate::hands::{App, Program, Refused, Wish};
-use crate::tools::approval::{Need, name_of};
+use crate::tools::approval::{Need, NotAllowed, name_of};
 use crate::tools::door::Asks;
 use crate::work::on_screen::Showing;
 
@@ -138,7 +138,9 @@ impl Permit {
     let answers = locked(&self.answers);
     answers
       .iter()
-      .filter_map(|(_, answer)| answer.as_ref().err().map(|error| error.why.clone()))
+      .filter_map(|(_, answer)| answer.as_ref().err())
+      .filter(|error| error.decision.is_some())
+      .map(|error| error.why.clone())
       .collect()
   }
 
@@ -154,12 +156,8 @@ impl Permit {
     };
     let Checked { digest, warning, file } = check(app, simulated).await.map_err(refused)?;
     drop(file);
-    if let Err(why) = self.ask_for(&Wish::App(app.clone()), warning, digest).await {
-      let denial = Refused {
-        why,
-        decision: Some(self.becomes(app, Became::Denied)),
-      };
-      return self.keep(asked, Err(denial));
+    if let Err(error) = self.ask_for(&Wish::App(app.clone()), warning, digest).await {
+      return self.keep(asked, Err(error));
     }
     if digest.is_some() {
       let now = check(app, simulated).await.map_err(refused)?;
@@ -176,10 +174,7 @@ impl Permit {
     match self.answered(&asked) {
       Some(answer) => answer?,
       None => {
-        let answer = self.ask_for(wish, None, None).await.map_err(|why| Refused {
-          why,
-          decision: Some(INPUT),
-        });
+        let answer = self.ask_for(wish, None, None).await;
         self.keep(asked, answer)?;
       }
     }
@@ -206,21 +201,34 @@ impl Permit {
     wish: &Wish,
     far_reaching: Option<FarReaching>,
     digest: Option<[u8; 32]>,
-  ) -> Result<(), String> {
-    if let Some(proof) = &self.computer.proof {
-      return proof.allow.may(self.asks.who(), wish).await;
-    }
-    let script = self.script.clone();
-    let need = match wish {
-      Wish::App(app) => Need::App {
-        app: app.clone(),
-        far_reaching,
-        digest,
-        script,
-      },
-      Wish::MouseAndKeyboard(_) => Need::MouseAndKeyboard { script },
+  ) -> Result<(), Refused> {
+    let answer = if let Some(proof) = &self.computer.proof {
+      proof.allow.may(self.asks.who(), wish).await.map_err(NotAllowed::Denied)
+    } else {
+      let script = self.script.clone();
+      let need = match wish {
+        Wish::App(app) => Need::App {
+          app: app.clone(),
+          far_reaching,
+          digest,
+          script,
+        },
+        Wish::MouseAndKeyboard(_) => Need::MouseAndKeyboard { script },
+      };
+      self.asks.permission(need).await
     };
-    self.asks.allow(need).await
+    answer.map_err(|error| {
+      let decision = match (wish, &error) {
+        (_, NotAllowed::Failed(_)) => None,
+        (Wish::App(app), NotAllowed::Denied(_)) => Some(self.becomes(app, Became::Denied)),
+        (Wish::App(app), NotAllowed::Rule(_)) => Some(self.becomes(app, Became::NeverAllowed)),
+        (Wish::MouseAndKeyboard(_), _) => Some(INPUT),
+      };
+      Refused {
+        why: error.to_string(),
+        decision,
+      }
+    })
   }
 
   fn answered(&self, asked: &Asked) -> Option<Result<(), Refused>> {
