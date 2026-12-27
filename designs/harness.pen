@@ -17386,6 +17386,618 @@
                   }
                 }
               ]
+            },
+            {
+              "type": "frame",
+              "id": "ouEFP",
+              "name": "What Changed Item",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": "$space-sm",
+              "children": [
+                {
+                  "type": "text",
+                  "id": "jSFVx",
+                  "name": "What Changed Caption",
+                  "width": "fill_container",
+                  "fill": "$soft",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-caption",
+                  "fontWeight": "$weight-regular",
+                  "lineHeight": "$leading",
+                  "content": "What changed, of every version since the one that was installed before, the newest first: New, Better and Fixed, only those that have something. With only one version there is no number and no date inside, for the title has the number. It opens by itself once, when the window comes back after an update, and later from the version under General. An offer that skips versions shows the same list. The text comes from outside: no picture loads and no address opens by itself. A long one scrolls",
+                  "textGrowth": "fixed-width"
+                },
+                {
+                  "type": "frame",
+                  "id": "HWxtT",
+                  "name": "What Changed",
+                  "width": "fill_container",
+                  "fill": "$raised",
+                  "cornerRadius": "$radius-xl",
+                  "reusable": true,
+                  "layout": "vertical",
+                  "gap": "$space-xl",
+                  "padding": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "LP4MY",
+                      "name": "Release 1.0.3",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "jH3Rg",
+                          "name": "Release Head",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "WIBDh",
+                              "name": "Release Version",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-body",
+                              "fontWeight": "$weight-medium",
+                              "lineHeight": "$leading",
+                              "content": "1.0.3"
+                            },
+                            {
+                              "type": "text",
+                              "id": "s7SCRD",
+                              "name": "Release Date",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "14 January"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "AoqYb",
+                          "name": "New Part",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "bMTHK",
+                              "name": "Part Title",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-medium",
+                              "lineHeight": "$leading",
+                              "content": "New",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "G4sDO",
+                              "name": "Point",
+                              "width": "fill_container",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "L4niGM",
+                                  "name": "Point Mark",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "•"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "OU2Nn",
+                                  "name": "Point Text",
+                                  "width": "fill_container",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "Steps between two answers are one line, which opens on a click.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "sMMcT",
+                          "name": "Fixed Part",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "s3iqx",
+                              "name": "Part Title",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-medium",
+                              "lineHeight": "$leading",
+                              "content": "Fixed",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "pcEaD",
+                              "name": "Point",
+                              "width": "fill_container",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "z8p75e",
+                                  "name": "Point Mark",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "•"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "yaVjv",
+                                  "name": "Point Text",
+                                  "width": "fill_container",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "“Open folder” opens the folder in front of the window.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "di870",
+                      "name": "Release 1.0.2",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "j6ZNx",
+                          "name": "Release Head",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "IuHlK",
+                              "name": "Release Version",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-body",
+                              "fontWeight": "$weight-medium",
+                              "lineHeight": "$leading",
+                              "content": "1.0.2"
+                            },
+                            {
+                              "type": "text",
+                              "id": "IgFvQ",
+                              "name": "Release Date",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "8 January"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "G4CTeH",
+                          "name": "Better Part",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "wPSQE",
+                              "name": "Part Title",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-medium",
+                              "lineHeight": "$leading",
+                              "content": "Better",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Mnawe",
+                              "name": "Point",
+                              "width": "fill_container",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "TuBJ9",
+                                  "name": "Point Mark",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "•"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "mhUcI",
+                                  "name": "Point Text",
+                                  "width": "fill_container",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "A chat of 500 steps scrolls without a stutter.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "VAUHu",
+                              "name": "Point",
+                              "width": "fill_container",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "IjdqL",
+                                  "name": "Point Mark",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "•"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "mggNV",
+                                  "name": "Point Text",
+                                  "width": "fill_container",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "Search in a chat opens the line that holds what it found.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "yjc5h",
+                      "name": "Release 1.0.1",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-md",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "JBQlL",
+                          "name": "Release Head",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "otXqC",
+                              "name": "Release Version",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-body",
+                              "fontWeight": "$weight-medium",
+                              "lineHeight": "$leading",
+                              "content": "1.0.1"
+                            },
+                            {
+                              "type": "text",
+                              "id": "IL6rb",
+                              "name": "Release Date",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "2 January"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "scTdF",
+                          "name": "Fixed Part",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": "$space-xs",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "CQ4Rm",
+                              "name": "Part Title",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-medium",
+                              "lineHeight": "$leading",
+                              "content": "Fixed",
+                              "textGrowth": "fixed-width"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "y4rtCD",
+                              "name": "Point",
+                              "width": "fill_container",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "tUbFC",
+                                  "name": "Point Mark",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "•"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "x2lER1",
+                                  "name": "Point Text",
+                                  "width": "fill_container",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "The window comes back on the right monitor after a restart.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Ofwvw",
+                              "name": "Point",
+                              "width": "fill_container",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Nm8g8",
+                                  "name": "Point Mark",
+                                  "fill": "$soft",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "•"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "S5aTQ",
+                                  "name": "Point Text",
+                                  "width": "fill_container",
+                                  "fill": "$text",
+                                  "fontFamily": "$font-ui",
+                                  "fontSize": "$size-label",
+                                  "fontWeight": "$weight-regular",
+                                  "lineHeight": "$leading",
+                                  "content": "An account that was signed out is found again at once.",
+                                  "textGrowth": "fixed-width"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "ObZQA",
+                  "name": "What Changed in One",
+                  "width": "fill_container",
+                  "fill": "$raised",
+                  "cornerRadius": "$radius-xl",
+                  "reusable": true,
+                  "layout": "vertical",
+                  "gap": "$space-md",
+                  "padding": "$space-lg",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "wlYlq",
+                      "name": "New Part",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-xs",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "NnvhL",
+                          "name": "Part Title",
+                          "width": "fill_container",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-medium",
+                          "lineHeight": "$leading",
+                          "content": "New",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "zOAnY",
+                          "name": "Point",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "gRLuI",
+                              "name": "Point Mark",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "•"
+                            },
+                            {
+                              "type": "text",
+                              "id": "pIB5B",
+                              "name": "Point Text",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "Steps between two answers are one line, which opens on a click.",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "fmZZf",
+                      "name": "Fixed Part",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-xs",
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "DJEnX",
+                          "name": "Part Title",
+                          "width": "fill_container",
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-medium",
+                          "lineHeight": "$leading",
+                          "content": "Fixed",
+                          "textGrowth": "fixed-width"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "x0v85",
+                          "name": "Point",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "avcat",
+                              "name": "Point Mark",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "•"
+                            },
+                            {
+                              "type": "text",
+                              "id": "M8m6vf",
+                              "name": "Point Text",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "“Open folder” opens the folder in front of the window.",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "o4N80",
+                          "name": "Point",
+                          "width": "fill_container",
+                          "gap": "$space-sm",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "eMVeF",
+                              "name": "Point Mark",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "•"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Mbysr",
+                              "name": "Point Text",
+                              "width": "fill_container",
+                              "fill": "$text",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "lineHeight": "$leading",
+                              "content": "The window comes back on the right monitor after a restart.",
+                              "textGrowth": "fixed-width"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -77477,7 +78089,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "The one quiet place for an update, above Settings: offered; downloading; waiting until everything is done, a press takes that back or shows what it waits for; not installed, a press says why and tries again; installed, a press shows what is new and the line is gone after that. No update looks different from no network: nothing is there.",
+                  "content": "The one quiet place for an update, above Settings: offered; downloading; waiting until everything is done, a press takes that back or shows what it waits for; not installed, a press says why and tries again. After an update the window shows by itself, once, what changed, and nothing is left here. No update looks different from no network: nothing is there.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -77503,13 +78115,13 @@
                   "width": 252,
                   "descendants": {
                     "gosdx": {
-                      "icon": "circle-arrow-up"
+                      "icon": "loader-circle"
                     },
                     "ZSZAk": {
                       "content": "Downloading 1.1.0"
                     },
                     "wZfcb": {
-                      "enabled": true,
+                      "enabled": false,
                       "content": "40%"
                     }
                   }
@@ -77543,21 +78155,6 @@
                     "ZSZAk": {
                       "content": "1.1.0 wasn’t installed",
                       "fill": "$attention"
-                    }
-                  }
-                },
-                {
-                  "id": "ey0AT",
-                  "type": "ref",
-                  "ref": "LA8P9",
-                  "name": "Installed",
-                  "width": 252,
-                  "descendants": {
-                    "gosdx": {
-                      "icon": "circle-check"
-                    },
-                    "ZSZAk": {
-                      "content": "Updated to 1.1.0"
                     }
                   }
                 }
@@ -77887,6 +78484,932 @@
                     },
                     "rNMrO": {
                       "icon": "chevron-right"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "BEOJK",
+          "x": 0,
+          "y": 18040,
+          "name": "Update What Changed",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "g7ycNP",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "PgLYB",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "m7FCG",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "R5F0bw",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "qB0KL": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "l0sw4",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "JWrRl",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "U446sz",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "KC3Ka",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "F4tsm",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "DDYdS",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "lVYEh",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "y30APB",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "ud1xw",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "j63c9y",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "i0FkVE",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegated Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Delegated"
+                                            },
+                                            "nhFzp": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+22"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 min 14 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "e1A9W",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Fixed. A last line without a newline is now kept, and three tests cover it. I haven’t run them yet."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "Nq02P",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "ceW2l",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "lmNj4",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "NF1as",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Uzy0y",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "HlOHn",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "bQjlN",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "MssBh",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "SfKJx",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "XLkEp",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "OMp3o",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "D8Vuh6",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "b3Xxn",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "CFEHT",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 640,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Updated from 1.0.0 to 1.0.3"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "WADzt",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "id": "dgXGH",
+                          "type": "ref",
+                          "ref": "HWxtT",
+                          "name": "What Changed",
+                          "width": "fill_container"
+                        }
+                      ]
+                    },
+                    "sniXz": {
+                      "enabled": false
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Close"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "o8Z9Mt",
+          "x": 1616,
+          "y": 18040,
+          "name": "Update What Changed Once",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "A42W9",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "WtxFe",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "ZWjLR",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "NXC4s",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "qB0KL": {
+                          "enabled": false
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "BiNbM",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "qCD7E",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "X2fOja",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "qViAd",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "PH7Ps",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "The timetable import loses the last row of some CSV files. Find out why, fix it and add tests."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Io0yR",
+                                      "name": "Claude Code Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "qzoQH",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Claude Code Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "claude"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Claude Code"
+                                            },
+                                            "uTsgT": {
+                                              "content": "Opus 5.6"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Klj9M",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "1 file, 1 search",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "bUKi2",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The loop only keeps lines that end with a newline, so a file without one at the end loses its last row. I’ll remove that check."
+                                        },
+                                        {
+                                          "id": "iMYt5",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "csv.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+1"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−1"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "gPRH6",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Delegated Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Delegated"
+                                            },
+                                            "nhFzp": {
+                                              "content": "tests to DeepSeek",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+22"
+                                            },
+                                            "hwRjb": {
+                                              "content": "1 min 14 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "FcLz7",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Fixed. A last line without a newline is now kept, and three tests cover it. I haven’t run them yet."
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "XNVIa",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "Run the tests and review the change."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "Z1s31t",
+                                      "name": "Codex Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "pnj5O",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "Codex Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "codex"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "Codex"
+                                            },
+                                            "uTsgT": {
+                                              "content": "GPT-6.3-Astra"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "pwCw1",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "F4p6z",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "The fix looks right. I’ll run the new tests to be sure."
+                                        },
+                                        {
+                                          "id": "bvh7G",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test csv_rows"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 passed, 6 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "MENvp",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "All three tests pass and the fix is right. One thing that was there before: a blank line inside a file goes to parse_row, which rejects it and stops the import. I haven’t changed that."
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "vfndF",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "Wdx5l",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container"
+                                },
+                                {
+                                  "id": "lWEiT",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "eMZlc",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "icjMs",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "WVicS",
+              "x": 0,
+              "y": 0,
+              "name": "Dialog Layer",
+              "width": 1536,
+              "height": 900,
+              "fill": "$scrim",
+              "justifyContent": "center",
+              "alignItems": "center",
+              "children": [
+                {
+                  "id": "JbHin",
+                  "type": "ref",
+                  "ref": "v6iq2",
+                  "name": "Dialog",
+                  "width": 560,
+                  "descendants": {
+                    "u7Pytl/U9PJy": {
+                      "content": "Updated to 1.0.1"
+                    },
+                    "l82tcp": {
+                      "type": "frame",
+                      "id": "YxSCS",
+                      "name": "Dialog Fields",
+                      "width": "fill_container",
+                      "layout": "vertical",
+                      "gap": "$space-lg",
+                      "padding": [
+                        0,
+                        "$space-xl"
+                      ],
+                      "children": [
+                        {
+                          "id": "v2jlK",
+                          "type": "ref",
+                          "ref": "ObZQA",
+                          "name": "What Changed in One",
+                          "width": "fill_container"
+                        }
+                      ]
+                    },
+                    "sniXz": {
+                      "enabled": false
+                    },
+                    "dqA5l/jSGPN": {
+                      "content": "Close"
                     }
                   }
                 }

@@ -770,7 +770,9 @@ Each step is one module or more.
    - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
-       and update". The line then says "Downloading", "Updates when all is done", "1.1.0 wasn't installed" or "Updated to 1.1.0".
+       and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
+     - After an update the window shows by itself, once, what changed in every version since the one that was there before, the newest
+       first. With only one there is no number inside. It can be opened again beside the version under General.
      - Under General stands whether it looks once a day and what is sent, with "Look now".
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
      - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is
