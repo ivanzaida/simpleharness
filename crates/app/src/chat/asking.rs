@@ -37,7 +37,7 @@ impl Component for Asking {
     let waiting_behind = chat.asked.with(|asked| shown(asked).count().saturating_sub(1));
     let asks = oldest(&chat).and_then(|asked| match asked.question {
       // The next one takes the place of this one, so the focus stays where it is.
-      Question::Approval(_) => Some(ctx.mount_keyed::<ApprovalRow>(
+      Question::Approval(_) | Question::ToRun(_) => Some(ctx.mount_keyed::<ApprovalRow>(
         "approval",
         ApprovalRowProps {
           chat,
@@ -45,7 +45,7 @@ impl Component for Asking {
           waiting_behind,
         },
       )),
-      Question::Choices(_) => {
+      Question::Choices(_) | Question::OfScript(_) => {
         let key = format!("question-{}", asked.number);
         Some(ctx.mount_keyed::<QuestionCard>(
           &key,
@@ -68,7 +68,7 @@ impl Component for Asking {
           },
         ))
       }
-      Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => None,
+      Question::InPage(_) => None,
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(asks)
   }
@@ -81,8 +81,10 @@ fn oldest(chat: &OpenChat) -> Option<Arc<Asked>> {
 /// One that nobody can answer here must not hold back those of the helpers behind it.
 fn shown(asked: &[Arc<Asked>]) -> impl Iterator<Item = &Arc<Asked>> {
   asked.iter().filter(|asked| match asked.question {
-    Question::Approval(_) | Question::Choices(_) | Question::Plan(_) => true,
-    Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => false,
+    Question::Approval(_) | Question::Choices(_) | Question::Plan(_) | Question::ToRun(_) | Question::OfScript(_) => {
+      true
+    }
+    Question::InPage(_) => false,
   })
 }
 
@@ -100,6 +102,9 @@ pub fn name_of(chat: &OpenChat, who: &Who) -> Option<Arc<str>> {
 }
 
 pub fn asked_by(words: &Words, chat: &OpenChat, who: &Who) -> Option<String> {
+  if let Some(script) = &who.script {
+    return Some(script_name(words, chat, script).to_string());
+  }
   let name = name_of(chat, who).map(|name| words.helper(&in_one_line(&name), &who.agent));
   let asked_by = name.or_else(|| words.asked_by(who))?;
   Some(asked_by.to_string())
@@ -122,4 +127,18 @@ pub fn opens_what_is_proposed(known: Known, side: Side) -> Effect {
       side.open(Pane::Proposed { question: asked.number });
     }
   })
+}
+
+pub fn script_name(words: &Words, chat: &OpenChat, script: &simpleharness_link::scripts::Script) -> Arc<str> {
+  match script.whose {
+    simpleharness_link::commands::Whose::Person => words.t_args("scripts.yours", [("name", &script.name)]),
+    _ => {
+      let folder = chat.project.get().unwrap_or_default();
+      let project = simpleharness_ui::words::split_path(&folder).0;
+      words.t_args(
+        "scripts.project",
+        [("name", script.name.as_str()), ("project", &in_one_line(project))],
+      )
+    }
+  }
 }

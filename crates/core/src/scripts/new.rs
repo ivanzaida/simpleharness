@@ -36,19 +36,8 @@ export default async function () {{
 /// It blocks.
 pub fn write(project: Option<&str>, home: Option<&Path>, name: &str) -> Result<String, Told> {
   can_be_a_name(name).map_err(|why| told!("script.no_new_name", name, why))?;
-  let above = project.map(Path::new).or(home);
-  let above = above.ok_or_else(|| told!("script.no_home"))?;
+  let folder = prepare(project, home)?;
   let not_written = |error: &io::Error| told!("script.not_written", why = error);
-  let folder = Folder::path(above);
-  // Through a link in a project it would be written into a folder of somebody else's choice.
-  if project.is_some() {
-    let inside = Workspace::open(above, &[], None).map_err(|error| not_written(&error))?;
-    let is_itself = Folder::is_itself(&inside);
-    if !is_itself {
-      return Err(told!("script.folder_is_a_link", folder = plain(&folder)));
-    }
-  }
-  fs::create_dir_all(&folder).map_err(|error| not_written(&error))?;
   let file = folder.join(format!("{name}.js"));
   let made = OpenOptions::new().write(true).create_new(true).open(&file);
   let mut made = made.map_err(|error| match error.kind() {
@@ -76,6 +65,23 @@ fn write_types(file: &Path) -> io::Result<()> {
     return Ok(());
   }
   fs::write(file, TYPES)
+}
+
+pub fn prepare(project: Option<&str>, home: Option<&Path>) -> Result<std::path::PathBuf, Told> {
+  let above = project.map(Path::new).or(home);
+  let above = above.ok_or_else(|| told!("script.no_home"))?;
+  let not_written = |error: &io::Error| told!("script.not_written", why = error);
+  let folder = Folder::path(above);
+  // Through a link in a project it would be written into a folder of somebody else's choice.
+  if project.is_some() {
+    let inside = Workspace::open(above, &[], None).map_err(|error| not_written(&error))?;
+    let is_itself = Folder::is_itself(&inside);
+    if !is_itself {
+      return Err(told!("script.folder_is_a_link", folder = plain(&folder)));
+    }
+  }
+  fs::create_dir_all(&folder).map_err(|error| not_written(&error))?;
+  Ok(folder)
 }
 
 #[cfg(test)]

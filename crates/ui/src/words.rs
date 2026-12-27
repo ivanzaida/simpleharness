@@ -322,6 +322,7 @@ pub fn agent_symbol(agent: &str) -> &'static str {
   match agent {
     "Claude Code" => "claude",
     "Codex" => "codex",
+    _ if agent.starts_with('/') => "sparkles",
     "DeepSeek" => "deepseek",
     _ => "globe",
   }

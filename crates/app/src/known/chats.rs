@@ -31,6 +31,7 @@ use stand::{BrokeOff, Stand, View};
 pub struct Open {
   list: OnceLock<Truth<List, Listing>>,
   first: Mutex<Option<OpenChat>>,
+  script_open: tokio::sync::Mutex<()>,
   again: Signal<u64>,
   look: AtomicU64,
 }
@@ -40,6 +41,7 @@ impl Open {
     Self {
       list: OnceLock::new(),
       first: Mutex::new(Some(first)),
+      script_open: tokio::sync::Mutex::new(()),
       again: Signal::new(0),
       look: AtomicU64::new(0),
     }
@@ -373,5 +375,65 @@ pub fn write_unsent(known: &Known, unsent: Unsent) {
     if let Some(project) = project.filter(|project| settings.project(project).is_some()) {
       goes_into(&chat, project);
     }
+  }
+}
+
+pub fn from_script(known: &Known, id: ChatId, what: simpleharness_link::scripts::ForWindow) {
+  use simpleharness_link::scripts::ForWindow;
+  let known = known.clone();
+  known.clone().spawn(async move {
+    match what {
+      ForWindow::Fill(text) => {
+        let chat = list(&known).change(|list| list.chat(id, &known));
+        simpleharness_ui::signals::until(&chat.sending, |sending| !*sending).await;
+        fill(&known, &chat, &text);
+      }
+      ForWindow::OpenChat { project, text } => {
+        let _opening = known.0.open.script_open.lock().await;
+        let (chat, place) = match for_script(&known, project).await {
+          Ok(pair) => pair,
+          Err(why) => {
+            list(&known)
+              .change(|list| list.chat(id, &known))
+              .chose(Choosing::Folder, Err(why));
+            return;
+          }
+        };
+        fill(&known, &chat, &text);
+        known.0.places.go(place);
+      }
+    }
+  });
+}
+
+fn fill(known: &Known, chat: &OpenChat, text: &str) {
+  crate::chat::message_box::just_put::is_put(&known.0.clock, chat);
+  chat.draft.begins_with(text, &[]);
+  known.has_unsent();
+}
+
+async fn for_script(known: &Known, project: String) -> Result<(OpenChat, Place), Refusal> {
+  use crate::chat::attached::queue::Queue;
+  loop {
+    let chat = new_chat(known);
+    if chat.sending.get_untracked() {
+      simpleharness_ui::signals::until(&chat.sending, |sending| !*sending).await;
+      continue;
+    }
+    if chat.draft.is_empty() && Queue::of(&chat).with_untracked(|queue| queue.awaited(&chat.draft)) == 0 {
+      goes_into(&chat, project.clone());
+      return Ok((chat, Place::NewChat { project: Some(project) }));
+    }
+    // Only one unnumbered chat exists. Leave its draft and its pictures in their original project.
+    let ask = Ask::BeginDraft {
+      in_worktree: known.defaults_to_worktree(&project),
+      project: project.clone(),
+    };
+    let Reply::Begun(id) = known.ask(ask).await? else {
+      unreachable!("the runner returns the new chat")
+    };
+    let separate = list(known).change(|list| list.chat(id, known));
+    goes_into(&separate, project);
+    return Ok((separate, Place::Chat(id)));
   }
 }

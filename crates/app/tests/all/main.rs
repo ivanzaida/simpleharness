@@ -41,6 +41,7 @@ mod plans;
 mod presses;
 mod questions;
 mod quick;
+mod scripts;
 mod search;
 mod server_form;
 mod servers;

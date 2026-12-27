@@ -7,12 +7,16 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
-use simpleharness_link::approval::Decision;
+use simpleharness_link::approval::{Decision, Part};
+use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Question, Reply};
+use simpleharness_link::commands::Whose;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
+use simpleharness_link::scripts::Allows;
 use simpleharness_link::told::Told;
 use simpleharness_ui::approval::{self, OnPress, Press, When};
+use simpleharness_ui::approval::{Offer, Permissions};
 use simpleharness_ui::i18n::Words;
 
 use crate::chat::asking::{asked_by, first};
@@ -106,11 +110,9 @@ impl Component for ApprovalRow {
       asked,
       waiting_behind,
     } = ctx.props::<ApprovalRowProps>().clone();
-    let Question::Approval(asks) = &asked.question else {
-      return Element::from(Column::new());
-    };
+
     let Answer { press, refused } = answer(&chat, asked.number).get();
-    let has_pane = words::can_be_compared(asks);
+    let has_pane = can_be_compared(&asked.question);
     let shown = has_pane.then(|| self.desk.side.shown().get()).flatten();
     let shown = shown.filter(|shown| shown.question == asked.number);
     let pane = Pane::Proposed { question: asked.number };
@@ -122,17 +124,65 @@ impl Component for ApprovalRow {
       None => When::OnceSeenAgain,
     };
     let words = Words::of(ctx);
-    // The question can come before the command that it is about.
-    let of_task = self.of_task.get();
-    let said = words::Said::of(asks, &asked.who, of_task.as_ref());
+    let (permissions, wants, offers) = match &asked.question {
+      Question::ToRun(run) => {
+        let own = asked.who.script.as_ref().is_some_and(|s| s.whose == Whose::Person);
+        let label = words.t(if own { "scripts.more" } else { "scripts.changes" });
+        let lines = run.since.as_ref().and_then(|_| {
+          let source = asked.clone();
+          let counted = ctx.future(asked.number, move |_| {
+            let source = source.clone();
+            async move {
+              tokio::task::spawn_blocking(move || count_lines(&source))
+                .await
+                .map_err(|_| ())
+            }
+          });
+          counted.state().with(|s| s.fulfilled_data().copied())
+        });
+        let permissions = Permissions {
+          mode: chat.mode(),
+          trusted_folders: run.trusted_folders,
+          wants: run.wants.clone(),
+          since: run.since.clone(),
+          lines,
+          code: if run.code.is_empty() {
+            run.file.clone()
+          } else {
+            run.code.iter().map(|c| c.path.as_str()).collect::<Vec<_>>().join(", ")
+          },
+        };
+        (
+          Some(permissions),
+          vec![],
+          vec![Offer {
+            says: label.to_string(),
+            detail: None,
+            note: None,
+          }],
+        )
+      }
+      Question::Approval(asks) => {
+        // The question can come before the command that it is about.
+        let of_task = self.of_task.get();
+        let said = words::Said::of(asks, &asked.who, of_task.as_ref());
+        (
+          None,
+          words::wants(&words, asks, &said, shown.as_ref(), &self.desk.clock),
+          words::offers(&words, asks),
+        )
+      }
+      _ => return Element::from(Column::new()),
+    };
     let row = approval::Approval {
       id: "approval".into(),
       number: asked.number,
       agent: asked.who.agent.clone(),
       asked_by: asked_by(&words, &chat, &asked.who),
       waiting_behind,
-      wants: words::wants(&words, asks, &said, shown.as_ref(), &self.desk.clock).into(),
-      offers: words::offers(&words, asks).into(),
+      permissions,
+      wants: wants.into(),
+      offers: offers.into(),
       can_be_allowed,
       can_be_answered: !self.desk.known.is_away(),
       answering: press,
@@ -168,10 +218,25 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Opti
     press: Some(press),
     refused: None,
   });
+  let script = chat.asked.with_untracked(|all| {
+    all
+      .iter()
+      .any(|a| a.number == question && matches!(a.question, Question::ToRun(_)))
+  });
+  let reply = if script {
+    Reply::ToRun(match press {
+      Press::Allow => Allows::Once,
+      Press::Offer(_) => Allows::UntilItChanges,
+      Press::Deny => Allows::No,
+      Press::Link { .. } => unreachable!(),
+    })
+  } else {
+    Reply::Decision(decision)
+  };
   let ask = Ask::Answer {
     chat: number,
     question,
-    reply: Reply::Decision(decision),
+    reply,
   };
   let known = desk.known.clone();
   desk.spawn(async move {
@@ -182,4 +247,22 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Opti
       });
     }
   });
+}
+
+fn count_lines(asked: &Asked) -> Lines {
+  let mut total = Lines { added: 0, removed: 0 };
+  if let Question::ToRun(run) = &asked.question {
+    for file in &run.code {
+      fn whole(part: &Option<Part<String>>) -> &str {
+        match part {
+          Some(Part::Whole(s)) => s,
+          _ => "",
+        }
+      }
+      let lines = simpleharness_link::diff::compare(whole(&file.before), whole(&file.after)).lines;
+      total.added += lines.added;
+      total.removed += lines.removed;
+    }
+  }
+  total
 }
