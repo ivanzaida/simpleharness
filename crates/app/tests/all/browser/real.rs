@@ -127,6 +127,21 @@ impl<'s> Window<'s> {
     });
   }
 
+  // A modified mouse click can open a new tab with none of this one's history.
+  #[track_caller]
+  fn taps_in_this_tab(&mut self, (x, y): (f32, f32), what: &str, mut holds: impl FnMut(&mut Screen<'s>) -> bool) {
+    self.until("the page has finished loading", |screen| {
+      front(screen).is_some_and(|page| !page.loads().get_untracked())
+    });
+    let tab = of_chat(&self.screen).front().get_untracked();
+    let page = self.screen.bounds("browser-page");
+    self.screen.tap_at(page.x + x, page.y + y);
+    self.until(what, |screen| {
+      assert_eq!(of_chat(screen).front().get_untracked(), tab, "{what} in the same tab");
+      holds(screen)
+    });
+  }
+
   /// Where each press opens or counts something: on a busy computer what it does can come later than a second one.
   #[track_caller]
   fn presses_once(&mut self, (x, y): (f32, f32), what: &str, holds: impl FnMut(&mut Screen<'s>) -> bool) {
@@ -161,6 +176,9 @@ impl<'s> Window<'s> {
 
   #[track_caller]
   fn loads_again_by(&mut self, way: &str) {
+    self.until("the page has finished loading", |screen| {
+      front(screen).is_some_and(|page| !page.loads().get_untracked()) && screen.is_there("browser-reload")
+    });
     match way {
       "button" => self.screen.click("browser-reload"),
       "menu" => {
@@ -281,13 +299,19 @@ fn browser_real_pages_go_where_a_person_leads_them() {
   window.screen.key("k");
   window.is_called("k");
   window.has_picture("browser-real");
-  window.presses_until((50.0, 50.0), "the link is followed", |screen| title(screen) == "Fares");
+  window.taps_in_this_tab((50.0, 50.0), "the link is followed", |screen| title(screen) == "Fares");
   assert_eq!(
     window.screen.value("browser-address"),
     format!("{}/fares", site.address())
   );
+  window.until("one can go back", |screen| {
+    front(screen).is_some_and(|page| !page.loads().get_untracked() && page.can_go_back().get_untracked())
+  });
   window.screen.click("browser-back");
   window.is_called("Ferry times");
+  window.until("one can go forward", |screen| {
+    front(screen).is_some_and(|page| !page.loads().get_untracked() && page.can_go_forward().get_untracked())
+  });
   window.screen.click("browser-forward");
   window.is_called("Fares");
   assert!(processes_in(folder.path()) > 0);
@@ -328,7 +352,7 @@ fn browser_real_page_comes_once_its_server_runs() {
 
   window.goes_to(&format!("{address}/sign-in"), "Sign in");
   drop(site);
-  window.presses_until((50.0, 50.0), "the form goes nowhere", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "the form goes nowhere", |screen| {
     screen.shows("does not answer")
   });
   let site = Site::at(&address);
@@ -461,7 +485,7 @@ fn browser_real_signs_in_and_out() {
   let berths = format!("{}/berths", site.address());
   window.goes_to(&berths, "Nobody is signed in");
   window.goes_to(&format!("{}/sign-in", site.address()), "Sign in");
-  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Signed in as Kim"
   });
 
@@ -477,7 +501,7 @@ fn browser_real_signs_in_and_out() {
   // Another site, to the browser and to the person.
   let elsewhere = berths.replace("127.0.0.1", "localhost");
   window.goes_to(&elsewhere.replace("berths", "sign-in"), "Sign in");
-  window.presses_until((50.0, 50.0), "one is signed in there", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in there", |screen| {
     title(screen) == "Signed in as Kim"
   });
   window.goes_to(&berths, "Signed in as Kim");
@@ -496,11 +520,11 @@ fn browser_real_signs_out_without_sending_the_form_again() {
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
   window.goes_to(&format!("{}/stays", site.address()), "Not yet");
-  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Welcome, Kim"
   });
   let sent = site.posts();
-  window.screen.click("browser-reload");
+  window.loads_again_by("button");
   window.is_called("Still Kim");
   window.screen.click("browser-more");
   window.screen.settle();
@@ -554,11 +578,11 @@ fn browser_real_loads_again_without_sending_the_form_again() {
   for (query, follows_a_link, place) in [("", false, ""), ("?in", false, "#in"), ("", true, "#there")] {
     for way in WAYS {
       window.goes_to(&format!("{}/stays{query}", site.address()), "Not yet");
-      window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+      window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
         title(screen) == "Welcome, Kim"
       });
       if follows_a_link {
-        window.presses_until((50.0, 145.0), "the link is followed", |screen| {
+        window.taps_in_this_tab((50.0, 145.0), "the link is followed", |screen| {
           screen.value("browser-address").ends_with(place)
         });
       }
@@ -569,7 +593,9 @@ fn browser_real_loads_again_without_sending_the_form_again() {
       let sent = site.posts();
       window.loads_again_by(way);
       window.is_called("Still Kim");
-      window.rests();
+      window.until(&format!("the reload from {place} by {way} has finished"), |screen| {
+        front(screen).is_some_and(|page| !page.loads().get_untracked()) && screen.value("browser-address") == stays
+      });
       let asked = site.asked();
       assert_eq!(
         (site.posts(), asked.last().unwrap().as_str()),
@@ -761,7 +787,12 @@ fn browser_real_page_asks_in_our_words() {
     ("color", (100.0, 396.0), "#4D6BFE".to_owned()),
     ("download", (100.0, 496.0), "timetable-2027.pdf".to_owned()),
   ] {
-    window.presses_once((x, y), name, |screen| screen.outline().contains(&says));
+    let opened = |screen: &mut Screen<'_>| screen.outline().contains(&says);
+    if name == "download" {
+      window.taps_in_this_tab((x, y), name, opened);
+    } else {
+      window.presses_once((x, y), name, opened);
+    }
     window.has_picture(&format!("browser-real-{name}"));
     assert!(!window.screen.hears_a_key_on_the_page(), "{name}");
     match name {
@@ -777,6 +808,11 @@ fn browser_real_page_asks_in_our_words() {
   window.screen.click("message-text");
   assert!(window.screen.hears_a_key_on_the_page(), "nothing is open any more");
 
+  // The page may ask before the press that triggered the request has moved focus out of the message.
+  window.screen.key("F6");
+  window.until("the page has the keyboard", |screen| {
+    of_chat(screen).keyboard().is_with_the_page()
+  });
   let where_am_i = (100.0, 446.0);
   let asks = "This page wants to know where you are.";
   // The question can be drawn before the keyboard has left the page.
