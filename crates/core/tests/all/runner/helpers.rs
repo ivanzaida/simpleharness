@@ -1,3 +1,4 @@
+use crate::support::program::SLEEPS;
 use std::collections::BTreeMap;
 use std::fs;
 use std::future::pending;
@@ -6,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+#[cfg(windows)]
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
@@ -20,14 +22,16 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::{is_quiet, late, said};
 use super::ends::{begun as asks_and_waits, ends_of_helpers};
+#[cfg(windows)]
 use super::hands::log;
 use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
 use super::{means, project};
+#[cfg(windows)]
 use crate::computer::tool::{did, that_acts_after_a_stop};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
 use crate::support::project::succeeds;
-use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever};
+use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever, waits_for_go};
 
 struct Set {
   one: Screen,
@@ -99,7 +103,7 @@ fn hands_out(orders: Vec<Value>) -> Scene {
 fn runs_for_ever() -> Scene {
   scene(async move |stage: Stage| {
     stage.step(Step::Session("h1".into())).await;
-    let server = json!({"command": "Start-Sleep 600", "run_in_background": true});
+    let server = json!({"command": SLEEPS, "run_in_background": true});
     succeeds(stage.uses("run_command", server).await);
     pending::<()>().await;
   })
@@ -132,6 +136,7 @@ fn turns_of(cast: &Cast, account: &str) -> usize {
   cast.given().iter().filter(|given| given.account == account).count()
 }
 
+#[cfg(windows)]
 #[test]
 fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
   let (folder, cast) = (tempfile::tempdir().unwrap(), Cast::default());
@@ -631,11 +636,7 @@ fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left(
 
     let (reached, for_ever) = waits_for_ever(folder.path());
     let go = folder.path().join("go");
-    let until_go = format!(
-      "echo 1 > \"{}\"\r\n:wait\r\nif exist \"{}\" goto other\r\nping -n 1 127.0.0.1 >nul\r\ngoto wait",
-      reached.display(),
-      go.display()
-    );
+    let until_go = waits_for_go(&reached, &go);
     // It is the last thing that git is asked, so that nothing slow comes after the stop.
     let git = stand_in(folder.path(), "log", if answers { &until_go } else { &for_ever }, false);
     let means = Means {

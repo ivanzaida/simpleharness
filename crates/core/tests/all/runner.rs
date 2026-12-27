@@ -3,7 +3,9 @@ mod beside;
 mod breaks;
 mod changes;
 mod copy;
+mod empty_pc;
 mod ends;
+#[cfg(windows)]
 mod hands;
 mod helpers;
 mod later;
@@ -20,7 +22,7 @@ mod screen;
 mod scripts;
 mod slash;
 #[path = "../../../link/tests/all/runner/stage.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod stage;
 mod standstill;
 mod usage;
@@ -28,6 +30,7 @@ mod waiting;
 mod waking;
 mod worktrees;
 
+use crate::support::program::until_there;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::Arc;
@@ -74,7 +77,7 @@ fn project(folder: &Path) -> PathBuf {
 }
 
 fn waits_for(file: &str, background: bool) -> Say {
-  let command = format!("'ready'; while (!(Test-Path {file})) {{ Start-Sleep -Milliseconds 50 }}; 'done'");
+  let command = format!("echo ready; {}; echo done", until_there(Path::new(file)));
   Say::call(
     "run_command",
     json!({"command": command, "run_in_background": background}),
@@ -94,6 +97,6 @@ fn runner_helper_that_serves() {
   };
   stage::hold_on_to_the_test(port);
   let means = breaks::means(version, &folder).unwrap_or_else(|| means(Arc::new(OfSettings)));
-  let code = program::run(&folder, means);
+  let code = program::run(&folder, means, Ok(()));
   exit(if code == std::process::ExitCode::SUCCESS { 0 } else { 1 });
 }

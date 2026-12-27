@@ -4,7 +4,6 @@ use super::*;
 
 const RECORDED: &str = include_str!("../recordings/claude-2.1.312-web-search.jsonl");
 const WORDS: &str = "tokio named pipe server example windows";
-const HANGS: &str = "ping -n 60 127.0.0.1 >\"%~dp0held\"";
 
 fn query(words: &str, sites: &[&str]) -> Query {
   Query {
@@ -28,11 +27,13 @@ fn written(program: &TempDir, name: &str) -> String {
 
 #[tokio::test]
 async fn claude_code_search_has_nothing_but_the_search_and_ends_with_it() {
-  let commands = format!(
+  let commands = here(
     "echo %*>\"%~dp0arguments\"\necho %CLAUDE_CONFIG_DIR%>\"%~dp0environment\"\ncd>\"%~dp0where\"\n\
-     more>\"%~dp0input\"\ntype \"%~dp0output\"\n{HANGS}"
+     more>\"%~dp0input\"\n",
+    "all \"$@\" >\"$here/arguments\"\necho \"$CLAUDE_CONFIG_DIR\" >\"$here/environment\"\npwd >\"$here/where\"\n\
+     cat >\"$here/input\"\n",
   );
-  let program = fake(&commands);
+  let program = fake(&[commands, &types("output"), HANGS].concat());
   std::fs::write(program.path().join("output"), RECORDED).unwrap();
   let begun = Instant::now();
   let found = alone(&program).search(&query(WORDS, &["docs.rs"])).await.unwrap();
@@ -42,7 +43,7 @@ async fn claude_code_search_has_nothing_but_the_search_and_ends_with_it() {
     "it waited for the end of the program"
   );
   let held = program.path().join("held");
-  until(|| !held.exists() || std::fs::remove_file(&held).is_ok()).await;
+  until(|| !held.exists() || has_let_go(&held)).await;
 
   assert_eq!(
     written(&program, "arguments").trim(),
@@ -62,7 +63,7 @@ async fn claude_code_search_has_nothing_but_the_search_and_ends_with_it() {
 
 #[tokio::test]
 async fn claude_code_search_is_stopped_when_it_is_for_something_else() {
-  let program = fake(&format!("type \"%~dp0output\"\n{HANGS}"));
+  let program = fake(&(types("output") + HANGS));
   let call = RECORDED.split_inclusive('\n').next().unwrap();
   std::fs::write(program.path().join("output"), call).unwrap();
   let error = alone(&program).search(&query("ferries", &[])).await.unwrap_err();
@@ -72,7 +73,7 @@ async fn claude_code_search_is_stopped_when_it_is_for_something_else() {
     "Claude Code wanted to search for something other than it was told, so it was stopped."
   );
   let held = program.path().join("held");
-  until(|| !held.exists() || std::fs::remove_file(&held).is_ok()).await;
+  until(|| !held.exists() || has_let_go(&held)).await;
 }
 
 #[tokio::test]
@@ -99,7 +100,10 @@ async fn claude_code_search_says_what_is_wrong_with_the_account() {
   let error = failed(SERVER_ERROR).await;
   assert!(error.to_string().starts_with("Claude Code gave up: "), "{error}");
 
-  let old = fake("echo error: unknown option '--strict-mcp-config'>&2\nexit 1");
+  let old = fake(here(
+    "echo error: unknown option '--strict-mcp-config'>&2\nexit 1",
+    "echo \"error: unknown option '--strict-mcp-config'\" >&2\nexit 1",
+  ));
   let error = alone(&old).search(&query(WORDS, &[])).await.unwrap_err();
   assert!(matches!(error, SearchError::Unable(_)), "{error:?}");
   assert!(
@@ -119,10 +123,14 @@ async fn claude_code_search_takes_the_smallest_model_that_is_there() {
     "{missing}\n{}\n",
     json!({"type": "result", "is_error": true, "result": "No."})
   );
-  let commands = "echo %*>>\"%~dp0arguments\"\necho %* | findstr /c:\"--model haiku\" >nul && goto missing\n\
+  let in_cmd = "echo %*>>\"%~dp0arguments\"\necho %* | findstr /c:\"--model haiku\" >nul && goto missing\n\
                   echo %* | findstr /c:\"--input-format\" >nul && goto models\ntype \"%~dp0output\"\nexit 0\n\
                   :missing\ntype \"%~dp0missing\"\nexit 1\n:models\ntype \"%~dp0models\"\nexit 0";
-  let program = fake(commands);
+  let in_sh = "all \"$@\" >>\"$here/arguments\"\ncase $* in\n\
+               *'--model haiku'*) cat \"$here/missing\"; exit 1 ;;\n\
+               *--input-format*) cat \"$here/models\" ;;\n\
+               *) cat \"$here/output\" ;;\nesac";
+  let program = fake(here(in_cmd, in_sh));
   for (file, text) in [("output", RECORDED), ("missing", &missing), ("models", &without_haiku)] {
     std::fs::write(program.path().join(file), text).unwrap();
   }
@@ -148,7 +156,7 @@ async fn claude_code_search_ends_when_it_is_given_up() {
     done = agent.search(&query) => panic!("{done:?}"),
     () = until(|| held.exists()) => {}
   }
-  until(|| std::fs::remove_file(&held).is_ok()).await;
+  until(|| has_let_go(&held)).await;
 }
 
 fn searched(results: Value) -> Say {

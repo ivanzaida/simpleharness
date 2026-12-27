@@ -10,6 +10,7 @@ use simpleharness_core::agent::{Agent, Browser, Standing, UsedUpModel};
 
 use super::*;
 use crate::support::limits::listed;
+use crate::support::program::is_running;
 
 const LISTED: &str = include_str!("../recordings/codex-0.180.0-models.json");
 const AT_LIMIT: &str = include_str!("../recordings/codex-0.164.0-at-limit.jsonl");
@@ -109,8 +110,8 @@ async fn codex_that_cannot_be_used_says_so_without_a_turn() {
     assert!(is_signed_out(&error), "{said}: {error}");
   }
 
-  let broken = "@echo Error checking login status: the disk is full 1>&2\r\n@exit /b 1\r\n";
-  let error = Fake::new().with("login.cmd", broken).agent().standing().await;
+  let broken = "echo Error checking login status: the disk is full 1>&2\nexit 1\n";
+  let error = Fake::new().with_program("login", broken).agent().standing().await;
   assert_eq!(
     error.unwrap_err().to_string(),
     "Codex did not say whether it is signed in: checking login status: the disk is full"
@@ -362,12 +363,32 @@ Get-Content "$PSScriptRoot\ends.txt" | % { [Console]::Out.WriteLine($_) }
 [void]$more.Wait(60000)
 "#;
 
+const IN_SH: &str = r#"
+all "$@" >"$here/app-server-arguments.txt"
+echo $$ >"$here/process.txt"
+for one in 1 2 3; do read -r line; printf '%s\n' "$line"; done >"$here/asked.txt"
+cat "$here/begins.txt"
+echo
+exec 3<&0
+{ cat <&3 >"$here/more.txt"; echo >"$here/over.txt"; } &
+until [ -e "$here/browser.txt" ]; do
+  [ -e "$here/over.txt" ] && exit 7
+  sleep 0.02
+done
+cat "$here/ends.txt"
+echo
+wait
+"#;
+
 fn app_server(begins: &str, ends: &str) -> Fake {
-  let start = "@powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0app-server.ps1\"\r\n";
   Fake::new()
-    .with(
-      "app-server.cmd",
-      &format!("@echo %*>\"%~dp0app-server-arguments.txt\"\r\n{start}"),
+    .with_program(
+      "app-server",
+      here(
+        "@echo %*>\"%~dp0app-server-arguments.txt\"\r\n\
+         @powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0app-server.ps1\"\r\n",
+        IN_SH,
+      ),
     )
     .with("app-server.ps1", APP_SERVER)
     .with("begins.txt", begins)
@@ -486,7 +507,7 @@ async fn codex_says_why_it_could_not_sign_in() {
     ("Codex could not sign in: the port is taken", 0)
   );
 
-  let fake = Fake::new().with("app-server.cmd", "@echo Error: no such command 1>&2\r\n@exit /b 2\r\n");
+  let fake = Fake::new().with_program("app-server", "echo Error: no such command 1>&2\nexit 2\n");
   let agent = fake
     .agent_of(fake.folder.path())
     .with_browser(Browser::new(|_| panic!("there is no address")));

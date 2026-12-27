@@ -233,6 +233,10 @@ pub struct Goes {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
   AtSite(String),
+  WithoutBrowser,
+  NeedsBrowser,
+  Offline,
+  Unreachable,
   Denied,
   Failed,
   Stopped,

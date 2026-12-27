@@ -1,5 +1,4 @@
 use std::fs;
-use std::os::windows::fs::MetadataExt;
 use std::sync::Arc;
 
 use serde_json::json;
@@ -7,6 +6,7 @@ use simpleharness_core::tools::log::{Change, hash};
 use simpleharness_core::tools::write_file::WriteFile;
 use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer};
 
+use crate::support::program::here;
 use crate::support::project::{Project, refused, succeeds};
 
 fn project(files: &[(&str, &str)]) -> Project {
@@ -90,7 +90,7 @@ async fn write_file_keeps_line_ends_and_byte_order_mark() {
 #[tokio::test]
 async fn write_file_with_the_same_content_changes_nothing() {
   let project = project(&[("a.txt", "\u{feff}one\r\ntwo\nthree\r\n")]);
-  let written = || fs::metadata(project.path("a.txt")).unwrap().last_write_time();
+  let written = || fs::metadata(project.path("a.txt")).unwrap().modified().unwrap();
   let before = written();
   succeeds(project.read("a.txt").await);
   let answer = succeeds(write(&project, "a.txt", "one\ntwo\nthree\n").await);
@@ -115,6 +115,7 @@ async fn write_file_with_the_same_content_logs_ordinary_text() {
 }
 
 /// Our paths begin with `\\?\`, and with that Windows would make all of them.
+#[cfg(windows)]
 pub const NOT_FOR_WINDOWS: [(&str, &str); 10] = [
   ("b.txt.", "the name `b.txt.` ends with a dot or a space"),
   ("src/...", "the name `...` ends with a dot or a space"),
@@ -128,6 +129,7 @@ pub const NOT_FOR_WINDOWS: [(&str, &str); 10] = [
   ("a.txt:stream", "a stream inside a file"),
 ];
 
+#[cfg(windows)]
 #[tokio::test]
 async fn write_file_makes_no_name_that_windows_does_not_know() {
   let project = project(&[("a.txt", "one\n")]);
@@ -169,7 +171,9 @@ async fn write_file_refuses_what_is_no_text_file() {
     write(&project, "a.txt/b.txt", "x").await,
     "`a.txt/b.txt` cannot be made",
   );
-  refused(write(&project, "new/what?.txt", "x").await, "cannot be made");
+  let long = format!("new/{}.txt", "c".repeat(300));
+  let no_name = here("new/what?.txt", &long);
+  refused(write(&project, no_name, "x").await, "cannot be made");
   refused(write(&project, "b.bin", "x").await, "is a binary file");
   refused(write(&project, "c.txt", "x\0").await, "null character");
   let large = "x".repeat(128 * 1024 * 1024 + 1);

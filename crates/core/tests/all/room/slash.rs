@@ -1,3 +1,4 @@
+use crate::support::program::until_there;
 use jiff::Timestamp;
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::clock::Clock;
@@ -313,10 +314,7 @@ async fn slash_command_is_only_named_to_another_agent_that_a_task_wakes() {
     (release(&office), "/release v2"),
   ] {
     let go = office.path(command.name());
-    let waits = format!(
-      "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
-      go.display()
-    );
+    let waits = until_there(&go);
     let starts = scene(async move |stage: Stage| {
       let command = json!({"command": waits, "run_in_background": true});
       succeeds(stage.uses("run_command", command).await);
@@ -351,10 +349,7 @@ async fn slash_plan_still_holds_for_a_turn_that_a_task_begins() {
   let mut screen = Screen::of(&room);
   let _goes_on = goes_on_as_in_rooms(&room);
   let go = office.path("go");
-  let command = format!(
-    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
-    go.display()
-  );
+  let command = until_there(&go);
   let starts = scene(async move |stage: Stage| {
     let command = json!({"command": command, "run_in_background": true});
     succeeds(stage.uses("run_command", command).await);
@@ -701,10 +696,7 @@ async fn slash_compact_leaves_a_task_running_and_the_agent_hears_of_its_end_afte
   let mut screen = Screen::of(&room);
   let _goes_on = goes_on_as_in_rooms(&room);
   let go = office.path("go");
-  let command = format!(
-    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'all passed'",
-    go.display()
-  );
+  let command = format!("{}; echo 'all passed'", until_there(&go));
   let starts = scene(async move |stage: Stage| {
     stage.step(Step::Session("c1".into())).await;
     let command = json!({"command": command, "run_in_background": true});

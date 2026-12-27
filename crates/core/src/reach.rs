@@ -18,6 +18,7 @@ pub fn why(who: &str, error: &(dyn Error + 'static)) -> Told {
       _ if said.starts_with("dns error") => told!("connection.unknown_name"),
       _ if said.starts_with("invalid peer certificate") => told!("connection.not_trusted"),
       _ if said == "connection closed before message completed" => told!("connection.broke_off"),
+      Some(io::ErrorKind::NetworkUnreachable | io::ErrorKind::NetworkDown) => told!("connection.offline"),
       Some(io::ErrorKind::ConnectionRefused | io::ErrorKind::HostUnreachable) => told!("connection.nobody_answers"),
       Some(io::ErrorKind::TimedOut) => told!("connection.took_too_long"),
       Some(
@@ -58,7 +59,7 @@ mod tests {
   use reqwest::dns::{Name, Resolve, Resolving};
   use reqwest::{Certificate, Client, ClientBuilder};
   use tokio::io::{AsyncReadExt, AsyncWriteExt};
-  use tokio::net::{TcpListener, TcpSocket, TcpStream};
+  use tokio::net::{TcpListener, TcpStream};
   use tokio_util::task::AbortOnDropHandle;
 
   use super::*;
@@ -94,9 +95,8 @@ mod tests {
 
   #[tokio::test]
   async fn reach_says_in_our_words_why_nobody_was_reached() {
-    let port = TcpSocket::new_v4().unwrap();
-    port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let nobody = format!("http://{}", port.local_addr().unwrap());
+    let port = crate::test_port::Refusing::new();
+    let nobody = format!("http://127.0.0.1:{}", port.number());
     assert_eq!(fails(Client::builder(), &nobody).await, "nobody answers there");
 
     let client = Client::builder().dns_resolver(Arc::new(Nowhere));
@@ -159,6 +159,16 @@ mod tests {
       (words(&error), why("a server", &error).sentence),
       (said.to_owned(), said.to_owned())
     );
+  }
+
+  #[test]
+  fn empty_pc_a_network_that_is_down_is_named() {
+    for kind in [io::ErrorKind::NetworkUnreachable, io::ErrorKind::NetworkDown] {
+      assert_eq!(
+        why("web_fetch", &io::Error::from(kind)).sentence,
+        "no connection to the internet"
+      );
+    }
   }
 
   #[test]

@@ -537,7 +537,11 @@ impl Known {
   }
 
   pub fn sign_in(&self, to: SignInTo) {
-    accounts::sign_in(self, to);
+    self.sign_in_with(to, None);
+  }
+
+  pub fn sign_in_with(&self, to: SignInTo, method: Option<simpleharness_link::agent::LoginMethod>) {
+    accounts::sign_in(self, to, method);
   }
 
   pub fn cancel(&self, to: &SignInTo) {

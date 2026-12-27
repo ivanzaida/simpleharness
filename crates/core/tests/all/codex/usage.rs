@@ -20,12 +20,29 @@ Get-Content "$PSScriptRoot\answers.txt" | % { [Console]::Out.WriteLine($_) }
 [void]$more.Wait(60000)
 "#;
 
+const IN_SH: &str = r#"
+all "$@" >"$here/app-server-arguments.txt"
+echo $$ >"$here/process.txt"
+line=
+until case $line in *'"account/'*) true ;; *) false ;; esac; do
+  read -r line || exit
+  printf '%s\n' "$line" >>"$here/asked.txt"
+done
+# For another one.
+while read -t 1 -r line; do printf '%s\n' "$line" >>"$here/asked.txt"; done
+cat "$here/answers.txt"
+read -t 60 -r line
+"#;
+
 fn app_server(answers: &str) -> Fake {
   Fake::new()
-    .with(
-      "app-server.cmd",
-      "@echo %*>\"%~dp0app-server-arguments.txt\"\r\n\
-       @powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0app-server.ps1\"\r\n",
+    .with_program(
+      "app-server",
+      here(
+        "@echo %*>\"%~dp0app-server-arguments.txt\"\r\n\
+         @powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0app-server.ps1\"\r\n",
+        IN_SH,
+      ),
     )
     .with("app-server.ps1", APP_SERVER)
     .with("answers.txt", answers)
@@ -130,7 +147,7 @@ async fn codex_says_why_its_usage_is_not_known_without_naming_the_account() {
       "{answer}"
     );
   }
-  let ends = Fake::new().with("app-server.cmd", &format!("@echo {SOMEBODY} 1>&2\r\n@exit /b 1\r\n"));
+  let ends = Fake::new().with_program("app-server", &format!("echo {SOMEBODY} 1>&2\nexit 1\n"));
   let error = ends.agent().usage().await.unwrap_err();
   assert_eq!(error.to_string(), "Codex didn’t say how much of this account is used");
 

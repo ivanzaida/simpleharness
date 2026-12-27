@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::net::TcpListener;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -38,6 +38,8 @@ use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 use crate::sign_in::browse;
+use crate::support::files::quiet;
+use crate::support::program::here;
 use crate::support::repository::{commit, git};
 
 // It belongs to the tests of the runner, which keep it for themselves.
@@ -48,7 +50,6 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const WORDS: [&str; 38] = [
   "read",
   "edit",
@@ -118,13 +119,12 @@ impl Practice {
   async fn start(&mut self) {
     let log = self.data().join("runner.log");
     let _ = fs::remove_file(&log);
-    let mut runner = Command::new(PRACTICE)
+    let mut runner = quiet(&mut Command::new(PRACTICE))
       .arg(self.data())
       .envs(self.environment.iter().map(|(name, value)| (name, value)))
       .stdin(Stdio::null())
       .stdout(Stdio::null())
       .stderr(Stdio::null())
-      .creation_flags(CREATE_NO_WINDOW)
       .spawn()
       .unwrap();
     // It writes that once nobody else can be the runner. A window that comes earlier would start another one.
@@ -180,7 +180,7 @@ impl Drop for Practice {
 
 async fn run(arguments: &[&dyn AsRef<std::ffi::OsStr>]) -> Output {
   let mut program = Command::new(PRACTICE);
-  program.args(arguments).creation_flags(CREATE_NO_WINDOW);
+  quiet(&mut program).args(arguments);
   soon(spawn_blocking(move || program.output().unwrap())).await.unwrap()
 }
 
@@ -2228,20 +2228,35 @@ async fn practice_leaves_nothing_behind_when_it_is_killed_while_it_starts() {
     sleep(Duration::from_millis(3 * round)).await;
   }
   practice.kill();
-  let asked =
-    "Get-CimInstance Win32_Process -Filter \"Name='simpleharness-practice.exe'\" | ForEach-Object ParentProcessId";
+  let killed = Arc::new(killed);
   let left = async || {
-    let mut powershell = Command::new("powershell");
-    powershell
-      .args(["-NoProfile", "-NonInteractive", "-Command", asked])
-      .creation_flags(CREATE_NO_WINDOW);
-    let said = spawn_blocking(move || powershell.output().unwrap()).await.unwrap();
-    assert!(said.status.success(), "{said:?}");
-    let parents = String::from_utf8(said.stdout).unwrap();
-    let parents: Vec<u32> = parents.lines().map(|line| line.trim().parse().unwrap()).collect();
-    parents.into_iter().filter(|parent| killed.contains(parent)).count()
+    let killed = killed.clone();
+    spawn_blocking(move || left_by(&killed)).await.unwrap()
   };
   soon(async { while left().await > 0 {} }).await;
+}
+
+#[cfg(windows)]
+fn left_by(killed: &[u32]) -> usize {
+  let asked =
+    "Get-CimInstance Win32_Process -Filter \"Name='simpleharness-practice.exe'\" | ForEach-Object ParentProcessId";
+  let mut powershell = Command::new("powershell");
+  powershell.args(["-NoProfile", "-NonInteractive", "-Command", asked]);
+  let said = quiet(&mut powershell).output().unwrap();
+  assert!(said.status.success(), "{said:?}");
+  let parents = String::from_utf8(said.stdout).unwrap();
+  let parents = parents.lines().map(|line| line.trim().parse().unwrap());
+  parents.filter(|parent: &u32| killed.contains(parent)).count()
+}
+
+/// Whoever loses its parent here gets the first process for one. What other tests leave for a moment counts as well.
+#[cfg(not(windows))]
+fn left_by(_: &[u32]) -> usize {
+  let said = Command::new("ps").args(["-axo", "ppid=,command="]).output().unwrap();
+  assert!(said.status.success(), "{said:?}");
+  let said = String::from_utf8_lossy(&said.stdout);
+  let mut left = said.lines().filter_map(|line| line.trim_start().strip_prefix("1 "));
+  left.by_ref().filter(|command| command.contains(PRACTICE)).count()
 }
 
 #[tokio::test]
@@ -2312,11 +2327,14 @@ async fn practice_has_nothing_of_the_person() {
     name: "Looks".into(),
     on: true,
     place: ServerPlace::Program {
-      command: "cmd.exe".into(),
-      arguments: [
-        "/c",
-        "cd & set PATHEXT & set USER & set APPDATA & set LOCAL & set & exit 3",
-      ]
+      command: here("cmd.exe", "/bin/sh").into(),
+      arguments: match cfg!(windows) {
+        true => [
+          "/c",
+          "cd & set PATHEXT & set USER & set APPDATA & set LOCAL & set & exit 3",
+        ],
+        false => ["-c", "env; exit 3"],
+      }
       .map(Into::into)
       .into(),
       folder: None,
@@ -2335,18 +2353,22 @@ async fn practice_has_nothing_of_the_person() {
     panic!()
   };
   let home = practice.own("home").to_str().unwrap().to_owned();
-  for (name, below) in [
-    ("USERPROFILE", ""),
-    ("APPDATA", r"\AppData\Roaming"),
-    ("LOCALAPPDATA", r"\AppData\Local"),
-  ] {
+  let of_the_user = match cfg!(windows) {
+    true => &[
+      ("USERPROFILE", ""),
+      ("APPDATA", r"\AppData\Roaming"),
+      ("LOCALAPPDATA", r"\AppData\Local"),
+    ][..],
+    false => &[("HOME", "")],
+  };
+  for (name, below) in of_the_user {
     let line = format!("{name}={home}{below}");
     assert!(output.lines().any(|shown| shown == line), "{line} is not in {output}");
   }
   let theirs = person.path().file_name().unwrap().to_str().unwrap();
   assert!(!output.contains(TRAP) && !output.contains(theirs), "{output}");
   for name in [
-    "HOME",
+    here("HOME", "USERPROFILE"),
     "CLAUDE",
     "CODEX",
     "SIMPLEHARNESS",

@@ -10,6 +10,7 @@ use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press,
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
+use simpleharness_ui::screen::written_with_ctrl;
 
 use crate::controls::Paper;
 use crate::support::Screen;
@@ -1002,7 +1003,7 @@ fn approval_offers_more_in_the_menu() {
   shown.screen.picture("approval-menu");
   for says in [
     "Allow once",
-    "Ctrl Enter",
+    &written_with_ctrl("Enter"),
     "Commands aren’t sandboxed.",
     "Trust this folder",
     "ferry-archive",

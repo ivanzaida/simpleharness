@@ -18,6 +18,7 @@ use keyboard::Keyboard;
 use measure::{Tokens, counts};
 use table::{Ran, Row, table};
 use tasks::{ALL, Task};
+pub use tool::tool;
 
 mod agent;
 mod apps;
@@ -27,6 +28,7 @@ mod measure;
 mod results;
 mod table;
 mod tasks;
+mod tool;
 
 const LIMIT: Duration = Duration::from_secs(5 * 60);
 const LIMIT_OF_TESTS: &str = "SIMPLEHARNESS_SECONDS";

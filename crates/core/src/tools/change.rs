@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,7 +10,10 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::log::{Change, hash};
 use super::path::{Place, shortened};
-use super::replacement::{changed, is_at, keep_beside, move_to_free, open_folder, open_to_replace, write_beside};
+use super::replacement::{
+  changed, keep_beside, make_folder, move_to_free, open_folder, open_to_replace, remove_file, remove_folder, replace,
+  still_is, write_beside,
+};
 use super::text::Text;
 use crate::question::Who;
 
@@ -195,7 +198,7 @@ fn tell(chat: &mpsc::Sender<News>, news: impl FnOnce(oneshot::Sender<()>) -> New
   }
 }
 
-/// Until this is dropped no other program can write into the old files. Dropping it changes nothing.
+/// On Windows no other program can write into the old files until this is dropped. Dropping it changes nothing.
 pub struct Ready {
   // Dropped before the folders, so that those are empty when their turn comes.
   files: Vec<ReadyFile>,
@@ -258,8 +261,8 @@ impl NewFolders {
       Err(error) if error.kind() == io::ErrorKind::NotFound => error,
       opened => return opened,
     };
-    let _above = self.hold(folder.parent().ok_or(missing)?)?;
-    match fs::create_dir(folder) {
+    let above = self.hold(folder.parent().ok_or(missing)?)?;
+    match make_folder(&above, folder) {
       Ok(()) => self.0.push(folder.into()),
       Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
       Err(error) => return Err(error),
@@ -271,7 +274,7 @@ impl NewFolders {
 impl Drop for NewFolders {
   fn drop(&mut self) {
     for folder in self.0.iter().rev() {
-      if let Err(error) = fs::remove_dir(folder) {
+      if let Err(error) = remove_folder(folder) {
         tracing::warn!(%error, folder = %folder.display(), "a new folder is left behind");
       }
     }
@@ -283,12 +286,14 @@ struct ReadyFile {
   file: PathBuf,
   shown: String,
   new: Option<TempPath>,
+  /// The hash of what was there when the model read it.
+  before: Option<String>,
   /// The hash of what will be there.
   after: Option<String>,
   backup: Option<TempPath>,
-  /// Nobody can write into it while this is open.
+  /// On Windows nobody can write into it while this is open.
   old: Option<File>,
-  /// Held open, so that the folder stays where it is.
+  /// Held open, so that on Windows the folder stays where it is.
   _folder: File,
 }
 
@@ -322,6 +327,7 @@ impl ReadyFile {
       file: full.clone(),
       shown: shown.clone(),
       new: None,
+      before: change.before.as_ref().map(|before| before.hash.clone()),
       after: change.after.as_ref().map(|after| after.hash.clone()),
       backup: None,
       old,
@@ -346,9 +352,8 @@ impl ReadyFile {
   }
 
   fn put(&mut self) -> Result<(), String> {
-    // Another program may not write into the old file, but it may have put a new one in its place.
-    if let Some(old) = &self.old
-      && !is_at(old, &self.file)
+    if let Some((old, before)) = self.old.as_ref().zip(self.before.as_ref())
+      && !still_is(old, &self.file, before)
     {
       return Err(changed(&self.shown));
     }
@@ -363,9 +368,9 @@ impl ReadyFile {
 
   fn step(&self, was_there: bool) -> io::Result<()> {
     match &self.new {
-      Some(new) if was_there => fs::rename(new, &self.file),
+      Some(new) if was_there => replace(new, &self.file),
       Some(new) => move_to_free(new, &self.file),
-      None => fs::remove_file(&self.file),
+      None => remove_file(&self.file),
     }
   }
 
@@ -392,7 +397,7 @@ impl ReadyFile {
 
   /// `false` if what is there is not what [`Self::put`] has left there.
   fn restore(&self) -> io::Result<bool> {
-    // While it is open nobody can save into it.
+    // While it is open nobody can save into it on Windows.
     let mut open = None;
     if let Some(after) = &self.after {
       match open_to_replace(&self.file) {
@@ -409,10 +414,10 @@ impl ReadyFile {
       }
     }
     let step = || match &self.backup {
-      Some(backup) if self.after.is_some() => fs::rename(backup, &self.file),
+      Some(backup) if self.after.is_some() => replace(backup, &self.file),
       // If somebody has made a file there since, it is not ours to write over.
       Some(backup) => move_to_free(backup, &self.file),
-      None => fs::remove_file(&self.file),
+      None => remove_file(&self.file),
     };
     // As in `put`, for a disk that wants it closed.
     let done = step().or_else(|error| match open.take() {
@@ -500,12 +505,10 @@ fn is_there(shown: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-  use std::fs::OpenOptions;
-  use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-
-  use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+  use std::fs;
 
   use super::*;
+  use crate::test_files::{junction, made_and_written, nobody_changes};
   use crate::tools::path::Workspace;
 
   struct Halfway {
@@ -601,14 +604,6 @@ mod tests {
 
   const CHANGED: &str = "has changed since you read it. Read it again, then edit it.";
 
-  fn junction(link: &Path, target: &Path) {
-    let made = std::process::Command::new("cmd")
-      .args(["/c", "mklink", "/J"])
-      .args([link, target])
-      .output();
-    assert!(made.unwrap().status.success());
-  }
-
   #[test]
   fn change_does_all_of_them() {
     let halfway = Halfway::new();
@@ -636,10 +631,7 @@ mod tests {
   #[test]
   fn change_undoes_what_was_done_when_the_last_one_fails() {
     let halfway = Halfway::new();
-    let state = |path| {
-      let found = fs::metadata(halfway.path(path)).unwrap();
-      (found.creation_time(), found.last_write_time())
-    };
+    let state = |path| made_and_written(&halfway.path(path));
     let before = [state("src/a.txt"), state("src/b.txt")];
     let ready = make(&halfway.changes).unwrap();
     fs::write(halfway.path("src/d.txt"), "by a person").unwrap();
@@ -657,9 +649,7 @@ mod tests {
     let what = meant(&halfway.changes);
     let mut ready = Ready::of(&what).unwrap();
     ready.files[0].put().unwrap();
-    let mut scanner = OpenOptions::new();
-    let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
-    let held = scanner.open(halfway.path("src/a.txt")).unwrap();
+    let held = nobody_changes(&halfway.path("src/a.txt"));
     let left = ready.files[0].undo().unwrap_err();
     drop((ready, held));
     assert!(left.contains("`src/a.txt` could not be made as it was"), "{left}");
@@ -680,8 +670,7 @@ mod tests {
     let [_, old] = what.names(0);
     // The same file under its second name, which nobody can open like this while we could write into it.
     ready.files[0].old = None;
-    let mut scanner = OpenOptions::new();
-    let held = scanner.read(true).share_mode(FILE_SHARE_READ).open(&old).unwrap();
+    let held = nobody_changes(&old);
     let left = ready.files[0].undo().unwrap_err();
     drop((ready, held));
     assert!(left.contains(&format!("beside it as `{}`.", name(&old))), "{left}");
@@ -739,9 +728,7 @@ mod tests {
     let halfway = Halfway::only([0]);
     let ready = make(&halfway.changes).unwrap();
     let new = ready.files[0].new.as_ref().unwrap().to_path_buf();
-    let mut scanner = OpenOptions::new();
-    let scanner = scanner.read(true).share_mode(FILE_SHARE_READ);
-    let held = scanner.open(&new).unwrap();
+    let held = nobody_changes(&new);
     let refusal = ready.put().unwrap_err();
     assert!(refusal.contains(&name(&new)), "{refusal}");
     drop(held);
@@ -763,6 +750,7 @@ mod tests {
     }
   }
 
+  #[cfg(windows)]
   #[test]
   fn change_keeps_others_from_saving_between_the_look_and_the_move() {
     let halfway = Halfway::only([0, 1]);
@@ -774,6 +762,21 @@ mod tests {
     assert_eq!(fs::read_to_string(halfway.path("src/a.txt")).unwrap(), "1");
     assert!(!halfway.path("src/b.txt").exists());
     fs::write(halfway.path("src/a.txt"), "saved by a person").unwrap();
+  }
+
+  /// Where nobody can be kept from saving, that is seen before anything moves.
+  #[cfg(not(windows))]
+  #[test]
+  fn change_sees_what_others_saved_between_the_look_and_the_move() {
+    for number in [0, 1] {
+      let halfway = Halfway::only([number]);
+      let file = &halfway.changes[0].place.full;
+      let ready = make(&halfway.changes).unwrap();
+      fs::write(file, "saved by a person").unwrap();
+      assert!(ready.put().unwrap_err().contains(CHANGED));
+      assert_eq!(fs::read_to_string(file).unwrap(), "saved by a person");
+      assert_eq!(halfway.files().len(), 3);
+    }
   }
 
   #[test]
@@ -821,6 +824,7 @@ mod tests {
     assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
   }
 
+  #[cfg(windows)]
   #[test]
   fn change_keeps_the_folders_where_they_are_until_it_is_made() {
     for number in 0..4 {

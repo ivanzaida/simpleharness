@@ -6,6 +6,7 @@ You can ask one agent to trace a bug, switch to another in the same chat to fix 
 The agents share tools for reading files, editing them and running commands.
 
 **There is no finished download yet.** You can build and install the app from this repository on Windows 11 x64.
+On a Mac it runs as a preview: there is no browser pane and no computer use yet.
 
 ## What you need
 
@@ -37,6 +38,14 @@ and adds **simpleharness** to the Start menu. To choose a different parent folde
 Open **simpleharness**, set up an account in Settings, add a project folder and start a chat.
 Check the chat's permission mode before handing over work. Agents can run programs with your Windows account's
 access, and the runner can keep working after you close the window.
+
+On a Mac, install Xcode's command line tools and rustup, and run
+
+```sh
+python3 scripts/mac_app.py install
+```
+
+It builds `simpleharness.app`, signs it and puts it into `/Applications`. Name another folder behind `install` to have it there.
 
 To update, finish your work, close the app and stop the runner before running the same script from updated source.
 The script leaves your chats, keys and settings in place.

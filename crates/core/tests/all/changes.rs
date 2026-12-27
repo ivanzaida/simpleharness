@@ -2,7 +2,6 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::future::pending;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::mpsc as blocking;
 use std::sync::{Arc, Mutex};
@@ -35,6 +34,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::NoCommands;
+use crate::support::files::nobody_changes;
 use crate::support::model::{Model, Say};
 
 mod going_back;
@@ -1117,8 +1117,7 @@ async fn changes_that_were_refused_leave_no_note() {
   let room = runner.chat().await;
   fs::write(runner.path("a.txt"), "a\n").unwrap();
   room.reads("a.txt").await;
-  let mut open = fs::OpenOptions::new();
-  let held = open.read(true).share_mode(0x1).open(runner.path("a.txt")).unwrap();
+  let held = nobody_changes(&runner.path("a.txt"));
   let patch = "*** Begin Patch\n*** Add File: b.txt\n+b\n*** Delete File: a.txt\n*** End Patch";
   let answer = room.calls("1", "apply_patch", json!({"patch": patch})).await;
   assert!(
@@ -1133,7 +1132,7 @@ async fn changes_that_were_refused_leave_no_note() {
     .look()
     .execute_batch("CREATE TRIGGER full BEFORE DELETE ON chat_notes BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
     .unwrap();
-  let held = open.open(runner.path("a.txt")).unwrap();
+  let held = nobody_changes(&runner.path("a.txt"));
   let answer = room.calls("2", "apply_patch", json!({"patch": patch})).await;
   assert!(answer.failed, "{}", answer.text);
   assert_eq!((runner.count("chat_notes"), runner.chats.working().len()), (1, 1));

@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -9,9 +8,9 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::approval::Mode;
+use super::replacement::open_alone;
 use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
 use crate::hands::Did;
@@ -199,14 +198,9 @@ pub(super) enum NotDone {
 
 impl ToolLog {
   pub fn open(path: &Path) -> io::Result<Self> {
-    let mut file = OpenOptions::new()
-      .read(true)
-      .write(true)
-      .create(true)
-      .truncate(false)
-      // A second writer would write over our lines, and once somebody had deleted the file, ours would go nowhere.
-      .share_mode(FILE_SHARE_READ)
-      .open(path)?;
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    let mut file = open_alone(path, &mut options)?;
     if file.seek(SeekFrom::End(0))? > 0 {
       let mut last = [0];
       file.seek(SeekFrom::End(-1))?;

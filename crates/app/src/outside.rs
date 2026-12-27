@@ -1,24 +1,20 @@
-use std::ffi::c_void;
-use std::num::NonZeroIsize;
 use std::path::PathBuf;
-use std::{ptr, thread};
+use std::thread;
 
 use futures_util::future::BoxFuture;
 use lurq::app::window::WindowHandle;
 use lurq::files::{DroppedFile, FileDialog};
-use lurq::raw_window_handle::RawWindowHandle;
 use simpleharness_ui::i18n::Words;
 use url::Url;
-use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-  GetForegroundWindow, IsIconic, IsWindowArranged, IsWindowVisible, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
-  ShowWindow,
-};
-use windows_sys::core::HRESULT;
 
 use crate::known::WindowPlace;
+
+#[cfg_attr(windows, path = "outside/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "outside/mac.rs")]
+mod system;
+
+#[cfg(windows)]
+pub use system::is_rounded;
 
 pub const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
@@ -41,8 +37,14 @@ pub trait Outside: Send + Sync + 'static {
 }
 
 const TOP: i32 = 32;
-/// What `ShellExecuteW` answers up to here is an error.
-const LARGEST_ERROR: usize = 32;
+
+/// In physical pixels.
+struct Strip {
+  left: i32,
+  top: i32,
+  right: i32,
+  bottom: i32,
+}
 
 pub struct System;
 
@@ -66,50 +68,31 @@ impl Outside for System {
     // Half of it, in the middle: at its ends are the buttons, and a corner is not enough.
     let quarter = i32::try_from(place.width / 4).unwrap_or(i32::MAX);
     let left = place.x.saturating_add(quarter);
-    let top = RECT {
+    system::is_on_a_screen(Strip {
       left,
       top: place.y,
       right: left.saturating_add(quarter.saturating_mul(2)),
       bottom: place.y.saturating_add(TOP),
-    };
-    // SAFETY: Windows only reads the rectangle, and only during the call.
-    let screen = unsafe { MonitorFromRect(&raw const top, MONITOR_DEFAULTTONULL) };
-    !screen.is_null()
+    })
   }
 
   fn is_in_front(&self, window: &WindowHandle) -> bool {
-    let Some(window) = made(window) else { return false };
-    let window = window.get() as HWND;
-    // SAFETY: both only look, and answer for a window that is gone as well.
-    unsafe { GetForegroundWindow() == window && IsIconic(window) == 0 }
+    system::is_in_front(window)
   }
 
   fn to_front(&self, window: &WindowHandle) {
-    let Some(window) = made(window) else { return };
-    let window = window.get() as HWND;
-    // SAFETY: no pointer is handed over, and a window that is gone is an error that Windows says.
-    unsafe {
-      // One that is only just being made comes by itself, once it has its place.
-      if IsWindowVisible(window) == 0 {
-        return;
-      }
-      if IsIconic(window) != 0 {
-        ShowWindow(window, SW_RESTORE);
-      }
-      SetForegroundWindow(window);
-    }
+    system::to_front(window);
   }
 
   fn open_folder(&self, folder: &str) {
     let folder = folder.to_owned();
-    // Explorer can take its time.
-    thread::spawn(move || shell("explore", &folder));
+    // It can take its time.
+    thread::spawn(move || system::show_folder(&folder));
   }
 
   fn edit_script(&self, file: &str) {
-    // The default verb for JavaScript can execute the file.
     let file = file.to_owned();
-    thread::spawn(move || shell("edit", &file));
+    thread::spawn(move || system::edit_script(&file));
   }
 }
 
@@ -120,52 +103,6 @@ fn open_page(url: &Url, open: impl FnOnce(&str) -> Result<(), lurq::app::OpenUrl
       tracing::warn!("the browser cannot be opened: {error}");
     }
   });
-}
-
-/// With `open` Windows would start a program that has taken the place of the folder.
-fn shell(verb: &str, folder: &str) {
-  let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
-  let (operation, folder) = (wide(verb), wide(folder));
-  // SAFETY: both texts end with a zero and live until the call is over, and Windows only reads them.
-  let answer = unsafe {
-    ShellExecuteW(
-      ptr::null_mut(),
-      operation.as_ptr(),
-      folder.as_ptr(),
-      ptr::null(),
-      ptr::null(),
-      SW_SHOWNORMAL,
-    )
-  };
-  if answer as usize <= LARGEST_ERROR {
-    tracing::warn!("Explorer cannot perform {verb}: {}", answer as usize);
-  }
-}
-
-fn made(window: &WindowHandle) -> Option<NonZeroIsize> {
-  match window.raw_window_handle() {
-    Some(RawWindowHandle::Win32(window)) => Some(window.hwnd),
-    _ => None,
-  }
-}
-
-const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-
-#[link(name = "dwmapi")]
-unsafe extern "system" {
-  fn DwmGetWindowAttribute(window: HWND, attribute: u32, value: *mut c_void, size: u32) -> HRESULT;
-}
-
-pub fn is_rounded(window: NonZeroIsize) -> bool {
-  let (window, mut wish) = (window.get() as HWND, 0_u32);
-  // SAFETY: Windows writes one `u32`, for which there is room, and answers for a window that is gone with an error.
-  let (answer, is_beside_another) = unsafe {
-    let (value, size) = ((&raw mut wish).cast(), size_of::<u32>() as u32);
-    let answer = DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, value, size);
-    (answer, IsWindowArranged(window) != 0)
-  };
-  // Windows 10 rounds no window and does not know what is asked here.
-  answer >= 0 && !is_beside_another
 }
 
 #[cfg(test)]

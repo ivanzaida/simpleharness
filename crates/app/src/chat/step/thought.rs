@@ -12,7 +12,7 @@ use simpleharness_ui::step::{Opens, State, Thought, step};
 use simpleharness_ui::theme::Space;
 
 use super::ALL;
-use crate::chat::transcript::stands;
+use crate::chat::transcript::{BETWEEN_BLOCKS, stands};
 use crate::known::{Fold, OpenChat};
 use crate::story::{Key, Thinking, ThoughtEnd};
 
@@ -89,7 +89,7 @@ impl Component for LiveThought {
     }
     let counts = self.clock.now().saturating_sub(thought.since) >= 3000;
     let line = draw(ctx, &chat, &thought, counts, self.press.clone());
-    stands(None, Space::Sm.px(), line).padding_bottom(Space::Sm)
+    stands(None, Space::Sm.px(), line).padding_bottom(BETWEEN_BLOCKS)
   }
 }
 

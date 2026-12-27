@@ -1,5 +1,7 @@
 pub mod group;
+mod install;
 pub mod line;
+pub use install::Install;
 pub mod remove;
 pub mod stands;
 

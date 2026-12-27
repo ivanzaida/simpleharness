@@ -913,6 +913,11 @@ fn server_form_says_at_which_field_a_server_on_this_computer_has_failed() {
       "Windows does not say where your user folder is. Name a folder to start in.",
     ),
     (
+      told!("server.no_home_on_a_mac"),
+      "server-folder",
+      "This Mac does not say where your user folder is. Name a folder to start in.",
+    ),
+    (
       told!("server.variable_needs", name = "GRAFANA_URL", needed = "GRAFANA_PORT"),
       "value-variable-2",
       "The variable GRAFANA_URL needs the variable GRAFANA_PORT, which is not set.",

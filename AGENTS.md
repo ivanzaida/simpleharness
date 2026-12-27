@@ -70,7 +70,12 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py open` | opens the app as a person uses it, with their own agents and chats |
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
+| `python3 scripts/mac_app.py` | on a Mac: builds a release, puts it together as `target/release/simpleharness.app` and signs it |
+| `python3 scripts/mac_app.py install` | for a person, never for an agent: does the same and installs or updates the app in `/Applications` |
 | `.\scripts\install.ps1 -Folder D:\apps` | for a person, never for an agent: builds a release into `target/release` and installs or updates the app in `D:\apps\simpleharness` |
+
+On a Mac the command is `python3`, and `prove computer` is not there yet. Nor is `notice`: macOS takes notices only from
+`simpleharness.app`, and only if every program in it is signed with the app's own name.
 
 A task runs `check` and the tests that cover the logic it changed or created, not the whole suite. Run the whole suite
 only when the user asks for it, and say what was not run.
@@ -96,6 +101,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - A comment is only for behaviour that is unclear from the code, for an edge case, or for the safety of `unsafe`, and takes a
   line or two. None says what something is, does or is for: a better name does that. This holds for `///`, `//!`, tests and
   scripts as well.
+- It builds on Windows and on a Mac. What one of them does in its own way is in `<module>/windows.rs` and `<module>/mac.rs`, with the
+  same functions, and a test for only one of them says so with `#[cfg(windows)]`. A `check` lints only the system it runs on.
 - `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the
   runner's computer. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
@@ -108,10 +115,10 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
   another computer one day. Two exceptions. The browser in the side pane, `src/web/` with `lurq_browser`, keeps a folder of its own
-  and starts the engine of Edge. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of its own that draws over the
-  programs of a person: it may ask Windows where their windows are and be told when one changes, never for a title or for what is
-  in one, and it has Explorer open a chat. In its tests, but for those named `live_...`, it stands on made-up monitors past the
-  real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
+  and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of
+  its own that draws over the programs of a person: it may ask Windows where their windows are and be told when one changes, never
+  for a title or for what is in one, and it has Explorer open a chat. In its tests, but for those named `live_...`, it stands on
+  made-up monitors past the real ones, which `SIMPLEHARNESS_MONITORS` names. Skill: `lurq-app-code`.
 - What a person reads or hears comes from `crates/ui/i18n/en/` or `crates/app/i18n/en/`, a file for each file of components or
   screen, and what many say from `common.json`: look there first. `Words::of(ctx)` gives it, in a render or a handler, never in a
   memo or an effect: `t("approval.deny")`, `t_args` with values, `t_count` with a number and the forms of a word for it, `t_parts`

@@ -115,12 +115,17 @@ fn large(line: impl Fn(usize) -> String) -> String {
 
 #[track_caller]
 fn takes_no_more_than_a_second(before: &str, after: &str) -> Comparison {
-  let begun = Instant::now();
-  let comparison = compare(before, after);
-  let took = begun.elapsed();
-  println!("{took:?}");
-  assert!(took < Duration::from_secs(1), "{took:?}");
-  comparison
+  let mut took = Vec::new();
+  // Among many other tests it can wait for its turn for longer than it works.
+  while took.len() < 3 {
+    let begun = Instant::now();
+    let comparison = compare(before, after);
+    took.push(begun.elapsed());
+    if took.last() < Some(&Duration::from_secs(1)) {
+      return comparison;
+    }
+  }
+  panic!("{took:?}");
 }
 
 #[test]

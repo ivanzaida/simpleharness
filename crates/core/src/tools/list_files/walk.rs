@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::answer::Few;
 use super::ignored::Ignored;
-use crate::tools::path::{MOST_LEVELS, Place, Workspace, levels, plain, shortened};
+use crate::tools::path::{MOST_LEVELS, Place, Workspace, is_nothing_there, levels, plain, shortened};
 use crate::tools::tool::Call;
 
 pub struct Start {
@@ -78,9 +78,9 @@ impl Start {
         "`{shown}` belongs to git, and this tool always leaves that out. Run a `git` command instead."
       ));
     }
-    fs::metadata(&self.place.full).map_err(|error| match error.kind() {
-      io::ErrorKind::NotFound => format!("There is no `{shown}`. Check the path; it begins at the workspace."),
-      _ => format!("`{shown}` cannot be read: {error}."),
+    fs::metadata(&self.place.full).map_err(|error| match is_nothing_there(&error) {
+      true => format!("There is no `{shown}`. Check the path; it begins at the workspace."),
+      false => format!("`{shown}` cannot be read: {error}."),
     })
   }
 
@@ -355,6 +355,7 @@ fn brackets(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::test_files::native;
 
   fn start(folder: &Path) -> Start {
     let place = Workspace::open(folder, &[], None).unwrap().find(".").unwrap();
@@ -405,7 +406,7 @@ mod tests {
     let start = start(folder.path());
     let means = |pattern: &str, path: &str| {
       let files = Files::matching(pattern).unwrap();
-      files.contain(&start, &start.place.full.join(path))
+      files.contain(&start, &start.place.full.join(native(path)))
     };
     for (pattern, path) in [
       ("*.rs", "a.rs"),
@@ -500,7 +501,7 @@ mod tests {
   fn list_files_shows_a_path_outside_whole() {
     let folder = tempfile::tempdir().unwrap();
     let mut start = start(folder.path());
-    let file = start.place.full.join(r"src\a.rs");
+    let file = start.place.full.join("src").join("a.rs");
     assert_eq!(start.below(file.clone()).shown, "src/a.rs");
     start.place.shown = plain(&start.place.full);
     assert_eq!(start.below(file.clone()).shown, plain(&file));

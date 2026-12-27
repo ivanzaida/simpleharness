@@ -33,7 +33,7 @@ mod usage;
 pub use chat::ChatApi;
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
-pub use simpleharness_link::agent::{Model, Standing};
+pub use simpleharness_link::agent::{LoginMethod, Model, Standing};
 pub(crate) use turns::Turns;
 
 /// Whoever has pressed Stop waits for it.
@@ -55,6 +55,23 @@ impl ModelDefault {
         .ok_or_else(|| told!("chat_api.no_default_model", name)),
     }
   }
+}
+
+/// `on_windows` is a variable and a folder in what it names. On a Mac both makers' installers use the same one.
+fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, ProcessError> {
+  let (root, folder) = if cfg!(windows) {
+    on_windows
+  } else {
+    ("HOME", ".local/bin")
+  };
+  // An installer can add a folder to PATH only for programs started after it.
+  crate::process::find(program).or_else(|missing| {
+    let Some(root) = std::env::var_os(root) else {
+      return Err(missing);
+    };
+    let path = PathBuf::from(root).join(folder);
+    crate::process::find_in(program, path.as_os_str())
+  })
 }
 
 pub trait Agent: Send + Sync + 'static {
@@ -85,7 +102,13 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Vec::new()) })
   }
 
-  /// Dropping the future cancels it.
+  fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
+    match method {
+      None => self.sign_in(),
+      Some(_) => Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) }),
+    }
+  }
+
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     Box::pin(async { Err(AgentError::Failed(told!("agent.has_no_sign_in"))) })
   }

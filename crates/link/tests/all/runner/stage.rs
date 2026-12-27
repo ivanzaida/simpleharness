@@ -2,10 +2,8 @@
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio, exit};
-use std::ptr::{from_ref, null};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -13,15 +11,13 @@ use std::time::Duration;
 
 use simpleharness_link::local::Local;
 use tempfile::TempDir;
-use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
-use windows_sys::Win32::System::Console::GetConsoleWindow;
-use windows_sys::Win32::System::JobObjects::{
-  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-  JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-};
-use windows_sys::Win32::System::Threading::{
-  OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
-};
+
+use system::Process;
+pub use system::{Around, has_console_window};
+
+#[cfg_attr(windows, path = "stage/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "stage/mac.rs")]
+mod system;
 
 /// Up to three builds run beside the tests.
 pub const SOON: Duration = Duration::from_secs(60);
@@ -37,7 +33,7 @@ pub struct Stage {
 #[derive(Clone)]
 struct Program {
   number: u32,
-  process: Arc<OwnedHandle>,
+  process: Arc<Process>,
   line: Arc<TcpStream>,
 }
 
@@ -81,33 +77,18 @@ impl Stage {
     programs.iter().map(|program| program.number).collect()
   }
 
-  pub fn window(&self, lets_go: bool) -> (Child, OwnedHandle) {
-    let mut window = Command::new(std::env::current_exe().unwrap())
+  pub fn window(&self, lets_go: bool) -> (Child, Around) {
+    let mut window = Command::new(std::env::current_exe().unwrap());
+    window
       .args(helper("runner_helper_that_shows"))
       .args([self.port.to_string(), "0".into()])
       .arg(self.folder())
       .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .spawn()
-      .unwrap();
-    let job = unsafe {
-      let job = OwnedHandle::from_raw_handle(CreateJobObjectW(null(), null()));
-      let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-      limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-      if lets_go {
-        limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-      }
-      let (kind, size) = (JobObjectExtendedLimitInformation, size_of_val(&limits) as u32);
-      assert_ne!(
-        SetInformationJobObject(job.as_raw_handle(), kind, from_ref(&limits).cast(), size),
-        0
-      );
-      assert_ne!(AssignProcessToJobObject(job.as_raw_handle(), window.as_raw_handle()), 0);
-      job
-    };
-    // The window waits for this, so that it does nothing before it is in the job.
+      .stdout(Stdio::piped());
+    let (mut window, around) = system::started(window, lets_go);
+    // The window waits for this, so that it does nothing before there is something around it.
     window.stdin.take().unwrap().write_all(b"go\n").unwrap();
-    (window, job)
+    (window, around)
   }
 
   fn program(&self, number: u32) -> Program {
@@ -120,12 +101,14 @@ impl Stage {
   }
 
   pub fn kill(&self, number: u32) {
-    self.program(number).kill();
+    self.program(number).process.kill();
   }
 
   pub async fn ended(&self, number: u32) {
     let program = self.program(number);
-    let ended = tokio::task::spawn_blocking(move || program.ends()).await.unwrap();
+    let ended = tokio::task::spawn_blocking(move || program.process.ends())
+      .await
+      .unwrap();
     assert!(ended, "{number} still runs");
   }
 }
@@ -139,8 +122,8 @@ impl Drop for Stage {
     for program in &programs {
       let _ = program.line.shutdown(std::net::Shutdown::Both);
     }
-    let left: Vec<&Program> = programs.iter().filter(|program| !program.ends()).collect();
-    left.iter().for_each(|program| program.kill());
+    let left: Vec<&Program> = programs.iter().filter(|program| !program.process.ends()).collect();
+    left.iter().for_each(|program| program.process.kill());
     if !thread::panicking() {
       assert!(left.is_empty(), "{} programs were left over", left.len());
     }
@@ -154,22 +137,13 @@ impl Program {
     let mut number = [0; 4];
     line.read_exact(&mut number).ok()?;
     let number = u32::from_be_bytes(number);
-    let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, number) };
-    let process = (!process.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(process) })?;
+    let process = Process::of(number)?;
     line.write_all(&[1]).ok()?;
     Some(Self {
       number,
       process: Arc::new(process),
       line: Arc::new(line),
     })
-  }
-
-  fn ends(&self) -> bool {
-    unsafe { WaitForSingleObject(self.process.as_raw_handle(), SOON.as_millis() as u32) == WAIT_OBJECT_0 }
-  }
-
-  fn kill(&self) {
-    unsafe { TerminateProcess(self.process.as_raw_handle(), 1) };
   }
 }
 
@@ -200,10 +174,6 @@ pub fn hold_on_to_the_test(port: u16) {
     let _ = line.read(&mut [0]);
     exit(9)
   });
-}
-
-pub fn has_console_window() -> bool {
-  unsafe { !GetConsoleWindow().is_null() }
 }
 
 fn helper(name: &str) -> [String; 4] {

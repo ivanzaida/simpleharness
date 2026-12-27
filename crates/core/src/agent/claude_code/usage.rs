@@ -29,7 +29,7 @@ impl ClaudeCode {
   async fn usage_report(&self) -> Result<Option<Value>, AgentError> {
     tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
     let mut running = self
-      .program(Some(&self.empty))?
+      .printing(Some(&self.empty)).await?
       .args(["-p", "/usage", "--output-format", "stream-json", "--verbose"])
       .args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""])
       .arg("--no-session-persistence")

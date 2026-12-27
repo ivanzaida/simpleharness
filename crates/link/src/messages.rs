@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::agent::{AccountUsage, Limit, Model, Standing};
+use crate::agent::{AccountUsage, Limit, LoginMethod, Model, Standing};
 use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
@@ -54,6 +54,8 @@ pub enum Ask {
   },
   /// Answered only once the person is signed in. The end of this window or a newer sign-in to the account ends it.
   SignIn(String),
+  ClaudeLogins,
+  SignInWith(String, LoginMethod),
   CancelSignIn(String),
 
   Reconnect(String),
@@ -386,6 +388,7 @@ pub enum Reply {
   /// The name of what was added, if the runner chose it.
   Changed(Option<String>),
   Standing(Standing),
+  LoginMethods(Vec<LoginMethod>),
   Models(Vec<Model>),
   DocumentedModels(Vec<Model>),
   Begun(ChatId),

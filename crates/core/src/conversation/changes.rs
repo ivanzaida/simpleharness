@@ -552,7 +552,10 @@ mod tests {
 
   fn place(path: &str) -> Place {
     Place {
-      full: format!(r"\\?\C:\app\{path}").into(),
+      full: match cfg!(windows) {
+        true => format!(r"\\?\C:\app\{path}").into(),
+        false => format!("/app/{path}").into(),
+      },
       shown: path.into(),
       outside: false,
     }
