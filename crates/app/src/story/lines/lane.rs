@@ -284,7 +284,9 @@ impl Lane {
     let mut call = Call::new(called, at);
     call.aims = aims;
     call.agent = self.by().map(|by| by.agent.clone()).unwrap_or_default();
-    if call.is("computer") && let Some(early) = self.ahead.programs.remove(&called.id) {
+    if call.is("computer")
+      && let Some(early) = self.ahead.programs.remove(&called.id)
+    {
       if let What::Programs(programs) = mem::replace(&mut self.items[early].what, What::Gone) {
         call.programs = programs;
       }
@@ -353,7 +355,8 @@ impl Lane {
       && self.items[place].turn == self.turns.len()
       && self.over(place).is_none()
       && let Some(call) = self.call_mut(place)
-      && call.is("computer") && call.back.is_none()
+      && call.is("computer")
+      && call.back.is_none()
     {
       call.programs.add(name, became);
       self.touched.insert(place);

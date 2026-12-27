@@ -2579,11 +2579,23 @@ fn story_early_programs_stay_in_their_turn_even_when_stop_cuts_off_the_call() {
   let mut stopped = chat.clone();
   stopped.ends(Ended::Stopped);
   let rows = |chat: &Conversation| {
-    lines(chat).into_iter().filter(|line| line.contains("Paint") || line.contains("Parcel List")).collect::<Vec<_>>()
+    lines(chat)
+      .into_iter()
+      .filter(|line| line.contains("Paint") || line.contains("Parcel List"))
+      .collect::<Vec<_>>()
   };
-  assert_eq!(rows(&stopped), ["Used Paint (2 s)", "stopped: Used Parcel List (stopped, Explorer denied)"]);
+  assert_eq!(
+    rows(&stopped),
+    [
+      "Used Paint (2 s)",
+      "stopped: Used Parcel List (stopped, Explorer denied)"
+    ]
+  );
   chat.calls("call-1", "computer", json!({"code": "list()"}));
-  assert_eq!(rows(&chat), ["Used Paint (2 s)", "running: Using Parcel List (Explorer denied)"]);
+  assert_eq!(
+    rows(&chat),
+    ["Used Paint (2 s)", "running: Using Parcel List (Explorer denied)"]
+  );
   chat.ends(Ended::Stopped);
   assert_eq!(rows(&chat), rows(&stopped));
 }
@@ -2652,7 +2664,10 @@ fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used()
   continued.program("a", "Paint", ProgramBecame::Used);
   assert_eq!(after_the_byline(&continued), ["running: Using Paint (Explorer denied)"]);
   continued.ends(Ended::Stopped);
-  assert_eq!(after_the_byline(&continued)[0], "stopped: Used Paint (stopped, Explorer denied)");
+  assert_eq!(
+    after_the_byline(&continued)[0],
+    "stopped: Used Paint (stopped, Explorer denied)"
+  );
 
   let mut stopped = denied.clone();
   stopped.ends(Ended::Stopped);

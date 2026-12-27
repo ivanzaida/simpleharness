@@ -58,7 +58,12 @@ impl Programs {
       (&self.used, form)
     };
     if !self.used.is_empty() || !self.denied.is_empty() {
-      result.extend(self.forbidden.iter().map(|name| Outcome::ForbiddenProgram(one_line(name))));
+      result.extend(
+        self
+          .forbidden
+          .iter()
+          .map(|name| Outcome::ForbiddenProgram(one_line(name))),
+      );
     }
     Step {
       did: programs(&names.join(", "), form),

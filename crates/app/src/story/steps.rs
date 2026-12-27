@@ -241,7 +241,8 @@ impl Call {
   fn stands(&self, over: Option<&Ended>) -> Stands {
     // Once it has its answer, how its turn ends says nothing of it any more.
     let over = over.filter(|_| self.back.is_none());
-    if self.is("computer") && self.permit.is_withdrawn && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed) {
+    if self.is("computer") && self.permit.is_withdrawn && self.back.as_ref().is_none_or(|(_, back)| back.answer.failed)
+    {
       return Stands {
         form: Form::Wants,
         ..Stands::stopped(None, over)
