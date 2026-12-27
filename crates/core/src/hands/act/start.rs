@@ -17,12 +17,13 @@ pub fn start(app: &App) -> Result<(), Trouble> {
     Program::File(path) => {
       let path = Path::new(path);
       // Explorer would show the person a window that says so.
-      if !path.is_file()
-        || path
-          .canonicalize()
-          .ok()
-          .is_none_or(|real| crate::tools::path::plain(&real) != crate::tools::path::plain(path))
-      {
+      if !path.is_file() {
+        return Err(Trouble::Refused(format!(
+          "{} is not installed any more: its program is gone.",
+          app.name
+        )));
+      }
+      if !crate::hands::look::at_original_path(path) {
         return Err(Trouble::Refused(format!(
           "{} is not at the verified location any more. Open it again.",
           app.name

@@ -16,11 +16,10 @@ use super::mouse::Held;
 use super::refused::{always_refused, far_reaching};
 use super::{Computer, app};
 use crate::conversation::Programs;
-use crate::hands::look::signature;
+use crate::hands::look::{at_original_path, signature};
 use crate::hands::{App, Program, Wish};
 use crate::tools::approval::{Need, name_of};
 use crate::tools::door::Asks;
-use crate::tools::path::plain;
 use crate::work::on_screen::Showing;
 
 pub struct Permit {
@@ -68,8 +67,7 @@ async fn check(app: &App, simulated: bool) -> Result<Checked, String> {
         .share_mode(FILE_SHARE_READ)
         .open(path)
         .map_err(|_| CHANGED)?;
-      let real = path.canonicalize().map_err(|_| CHANGED)?;
-      if plain(&real) != plain(path) || signature::of_file(path) != app.signer {
+      if !at_original_path(path) || signature::of_file(path) != app.signer {
         return Err(CHANGED.into());
       }
       let mut hash = Sha256::new();

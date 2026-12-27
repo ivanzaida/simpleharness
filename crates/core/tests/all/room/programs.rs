@@ -209,11 +209,7 @@ async fn room_checks_an_unsigned_program_after_approval_and_between_calls() {
     .answer(number, Reply::Decision(Decision::Allow { offer: None }))
     .await
     .unwrap();
-  assert!(
-    programs(&using.done().await)
-      .iter()
-      .all(|entry| entry.3 == Became::NeverAllowed)
-  );
+  assert_eq!(programs(&using.done().await)[0].3, Became::NeverAllowed);
   refused(using.heard().remove(0), "program changed");
   assert!(
     using

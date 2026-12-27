@@ -64,8 +64,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
 - **A refusal is an answer.** The model gets a sentence that says what was wrong and mostly what to do instead, and the turn
   goes on. An argument that the tool does not know is refused too. Of a long path or name it repeats only both ends.
 - **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
-  KB of the answer. One that is stopped before it has begun, such as a call that still waits for your approval, is not in
-  there, for it did nothing.
+  KB of the answer. For `computer` the log keeps the decisions and actions and leaves out the answer, which can contain
+  window titles and text from the screen. A call stopped before it begins, such as one still waiting for approval, leaves no record.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
