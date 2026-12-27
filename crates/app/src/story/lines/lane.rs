@@ -82,6 +82,10 @@ pub enum What {
 }
 
 impl Item {
+  fn is_thought(&self) -> bool {
+    matches!(self.what, What::Says(_, Says::Thought(_)))
+  }
+
   pub fn reads(&self) -> Option<(&Looks, &Step)> {
     let (What::Call(call), Some(line)) = (&self.what, &self.line) else {
       return None;
@@ -565,19 +569,7 @@ impl Lane {
     touched.difference(&bylines).for_each(|place| self.looks_anew(*place));
     // Whether one of these is there depends on what is under it.
     bylines.iter().rev().for_each(|place| self.looks_anew(*place));
-    for &place in touched.iter().rev() {
-      if place == 0 || !matches!(self.items[place - 1].what, What::Says(_, Says::Thought(_))) {
-        continue;
-      }
-      let kind = match self.items[place].kind {
-        Kind::Reads => Kind::Reads,
-        _ => Kind::Alone,
-      };
-      let was = mem::replace(&mut self.items[place - 1].kind, kind);
-      if was != kind {
-        self.rows.turns(place - 1, was, &self.items);
-      }
-    }
+    self.group_thoughts(&touched);
     self.rows.build(&self.items, |old, line| keep(&self.before, old, line));
     let plan = self.plan_at_the_end();
     self.plan = plan.map(|line| keep(&self.before, self.plan.as_ref(), line));
@@ -587,6 +579,31 @@ impl Lane {
       lines.len() == self.lines.len() && lines.iter().zip(&*self.lines).all(|(new, old)| Arc::ptr_eq(new, old));
     if !is_same {
       self.lines = lines.into();
+    }
+  }
+
+  fn group_thoughts(&mut self, touched: &BTreeSet<usize>) {
+    // A plan may disappear between reads and become a row again when the turn ends.
+    let mut before = self.items.len();
+    for &place in touched.iter().rev() {
+      if place >= before {
+        continue;
+      }
+      let divides = |item: &Item| item.kind.has_row() && !item.is_thought();
+      let next = self.items[place..].iter().find(|item| divides(item));
+      let kind = match next.map(|item| item.kind) {
+        Some(Kind::Reads) => Kind::Reads,
+        _ => Kind::Alone,
+      };
+      before = place + usize::from(self.items[place].is_thought());
+      while before > 0 && !divides(&self.items[before - 1]) {
+        before -= 1;
+        let item = &mut self.items[before];
+        if item.is_thought() && item.kind != kind {
+          let was = mem::replace(&mut item.kind, kind);
+          self.rows.turns(before, was, &self.items);
+        }
+      }
     }
   }
 

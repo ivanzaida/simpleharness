@@ -395,6 +395,12 @@ pub struct Asked {
   pub question: Question,
 }
 
+impl Asked {
+  pub(crate) fn in_chat(&self) -> bool {
+    !matches!(self.question, Question::InPage(_))
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Helper {
   pub number: u32,

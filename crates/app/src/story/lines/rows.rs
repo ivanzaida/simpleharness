@@ -25,7 +25,7 @@ impl Kind {
     matches!(self, Self::Text | Self::Reads | Self::Alone)
   }
 
-  fn has_row(self) -> bool {
+  pub(super) fn has_row(self) -> bool {
     !matches!(self, Self::Hidden | Self::KeepsTextsApart)
   }
 

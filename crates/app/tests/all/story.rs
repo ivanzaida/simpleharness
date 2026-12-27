@@ -1784,14 +1784,20 @@ fn story_reads_are_one_line_also_over_a_plan_that_is_not_shown_there() {
 
   let mut chat = begun();
   chat.uses("a", "read_file", json!({"path": "a"}), "");
+  chat.step(Step::Thought("Check b.".into()));
   chat.uses("p", "update_plan", steps("completed"), "The user sees the plan.");
   chat.uses("b", "read_file", json!({"path": "b"}), "");
   assert_eq!(after_the_byline(&chat), ["Explored 2 files", now]);
+  let live = told_of(&chat.entries, 1, &[]);
+  assert_eq!(live, told(&chat));
+  let Opens::Steps(inside) = &step_of(&live.lines[2]).opens else { panic!() };
+  assert_eq!(read(inside), ["Read [a]", "Check b.", "Read [b]"]);
   chat.ends(Ended::Done);
   let over = "plan, over: [x] Look [ ] Fix";
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
   assert_eq!(
     after_the_byline(&chat),
-    ["Explored 1 file", over, "Explored 1 file"],
+    ["Explored 1 file", "Check b.", over, "Explored 1 file"],
     "there the plan stands between them"
   );
 }
@@ -3279,6 +3285,59 @@ fn thought_before_each_of_twenty_reads_leaves_one_summary() {
     assert_eq!(says(&pair[0]), format!("Consider {i}"));
     assert!(matches!(pair[1].says, Says::Step(_)));
   }
+}
+
+#[test]
+fn thought_during_a_call_is_kept_after_the_call_live_and_on_replay() {
+  let mut chat = begun();
+  chat.calls("a", "read_file", json!({"path": "a.rs"}));
+  chat.step(Step::Thought("Check ".into()));
+  chat.step(Step::Thought("the result.".into()));
+  assert!(told_of(&chat.entries, 1, &[]).thinking.is_none());
+  chat.gives("a", "1");
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Explored 1 file", "Check the result."]);
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
+}
+
+#[test]
+fn thought_waits_for_visible_reply_text() {
+  let mut chat = begun();
+  chat.step(Step::Thought("One moment".into()));
+  let before = told(&chat).thinking.unwrap();
+  chat.text("
+");
+  chat.text(" 	");
+  assert_eq!(told_of(&chat.entries, 1, &[]).thinking, Some(before));
+  chat.text("Here.");
+  assert!(told(&chat).thinking.is_none());
+  chat.text("
+");
+  assert!(told(&chat).thinking.is_none());
+}
+
+#[test]
+fn thought_waits_until_helper_and_script_cards_are_dismissed() {
+  use simpleharness_link::commands::Whose;
+  use simpleharness_link::scripts::{Script, ScriptAsks};
+
+  let mut chat = begun();
+  let ask = |chat: &mut Conversation| asks_to_change(chat, "h", helper("DeepSeek", "Codex", 1));
+  let approval = ask(&mut chat);
+  assert!(told(&chat).thinking.is_none());
+  chat.answered(approval, Reply::Decision(Decision::Allow { offer: None }));
+  assert!(told(&chat).thinking.is_some());
+  let mut script = who("/tidy");
+  script.script = Some(Script { run: 10, name: "tidy".into(), whose: Whose::Project });
+  let question = chat.asks(script, Question::OfScript(ScriptAsks::Confirm {
+    question: "Do it?".into(), yes: None, no: None,
+  }));
+  assert!(told(&chat).thinking.is_none());
+  let approval = ask(&mut chat);
+  chat.add(What::Withdrawn { question });
+  assert!(told(&chat).thinking.is_none());
+  chat.add(What::Withdrawn { question: approval });
+  assert!(told_of(&chat.entries, 1, &[]).thinking.is_some());
 }
 
 #[test]

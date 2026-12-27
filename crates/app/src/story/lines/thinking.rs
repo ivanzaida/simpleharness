@@ -40,6 +40,7 @@ impl Activity {
         };
       }
       News::Called(call) => {
+        self.finish(at, end, lane);
         self.calls.insert(call.id.clone());
         self.waiting = false;
         self.writing = false;
@@ -49,6 +50,7 @@ impl Activity {
         self.waiting = false;
       }
       News::Asked(asked) if asked.who.script.is_none() => {
+        self.finish(at, end, lane);
         self.questions.insert(event.number);
         self.writing = false;
       }
@@ -62,7 +64,7 @@ impl Activity {
       News::Quiet | News::Holds(_) | News::Fits(_) | News::SummedUp => self.waiting = false,
       News::Text(text) if !text.is_empty() => {
         self.waiting = false;
-        self.writing = true;
+        self.writing |= !text.trim().is_empty();
       }
       News::Thought(_)
       | News::TakenBack(_)
@@ -73,9 +75,9 @@ impl Activity {
       }
       _ => return,
     }
-    let idle = self
-      .turn
-      .filter(|_| !self.waiting && !self.writing && self.calls.is_empty() && self.questions.is_empty());
+    // Calls can overlap a stream of thoughts. Keep the words even while the step owns the line.
+    let idle = self.turn.filter(|_| !self.waiting && !self.writing &&
+      (self.unblocked() || self.current.is_some() || matches!(event.news, News::Thought(_))));
     let Some(turn) = idle else {
       self.finish(at, end, lane);
       return;
@@ -107,6 +109,10 @@ impl Activity {
     self.words.clear();
   }
 
+  fn unblocked(&self) -> bool {
+    self.calls.is_empty() && self.questions.is_empty()
+  }
+
   pub fn shown(&self) -> Option<Thinking> {
     let mut thought = self.current.clone()?;
     if let Some(at) = self.lost {
@@ -115,6 +121,8 @@ impl Activity {
       }
       thought.end = Some((at, ThoughtEnd::Interrupted));
       thought.words = self.words.as_str().into();
+    } else if !self.unblocked() {
+      return None;
     } else {
       let start = self.words.ceil_char_boundary(self.words.len().saturating_sub(4096));
       thought.words = self.words[start..].into();

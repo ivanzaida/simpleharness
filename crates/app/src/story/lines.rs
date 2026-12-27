@@ -142,7 +142,9 @@ impl SoFar {
       }
       false
     });
-    told.thinking = chat.thinking.shown();
+    told.thinking = chat.thinking.shown().filter(|thought| {
+      thought.end.is_some() || !chat.asked.values().any(|asked| asked.in_chat())
+    });
     chat.lane.settle();
     let lines = chat.lane.lines();
     match self.untold.is_empty() {
