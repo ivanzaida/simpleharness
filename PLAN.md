@@ -768,9 +768,20 @@ Each step is one module or more.
    - **Messages sent later.** You choose when a message goes, once or again and again, or an agent plans one with `schedule`.
 5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
    - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
+     - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
+       "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
+       and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
+     - After an update the window shows by itself, once, what changed in every version since the one that was there before, the newest
+       first. With only one there is no number inside. It can be opened again beside the version under General.
+     - Under General stands whether it looks once a day and what is sent, with "Look now".
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
+     - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is
+       too old says so, with "How to update".
+     - Without Git nothing is said of it but to who wants a worktree. Without Edge and Chrome plain pages are read all the same, and the
+       browser says what it needs. Without a network each step says so for itself.
    - Every new version of Claude Code and Codex is tried with our tests as soon as it is out, for each can stop us (risks 1 and 6).
      The app says so when it meets one that it was not tried with.
+     Such a version is named in grey beside the agent, for it works; one known to break says in orange what does not work.
    - Stop ends the whole tree of programs, and the end of the runner every background task.
    - What Anthropic and OpenAI ask of a program that starts theirs, looked up on 2026-12-24: theirs is not changed, the person signs
      in with their own page, every way to sign in that Claude Code has stays open, and nothing is charged for it. Neither their names
