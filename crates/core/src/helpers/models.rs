@@ -305,7 +305,7 @@ fn label(kind: &str, name: &str, id: &str, reserved: &mut HashSet<String>) -> St
   let short = &hash[..12];
   let mut alias = format!("{kind} {short}");
   let mut suffix = 1;
-  while !reserved.insert(alias.clone()) {
+  while !reserved.insert(alias.to_lowercase()) {
     suffix += 1;
     alias = format!("{kind} {short}-{suffix}");
   }
@@ -470,8 +470,16 @@ mod tests {
     let api = "https://example.org/";
     let first = Agents::new(vec![api.into()]);
     let literal = first.shown(api);
-    let agents = Agents::new(vec![api.into(), literal.clone(), "[2001:db8::1]:8080".into()]);
+    let second = format!("{}-2", literal.to_lowercase());
+    let agents = Agents::new(vec![
+      api.into(),
+      literal.clone(),
+      second.clone(),
+      "[2001:db8::1]:8080".into(),
+    ]);
     assert_ne!(agents.shown(api), literal);
+    assert_ne!(agents.shown(api).to_lowercase(), second);
+    assert_eq!(agents.resolve(&second).unwrap(), second);
     assert_eq!(agents.resolve(&literal).unwrap(), literal);
     for actual in [api, "[2001:db8::1]:8080"] {
       let alias = agents.shown(actual);
