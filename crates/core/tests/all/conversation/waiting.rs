@@ -31,6 +31,7 @@ pub(super) struct Shown {
   pub watch: Watch,
   pub entries: Vec<Entry>,
   /// `None` until it was told of it.
+  takes_messages: bool,
   pub waiting: Option<Vec<Waiting>>,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
@@ -41,6 +42,7 @@ impl Shown {
     Self {
       watch: chat.watch(0),
       entries: Vec::new(),
+      takes_messages:false,
       waiting: None,
       untold: Vec::new(),
       planned: Vec::new(),
@@ -56,10 +58,11 @@ impl Shown {
             entries,
             waiting,
             untold,
-            planned,
+            planned, takes_messages,
           } => {
             self.entries.extend(entries);
-            let is_same = self.waiting.as_ref() == Some(&waiting) && self.untold == untold && self.planned == planned;
+            let is_same = self.takes_messages == takes_messages && self.waiting.as_ref() == Some(&waiting) && self.untold == untold && self.planned == planned;
+            self.takes_messages = takes_messages;
             assert!(!is_same, "it is no news");
             (self.waiting, self.untold, self.planned) = (Some(waiting), untold, planned);
           }

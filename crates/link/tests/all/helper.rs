@@ -187,6 +187,7 @@ fn helper_that_is_done_is_told_beside_tasks() {
     of,
   });
   let next = Next::Waiting {
+      takes_messages: false,
     entries: Vec::new(),
     waiting: Vec::new(),
     untold: untold.collect(),

@@ -182,6 +182,13 @@ pub enum Ask {
     #[serde(default)]
     place: Option<u64>,
   },
+  Steer {
+    chat: ChatId,
+    message: Message,
+    with: With,
+    place: Option<u64>,
+    thinking_since: Option<u64>,
+  },
   /// Of a message that waits. Then nobody else gets it. If an agent is just getting it, the answer comes once that is sure.
   /// One that is planned goes at none of its times any more.
   TakeOut {

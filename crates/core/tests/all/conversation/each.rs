@@ -104,7 +104,7 @@ impl Set {
   }
 
   async fn waits(&self) {
-    let waits = self.chat.wait(message(WORDS), self.begun.clone(), None);
+    let waits = self.chat.wait_for_turn(message(WORDS), self.begun.clone(), None, true);
     assert!(in_time(waits).await.unwrap());
   }
 
@@ -220,7 +220,7 @@ async fn conversation_message_stands_where_each_agent_got_it() {
   for name in EACH {
     let mut set = Set::of(name, false).await;
     set.gets_it_without_a_word().await;
-    set.shown.until_waiting(&[(WORDS, Goes::AfterStep)]).await;
+    set.shown.until_waiting(&[(WORDS, Goes::Unread)]).await;
     set.takes_it().await;
     set.is_done().await;
     set.shown.until_ended(1).await;

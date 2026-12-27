@@ -263,6 +263,7 @@ impl Work {
       servers,
       ..
     } = &*self.parts;
+    let steer = matches!(ask, Ask::Steer { .. });
     match ask {
       Ask::Follow => self.windows.follow(window).await?,
 
@@ -352,7 +353,7 @@ impl Work {
         return Ok(Reply::Opened(last));
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
-      Ask::Say {
+      Ask::Steer { thinking_since, chat, message, with, place } | Ask::Say {
         thinking_since,
         chat,
         message,
@@ -372,7 +373,7 @@ impl Work {
           }
           door.called = title(&message);
           let say = async |room: &Room, given_up: &CancellationToken| {
-            room.say_at(message, &with, place, thinking_since, given_up).await
+            room.say_at(message, &with, place, steer, thinking_since, given_up).await
           };
           self.rooms.begin_at(door, say).await?;
         }
@@ -807,6 +808,7 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
   matches!(
     ask,
     Ask::Follow
+      | Ask::Steer { .. }
       | Ask::Say { .. }
       | Ask::SayInstead { .. }
       | Ask::SendNow { .. }

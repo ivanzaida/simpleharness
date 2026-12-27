@@ -245,14 +245,15 @@ fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
     let mut other = Screen::following(near).await;
     other.open(chat).await;
     one.say(chat, &account, "One").await;
-    one.say(chat, &account, "Two").await;
-    one.say(chat, &other_account, "Three").await;
-    let mut large = say(chat, &account, "Four");
-    if let Ask::Say { with, .. } = &mut large {
+    one.say(chat, &account, "Queued").await;
+    one.done(super::screen::steer(chat, &account, "Two")).await;
+    one.done(super::screen::steer(chat, &other_account, "Three")).await;
+    let mut large = super::screen::steer(chat, &account, "Four");
+    if let Ask::Steer { with, .. } = &mut large {
       with.model = Some("large".into());
     }
     one.done(large).await;
-    let rows = [("Two", Goes::AfterStep), ("Three", after_it()), ("Four", after_it())];
+    let rows = [("Two", Goes::Unread), ("Queued", after_it()), ("Three", after_it()), ("Four", after_it())];
     for screen in [&mut one, &mut other] {
       until_rows(screen, chat, &rows).await;
     }
@@ -261,14 +262,14 @@ fn runner_hands_a_message_over_after_a_step_to_the_one_who_works() {
       until_rows(screen, chat, &rows[1..]).await;
       assert_eq!(said_meanwhile(screen, chat), ["Two"]);
     }
-    // The next of them ends the turn, and the other two have one each.
-    desk.ends(3);
-    one.until_ended(chat, 3).await;
+    // The next of them ends the turn, and the other three have one each.
+    desk.ends(4);
+    one.until_ended(chat, 4).await;
     until_rows(&mut one, chat, &[]).await;
-    assert_eq!(said(&one, chat), ["One", "Three", "Four"]);
+    assert_eq!(said(&one, chat), ["One", "Queued", "Three", "Four"]);
     assert_eq!(said_meanwhile(&one, chat), ["Two"]);
   });
-  assert_eq!(desk.prompts().len(), 3);
+  assert_eq!(desk.prompts().len(), 4);
 }
 
 #[test]

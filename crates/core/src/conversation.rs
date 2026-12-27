@@ -486,9 +486,13 @@ impl Chat {
 
   /// Comes back when the message is saved. `false` if nobody works in the chat: here it would wait for ever.
   pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
+    self.wait_for_turn(message, by, place, false).await
+  }
+
+  pub async fn wait_for_turn(&self, message: Message, by: Begun, place: Option<u64>, steer: bool) -> Result<bool, ChatError> {
     self
       .shared
-      .wait(message, by, place, None)
+      .wait(message, by, place, None, steer)
       .await
       .map(|waits| waits.is_some())
   }

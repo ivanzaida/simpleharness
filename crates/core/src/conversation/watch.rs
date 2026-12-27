@@ -115,6 +115,7 @@ impl Watch {
         return Ok(Next::Waiting {
           entries,
           waiting: queue.waiting.clone(),
+          takes_messages: queue.takes_messages,
           untold: queue.untold.clone(),
           planned: queue.planned.clone(),
         });

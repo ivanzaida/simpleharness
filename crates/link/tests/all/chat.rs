@@ -289,6 +289,7 @@ fn chat_news_arrive_as_they_were_sent() {
   });
   let entries = || vec![entry(What::SaidMeanwhile("Look.".into()))];
   let with_list = Next::Waiting {
+      takes_messages: false,
     entries: entries(),
     waiting: waiting.collect(),
     untold: untold.collect(),

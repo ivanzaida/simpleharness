@@ -129,7 +129,7 @@ impl TryFrom<Sent> for Message {
 pub struct Waiting {
   /// Never given twice in a chat, and no entry has it either.
   pub number: u64,
-  /// Its beginning, enough for a line. All of it comes with [`Ask::TakeOut`](crate::messages::Ask::TakeOut).
+  /// All of an unread message, otherwise its beginning. All of it comes with [`Ask::TakeOut`](crate::messages::Ask::TakeOut).
   pub words: String,
   pub pictures: Vec<Picture>,
   /// The same as the [`What::Begun`] of the turn that goes on: then it is for the agent that works.
@@ -156,6 +156,7 @@ pub enum Goes {
   Now,
   /// When the calls of the agent that works have their answers. If it makes none any more, it begins the next turn.
   AfterStep,
+  Unread,
   /// When this agent is done, called by the name that the person knows.
   AfterTurn(String),
   /// Never by itself, not even when another turn begins. It has a reason only if its own turn could not begin.
@@ -231,6 +232,8 @@ pub enum Next {
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
+    #[serde(default)]
+    takes_messages: bool,
     #[serde(default)]
     untold: Vec<Untold>,
     #[serde(default)]

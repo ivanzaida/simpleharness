@@ -223,7 +223,7 @@ impl Room {
     place: Option<u64>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
-    self.say_at(message, with, place, None, given_up).await
+    self.say_at(message, with, place, false, None, given_up).await
   }
 
   pub(super) async fn say_at(
@@ -231,6 +231,7 @@ impl Room {
     mut message: Message,
     with: &With,
     place: Option<u64>,
+    steer: bool,
     thinking_since: Option<u64>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
@@ -247,7 +248,7 @@ impl Room {
       if self.chat.is_answering()
         && self
           .chat
-          .wait(message.clone(), begun.clone(), place)
+          .wait_for_turn(message.clone(), begun.clone(), place, steer)
           .await
           .map_err(of_chat)?
       {
