@@ -2616,6 +2616,34 @@ fn story_early_programs_stay_in_their_turn_even_when_stop_cuts_off_the_call() {
 }
 
 #[test]
+fn story_a_refusal_and_the_later_failure_of_the_script_are_both_visible() {
+  let mut chat = begun();
+  let code = r#"try { computer.open("Mail") } catch {} while (true) {}"#;
+  chat.calls("a", "computer", json!({"code": code, "timeout": 5}));
+  chat.program("a", "Mail", ProgramBecame::Denied);
+  let refused = "The user said no to this call: Leave it alone.";
+  let answer = |error: &str| {
+    let inside = format!("Failed in line 1: {error} Nothing was done before that.");
+    format!("{}
+
+{refused}", framed("the programs on this PC", &inside))
+  };
+  let mut simple = chat.clone();
+  simple.fails("a", &answer(refused));
+  assert_eq!(after_the_byline(&simple), ["Use Mail (denied)"]);
+  chat.wait(5);
+  chat.fails("a", &answer("The time for this call was over before it was done."));
+  assert_eq!(after_the_byline(&chat), ["failed: Use Mail (denied, failed, 5 s)"]);
+
+  let mut forbidden = begun();
+  forbidden.calls("b", "computer", json!({"code": "try { computer.open('Terminal') } catch {} missing()"}));
+  forbidden.program("b", "Terminal", ProgramBecame::NeverAllowed);
+  forbidden.wait(2);
+  forbidden.fails("b", "Failed in line 1: ReferenceError: missing is not defined.");
+  assert_eq!(after_the_byline(&forbidden), ["failed: Use Terminal (not allowed for agents, failed, 2 s)"]);
+}
+
+#[test]
 fn story_the_programs_of_a_script_are_the_step_and_what_was_denied_is_not_used() {
   let code = "const win = computer.open(\"Parcel List\").window();\nshow(win.look());";
   let mut before = begun();

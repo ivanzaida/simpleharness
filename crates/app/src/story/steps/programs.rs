@@ -38,14 +38,38 @@ impl Programs {
     self.step(Opens::Nothing, stands)
   }
 
+  fn ended_by_refusal(&self, opens: &Opens) -> bool {
+    let Opens::Used { back: Some(back), .. } = opens else {
+      return false;
+    };
+    // The runner repeats refusals after the frame even when the script caught them. Only the leading error says why it ended.
+    let first = back.text.lines().next().unwrap_or_default();
+    let why = first.strip_prefix("Failed: ").or_else(|| {
+      let place = first.strip_prefix("Failed in ")?;
+      let (_, why) = place.split_once(": ")?;
+      Some(why)
+    }).unwrap_or(first);
+    if !self.denied.is_empty() && (why.starts_with("The user said no to this call") || why.starts_with("Permission denied.")) {
+      return true;
+    }
+    !self.forbidden.is_empty() && (why.starts_with("simpleharness itself cannot be used")
+      || why.starts_with("The program changed or could not be verified")
+      || why.starts_with("In ") && why.contains(" Windows asks about rights, accounts or safety")
+      || self.forbidden.iter().any(|name| why.strip_prefix(name).is_some_and(|rest| {
+        rest.starts_with(" is a terminal,") || rest.starts_with(" keeps passwords,") || rest.starts_with(" cannot be used.")
+      })))
+  }
+
   pub(super) fn step(&self, opens: Opens, stands: Stands) -> Step {
     let mut state = stands.state;
     let mut result = stands.result;
+    if let State::Failed { after } = state && self.ended_by_refusal(&opens) {
+      state = State::Done { after };
+      result.retain(|outcome| *outcome != Outcome::Failed);
+    }
     let (names, form) = if self.used.is_empty() {
-      // A script can catch a refusal and go on until its result arrives or the turn ends.
-      if matches!(state, State::Done { .. } | State::Failed { .. }) {
+      if matches!(state, State::Done { .. }) {
         state = State::Done { after: None };
-        result.clear();
       }
       if self.denied.is_empty() {
         result.insert(0, Outcome::NotAllowed);
