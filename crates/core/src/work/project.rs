@@ -23,7 +23,7 @@ use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::scripts::find::Folder;
 use crate::scripts::new;
 use crate::scripts::trust::{Allowed, Owner};
-use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
+use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, is_nothing_there, open, plain, shortened};
 use crate::tools::picture;
 use crate::tools::replacement::is_held;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
@@ -314,7 +314,7 @@ fn cannot_be_read(place: &Place, error: &io::Error) -> Told {
   }
   match error.kind() {
     _ if is_held(error) => told!("file.in_use", file),
-    io::ErrorKind::NotFound => told!("file.gone", file),
+    _ if is_nothing_there(error) => told!("file.gone", file),
     io::ErrorKind::PermissionDenied => told!("file.denied", file),
     _ => told!("file.not_read", file, why = error),
   }

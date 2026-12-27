@@ -52,6 +52,11 @@ pub(crate) enum NoPlace {
   TooDeep,
 }
 
+/// Below a file Windows finds nothing, and others say that it is no folder.
+pub(crate) fn is_nothing_there(error: &io::Error) -> bool {
+  matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+}
+
 /// What makes and what walks folders calls itself once for each level, and a thread whose stack is full ends the whole
 /// runner, with every chat in it. In a debug build there is room for 4,000 levels and not for 8,000.
 pub(crate) const MOST_LEVELS: usize = 1000;

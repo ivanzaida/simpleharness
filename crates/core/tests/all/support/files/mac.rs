@@ -33,6 +33,15 @@ pub fn nobody_opens(file: &Path) -> Held {
   held
 }
 
+pub fn nobody_lists(folder: &Path) -> Held {
+  nobody_opens(folder)
+}
+
+/// By its name alone, without the shell in front of it.
+pub fn to_be_run(file: &Path) {
+  fs::set_permissions(file, Permissions::from_mode(0o755)).unwrap();
+}
+
 fn held(file: &Path) -> Held {
   Held {
     file: file.into(),
@@ -60,6 +69,11 @@ pub fn made_and_written(file: &Path) -> (SystemTime, SystemTime) {
 
 pub fn junction(link: &Path, target: &Path) {
   symlink(target, link).unwrap();
+}
+
+/// To a folder.
+pub fn remove_link(link: &Path) {
+  fs::remove_file(link).unwrap();
 }
 
 pub fn link_to_file(link: &Path, target: &Path) -> io::Result<()> {

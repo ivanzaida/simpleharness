@@ -10,6 +10,7 @@ use simpleharness_core::tools::{EditFile, ReadFile, ToolAnswer};
 
 use crate::support::files::{junction, link_to_file, made_and_written};
 use crate::support::project::{Project, refused, succeeds};
+#[cfg(windows)]
 use crate::write_file::NOT_FOR_WINDOWS;
 
 async fn project(files: &[(&str, &str)]) -> Project {
@@ -214,6 +215,7 @@ async fn apply_patch_does_not_take_a_link_for_its_file() {
   assert_eq!(project.on_disk("b.txt"), "two\n");
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn apply_patch_makes_no_name_that_windows_does_not_know() {
   let project = project(&[("a.txt", "one\n")]).await;

@@ -219,7 +219,7 @@ impl OpenChat {
     let folder = has_its_own.then(|| self.folder_of(known, helper)).flatten();
     match folder.filter(|folder| Some(folder) != self.works_in().as_ref()) {
       Some(folder) => Pane::File {
-        path: [&*folder, path].join("\\"),
+        path: [&*folder, path].join(if folder.contains('\\') { "\\" } else { "/" }),
       },
       None => pane.clone(),
     }

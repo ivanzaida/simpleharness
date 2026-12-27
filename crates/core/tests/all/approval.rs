@@ -26,8 +26,9 @@ use tokio::time::timeout;
 
 #[cfg(windows)]
 use crate::paths::raw_junction;
-use crate::support::files::{junction, whole};
+use crate::support::files::{junction, native, whole};
 use crate::support::no_chat;
+use crate::support::program::here;
 use crate::support::project::{call, edit, refused, succeeds};
 #[cfg(windows)]
 use crate::support::share::Share;
@@ -527,6 +528,7 @@ async fn approval_offers_what_fits_the_call() {
   let folder = |path: &str| Offer::Folder(chat.path(path));
   let home = std::env::home_dir().unwrap().join("simpleharness-none.txt");
   let home = home.to_str().unwrap();
+  let at_the_top = here(r"C:\simpleharness-none.txt", "/simpleharness-none.txt");
   let expected = [
     (
       json!([{"change": "src/a.txt"}]),
@@ -563,11 +565,8 @@ async fn approval_offers_what_fits_the_call() {
       vec![],
     ),
     (json!([{"read": home}]), vec![file(home.into())]),
-    (
-      json!([{"read": r"C:\simpleharness-none.txt"}]),
-      vec![file(r"C:\simpleharness-none.txt".into())],
-    ),
-    (json!([{"read": r"C:\"}]), vec![]),
+    (json!([{"read": at_the_top}]), vec![file(at_the_top.into())]),
+    (json!([{"read": here(r"C:\", "/")}]), vec![]),
     (
       json!([{"command": ["dir", "PowerShell", ".", false]}]),
       vec![command("dir")],
@@ -1131,7 +1130,7 @@ async fn approval_shows_what_hides_in_a_question() {
     {"command": {"command": written, "shell": "PowerShell", "folder": chat.path("app/src"), "is_own_folder": false, "background": false}},
     {"input": {"command": written, "text": {"whole": "y\\u{1B}[A\n"}, "close": false}},
     {"search": {"query": "a\\u{2066}b", "with": "Codex, Work"}},
-    {"read": {"path": chat.path("other") + "\\\\u{202E}txt.exe", "outside": true, "special": null}},
+    {"read": {"path": native(&chat.path("other/")) + r"\u{202E}txt.exe", "outside": true, "special": null}},
     {"change": {
       "path": "src/u\u{308}ber \u{66f8}\u{3000}\u{985e} \u{2764}\u{fe0f}.txt",
       "outside": false,
@@ -1162,7 +1161,7 @@ async fn approval_shows_what_hides_in_a_question() {
   chat.allow("takes", run(command), Offer::Command(written.into())).await;
   assert!(!chat.asks("takes", run(command)).await);
   assert!(chat.asks("takes", run(written)).await);
-  let file = Offer::File(chat.path("other") + r"\\u{202E}txt.exe");
+  let file = Offer::File(native(&chat.path("other/")) + r"\u{202E}txt.exe");
   let read = json!({"needs": [{"read": "../other/\u{202e}txt.exe"}]});
   chat.allow("takes", read.clone(), file).await;
   assert!(!chat.asks("takes", read).await);
@@ -1198,12 +1197,15 @@ async fn approval_loses_no_argument_by_writing_it_out() {
 #[tokio::test]
 async fn approval_tells_two_files_apart_by_their_paths() {
   let mut chat = Chat::new(Mode::Write, &[]);
-  let patch = "*** Begin Patch\n*** Add File: ../other/a\u{200b}.rs\n+one\n*** Add File: ../other/a/u{200B}.rs\n+two\n*** End \
-               Patch\n";
+  // On Windows both slashes part two folders, and elsewhere one of them can be in a name.
+  let second = here("a/u{200B}.rs", r"a\u{200B}.rs");
+  let patch = format!(
+    "*** Begin Patch\n*** Add File: ../other/a\u{200b}.rs\n+one\n*** Add File: ../other/{second}\n+two\n*** End Patch\n"
+  );
   let (asked, _) = chat.call("apply_patch", json!({"patch": patch}), NO).await;
   let asked = asked.unwrap();
-  let other = chat.path("other");
-  let paths = [r"\a\u{200B}.rs", r"\a\u{5C}u{200B}.rs"].map(|path| other.clone() + path);
+  let other = chat.path("other/");
+  let paths = [r"a\u{200B}.rs", r"a\u{5C}u{200B}.rs"].map(|path| other.clone() + path);
   let changed: Vec<_> = asked.changes.iter().map(|change| &*change.path).collect();
   assert_eq!(changed, paths);
   let needed = asked.needs.iter().map(|need| match need {

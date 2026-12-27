@@ -1,3 +1,4 @@
+use crate::support::program::here;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{Cursor, Write};
@@ -304,8 +305,9 @@ fn runner_shows_a_file_by_every_path_that_a_tool_takes() {
     let whole = |path| looking.whole(path);
     for (path, shown, said) in [
       ("src/Main.rs", "src/Main.rs".to_owned(), "main"),
-      (r".\SRC\none\..\main.rs", "src/Main.rs".into(), "main"),
+      (&native(r".\SRC\none\..\main.rs"), "src/Main.rs".into(), "main"),
       (&whole("repo/app/src/Main.rs"), "src/Main.rs".into(), "main"),
+      #[cfg(windows)]
       (
         &format!(r"\\?\{}", whole("repo/app/src/Main.rs")),
         "src/Main.rs".into(),
@@ -338,7 +340,7 @@ fn runner_keeps_its_own_folder_out_of_a_project_around_it() {
     let mut screen = Screen::following(near).await;
     let account = screen.add_account("Main", &model.url).await;
     let project = screen.add_project(&near.folder).await;
-    let whole = |path: &str| format!("{project}\\{}", path.replace('/', "\\"));
+    let whole = |path: &str| native(&format!("{project}/{path}"));
     for (path, text) in [
       ("CLAUDE.md", "The rules. @data/more.md"),
       ("data/more.md", "The chats."),
@@ -673,7 +675,7 @@ fn ordinary_calls() -> [(&'static str, Value); 25] {
     ),
     (
       "run_command",
-      json!({"command": "[Console]::In.ReadLine(); Start-Sleep 600", "run_in_background": true}),
+      json!({"command": here("[Console]::In.ReadLine(); Start-Sleep 600", "read; sleep 600"), "run_in_background": true}),
     ),
     ("send_to_task", json!({"task": 1, "text": "hello"})),
     ("task_output", json!({"task": 1})),

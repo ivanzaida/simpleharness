@@ -22,6 +22,7 @@ mod sample;
 #[allow(dead_code)]
 mod verdict;
 
+#[cfg(windows)]
 mod computer;
 mod delegate;
 mod switch;
@@ -29,6 +30,7 @@ mod tools;
 
 use arguments::{Actor, Arguments, USAGE, What as Wanted, Who};
 // `fake.rs` finds the scripted model under this name, here and in the program.
+use crate::support::files::junction;
 use crate::support::model;
 use verdict::{Entry, Evidence, Files, Offered, calls, doubts, files, foreign};
 
@@ -613,13 +615,7 @@ fn prove_sees_every_file_and_does_not_follow_links() {
   fs::create_dir(root.join("empty")).unwrap();
   fs::write(root.join("a/B/c/Deep.txt"), "deep").unwrap();
   fs::write(root.join(".hidden"), [0, 159, 146, 150]).unwrap();
-  // A junction needs no rights, unlike a symbolic link.
-  let made = Command::new("cmd")
-    .args(["/C", "mklink", "/J"])
-    .args([root.join("link").as_os_str(), outside.path().as_os_str()])
-    .output()
-    .unwrap();
-  assert!(made.status.success(), "{made:?}");
+  junction(&root.join("link"), outside.path());
   let expected = [
     (".hidden", hash(&[0, 159, 146, 150])),
     ("a", "a folder".into()),

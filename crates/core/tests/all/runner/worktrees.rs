@@ -27,8 +27,9 @@ use super::screen::{Screen, is_a_sentence, soon, with};
 use super::scripts::{answers, command, ends, shown, starts, until_ended};
 use super::waiting::{NOT_SENT, number, until_rows};
 use super::{waits_for, writes};
+use crate::support::files::native;
 use crate::support::model::{Model, Say};
-use crate::support::repository::{commit, git, is_there, stand_in, waits_for_ever};
+use crate::support::repository::{commit, git, is_there, stand_in, waits_for_ever, waits_for_go};
 
 mod scripts;
 
@@ -186,7 +187,7 @@ fn runner_begins_a_chat_in_a_worktree_of_its_own() {
     let folder = PathBuf::from(&made.folder);
     assert_eq!(
       folder,
-      set.folder.join(r".simpleharness\worktrees\last-csv-row-missing")
+      set.folder.join(native(".simpleharness/worktrees/last-csv-row-missing"))
     );
     assert_eq!((&*made.branch, &made.from), ("last-csv-row-missing", &from));
     assert_eq!(set.one.shown(chat).chat.project, set.project);
@@ -276,11 +277,11 @@ fn runner_asks_before_a_chat_in_a_worktree_changes_the_project() {
     let script = [
       writes("inside.txt", "1"),
       Say::text("That did not ask."),
-      writes(&format!(r"{project}\one.txt"), "1"),
+      writes(&native(&format!("{project}/one.txt")), "1"),
       writes("../../../two.txt", "1"),
       writes("link/three.txt", "1"),
       Say::text("Done."),
-      writes(&format!(r"{project}\four.txt"), "1"),
+      writes(&native(&format!("{project}/four.txt")), "1"),
       Say::text("Trusted."),
     ];
     let mut set = set(near, script).await;
@@ -870,11 +871,7 @@ fn runner_finishes_what_the_one_before_it_was_removing() {
 fn runner_lets_a_message_wait_until_its_worktree_is_restored() {
   let folder = tempfile::tempdir().unwrap();
   let (reached, go) = (folder.path().join("reached"), folder.path().join("go"));
-  let then = format!(
-    "echo 1 > \"{}\"\r\n:wait\r\nif exist \"{}\" goto other\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait",
-    reached.display(),
-    go.display()
-  );
+  let then = waits_for_go(&reached, &go);
   let program = stand_in(folder.path(), "reset", &then, false);
   // It is made without waiting.
   let once = program.with_extension("once");

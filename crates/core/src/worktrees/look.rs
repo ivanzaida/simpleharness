@@ -7,7 +7,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Contents, Names, Unfiltered};
 
 use super::git::{Git, GitError};
-use super::index::Index;
+use super::index::{Index, unquoted};
 use super::repository::{Repository, blocking};
 use super::table::Row;
 use crate::tools::log::hash;
@@ -123,10 +123,8 @@ impl Status {
   }
 }
 
-/// Git puts a name in quotes that has some in it, or a sign that cannot be seen. No file of Windows is called so.
 fn plain_name(name: &str) -> String {
-  let quoted = name.strip_prefix('"').and_then(|name| name.strip_suffix('"'));
-  quoted.unwrap_or(name).into()
+  String::from_utf8_lossy(&unquoted(name)).into_owned()
 }
 
 async fn unmerged(git: &Git, repository: &Repository, own: &str, now: Option<&str>) -> Result<u64, GitError> {

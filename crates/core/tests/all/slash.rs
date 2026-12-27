@@ -8,6 +8,7 @@ use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::question::Who;
 use tempfile::TempDir;
 
+use crate::support::files::native;
 use crate::support::files::{junction, nobody_opens};
 
 /// What this system says to whoever may not open a file.
@@ -47,7 +48,7 @@ impl Place {
 
   fn path(&self, path: &str) -> PathBuf {
     let folder = self.folder.path().canonicalize().unwrap();
-    folder.join(path.replace('/', "\\"))
+    folder.join(native(path))
   }
 
   fn shown(&self, path: &str) -> String {

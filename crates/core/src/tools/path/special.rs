@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use simpleharness_link::approval::Special;
 
-use super::plain;
+use super::{is_nothing_there, plain};
 
 const FOLDERS: [&str; 15] = [
   ".git",
@@ -180,7 +180,7 @@ pub(super) fn runs(full: &Path, shown: &str, call: &Together) -> Option<Special>
 fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
   let is_missing = |folder: &&Path| {
     let looked = folder.symlink_metadata();
-    looked.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    looked.is_err_and(|error| is_nothing_there(&error))
   };
   // Nothing is in these, so nobody has to look: a call can bring a thousand folders for each of its files.
   let folders: Vec<_> = full.ancestors().skip(1).collect();

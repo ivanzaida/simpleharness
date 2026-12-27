@@ -13,7 +13,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Beginning, Obstacle, Stage as Shown, Stand, Worktrees as Possible};
 
 use crate::support::door;
-use crate::support::files::junction;
+use crate::support::files::{junction, native, remove_link};
 use crate::support::project::{call, succeeds};
 use crate::support::repository::{Desk, commit, git, git_says, top, write};
 
@@ -75,7 +75,7 @@ async fn worktree_is_a_copy_beside_the_project_with_a_branch_of_its_own() {
   desk.is_as_before();
 
   let row = desk.makes(id, "Last CSV row", chat).await.unwrap();
-  let folder = desk.project.join(r".simpleharness\worktrees\last-csv-row");
+  let folder = desk.project.join(native(".simpleharness/worktrees/last-csv-row"));
   assert_eq!(top(&row), folder);
   let listed = desk.chats.listed(chat).await.unwrap().worktree.unwrap();
   assert_eq!((listed.stage, &*listed.branch), (Shown::Made, "last-csv-row"));
@@ -345,7 +345,7 @@ async fn worktree_of_a_project_inside_a_repository_has_the_same_folder() {
   assert_eq!(uncommitted, 1);
   let (id, chat) = desk.wanted_from(project.to_str().unwrap(), None).await.unwrap();
   let row = desk.makes(id, "Inside", chat).await.unwrap();
-  assert_eq!(top(&row), project.join(r".simpleharness\worktrees\inside"));
+  assert_eq!(top(&row), project.join(native(".simpleharness/worktrees/inside")));
   let folder = row.shown().folder;
   assert_eq!(Path::new(&folder), top(&row).join("apps").join("[ferry] times"));
   assert!(Path::new(&folder).join("b.txt").exists());
@@ -414,6 +414,7 @@ async fn worktree_begins_where_the_project_is_at_whatever_goes_on_there() {
   assert_eq!(began("At a commit").await, (first, None));
 }
 
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_with_a_path_that_is_too_long_is_none_at_all() {
   let long = ["a".repeat(60), "b".repeat(60)].join(r"\");
@@ -438,6 +439,25 @@ async fn worktree_with_a_path_that_is_too_long_is_none_at_all() {
   assert!(desk.remove(id).await.unwrap().is_empty());
 }
 
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_with_a_name_that_is_too_long_is_none_at_all() {
+  let desk = Desk::new().await;
+  let file = format!("deep/{}.txt", "c".repeat(300));
+  let blob = git(&desk.project, &["rev-parse", "HEAD:a.txt"]);
+  let entry = format!("100644,{blob},{file}");
+  git(&desk.project, &["update-index", "--add", "--cacheinfo", &entry]);
+  git(&desk.project, &["commit", "--quiet", "--message", "too long"]);
+  let (id, chat) = desk.wanted().await.unwrap();
+  let refused = desk.makes(id, "Too long", chat).await.unwrap_err();
+  let WorktreeError::Git(GitError::PathTooLong { path }) = &refused else {
+    panic!("{refused:?}")
+  };
+  assert!(path.starts_with("deep/ccc"), "{path}");
+  desk.is_as_before();
+  assert_eq!(desk.row(id).await.stage, Stage::Wanted);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_is_made_only_in_the_project_itself() {
   let desk = Desk::new().await;
@@ -448,7 +468,7 @@ async fn worktree_is_made_only_in_the_project_itself() {
   let refused = desk.makes(id, "Elsewhere", chat).await.unwrap_err();
   assert!(refused.told().sentence.contains(".simpleharness"), "{refused}");
   assert_eq!(desk.branches(), ["main"]);
-  fs::remove_dir(desk.project.join(".simpleharness")).unwrap();
+  remove_link(&desk.project.join(".simpleharness"));
   fs::write(desk.project.join(".simpleharness"), "a file").unwrap();
   assert!(desk.makes(id, "Elsewhere", chat).await.is_err());
   assert_eq!(

@@ -2,7 +2,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir, symlink_file};
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const FILE_SHARE_READ: u32 = 0x1;
@@ -19,6 +19,30 @@ pub fn nobody_changes(file: &Path) -> Held {
 pub fn nobody_opens(file: &Path) -> Held {
   OpenOptions::new().read(true).share_mode(0).open(file).unwrap()
 }
+
+pub struct Unlisted(PathBuf);
+
+impl Unlisted {
+  fn icacls(&self, change: [&str; 2]) {
+    let changed = Command::new("icacls").arg(&self.0).args(change).output().unwrap();
+    assert!(changed.status.success(), "{changed:?}");
+  }
+}
+
+impl Drop for Unlisted {
+  fn drop(&mut self) {
+    self.icacls(["/remove:d", "*S-1-1-0"]);
+  }
+}
+
+/// S-1-1-0 is "Everyone" in every language of Windows.
+pub fn nobody_lists(folder: &Path) -> Unlisted {
+  let folder = Unlisted(folder.into());
+  folder.icacls(["/deny", "*S-1-1-0:(RD)"]);
+  folder
+}
+
+pub fn to_be_run(_: &Path) {}
 
 pub fn log_in_use(file: &Path) -> File {
   let mut open = OpenOptions::new();
@@ -40,6 +64,11 @@ pub fn junction(link: &Path, target: &Path) {
     .output()
     .unwrap();
   assert!(made.status.success(), "{made:?}");
+}
+
+/// To a folder.
+pub fn remove_link(link: &Path) {
+  fs::remove_dir(link).unwrap();
 }
 
 /// Not every person may make one.

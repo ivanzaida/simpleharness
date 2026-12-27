@@ -73,7 +73,10 @@ const SESSION: &str = "00000000-0000-0000-0000-000000000001";
 /// The commands are those of [`here`].
 fn fake(commands: &str) -> TempDir {
   let folder = tempfile::tempdir().unwrap();
-  let in_cmd = format!("@echo off\r\n{}\r\n", commands.replace("\r\n", "\n").replace('\n', "\r\n"));
+  let in_cmd = format!(
+    "@echo off\r\n{}\r\n",
+    commands.replace("\r\n", "\n").replace('\n', "\r\n")
+  );
   install(folder.path(), "claude", here(&in_cmd, commands));
   folder
 }
@@ -580,7 +583,14 @@ async fn claude_code_turn_goes_on_after_half_an_emoji() {
 async fn claude_code_puts_a_line_cut_in_two_together() {
   let cut = TWO_TOOLS.find('\u{201c}').unwrap() + 1;
   let (first, second) = TWO_TOOLS.as_bytes().split_at(cut);
-  let program = fake(&[&types("first"), here("ping -n 2 127.0.0.1 >nul\n", "sleep 1\n"), &types("second")].concat());
+  let program = fake(
+    &[
+      &types("first"),
+      here("ping -n 2 127.0.0.1 >nul\n", "sleep 1\n"),
+      &types("second"),
+    ]
+    .concat(),
+  );
   std::fs::write(program.path().join("first"), first).unwrap();
   std::fs::write(program.path().join("second"), second).unwrap();
   let (steps, end) = run(agent(&program), turn(&program)).await;
@@ -1036,7 +1046,10 @@ fn with_version(version: &str) -> TempDir {
 #[tokio::test]
 async fn claude_code_says_which_version_it_is() {
   for (says, expected) in [
-    (here("echo 2.1.312 (Claude Code)", "echo '2.1.312 (Claude Code)'"), Some("2.1.312")),
+    (
+      here("echo 2.1.312 (Claude Code)", "echo '2.1.312 (Claude Code)'"),
+      Some("2.1.312"),
+    ),
     ("echo 3.0.0-beta.1", Some("3.0.0-beta.1")),
     ("echo Something else", None),
     ("echo error: unknown option>&2\nexit 1", None),
@@ -1181,7 +1194,10 @@ fn signing_in(address: &str, then: &str) -> TempDir {
 #[tokio::test]
 async fn claude_code_signs_in_through_the_browser_we_open() {
   const ADDRESS: &str = "https://example.com/authorize?scope=a+b&state=c";
-  let writes_down = here("echo %BROWSER%>\"%~dp0browser\"\n", "echo \"$BROWSER\" >\"$here/browser\"\n");
+  let writes_down = here(
+    "echo %BROWSER%>\"%~dp0browser\"\n",
+    "echo \"$BROWSER\" >\"$here/browser\"\n",
+  );
   let ends = [
     ("echo Login successful.\nexit 0", None),
     ("echo Login failed: No code>&2\nexit 1", Some("Login failed: No code")),

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::hash::Hash;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rusqlite::Transaction;
@@ -996,7 +996,7 @@ impl Worktrees {
     let own = blocking(move || {
       let own = own_of(&beside)?.ok_or_else(|| GitError::fault("the new worktree is not there"))?;
       fs::write(own.join(MARK), mark)?;
-      let git = there.join(".git").to_string_lossy().replace('\\', "/");
+      let git = there.join(".git").to_string_lossy().replace(MAIN_SEPARATOR, "/");
       fs::write(own.join("gitdir"), format!("{git}\n"))?;
       fs::copy(beside.join(".git"), there.join(".git"))?;
       folder::clear(&beside)?;

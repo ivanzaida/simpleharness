@@ -8,6 +8,8 @@ use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Door, EditFile, ReadFile, ToolAnswer, ToolCall, Toolbox};
 use tempfile::TempDir;
 
+use super::files::either_slash;
+
 pub struct Project {
   pub tools: Door,
   pub folder: TempDir,
@@ -34,7 +36,7 @@ impl Project {
   }
 
   pub fn path(&self, path: &str) -> PathBuf {
-    self.folder.path().join("app").join(path)
+    self.folder.path().join("app").join(either_slash(path))
   }
 
   pub fn on_disk(&self, path: &str) -> String {

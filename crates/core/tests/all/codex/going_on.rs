@@ -315,11 +315,7 @@ async fn codex_names_a_conversation_once_the_message_is_in_it() {
       save(home.path(), &before);
     }
     let fake = Fake::new().with("begins", &begins).with("goes-on", goes_on);
-    let script = [
-      types("begins"),
-      waits_for("heard-it"),
-      types("goes-on"),
-    ];
+    let script = [types("begins"), waits_for("heard-it"), types("goes-on")];
     fake.script(&script.concat(), 0);
     let turn = Turn {
       session: id.map(Into::into),

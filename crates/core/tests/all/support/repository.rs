@@ -16,6 +16,8 @@ use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
+use super::program::{here, install};
+
 pub fn git_says(folder: &Path, arguments: &[&str]) -> Result<String, String> {
   let ran = Command::new("git")
     // The person may sign each commit, or have programs of their own there.
@@ -213,27 +215,64 @@ pub fn top(row: &Row) -> &Path {
 
 /// Only the first call with this word is another one.
 pub fn stand_in(folder: &Path, word: &str, then: &str, is_after: bool) -> PathBuf {
-  let file = folder.join(format!("git-{word}-{is_after}.cmd"));
+  let name = format!("git-{word}-{is_after}");
+  let git = here("git.exe", "git");
   let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
-    .map(|folder| folder.join("git.exe"))
+    .map(|folder| folder.join(git))
     .find(|git| git.is_file())
     .unwrap();
-  let real = format!("\"{}\" %*", real.display());
-  let before = if is_after { &*real } else { "rem" };
-  let once = file.with_extension("once").display().to_string();
+  let once = folder.join(&name).with_extension("once").display().to_string();
   let _ = fs::remove_file(&once);
-  let script = format!(
-    "@echo off\r\nsetlocal\r\nif exist \"{once}\" goto other\r\nset \"ALL=%*\"\r\necho \"%ALL:\"='%\" | findstr /C:\" {word}\" >nul || goto other\r\necho 1 > \"{once}\"\r\n{before}\r\n{then}\r\n:other\r\n{real}\r\n"
-  );
-  fs::write(&file, script).unwrap();
-  file
+  let in_cmd = {
+    let real = format!("\"{}\" %*", real.display());
+    let before = if is_after { &*real } else { "rem" };
+    format!(
+      "@echo off\r\nsetlocal\r\nif exist \"{once}\" goto other\r\nset \"ALL=%*\"\r\necho \"%ALL:\"='%\" | findstr /C:\" {word}\" >nul || goto other\r\necho 1 > \"{once}\"\r\n{before}\r\n{then}\r\n:other\r\n{real}\r\n"
+    )
+  };
+  let in_sh = {
+    let real = format!("'{}' \"$@\"", real.display());
+    let before = if is_after { &*real } else { ":" };
+    format!(
+      "[ -e '{once}' ] && exec {real}\ncase \" $*\" in *' {word}'*) ;; *) exec {real} ;; esac\n\
+       echo 1 > '{once}'\n{before}\n{then}\nexec {real}\n"
+    )
+  };
+  install(folder, &name, here(&in_cmd, &in_sh));
+  folder.join(here(&format!("{name}.cmd"), &name))
 }
 
 pub fn waits_for_ever(folder: &Path) -> (PathBuf, String) {
   let reached = folder.join("reached");
   let _ = fs::remove_file(&reached);
-  let then = format!("echo 1 > \"{}\"\r\nping -n 1000 127.0.0.1 >nul", reached.display());
+  let shown = reached.display();
+  let then = here(
+    &format!("echo 1 > \"{shown}\"\r\nping -n 1000 127.0.0.1 >nul"),
+    &format!("echo 1 > '{shown}'\nexec sleep 1000"),
+  )
+  .to_owned();
   (reached, then)
+}
+
+/// Says that it was reached and waits, and then git does what it was asked for.
+pub fn waits_for_go(reached: &Path, go: &Path) -> String {
+  let (reached, go) = (reached.display(), go.display());
+  here(
+    &format!(
+      "echo 1 > \"{reached}\"\r\n:wait\r\nif exist \"{go}\" goto other\r\nping -n 1 127.0.0.1 >nul\r\ngoto wait"
+    ),
+    &format!("echo 1 > '{reached}'\nuntil [ -e '{go}' ]; do sleep 0.02; done"),
+  )
+  .to_owned()
+}
+
+/// As git does it when nothing helps.
+pub fn fails(why: &str) -> String {
+  here(
+    &format!("echo fatal: {why} 1>&2\r\nexit /b 128"),
+    &format!("echo \"fatal: {why}\" >&2\nexit 128"),
+  )
+  .to_owned()
 }
 
 pub async fn is_there(file: &Path) {

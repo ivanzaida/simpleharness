@@ -36,6 +36,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::clock::Played;
+use crate::support::files::either_slash;
 use crate::support::keys::MemoryKeys;
 
 pub const CLAUDE: &str = "claude-code";
@@ -326,7 +327,7 @@ impl Office {
   }
 
   pub fn path(&self, path: &str) -> PathBuf {
-    self.folder.path().join(path)
+    self.folder.path().join(either_slash(path))
   }
 
   pub fn database(&self) -> Connection {

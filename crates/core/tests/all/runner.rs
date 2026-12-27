@@ -29,6 +29,7 @@ mod waiting;
 mod waking;
 mod worktrees;
 
+use crate::support::program::until_there;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::Arc;
@@ -75,7 +76,7 @@ fn project(folder: &Path) -> PathBuf {
 }
 
 fn waits_for(file: &str, background: bool) -> Say {
-  let command = format!("'ready'; while (!(Test-Path {file})) {{ Start-Sleep -Milliseconds 50 }}; 'done'");
+  let command = format!("echo ready; {}; echo done", until_there(Path::new(file)));
   Say::call(
     "run_command",
     json!({"command": command, "run_in_background": background}),

@@ -32,9 +32,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::codex::Fake;
 use crate::sign_in::{World, signed_in};
-use crate::support::files::{junction, nobody_opens};
+use crate::support::files::{junction, native, nobody_opens};
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say, serve};
+use crate::support::program::{here, install};
 use crate::support::turn;
 
 #[derive(Default)]
@@ -338,7 +339,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   for spelled in [
     app.clone(),
     app.to_uppercase().replace('\\', "/"),
-    format!(r"{app}\..\app\"),
+    native(&format!("{app}/../app/")),
   ] {
     assert_eq!(desk.change(Change::AddProject(spelled)).await.as_ref(), Some(&app));
   }
@@ -414,20 +415,23 @@ async fn settings_begin_with_reading_in_a_folder_with_too_much_in_it() {
   let mut desk = Desk::new().await;
   let home = env::home_dir().unwrap().canonicalize().unwrap();
   let home = home.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
-  let drive = home[..3].to_owned();
+  let drive = home[..if cfg!(windows) { 3 } else { 1 }].to_owned();
+  #[cfg(windows)]
+  let name = home.rsplit('\\').next().unwrap();
   let mode = |desk: &Desk, folder: &str| desk.settings.now().project(folder).unwrap().mode;
   for (spelled, folder) in [
     (home.clone(), &home),
     (home.to_uppercase(), &home),
     (home.to_lowercase().replace('\\', "/"), &home),
-    (format!(r"{home}\"), &home),
-    (
-      format!(r"{home}\..\none\..\{}", &home[home.rfind('\\').unwrap() + 1..]),
-      &home,
-    ),
+    (native(&format!("{home}/")), &home),
+    // Elsewhere a folder that is not there leads nowhere.
+    #[cfg(windows)]
+    (format!(r"{home}\..\none\..\{name}"), &home),
+    #[cfg(windows)]
     (format!(r"\\?\{home}"), &home),
     (drive.clone(), &drive),
     (drive.to_lowercase().replace('\\', "/"), &drive),
+    #[cfg(windows)]
     (format!(r"\\?\{drive}"), &drive),
   ] {
     let added = desk.change(Change::AddProject(spelled.clone())).await;
@@ -564,13 +568,18 @@ async fn settings_refuse_what_does_not_fit() {
   desk.refused(server(empty), "command is missing").await;
   desk.refused(Change::RemoveServer("Other".into()), "no server").await;
 
-  for folder in ["app", r"C:app", &format!(r"{app}\none"), &desk.path("data/a.db")] {
+  for folder in [
+    "app",
+    r"C:app",
+    &native(&format!("{app}/none")),
+    &desk.path("data/a.db"),
+  ] {
     desk
       .refused(Change::AddProject(folder.into()), "There is no folder")
       .await;
   }
   fs::create_dir(desk.folder.path().join("app/src")).unwrap();
-  for folder in [app.clone(), format!(r"{app}\src")] {
+  for folder in [app.clone(), native(&format!("{app}/src"))] {
     let trust = Change::Trust {
       project: app.clone(),
       folder,
@@ -825,7 +834,7 @@ async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
   for other in [
     program("npm", &["-y", "some-server"], None, &its_fields),
     program("npx", &["-y", "some-sevrer"], None, &its_fields),
-    program("npx", &["-y", "some-server"], Some(r"C:\"), &its_fields),
+    program("npx", &["-y", "some-server"], Some(here(r"C:\", "/")), &its_fields),
     at("https://mcp.example.com/mcp", false),
   ] {
     let mut other = other;
@@ -1371,13 +1380,19 @@ async fn settings_sign_in_with_the_programs_in_the_path() {
 #[tokio::test]
 async fn settings_give_an_agent_the_browser_to_sign_in_with() {
   let folder = tempfile::tempdir().unwrap();
-  let claude = "@echo off\r\nif not \"%*\"==\"auth login\" exit 9\r\n\
-                call \"%BROWSER%\" \"https://claude.example/\"\r\nping -n 60 127.0.0.1 >nul\r\n";
-  let codex = "@echo off\r\nif \"%~1\"==\"--version\" echo codex-cli 0.164.0& exit /b 0\r\n\
-               type \"%~dp0address.json\"\r\nping -n 60 127.0.0.1 >nul\r\n";
+  let claude = here(
+    "@echo off\r\nif not \"%*\"==\"auth login\" exit 9\r\n\
+     call \"%BROWSER%\" \"https://claude.example/\"\r\nping -n 60 127.0.0.1 >nul\r\n",
+    "[ \"$*\" = 'auth login' ] || exit 9\n\"$BROWSER\" https://claude.example/\nexec sleep 60\n",
+  );
+  let codex = here(
+    "@echo off\r\nif \"%~1\"==\"--version\" echo codex-cli 0.164.0& exit /b 0\r\n\
+     type \"%~dp0address.json\"\r\nping -n 60 127.0.0.1 >nul\r\n",
+    "[ \"$1\" = --version ] && echo codex-cli 0.164.0 && exit\ncat \"$here/address.json\"\nexec sleep 60\n",
+  );
   let address = json!({"id": 2, "result": {"authUrl": "https://codex.example/"}});
-  fs::write(folder.path().join("claude.cmd"), claude).unwrap();
-  fs::write(folder.path().join("codex.cmd"), codex).unwrap();
+  install(folder.path(), "claude", claude);
+  install(folder.path(), "codex", codex);
   fs::write(folder.path().join("address.json"), format!("{address}\n")).unwrap();
 
   passes_in_the_path_of(
@@ -1389,8 +1404,11 @@ async fn settings_give_an_agent_the_browser_to_sign_in_with() {
 
 /// An environment belongs to a whole process, so the test runs in one of its own.
 async fn passes_in_the_path_of(folder: &Path, test: &str) {
-  let windows = PathBuf::from(env::var_os("SystemRoot").unwrap());
-  let path = env::join_paths([folder, &windows.join("System32")]).unwrap();
+  let system = match env::var_os("SystemRoot") {
+    Some(windows) => vec![PathBuf::from(windows).join("System32")],
+    None => vec!["/usr/bin".into(), "/bin".into()],
+  };
+  let path = env::join_paths([vec![folder.to_owned()], system].concat()).unwrap();
   let mut again = Command::new(env::current_exe().unwrap());
   again
     .args(["--exact", "--ignored", test])
@@ -1412,7 +1430,13 @@ async fn settings_run_the_programs_in_the_path() {
     agent: AgentKind::Codex { own_folder: true },
     ..claude("Work", true)
   };
-  let turns = desk.folder.path().join("data").join("turns");
+  // Of its own folder a program is told the name behind all links.
+  let data = desk.folder.path().join("data");
+  let (turns, no_project) = (data.join("turns"), data.join("not-the-project"));
+  let behind_links = |folder: &Path| match cfg!(windows) {
+    true => folder.to_owned(),
+    false => folder.canonicalize().unwrap(),
+  };
   for account in [claude("Work", true), codex] {
     let account = desk.add(account).await;
     let agent = desk.settings.agent(&account, no_browser()).await.unwrap();
@@ -1424,12 +1448,9 @@ async fn settings_run_the_programs_in_the_path() {
     let text = fs::read_to_string(programs.join(file)).unwrap();
     PathBuf::from(text.trim())
   };
-  assert_eq!(
-    wrote("claude-works.txt"),
-    desk.folder.path().join("data").join("not-the-project")
-  );
+  assert_eq!(wrote("claude-works.txt"), behind_links(&no_project));
   assert_eq!(wrote("claude-given.txt").parent(), Some(&*turns));
-  assert_eq!(wrote("codex-works.txt"), turns);
+  assert_eq!(wrote("codex-works.txt"), behind_links(&turns));
   fs::write(programs.join("turns.txt"), turns.to_str().unwrap()).unwrap();
 }
 
@@ -1437,9 +1458,13 @@ async fn settings_run_the_programs_in_the_path() {
 async fn settings_give_every_agent_the_data_folder() {
   let fake = Fake::new();
   // The ninth argument is a file that it is given.
-  let claude = "@echo off\r\ncd>\"%~dp0claude-works.txt\"\r\necho %~dp9>\"%~dp0claude-given.txt\"\r\n";
-  fake.put("claude.cmd", claude);
-  fake.script("cd>\"%~dp0codex-works.txt\"\r\n", 0);
+  let claude = here(
+    "@echo off\r\ncd>\"%~dp0claude-works.txt\"\r\necho %~dp9>\"%~dp0claude-given.txt\"\r\n",
+    "pwd >\"$here/claude-works.txt\"\necho \"$given\" >\"$here/claude-given.txt\"\n",
+  );
+  install(fake.folder.path(), "claude", claude);
+  let codex = here("cd>\"%~dp0codex-works.txt\"\r\n", "pwd >\"$here/codex-works.txt\"\n");
+  fake.script(codex, 0);
   passes_in_the_path_of(fake.folder.path(), "settings::settings_run_the_programs_in_the_path").await;
   let turns = fs::read_to_string(fake.file("turns.txt")).unwrap();
   for setting in ["model_catalog_json", "model_instructions_file"] {

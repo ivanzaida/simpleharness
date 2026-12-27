@@ -27,41 +27,47 @@ async fn path_out_of_the_workspace_asks_in_every_spelling() {
   junction(&app.join("twice"), &app.join("nowhere"));
   fs::remove_dir(&gone).unwrap();
 
+  let [none, old, gone_file, gone] =
+    ["none.txt", "app-old/none.txt", "gone/none.txt", "gone"].map(|path| chat.path(path));
+  let no_drive = r"Q:\none\none.txt".to_owned();
   let (b, d, app) = (chat.path("other/b.txt"), chat.path("other-old/d.txt"), chat.path("app"));
-  let below = &b[2..];
-  let spellings = [
-    ("../other/b.txt", &b),
-    (r"..\other\b.txt", &b),
-    ("src/../../other/b.txt", &b),
-    ("none/../../other/b.txt", &b),
-    ("../OTHER/B.TXT", &b),
-    (b.as_str(), &b),
-    (&b.to_ascii_uppercase(), &b),
-    (&b.to_ascii_lowercase(), &b),
-    (&b.replace('\\', "/"), &b),
-    (below, &b),
-    (&format!(r"\\?\{b}"), &b),
-    (&format!(r"\\?\{app}\..\other\b.txt"), &b),
-    (&format!(r"\\?\{app}\src/../../other/b.txt"), &b),
-    (&format!("//?/{}", b.replace('\\', "/")), &b),
-    ("link/other/b.txt", &b),
-    ("LINK/other/b.txt", &b),
-    ("src/../link/other/b.txt", &b),
-    ("link/app/link/other/b.txt", &b),
-    ("../other-old/d.txt", &d),
-    (&format!("{app}/../other-old/d.txt"), &d),
-    ("../none.txt", &chat.path("none.txt")),
-    (&format!("{app}-old/none.txt"), &chat.path("app-old/none.txt")),
-    ("nowhere/none.txt", &chat.path("gone/none.txt")),
-    ("twice/none.txt", &chat.path("gone/none.txt")),
-    ("nowhere", &chat.path("gone")),
-    ("Q:/none/none.txt", &r"Q:\none\none.txt".to_owned()),
+  let mut spellings = vec![
+    ("../other/b.txt".to_owned(), &b),
+    ("src/../../other/b.txt".to_owned(), &b),
+    ("none/../../other/b.txt".to_owned(), &b),
+    ("../OTHER/B.TXT".to_owned(), &b),
+    (b.clone(), &b),
+    (b.to_ascii_uppercase(), &b),
+    (b.to_ascii_lowercase(), &b),
+    ("link/other/b.txt".to_owned(), &b),
+    ("LINK/other/b.txt".to_owned(), &b),
+    ("src/../link/other/b.txt".to_owned(), &b),
+    ("link/app/link/other/b.txt".to_owned(), &b),
+    ("../other-old/d.txt".to_owned(), &d),
+    (format!("{app}/../other-old/d.txt"), &d),
+    ("../none.txt".to_owned(), &none),
+    (format!("{app}-old/none.txt"), &old),
+    ("nowhere/none.txt".to_owned(), &gone_file),
+    ("twice/none.txt".to_owned(), &gone_file),
+    ("nowhere".to_owned(), &gone),
   ];
-  for (spelled, real) in spellings {
+  if cfg!(windows) {
+    spellings.extend([
+      (r"..\other\b.txt".to_owned(), &b),
+      (b.replace('\\', "/"), &b),
+      (b[2..].to_owned(), &b),
+      (format!(r"\\?\{b}"), &b),
+      (format!(r"\\?\{app}\..\other\b.txt"), &b),
+      (format!(r"\\?\{app}\src/../../other/b.txt"), &b),
+      (format!("//?/{}", b.replace('\\', "/")), &b),
+      ("Q:/none/none.txt".to_owned(), &no_drive),
+    ]);
+  }
+  for (spelled, real) in &spellings {
     let (asked, answer) = chat.call("read_file", json!({"path": spelled}), NO).await;
     refused(answer, "The user said no");
     let shown = Need::Read {
-      path: real.clone(),
+      path: (*real).clone(),
       outside: true,
       special: None,
     };
@@ -77,6 +83,8 @@ async fn path_out_of_the_workspace_asks_in_every_spelling() {
   assert_eq!(log[0].arguments["path"], "../other/b.txt");
 }
 
+/// What names none on macOS is in the tests of `path/mac.rs`.
+#[cfg(windows)]
 #[tokio::test]
 async fn path_that_names_no_file_is_refused_in_every_mode() {
   for mode in [Mode::Read, Mode::Write, Mode::Autopilot] {
@@ -450,8 +458,9 @@ async fn path_that_leads_too_deep_is_refused() {
   junction(&project.path("link"), &project.path(r"src\one\two"));
   let workspace = Workspace::open(&project.path(""), &[], None).unwrap();
   let root = workspace.find(".").unwrap().full;
-  // All but the drive and the root of it.
-  let left = 1000 - (root.components().count() - 2);
+  // All but the root, and on Windows its drive.
+  let above = if cfg!(windows) { 2 } else { 1 };
+  let left = 1000 - (root.components().count() - above);
   let down = |levels: usize| vec!["d"; levels].join("/");
   for path in [
     down(left),
@@ -486,9 +495,8 @@ async fn path_inside_the_workspace_is_the_same_file_in_every_spelling() {
   let full = full.to_str().unwrap();
   let app = project.path("");
   let app = app.to_str().unwrap().trim_end_matches(['\\', '/']);
-  let spellings = [
+  let mut spellings: Vec<_> = [
     "src/Main.rs",
-    r"src\Main.rs",
     "./src//Main.rs",
     "SRC/main.RS",
     "src/../src/Main.rs",
@@ -498,12 +506,19 @@ async fn path_inside_the_workspace_is_the_same_file_in_every_spelling() {
     "link/../src/main.rs",
     full,
     &full.to_ascii_uppercase(),
-    &full.replace('\\', "/"),
-    &full[2..],
-    &format!(r"\\?\{full}"),
-    &format!(r"\\?\{app}\link\..\src\MAIN.rs"),
-    &format!("//?/{}", full.replace('\\', "/")),
-  ];
+  ]
+  .map(str::to_owned)
+  .into();
+  if cfg!(windows) {
+    spellings.extend([
+      r"src\Main.rs".to_owned(),
+      full.replace('\\', "/"),
+      full[2..].to_owned(),
+      format!(r"\\?\{full}"),
+      format!(r"\\?\{app}\link\..\src\MAIN.rs"),
+      format!("//?/{}", full.replace('\\', "/")),
+    ]);
+  }
   succeeds(project.read(full).await);
   for (number, path) in spellings.iter().enumerate() {
     assert_eq!(succeeds(project.read(path).await), format!("1\t{number}\n"), "{path}");

@@ -13,7 +13,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::worktree::{Obstacle, Stand, Unfiltered, Worktrees as Possible};
 
 use super::possible;
-use crate::support::files::junction;
+use crate::support::files::{junction, to_be_run};
 use crate::support::repository::{Desk, commit, git, git_says, top, write};
 #[cfg(windows)]
 use crate::support::share::{LEADS, Share};
@@ -60,6 +60,7 @@ impl Lure {
     let script = |name: &str| {
       let file = desk.folder.path().join(name);
       fs::write(&file, format!("#!/bin/sh\necho {name} >> '{into}'\n")).unwrap();
+      to_be_run(&file);
       file.to_str().unwrap().replace('\\', "/")
     };
     config("core.fsmonitor", &script("fsmonitor"));
@@ -80,6 +81,7 @@ impl Lure {
     fs::create_dir_all(&hooks).unwrap();
     for hook in HOOKS {
       fs::write(hooks.join(hook), format!("#!/bin/sh\necho hook-{hook} >> '{into}'\n")).unwrap();
+      to_be_run(&hooks.join(hook));
       config(&format!("hook.my.{hook}.event"), hook);
       config(&format!("hook.my.{hook}.command"), &says(&format!("set-hook-{hook}")));
     }
@@ -261,7 +263,7 @@ async fn worktree_looks_through_a_path_from_where_git_begins_with_it() {
   let row = desk.make("Before").await;
   junction(&top(&row).join("loop"), &top(&row).join("loop"));
   let up = "../".repeat(20);
-  let from_git = desk.project.join("loop/x").to_str().unwrap()[3..].replace('\\', "/");
+  let from_git = desk.project.join("loop/x").to_str().unwrap()[if cfg!(windows) { 3 } else { 1 }..].replace('\\', "/");
   for (name, value) in [
     ("core.excludesFile", "loop/x".to_owned()),
     ("core.attributesFile", "loop/x".into()),
@@ -487,37 +489,54 @@ async fn worktree_does_not_pass_over_what_it_cannot_read() {
   }
 }
 
-/// The last one is `报告书.txt` as GBK has it.
-const IMPOSSIBLE: [&[u8]; 28] = [
-  b"",
-  b"/a.txt",
-  b"//server/share/a.txt",
+/// The last of these is `报告书.txt` as GBK has it.
+#[rustfmt::skip]
+const IMPOSSIBLE_ANYWHERE: [&[u8]; 15] = [
+  b"", b"/a.txt", b"//server/share/a.txt", b"a//b.txt", b"a/", b"./a.txt", b"../a.txt", b"a/../../b.txt", b".git/a.txt",
+  b"a/.GIT", b".g\xe2\x80\x8cit/a.txt", b"GIT~1/a.txt", b"a\tb.txt", b"a\x01b.txt", b"\xb1\xa8\xb8\xe6\xca\xe9.txt",
+];
+
+const NOT_FOR_WINDOWS: [&[u8]; 14] = [
   br"\\server\share\a.txt",
   br"src\a.txt",
   b"C:/a.txt",
   b"C:a.txt",
-  b"a//b.txt",
-  b"a/",
-  b"./a.txt",
-  b"../a.txt",
-  b"a/../../b.txt",
-  b".git/a.txt",
-  b"a/.GIT",
   b".git./a.txt",
   b".git::$INDEX_ALLOCATION/a.txt",
-  b"GIT~1/a.txt",
   b"a:b.txt",
   b"a?.txt",
   b"\"a\".txt",
-  b"a\tb.txt",
-  b"a\x01b.txt",
   b"a.txt ",
   b"a./b.txt",
   b"con",
   b"a/aux.c",
   b"Com1 .txt/a",
-  b"\xb1\xa8\xb8\xe6\xca\xe9.txt",
 ];
+
+fn impossible_names() -> Vec<&'static [u8]> {
+  let here = if cfg!(windows) { &NOT_FOR_WINDOWS[..] } else { &[] };
+  [&IMPOSSIBLE_ANYWHERE[..], here].concat()
+}
+
+#[cfg(not(windows))]
+#[tokio::test(flavor = "multi_thread")]
+async fn worktree_has_the_names_that_only_windows_does_not_know() {
+  let desk = Desk::new().await;
+  let mut names = ["a?.txt", "a:b.txt", "aux.c", r"src\a.txt", "\"a\".txt", "a.txt "];
+  for name in names {
+    fs::write(desk.project.join(name), "1\n").unwrap();
+  }
+  commit(&desk.project, &[]);
+  let row = desk.make("One").await;
+  for name in names {
+    assert_eq!(fs::read_to_string(top(&row).join(name)).unwrap(), "1\n");
+    fs::write(top(&row).join(name), "2\n").unwrap();
+  }
+  names.sort_unstable();
+  let mut changed = desk.contents(row.id).await.uncommitted.first;
+  changed.sort_unstable();
+  assert_eq!(changed, names);
+}
 
 /// Git writes no such entry, but it reads one that somebody has written into the file.
 fn forge(folder: &Path, name: &[u8]) {
@@ -547,7 +566,7 @@ fn impossible(name: &[u8]) -> Obstacle {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_is_not_made_where_git_has_a_name_that_no_file_can_have() {
-  join_all(IMPOSSIBLE.chunks(7).map(is_not_made_with)).await;
+  join_all(impossible_names().chunks(7).map(is_not_made_with)).await;
 }
 
 async fn is_not_made_with(names: &[&[u8]]) {
@@ -577,7 +596,7 @@ async fn is_not_made_with(names: &[&[u8]]) {
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_that_has_got_a_name_that_no_file_can_have_goes_unseen() {
   // One after the other they take a minute.
-  join_all(IMPOSSIBLE.chunks(7).map(goes_unseen_with)).await;
+  join_all(impossible_names().chunks(7).map(goes_unseen_with)).await;
 }
 
 async fn goes_unseen_with(names: &[&[u8]]) {
@@ -626,8 +645,11 @@ async fn worktree_loses_no_file_without_a_word_beside_one_in_an_old_encoding() {
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_does_not_begin_at_a_commit_with_a_name_that_no_file_can_have() {
   for (quoted, name) in [
+    #[cfg(windows)]
     (".git.", &b".git."[..]),
+    #[cfg(windows)]
     ("src/aux.c", b"src/aux.c"),
+    ("\"a\\tb.txt\"", &b"a\tb.txt"[..]),
     ("\"caf\\351/a\"", b"caf\xe9/a"),
   ] {
     let desk = Desk::new().await;

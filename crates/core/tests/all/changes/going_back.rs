@@ -6,7 +6,7 @@ use simpleharness_link::changes::{Returning, Returns, Stays};
 use simpleharness_link::messages::Until;
 
 use super::*;
-use crate::support::files::junction;
+use crate::support::files::{self, junction};
 
 fn told(files: &[Returning]) -> Vec<String> {
   let lines = |lines: &Option<Lines>| match lines {
@@ -369,7 +369,7 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   runner.has(&[("linked/b.rs", "1")]);
   let room = runner.chat().await;
   let one = room.message().await;
-  let path = file.to_str().unwrap();
+  let path = &*files::whole(&outside, "a.rs");
   for path in [path, "linked/b.rs"] {
     room.reads(path).await;
     room.writes(path, "2").await;

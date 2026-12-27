@@ -3,7 +3,8 @@ use std::time::Duration;
 use simpleharness_link::worktree::Names;
 use tokio::time::sleep;
 
-use crate::support::repository::{Desk, commit, git, stand_in, top, waits_for_ever, write};
+use crate::support::files::native;
+use crate::support::repository::{Desk, commit, fails, git, stand_in, top, waits_for_ever, write};
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -20,7 +21,7 @@ async fn worktree_of_a_helper_begins_where_its_agent_is_and_says_what_is_left_in
   assert_eq!(desk.worktrees.left_or_unknown(id, sleep(LONG)).await, None);
 
   let row = desk.makes(id, "winter", chat).await.unwrap();
-  let own = desk.project.join(r".simpleharness\worktrees\winter");
+  let own = desk.project.join(native(".simpleharness/worktrees/winter"));
   assert_eq!((top(&row), &*row.began), (&*own, &*head));
   let left = desk.worktrees.left_or_unknown(id, sleep(LONG)).await.unwrap();
   assert_eq!(
@@ -49,7 +50,7 @@ async fn worktree_of_a_helper_is_named_also_if_git_never_answers() {
   let row = desk.make("winter").await;
   for (then, patience) in [
     (waits_for_ever(desk.folder.path()).1, Duration::from_millis(200)),
-    ("exit /b 128".to_owned(), LONG),
+    (fails("no"), LONG),
   ] {
     let git = stand_in(desk.folder.path(), "status", &then, false);
     desk.again(Some(git)).await;

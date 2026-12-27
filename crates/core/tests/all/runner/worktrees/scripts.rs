@@ -6,6 +6,8 @@ use simpleharness_link::turn::Image;
 
 use super::*;
 use crate::support::files::junction;
+use crate::support::files::native;
+use crate::support::program::here;
 use crate::support::repository::write;
 
 const TIDY: &str = ".simpleharness/commands/tidy.js";
@@ -166,23 +168,28 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
   near(Arc::new(OfSettings), async |near| {
     let project = super::super::project(&near.folder).canonicalize().unwrap();
     let project = project.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
-    let script = [writes(&format!(r"{project}\by-the-agent.txt"), "1"), Say::text("Done.")];
+    let script = [
+      writes(&native(&format!("{project}/by-the-agent.txt")), "1"),
+      Say::text("Done."),
+    ];
     let mut set = set(near, script).await;
     let reach = "import { args, project, show } from 'app';
-      export const manifest = { api: 1, uses: { project: { read: ['**'], write: ['**'], run: ['cmd /c echo'] } } };
+      export const manifest = { api: 1, uses: { project: { read: ['**'], write: ['**'], run: ['PROGRAM OPTION echo'] } } };
       export default async () => {
         const [folder] = args.words;
-        const [file, none, keys] = ['a.txt', 'none.txt', '.env'].map((name) => `${folder}\\\\${name}`);
+        const [file, none, keys] = ['a.txt', 'none.txt', '.env'].map((name) => `${folder}/${name}`);
         const codes = [];
         for (const attempt of [
           () => project.read(file), () => project.read(none), () => project.search('one', { in: folder }),
           () => project.search('(', { in: file }), () => project.search('(', { in: none }), () => project.search('one', { in: keys }),
           () => project.write(file, 'one\\n'),
           () => project.edit(file, 'not in it', 'two'), () => project.edit(none, 'one', 'two'), () => project.edit(file, 'one', 'two'),
-          () => project.write(file, 'three'), () => project.write(folder, 'three'), () => project.run('cmd', ['/c', 'echo', 'a'], { folder }),
+          () => project.write(file, 'three'), () => project.write(folder, 'three'), () => project.run('PROGRAM', ['OPTION', 'echo', 'a'], { folder }),
         ]) try { await attempt(); codes.push('done'); } catch (error) { codes.push(error.code); }
         show(codes.join(' '));
       };";
+    let (program, option) = (here("cmd", "env"), here("/c", "-i"));
+    let reach = reach.replace("PROGRAM", program).replace("OPTION", option);
     let peek = "import { project, show } from 'app';
       export const manifest = { api: 1, uses: { project: { read: ['**/*.txt'], write: ['**'] } } };
       export default async () => {
@@ -193,7 +200,7 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
         show(told.join(' '));
       };";
     let commands =
-      [("reach", reach), ("peek", peek)].map(|(name, text)| (format!(".simpleharness/commands/{name}.js"), text));
+      [("reach", &*reach), ("peek", peek)].map(|(name, text)| (format!(".simpleharness/commands/{name}.js"), text));
     commit(&set.folder, &commands.each_ref().map(|(file, text)| (&**file, *text)));
     let chat = set.begin(Mode::Write).await;
     set.one.say(chat, &set.account, "Outside").await;
@@ -238,7 +245,7 @@ fn runner_lets_no_command_into_what_only_an_agent_was_let_into() {
       change(path("a.txt")),
       read(project.clone()),
       Need::Command {
-        command: "cmd /c echo a".into(),
+        command: format!("{program} {option} echo a"),
         shell: String::new(),
         folder: project.clone(),
         is_own_folder: false,
@@ -297,7 +304,11 @@ fn runner_knows_a_yes_to_a_command_whichever_worktree_of_the_project_is_named() 
     let chat = set.begin(Mode::Write).await;
     set.is_asked_and_runs(chat, "/tidy", Allows::UntilItChanges).await;
     let made = set.worktree(chat, Stage::Made).await;
-    assert!(made.folder.ends_with(r"\worktrees\tidy\ferry-times"), "{}", made.folder);
+    assert!(
+      made.folder.ends_with(&native("/worktrees/tidy/ferry-times")),
+      "{}",
+      made.folder
+    );
     let project = set.project.clone();
     for (asked, taken) in [
       (&*made.folder, &*project),
@@ -592,7 +603,7 @@ fn runner_finds_a_command_of_ones_own_in_a_user_folder_that_is_the_repository_ar
       }
       let chat = set.begin(Mode::Write).await;
       let to_run = set.is_asked_and_runs(chat, "/mine", Allows::Once).await;
-      let own = near.folder.canonicalize().unwrap().join(mine[0].0.replace('/', r"\"));
+      let own = near.folder.canonicalize().unwrap().join(native(mine[0].0));
       assert_eq!(to_run.file, own.to_str().unwrap().trim_start_matches(r"\\?\"));
       let begun = set.one.open[&chat].entries.iter().find_map(|entry| match &entry.what {
         What::Runs { whose, .. } => Some(whose.clone()),

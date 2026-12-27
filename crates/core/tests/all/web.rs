@@ -237,7 +237,7 @@ async fn web_says_which_browser_to_install() {
 
 #[tokio::test]
 async fn web_says_when_the_browser_does_not_start() {
-  let cmd = std::env::var_os("ComSpec").unwrap();
+  let cmd = std::env::var_os("ComSpec").unwrap_or("/usr/bin/false".into());
   let web = Web::with(Duration::from_secs(60), |options| options.program = Some(cmd.into()));
   refused(web.fetch("http://127.0.0.1:1/").await, "The browser did not start");
 }

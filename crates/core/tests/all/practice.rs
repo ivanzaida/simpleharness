@@ -39,6 +39,7 @@ use url::Url;
 
 use crate::sign_in::browse;
 use crate::support::files::quiet;
+use crate::support::program::here;
 use crate::support::repository::{commit, git};
 
 // It belongs to the tests of the runner, which keep it for themselves.
@@ -2280,11 +2281,14 @@ async fn practice_has_nothing_of_the_person() {
     name: "Looks".into(),
     on: true,
     place: ServerPlace::Program {
-      command: "cmd.exe".into(),
-      arguments: [
-        "/c",
-        "cd & set PATHEXT & set USER & set APPDATA & set LOCAL & set & exit 3",
-      ]
+      command: here("cmd.exe", "/bin/sh").into(),
+      arguments: match cfg!(windows) {
+        true => [
+          "/c",
+          "cd & set PATHEXT & set USER & set APPDATA & set LOCAL & set & exit 3",
+        ],
+        false => ["-c", "env; exit 3"],
+      }
       .map(Into::into)
       .into(),
       folder: None,
@@ -2303,18 +2307,22 @@ async fn practice_has_nothing_of_the_person() {
     panic!()
   };
   let home = practice.own("home").to_str().unwrap().to_owned();
-  for (name, below) in [
-    ("USERPROFILE", ""),
-    ("APPDATA", r"\AppData\Roaming"),
-    ("LOCALAPPDATA", r"\AppData\Local"),
-  ] {
+  let of_the_user = match cfg!(windows) {
+    true => &[
+      ("USERPROFILE", ""),
+      ("APPDATA", r"\AppData\Roaming"),
+      ("LOCALAPPDATA", r"\AppData\Local"),
+    ][..],
+    false => &[("HOME", "")],
+  };
+  for (name, below) in of_the_user {
     let line = format!("{name}={home}{below}");
     assert!(output.lines().any(|shown| shown == line), "{line} is not in {output}");
   }
   let theirs = person.path().file_name().unwrap().to_str().unwrap();
   assert!(!output.contains(TRAP) && !output.contains(theirs), "{output}");
   for name in [
-    "HOME",
+    here("HOME", "USERPROFILE"),
     "CLAUDE",
     "CODEX",
     "SIMPLEHARNESS",

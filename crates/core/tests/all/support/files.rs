@@ -7,13 +7,22 @@ use std::path::Path;
 mod system;
 
 pub use system::{
-  Held, junction, link_to_file, link_to_folder, log_in_use, made_and_written, nobody_changes, nobody_opens, quiet,
+  Held, junction, link_to_file, link_to_folder, log_in_use, made_and_written, nobody_changes, nobody_lists,
+  nobody_opens, quiet, remove_link, to_be_run,
 };
 
 /// As people of this system write a path that a test gives with `/` or `\`.
 pub fn native(path: &str) -> String {
   match cfg!(windows) {
     true => path.trim_start_matches(r"\\?\").replace('/', r"\"),
+    false => path.replace('\\', "/"),
+  }
+}
+
+/// Windows takes both slashes, so there it stays as it was written.
+pub fn either_slash(path: &str) -> String {
+  match cfg!(windows) {
+    true => path.into(),
     false => path.replace('\\', "/"),
   }
 }

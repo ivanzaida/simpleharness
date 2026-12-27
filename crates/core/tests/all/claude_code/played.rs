@@ -19,7 +19,10 @@ impl Played {
       "cp \"$given\"/* \"$here\"\necho \"$HARNESS_TOKEN\" >\"$here/token\"\n",
     );
     let [talks, stays] = [programs.line(), programs.line_without_input()];
-    let ends = here("if not exist \"%~dp0stays\" exit /b 0", "[ -e \"$here/stays\" ] || exit 0");
+    let ends = here(
+      "if not exist \"%~dp0stays\" exit /b 0",
+      "[ -e \"$here/stays\" ] || exit 0",
+    );
     Self {
       folder: fake(&format!("{commands}{}\n{ends}\n{}", talks.trim_end(), stays.trim_end())),
       programs,

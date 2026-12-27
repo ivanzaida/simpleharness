@@ -7,7 +7,9 @@ use simpleharness_core::worktrees::table::Stage;
 use simpleharness_link::worktree::Stand;
 use tokio::time::{sleep, timeout};
 
-use crate::support::files::{junction, nobody_changes};
+use crate::support::files::junction;
+#[cfg(windows)]
+use crate::support::files::nobody_changes;
 use crate::support::repository::{Desk, commit, git, top, write};
 
 /// The folder itself is gone at once, and what was in it a moment later.
@@ -139,10 +141,12 @@ async fn leaves_a_branch_for_its_commits(desk: Desk) {
   let contents = desk.contents(row.id).await;
   assert_eq!((contents.branch, contents.unmerged), (None, 1));
   // As long as it stays, it needs none.
-  let held = fs::File::open(top(&row).join("a.txt")).unwrap();
-  assert!(desk.remove(row.id).await.is_err());
-  assert_eq!(desk.branches(), ["main", "one"]);
-  drop(held);
+  if cfg!(windows) {
+    let held = fs::File::open(top(&row).join("a.txt")).unwrap();
+    assert!(desk.remove(row.id).await.is_err());
+    assert_eq!(desk.branches(), ["main", "one"]);
+    drop(held);
+  }
   assert_eq!(desk.remove(row.id).await.unwrap(), ["one-2"]);
   assert_eq!(desk.branches(), ["main", "one-2"]);
   assert_eq!(git(&desk.project, &["rev-parse", "one-2"]), made);
@@ -347,6 +351,8 @@ async fn worktree_takes_nothing_with_it_that_lies_behind_a_link() {
   assert!(elsewhere.join("precious.txt").exists() && top(&row).join("precious.txt").exists());
 }
 
+/// macOS lets a folder go whoever has something open in it.
+#[cfg(windows)]
 #[tokio::test(flavor = "multi_thread")]
 async fn worktree_that_a_program_holds_stays_whole() {
   let desk = Desk::new().await;

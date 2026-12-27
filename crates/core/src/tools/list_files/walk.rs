@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::answer::Few;
 use super::ignored::Ignored;
-use crate::tools::path::{MOST_LEVELS, Place, Workspace, levels, plain, shortened};
+use crate::tools::path::{MOST_LEVELS, Place, Workspace, is_nothing_there, levels, plain, shortened};
 use crate::tools::tool::Call;
 
 pub struct Start {
@@ -78,9 +78,9 @@ impl Start {
         "`{shown}` belongs to git, and this tool always leaves that out. Run a `git` command instead."
       ));
     }
-    fs::metadata(&self.place.full).map_err(|error| match error.kind() {
-      io::ErrorKind::NotFound => format!("There is no `{shown}`. Check the path; it begins at the workspace."),
-      _ => format!("`{shown}` cannot be read: {error}."),
+    fs::metadata(&self.place.full).map_err(|error| match is_nothing_there(&error) {
+      true => format!("There is no `{shown}`. Check the path; it begins at the workspace."),
+      false => format!("`{shown}` cannot be read: {error}."),
     })
   }
 

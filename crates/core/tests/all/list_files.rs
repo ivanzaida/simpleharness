@@ -1,5 +1,4 @@
 use std::fs::{self, File};
-use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -7,11 +6,13 @@ use serde_json::{Value, json};
 use simpleharness_core::tools::list_files::ListFiles;
 use simpleharness_core::tools::path::plain;
 use simpleharness_core::tools::search::Search;
+#[cfg(windows)]
 use simpleharness_core::tools::write_file::WriteFile;
 
 #[cfg(windows)]
 use crate::paths::raw_junction;
-use crate::support::files::junction;
+use crate::support::files::{junction, native, nobody_lists};
+use crate::support::program::here;
 use crate::support::project::{Project, refused, succeeds};
 #[cfg(windows)]
 use crate::support::share::Share;
@@ -46,7 +47,10 @@ async fn list_files_lists_folders_first() {
   let project = project(&["b.txt", "A.txt", ".env", "Docs/a.md", ".git/config", "src/deep/c.rs"]);
   assert_eq!(list(&project, json!({})).await, "Docs/\nsrc/\n.env\nA.txt\nb.txt\n");
   assert_eq!(list(&project, json!({"path": "src"})).await, "deep/\n");
-  assert_eq!(list(&project, json!({"path": r".\SRC\deep\"})).await, "c.rs\n");
+  assert_eq!(
+    list(&project, json!({"path": here(r".\SRC\deep\", "./SRC/deep/")})).await,
+    "c.rs\n"
+  );
   let full = project.path("Docs");
   assert_eq!(list(&project, json!({"path": full, "pattern": null})).await, "a.md\n");
 
@@ -260,8 +264,10 @@ async fn list_files_and_search_take_no_more_rules_than_a_project_has() {
   }
   let other = plain(&project.folder.path().join("other").canonicalize().unwrap());
   for answer in look(&other).await {
-    let shown = (0..10).filter(|number| answer.contains(&format!(r"{other}\{number}\last.txt")));
-    let shown: Vec<_> = shown.map(|number| format!(r"{other}\{number}\.gitignore")).collect();
+    let shown = (0..10).filter(|number| answer.contains(&native(&format!("{other}/{number}/last.txt"))));
+    let shown: Vec<_> = shown
+      .map(|number| native(&format!("{other}/{number}/.gitignore")))
+      .collect();
     assert_eq!(shown.len(), 4, "{answer}");
     assert!(answer.ends_with(&note(&shown.join("`, `"))), "{answer}");
   }
@@ -425,7 +431,7 @@ async fn list_files_knows_what_is_ignored_in_a_worktree_and_in_a_submodule() {
   write("app/sub/.git", "gitdir: ../../main/.git/worktrees/app");
   assert_eq!(without().await, all[3..]);
   fs::remove_file(project.path("sub/.git")).unwrap();
-  junction(&project.path(r"sub\.git"), &project.folder.path().join(r"main\.git"));
+  junction(&project.path(r"sub\.git"), &project.folder.path().join("main/.git"));
   assert_eq!(without().await, all[3..]);
 }
 
@@ -487,6 +493,8 @@ async fn list_files_says_what_did_not_fit() {
   assert_eq!(narrower.lines().count(), 100, "{narrower}");
 }
 
+/// macOS takes no path of more than 1024 bytes, which ends before so many levels.
+#[cfg(windows)]
 #[tokio::test]
 async fn list_files_and_search_go_as_deep_as_a_path_can_lead() {
   let project = Project::with_tools(vec![Arc::new(ListFiles), Arc::new(Search), Arc::new(WriteFile)]);
@@ -529,19 +537,9 @@ async fn list_files_and_search_go_as_deep_as_a_path_can_lead() {
 #[tokio::test]
 async fn list_files_goes_on_without_a_folder_it_cannot_read() {
   let project = project(&["a.rs", "locked/b.rs"]);
-  let locked = project.path("locked");
-  // S-1-1-0 is "Everyone" in every language of Windows.
-  let icacls = |change: &str, who: &str| {
-    let changed = Command::new("icacls")
-      .arg(&locked)
-      .args([change, who])
-      .output()
-      .unwrap();
-    assert!(changed.status.success(), "{changed:?}");
-  };
-  icacls("/deny", "*S-1-1-0:(RD)");
+  let locked = nobody_lists(&project.path("locked"));
   let files = list(&project, json!({"pattern": "*.rs"})).await;
-  icacls("/remove:d", "*S-1-1-0");
+  drop(locked);
   assert!(files.starts_with("a.rs\n\n[Could not be read: `locked` ("), "{files}");
 }
 

@@ -376,7 +376,7 @@ impl Agents for Real {
 }
 
 fn runs(word: &str) -> Value {
-  json!({"command": format!("Write-Output {word}")})
+  json!({"command": format!("echo {word}")})
 }
 
 #[tokio::test]

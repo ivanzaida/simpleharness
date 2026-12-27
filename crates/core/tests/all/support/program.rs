@@ -17,6 +17,22 @@ pub fn here<'a>(cmd: &'a str, sh: &'a str) -> &'a str {
   if cfg!(windows) { cmd } else { sh }
 }
 
+/// The shell of a command that names none, as it is called in a call, and as the person sees it.
+pub const USUAL_SHELL: &str = if cfg!(windows) { "powershell" } else { "zsh" };
+pub const USUAL_SHELL_SHOWN: &str = if cfg!(windows) { "PowerShell" } else { "zsh" };
+
+/// For [`USUAL_SHELL`], as the next one.
+pub const SLEEPS: &str = if cfg!(windows) { "Start-Sleep 600" } else { "sleep 600" };
+
+pub fn until_there(file: &Path) -> String {
+  let file = file.display();
+  here(
+    &format!("while (!(Test-Path '{file}')) {{ Start-Sleep -Milliseconds 20 }}"),
+    &format!("until [ -e '{file}' ]; do sleep 0.02; done"),
+  )
+  .to_owned()
+}
+
 const BEFORE_SH: &str = r#"#!/bin/sh
 here=${0%/*}
 given=${9%/*}
@@ -47,11 +63,7 @@ pub fn install(folder: &Path, name: &str, does: &str) {
 
 /// Gives what is in a file beside the program.
 pub fn types(file: &str) -> String {
-  here(
-    &format!("type \"%~dp0{file}\"\r\n"),
-    &format!("cat \"$here/{file}\"\n"),
-  )
-  .to_owned()
+  here(&format!("type \"%~dp0{file}\"\r\n"), &format!("cat \"$here/{file}\"\n")).to_owned()
 }
 
 pub fn waits_for(file: &str) -> String {
