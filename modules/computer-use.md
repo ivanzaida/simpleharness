@@ -370,6 +370,16 @@ After the canvas and popup fixes, two off-screen runs took 33 s and 32 s for the
 the table. Both tasks finished in one call each time with no real input. Other builds were active. The table
 spent 17.28 s in `look` on the first run and 6.98 s on the repeat. Neither run met both time targets.
 
+After the missing-frame fix, a run with no concurrent build observed in 143 samples took 26 s for the
+form and 20 s for the table. That saved 25 s and 19 s against the first off-screen run. Both tasks passed
+in one call each, with 17 messages on the form, five control actions on the table and no real input.
+Three other runs overlapped builds and took 28/20 s, 44/68 s and 26/26 s respectively.
+
+| task | seconds | act | look | since | mark | aim | moved | settle | changed | written |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 26 | 19.58 | 3.96 | 0.39 | 0 | 7.17 | 8.86 | 11.79 | 1.90 | 0.00 |
+| 7. Table | 20 | 13.40 | 5.23 | 0.82 | 0 | 3.94 | 3.16 | 8.26 | 3.58 | 0.00 |
+
 With the production reader and a simulated mouse, an unchanged message click reads the controls twice.
 Ctrl+click, a plain click on a control that takes no message, and a drag each take three reads including the
 final comparison. A fixed owned popup clear of the targets also took three reads for a drag or a wheel turn.
