@@ -119,7 +119,8 @@ impl SoFar {
       running.run.steps = running.steps.lines().clone();
       chat.lane.update_script(running.place, &running.run);
     }
-    chat.scripts.retain(|_, r| r.run.end.is_none());
+    // Task updates can arrive after the script that started the program has ended.
+    chat.scripts.retain(|_, r| r.run.end.is_none() || r.has_command);
     chat.lane.settle();
     let lines = chat.lane.lines();
     match self.untold.is_empty() {
@@ -227,12 +228,14 @@ impl Chat {
             place,
             run,
             steps: Lane::default(),
+            has_command: false,
           },
         );
       }
       News::OfScript(run, what) => {
         if let Some(running) = self.scripts.get_mut(run) {
           running.hears(&mut self.lane, number, at, what);
+          self.has_new_command |= running.has_command;
         }
       }
       News::SentBy(script, text) => lane.said(
@@ -388,10 +391,18 @@ impl Chat {
   }
 
   fn runs(&mut self, tasks: &[Task]) {
-    let of = |helper: Option<u32>| -> Vec<&Task> { tasks.iter().filter(|task| task.who.helper == helper).collect() };
-    self.lane.runs(&of(None));
+    let of = |helper, run| -> Vec<&Task> {
+      tasks
+        .iter()
+        .filter(|task| task.who.helper == helper && task.who.script.as_ref().map(|script| script.run) == run)
+        .collect()
+    };
+    self.lane.runs(&of(None, None));
     for (helper, helping) in &mut self.helpers {
-      helping.lane.runs(&of(Some(*helper)));
+      helping.lane.runs(&of(Some(*helper), None));
+    }
+    for (run, running) in &mut self.scripts {
+      running.steps.runs(&of(None, Some(*run)));
     }
   }
 
@@ -413,6 +424,7 @@ struct Running {
   place: usize,
   run: crate::story::Run,
   steps: Lane,
+  has_command: bool,
 }
 
 impl Running {
@@ -425,7 +437,10 @@ impl Running {
         self.steps.breaks_off(true);
       }
       ScriptNews::Step(step) => match event::of_step(step.clone(), vec![]) {
-        News::Called(call) => self.steps.calls(number, at, &call, None),
+        News::Called(call) => {
+          self.has_command |= call.tool == "run_command";
+          self.steps.calls(number, at, &call, None);
+        }
         News::CameBack { id, back } => {
           self.steps.came_back(&id, at, back);
         }

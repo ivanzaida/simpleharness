@@ -114,43 +114,32 @@ impl Permissions {
     let mut fixed = Column::new().width(ALL).flex_shrink(0.0);
     let mut body = Column::new().width(ALL).spacing(Space::Xs);
     let danger = |want: &&Want| want.can_do_harm(self.mode);
-    let runs = self
-      .wants
-      .iter()
-      .filter(danger)
-      .filter(|w| matches!(w, Want::Run(_)))
-      .count();
-    let mut warned = false;
-    let mut harmful = self.wants.iter().filter(danger).collect::<Vec<_>>();
-    harmful.sort_by_key(|want| !matches!(want, Want::Run(_)));
-    for want in harmful {
-      let orange = Shade::Attention;
-      match want {
-        Want::Run(program) => {
-          if !warned {
-            let short = runs == 1 && program.command.chars().count() <= 24;
-            let verb = if short {
-              self.verb(words, want, "approval.run", "approval.new_run")
-            } else {
-              words.t("approval.run")
-            };
-            let name = if short {
-              format!("{} …", from_the_left(&program.command))
-            } else {
-              words.t_count("approval.many", runs).to_string()
-            };
-            fixed = fixed.child(line(
-              &verb,
-              Column::new()
-                .child(label(&name, orange))
-                .child(label(&words.t("approval.any"), orange)),
-            ));
-            warned = true;
-          }
-          if runs > 1 || program.command.chars().count() > 24 {
-            body = body.child(self.detail(words, want, orange));
-          }
+    let orange = Shade::Attention;
+    let mut programs = [Vec::new(), Vec::new()];
+    for want in self.wants.iter().filter(danger) {
+      if let Want::Run(program) = want {
+        let new = self.since.as_ref().is_some_and(|s| s.new.contains(want));
+        let command = &program.command;
+        let name = command.split_once(' ').map_or(command.as_str(), |(name, _)| name);
+        programs[usize::from(!new)].push(name);
+        if name != command {
+          body = body.child(self.detail(words, want, Shade::Text));
         }
+      }
+    }
+    let [new, previous] = programs;
+    if !new.is_empty() || !previous.is_empty() {
+      for (verb, names) in [("approval.new_run", new), ("approval.run", previous)] {
+        if !names.is_empty() {
+          let names = format!("{} …", names.join(", "));
+          fixed = fixed.child(line(&words.t(verb), label(&names, orange)));
+        }
+      }
+      fixed = fixed.child(line("", label(&words.t("approval.any"), orange)));
+    }
+    for want in self.wants.iter().filter(danger) {
+      match want {
+        Want::Run(_) => {}
         Want::Change(_) => fixed = fixed.child(line(&words.t("approval.change"), label(&self.every(words), orange))),
         Want::TellAgent => {
           fixed = fixed.child(line(

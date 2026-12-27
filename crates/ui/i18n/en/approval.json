@@ -56,10 +56,6 @@
   "same": "It wants the same as before. Files with keys, and files that run by themselves, still ask each time.",
   "nothing_else": "It can show messages, ask questions and put text in your message box.",
   "any": "It can do anything that you can",
-  "many": {
-    "one": "One unrestricted program",
-    "other": "{{count}} unrestricted programs"
-  },
   "every": "every file of the project",
   "trusted": {
     "one": "every file of the project and its trusted folder",
@@ -81,8 +77,8 @@
   "state": "only to read the state",
   "branches": "only to list branches",
   "protected": "Files with keys, and files that run by themselves, still ask each time.",
-  "workspace": "In Workspace write it still asks before it changes or runs something.",
-  "reading": "In Read only it still asks before it changes or runs something.",
+  "workspace": "In Workspace write it can make these changes and run these programs without asking again.",
+  "reading": "In Workspace read it asks again before changing files or running programs.",
   "still": "It may still do what you allowed before, except for permissions it no longer requests.",
   "new_run": "New, run",
   "new_tell": "New, tell"

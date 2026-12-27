@@ -144,6 +144,11 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
         only: None,
       }));
     }
+    let last = run.wants.last().unwrap().clone();
+    run.since = Some(Since {
+      new: vec![last, run.wants[0].clone(), run.wants[1].clone()],
+      gone: vec![],
+    });
     ask(&mut screen, Question::ToRun(run));
     let text = screen.text("approval");
     assert!(text.contains("/tidy") && !text.contains(SPOOF), "{text}");
@@ -151,6 +156,13 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
     let warning = screen.text("approval-warning");
     assert!(
       warning.contains("anything") && warning.contains("Autopilot") && warning.contains("trusted folders"),
+      "{warning}"
+    );
+    for n in 0..12 {
+      assert!(warning.contains(&format!("cmd{n}")), "{warning}");
+    }
+    assert!(
+      warning.contains("New, run") && warning.find("cmd11") < warning.find("cmd0"),
       "{warning}"
     );
     let fixed = screen.bounds("approval-warning");
@@ -167,6 +179,7 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
     screen.scroll("approval-body", 50000.);
     screen.settle();
     assert_eq!(fixed, screen.bounds("approval-warning"));
+    assert_eq!(warning, screen.text("approval-warning"));
     screen.click("message-text");
     screen.write("wait");
     screen.key("Enter");
@@ -421,4 +434,103 @@ fn script_empty_settings_name_the_directory() {
     s.is_there("commands") && s.text("commands").contains(".simpleharness")
   });
   assert!(screen.is_there("new-command"));
+}
+
+#[test]
+fn script_approval_says_when_the_mode_will_ask_again() {
+  for (mode, note) in [
+    (Mode::Read, "Workspace read it asks again"),
+    (Mode::Write, "Workspace write it can"),
+  ] {
+    let stage = stage();
+    stage.chat(CSV, |chat| chat.listed.mode = mode);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.resize(720, 480);
+    let mut run = request(None);
+    let program = "a-program-with-a-name-longer-than-24";
+    run.wants = vec![Want::Run(Program {
+      command: program.into(),
+      only: None,
+    })];
+    ask(&mut screen, Question::ToRun(run));
+    assert!(screen.text("approval-warning").contains(program));
+    let body = screen.text("approval-body");
+    assert!(body.contains(note), "{body}");
+    assert_eq!(body.contains("without asking again"), mode == Mode::Write);
+  }
+}
+
+fn open_from_script(stage: &Stage, project: &str) {
+  stage.tells(&simpleharness_link::messages::News::FromScript {
+    chat: CSV,
+    script: script(),
+    what: ForWindow::OpenChat {
+      project: project.into(),
+      text: "another".into(),
+    },
+  });
+}
+
+#[test]
+fn script_open_chat_waits_for_begin_and_uses_the_next_box() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.key("Ctrl+N");
+  screen.settle();
+  let first = screen.desk.known.shown().get_untracked();
+  let held = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
+  screen.click("message-text");
+  screen.write("mine");
+  screen.key("Enter");
+  screen.settle();
+  assert!(first.sending.get_untracked());
+  screen.open(CSV);
+  open_from_script(&stage, scene::NOTES_SITE);
+  screen.settle();
+  drop(held);
+  screen.until("new draft", |s| s.value("message-text") == "another");
+  let new = screen.desk.known.shown().get_untracked();
+  assert!(first.number.get_untracked().is_some() && first.draft.is_empty());
+  assert!(new.number.get_untracked().is_none());
+  assert_eq!(new.project.get_untracked().as_deref(), Some(scene::NOTES_SITE));
+  assert_eq!(
+    stage.asked(|ask| match ask {
+      Ask::Say { message, .. } => Some(message.text.clone()),
+      _ => None,
+    }),
+    ["mine"]
+  );
+}
+
+#[test]
+fn script_open_chat_keeps_an_occupied_box_in_its_own_project() {
+  for text in ["mine", ""] {
+    let stage = stage();
+    let mut screen = Screen::on(&stage);
+    screen.desk.places.go(Place::NewChat {
+      project: Some(FERRY_TIMES.into()),
+    });
+    screen.settle();
+    let first = screen.desk.known.shown().get_untracked();
+    let pictures = crate::message_box::both();
+    crate::message_box::has(&first, text, pictures.clone());
+    screen.open(CSV);
+    open_from_script(&stage, scene::NOTES_SITE);
+    screen.until("separate draft", |s| s.value("message-text") == "another");
+    let new = screen.desk.known.shown().get_untracked();
+    assert_eq!(new.project.get_untracked().as_deref(), Some(scene::NOTES_SITE));
+    assert!(new.draft.pictures.get_untracked().is_empty());
+    assert!(
+      stage
+        .asked(|ask| matches!(ask, Ask::Say { .. }).then_some(()))
+        .is_empty()
+    );
+    screen.key("Ctrl+N");
+    screen.settle();
+    assert!(screen.desk.known.shown().get_untracked() == first);
+    assert_eq!(first.project.get_untracked().as_deref(), Some(FERRY_TIMES));
+    assert_eq!(first.draft.text.get_untracked(), text);
+    assert_eq!(first.draft.pictures.get_untracked()[..], pictures);
+  }
 }

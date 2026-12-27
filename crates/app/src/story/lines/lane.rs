@@ -117,6 +117,11 @@ impl Lane {
   }
 
   pub fn update_script(&mut self, place: usize, run: &crate::story::Run) {
+    if let What::Says(_, Says::Script(before)) = &self.items[place].what
+      && before.as_ref() == run
+    {
+      return;
+    }
     self.items[place].what = What::Says(Key::Entry(run.script.run), Says::Script(Arc::new(run.clone())));
     self.touched.insert(place);
   }
