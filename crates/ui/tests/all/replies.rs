@@ -959,8 +959,8 @@ struct Pipe(tokio::net::windows::named_pipe::NamedPipeServer);
 #[cfg(windows)]
 impl Pipe {
   fn new(name: &str) -> Self {
-    let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new();
-    Self(pipe.create(name).unwrap())
+    let pipe = tokio::net::windows::named_pipe::ServerOptions::new().create(name);
+    Self(pipe.unwrap())
   }
 
   async fn is_opened(&self) -> bool {

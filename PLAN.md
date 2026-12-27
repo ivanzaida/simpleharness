@@ -930,9 +930,12 @@ Parallel comparison, a sandbox for commands.
 
 ## Version 2: the Mac
 
-The first version is for Windows only. This is what is known on 2026-12-25 from reading our code and lurq's; nothing of it was tried on
-a Mac. lurq 0.89 runs on the latest macOS, web pages with it from macOS 14.4, but our crates name Windows everywhere and do not compile there yet. When something new is
-tied to Windows, it gets its line here.
+The first version is for Windows only. Since 2026-12-27 our crates build on a Mac as well and pass their tests there, and the app runs
+with agents that only practise. Not yet tried there: the real agents. lurq 0.89 runs on the latest macOS, web pages with it from macOS
+14.4. When something new is tied to Windows, it gets its line here.
+
+**Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
+in to Claude Code; names of files; Cmd in place of Ctrl, but not yet in the words on the screen.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
 the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
@@ -953,7 +956,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 
 | Feature | Why |
 |---|---|
-| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it |
+| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it, so a small program watches and ends them |
 | Commands of the agents | zsh in place of PowerShell, with a new description for the models |
 | Window and runner | how they find each other, talk, and know that it is the same person |
 | Paths, and changing files safely | approvals rest on where a path really leads, and Windows' locks on open files are missing |
@@ -961,13 +964,12 @@ comparing files; clipboard, files dragged into the window, input of other script
 | Notices, and the address `simpleharness://` | notices need a signed app; lurq takes the address already |
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
-| The browser in the side pane | `lurq_browser` is for Windows only |
+| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge |
 | Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
 | Installing and updating | an app bundle, signed and checked by Apple |
 
-**To be decided then:** what ends the programs if the runner crashes; whether the app stays when its last window closes; which chips and
-versions of macOS. A Mac to build and test on is needed first, and very likely a developer account from the start, for the system
-remembers permissions by an app's signature.
+**To be decided then:** whether the app stays when its last window closes; which chips and
+versions of macOS. Very likely a developer account is needed from the start, for the system remembers permissions by an app's signature.
 
 ## Needed from you
 

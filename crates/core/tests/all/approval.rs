@@ -26,6 +26,8 @@ use tokio::time::timeout;
 
 #[cfg(windows)]
 use crate::paths::raw_junction;
+#[cfg(windows)]
+use crate::support::files::link_to_folder;
 use crate::support::files::{junction, native, whole};
 use crate::support::no_chat;
 use crate::support::program::here;

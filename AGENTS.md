@@ -69,6 +69,8 @@ Everything goes through one script, in a checkout or a worktree alike:
 | `python scripts/dev.py notice <number> [away]` | has Windows show a notice about the chat with this number, or take it away; for that `open` has to have been there once, and both from a terminal of the person |
 | `python scripts/dev.py handbook` | opens the handbook: every shared component, to look at and to try |
 
+On a Mac the command is `python3`, and `notice` and `prove computer` are not there yet.
+
 A task runs `check` and the tests that cover the logic it changed or created, not the whole suite. Run the whole suite
 only when the user asks for it, and say what was not run.
 
@@ -93,6 +95,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - A comment is only for behaviour that is unclear from the code, for an edge case, or for the safety of `unsafe`, and takes a
   line or two. None says what something is, does or is for: a better name does that. This holds for `///`, `//!`, tests and
   scripts as well.
+- It builds on Windows and on a Mac. What one of them does in its own way is in `<module>/windows.rs` and `<module>/mac.rs`, with the
+  same functions, and a test for only one of them says so with `#[cfg(windows)]`. A `check` lints only the system it runs on.
 - `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the
   runner's computer. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.

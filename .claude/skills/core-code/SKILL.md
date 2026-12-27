@@ -5,7 +5,7 @@ description: How to write Rust in simpleharness outside the window - child proce
 
 # Writing simpleharness's core
 
-The core runs programs it does not control, on Windows, and streams what they say to a window. Most of its faults do not
+The core runs programs it does not control, on Windows and on a Mac, and streams what they say to a window. Most of its faults do not
 show in a quick try: a child that outlives the app, a pipe that fills after ten minutes, a CLI that adds an event. Each
 rule here prevents one of those and says why, so that you can judge a case it does not name.
 
@@ -14,8 +14,9 @@ rule here prevents one of those and says why, so that you can judge a case it do
 - The core has no window code and the window has no process, file or network code. The core runs in a program of its own, the
   runner. The window sends it a request and receives news, both defined in `crates/link`, and either can be gone at any
   moment: nothing in the core waits for a window, and nothing is lost because none is there.
-- What only Windows can do stays in `process.rs`, `tools/replacement.rs`, `tools/path.rs`, `tools/log.rs`, `keys/windows.rs`,
-  `clock/windows.rs` and link's `local.rs`, behind functions that do not show it. A runner on Linux would need those again and nothing else.
+- What a system does in its own way stays in the `windows.rs` and `mac.rs` of `process`, `clock`, `keys`, `browser/pipe`,
+  `tools/replacement`, `tools/path`, `tools/commands/shell`, `work/room/system` and link's `local`, behind the same functions in both. A
+  runner on Linux would need those again and nothing else.
 - Every agent, whichever way it runs, gives the same events: text, tool call, tool result, usage, done, error. What is
   particular to Claude Code, Codex or an API ends in that agent's module. If the window or a tool asks "is this Codex?",
   the event is missing something.
@@ -37,7 +38,8 @@ rule here prevents one of those and says why, so that you can judge a case it do
 ## Child processes
 
 - **Kill the whole tree.** `Child::kill` ends one process, and `cargo run` or `npm start` leave theirs running. Put each
-  child in a Job Object that is closed with its handle, so that a crash of the app ends them too.
+  child in a Job Object that is closed with its handle, so that a crash of the app ends them too. A Mac has none: there a small
+  program of ours is told of each child, and ends them once we are gone.
 - **Read both pipes at once.** A child that writes to stderr while we read only stdout stops when the pipe is full.
 - **Give the prompt through stdin**, then close it. A command line on Windows ends at 32,767 characters, and other
   programs can read it.

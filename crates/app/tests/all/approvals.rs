@@ -267,6 +267,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
   for (tool, need, expected) in [
     ("run_command", runs("cargo test"), "Run cargo test"),
     ("run_command", runs_in(usual, FERRY_TIMES, false), "Run ls"),
+    ("run_command", runs_in("zsh", FERRY_TIMES, false), "Run ls"),
     (
       "run_command",
       runs_in(usual, FERRY_TIMES, true),

@@ -211,7 +211,8 @@ impl Agents for Scripted {
   }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(windows)]
+#[cfg(test)]
 mod tests {
   use simpleharness_core::hands::{Largest, Program};
 

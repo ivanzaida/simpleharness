@@ -12,6 +12,8 @@ use simpleharness_core::tools::write_file::WriteFile;
 #[cfg(windows)]
 use crate::paths::raw_junction;
 use crate::support::files::{junction, native, nobody_lists};
+#[cfg(windows)]
+use crate::support::files::{link_to_file, link_to_folder};
 use crate::support::program::here;
 use crate::support::project::{Project, refused, succeeds};
 #[cfg(windows)]
