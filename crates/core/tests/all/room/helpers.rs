@@ -703,7 +703,7 @@ async fn delegate_and_helpers_resolve_private_aliases_and_log_distinct_accounts(
         .collect();
       assert_eq!(names.len(), 3, "{description}");
       assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), 3);
-      assert_eq!(names[2], "[private]");
+      assert_ne!(names[2], "[private]");
       for (name, label, id) in [
         (names[0].as_str(), &names[0], "one"),
         (names[1].as_str(), &names[1], "two"),
@@ -893,7 +893,7 @@ async fn delegate_and_helpers_resolve_private_api_and_account_addresses() {
         .unwrap()
         .iter()
         .filter_map(Value::as_str)
-        .find(|name| name.starts_with("[private "))
+        .find(|name| name.starts_with("API "))
         .unwrap();
       let description = properties["model"]["description"].as_str().unwrap();
       let prefix = format!("{agent} / `");

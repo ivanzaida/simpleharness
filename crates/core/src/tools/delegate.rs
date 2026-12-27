@@ -140,6 +140,7 @@ impl Tool for Delegate {
     let wants_worktree = worktree.unwrap_or_else(|| role_file.as_ref().is_some_and(|role| role.wants_worktree));
     let mut order = Order {
       agent,
+      agent_alias: None,
       account,
       model,
       effort,

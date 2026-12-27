@@ -285,6 +285,7 @@ impl Door {
     Self {
       inner: self.inner.clone(),
       with: Some(By {
+        agent_alias: None,
         name: None,
         account: account.into(),
         model: None,

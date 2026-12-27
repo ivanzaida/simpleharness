@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use simpleharness_link::agent::Model;
 use simpleharness_link::settings::{Account, AgentKind, deepseek};
 use simpleharness_link::told;
-use simpleharness_link::told::Told;
 
 use super::{NotGiven, Order, Seat};
 use crate::agent::ModelDefault;
@@ -37,7 +36,7 @@ impl Seat {
     let choices = match self.models().await {
       Ok(choices) => choices,
       Err(_) if !validate => return Ok(()),
-      Err(why) => return Err(why.into()),
+      Err(why) => return Err(why),
     };
     if let Some(find) = from_list {
       self.model = find(&choices.models).map(|own| own.id.clone());
@@ -48,10 +47,10 @@ impl Seat {
     Ok(())
   }
 
-  pub(super) async fn models(&self) -> Result<Choices, Told> {
+  pub(super) async fn models(&self) -> Result<Choices, NotGiven> {
     let result = self.agent.models().await;
     let Some(list) = &self.listing else {
-      return result.map(Choices::listed).map_err(|error| error.told());
+      return result.map(Choices::listed).map_err(Into::into);
     };
     match result {
       Ok(models) => Ok(
@@ -61,7 +60,7 @@ impl Seat {
       ),
       Err(error) => {
         list.update(None);
-        Err(error.told())
+        Err(error.into())
       }
     }
   }
@@ -294,17 +293,17 @@ pub(crate) fn public(text: &str) -> &str {
 }
 
 // Reserve literal names first, so even a user who names an account like an alias can select it.
-fn label(name: &str, id: &str, reserved: &mut HashSet<String>) -> String {
-  if !private(name) {
+fn label(kind: &str, name: &str, id: &str, reserved: &mut HashSet<String>) -> String {
+  if !private(name) && name != "[private]" {
     return name.to_owned();
   }
   let hash = crate::tools::log::hash(id.as_bytes());
   let short = &hash[..12];
-  let mut alias = format!("[private {short}]");
+  let mut alias = format!("{kind} {short}");
   let mut suffix = 1;
   while !reserved.insert(alias.clone()) {
     suffix += 1;
-    alias = format!("[private {short}-{suffix}]");
+    alias = format!("{kind} {short}-{suffix}");
   }
   alias
 }
@@ -313,8 +312,13 @@ pub(crate) fn named_accounts<'a>(accounts: &'a [Account], agent: &str) -> Vec<(&
   let own = accounts.iter().filter(|account| account.agent.name() == agent);
   let mut reserved = own.clone().map(|account| account.name.to_lowercase()).collect();
   own
-    .map(|account| (account, label(&account.name, &account.id, &mut reserved)))
+    .map(|account| (account, label("Account", &account.name, &account.id, &mut reserved)))
     .collect()
+}
+
+pub(crate) fn agent_name(name: &str, alias: Option<&str>) -> String {
+  // Old notices did not keep the alias.
+  alias.map_or_else(|| label("API", name, name, &mut HashSet::new()), str::to_owned)
 }
 
 pub(super) struct Agents(Vec<(String, String)>);
@@ -326,7 +330,7 @@ impl Agents {
       names
         .into_iter()
         .map(|name| {
-          let shown = label(&name, &name, &mut reserved);
+          let shown = label("API", &name, &name, &mut reserved);
           (name, shown)
         })
         .collect(),
@@ -355,25 +359,21 @@ impl Agents {
       })
   }
 
-  pub(super) fn shown<'a>(&'a self, agent: &'a str) -> &'a str {
-    self
-      .0
-      .iter()
-      .find(|(name, _)| name == agent)
-      .map_or_else(|| public(agent), |(_, shown)| shown)
+  pub(super) fn alias(&self, agent: &str) -> Option<String> {
+    let (_, shown) = self.0.iter().find(|(name, _)| name == agent)?;
+    (shown != agent).then(|| shown.clone())
+  }
+
+  pub(super) fn shown(&self, agent: &str) -> String {
+    agent_name(agent, self.alias(agent).as_deref())
   }
 }
 
-pub(super) fn names(accounts: &[Named], include_single: bool) -> String {
-  if accounts.is_empty() || (accounts.len() == 1 && !include_single) {
-    return String::new();
+pub(super) fn names(accounts: Vec<Named>, include_single: bool) -> Vec<String> {
+  if accounts.len() == 1 && !include_single {
+    return Vec::new();
   }
-  let names = accounts
-    .iter()
-    .map(|own| format!("`{}`", own.name))
-    .collect::<Vec<_>>()
-    .join(", ");
-  format!(" Accounts in order: {names}.")
+  accounts.into_iter().map(|own| own.name).collect()
 }
 
 pub(super) fn describe(agents: &Agents, accounts: impl Fn(&str) -> Vec<Named>) -> String {
@@ -466,13 +466,13 @@ mod tests {
     let api = "https://example.org/";
     let first = Agents::new(vec![api.into()]);
     let literal = first.shown(api);
-    let agents = Agents::new(vec![api.into(), literal.into(), "[2001:db8::1]:8080".into()]);
+    let agents = Agents::new(vec![api.into(), literal.clone(), "[2001:db8::1]:8080".into()]);
     assert_ne!(agents.shown(api), literal);
-    assert_eq!(agents.resolve(literal).unwrap(), literal);
+    assert_eq!(agents.resolve(&literal).unwrap(), literal);
     for actual in [api, "[2001:db8::1]:8080"] {
       let alias = agents.shown(actual);
       assert_ne!(alias, actual);
-      assert_eq!(agents.resolve(alias).unwrap(), actual);
+      assert_eq!(agents.resolve(&alias).unwrap(), actual);
     }
     assert!(private("Review (127.0.0.1:8080)"));
     assert!(private("192.0.2.80"));

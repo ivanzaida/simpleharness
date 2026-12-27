@@ -14,7 +14,7 @@ use super::replacement::open_alone;
 use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
 use crate::hands::Did;
-use crate::helpers::models::{private, public};
+use crate::helpers::models::{agent_name, private, public};
 use crate::question::Who;
 
 pub const KEPT_ANSWER: usize = 2 * 1024;
@@ -66,6 +66,7 @@ pub enum Decided {
 
 #[derive(Clone)]
 pub(crate) struct By {
+  pub agent_alias: Option<String>,
   pub account: String,
   pub name: Option<String>,
   pub model: Option<String>,
@@ -101,8 +102,8 @@ impl Record {
     }
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
-      agent: public(&who.agent).into(),
-      helper_of: who.helper_of.as_deref().map(public).map(str::to_owned),
+      agent: agent_name(&who.agent, about.with.as_ref().and_then(|by| by.agent_alias.as_deref())),
+      helper_of: who.helper_of.as_deref().map(|name| agent_name(name, None)),
       account: about.with.as_ref().and_then(|with| with.name.clone()),
       model: about
         .with

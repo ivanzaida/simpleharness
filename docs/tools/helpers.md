@@ -30,8 +30,9 @@ A new helper uses the first account of its agent unless the call names another. 
 Project files and roles cannot select one. A role's `model` line is still ignored. The same approvals apply to all accounts.
 For example, `{"agent":"Claude Code","account":"Work","task":"Review the parser."}` uses the account called Work.
 Both tools accept the exact settings name or the alias they show for an agent or account whose name contains an address.
-Helper replies and the tool log use the account alias. They hide addresses in model and effort ids while the helper uses the actual ids.
-An unavailable account is refused before work starts. The agent can choose another by name.
+An API named by its address has a stable alias beginning with `API`. The same agent and account names work in discovery, replies, background notices and replay. Use them again to continue a helper.
+The helper uses the actual model and effort ids even when replies and logs hide addresses in them.
+An unavailable account is refused before work starts. The agent hears why, when a known limit resets and which accounts it can choose instead. Connection details stay in the local diagnostic.
 A helper that goes on keeps its account, model and effort, even after the chat is reopened. On an account switch it is told its history.
 If the new account lacks the previous model, name a model that it has. A different model keeps the old effort if it takes it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.
 An API with no model list takes an exact name. Where the model menu lets you type an effort, the helper takes it as typed too.

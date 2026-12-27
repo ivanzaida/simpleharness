@@ -164,6 +164,8 @@ pub fn became(
   });
   let of = OfHelper {
     account_name: None,
+      agent_alias: None,
+      accounts: Vec::new(),
     helper: number,
     name: order.name.to_owned(),
     by: order.by.clone(),

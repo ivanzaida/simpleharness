@@ -225,6 +225,8 @@ impl Open {
     let told = terms.works_for.map(|to| {
       let of = OfHelper {
         account_name: terms.account_name,
+        agent_alias: terms.agent_alias,
+        accounts: Vec::new(),
         helper,
         name,
         by,

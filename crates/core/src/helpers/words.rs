@@ -19,19 +19,56 @@ pub const ASK_THE_USER: &str = "Do not give the task away again by yourself; ask
 pub const ONLY_THE_USER: &str = "Only the user can put that right.";
 
 pub(super) fn reason(told: &Told) -> &str {
+  let sensitive = super::models::private(&told.sentence);
   match told.key.as_str() {
+    "agent.signed_out" if sensitive => "The account is signed out. Ask the user to sign in.",
+    "agent.key_refused" => "The provider refused the account key.",
+    "settings.key_gone" => "The account key is missing or damaged.",
+    "settings.key_not_read" => "The account key could not be read.",
+    "agent.at_limit" if sensitive => "The account is at its limit.",
+    "agent.model_at_limit" => "The model is at its limit on this account.",
+    "agent.out_of_money" => "The account has no money left.",
+    "agent.session_lost" => "The agent no longer has this conversation.",
+    "agent.models_unsaid" => "The account did not list its models.",
+    "program.not_installed" => "The agent is not installed or is missing from PATH.",
+    "program.not_started" => "The agent could not be started.",
+    "codex.too_old" | "claude_code.too_old_for_usage" => "The installed agent is too old. Ask the user to update it.",
+    "account.gone" | "account.gone_take_another" | "helper.no_account" => "The account is no longer available.",
+    "helper.unknown_account" => "There is no account with that name.",
+    "helper.no_model" | "claude_code.no_model" | "codex.no_model" => "The requested model is unavailable on this account.",
+    "helper.no_models" => "The account has no models available.",
+    "helper.no_efforts" | "helper.no_effort" if sensitive => "The requested effort is unavailable for this model.",
+    "codex.no_efforts" => "The model offers no choice of effort.",
+    "chat_api.no_default_model" => "The API has no default model. Choose one.",
+    "chat_api.strange_key" => "The account key contains invalid characters.",
+    "chat_api.too_long" | "chat_api.no_room" => "The conversation is too long for this model.",
+    "chat_api.no_capacity" => "The API did not have enough capacity to finish.",
+    "chat_api.held_back" => "The API held back the answer.",
+    "chat_api.too_many_requests" => "The helper reached the request limit for this message.",
+    "chat_api.not_saved" => "The conversation could not be saved.",
+    "chat_api.cut_off" => "The API cut the answer short.",
+    "chat_api.lost" => "The connection to the chat API was lost.",
     "chat_api.not_reached" | "chat_api.no_connections" => {
       "The chat API could not be reached. Check the account in settings."
     }
     "chat_api.no_stream" | "chat_api.no_stream_because" | "chat_api.not_understood" => {
       "The chat API returned an unexpected response."
     }
-    "chat_api.refused_because" => "The chat API refused the request.",
-    "chat_api.overloaded_because" => "The chat API has a fault or is overloaded. Try again later.",
-    "chat_api.broke_off_because" | "chat_api.unknown_end" => "The chat API stopped before finishing its answer.",
-    _ if super::models::private(&told.sentence) => "The helper failed. Ask the user to check the local diagnostic.",
+    "chat_api.refused" | "chat_api.refused_because" => "The chat API refused the request.",
+    "chat_api.overloaded" | "chat_api.overloaded_because" => "The chat API has a fault or is overloaded. Try again later.",
+    "chat_api.broke_off" | "chat_api.broke_off_because" | "chat_api.unknown_end" => "The chat API stopped before finishing its answer.",
+    _ if sensitive => "The helper failed. Ask the user to check the local diagnostic.",
     _ => &told.sentence,
   }
+}
+
+pub(super) fn reset_time(until: Option<u64>) -> String {
+  until.and_then(local_time).map_or(String::new(), |at| format!(" It can be used again at {at}."))
+}
+
+pub(super) fn accounts(names: &[String]) -> String {
+  if names.is_empty() { return String::new(); }
+  format!(" Accounts in order: {}.", super::listed(names))
 }
 
 pub fn told(of: &OfHelper) -> String {
@@ -40,8 +77,8 @@ pub fn told(of: &OfHelper) -> String {
   match &of.ended {
     Ended::Stopped if of.stopped_by.is_none() => add(ASK_THE_USER),
     Ended::Failed(failure) => {
-      if let Some(what_now) = what_now(failure) {
-        add(&what_now);
+      if matches!(failure.kind, FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused) {
+        add(ONLY_THE_USER);
       }
     }
     Ended::Done | Ended::Interrupted | Ended::Stopped => {}
@@ -77,8 +114,8 @@ pub fn retold(of: &OfHelper) -> String {
   }
 }
 
-pub(super) fn who(by: &simpleharness_link::chat::Begun, account: Option<&str>) -> String {
-  let mut name = format!("`{}`", public(&by.agent));
+pub(super) fn who(by: &simpleharness_link::chat::Begun, alias: Option<&str>, account: Option<&str>) -> String {
+  let mut name = format!("`{}`", super::models::agent_name(&by.agent, alias));
   if let Some(account) = account {
     name += &format!(", account `{account}`");
   }
@@ -96,7 +133,7 @@ fn became(of: &OfHelper) -> String {
     "helper {}, `{}` ({}),",
     of.helper,
     of.name,
-    who(&of.by, of.account_name.as_deref())
+    who(&of.by, of.agent_alias.as_deref(), of.account_name.as_deref())
   );
   let time = long(of.worked.unwrap_or_else(|| of.at.saturating_sub(of.begun)));
   match &of.ended {
@@ -106,8 +143,13 @@ fn became(of: &OfHelper) -> String {
     }
     Ended::Stopped => format!("{who} was stopped by the user after {time}"),
     Ended::Interrupted => format!("{who} was cut off after {time}, for the app has ended"),
-    Ended::Failed(Failure { told, .. }) => {
-      format!("{who} has failed after {time}: {}", reason(told).trim_end_matches('.'))
+    Ended::Failed(failure) => {
+      let mut failed = format!("{who} has failed after {time}: {}", reason(&failure.told));
+      if let FailureKind::AtLimit { until } = failure.kind {
+        failed += &reset_time(until);
+      }
+      failed += &accounts(&of.accounts);
+      failed.trim_end_matches('.').to_owned()
     }
   }
 }
@@ -251,6 +293,8 @@ mod tests {
   fn of(ended: Ended) -> OfHelper {
     OfHelper {
       account_name: None,
+      agent_alias: None,
+      accounts: Vec::new(),
       helper: 3,
       name: "winter".into(),
       by: Begun {
