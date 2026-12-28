@@ -6,6 +6,8 @@ use url::Url;
 
 use crate::turn::Image;
 
+pub const INSIDE: &str = include_str!("pages/inside.js");
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AllowedPage {
   pub number: u64,
@@ -21,7 +23,7 @@ pub enum Does {
   /// If it fails or is given up, no page stays open.
   Show(Url),
   /// At once, the oldest first. A page that the person only has in hand for now (they type, have taken it over or are asked) is
-  /// there with its address and `let_in` alone. One that is theirs alone is left out, and nothing says that there is one.
+  /// there with its address, `let_in` and `by_way_of` alone. One that is theirs alone is left out, and nothing says that there is one.
   List,
   Look {
     of: Option<On>,
@@ -116,6 +118,10 @@ pub struct PageNow {
   /// The person has let agents into a page of theirs, for the site where it is now. Nobody is asked about that site again.
   #[serde(default)]
   pub let_in: bool,
+  /// As in [`AllowedPage::site`]: over which other sites it has come here since it was last told of, in this order. Where the
+  /// person has led it is among them only if it has gone on from there by itself.
+  #[serde(default)]
+  pub by_way_of: Vec<String>,
   /// Only what came up while the page was at the allowed site and was not the person's. The rest is not told later either.
   /// All of that which the window still knows, for each agent hears of it by itself. The newest 50 will do.
   #[serde(default)]
@@ -150,9 +156,21 @@ pub enum Refused {
   Window(Url),
   Download(Url),
   Program(Url),
+  /// As in [`AllowedPage::site`]: to where an agent wanted to take a page of the person, which stays at the site that they have
+  /// let agents into.
+  Site(String),
 }
 
-/// Then nothing was done. Only of [`WhyNot::Closed`] nobody knows that, for it can come in the middle of it.
+/// What only the person can end, and may not know of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PersonHas {
+  AnsweredThePage,
+  LeftThePage,
+}
+
+/// Then nothing was done. Only of [`WhyNot::Closed`], [`WhyNot::OnlyTheirs`] and [`WhyNot::Unclear`] nobody knows that, for they
+/// can come in the middle of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WhyNot {
@@ -161,7 +179,14 @@ pub enum WhyNot {
   Closed,
   OnlyTheirs,
   OnlyTheyClose,
-  Elsewhere(Url),
+  Elsewhere {
+    address: Url,
+    /// As in [`PageNow::by_way_of`].
+    #[serde(default)]
+    by_way_of: Vec<String>,
+  },
+  /// The person came into the page while it was done.
+  Unclear,
   TooLate,
   /// In words for the agent. Those of the page can be among them, so all of it is told as such. Of a page at another site than
   /// the allowed one nothing is in there, not even its address.

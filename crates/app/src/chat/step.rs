@@ -1,5 +1,6 @@
 mod groups;
 mod helper;
+mod in_page;
 pub mod output;
 pub mod thought;
 
@@ -22,6 +23,7 @@ use simpleharness_ui::theme::Space;
 
 pub(crate) use self::groups::keep_open;
 use self::helper::{HelperIsAt, HelperIsAtProps};
+use self::in_page::{InPage, is_beside};
 use self::output::{AnsweredProps, Printing, PrintingProps, forget};
 use crate::chat::picture::small;
 use crate::chat::title::TitleNow;
@@ -77,10 +79,18 @@ fn is_open(fold: Fold, step: &Step, nested: bool) -> bool {
     Fold::AsItBegins if let Opens::Message(message) = &step.opens => {
       matches!(step.state, State::Failed { .. }) || (message.is_question && message.waits.is_some())
     }
-    Fold::AsItBegins => matches!(
-      (step.state, &step.opens),
-      (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_))
-    ),
+    Fold::AsItBegins => match (step.state, &step.opens) {
+      (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_)) => true,
+      (
+        _,
+        Opens::Used {
+          pictures,
+          is_computer: true,
+          ..
+        },
+      ) => !pictures.is_empty(),
+      _ => false,
+    },
   }
 }
 
@@ -118,6 +128,11 @@ impl Component for StepLine {
         let Says::Step(step) = &line.says else { return };
         if let Opens::Pane(pane) = &step.opens {
           desk.side.open(chat.pane_of(&desk.known, helper, pane));
+          return;
+        }
+        if let Some(used) = is_beside(&desk, &chat, helper, step) {
+          desk.pages.bring_to_front(&chat, used.tab);
+          desk.side.open(Pane::Browser);
           return;
         }
         let was_open = is_open(fold.get_untracked(), step, nested);
@@ -189,6 +204,14 @@ impl Component for StepLine {
       .link()
       .is_some_and(|pane| self.link.get(&self.desk.side, &shown_as(pane)));
     let words = Words::of(ctx);
+    let in_page = InPage::of(&self.desk, &chat, helper, said);
+    if let Some(in_page) = in_page {
+      return Column::new()
+        .width(ALL)
+        .overflow_visible()
+        .ref_element(self.element.clone())
+        .child(in_page.step(&id, said, &words, &self.desk.clock, self.on_press.clone()));
+    }
     let did = match said.did.chat() {
       Some(chat) => &said.did.with_chat(self.title.get(&self.desk.known, chat)),
       None => &said.did,
@@ -287,6 +310,7 @@ fn used(chat: &OpenChat, step: &Step, id: &str, is_open: bool) -> Option<Element
     script: code,
     back,
     pictures,
+    ..
   } = &step.opens
   else {
     return None;

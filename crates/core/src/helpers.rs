@@ -27,6 +27,7 @@ use crate::event::{Ended, Event, Failure, FailureKind, Step};
 use crate::process::ProcessError;
 use crate::skills::roles::RoleFile;
 use crate::tasks::now;
+use crate::tools::computer::Access;
 use crate::tools::delegate::NAME;
 use crate::tools::helpers::NAME as LIST;
 use crate::tools::plan_first;
@@ -94,7 +95,13 @@ pub trait Staff: Send + Sync + 'static {
     seat: &'a Seat,
     terms: &'a Terms,
     last_desk: Option<Arc<Desk>>,
+    programs: Option<Access>,
   ) -> BoxFuture<'a, Result<Equipment, Told>>;
+
+  /// For a turn that begins now, and by itself.
+  fn programs(&self) -> Option<Access> {
+    None
+  }
 
   fn grounds(&self) -> Option<&dyn Grounds> {
     None
@@ -208,6 +215,7 @@ enum StoppedBy {
 
 pub(crate) struct Order {
   pub account: Option<String>,
+  pub programs: Option<Access>,
   pub agent: String,
   pub agent_alias: Option<String>,
   pub model: Option<String>,
@@ -679,6 +687,7 @@ impl Helpers {
       let begun = match order {
         Some(order) => {
           let order = Order {
+            programs: self.staff.programs(),
             begins_by_itself: true,
             ..order
           };
@@ -771,7 +780,10 @@ impl Helpers {
         let order = {
           let known = self.known();
           let helper = known.get(&number);
-          helper.map(|helper| helper.goes_on(number, by, text, writer.call, writer.workspace))
+          helper.map(|helper| Order {
+            programs: writer.programs,
+            ..helper.goes_on(number, by, text, writer.call, writer.workspace)
+          })
         };
         let order = order.ok_or("There is no such helper any more.")?;
         self.can_go_on(number, &order)?;
@@ -861,6 +873,7 @@ impl Helpers {
     self: Arc<Self>,
     number: u32,
     with: Option<With>,
+    programs: Option<Access>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
     let refused = |told: Told| Refusal {
@@ -882,6 +895,7 @@ impl Helpers {
         after: helper.turn,
       };
       Order {
+        programs,
         from,
         ..helper.goes_on(number, works_for, String::new(), String::new(), self.desk.folder())
       }
@@ -1331,7 +1345,9 @@ impl Helpers {
       session,
       ..
     } = ready;
-    let equipment = self.staff.equip(&seat, &helper.terms, helper.last_desk.clone());
+    let equipment = self
+      .staff
+      .equip(&seat, &helper.terms, helper.last_desk.clone(), order.programs.clone());
     let equipment = match stop.run_until_cancelled(equipment).await {
       Some(Ok(equipment)) => equipment,
       Some(Err(told)) => return failed(told),
@@ -1838,6 +1854,7 @@ impl Helper {
 
   fn goes_on(&self, number: u32, works_for: Begun, task: String, call: String, workspace: PathBuf) -> Order {
     Order {
+      programs: None,
       account: None,
       agent: self.agent.clone(),
       agent_alias: self.terms.agent_alias.clone(),

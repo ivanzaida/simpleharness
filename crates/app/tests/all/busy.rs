@@ -26,6 +26,8 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       mode: Mode::Write,
       now,
       ended,
+      over_before: 0,
+      still_open: Vec::new(),
       next_planned: None,
       agent_has_planned: false,
       missed: None,

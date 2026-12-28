@@ -17,6 +17,7 @@ use simpleharness_link::messages::Until;
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews};
 use simpleharness_link::told;
+use simpleharness_link::tools::OfProgram;
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 use simpleharness_link::woken::Untold;
 use tokio::sync::{Notify, oneshot, watch};
@@ -435,7 +436,8 @@ impl Shared {
 
   pub fn change<T>(&self, work: impl FnOnce(&mut State) -> T) -> T {
     let mut state = self.state();
-    let (save_at, before) = (state.save_at, (state.now(), state.outcome));
+    let what_is_open = |state: &State| (state.now(), state.outcome, state.ended, state.go_on_after_the_turn());
+    let (save_at, before) = (state.save_at, what_is_open(&state));
     let later = state.later.version();
     let goal = state.goal.shown().map(|goal| goal.state.clone());
     let known = state.unsaved.len();
@@ -453,8 +455,9 @@ impl Shared {
     if now.map(|now| &now.state) != goal.as_ref() {
       self.list.tells(self.chat, Happened::Goal(now.cloned().map(Box::new)));
     }
-    if (state.now(), state.outcome) != before {
-      self.list.set_now(self.chat, state.now(), state.outcome);
+    let after = what_is_open(&state);
+    if after != before {
+      self.list.set_now(self.chat, after);
     }
     if state.later.version() != later {
       self.tell_timetable(&state);
@@ -478,6 +481,15 @@ impl Shared {
         state.withdraw_all_of(Asker::Helper(helped.helper));
       }
       state.append(What::Helped(helped).into());
+    });
+  }
+
+  /// Nothing while somebody goes back, for that takes out all that comes after a message.
+  pub fn append_program(&self, of: OfProgram) {
+    self.change(|state| {
+      if !state.goes_back {
+        state.append(What::Program(of).into());
+      }
     });
   }
 
@@ -1174,6 +1186,18 @@ impl State {
     let asked = asked.filter(|(_, question)| question.asker == Asker::Chats);
     let asked = asked.map(|(number, _)| *number);
     helpers.chain(self.runs.iter().copied()).chain(turn).chain(asked).min()
+  }
+
+  fn go_on_after_the_turn(&self) -> Vec<u64> {
+    let helpers = self.helpers.values().copied();
+    helpers.filter(|begun| *begun < self.ended).collect()
+  }
+
+  pub fn turn_of(&self, helper: Option<u32>) -> Option<u64> {
+    match helper {
+      Some(helper) => self.helpers.get(&helper).copied(),
+      None => self.turn.as_ref().map(|turn| turn.begun),
+    }
   }
 
   pub fn has_helpers(&self) -> bool {

@@ -492,6 +492,49 @@ fn general_says_when_windows_tells_something() {
 }
 
 #[test]
+fn general_lets_agents_use_programs_only_when_switched_on() {
+  let stage = Stage::drawn();
+  let mut screen = page(&stage, Page::General);
+  let is_on = |screen: &mut Screen<'_>| screen.said("programs", "a11y_checked").as_deref() == Some("true");
+  let sent = |stage: &Stage| {
+    stage.asked(|ask| match ask {
+      Ask::Change(Change::Programs(on)) => Some(*on),
+      _ => None,
+    })
+  };
+  assert!(!is_on(&mut screen));
+  assert!(screen.shows("Let agents use programs"));
+  assert!(screen.shows("Programs on this PC"));
+  assert!(screen.shows("They ask before each program, once for each chat. In Autopilot they don’t ask."));
+
+  let held = stage.holds(|ask| matches!(ask, Ask::Change(_)));
+  screen.click("programs");
+  screen.settle();
+  assert!(is_on(&mut screen), "it counts before the runner has answered");
+  assert_eq!(sent(&stage), [true]);
+  held.go();
+  screen.until("the runner has it on", |_| {
+    stage.world(|world| world.settings.general.programs)
+  });
+  screen.settle();
+  assert!(is_on(&mut screen));
+
+  stage.forget_asked();
+  screen.click("programs");
+  screen.until("the runner has it off", |_| {
+    !stage.world(|world| world.settings.general.programs)
+  });
+  screen.settle();
+  assert!(!is_on(&mut screen));
+  assert_eq!(sent(&stage), [false]);
+
+  stage.refuses(|ask| matches!(ask, Ask::Change(Change::Programs(_))), REFUSED);
+  screen.click("programs");
+  screen.awaits(REFUSED);
+  assert!(!is_on(&mut screen));
+}
+
+#[test]
 fn general_takes_back_what_is_refused_and_says_why() {
   let stage = Stage::drawn();
   stage.refuses(|ask| matches!(ask, Ask::Change(_)), REFUSED);

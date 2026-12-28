@@ -10,6 +10,7 @@ use lurq::core::{Effect, Memo};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::server::Server;
+use simpleharness_link::tools::{self, BuiltIn};
 use simpleharness_ui::controls::main;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::page::heading;
@@ -58,7 +59,26 @@ impl Component for ServersPage {
         Some(add.into()),
       ))
       .child(ctx.mount::<ServersCard>(()))
-      .child(built_in_tools(&words))
+      .child(ctx.mount::<BuiltInTools>(()))
+  }
+}
+
+struct BuiltInTools {
+  tools: Memo<Vec<BuiltIn>>,
+}
+
+impl Component for BuiltInTools {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let settings = Desk::of(ctx).known.settings().clone();
+    Self {
+      tools: ctx.memo(move || settings.with(|settings| tools::on(&settings.general).collect())),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    built_in_tools(&Words::of(ctx), &self.tools.get())
   }
 }
 

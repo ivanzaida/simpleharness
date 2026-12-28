@@ -24,6 +24,8 @@ struct Shared {
 
 struct State {
   why: Option<Why>,
+  hidden: bool,
+  interruptions: u64,
   /// `None` while the time does not count.
   until: Option<Instant>,
 }
@@ -38,7 +40,12 @@ impl Stop {
   }
 
   fn at(until: Option<Instant>) -> Self {
-    let state = State { why: None, until };
+    let state = State {
+      why: None,
+      until,
+      hidden: false,
+      interruptions: 0,
+    };
     Self(Arc::new(Shared {
       state: Mutex::new(state),
       stopped: Condvar::new(),
@@ -53,6 +60,22 @@ impl Stop {
 
   pub fn check(&self) -> Result<(), Trouble> {
     self.state().check()
+  }
+
+  pub(super) fn watched(&self, watched: bool) {
+    let mut state = self.state();
+    state.hidden = !watched;
+    if !watched {
+      state.interruptions += 1;
+    }
+  }
+
+  pub(super) fn view(&self) -> View {
+    let state = self.state();
+    View {
+      stop: self.clone(),
+      interruptions: (!state.hidden).then_some(state.interruptions),
+    }
   }
 
   /// Whoever waits in another way does not hear Esc.
@@ -84,6 +107,24 @@ impl Stop {
 
   fn state(&self) -> MutexGuard<'_, State> {
     self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+}
+
+// A control found before the sign went away may be stale even if the sign is back.
+#[derive(Clone)]
+pub(super) struct View {
+  stop: Stop,
+  interruptions: Option<u64>,
+}
+
+impl View {
+  pub(super) fn check(&self) -> Result<(), Trouble> {
+    let mut state = self.stop.state();
+    state.check()?;
+    if state.hidden || Some(state.interruptions) != self.interruptions {
+      return Err(Trouble::Changed);
+    }
+    Ok(())
   }
 }
 

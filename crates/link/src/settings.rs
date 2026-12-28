@@ -91,6 +91,8 @@ pub struct General {
   /// Another account does it while this one cannot.
   pub search_with: Option<String>,
   pub notify: Notify,
+  /// Whether agents may use the programs of the runner's computer.
+  pub programs: bool,
 }
 
 impl Default for General {
@@ -104,6 +106,7 @@ impl Default for General {
       delegation: true,
       search_with: None,
       notify: Notify::default(),
+      programs: false,
     }
   }
 }
@@ -261,6 +264,8 @@ pub enum Change {
   Delegation(bool),
   SearchWith(Option<String>),
   Notify(Notify),
+  /// On counts from the next message on. Off counts at once: what an agent does in a program just then is ended.
+  Programs(bool),
 
   AddAccount(NewAccount),
   RenameAccount {

@@ -109,7 +109,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - It builds on Windows and on a Mac. What one of them does in its own way is in `<module>/windows.rs` and `<module>/mac.rs`, with the
   same functions, and a test for only one of them says so with `#[cfg(windows)]`. A `check` lints only the system it runs on.
 - `crates/link`: what the window and a runner say to each other, and how it travels. Plain data: a path in it is a text of the
-  runner's computer. Skill: `core-code`.
+  runner's computer. `src/pages/inside.js`, by which both look into a page and press there, is in it as well, so that an agent finds the
+  same in both. Skill: `core-code`.
 - `crates/core`: agents, tools, chats, settings; its program is the runner. It knows nothing of the window. Skill: `core-code`.
 - `crates/ui`: every shared component and all that our look changes in lurq's own, on lurq. All that is on the page `Components`
   of the design is defined here. A component takes plain data and says what was pressed; it knows no runner and no screen.

@@ -26,6 +26,10 @@ struct State {
   fronts: Vec<Came>,
   focus: Option<Focus>,
   at: Option<Handle>,
+  covered: Option<(Handle, Instant)>,
+  covered_only: Option<(Point, Handle)>,
+  is_busy_when_asked_next: bool,
+  has_no_animations: bool,
   pointer: Point,
   touched: Option<Instant>,
   touches: Touches,
@@ -93,6 +97,18 @@ impl MadeUpDesk {
   /// Without it, whatever really stands there.
   pub fn covers(&self, window: Handle) {
     self.0.borrow_mut().at = Some(window);
+  }
+
+  pub fn is_covered_for(&self, how_long: Duration, window: Handle) {
+    self.0.borrow_mut().covered = Some((window, Instant::now() + how_long));
+  }
+
+  pub fn covers_only(&self, place: Option<(Point, Handle)>) {
+    self.0.borrow_mut().covered_only = place;
+  }
+
+  pub fn person_is_busy_when_asked_next(&self) {
+    self.0.borrow_mut().is_busy_when_asked_next = true;
   }
 
   pub fn person_touches(&self) {
@@ -172,6 +188,10 @@ impl MadeUpDesk {
     self.0.borrow_mut().when_brought = Some(Rc::new(happens));
   }
 
+  pub fn turns_the_animations_off(&self) {
+    self.0.borrow_mut().has_no_animations = true;
+  }
+
   pub fn sent(&self) -> Vec<Vec<Event>> {
     self.0.borrow().sent.clone()
   }
@@ -240,7 +260,14 @@ impl Desk for MadeUpDesk {
   fn window_at(&self, point: Point) -> Option<Handle> {
     // SAFETY: it only asks which window is there.
     let real = unsafe { WindowFromPoint(POINT { x: point.x, y: point.y }) };
-    self.0.borrow().at.or((!real.is_invalid()).then(|| real.into()))
+    let state = self.0.borrow();
+    let covered = state.covered.filter(|(_, until)| Instant::now() < *until);
+    let covered_only = state.covered_only.filter(|(place, _)| *place == point);
+    let made_up = covered
+      .map(|(window, _)| window)
+      .or(covered_only.map(|(_, window)| window));
+    let made_up = made_up.or(state.at);
+    made_up.or((!real.is_invalid()).then(|| real.into()))
   }
 
   fn pointer(&self) -> Option<Point> {
@@ -248,6 +275,9 @@ impl Desk for MadeUpDesk {
   }
 
   fn idle(&mut self) -> Result<Duration, Trouble> {
+    if mem::take(&mut self.0.borrow_mut().is_busy_when_asked_next) {
+      return Ok(Duration::ZERO);
+    }
     let state = self.0.borrow();
     let idle = |touched| state.now().saturating_duration_since(touched);
     Ok(state.touched.map_or(LONG, idle))
@@ -277,6 +307,10 @@ impl Desk for MadeUpDesk {
       meanwhile();
     }
     is_held
+  }
+
+  fn has_no_animations(&self) -> bool {
+    self.0.borrow().has_no_animations
   }
 
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {

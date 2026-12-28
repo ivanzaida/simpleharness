@@ -107,8 +107,17 @@ const linesOf = (win) => {
   }
 };
 const named = (win, name, act) => {
-  const lines = linesOf(win).map((line) => line.match(/^ *(\d+) [a-z ]+ "([^"]*)"/));
-  let why = new Error(`There is no "${name}" in the window.`);
+  const before = linesOf(win);
+  const lines = before.map((line) => line.match(/^ *(\d+) [a-z ]+ "([^"]*)"/));
+  const why = new Error(`There is no "${name}" in the window.`);
+  try {
+    return tryNamed(lines, name, act, why);
+  } catch (error) {
+    show('Looking for "' + name + '" in:\n' + before.join("\n"));
+    throw error;
+  }
+};
+const tryNamed = (lines, name, act, why) => {
   for (const line of lines.filter((line) => line?.[2] === name)) {
     try {
       return act(Number(line[1]));

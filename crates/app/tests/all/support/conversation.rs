@@ -14,6 +14,7 @@ use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
 use simpleharness_link::question::{Choice, Picked, Who};
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::tools::{Became as ProgramBecame, OfProgram};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step, ToolAnswer, ToolCall};
 use simpleharness_link::visible::seen;
 use simpleharness_link::woken::Untold;
@@ -60,9 +61,9 @@ pub(super) const MOST_WAIT: usize = 50;
 
 #[derive(Clone, Default)]
 struct Open {
-  turn: bool,
+  turn: Option<u64>,
   makes_worktree: bool,
-  helpers: BTreeSet<u32>,
+  helpers: BTreeMap<u32, u64>,
   in_background: BTreeSet<u32>,
   questions: BTreeSet<u64>,
 }
@@ -70,13 +71,13 @@ struct Open {
 impl Open {
   fn take(&mut self, number: u64, what: &What) {
     match what {
-      What::Begun(_) | What::Compacts { .. } => self.turn = true,
-      What::Ended(_) | What::Compacted(_) => self.turn = false,
+      What::Begun(_) | What::Compacts { .. } => self.turn = Some(number),
+      What::Ended(_) | What::Compacted(_) => self.turn = None,
       What::Asked { .. } => _ = self.questions.insert(number),
       What::Answered { question, .. } | What::Withdrawn { question } => _ = self.questions.remove(question),
       What::Helped(Helped { helper, what }) => match what {
         HelperNews::Begun { terms, .. } => {
-          self.helpers.insert(*helper);
+          self.helpers.insert(*helper, number);
           if terms.in_background {
             self.in_background.insert(*helper);
           }
@@ -90,14 +91,14 @@ impl Open {
       },
       What::Woken(_) | What::WokenMeanwhile(_) | What::Checked(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
-      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } => {}
+      What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } | What::Program(_) => {}
     }
   }
 
   fn now(&self) -> Now {
     if !self.questions.is_empty() {
       Now::Waiting
-    } else if self.turn || self.makes_worktree || !self.helpers.is_empty() {
+    } else if self.turn.is_some() || self.makes_worktree || !self.helpers.is_empty() {
       Now::Working
     } else {
       Now::Idle
@@ -118,6 +119,8 @@ impl Conversation {
         mode: Mode::Write,
         now: Now::Idle,
         ended: None,
+        over_before: 0,
+        still_open: Vec::new(),
         next_planned: None,
         agent_has_planned: false,
         missed: None,
@@ -198,6 +201,11 @@ impl Conversation {
     self.open.take(number, &what);
     self.listed.now = self.open.now();
     self.listed.changed = self.at;
+    if matches!(what, What::Ended(_) | What::Compacted(_)) {
+      self.listed.over_before = number;
+    }
+    let helpers = self.open.helpers.values().copied();
+    self.listed.still_open = helpers.filter(|begun| *begun < self.listed.over_before).collect();
     // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
     let entry = Entry {
       thinking_since: None,
@@ -339,6 +347,15 @@ impl Conversation {
     self.gives(id, gives);
   }
 
+  pub fn program(&mut self, call: &str, name: &str, became: ProgramBecame) {
+    self.add(What::Program(OfProgram {
+      call: call.to_owned(),
+      helper: self.helper,
+      name: name.to_owned(),
+      became,
+    }));
+  }
+
   pub fn edits(&mut self, call: &str, edited: Edited) {
     // The real runner compares a file with how it was before the chat. Here the lines of its changes are added up, which is
     // wrong for a line that changes twice: a test of that writes `files` itself.
@@ -361,6 +378,11 @@ impl Conversation {
 
   pub fn asks(&mut self, who: Who, question: Question) -> u64 {
     self.add(What::Asked { who, question })
+  }
+
+  pub fn turn_of(&self, who: &Who) -> Option<u64> {
+    let helper = who.helper.and_then(|helper| self.open.helpers.get(&helper));
+    helper.copied().or(self.open.turn)
   }
 
   pub fn open_questions(&self) -> Vec<u64> {
@@ -400,7 +422,7 @@ impl Conversation {
     let is_done = how == Ended::Done;
     self.add(What::Ended(how));
     let is_stopped = self.listed.ended == Some(Outcome::Stopped);
-    for helper in self.open.helpers.clone() {
+    for (helper, _) in self.open.helpers.clone() {
       match self.open.in_background.contains(&helper) {
         _ if is_stopped => {}
         true => continue,
@@ -416,7 +438,7 @@ impl Conversation {
   }
 
   fn works(&self) -> Option<&Begun> {
-    let begun = self.entries.iter().rev().filter(|_| self.open.turn);
+    let begun = self.entries.iter().rev().filter(|_| self.open.turn.is_some());
     let mut begun = begun.filter_map(|entry| match &entry.what {
       What::Begun(by) | What::Compacts { by, .. } => Some(by),
       _ => None,
@@ -524,7 +546,7 @@ impl Conversation {
   }
 
   pub fn is_helping(&self, helper: u32) -> bool {
-    self.open.helpers.contains(&helper)
+    self.open.helpers.contains_key(&helper)
   }
 
   pub(super) fn asks_for_helper(&self, helper: u32) -> bool {
@@ -746,7 +768,7 @@ impl Conversation {
   }
 
   pub(super) fn stops_helper(&mut self, helper: u32, now: u64) {
-    if self.open.helpers.contains(&helper) {
+    if self.open.helpers.contains_key(&helper) {
       self.at = now;
       self.withdraw(|who| who.helper == Some(helper));
       self.stop_tasks(|task| !task.background && task.who.helper == Some(helper));
@@ -841,10 +863,10 @@ impl Conversation {
     self.at = now;
     let (was_working, changed) = (self.is_working(), self.listed.changed);
     self.withdraw(|_| true);
-    for helper in self.open.helpers.clone() {
+    for (helper, _) in self.open.helpers.clone() {
       self.helps(helper, HelperNews::Ended(Ended::Interrupted));
     }
-    if self.open.turn {
+    if self.open.turn.is_some() {
       self.add(What::Ended(Ended::Interrupted));
     }
     if was_working {

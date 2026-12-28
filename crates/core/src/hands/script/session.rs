@@ -3,6 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use simpleharness_link::on_screen;
+
 use super::answer::{Failure, Shown, Taken, title};
 use super::heard::Heard;
 use super::known::{Framed, Kept, Known, Last};
@@ -156,6 +158,7 @@ impl Session {
   }
 
   pub fn look(&mut self) -> Result<&mut dyn Look, Trouble> {
+    self.call.waits_to_be_seen()?;
     self.call.stop.check()?;
     let held = self.marks_to_go_by();
     let look = match &mut self.kept.look {
@@ -219,7 +222,15 @@ impl Session {
 
   pub fn open(&mut self, at: Option<u32>, name: &str) -> Result<usize, Trouble> {
     let app = self.look()?.app(name)?;
-    let app = self.call.app(app)?;
+    let known = self.apps.iter().position(|used| *used.app == app);
+    let app = match known {
+      Some(at) => self.apps[at].app.clone(),
+      None => {
+        // Asking gives the mouse to another chat. Restore the pointer and join the Esc listener first.
+        self.let_go();
+        self.call.app(app)?
+      }
+    };
     let mut windows = self.look()?.windows(&app)?;
     if windows.is_empty() {
       if self.kept.starts_since(&app).is_none() {
@@ -233,7 +244,7 @@ impl Session {
       windows = self.first_windows(&app)?;
     }
     self.kept.has_shown_a_window(&app);
-    if let Some(at) = self.apps.iter().position(|used| *used.app == *app) {
+    if let Some(at) = known {
       return Ok(at);
     }
     self.apps.push(Used {
@@ -253,7 +264,7 @@ impl Session {
           Ok(()) | Err(Trouble::Closed) => {}
           Err(other) => return Err(other),
         }
-        let windows = look.windows(app)?;
+        let windows = self.look()?.windows(app)?;
         if !windows.is_empty() {
           return Ok(windows);
         }
@@ -305,13 +316,22 @@ impl Session {
         Some(title) => format!("{name} has no window with {title:?} in its title."),
       }));
     };
-    self.windows[at].is_used = true;
+    self.uses(at);
     Ok(at)
+  }
+
+  fn uses(&mut self, at: usize) {
+    let opened = &mut self.windows[at];
+    opened.is_used = true;
+    self.call.does(&on_screen::Act::Uses {
+      window: opened.window.handle.0 as i64,
+      app: opened.window.app.name.clone(),
+    });
   }
 
   pub fn does(&mut self, at: Option<u32>, window: usize, step: Step) -> Result<Gave, Trouble> {
     self.call.stop.check()?;
-    self.windows[window].is_used = true;
+    self.uses(window);
     match step {
       Step::Look { inside, picture } => self.looks(at, window, inside, picture),
       Step::WaitFor { what, limit } => self.waits(at, window, &what, limit),
@@ -338,8 +358,7 @@ impl Session {
   fn now(&mut self, of: usize) -> Result<Window, Trouble> {
     let handle = self.windows[of].window.handle;
     let app = self.apps[self.windows[of].app].app.clone();
-    let mut windows = self.look()?.windows(&app)?.into_iter();
-    let window = windows.find(|window| window.handle == handle).ok_or(Trouble::Closed)?;
+    let window = self.look()?.window(&app, handle)?.ok_or(Trouble::Closed)?;
     self.windows[of].window = window.clone();
     Ok(window)
   }

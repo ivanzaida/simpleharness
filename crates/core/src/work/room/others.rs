@@ -268,7 +268,7 @@ impl OfRoom {
         text: text.into(),
         may_do_more,
       };
-      let yes = asks.allow_and_more(need).await?;
+      let yes = asks.permission(need).await.map_err(|no| no.to_string())?;
       let (now, _) = more().await?;
       if now.is_some() && now != may_do_more {
         // The yes was not about a chat that may do so much.

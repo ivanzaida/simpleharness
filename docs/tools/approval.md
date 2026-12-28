@@ -20,6 +20,8 @@ The mode of the chat decides, for every agent and for the helpers it starts.
 | `web_search`, `web_fetch` | asks | asks | runs |
 | `browser` at an address of this computer | asks | runs | runs |
 | `browser` at any other address | asks | asks | runs |
+| [`computer`](computer.md#when-you-are-asked): each program once in a chat, and once your mouse and keyboard | asks | asks | runs |
+| `computer` in a terminal, a password manager, Windows' own questions about security, or simpleharness itself | refused | refused | refused |
 | planning a message with [`schedule`](later.md) | asks | asks | runs |
 | tools of your MCP servers, `list_mcp_resources`, `read_mcp_resource` | asks | asks | runs |
 | reading a file that is [likely to hold keys](#files-that-are-likely-to-hold-keys), such as `.env` or `id_ed25519` | asks | asks | runs |
@@ -36,7 +38,8 @@ asks in "Workspace write".
 
 - A call asks if one part of it asks, and then you see all of it: each file before and after, the command, or what is typed into
   one and whether its input is closed after that. A program that reads to the end, such as `sort`, begins only then.
-- `browser` asks in the middle of its script, once that comes to the address, and you see both. The script waits for your answer.
+- `browser` asks in the middle of its script, once that comes to the address, and you see both. The script waits for your answer. So does
+  `computer` when its script comes to a program.
 - What is too large to be shown is left out, and the question says so. Of a file you then see how large it is before and after,
   but not what is changed. One question shows up to 16 MB.
 - What nobody could see is written out as its number: `\u{202E}` for the character that turns the direction of the writing, and
@@ -141,6 +144,8 @@ beside it has what else fits, for the rest of the chat and for helpers too. Once
 | this site | every page of the same host and port, for `web_fetch` and `browser` | a web page |
 | trust this folder | everything in it, as if it were a part of the project | files outside the workspace |
 
+- For a program that `computer` uses, and for your mouse and keyboard, there is no offer: "Allow" itself holds for the rest of the chat, until
+  somebody goes back in it to before that.
 - Each offer is enough for the whole call, or it is not there. Only "trust this folder" is offered in any case. In "Workspace read" a
   change in that folder then still asks, like one in the project.
 - All commands at once cannot be allowed, and neither can typing into one: that is what Autopilot is for. Each message that an agent
@@ -224,8 +229,8 @@ Each record of a call says in `decided` who let it run:
 | `"person"` | you, when you were asked about this call |
 | `"refused"` | you said no, or nobody was there to answer |
 
-Each site that `browser` opens and each file that it gives to a page has a record of its own, with the site or the path in `needed`, beside
-the one of the whole call.
+Each site that `browser` opens, each file that it gives to a page and each program that `computer` uses has a record of its own, with the
+site or the path in `needed`, beside the one of the whole call.
 
 `decided` is missing where the tool itself refused the call, where the call had become another one while you were asked, and in older
 records.

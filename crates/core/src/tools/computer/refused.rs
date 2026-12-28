@@ -2,6 +2,8 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use simpleharness_link::approval::FarReaching;
+
 use super::version;
 use crate::hands::{App, Program};
 use crate::tools::path::plain;
@@ -70,6 +72,29 @@ enum Kind {
   WindowsAsks,
 }
 
+/// Those in which a yes means more than a person may think of.
+const FAR_REACHING: [(FarReaching, &str); 4] = [
+  (
+    FarReaching::Browser,
+    "arc brave chrome chromium comet dia edge firefox floorp googlechrome iexplore librewolf microsoftedge mozillafirefox \
+     msedge opera opera_gx palemoon thorium tor vivaldi waterfox zen",
+  ),
+  (
+    FarReaching::Editor,
+    "atom clion clion64 code code-insiders cursor datagrip datagrip64 devenv eclipse emacs fleet goland goland64 idea \
+     idea64 kate kiro lapce neovide notepad++ nvim-qt phpstorm phpstorm64 positron pycharm pycharm64 rider rider64 rstudio \
+     runemacs rustrover rustrover64 studio64 sublime_text trae visualstudiocode vscodium webstorm webstorm64 windsurf zed",
+  ),
+  (
+    FarReaching::Explorer,
+    "directoryopus dopus doublecmd explorer files filesapp freecommander onecommander totalcmd totalcmd64 xyplorer",
+  ),
+  (
+    FarReaching::Settings,
+    "control gpedit immersivecontrolpanel mmc msconfig regedit regedt32 systemsettings taskmgr",
+  ),
+];
+
 /// Why nobody may use this app, whatever the person has allowed. The disk is asked for the program, so it may block.
 pub fn always_refused(app: &App) -> Option<String> {
   let name = &app.name;
@@ -89,6 +114,15 @@ pub fn always_refused(app: &App) -> Option<String> {
       "In {name} Windows asks about rights, accounts or safety, and only the user may answer. Ask them to do it."
     ),
   })
+}
+
+/// The disk is asked for the program, so it may block.
+pub fn far_reaching(app: &App) -> Option<FarReaching> {
+  let names = match &app.program {
+    Program::AppId(id) => names_in(&id.to_lowercase()).collect(),
+    Program::File(path) => names_of(Path::new(path), &real(Path::new(path))),
+  };
+  find(&FAR_REACHING, |known| names.iter().any(|name| name == known))
 }
 
 fn kind(app: &App) -> Option<Kind> {
@@ -111,16 +145,18 @@ fn kind(app: &App) -> Option<Kind> {
   if env::current_exe().is_ok_and(|own| is_one(&self::real(&own), &real)) {
     return Some(Kind::Ourselves);
   }
-  let files = [path, &real].into_iter().filter_map(Path::file_name);
-  let names = files.map(|name| name.to_string_lossy().into_owned());
-  let names: Vec<_> = names
-    .chain(version::fields(&real, &NAMES_IN_A_FILE))
-    .map(|name| bare(&name))
-    .collect();
+  let names = names_of(path, &real);
   find(&FILES, |known| names.iter().any(|name| name == known))
 }
 
-fn find(all: &[(Kind, &str)], is_it: impl Fn(&str) -> bool) -> Option<Kind> {
+fn names_of(path: &Path, real: &Path) -> Vec<String> {
+  let files = [path, real].into_iter().filter_map(Path::file_name);
+  let names = files.map(|name| name.to_string_lossy().into_owned());
+  let names = names.chain(version::fields(real, &NAMES_IN_A_FILE));
+  names.map(|name| bare(&name)).collect()
+}
+
+fn find<K: Copy>(all: &[(K, &str)], is_it: impl Fn(&str) -> bool) -> Option<K> {
   let mut all = all.iter();
   all
     .find(|(_, known)| known.split_whitespace().any(&is_it))

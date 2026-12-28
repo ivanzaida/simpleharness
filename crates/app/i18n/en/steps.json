@@ -229,6 +229,9 @@
   },
   "result": {
     "denied": "denied",
+    "denied_input": "mouse and keyboard denied",
+    "denied_program": "{{name}} denied",
+    "forbidden_program": "{{name}} not allowed for agents",
     "exit_code": "exit code {{code}}",
     "failed": "failed",
     "failed_unread": "failed before it read this",
@@ -262,6 +265,7 @@
       "other": "{{count}} passed"
     },
     "in_worktree": "in a worktree",
+    "not_allowed_for_agents": "not allowed for agents",
     "only_reads": "only reads",
     "waits_for_place": "starts when another is done"
   },
@@ -356,18 +360,32 @@
     "did": "Used {{tool}}",
     "helper": "{{helper}} is using {{tool}}"
   },
+  "wait_for_page": {
+    "wants": "Wait for {{page}}",
+    "does": "Waiting for {{page}}",
+    "did": "Waited for {{page}}",
+    "helper": "{{helper}} is waiting for {{page}}"
+  },
+  "wait_in_browser": {
+    "wants": "Wait {{where}}",
+    "does": "Waiting {{where}}",
+    "did": "Waited {{where}}",
+    "helper": "{{helper}} is waiting {{where}}"
+  },
   "what": {
     "all_servers": "all servers",
     "browser": "the browser",
     "chat": "another chat",
     "command": "a command",
     "file": "a file",
+    "for_you_in_browser": "for you in the browser",
     "helper": "a helper",
     "page": "a page",
     "pattern": "something",
     "resource": "a resource",
     "task": "a task",
-    "task_number": "task {{number}}"
+    "task_number": "task {{number}}",
+    "the_page": "the page"
   },
   "write_file": {
     "wants": "Write {{file}}",
