@@ -398,7 +398,6 @@ impl Chat {
     }
   }
 
-  /// `by` is who goes on with it, if the person has said so.
   pub async fn change_goal(&self, does: OfGoal, by: Option<Begun>) -> Result<(), ChatError> {
     let runs = match &does {
       OfGoal::CheckWith(Check::Command(command)) => self.how_it_ran(command).await?,
@@ -453,7 +452,6 @@ impl Chat {
     });
   }
 
-  /// What was said and done since the goal began.
   pub async fn told_to_a_judge(&self) -> Result<String, ChatError> {
     self.shared.all_saved().await;
     let begun = self.shared.state().goal.kept.as_ref().map_or(0, |kept| kept.begun);

@@ -312,12 +312,10 @@ pub enum Ask {
     chat: ChatId,
     task: u32,
   },
-  /// Refused if the chat has no goal.
   Goal {
     chat: ChatId,
     does: OfGoal,
   },
-  /// Those that agents have run in this chat and not in the background, the last one first.
   CommandsThatRan(ChatId),
   /// Answered only when there is a next piece.
   Output {

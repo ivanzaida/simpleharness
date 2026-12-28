@@ -13,8 +13,7 @@ use crate::tools::path::plain;
 use crate::tools::text::arguments;
 use crate::tools::tool::{Act, Answer, Call, Plan, Tool};
 
-/// For the app itself, to check a goal. It has the name of the tool of the agents: what the person has allowed of that holds here
-/// as well.
+/// It has the name of the tool of the agents: what the person has allowed of that holds here as well.
 pub struct RunCheck {
   tasks: Tasks,
   shells: Shells,

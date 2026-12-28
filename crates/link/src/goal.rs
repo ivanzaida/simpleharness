@@ -56,14 +56,12 @@ impl State {
 pub enum Why {
   NoProgress,
   AtLimit {
-    /// The id.
     account: String,
     /// In milliseconds since 1970.
     until: Option<u64>,
   },
   /// The person wants to see a plan first and has not said yes to one, so nobody can do more than read.
   WantsPlan,
-  /// The runner ended while it was at work.
   Interrupted,
   CannotCheck(Told),
   Failed(Told),
@@ -74,7 +72,6 @@ pub struct Checked {
   pub condition: String,
   pub by: By,
   pub holds: bool,
-  /// What the command has printed, or why the model thinks so.
   pub said: String,
   /// In milliseconds.
   pub took: u64,
@@ -88,7 +85,6 @@ pub enum By {
     code: i32,
   },
   Model {
-    /// As the person knows it.
     name: String,
     /// All that went there and came back. 0 if the agent does not say it.
     tokens: u64,
@@ -101,7 +97,6 @@ pub enum OfGoal {
   /// A turn that goes on comes to its end.
   Pause,
   GoOn(With),
-  /// It is gone, also one that is reached.
   End,
   /// Counts at once, also while it is being checked in another way.
   CheckWith(Check),

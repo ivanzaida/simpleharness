@@ -19,7 +19,6 @@ pub enum Happened {
     account: String,
   },
   Entry(Arc<Entry>),
-  /// How it stands has changed. `None` if there is none any more.
   Goal(Option<Box<Goal>>),
   /// Comes after the entries that have brought it about.
   Now(Now),

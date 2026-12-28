@@ -275,7 +275,6 @@ fn goal_line_says_that_an_agent_needs_the_person() {
   assert!(shown(&screen).goal.get_untracked().is_some());
 }
 
-/// As in the frame `Goal at Work`.
 #[test]
 fn goal_stands_in_the_chat_with_a_line_for_each_check() {
   let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);

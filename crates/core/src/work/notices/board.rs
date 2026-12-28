@@ -39,7 +39,6 @@ pub enum Subject {
   },
   GoalReached {
     condition: String,
-    /// The model that has judged it.
     judge: Option<String>,
   },
   GoalStandsStill {
