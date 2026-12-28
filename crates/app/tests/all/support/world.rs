@@ -5,9 +5,7 @@ use simpleharness::known::{Seen, SignInTo};
 use simpleharness_link::agent::{AccountUsage, Limit, Model, Quota, Said as SaidOfUsage, Standing, Unsaid};
 use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{
-  Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage,
-};
+use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said, Suggestion, SuggestionStage};
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::mail::HeldFile;

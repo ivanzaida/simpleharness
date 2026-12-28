@@ -15,7 +15,10 @@ const WORDS: &str = "Commit this and push";
 const REPLY: u64 = 7;
 
 fn is(stage: &Stage, chat: ChatId, is: Is) {
-  let suggestion = Suggestion { reply: REPLY, stage: is };
+  let suggestion = Suggestion {
+    reply: REPLY,
+    stage: is,
+  };
   stage.chat(chat, |chat| chat.suggestion = Some(suggestion));
 }
 
@@ -27,7 +30,9 @@ fn asked(stage: &Stage) -> Vec<(ChatId, u64)> {
 }
 
 fn stopped(stage: &Stage) -> usize {
-  stage.asked(|ask| matches!(ask, Ask::StopSuggesting(_)).then_some(())).len()
+  stage
+    .asked(|ask| matches!(ask, Ask::StopSuggesting(_)).then_some(()))
+    .len()
 }
 
 fn passes(stage: &Stage, screen: &mut Screen, half_seconds: u32) {

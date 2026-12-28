@@ -73,7 +73,9 @@ impl Asking {
   }
 
   async fn gets(&self) -> Option<Stage> {
-    in_time(self.asks().await.expect("nothing is against it")).await.unwrap();
+    in_time(self.asks().await.expect("nothing is against it"))
+      .await
+      .unwrap();
     self.stage()
   }
 }
@@ -166,7 +168,13 @@ async fn suggestion_is_there_again_after_a_restart_and_goes_with_the_next_messag
   asking.say("And now?").await;
   asking.gets().await;
   let (id, kept) = (asking.chat.id(), asking.chat.suggestion());
-  let copy = runner.chats.begin_from(id, Until::ThroughReply(asking.reply())).await.unwrap().chat.id;
+  let copy = runner
+    .chats
+    .begin_from(id, Until::ThroughReply(asking.reply()))
+    .await
+    .unwrap()
+    .chat
+    .id;
   assert_eq!(runner.chats.chat(copy).await.unwrap().suggestion(), None);
   drop(asking);
 
@@ -245,7 +253,7 @@ async fn suggestion_ends_if_a_tool_is_called_or_the_agent_fails() {
   }
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn suggestion_that_takes_too_long_is_none() {
   let runner = Runner::new().await;
   let mut asking = Asking::new(&runner, [replies(900), replies(900), hangs(vec![text(WORDS)])]).await;
@@ -294,9 +302,18 @@ async fn suggestion_without_a_cache_gets_only_the_end_of_the_chat() {
   assert_eq!(request.session, None);
   assert!(request.leaves_no_trace);
   let prompt = &request.prompt;
-  assert!(prompt.contains("[User]\nAnd now?\n\n[Codex]\nThe last words."), "{prompt}");
-  assert!(prompt.contains("comes from the end of the chat and not from the user"), "{prompt}");
-  assert!(prompt.contains(ASKS) && !prompt.contains("The first words."), "{prompt}");
+  assert!(
+    prompt.contains("[User]\nAnd now?\n\n[Codex]\nThe last words."),
+    "{prompt}"
+  );
+  assert!(
+    prompt.contains("comes from the end of the chat and not from the user"),
+    "{prompt}"
+  );
+  assert!(
+    prompt.contains(ASKS) && !prompt.contains("The first words."),
+    "{prompt}"
+  );
   assert!(prompt.len() < 20_000, "{}", prompt.len());
   asking.say("Go on.").await;
   assert_eq!(asking.stage(), Some(Stage::Wanted), "it told of no cache before");
@@ -316,11 +333,18 @@ async fn suggestion_is_none_after_a_turn_that_failed_and_goes_if_the_chat_change
   asking.say("Fix it.").await;
   asking.say("And now?").await;
   asking.gets().await;
-  let run = asking.chat.begins_run("tally".into(), Whose::Person, "tally.js".into(), "/tally".into());
+  let run = asking
+    .chat
+    .begins_run("tally".into(), Whose::Person, "tally.js".into(), "/tally".into());
   run.unwrap();
   assert_eq!(asking.stage(), None);
 
-  let parts = [replies(900), replies(900), answers(WORDS, 900), answers("All of it.", 0)];
+  let parts = [
+    replies(900),
+    replies(900),
+    answers(WORDS, 900),
+    answers("All of it.", 0),
+  ];
   let mut asking = Asking::new(&runner, parts).await;
   asking.say("Fix it.").await;
   asking.say("And now?").await;
@@ -344,7 +368,11 @@ async fn suggestion_goes_if_the_chat_goes_back() {
   let first = asking.chat.newest();
   asking.say("And now?").await;
   asking.gets().await;
-  asking.chat.go_back(first + 1, Default::default(), None, |_| ()).await.unwrap();
+  asking
+    .chat
+    .go_back(first + 1, Default::default(), None, |_| ())
+    .await
+    .unwrap();
   assert_eq!(asking.stage(), None);
 }
 

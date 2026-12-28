@@ -53,7 +53,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 54] = [
+const WORDS: [&str; 55] = [
   "tally",
   "read",
   "edit",
@@ -1762,10 +1762,17 @@ async fn practice_suggests_the_next_message_until_the_switch_is_off() {
     Some(SuggestionStage::Words(words)) => Some(words),
     _ => None,
   };
-  for (word, begins) in [("next", None), ("next", Some("think about the ferry")), ("hello", Some("read"))] {
+  for (word, begins) in [
+    ("next", None),
+    ("next", Some("think about the ferry")),
+    ("hello", Some("read")),
+  ] {
     chatting.say(word).await;
     assert_eq!(chatting.end().await, Ended::Done);
-    chatting.screen.until(|screen| stage(screen) == Some(SuggestionStage::Wanted)).await;
+    chatting
+      .screen
+      .until(|screen| stage(screen) == Some(SuggestionStage::Wanted))
+      .await;
     let reply = chatting.open().suggestion.as_ref().unwrap().reply;
     chatting.screen.done(Ask::Suggest { chat, reply }).await;
     match begins {

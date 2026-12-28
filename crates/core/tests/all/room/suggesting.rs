@@ -60,7 +60,9 @@ async fn suggestion_is_none_at_a_limit() {
   let room = with_two_replies(&office).await;
   office.reaches_limit(CLAUDE, None, None).await;
   let reply = room.chat().suggestion().unwrap().reply;
-  in_time(room.suggests(reply, &CancellationToken::new())).await.unwrap_err();
+  in_time(room.suggests(reply, &CancellationToken::new()))
+    .await
+    .unwrap_err();
   assert_eq!(stage(&room), None);
   assert_eq!(office.cast.given().len(), 2);
 }
@@ -74,12 +76,10 @@ async fn suggestion_is_none_while_a_plan_is_wanted() {
     command: Some(Command::Plan),
     ..message("/plan Skip blank lines")
   };
-  let mut screen = Screen::of(&room);
   in_time(room.say(plan, &with(CLAUDE), None, &CancellationToken::new()))
     .await
     .unwrap();
-  while screen.done().await.len() > 0 && office.cast.given().len() < 3 {}
-  until(|| !room.works()).await;
+  until(|| office.cast.given().len() == 3 && !room.works()).await;
   suggests(&room).await;
   assert_eq!(office.cast.given().len(), 3);
 }
