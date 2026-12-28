@@ -19,6 +19,7 @@ use crate::worktrees::of_helpers::forget_helpers;
 pub struct Forgotten {
   pub gone: Vec<u32>,
   pub still_there: Vec<u32>,
+  pub(crate) last: BTreeMap<u32, (Begun, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -145,8 +146,16 @@ pub(super) fn go_back(
   let (undone_time, untold) = (gone.at..now + 1, gone.told);
   let (still_there, gone): (_, Vec<_>) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   forget_helpers(change, chat, &json(&gone)?)?;
+  let last = staying
+    .into_iter()
+    .filter_map(|(number, helper)| Some((number, helper.last?)))
+    .collect();
   Ok(Left {
-    helpers: Forgotten { gone, still_there },
+    helpers: Forgotten {
+      gone,
+      still_there,
+      last,
+    },
     back_to,
     ends,
     outcome,
@@ -260,6 +269,7 @@ impl Gone {
 
 #[derive(Default)]
 struct Staying {
+  last: Option<(Begun, Option<String>)>,
   is_open: bool,
   sessions: Vec<(u64, String)>,
 }
@@ -281,7 +291,20 @@ fn staying(
     {
       let helper = staying.entry(helper).or_default();
       match news {
-        kind::Helped::Begun => helper.is_open = true,
+        kind::Helped::Begun => {
+          helper.is_open = true;
+          if let Ok(Entry {
+            what:
+              What::Helped(Helped {
+                what: HelperNews::Begun { by, terms, .. },
+                ..
+              }),
+            ..
+          }) = serde_json::from_str::<Entry>(entry)
+          {
+            helper.last = Some((by, terms.account_name));
+          }
+        }
         kind::Helped::Ended => helper.is_open = false,
         kind::Helped::Session => {
           let session = serde_json::from_str::<Entry>(entry)

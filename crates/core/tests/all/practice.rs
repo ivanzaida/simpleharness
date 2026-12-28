@@ -50,7 +50,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 36] = [
+const WORDS: [&str; 38] = [
   "read",
   "edit",
   "commit",
@@ -71,6 +71,8 @@ const WORDS: [&str; 36] = [
   "pair",
   "helpers",
   "crowd",
+  "work-review",
+  "astra",
   "review",
   "later",
   "page",
@@ -1285,10 +1287,18 @@ async fn practice_has_a_crowd_of_helpers_that_ends_with_one_stop() {
     .until(|screen| screen.now(chat) == Some(Now::Idle))
     .await;
 
+  let other = NewAccount {
+    name: "Second".into(),
+    agent: deepseek(),
+    key: Some(Typed::new("a key to practise with")),
+    model: Some("deepseek-flash".into()),
+    effort: None,
+  };
+  let account = chatting.screen.change(Change::AddAccount(other)).await.unwrap();
   let go_on = Ask::GoOnHelper {
     chat,
     helper: 2,
-    with: None,
+    with: Some(with(&account)),
   };
   chatting.screen.done(go_on).await;
   chatting
@@ -1302,8 +1312,10 @@ async fn practice_has_a_crowd_of_helpers_that_ends_with_one_stop() {
       .find(|of| of.helper == 2 && of.ended == Ended::Done)
   };
   chatting.screen.until(|screen| of(&screen.open[&chat]).is_some()).await;
-  let said = of(chatting.open()).unwrap().said;
-  assert!(said.contains("This time it went well"), "{said}");
+  let done = of(chatting.open()).unwrap();
+  assert_eq!(done.by.account, account);
+  assert_eq!(done.account_name.as_deref(), Some("Second"));
+  assert!(done.said.contains("This time it went well"), "{}", done.said);
   chatting.screen.done(Ask::StopAll).await;
 }
 
@@ -1340,7 +1352,7 @@ async fn practice_builds_in_worktrees_and_is_told_of_what_was_cut_off() {
   assert_eq!((left.branch.as_deref(), left.commits.count), (Some("docs"), 0));
   let said = chatting.text();
   assert!(
-    said.contains("> Helper 3, `docs` (`DeepSeek`), was cut off after "),
+    said.contains("> Helper 3, `docs` (`DeepSeek`, model `deepseek-flash`), was cut off after "),
     "{said}"
   );
   assert!(said.contains("on the branch `docs`, with no commits."), "{said}");

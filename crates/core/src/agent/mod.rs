@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use simpleharness_link::agent::{Quota, UsedLimit};
+use simpleharness_link::settings::AgentKind;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::sync::mpsc;
@@ -37,6 +38,24 @@ pub(crate) use turns::Turns;
 
 /// Whoever has pressed Stop waits for it.
 const LONGEST_LAST_LOOK: Duration = Duration::from_secs(6);
+
+pub(crate) enum ModelDefault {
+  Known(&'static str),
+  Listed(fn(&[Model]) -> Option<&Model>),
+}
+
+impl ModelDefault {
+  pub(crate) fn of(kind: Option<&AgentKind>) -> Result<Self, Told> {
+    match kind {
+      Some(AgentKind::ClaudeCode { .. }) => Ok(Self::Listed(ClaudeCode::default_model)),
+      Some(AgentKind::Codex { .. }) | None => Ok(Self::Listed(<[Model]>::first)),
+      Some(AgentKind::Api { name, address, .. }) => chat::Maker::at(address.as_str())
+        .default_model()
+        .map(Self::Known)
+        .ok_or_else(|| told!("chat_api.no_default_model", name)),
+    }
+  }
+}
 
 /// `on_windows` is a variable and a folder in what it names. On a Mac both makers' installers use the same one.
 fn installed(program: &str, on_windows: (&str, &str)) -> Result<PathBuf, ProcessError> {

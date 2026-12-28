@@ -10,6 +10,9 @@ that does it is a helper. It belongs to the chat, has a name and a number there,
 | Argument | | |
 |---|---|---|
 | `agent` | text | who gets the task: one of the agents you have set up |
+| `account` | text, optional | the exact name in settings, such as `Work`, for this agent |
+| `model` | text, optional | the exact model id of the helper, such as `gpt-6.3-astra` |
+| `effort` | text, optional | the effort for that model, such as `high` |
 | `name` | text, optional | what you see the helper as: a few words for its task, such as `tests`. Without one it is the beginning of the task. If another helper of the chat has it already, a number is added |
 | `task` | text | all that the helper has to know, and what it should do and answer |
 | `helper` | number, optional | an earlier helper of this chat that goes on; without it a new one begins |
@@ -18,10 +21,32 @@ that does it is a helper. It belongs to the chat, has a name and a number there,
 | `read_only` | yes or no | the helper can change nothing |
 | `role` | text, optional | one of [your roles](skills.md#roles) or of the project's. It is there only if there are some |
 
-The agent waits, and the answer is what the helper said last, with its number:
+For a review by GPT-6.3-Astra with high effort the agent calls `delegate` with
+`{"agent":"Codex","model":"gpt-6.3-astra","effort":"high","read_only":true,"task":"Review the CSV parser."}`.
+It should never start an agent as a command when `delegate` can do the work. That would leave the helper outside the chat's
+approvals, log and Stop.
+
+A new helper uses the first account of its agent unless the call names another. Only the call can select an account.
+Project files and roles cannot select one. A role's `model` line is still ignored. The same approvals apply to all accounts.
+For example, `{"agent":"Claude Code","account":"Work","task":"Review the parser."}` uses the account called Work.
+Both tools accept the names they show. A name already used in a chat stays with its original agent or account, even after you reopen the chat.
+If a new settings name would take that name, the chat keeps the previous name or gives the newcomer an alias. Removing the original account leaves its name reserved.
+An API named by its address has a stable alias beginning with `API`. The same agent and account names work in discovery, replies, background notices and replay. Use them again to continue a helper.
+The helper uses the actual model and effort ids even when replies and logs hide addresses in them.
+An account that is signed out, whose key is refused, that has no money left or whose program is missing is refused before work starts, and so is one at its limit while the time at which that ends is known and still ahead. The agent hears why, when the limit resets and which accounts it can choose instead. Connection details stay in the local diagnostic.
+With a limit without a known end the helper is tried, for only that shows whether it is over. If you let a helper go on yourself, no limit keeps it from trying.
+A helper that goes on keeps its account, model and effort, even after the chat is reopened. On an account switch it is told its history.
+If the new account lacks the previous model, name a model that it has. A different model keeps the old effort if it takes it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.
+If Claude Code does not list its models, those from its documentation count, and a helper that goes on keeps the one it had. If another list cannot be read, the model and the effort are taken as they are, and the helper's own turn says if they are wrong.
+An API with no model list takes an exact name. Where the model menu lets you type an effort, the helper takes it as typed too.
+
+The description gives a short list for each agent, with account names where there are several. For a longer list or one the account has yet to give, call
+`helpers` with `{"models":"Codex"}` or `{"models":"Claude Code","account":"Work"}`. The model id comes first, then its display name if different and the efforts in brackets. The lists omit private addresses from provider metadata. If the API echoes its key in a display name, the list shows just the model id. A key in a model or effort id makes the list unusable.
+
+The agent waits, and the answer is what the helper said last, with its number and any model and effort chosen:
 
 ```
-Helper 1 (`Codex`) is done. To go on with it, call `delegate` with `helper` 1. It says:
+Helper 1 (`Codex`, model `gpt-6.3-astra`, effort `high`) is done. To go on with it, call `delegate` with `helper` 1. It says:
 
 The test fails because `parse` drops the last line.
 ```
@@ -112,6 +137,9 @@ what is in their worktrees. For that git has ten seconds, or three once you pres
 | Argument | | |
 |---|---|---|
 | `stop` | number, optional | the helper to stop |
+| `models` | text, optional | instead of listing or stopping helpers, ask the first account of this agent for model ids and efforts |
+| `account` | text, optional | with `models`, ask this account by name instead |
+| `offset` | number, optional | how many models to skip. When more remain after a page of 32, the answer gives the next offset |
 
 Lists the helpers of the chat with how each of them stands: works, waits for you, waits for a place, is done, was stopped, or has failed and
 why. With `stop` it ends one of them with its commands, and says what that one has changed and left. It is there whenever `delegate` is.

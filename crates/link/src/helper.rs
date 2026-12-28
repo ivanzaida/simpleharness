@@ -9,6 +9,10 @@ pub const MOST_AT_WORK: usize = 6;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terms {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub account_name: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub agent_alias: Option<String>,
   /// `None` only in chats of older versions.
   #[serde(default)]
   pub works_for: Option<Begun>,
@@ -62,6 +66,12 @@ pub enum Stopper {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OfHelper {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub account_name: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub agent_alias: Option<String>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub accounts: Vec<String>,
   pub helper: u32,
   pub name: String,
   pub by: Begun,

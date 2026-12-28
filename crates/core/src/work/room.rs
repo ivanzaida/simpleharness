@@ -110,6 +110,7 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
+  pub models: crate::helpers::models::Lists,
   pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
 }
@@ -177,7 +178,10 @@ impl Room {
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
-    let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    let mut past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    kit
+      .name_helpers(&kit.settings(), std::mem::take(&mut past.labels))
+      .await?;
     kit.tasks.tell(chat.bell());
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
@@ -565,7 +569,12 @@ impl Room {
     self.helpers.stop(helper).await;
   }
 
-  pub async fn go_on_helper(&self, helper: u32, with: Option<&With>) -> Result<(), Refusal> {
+  pub async fn go_on_helper(
+    &self,
+    helper: u32,
+    with: Option<&With>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     if let Some(with) = with {
       let by = begun(&self.kit.settings(), with)?;
       if self.helpers.agent_of(helper).is_some_and(|agent| agent != by.agent) {
@@ -575,7 +584,7 @@ impl Room {
     if !self.chat.is_answering() {
       self.kit.renew().await?;
     }
-    self.helpers.clone().give_again(helper, with.cloned()).await?;
+    self.helpers.clone().give_again(helper, with.cloned(), given_up).await?;
     self.chat.hears_the_person();
     Ok(())
   }

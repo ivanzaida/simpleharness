@@ -174,11 +174,33 @@ impl Component for ApprovalRow {
       }
       _ => return Element::from(Column::new()),
     };
+    let mut label = asked_by(&words, &chat, &asked.who);
+    if let Some(number) = asked.who.helper
+      && let Some(name) = &label
+      && let Some(by) = chat
+        .who_helps
+        .with(|all| all.iter().find(|own| own.number == number).map(|own| own.by.clone()))
+    {
+      let known = &self.desk.known;
+      let mut shown = name.clone();
+      for part in [
+        known.name_beside_others(&by.account),
+        known.model_name(&by.account, by.model.as_deref()),
+      ]
+      .into_iter()
+      .flatten()
+      {
+        shown = words
+          .helper(&shown, &simpleharness_ui::words::in_one_line(&part))
+          .to_string();
+      }
+      label = Some(shown);
+    }
     let row = approval::Approval {
       id: "approval".into(),
       number: asked.number,
       agent: asked.who.agent.clone(),
-      asked_by: asked_by(&words, &chat, &asked.who),
+      asked_by: label,
       waiting_behind,
       permissions,
       wants: wants.into(),
