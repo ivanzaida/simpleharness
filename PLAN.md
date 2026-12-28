@@ -931,6 +931,18 @@ and its helpers is on the page `Worktrees and Helpers`.
 - In the chat it is a step of the agent, with the steps of the command below it. A command that an agent has called gives no orders to an
   agent: `chat.send`, `chat.fill` and `chats.open` are not there then. Commands do not call each other in a circle.
 
+**A goal**, moved into the first version by the user on 2026-12-28, and drawn as `Goal Typed`, `Goal at Work` and `Goal Item`.
+
+- `/goal All tests pass`, typed in the message box, has an agent work on by itself until that holds. Enter starts it and nothing asks. The
+  runner leads the loop, so it is the same for every agent, and goes on with the window closed. A line above the box shows it.
+- Whether it holds is told by a command, such as `cargo test`, by its exit code, or judged by a model from what stands in the chat. Which of
+  the two is chosen in the line, at any time. What was only judged says so.
+- It has no limit, and no turns are counted for the person, only the time. It stops when it is reached, when the person pauses or ends it,
+  when the agent needs the person, when an account is at its limit, and when it makes no progress any more: three times in a row neither the
+  files nor the output of the check have changed. Each says why.
+- The person's own messages go first and do not end it. A goal allows nothing: modes, approvals and secrets are as they were. One chat has
+  one goal.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
@@ -970,6 +982,10 @@ Usage of every account in a chat, and its tokens. Both are cards beside the chat
   agent of the chat, each helper and each run of a workflow, the most first. A helper and a workflow open their pane. What was read
   again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
   used, there stands "not known", and the sum is "over 610k".
+- The settings have a second view beside the limits, "Tokens", of all chats together, drawn as `Tokens Filtered`: what was sent new, what
+  came from the cache, what was received, and what it cost where a provider has a price for each token. It is narrowed by period, project,
+  provider, model, account, and by agents of chats or helpers, all together, and put in up to three groups, one within the other, such as
+  project, then account, then model. Each column sorts.
 
 Hooks: something of yours that runs by itself at a certain moment, such as a formatter after each edit or the tests when an agent is done.
 They have all events and kinds of those of Claude Code and are described in `docs/hooks.md`. They run in the runner, so they hold for every
