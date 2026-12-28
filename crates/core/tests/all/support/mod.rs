@@ -18,6 +18,7 @@ pub mod searchers;
 pub mod share;
 #[cfg(windows)]
 pub mod windows;
+pub mod work;
 
 use std::env;
 use std::path::Path;

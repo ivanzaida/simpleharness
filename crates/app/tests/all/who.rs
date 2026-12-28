@@ -6,6 +6,7 @@ use simpleharness::place::{Dialog, Place};
 use simpleharness_link::agent::{Limit, Model};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::{Ask, With};
+use simpleharness_link::settings::AgentKind;
 use simpleharness_link::turn::FailureKind;
 
 use crate::support::scene::{self, CLAUDE, CODEX, CSV, DEEPSEEK, FERRY_TIMES, NORTHWIND, OLLAMA, PERSONAL, TEAM, time};
@@ -204,8 +205,12 @@ fn who_is_helped() {
   assert_eq!(open[0].dialog(), &key);
 
   desk.help(CODEX, Mend::Install);
-  let shown = stage.shown();
-  assert_eq!(shown.last().unwrap(), "https://developers.openai.com/codex/cli");
+  let open = desk.dialogs.all().get_untracked();
+  let install = Dialog::Install {
+    agent: AgentKind::Codex { own_folder: false },
+    update: false,
+  };
+  assert_eq!(open.last().unwrap().dialog(), &install);
 }
 
 #[test]

@@ -9,6 +9,8 @@ use simpleharness_core::process::{Launch, ProcessError, Running, find_in, leave_
 use tokio::sync::oneshot;
 use tokio::time::{Instant, sleep, timeout};
 
+use crate::support::program::is_running;
+
 const SHORT: Duration = Duration::from_millis(500);
 
 const TOP: &str = if cfg!(windows) { r"C:\" } else { "/" };
@@ -35,24 +37,6 @@ async fn lines(running: &mut Running) -> Vec<String> {
     lines.push(line);
   }
   lines
-}
-
-#[cfg(not(windows))]
-fn is_running(process: &str) -> bool {
-  let listed = Command::new("ps")
-    .args(["-o", "stat=", "-p", process])
-    .output()
-    .unwrap();
-  let state = String::from_utf8_lossy(&listed.stdout).trim().to_owned();
-  !state.is_empty() && !state.starts_with('Z')
-}
-
-#[cfg(windows)]
-fn is_running(process: &str) -> bool {
-  let listed = Command::new("tasklist")
-    .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
-    .output();
-  String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\""))
 }
 
 async fn ends(process: &str) -> bool {

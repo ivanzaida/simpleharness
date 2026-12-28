@@ -721,6 +721,7 @@ impl Drop for Room {
   /// The first look at each of these tells it to end already.
   fn drop(&mut self) {
     self.helpers.end_all();
+    self.chat.goal_is_broken_off();
     let _ = self.chat.stop().now_or_never();
     for task in self.running() {
       let _ = self.tasks().stop(task).now_or_never();

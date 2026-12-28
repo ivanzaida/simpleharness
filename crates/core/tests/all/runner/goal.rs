@@ -10,7 +10,7 @@ use simpleharness_link::goal::{Check, Goal, LONGEST, OfGoal, Run, State, Why};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::serve::Service;
 use simpleharness_link::turn::Ended;
-use tokio::runtime::Runtime;
+use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
 
 use super::near::{Near, near, near_in};
@@ -116,9 +116,16 @@ async fn works_on_a_goal(near: &Near) -> (ChatId, String, Model) {
   (chat, account, model)
 }
 
+#[derive(Clone, Copy)]
+enum Ends {
+  Closed,
+  LetGo,
+  Crashed,
+}
+
 #[test]
 fn goal_is_kept_when_the_runner_ends_or_crashes_and_goes_on_with_a_word() {
-  for crashes in [false, true] {
+  for ends in [Ends::Closed, Ends::LetGo, Ends::Crashed] {
     let folder = tempfile::tempdir().unwrap();
     let runtime = Runtime::new().unwrap();
     let (chat, account, model) = runtime.block_on(async {
@@ -131,10 +138,21 @@ fn goal_is_kept_when_the_runner_ends_or_crashes_and_goes_on_with_a_word() {
         ),
         folder: folder.path().into(),
       };
-      let begun = works_on_a_goal(&near).await;
-      if !crashes {
-        soon(near.work.close()).await;
-        super::near::until(|| !near.work.works()).await;
+      let (chat, account, model) = works_on_a_goal(&near).await;
+      let mut begun = (chat, account, Some(model));
+      match ends {
+        Ends::Closed => {
+          soon(near.work.close()).await;
+          super::near::until(|| !near.work.works()).await;
+        }
+        Ends::LetGo => {
+          let alive = Handle::current().metrics();
+          drop(near);
+          drop(begun.2.take());
+          // One of them still saves what the chat has come to.
+          super::near::until(|| alive.num_alive_tasks() == 0).await;
+        }
+        Ends::Crashed => {}
       }
       begun
     });

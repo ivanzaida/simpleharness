@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use simpleharness_core::commands::{Commands, OfProject, SoFar};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -10,6 +10,7 @@ use tempfile::TempDir;
 
 use crate::support::files::native;
 use crate::support::files::{junction, nobody_opens};
+use crate::support::work::thread_time;
 
 /// What this system says to whoever may not open a file.
 const CLOSED: &str = if cfg!(windows) {
@@ -349,9 +350,9 @@ fn slash_offers_five_hundred_at_once() {
     place.write(&skill(&format!("{number:03}")), text);
   }
   assert_eq!(place.offered().len(), 500);
-  let began = Instant::now();
+  let began = thread_time();
   assert_eq!(place.offered().len(), 500);
-  let took = began.elapsed();
+  let took = thread_time() - began;
   println!("500 skills in {took:?}");
   assert!(took < Duration::from_secs(3), "{took:?}");
 }

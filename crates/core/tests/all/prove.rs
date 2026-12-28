@@ -696,7 +696,11 @@ fn program_with(arguments: &[&str], environment: &[(&str, &str)]) -> (Option<i32
   for own in ["DEEPSEEK_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
     program.env_remove(own);
   }
-  // Nothing is in this PATH, so neither CLI can be found and started by a test.
+  // Both CLIs are also looked for where their installers put them. A test must find and start neither.
+  let nobody = tempfile::tempdir().unwrap();
+  for home in ["HOME", "USERPROFILE", "LOCALAPPDATA"] {
+    program.env(home, nobody.path());
+  }
   program
     .args(arguments)
     .env("PATH", "")

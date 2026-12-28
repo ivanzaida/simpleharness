@@ -147,6 +147,19 @@ impl Backstage {
     (is_empty && pulse % 2 == 1).then_some(pulse)
   }
 
+  /// No task goes on until what this returns is dropped, and so none changes what is on the screen.
+  #[must_use]
+  #[track_caller]
+  pub(super) fn holds_still(&self) -> mpsc::Sender<()> {
+    let ((stands, wait), (goes_on, holds)) = (mpsc::channel(), mpsc::channel());
+    self.runtime().spawn(async move {
+      let _ = stands.send(());
+      let _ = holds.recv();
+    });
+    self.comes(&wait);
+    goes_on
+  }
+
   #[track_caller]
   pub fn rests(&self) -> u64 {
     let began = Instant::now();

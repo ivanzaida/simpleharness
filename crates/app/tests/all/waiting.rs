@@ -595,7 +595,7 @@ fn waiting_message_is_waited_for_from_the_press_on() {
   let held = stage.holds(is_take_out);
   let (goes_on, is_busy) = mpsc::channel::<()>();
   stage.runtime().spawn(async move { is_busy.recv() });
-  screen.click(&format!("{row}-change"));
+  screen.click_while_all_goes_on(&format!("{row}-change"));
   stage.wait(PATIENCE);
   drop(goes_on);
   waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
@@ -620,7 +620,7 @@ fn waiting_message_that_goes_before_its_press_is_drawn_leaves_the_focus_to_the_b
         thread::sleep(Duration::from_millis(1));
       }
     });
-    screen.click(&format!("{row}-{button}"));
+    screen.click_while_all_goes_on(&format!("{row}-{button}"));
     screen.settle();
     waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
     assert_eq!(screen.focus().as_deref(), Some(TEXT), "{button}");

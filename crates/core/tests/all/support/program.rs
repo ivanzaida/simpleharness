@@ -107,10 +107,23 @@ pub fn has_let_go(held: &Path) -> bool {
 
 #[cfg(windows)]
 pub fn is_running(process: &str) -> bool {
-  let listed = std::process::Command::new("tasklist")
-    .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
-    .output();
-  String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\""))
+  use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+  use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+  use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+
+  // Many ask again and again on the thread that has to end the process: starting `tasklist` each time held it up.
+  let Ok(number) = process.parse() else {
+    return false;
+  };
+  // SAFETY: the call borrows nothing, and only a handle that is open gets an owner.
+  unsafe {
+    let opened = OpenProcess(PROCESS_SYNCHRONIZE, 0, number);
+    if opened.is_null() {
+      return false;
+    }
+    let opened = OwnedHandle::from_raw_handle(opened);
+    WaitForSingleObject(opened.as_raw_handle(), 0) == WAIT_TIMEOUT
+  }
 }
 
 /// One that has ended, and whose end nobody has taken, is not.

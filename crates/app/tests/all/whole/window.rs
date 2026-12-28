@@ -229,6 +229,10 @@ impl Window {
   #[track_caller]
   pub fn types(&mut self, id: &str, text: &str) {
     self.awaits_id(id);
+    // A message can be in the chat before the box is unlocked, and what is typed until then is lost.
+    self.until(&format!("`{id}` can be written in"), |own| {
+      own.said(id, "a11y_readonly").as_deref() != Some("true")
+    });
     match self.hands {
       Hands::Mouse => self.click(id),
       Hands::Keys => self.goes_to(id),

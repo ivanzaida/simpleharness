@@ -534,6 +534,11 @@ fn fit(width: u32, height: u32, largest: Largest) -> (u32, u32) {
   if scale >= 1.0 {
     return (width, height);
   }
+  if by_side <= by_pixels {
+    // Multiplying back by a rounded ratio can lose a pixel even on the longer side.
+    let side = |side: u32| ((u64::from(side) * u64::from(largest.side) / u64::from(width.max(height))) as u32).max(1);
+    return (side(width), side(height));
+  }
   let side = |side: f64| ((side * scale) as u32).max(1);
   (side(wide), side(high))
 }
@@ -775,6 +780,7 @@ mod tests {
     let largest = |side, pixels| Largest { side, pixels };
     assert_eq!(fit(800, 600, largest(1000, 1_000_000)), (800, 600));
     assert_eq!(fit(4000, 2000, largest(1000, 10_000_000)), (1000, 500));
+    assert_eq!(fit(582, 388, largest(300, 1_000_000)), (300, 200));
     let (width, height) = fit(4000, 2000, largest(4000, 80_000));
     assert!(width * height <= 80_000 && width == 400, "{width} x {height}");
     assert_eq!(fit(4000, 1, largest(100, 100)), (100, 1));

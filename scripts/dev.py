@@ -2,6 +2,8 @@
 
   python scripts/dev.py check           check licences, format, then lint every crate (no tests)
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
+  python scripts/dev.py test --ci       run the ordinary tests and report what GitHub leaves out
+  python scripts/dev.py test --agent claude|codex  run only that program's ignored tests with a local model
   python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
@@ -54,7 +56,26 @@ MOST_LINES = 80
 SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
-WAITING_TESTS = {"crates/core/tests/all/main.rs": "", "crates/app/tests/all/main.rs": "whole::"}
+CORE_TESTS = "crates/core/tests/all/main.rs"
+APP_TESTS = "crates/app/tests/all/main.rs"
+WAITING_TESTS = {CORE_TESTS: "", APP_TESTS: "whole::"}
+# Copying a database and sending 63 MiB through the runner compete with the other tests for disk and CPU.
+ALONE = {
+    CORE_TESTS: "conversation::long::conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_once",
+    APP_TESTS: "whole::waiting::whole_waiting_message_one_byte_too_long_stays_in_the_box",
+}
+AGENT_TESTS = {
+    "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
+    "codex": ("live_codex_", "live_changes_of_codex_"),
+}
+NEED_CAPTURE = {
+    "crates/core/src/lib.rs": ["hands::look::picture::tests::look_takes_what_a_window_has_given_to_be_drawn"],
+    APP_TESTS: [
+        "on_screen::whole::on_screen_is_drawn_over_the_windows_of_a_person",
+        "on_screen::whole::on_screen_cursor_lies_above_the_menus_of_its_window",
+        "on_screen::whole::on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it",
+    ],
+}
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
@@ -353,13 +374,25 @@ class Tests:
         return self.is_stuck or not self.running or self.running.returncode != 0 or not any(line.startswith("test result: ok") for line in self.said)
 
 
-def tests_of(built, filters, env):
+def tests_of(built, filters, env, agent=None, ci=False):
     name = Path(built["target"]["src_path"]).relative_to(ROOT).as_posix()
+    if agent:
+        if name != CORE_TESTS:
+            return []
+        filters = ["--ignored", "--test-threads=2", *AGENT_TESTS[agent]]
     waiting = WAITING_TESTS.get(name)
-    if filters or not waiting:
+    if filters or waiting is None:
         return [Tests(name, built, filters, env, waits=waiting == "")]
+    programs = []
+    together = [waiting] if waiting else []
+    if ci and name in ALONE:
+        programs.append(Tests(name, built, ["--exact", ALONE[name]], env, waits=False))
+        together.extend(["--skip", ALONE[name]])
+    programs.append(Tests(name, built, together, env, waits=True))
     # A program begins its tests in the order of their names: those that wait would come last, with nothing beside them.
-    return [Tests(name, built, [waiting], env, waits=True), Tests(name, built, ["--skip", waiting], env, waits=False)]
+    if waiting:
+        programs.append(Tests(name, built, ["--skip", waiting], env, waits=False))
+    return programs
 
 
 def start(what):
@@ -386,7 +419,7 @@ def run_tests(programs):
 def show(said, most, dull=r"$"):
     useful = [line for line in said if line.strip() and not re.match(dull, line)]
     print("\n".join(useful[:most]))
-    if len(useful) > most:
+    if most is not None and len(useful) > most:
         print(f"... {len(useful) - most} more lines")
 
 
@@ -435,7 +468,53 @@ def test_scripts(filters):
     return many
 
 
+def for_github(programs):
+    reported = set()
+    for program in programs:
+        # Starting 16 PowerShell processes alongside 16 whole-app tests starves the hosted machine.
+        program.at_once = min(program.at_once, 4)
+        if "--exact" in program.filters:
+            continue
+        for name in NEED_CAPTURE.get(program.name, ()):
+            # The app runs in two parts. "whole::" also matches "on_screen::whole::".
+            if name not in reported:
+                print(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop")
+                reported.add(name)
+            program.filters = [*program.filters, "--skip", name]
+
+
+def report_skipped(programs):
+    # libtest prints the #[ignore] reasons. The agent tests get their own steps.
+    for program in programs:
+        for line in program.said:
+            if match := re.fullmatch(r"test (\S+) \.\.\. ignored(?:, (.*))?", line):
+                name, reason = match.groups()
+                if program.name == CORE_TESTS and any(part in name for parts in AGENT_TESTS.values() for part in parts):
+                    continue
+                print(f"test: skipped {name}: {reason or 'marked ignored'}")
+
+
+def annotate(program):
+    """The log of a run on GitHub needs a sign-in, and these lines beside the pull request do not."""
+    said = "\n".join(program.said)
+    faults = re.findall(r"^---- (\S+) stdout ----\n(.*?)(?=^---- \S+ stdout ----$|^failures:$|\Z)", said, re.M | re.S)
+    for name, text in faults or [(program.name, "\n".join(program.said[-30:]))]:
+        # GitHub cuts a longer message off.
+        text = text.strip()[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title={name.replace(':', '%3A')}::{text}")
+
+
 def test(*filters, variables=None):
+    agent = None
+    if filters[:1] == ("--agent",):
+        if len(filters) != 2 or filters[1] not in AGENT_TESTS:
+            sys.exit("test: use --agent claude or --agent codex")
+        agent = filters[1]
+        if not any(shutil.which(f"{agent}.{ext}") for ext in ("exe", "cmd")):
+            sys.exit(f"test: {agent} was not found on PATH")
+    ci = filters == ("--ci",)
+    if ci:
+        filters = ()
     of_scripts = test_scripts(filters)
     seed()
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
@@ -446,17 +525,28 @@ def test(*filters, variables=None):
         # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
-        programs = [each for one in made for each in tests_of(one, filters, env) if each.may_have_one()]
-        run_tests(programs)
+        programs = [each for one in made for each in tests_of(one, filters, env, agent, ci) if each.may_have_one()]
+        if ci:
+            for_github(programs)
+            for each in programs:
+                if "--exact" in each.filters:
+                    run_tests([each])
+        run_tests([each for each in programs if not each.is_over])
+        if ci:
+            report_skipped(programs)
         failed = [each for each in programs if each.failed()]
         passed = of_scripts + sum(each.passed() for each in programs)
         for each in failed:
             code = each.running.returncode if each.running and not each.is_stuck else 101
             print(f"In {each.name}" + (f", which has ended with {code if code < 256 else hex(code)}:" if code != 101 else ":"))
-            show(each.said, MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
+            show(each.said, None if ci or agent else MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
+            if os.environ.get("GITHUB_ACTIONS"):
+                annotate(each)
         if failed:
             print(f"test: failed after {took(began, waited)}, {passed} passed")
             sys.exit(1)
+        if agent and not passed:
+            sys.exit(f"test: no ignored tests ran for {agent}")
         print(f"test: ok, {took(began, waited)}, {passed} passed{built}")
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
