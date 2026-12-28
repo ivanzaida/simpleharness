@@ -8,16 +8,14 @@ use crate::story::Context;
 #[derive(Default)]
 pub struct Contexts {
   agents: Vec<Agent>,
-  /// Of the chat, or since its last memory of that and of what came after it.
-  bytes: u64,
+  bytes_since_memory: u64,
 }
 
 struct Agent {
   now: Begun,
   fits: Option<u64>,
   told: Option<Context>,
-  /// What it holds besides the chat: its instructions and its tools.
-  besides: Option<u64>,
+  besides_the_chat: Option<u64>,
 }
 
 impl Contexts {
@@ -29,7 +27,7 @@ impl Contexts {
         now: by.clone(),
         fits: None,
         told: None,
-        besides: None,
+        besides_the_chat: None,
       },
     };
     if !is_same_model(&agent.now, by) {
@@ -40,17 +38,18 @@ impl Contexts {
   }
 
   pub fn grows(&mut self, bytes: u64) {
-    self.bytes += bytes;
+    self.bytes_since_memory += bytes;
   }
 
   pub fn takes_back(&mut self, bytes: u64) {
-    self.bytes = self.bytes.saturating_sub(bytes);
+    self.bytes_since_memory = self.bytes_since_memory.saturating_sub(bytes);
   }
 
   pub fn holds(&mut self, holds: u64) {
-    let besides = holds.saturating_sub(tokens(self.bytes));
+    // One that has shortened its context by itself can hold less than was said.
+    let besides = holds.checked_sub(tokens(self.bytes_since_memory)).unwrap_or(holds);
     if let Some(agent) = self.agents.first_mut() {
-      agent.besides = Some(agent.besides.map_or(besides, |known| known.min(besides)));
+      agent.besides_the_chat = Some(agent.besides_the_chat.map_or(besides, |known| known.min(besides)));
       agent.told = Some(Context {
         by: agent.now.clone(),
         holds,
@@ -72,10 +71,10 @@ impl Contexts {
 
   /// Estimated, until each says at its next step what it holds now.
   pub fn begin_anew(&mut self, memory: &Memory) {
-    self.bytes = bytes(memory);
+    self.bytes_since_memory = bytes(memory);
     for agent in &mut self.agents {
-      if let (Some(told), Some(besides)) = (&mut agent.told, agent.besides) {
-        told.holds = told.holds.min(besides.saturating_add(tokens(self.bytes)));
+      if let (Some(told), Some(besides)) = (&mut agent.told, agent.besides_the_chat) {
+        told.holds = told.holds.min(besides.saturating_add(tokens(self.bytes_since_memory)));
       }
     }
   }

@@ -1555,6 +1555,7 @@ fn slash_compact_by_the_app_is_a_line_in_the_turn_that_opens_the_memory() {
   let line = line_of_the_memory(&screen);
   assert!(line.starts_with("Autocompacting"), "{line}");
   assert!(screen.shows("Codex is working"), "it is still the same turn");
+  assert!(!screen.shows("Thinking"), "one line says that it works");
   assert!(screen.is_there("message-stop"));
   screen.leave();
   screen.picture("slash-autocompacts");

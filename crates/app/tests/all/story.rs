@@ -2478,6 +2478,16 @@ fn story_guesses_what_an_agent_holds_with_a_memory_from_what_it_held_besides_the
     "also once some of it was taken back"
   );
 
+  let mut shortened = chat.clone();
+  shortened.begins(&claude());
+  shortened.step(Step::SumsUp(SumsUp::Done));
+  shortened.step(Step::Context(9_000));
+  shortened.ends(Ended::Done);
+  shortened.compacts(&codex(), "");
+  shortened.has_compacted(memory(400));
+  let holds: Vec<_> = told(&shortened).context.iter().map(|context| context.holds).collect();
+  assert_eq!(holds, [9_000, 5_100]);
+
   chat.compacts(&codex(), "");
   chat.has_compacted(memory(400_000));
   assert_eq!(
