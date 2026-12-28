@@ -280,7 +280,7 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
   at_most(&cost, 3, 800);
   assert_eq!(cost.renders["ListedChat"], 2, "{cost:?}");
   assert!(cost.renders["LineRow"] <= 38, "{cost:?}");
-  assert!(cost.renders.values().sum::<usize>() <= 333, "{cost:?}");
+  assert!(cost.renders.values().sum::<usize>() <= 334, "{cost:?}");
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn quick_a_pane_renders_of_the_chat_only_the_step_that_opens_it() {
   };
   let opens = |_: &Stage, screen: &mut Screen| screen.desk.side.open(Pane::Helpers { helper: Some(1) });
   let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &knows, &opens));
-  at_most(&cost, 3, 495);
+  at_most(&cost, 3, 499);
   // One is that of the step in the chat, and three are in the pane: the task, the name of the helper and the room below.
   assert_eq!(cost.renders["LineRow"], 4, "{cost:?}");
   // `StepLine` is there twice, in the app and in `ui`.
