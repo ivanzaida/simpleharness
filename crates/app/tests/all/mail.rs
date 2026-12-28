@@ -269,9 +269,17 @@ fn mail_to_another_chat_is_asked_about_with_its_words_and_what_that_chat_may_do(
   screen.picture("mail-asks");
   screen.wait(TO_SEE_IT);
   screen.click("approval-offers");
-  screen.awaits_id("approval-offer-1");
+  screen.awaits_id("approval-offer-0");
   screen.picture("mail-offers");
-  screen.click("approval-offer-1");
+  assert!(!screen.shows("Allow once"));
+  let first = screen.text("approval-once");
+  assert!(first.contains("Allow this message and its answer"), "{first}");
+  assert!(
+    screen
+      .text("approval-offer-0")
+      .contains("Allow all between these two chats")
+  );
+  screen.click("approval-offer-0");
   assert_eq!(answers(&stage), [Reply::Decision(Decision::Allow { offer: Some(1) })]);
 
   screen.until("the answer is there", |screen| !screen.is_there("approval"));
@@ -287,10 +295,44 @@ fn mail_to_another_chat_is_asked_about_with_its_words_and_what_that_chat_may_do(
 }
 
 #[test]
+fn mail_that_is_allowed_is_allowed_with_its_answer() {
+  for (may_do_more, offer) in [(None, Some(0)), (Some(Mode::Autopilot), None)] {
+    let presses: [fn(&mut Screen<'_>); 2] = [
+      |screen| screen.click("approval-allow"),
+      |screen| screen.key("Ctrl+Enter"),
+    ];
+    for press in presses {
+      let stage = stage_with(at_work());
+      let mut screen = opened(&stage);
+      stage.chat(CSV, |chat| chat.asks(who("Claude Code"), writes(may_do_more)));
+      screen.awaits_id("approval");
+      screen.settle();
+      screen.wait(TO_SEE_IT);
+      press(&mut screen);
+      assert_eq!(answers(&stage), [Reply::Decision(Decision::Allow { offer })]);
+    }
+  }
+}
+
+#[test]
 fn mail_that_goes_on_without_the_person_asks_and_leaves_the_message_box_to_them() {
-  let mut chat = at_work();
-  chat.ends(Ended::Done);
-  chat.ends_at(scene::now());
+  for is_over in [true, false] {
+    let mut chat = at_work();
+    if is_over {
+      chat.ends(Ended::Done);
+      chat.ends_at(scene::now());
+    } else {
+      chat.calls(
+        "s1",
+        "send_message",
+        json!({"chat": PARSER, "message": "And the old ones?"}),
+      );
+    }
+    may_go_on(chat);
+  }
+}
+
+fn may_go_on(mut chat: Conversation) {
   let asked = Question::GoesOn(AskedToGoOn {
     with: PARSER,
     title: "An older name".into(),
@@ -303,10 +345,18 @@ fn mail_that_goes_on_without_the_person_asks_and_leaves_the_message_box_to_them(
   let title = title_of(&stage, PARSER);
   assert!(screen.text(&ask).contains(&title));
   assert!(!screen.is_there("message-stop"), "nobody works");
+  assert!(screen.shows("Ask for a follow-up"));
   screen.picture("mail-goes-on");
   screen.click(MESSAGE);
   screen.write("Go on with the old ones.");
   assert!(screen.value(MESSAGE).contains("Go on with the old ones."));
+  screen.click("message-send");
+  screen.until("the message is sent", |screen| screen.value(MESSAGE).is_empty());
+  let sent = stage.asked(|ask| match ask {
+    Ask::Say { .. } => Some(()),
+    _ => None,
+  });
+  assert_eq!(sent.len(), 1);
   screen.click(&format!("{ask}-no"));
   screen.until("the card is gone", |screen| !screen.is_there(&ask));
   assert_eq!(answers(&stage), [Reply::GoesOn(false)]);

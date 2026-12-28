@@ -123,8 +123,8 @@ Only the name of a file says that it holds keys. A copy or a hard link under ano
 
 ## What you can allow with it
 
-"Allow" is for this one call. The menu beside it has what else fits, for the rest of the chat and for helpers too. Once the runner
-has ended, which it does when no window is open and nothing works any more, the chat asks again for all but a folder that you trust:
+"Allow" is for this one call, and for a [message to another chat](chats.md#what-asks-you) also for its answer. The menu
+beside it has what else fits, for the rest of the chat and for helpers too. Once the runner has ended, which it does when no window is open and nothing works any more, the chat asks again for all but a folder that you trust:
 
 | Offer | Allows | Offered for |
 |---|---|---|

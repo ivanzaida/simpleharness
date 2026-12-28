@@ -109,6 +109,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
   };
   let asks = Signal::new(Approval {
     permissions: None,
+    instead_of_once: None,
     id: "asks".into(),
     number: 1,
     agent: "Codex".to_owned(),
@@ -1029,6 +1030,17 @@ fn approval_offers_more_in_the_menu() {
     },
     &[(1, Press::Offer(0))],
   );
+  shown.change(|asks| asks.instead_of_once = Some("Allow this message and its answer".to_owned()));
+  shown.is_seen();
+  shown.takes(
+    |screen| {
+      screen.click("asks-offers");
+      assert!(!screen.shows("Allow once"));
+      assert!(screen.text("asks-once").contains("Allow this message and its answer"));
+      screen.key("Enter");
+    },
+    &[(1, Press::Allow)],
+  );
   // The key that stands beside "Allow once" does that also while another one has the focus.
   shown.takes(
     |screen| {
@@ -1203,6 +1215,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
       let (next, clock, moves) = (number.clone(), clock.clone(), moves.clone());
       let asks = Approval {
         permissions: None,
+        instead_of_once: None,
         id: "asks".into(),
         number: number.get(),
         agent: "Codex".to_owned(),

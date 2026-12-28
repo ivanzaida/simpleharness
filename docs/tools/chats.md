@@ -34,9 +34,9 @@ read the message.
 
 ### What asks you
 
-- Each message asks you before it is sent, except in Autopilot. "Allow" is for this one. Beside it you can allow this message and its
-  answer, or all between these two chats, in both directions. Like most of what you allow, that holds until the runner ends.
-- If the other chat may do more than this one, each message asks you, also in Autopilot, and there is nothing to allow but this one. Only an answer
+- Each message asks you before it is sent, except in Autopilot. "Allow" is for this message and its answer. The menu beside it
+  has all between these two chats, in both directions. Like most of what you allow, that holds until the runner ends.
+- If the other chat may do more than this one, each message asks you, also in Autopilot, and "Allow" is for this one alone. Only an answer
   that you have allowed before does not ask. Else a chat that may only read could have its changes made by another.
 - **Ten messages between two chats without a word of yours are the most.** Then both ask whether they should go on. An answer in one of them
   counts for both. After "Not now" neither writes to the other, until you write in that chat yourself.

@@ -134,6 +134,7 @@ pub struct Approval {
   pub waiting_behind: usize,
   pub wants: Arc<[Want]>,
   pub permissions: Option<Permissions>,
+  pub instead_of_once: Option<String>,
   pub offers: Arc<[Offer]>,
   pub can_be_allowed: When,
   pub can_be_answered: bool,
@@ -166,7 +167,7 @@ impl Approval {
   fn asks_the_same(&self, other: &Self) -> bool {
     (self.number, &self.agent, &self.asked_by) == (other.number, &other.agent, &other.asked_by)
       && self.permissions == other.permissions
-      && (&self.wants, &self.offers) == (&other.wants, &other.offers)
+      && (&self.wants, &self.instead_of_once, &self.offers) == (&other.wants, &other.instead_of_once, &other.offers)
   }
 
   fn takes(&self, press: Press) -> bool {
@@ -797,8 +798,12 @@ impl Asking {
         guard.press(press);
       }
     };
+    let says = match &approval.instead_of_once {
+      Some(says) => from_the_left(says),
+      None => words.t("approval.allow_once").to_string(),
+    };
     let once = || {
-      item(&words.t("approval.allow_once"))
+      item(&says)
         .shortcut(&words.t(CTRL_ENTER))
         .id(approval.part("once"))
         .on_select(presses(Press::Allow))
@@ -817,7 +822,7 @@ impl Asking {
       let mut entry = item(&from_the_left(&offer.says))
         .id(approval.part(&format!("offer-{at}")))
         .on_select(this.clone())
-        // The key beside "Allow once" allows once here as well.
+        // The key beside the first one allows that here as well.
         .on_open_aside(move |event: MouseEvent| match event.from_keyboard {
           true => once(),
           false => this(),

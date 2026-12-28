@@ -7,7 +7,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
-use simpleharness_link::approval::{Decision, Need, Part};
+use simpleharness_link::approval::{Decision, Need, Offer, Part};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{ChatId, Question, Reply};
 use simpleharness_link::commands::Whose;
@@ -15,8 +15,8 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::Allows;
 use simpleharness_link::told::Told;
+use simpleharness_ui::approval::Permissions;
 use simpleharness_ui::approval::{self, OnPress, Press, When};
-use simpleharness_ui::approval::{Offer, Permissions};
 use simpleharness_ui::i18n::Words;
 
 use crate::chat::asking::{asked_by, first};
@@ -126,7 +126,7 @@ impl Component for ApprovalRow {
       None => When::OnceSeenAgain,
     };
     let words = Words::of(ctx);
-    let (permissions, wants, offers) = match &asked.question {
+    let (permissions, wants, mut offers) = match &asked.question {
       Question::ToRun(run) => {
         let own = asked.who.script.as_ref().is_some_and(|s| s.whose == Whose::Person);
         let label = words.t(if own { "scripts.more" } else { "scripts.changes" });
@@ -157,7 +157,7 @@ impl Component for ApprovalRow {
         (
           Some(permissions),
           vec![],
-          vec![Offer {
+          vec![approval::Offer {
             says: label.to_string(),
             detail: None,
             note: None,
@@ -198,6 +198,7 @@ impl Component for ApprovalRow {
       }
       label = Some(shown);
     }
+    let instead_of_once = allows_the_answer(&asked.question).then(|| offers.remove(0).says);
     let row = approval::Approval {
       id: "approval".into(),
       number: asked.number,
@@ -206,6 +207,7 @@ impl Component for ApprovalRow {
       waiting_behind,
       permissions,
       wants: wants.into(),
+      instead_of_once,
       offers: offers.into(),
       can_be_allowed,
       can_be_answered: !self.desk.known.is_away(),
@@ -218,7 +220,15 @@ impl Component for ApprovalRow {
   }
 }
 
+fn allows_the_answer(question: &Question) -> bool {
+  matches!(question, Question::Approval(asks) if asks.offers.first() == Some(&Offer::WithItsAnswer))
+}
+
 fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Option<&ElementRef>) {
+  let allows_the_answer = chat.asked.with_untracked(|all| {
+    let mut all = all.iter();
+    all.any(|asked| asked.number == question && allows_the_answer(&asked.question))
+  });
   let decision = match press {
     Press::Link { .. } if let Some(chat) = writes_to(chat, question) => return desk.places.go(Place::Chat(chat)),
     Press::Link { .. } => {
@@ -228,8 +238,12 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Opti
         None => desk.side.open(pane),
       };
     }
-    Press::Allow => Decision::Allow { offer: None },
-    Press::Offer(at) => Decision::Allow { offer: Some(at) },
+    Press::Allow => Decision::Allow {
+      offer: allows_the_answer.then_some(0),
+    },
+    Press::Offer(at) => Decision::Allow {
+      offer: Some(at + usize::from(allows_the_answer)),
+    },
     Press::Deny => Decision::Deny { why: None },
   };
   let Some(number) = chat.number.get_untracked() else {
