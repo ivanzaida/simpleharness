@@ -412,7 +412,7 @@ class Cancelling(Package):
                     seen["buttons"] += 1
                     user32.PostMessageW(cancel, BM_CLICK, 0, 0)
                 else:
-                    user32.PostMessageW(window, WM_COMMAND, IDCANCEL, cancel or 0)
+                    user32.PostMessageW(window, WM_COMMAND, IDCANCEL, cancel)
                     user32.PostMessageW(window, WM_CLOSE, 0, 0)
             return True
 
@@ -437,13 +437,6 @@ class Cancelling(Package):
         self.install(self.slow("old", 3400, "REMOVE"))
         self.assertEqual(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0), 0)
         self.assert_gone()
-
-    def test_probe(self):
-        package = self.slow("old", 3400, "REMOVE")
-        in_database(package, "UPDATE `InstallExecuteSequence` SET `Condition` = '0' WHERE `Action` = 'HideCancelOfRemoval'")
-        self.install(package)
-        buttons = self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', CANCELLED)
-        self.fail(f"PROBE {buttons} {known()} {listed()} {len(content(USUAL))}")
 
 
 class Failing(Package):
