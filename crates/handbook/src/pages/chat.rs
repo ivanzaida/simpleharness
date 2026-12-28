@@ -423,6 +423,18 @@ fn more(shown: Shown) -> Shown {
     )
     .within(
       COLUMN,
+      "Looked up in its own chat",
+      below(step("step-chat-searched", DONE, "Searched this chat"), false)
+        .about([plain("“column list”")])
+        .result(Some("3 places".to_owned())),
+    )
+    .within(
+      COLUMN,
+      "Read in its own chat",
+      below(step("step-chat-read", DONE, "Read this chat"), false).about([plain("messages 14 to 16")]),
+    )
+    .within(
+      COLUMN,
       "Quiet",
       step("step-quiet", DONE, "").about([plain("DeepSeek is writing csv_rows.rs")]),
     )

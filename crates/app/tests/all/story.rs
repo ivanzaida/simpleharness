@@ -663,6 +663,37 @@ fn tools() -> Vec<ToolSays> {
     ("helpers", json!({}), "Using `helpers`", "Used `helpers`"),
     ("list_chats", json!({}), "Listing the chats", "Listed the chats"),
     (
+      "chat_history",
+      json!({"search": "column list"}),
+      "Searching this chat “column list”",
+      "Searched this chat “column list”",
+    ),
+    (
+      "chat_history",
+      json!({"from": 14, "to": 16}),
+      "Reading this chat messages 14 to 16",
+      "Read this chat messages 14 to 16",
+    ),
+    (
+      "chat_history",
+      json!({"from": 14, "to": 14}),
+      "Reading this chat message 14",
+      "Read this chat message 14",
+    ),
+    (
+      "chat_history",
+      json!({"from": 14}),
+      "Reading this chat from message 14",
+      "Read this chat from message 14",
+    ),
+    (
+      "chat_history",
+      json!({"picture": "14-1"}),
+      "Looking at a picture of this chat",
+      "Looked at a picture of this chat",
+    ),
+    ("chat_history", json!({}), "Using `chat_history`", "Used `chat_history`"),
+    (
       "send_message",
       json!({"chat": 7, "message": "Is the feed done?"}),
       "Writing to another chat",
@@ -725,6 +756,51 @@ fn story_every_tool_has_its_words() {
       "update_plan" => assert!(said.is_empty()),
       _ => assert!(said[0].starts_with(over), "{said:?}"),
     }
+  }
+}
+
+#[test]
+fn story_says_what_an_agent_has_found_in_its_chat() {
+  let search = json!({"search": "column\n list"});
+  let read = json!({"from": 14, "to": 90});
+  for (arguments, answer, says) in [
+    (
+      &search,
+      "3 places in this chat with all of these words, the newest first. The words",
+      "Searched this chat “column list” (3 places)",
+    ),
+    (
+      &search,
+      "1 place before message 9 with all of these words. The words",
+      "Searched this chat “column list” (1 place)",
+    ),
+    (
+      &search,
+      "0 places in this chat with all of these words. Try",
+      "Searched this chat “column list” (0 places)",
+    ),
+    (
+      &search,
+      "100 places or more in this chat with all of these words",
+      "Searched this chat “column list” (100 places or more)",
+    ),
+    (
+      &read,
+      "Messages 14 to 16 of 240 in this chat. The words",
+      "Read this chat messages 14 to 16",
+    ),
+    (
+      &read,
+      "Message 14 of 240 in this chat. The words",
+      "Read this chat message 14",
+    ),
+  ] {
+    let mut chat = begun();
+    chat.calls("a", "chat_history", arguments.clone());
+    chat.gives("a", answer);
+    chat.calls("b", "chat_history", arguments.clone());
+    chat.gives("b", answer);
+    assert_eq!(after_the_byline(&chat), [says, says], "each is a step like any other");
   }
 }
 

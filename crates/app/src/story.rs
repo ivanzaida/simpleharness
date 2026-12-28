@@ -282,6 +282,8 @@ pub enum Outcome {
   NotNow,
   Times(usize),
   StepsFailed(usize),
+  Places(usize),
+  PlacesOrMore(usize),
   TestsPassed(usize),
   TestsFailed(usize),
   Exit { code: i32 },

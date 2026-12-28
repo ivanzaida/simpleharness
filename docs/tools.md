@@ -46,6 +46,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
 | `use_command` | runs one of your [commands](scripts.md#when-an-agent-calls-a-command) that allows agents, found through `find_tools` | 4 |
+| `chat_history` | looks up what was said and done earlier in the same chat, also what an agent no longer has because the chat was summed up | 4 |
 | `remember` | keeps a note on the project for later chats | later |
 | `goal` | lets an agent set a goal for itself and go on until it is reached. You set one [with `/goal`](tools/later.md#a-goal), and that needs no tool | later |
 | `schedule` | sends a message to its chat later, once or again and again | 4 |
@@ -59,8 +60,8 @@ The tools of your own MCP servers come on top. They pass the same door, but are 
 
 Over thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
 step 4, are always offered, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
-very many, and called through `call_tool`. If nothing is left out, neither of the two is offered. That is so for a helper, which has no
-`schedule`.
+very many, and called through `call_tool`. So is `chat_history`, until the chat was summed up. If nothing is left out, neither of the two
+is offered. That is so for a helper, which has no `schedule`, and `chat_history` from the beginning.
 
 ## What is true for every tool
 
@@ -73,6 +74,7 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
   there, for it did nothing.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it. A step of a command that an
   agent has called is logged as one of that agent, with the command in `through_command`, as in `/image`.
+  Of [`chat_history`](tools/history.md) neither the words nor the answer are logged.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
   to an agent of that chat, and so in the log.
@@ -112,6 +114,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Helpers](tools/helpers.md): `delegate`, `helpers`, and `send_message` between an agent and its helpers
 - [Other chats](tools/chats.md): `list_chats`, `send_message`, `start_chat`, `hold_file`
 - [Skills, and what every agent is told](tools/skills.md): `skill`, `use_command`
+- [What was said earlier in the chat](tools/history.md): `chat_history`
 - [Messages sent later](tools/later.md): `schedule`, and what a goal of yours is
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
 - [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`, `call_tool`

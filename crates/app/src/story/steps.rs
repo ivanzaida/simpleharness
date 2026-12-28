@@ -1,5 +1,6 @@
 pub mod explored;
 pub mod goal;
+mod looked_back;
 pub mod mail;
 mod ran;
 mod scheduled;
@@ -199,6 +200,7 @@ impl Call {
           | "send_message"
           | "start_chat"
           | "hold_file"
+          | "chat_history"
       )
       || (self.is("run_command")
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
@@ -256,6 +258,11 @@ impl Call {
           }
         }
       }
+    }
+    if self.is("chat_history")
+      && let Some((_, back)) = &self.back
+    {
+      result.extend(looked_back::places(&back.answer));
     }
     if self.is("browser")
       && let Some(sites) = self.sites()
@@ -413,6 +420,7 @@ impl Call {
         | "list_chats"
         | "start_chat"
         | "hold_file"
+        | "chat_history"
     );
     !is_quick
   }
@@ -527,6 +535,11 @@ impl Call {
   pub fn answered_by(&self) -> Option<&str> {
     let (_, back) = self.back.as_ref()?;
     in_frame(&back.answer.text).map(|framed| framed.from)
+  }
+
+  pub fn messages_read(&self) -> Option<(u64, u64)> {
+    let (_, back) = self.back.as_ref()?;
+    looked_back::messages(&back.answer)
   }
 
   pub fn goes(&self) -> Option<Goes> {

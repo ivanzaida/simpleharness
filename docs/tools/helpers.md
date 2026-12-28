@@ -55,7 +55,8 @@ Of an answer over 32 KB it gets the beginning and the end, and is told how much 
 without a word, the answer says which files it changed.
 
 **What a helper knows.** Its task, the project's instructions, and nothing of the chat. One that goes on remembers its own
-conversation, also after simpleharness was started again, but it still sees nothing of the chat. If it has no conversation of its own any
+conversation, also after simpleharness was started again, but it still sees nothing of the chat. With
+[`chat_history`](history.md) it can look up its own work, also what it no longer has. If it has no conversation of its own any
 more, because it was stopped before it began or goes on with another account, it is told what it had been given and what was said and
 done.
 
