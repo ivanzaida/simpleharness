@@ -81901,7 +81901,7 @@
               "fontSize": "$size-caption",
               "fontWeight": "$weight-regular",
               "lineHeight": "$leading",
-              "content": "The round button to the end, only while you are scrolled up. Three dots move in it while the agent works. The mark says that an answer has come since, and goes once you are at the end. The chat scrolls behind the message box, and its bar goes down past the box; a wheel over the box scrolls the chat as well.",
+              "content": "At its end the chat leaves 40 free above the message box, whatever stands last and whether an agent works or not. Scrolled up, it goes on behind the box, right up to its edge, and its bar goes down past the box; a wheel over the box scrolls the chat as well. The round button leads to the end, only while you are scrolled up. Three dots move in it while the agent works. The mark says that an answer has come since, and goes once you are at the end.",
               "textGrowth": "fixed-width"
             },
             {

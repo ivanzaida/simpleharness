@@ -449,8 +449,11 @@ What the screens share:
   - While an agent works in the chat or waits for you, its arrows and pencils are dimmed: "Stop the agent first". The pencil of the
     message you are editing already is not, for it ends that. The fork works all the same. A second quick press on any of them means
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
-  - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
-    leads back to the end.
+  - While you are at its end it follows what comes, and 40 pixels stay free between its last block and the message box, whatever that
+    block is and whether an agent works or not. Scrolled up, it stays where you read and goes on behind the message box, right up to its
+    edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the box can scroll.
+  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else it
+    has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
