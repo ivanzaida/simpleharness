@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use simpleharness_link::settings::KeptSecret;
@@ -44,6 +45,34 @@ impl Secrets {
 
   pub fn has(&self, name: &str) -> bool {
     self.all().iter().any(|secret| is_same_name(&secret.name, name))
+  }
+
+  /// All that a command of this project can have used, and none counts as used by it. It blocks. `known` has the keys of those
+  /// that are hidden already.
+  pub fn hide_all_in(&self, hidden: &Hidden, known: &mut HashSet<String>) -> Result<(), String> {
+    let Some((settings, project)) = &self.of else {
+      return Ok(());
+    };
+    for secret in &settings.now().secrets {
+      let is_here = secret.project.as_ref().is_none_or(|its| its == project);
+      if !is_here || known.contains(&secret.key) {
+        continue;
+      }
+      match settings.value_of(&secret.id) {
+        Ok(value) => {
+          hidden.add_any(&value);
+          known.insert(secret.key.clone());
+        }
+        Err(why) if why.key == "secret.not_read" => {
+          let why = why.whole().sentence;
+          return Err(format!(
+            "Nothing can be told of the chat, for a secret in it could not be hidden. {why}"
+          ));
+        }
+        Err(_) => {}
+      }
+    }
+    Ok(())
   }
 
   /// Each once, in the order in which they are named.

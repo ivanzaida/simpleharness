@@ -515,6 +515,15 @@ pub(super) fn between(
   })
 }
 
+/// `None` also if it is of an unknown kind.
+pub(super) fn one(look: &Connection, chat: ChatId, number: u64) -> rusqlite::Result<Option<Entry>> {
+  let mut find = look.prepare_cached("SELECT entry FROM chat_entries WHERE chat = ? AND number = ?")?;
+  let found = find.query_row([sql(chat), sql(number)], |row| {
+    Ok(serde_json::from_str(row.get_ref(0)?.as_str()?).ok())
+  });
+  Ok(found.optional()?.flatten())
+}
+
 pub(super) fn picture(look: &Connection, chat: ChatId, name: &str) -> rusqlite::Result<Option<Image>> {
   let find = "SELECT media_type, bytes FROM chat_pictures WHERE chat = ? AND name = ?";
   let found = look.query_row(find, params![sql(chat), name], |row| {

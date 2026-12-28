@@ -93,7 +93,7 @@ fn is_session(step: &str) -> bool {
   name_and_rest(step).0 == "session"
 }
 
-fn name_and_rest(json: &str) -> (&str, &str) {
+pub(super) fn name_and_rest(json: &str) -> (&str, &str) {
   let inside = json.strip_prefix("{\"");
   inside.and_then(|inside| inside.split_once("\":")).unwrap_or_default()
 }
