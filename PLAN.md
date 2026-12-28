@@ -969,6 +969,25 @@ and its helpers is on the page `Worktrees and Helpers`.
 - The person's own messages go first and do not end it. A goal allows nothing: modes, approvals and secrets are as they were. One chat has
   one goal.
 
+**The memory of a chat**, decided by the user on 2026-12-28, for the first version. Drawn as `Autocompacting` and `Chat Memory`. Where other
+parts of this plan say that an agent sums up a chat for itself, this takes their place once it is built.
+
+- The memory belongs to the chat and not to an agent. It says what was until a certain place in the chat, and what came after that place is
+  told word for word. Whoever has compacted, every agent of the chat goes on from it: the next time that Codex or DeepSeek is asked, it
+  begins a new conversation with this memory and not its own long one. An agent that joins is told the same.
+- **When:** as soon as an agent has used 90 % of its context. In the middle of a turn it ends its step, compacts, and goes on by itself. The
+  chat has a line "Autocompacting" with its time, and then "Autocompacted", which opens the memory. If Claude Code or Codex was quicker and
+  has compacted by itself, for one step can take more than what was left, the memory is made right after the turn.
+- **`/compact`** does the same at any time, with words on what to keep if you like. Its line says "Compacting" and "Compacted".
+- **What it holds.** The app itself writes down your messages word for word, the plan, the goal, the files that were changed and what works in
+  the background; no model writes them anew, so they stay as they were after many times. The agent that is at work writes what was decided
+  and why, what did not work, what was found out and is still needed, and where the work stands. If your messages alone are too long, the
+  oldest are left to be looked up, and the memory says so.
+- **Nothing is lost.** The whole chat stays, for you and for the agents: they can search it and read any place in it word for word, with what
+  the commands have printed.
+- A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.
+- Going back to before it undoes it for all agents, and a chat begun from this one takes it along.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
