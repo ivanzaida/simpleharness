@@ -93,6 +93,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   `.cargo/config.toml`: each builds every dependency anew.
 - A new dependency goes into `[workspace.dependencies]`, in an issue that the others are blocked by, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
+- Never build the test crates as a release, not even one by hand: all of them at once took the memory of the whole PC and ended other
+  programs. `test --release` runs those of a debug build with the four programs of a release.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
 - `test` runs the programs of all crates side by side. One that has not said a word for two minutes is stopped, and `test`
@@ -119,7 +121,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
   you build one. A component that stands on no page of it fails the tests.
 - `crates/app`: the desktop app, on `ui`. It fills the components with what a runner says and has no look of its own. It depends on
   `link` and never on `core`: it opens no file, starts no program and asks a runner for everything, for a runner may be on
-  another computer one day. Two exceptions. The browser in the side pane, `src/web/` with `lurq_browser`, keeps a folder of its own
+  another computer one day. Three exceptions. Its panics go into `faults.txt` in the folder of the data, and at its start it looks
+  there, and in what Windows has recorded of its own crashes, for one that nobody has seen. The browser in the side pane, `src/web/` with `lurq_browser`, keeps a folder of its own
   and starts the engine of the system, that of Edge or WebKit. `simpleharness.exe --on-screen`, `src/on_screen/`, is a program of
   its own that draws over the programs of a person: it may ask Windows where their windows are and be told when one changes, never
   for a title or for what is in one, and it has Explorer open a chat. In its tests, but for those named `live_...`, it stands on

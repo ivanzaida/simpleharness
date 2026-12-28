@@ -43,7 +43,7 @@ class Github(unittest.TestCase):
             mock.patch.object(dev, "seed"),
             mock.patch.object(dev, "temporary_folder", return_value=contextlib.nullcontext({})),
             mock.patch.object(dev, "turn", return_value=contextlib.nullcontext(0)),
-            mock.patch.object(dev, "build", return_value=(artifacts, "")),
+            mock.patch.object(dev, "build", return_value=(artifacts, "")) as self.built,
             mock.patch.object(dev.Tests, "may_have_one", return_value=True),
             mock.patch.object(dev, "run_tests", side_effect=run) as runner,
             contextlib.redirect_stdout(io.StringIO()) as output,
@@ -73,6 +73,7 @@ class Github(unittest.TestCase):
             programs, output = self.run_suite("--release", "whole::", sources=sources)
         built.assert_called_once()
         put.assert_called_once()
+        self.assertNotIn("--release", self.built.call_args.args, "that takes all the memory of a PC")
         app = next(program for program in programs if program.name == dev.APP_TESTS)
         core = next(program for program in programs if program.name == dev.CORE_TESTS)
         self.assertEqual(app.filters, ["whole::", "--skip", "on_screen::whole::"])

@@ -22,6 +22,8 @@ use crate::address::mac;
 use crate::address::{Started, listens, started};
 use crate::closing;
 use crate::desk::Desk;
+#[cfg(windows)]
+use crate::ended;
 use crate::frame::{Frame, size};
 use crate::icon;
 use crate::outside::{Outside, System};
@@ -33,7 +35,7 @@ const SIZE: (u32, u32) = (1536, 900);
 const LEAST: (u32, u32) = (720, 480);
 
 pub const TEXTS: Texts = texts!(
-  "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "details", "ends", "frame",
+  "en": "accounts", "agent_menu", "agents", "approvals", "browser", "busy", "closing", "compacts", "crashed", "details", "ends", "frame",
   "general", "goal", "going_back", "helpers", "message_box", "outside", "panes", "pictures", "questions", "search", "server_form", "servers",
   "scripts", "secrets", "sidebar", "slash", "steps", "transcript", "under_box", "usage", "woken_tasks",
   "worktrees",
@@ -89,6 +91,9 @@ pub fn window() -> ExitCode {
     tree.window().handle(),
     runtime.handle().clone(),
   );
+  #[cfg(windows)]
+  ended::report_in(&data);
+  desk.faults.look_in(&data);
   tree.mount_root::<Frame>(&mut app, desk.clone());
   closing::watch(&desk);
   #[cfg(target_os = "macos")]

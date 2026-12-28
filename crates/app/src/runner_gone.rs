@@ -14,6 +14,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::notice::{failed, working};
 use simpleharness_ui::theme::Space;
 
+use crate::crashed::Crashed;
 use crate::desk::Desk;
 use crate::known::{Connection, OpenChat};
 
@@ -66,7 +67,15 @@ pub struct RunnerLineProps {
   pub chat: OpenChat,
 }
 
+fn crashed(ctx: &mut Ctx, desk: &Desk) -> Option<Element> {
+  desk
+    .faults
+    .are_there()
+    .then(|| ctx.mount_keyed::<Crashed>("crashed", ()))
+}
+
 pub struct RunnerLine {
+  desk: Desk,
   stands: Memo<Stands>,
 }
 
@@ -77,17 +86,21 @@ impl Component for RunnerLine {
     let desk = Desk::of(ctx);
     Self {
       stands: stands(ctx, &desk),
+      desk,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     Column::new()
       .width(ALL)
+      .spacing(Space::Sm)
+      .with_children(crashed(ctx, &self.desk))
       .with_children(notice(ctx, self.stands.get(), "closing.runner_again"))
   }
 }
 
 pub struct RunnerPage {
+  desk: Desk,
   stands: Memo<Stands>,
 }
 
@@ -98,12 +111,20 @@ impl Component for RunnerPage {
     let desk = Desk::of(ctx);
     Self {
       stands: stands(ctx, &desk),
+      desk,
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let notice = notice(ctx, self.stands.get(), "closing.runner_starting");
-    let middle = Column::new().width(ALL).max_width(WIDEST).with_children(notice);
+    // Without a notice this page is gone in a moment, and the card would only flicker.
+    let crashed = notice.as_ref().and_then(|_| crashed(ctx, &self.desk));
+    let middle = Column::new()
+      .width(ALL)
+      .max_width(WIDEST)
+      .spacing(Space::Sm)
+      .with_children(crashed)
+      .with_children(notice);
     Column::new()
       .size(ALL, ALL)
       .align_items(Alignment::Center)
