@@ -321,23 +321,21 @@ pub(crate) fn private(text: &str) -> bool {
 }
 
 fn has_mail_address(text: &str) -> bool {
-  let is_domain = |text: &str| {
-    let Some((name, end)) = text.trim_end_matches(['.', '-']).rsplit_once('.') else {
-      return false;
-    };
-    let is_end = end.chars().count() > 1 && end.chars().all(char::is_alphabetic) || end.starts_with("xn--");
-    is_end && name.split('.').all(|part| !part.is_empty())
+  // Something can be stuck to its end, as in `me@example.org-old`.
+  let is_end = |part: &str| {
+    let end = part.split('-').next().unwrap_or_default();
+    end.chars().count() > 1 && end.chars().all(char::is_alphabetic) || part.starts_with("xn--")
   };
   text.match_indices('@').any(|(at, _)| {
     let before = text[..at].chars().next_back();
     let after = &text[at + 1..];
-    let end = after
-      .find(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-' | '_'))
-      .unwrap_or(after.len());
-    let domain = &after[..end];
+    let domain = after
+      .split(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-'))
+      .next()
+      .unwrap_or_default();
+    let parts: Vec<_> = domain.split('.').collect();
     before.is_some_and(|c| !c.is_whitespace() && !matches!(c, '/' | '(' | '`' | ','))
-      && !domain.contains('_')
-      && is_domain(domain)
+      && parts.windows(2).any(|two| !two[0].is_empty() && is_end(two[1]))
   })
 }
 
@@ -638,6 +636,7 @@ mod tests {
       "GPT-6.3-Astra",
       "qwen3-8b@q4_k_m",
       "qwen3@v1.5",
+      "qwen3-8b@q4_k_m.gguf",
       "Team@A",
       "@cf/meta/llama-3.1-8b",
     ] {
@@ -647,6 +646,8 @@ mod tests {
       "person@example.org",
       "Work (first.last+tag@mail.example.org).",
       "a@b@example.org",
+      "me@example.org-work",
+      "me@example.org_old",
       "user:word@example.org:8080/v1",
       "person@xn--e1afmkfd.xn--p1ai",
       "person@192.0.2.80",
