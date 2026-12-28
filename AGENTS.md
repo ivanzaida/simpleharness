@@ -82,6 +82,8 @@ only when the user asks for it, and say what was not run.
 
 GitHub runs `check`, `test --ci` and the recorded versions of Claude Code and Codex against local test models on Windows
 only for pull requests into `master`. A newer commit cancels the previous run on that pull request.
+Each night `versions.yml` runs the tests of these two with their newest versions. It writes what came of it into `versions.json` on the branch
+`versions`, which only this workflow changes, and opens an issue on GitHub for a version that breaks a test.
 
 Dependencies are built once. A worktree that is new, or needs others after a merge, takes them in a few seconds from a
 checkout in which `warm` has built them, and then compiles only our own crates. To keep it so:

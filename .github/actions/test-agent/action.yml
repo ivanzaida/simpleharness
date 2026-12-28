@@ -33,4 +33,6 @@ runs:
         $said = & $found.Source --version
         Write-Host $said
         if ($LASTEXITCODE -or $version -notin ($said -split '\s+')) { throw "Expected $agent $version" }
-        python scripts/dev.py test --agent $agent
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+        python scripts/dev.py test --agent $agent | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP "$agent.log")
+        exit $LASTEXITCODE
