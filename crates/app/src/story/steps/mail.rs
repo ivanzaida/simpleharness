@@ -202,7 +202,6 @@ impl Call {
     });
     Some(Message {
       text: text.into(),
-      is_question,
       unread,
       waits,
     })

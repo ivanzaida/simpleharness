@@ -338,7 +338,6 @@ pub enum Opens {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
   pub text: Arc<str>,
-  pub is_question: bool,
   pub unread: Option<Unread>,
   pub waits: Option<Waits>,
 }
