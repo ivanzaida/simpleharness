@@ -379,7 +379,17 @@
     "not_searched": "{{agent}} answered without searching.",
     "only_answered": "{{agent}} answered without searching. It wrote: {{words}}"
   },
+  "mail": {
+    "nobody_yet": "Nobody has worked in that chat yet, so there is no agent to write to.",
+    "stopped": "That chat was stopped before the message was there.",
+    "put_away": "That chat was archived before it read this.",
+    "deleted": "That chat was deleted before it read this."
+  },
   "notice": {
+    "new_chat": "{{agent}} suggests a new chat",
+    "chats_wait": "Two chats wait for you",
+    "chats_wrote": "It and {{title}} have written {{count}} messages to each other without you.",
+    "write_to": "Wants to write to {{title}}",
     "done": "{{agent}} is done",
     "asks": "{{agent}} has a question",
     "needs_yes": "{{agent}} needs your yes",

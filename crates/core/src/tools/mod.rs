@@ -7,11 +7,12 @@ pub mod ask_user;
 pub mod browser;
 pub mod change;
 mod changing;
+pub mod chats;
 pub mod commands;
 #[cfg(windows)]
 pub mod computer;
 pub mod delegate;
-mod door;
+pub(crate) mod door;
 pub mod edit_file;
 pub mod find_tools;
 pub mod helpers;

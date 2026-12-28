@@ -6,7 +6,7 @@ use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, What};
 use simpleharness_link::helper::OfHelper;
-use simpleharness_link::mail::{Mail as Written, Party};
+use simpleharness_link::mail::{FileNow, Mail as Written, Party};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::{Task, TaskState};
@@ -24,6 +24,7 @@ use crate::agent::{Letters, Meanwhile};
 use crate::tasks::wake::{Listener, MOST_LINES};
 
 pub(super) mod asking;
+pub(super) mod chats;
 pub(super) mod words;
 
 pub(crate) const TABLES: &str = "
@@ -258,8 +259,14 @@ fn begins_a_turn(of: &Became) -> bool {
   match of {
     Became::Helper(of) => of.ended != Ended::Stopped,
     Became::Mail(of) => of.unread.as_ref().is_none_or(|why| why.key != STOPPED_UNREAD),
-    Became::Task(_) | Became::File(_) => true,
+    Became::File(of) => of.now == FileNow::Free,
+    Became::Task(_) => true,
   }
+}
+
+/// Another chat goes on with what it has written, wherever somebody goes back to here.
+fn is_undone(of: &Became, undone: &Range<u64>) -> bool {
+  !chats::is_from_another(of) && undone.contains(&of.begun())
 }
 
 fn go_on_with(of: &mut OfTask, mut then: OfTask) {
@@ -321,7 +328,7 @@ impl State {
   }
 
   pub fn hears_of(&mut self, by: Begun, of: Became) {
-    let is_undone = self.news.undone_times.iter().any(|undone| undone.contains(&of.begun()));
+    let is_undone = self.news.undone_times.iter().any(|undone| is_undone(&of, undone));
     if !self.gone && !is_undone {
       self.news.add(by, of, None);
       self.changed_news();
@@ -495,7 +502,7 @@ impl State {
   }
 
   pub fn news_go_back(&mut self, undone: Range<u64>, untold: Vec<(Begun, Became)>) {
-    self.news.take(|slot| undone.contains(&slot.note.of.begun()));
+    self.news.take(|slot| is_undone(&slot.note.of, &undone));
     // Nobody works any more who could wait for the answer.
     let untold = untold.into_iter().filter(|(_, of)| !is_question(of));
     // It has happened after all that is untold again, also to the same command.
@@ -506,7 +513,7 @@ impl State {
       (by, of, slot.why)
     });
     for (by, of, why) in untold.chain(later) {
-      if !undone.contains(&of.begun()) {
+      if !is_undone(&of, &undone) {
         self.news.add(by, of, why);
       }
     }

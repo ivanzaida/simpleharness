@@ -1,10 +1,12 @@
 use std::path::PathBuf;
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 
 use serde::Deserialize;
 use serde_json::json;
+use simpleharness_link::chat::ChatId;
 
 use super::ToolDefinition;
+use super::chats::Others;
 use super::path::plain;
 use super::text::arguments;
 use super::tool::{Act, Call, Plan, Tool};
@@ -32,7 +34,7 @@ impl Writer {
   }
 }
 
-fn checked(message: String) -> Result<String, String> {
+pub(super) fn checked(message: String) -> Result<String, String> {
   if message.trim().is_empty() {
     return Err("`message` is empty. Say what you want to tell or ask.".into());
   }
@@ -50,41 +52,51 @@ fn checked(message: String) -> Result<String, String> {
 #[serde(deny_unknown_fields)]
 struct Arguments {
   helper: Option<u32>,
+  chat: Option<ChatId>,
   message: String,
 }
 
 pub struct SendMessage {
   pub helpers: Weak<Helpers>,
+  pub others: Arc<dyn Others>,
 }
 
 impl Tool for SendMessage {
   fn definition(&self) -> ToolDefinition {
     ToolDefinition {
       name: NAME.into(),
-      description: "Write to one of your helpers. One that works gets it before its next step, and one that is done begins again \
-                    with it. If it has asked you something, this is the answer, and if you had waited for it you wait again."
+      description: "Write to one of your helpers, or to the agent of another chat of this project. A helper that works gets it \
+                    before its next step, and one that is done begins again with it. If it has asked you something, this is the \
+                    answer, and if you had waited for it you wait again. To another chat the user has to say yes unless they have \
+                    done so already. An agent at work there gets it before its next step, and an idle one begins with it. Do not \
+                    wait for the answer: it comes to you by itself, as a message. `list_chats` says which chats there are."
         .into(),
       parameters: json!({
         "type": "object",
         "properties": {
           "helper": {"type": "integer", "minimum": 1, "description": "The number of the helper."},
+          "chat": {"type": "integer", "minimum": 1, "description": "The number of the chat, in place of `helper`."},
           "message": {"type": "string", "description": "All that it has to know: it sees nothing of this conversation."},
         },
-        "required": ["helper", "message"],
+        "required": ["message"],
         "additionalProperties": false,
       }),
     }
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let Arguments { helper, message } = arguments(call.arguments)?;
+    let Arguments { helper, chat, message } = arguments(call.arguments)?;
     let (message, writer) = (checked(message)?, Writer::of(call)?);
-    let act = match helper {
-      Some(helper) => {
+    let act = match (helper, chat) {
+      (Some(helper), None) => {
         let helpers = self.helpers.upgrade().ok_or("This conversation is closed.")?;
         Act::run(helpers.write(helper, message, writer))
       }
-      None => return Err("Say with `helper` whom it is for.".into()),
+      (None, Some(chat)) => {
+        let others = self.others.clone();
+        Act::asking(move |asks| others.write(chat, message, writer.call, asks))
+      }
+      _ => return Err("Say with either `helper` or `chat` whom it is for.".into()),
     };
     Ok(Plan { needs: Vec::new(), act })
   }

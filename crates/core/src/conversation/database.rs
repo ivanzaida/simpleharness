@@ -728,6 +728,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
   change.execute("DELETE FROM chat_notes", [])?;
   scripts::forget_what_waits(change)?;
   woken::no_helper_reads(change)?;
+  woken::chats::nothing_is_in_two_chats(change)?;
   Ok(base)
 }
 

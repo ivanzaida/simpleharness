@@ -239,6 +239,10 @@ impl Kit {
     reach(&self.parts, &self.project, &self.folder, self.worktree.as_ref()).await
   }
 
+  pub fn parts(&self) -> &Arc<Parts> {
+    &self.parts
+  }
+
   pub fn chats(&self) -> Arc<Chats> {
     self.parts.chats.clone()
   }

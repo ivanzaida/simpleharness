@@ -12,6 +12,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::goal::Goal;
 use simpleharness_link::helper::OfHelper;
 use simpleharness_link::later::{Planned, PlannedBy};
+use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::Until;
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews};
@@ -193,11 +194,14 @@ pub(super) enum Asker {
   Agent,
   Helper(u32),
   Run(u64),
+  /// Two chats of the project ask together, whoever works in them.
+  Chats,
 }
 
 impl Asker {
-  pub fn of(who: &Who) -> Self {
+  pub fn of(who: &Who, question: &Question) -> Self {
     match (&who.script, who.helper) {
+      _ if matches!(question, Question::GoesOn(_)) => Self::Chats,
       (Some(script), _) => Self::Run(script.run),
       (None, Some(helper)) => Self::Helper(helper),
       (None, None) => Self::Agent,
@@ -212,6 +216,12 @@ pub(super) enum Waiting {
   InPage(oneshot::Sender<bool>),
   ToRun(oneshot::Sender<Allows>),
   OfScript(ScriptAsks, oneshot::Sender<ScriptAnswer>),
+  GoesOn(oneshot::Sender<bool>),
+  NewChat(SuggestedChat, oneshot::Sender<ChatId>),
+}
+
+fn is_word_of_the_person(entry: &Entry) -> bool {
+  entry.planned_by.is_none() && matches!(entry.what, What::Said(_) | What::SaidMeanwhile(_))
 }
 
 struct OpenQuestion {
@@ -429,6 +439,9 @@ impl Shared {
     let known = state.unsaved.len();
     let made = work(&mut state);
     for new in state.unsaved.get(known..).unwrap_or_default() {
+      if is_word_of_the_person(&new.entry) {
+        self.list.between.hears_the_person(self.chat);
+      }
       self.list.tells(self.chat, Happened::Entry(new.entry.clone()));
     }
     if state.save_at != save_at {
@@ -447,6 +460,10 @@ impl Shared {
     drop(state);
     self.changed.send_replace(());
     made
+  }
+
+  pub fn hears_the_person_in_queue(&self) {
+    self.list.between.hears_the_person(self.chat);
   }
 
   pub fn timetable(&self) -> &Timetable {
@@ -660,6 +677,11 @@ impl Shared {
 
   /// Only for the keeper, for whom nobody else adds anything meanwhile.
   pub async fn go_back(&self, before: u64, instead: Option<Instead>, with: WithFiles) -> Result<WentBack, ChatError> {
+    self.change(|state| {
+      if state.can_go_back().is_ok() {
+        state.withdraw_all_of(Asker::Chats);
+      }
+    });
     self.all_saved().await;
     let next_free = self.change(|state| {
       state.can_go_back()?;
@@ -706,6 +728,9 @@ impl Shared {
         begun,
       })
     })?;
+    if went_back.begun.is_some() {
+      self.list.between.hears_the_person(self.chat);
+    }
     self.tell_files();
     Ok(went_back)
   }
@@ -1141,7 +1166,14 @@ impl State {
   fn open(&self) -> Option<u64> {
     let turn = self.turn.as_ref().map(|turn| turn.begun);
     let helpers = self.helpers.values().copied();
-    helpers.chain(self.runs.iter().copied()).chain(turn).min()
+    let asked = self.questions.iter();
+    let asked = asked.filter(|(_, question)| question.asker == Asker::Chats);
+    let asked = asked.map(|(number, _)| *number);
+    helpers
+      .chain(self.runs.iter().copied())
+      .chain(turn)
+      .chain(asked)
+      .min()
   }
 
   pub fn has_helpers(&self) -> bool {
@@ -1158,6 +1190,7 @@ impl State {
       Asker::Agent => self.turn.is_some() || self.goal.is_being_checked(),
       Asker::Helper(helper) => self.has_helper(helper) || self.turn.is_some(),
       Asker::Run(run) => self.runs.contains(&run),
+      Asker::Chats => !self.gone,
     }
   }
 
@@ -1274,7 +1307,7 @@ impl State {
 
   pub fn ask(&mut self, who: Who, question: Question, waiting: Waiting) -> u64 {
     let open = OpenQuestion {
-      asker: Asker::of(&who),
+      asker: Asker::of(&who, &question),
       helper: who.helper,
       waiting,
     };
@@ -1311,6 +1344,7 @@ impl State {
       (Waiting::Plan(_), Reply::Plan(_)) | (Waiting::InPage(_), Reply::InPage { .. }) => None,
       (Waiting::ToRun(_), Reply::ToRun(_)) => None,
       (Waiting::OfScript(asks, _), Reply::OfScript(answer)) if answers(asks, answer) => None,
+      (Waiting::GoesOn(_), Reply::GoesOn(_)) | (Waiting::NewChat(..), Reply::NewChat(Some(_))) => None,
       _ => return Err(ChatError::WrongAnswer),
     };
     let waiting = self.questions.remove(&question).map(|asked| asked.waiting);
@@ -1330,8 +1364,17 @@ impl State {
       (Some(Waiting::InPage(answer)), _, Reply::InPage { done }) => Box::new(move || _ = answer.send(done)),
       (Some(Waiting::ToRun(answer)), _, Reply::ToRun(allows)) => Box::new(move || _ = answer.send(allows)),
       (Some(Waiting::OfScript(_, answer)), _, Reply::OfScript(said)) => Box::new(|| drop(answer.send(said))),
+      (Some(Waiting::GoesOn(answer)), _, Reply::GoesOn(yes)) => Box::new(move || _ = answer.send(yes)),
+      (Some(Waiting::NewChat(_, answer)), _, Reply::NewChat(Some(chat))) => Box::new(move || _ = answer.send(chat)),
       _ => Box::new(|| {}),
     })
+  }
+
+  pub fn suggested(&self, question: u64) -> Option<&SuggestedChat> {
+    match &self.questions.get(&question)?.waiting {
+      Waiting::NewChat(suggested, _) => Some(suggested),
+      _ => None,
+    }
   }
 
   pub fn save_mode(&mut self, mode: Option<Mode>) {
@@ -1400,7 +1443,7 @@ impl State {
   }
 }
 
-pub(super) fn since_1970() -> u64 {
+pub(crate) fn since_1970() -> u64 {
   let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
   now.unwrap_or_default().as_millis() as u64
 }
@@ -1416,7 +1459,11 @@ mod tests {
     // There is no chat 1 in the database, so it refuses the entries.
     let chat = Shared::new(
       1,
-      Arc::new(List::new(store, Arc::<crate::clock::SystemClock>::default())),
+      Arc::new(List::new(
+        store.clone(),
+        Arc::<crate::clock::SystemClock>::default(),
+        Arc::new(super::super::between::Between::empty(store)),
+      )),
       0,
       Found::default(),
     );

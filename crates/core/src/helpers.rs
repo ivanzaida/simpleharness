@@ -705,6 +705,7 @@ impl Helpers {
             at: now(),
             text: text.clone(),
             waits: false,
+            is_task: false,
             unread: None,
           };
           let (awaited, asked) = oneshot::channel();
@@ -774,6 +775,7 @@ impl Helpers {
         at: now(),
         text,
         waits: true,
+        is_task: false,
         unread: None,
       };
       let is_awaited = works.awaited.as_ref().is_some_and(|awaited| !awaited.is_closed());

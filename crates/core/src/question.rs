@@ -1,4 +1,6 @@
 pub use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::mail::{AskedToGoOn, SuggestedChat};
 use simpleharness_link::scripts::{Allows, ScriptAnswer, ScriptAsks, ToRun};
 use tokio::sync::{mpsc, oneshot};
 
@@ -31,6 +33,9 @@ pub enum Question {
   InPage(Asked<AskedInPage, bool>),
   ToRun(Asked<ToRun, Allows>),
   OfScript(Asked<ScriptAsks, ScriptAnswer>),
+  GoesOn(Asked<AskedToGoOn, bool>),
+  /// The answer is the chat that was begun for it.
+  NewChat(Asked<SuggestedChat, ChatId>),
 }
 
 impl Question {
@@ -42,6 +47,8 @@ impl Question {
       Self::InPage(asked) => &asked.who,
       Self::ToRun(asked) => &asked.who,
       Self::OfScript(asked) => &asked.who,
+      Self::GoesOn(asked) => &asked.who,
+      Self::NewChat(asked) => &asked.who,
     }
   }
 }
@@ -99,6 +106,14 @@ impl Questions {
 
   pub async fn ask_for_script(&self, who: &Who, asks: ScriptAsks) -> Option<ScriptAnswer> {
     self.ask(who, asks, Question::OfScript).await
+  }
+
+  pub async fn may_go_on(&self, who: &Who, asks: AskedToGoOn) -> Option<bool> {
+    self.ask(who, asks, Question::GoesOn).await
+  }
+
+  pub async fn suggest(&self, who: &Who, chat: SuggestedChat) -> Option<ChatId> {
+    self.ask(who, chat, Question::NewChat).await
   }
 
   async fn ask<Q, A>(&self, who: &Who, what: Q, wrap: fn(Asked<Q, A>) -> Question) -> Option<A> {

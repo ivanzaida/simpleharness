@@ -1,3 +1,4 @@
+use std::sync::Weak;
 use std::time::Duration;
 
 use simpleharness_link::chat::Begun;
@@ -125,6 +126,11 @@ impl Room {
     };
     if let Err(why) = &woken {
       self.chat.cannot_wake(by, why);
+      if let Some(rooms) = self.kit.parts().rooms.get().and_then(Weak::upgrade)
+        && let Err(error) = rooms.gives_mail_back(self.chat.id(), &why.told).await
+      {
+        tracing::warn!(why = error.told.sentence, "what another chat has written stays with a chat that cannot begin");
+      }
     }
     woken
   }
