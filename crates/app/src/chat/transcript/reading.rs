@@ -34,6 +34,8 @@ struct Kept {
 #[derive(Clone)]
 struct Opened {
   step: ElementRef,
+  /// Its words stand in rows of their own.
+  thought: Option<u64>,
   height: f32,
 }
 
@@ -112,6 +114,20 @@ impl Reading {
   /// What is opened at the end would push its own line away from under the pointer. So nothing moves then but what has to,
   /// for it to be seen. An output or a picture can come some time after it was opened, and is seen as well.
   pub fn opens(&self, step: &ElementRef) {
+    self.follows(step, None);
+  }
+
+  pub fn opens_thought(&self, step: &ElementRef, thought: u64) {
+    self.folds_thought(thought);
+    self.follows(step, Some(thought));
+  }
+
+  pub fn folds_thought(&self, thought: u64) {
+    let is_of_it = |key: &Key| matches!(key, Key::Thought(of, _) if *of == thought);
+    self.lock().heights.retain(|key, _| !is_of_it(key));
+  }
+
+  fn follows(&self, step: &ElementRef, thought: Option<u64>) {
     let scroll = &self.scrolled().scroll;
     scroll.set_sticks_to_end(false);
     // lurq also stays where it was asked to go, until it is asked for something else.
@@ -120,6 +136,7 @@ impl Reading {
     kept.y = scroll.scroll_y();
     kept.opened = Some(Opened {
       step: step.clone(),
+      thought,
       height: step.height(),
     });
   }
@@ -207,10 +224,19 @@ impl Reading {
   fn follows_what_was_opened(&self) -> bool {
     let scroll = &self.scrolled().scroll;
     let mut kept = self.lock();
-    let Some(Opened { step, height: was }) = kept.opened.clone() else {
+    let Some(Opened {
+      step,
+      thought,
+      height: was,
+    }) = kept.opened.clone()
+    else {
       return false;
     };
-    let height = step.height();
+    let words = kept.heights.iter().filter_map(|(key, height)| match key {
+      Key::Thought(of, _) if Some(*of) == thought => Some(height),
+      _ => None,
+    });
+    let height = step.height() + words.sum::<f32>();
     let moved = |y: f32| (y - kept.y).abs() > NEAR / 2.0;
     let has_moved = moved(scroll.scroll_y()) || moved(scroll.scroll_target().1);
     if has_moved || height < was || !step.is_attached() {
@@ -221,21 +247,22 @@ impl Reading {
     }
     kept.opened = Some(Opened {
       step: step.clone(),
+      thought,
       height,
     });
     // A regrouped step already anchors the scroll. Revealing its taller parent would scroll twice.
     let has_grown = height > was && kept.moved.is_none();
     drop(kept);
     if has_grown {
-      self.reveal(&step);
+      self.reveal(&step, height);
     }
     has_grown
   }
 
-  fn reveal(&self, step: &ElementRef) {
+  fn reveal(&self, step: &ElementRef, height: f32) {
     let Scrolled { scroll, region, .. } = self.scrolled();
     let (step, view) = (step.bounds(), region.bounds());
-    let below = step.y + step.height + BUTTON - view.y - view.height;
+    let below = step.y + height + BUTTON - view.y - view.height;
     let by = below.min(step.y - view.y);
     if by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);

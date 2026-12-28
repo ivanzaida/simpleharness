@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::step::{Opens, State, Thought, step};
+use simpleharness_ui::step::{Opens, State, Thought, parts_of_thought, step};
 use simpleharness_ui::theme::Space;
 
 use super::ALL;
@@ -19,22 +19,66 @@ use crate::story::{Key, Thinking, ThoughtEnd};
 #[derive(Default)]
 struct Hidden(bool);
 
-fn open(chat: &OpenChat, thought: &Thinking) -> bool {
-  match chat.fold(Key::Entry(thought.first)).get() {
+/// One for all thoughts of a chat, for a memo hears only what its first run has read.
+#[derive(Default)]
+struct Changes(u64);
+
+pub fn hears_changes(chat: &OpenChat) {
+  chat.own::<Changes>(Key::Entry(0)).with(|_| ());
+}
+
+fn tells_change(chat: &OpenChat) {
+  chat
+    .own::<Changes>(Key::Entry(0))
+    .update(|changes| changes.0 = changes.0.wrapping_add(1));
+}
+
+pub fn is_open(chat: &OpenChat, thought: &Thinking) -> bool {
+  hears_changes(chat);
+  match chat.fold(Key::Entry(thought.first)).get_untracked() {
     Fold::Open => true,
     Fold::Folded => false,
-    Fold::AsItBegins => thought.end.is_none() && !chat.own::<Hidden>(Key::Entry(thought.turn)).with(|hidden| hidden.0),
+    Fold::AsItBegins => {
+      let hidden = chat.own::<Hidden>(Key::Entry(thought.turn));
+      thought.end.is_none() && !hidden.with_untracked(|hidden| hidden.0)
+    }
   }
 }
 
+fn has_words(thought: &Thinking) -> bool {
+  !thought.words.trim().is_empty()
+}
+
+fn shown_at(thought: &Thinking) -> u64 {
+  match (thought.end, thought.gap_since) {
+    (None, Some(at)) => at.saturating_add(300),
+    _ => 0,
+  }
+}
+
+/// The thought that still comes, once it has words and so rows of its own.
+pub fn live(chat: &OpenChat, clock: &Clock) -> Option<Thinking> {
+  hears_changes(chat);
+  let thought = chat.thinking.get()?;
+  (has_words(&thought) && clock.now() >= shown_at(&thought)).then_some(thought)
+}
+
 pub(super) fn toggle(chat: &OpenChat, thought: &Thinking) {
-  let was_open = open(chat, thought);
+  let was_open = is_open(chat, thought);
   if thought.end.is_none() {
     chat.own::<Hidden>(Key::Entry(thought.turn)).set(Hidden(was_open));
   }
   chat
     .fold(Key::Entry(thought.first))
     .set(if was_open { Fold::Folded } else { Fold::Open });
+  tells_change(chat);
+}
+
+#[derive(Clone, PartialEq)]
+pub struct LiveThoughtProps {
+  pub chat: OpenChat,
+  /// Without words it stands at the end of the chat, in a row that is there anyway.
+  pub has_row: bool,
 }
 
 pub struct LiveThought {
@@ -43,10 +87,10 @@ pub struct LiveThought {
 }
 
 impl Component for LiveThought {
-  type Props = OpenChat;
+  type Props = LiveThoughtProps;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let chat = ctx.props::<OpenChat>().clone();
+    let chat = ctx.props::<LiveThoughtProps>().chat.clone();
     let press = Arc::new(move || {
       if let Some(thought) = chat.thinking.get_untracked() {
         toggle(&chat, &thought);
@@ -59,25 +103,28 @@ impl Component for LiveThought {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let chat = ctx.props::<OpenChat>().clone();
+    let LiveThoughtProps { chat, has_row } = ctx.props::<LiveThoughtProps>().clone();
     let empty = || Column::new().width(ALL);
     let Some(thought) = chat.thinking.get() else {
       return empty();
     };
     if thought.end.is_none() {
-      let clock = self.clock.clone();
-      let show_at = thought.gap_since.map_or(0, |at| at.saturating_add(300));
+      let (clock, of) = (self.clock.clone(), chat.clone());
+      let show_at = shown_at(&thought);
       let count_at = thought.since.saturating_add(3000);
       ctx.stream(
         (show_at, count_at),
         move |(show_at, count_at), told: StreamEmitter<(), Infallible>| {
-          let clock = clock.clone();
+          let (clock, of) = (clock.clone(), of.clone());
           async move {
             for at in [show_at, count_at] {
               let left = at.saturating_sub(clock.now());
               if left > 0 {
                 clock.after(Duration::from_millis(left)).await;
                 told.emit(());
+                if at == show_at {
+                  tells_change(&of);
+                }
               }
             }
           }
@@ -87,9 +134,19 @@ impl Component for LiveThought {
         return empty();
       }
     }
+    if has_words(&thought) != has_row {
+      return empty();
+    }
     let counts = self.clock.now().saturating_sub(thought.since) >= 3000;
-    let line = draw(ctx, &chat, &thought, counts, self.press.clone());
-    stands(None, Space::Sm.px(), line).padding_bottom(BETWEEN_BLOCKS)
+    let line = stands(
+      None,
+      Space::Sm.px(),
+      draw(ctx, &chat, &thought, counts, false, self.press.clone()),
+    );
+    match has_row {
+      true => line,
+      false => line.padding_bottom(BETWEEN_BLOCKS),
+    }
   }
 }
 
@@ -98,6 +155,7 @@ pub(super) fn draw(
   chat: &OpenChat,
   thought: &Thinking,
   counts: bool,
+  with_words: bool,
   press: Arc<dyn Fn() + Send + Sync>,
 ) -> Element {
   let words = Words::of(ctx);
@@ -114,16 +172,22 @@ pub(super) fn draw(
       step(&*id, State::Done { after: None }, &words.t("step.thought")).result(Some(note.to_string()))
     }
   };
-  if !thought.words.trim().is_empty() {
-    let is_open = open(chat, thought);
+  if has_words(thought) {
+    let is_open = is_open(chat, thought);
     line = line.opens(Opens::Below { is_open }, press);
-    if is_open {
-      line = line.below(Thought {
-        id: format!("{id}-words").into(),
-        words: thought.words.clone(),
-        moving: thought.end.is_none(),
+    if is_open && with_words {
+      let parts = parts_of_thought(&thought.words).enumerate().map(|(part, words)| {
+        Element::from(Thought {
+          id: id_of_part(thought.first, part),
+          words: words.into(),
+        })
       });
+      line = line.below(Column::new().width(ALL).with_children(parts));
     }
   }
   line.into()
+}
+
+pub fn id_of_part(thought: u64, part: usize) -> Arc<str> {
+  format!("step-{}", Key::Thought(thought, part)).into()
 }

@@ -90,8 +90,8 @@ fn draw(ctx: &mut Ctx) -> Element {
       .state("Without", byline("Claude Code", "")),
     steps(ctx),
     component("step::Thought")
-      .within(COLUMN, "While thinking", thought("thinking", true))
-      .within(NARROW, "Opened", thought("thought", false)),
+      .within(COLUMN, "While thinking and opened later", thought("thought"))
+      .within(NARROW, "In a narrow window", thought("thought-narrow")),
     component("chat::changes_line").within(
       COLUMN,
       "At rest",
@@ -333,10 +333,9 @@ fn tests(id: &str, state: State, did: &str) -> Step {
     .result(passed.map(str::to_owned))
 }
 
-fn thought(id: &str, moving: bool) -> simpleharness_ui::step::Thought {
+fn thought(id: &str) -> simpleharness_ui::step::Thought {
   simpleharness_ui::step::Thought {
     id: id.into(),
-    moving,
     words: "A blank line gives the parser one field. It needs four. I can skip that line in the reader. "
       .repeat(12)
       .into(),

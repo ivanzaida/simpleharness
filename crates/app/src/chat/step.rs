@@ -107,10 +107,11 @@ impl Component for StepLine {
       Arc::new(move || {
         let line = now(&line);
         if let Says::Thought(thought) = &line.says {
-          if fold.get_untracked() != Fold::Open
-            && let Some(reading) = &reading
-          {
-            reading.opens(&element);
+          if let Some(reading) = &reading {
+            match fold.get_untracked() {
+              Fold::Open => reading.folds_thought(thought.first),
+              _ => reading.opens_thought(&element, thought.first),
+            }
           }
           thought::toggle(&chat, thought);
           return;
@@ -167,7 +168,7 @@ impl Component for StepLine {
         .width(ALL)
         .overflow_visible()
         .ref_element(self.element.clone())
-        .child(thought::draw(ctx, &chat, thought, true, self.on_press.clone()));
+        .child(thought::draw(ctx, &chat, thought, true, nested, self.on_press.clone()));
     }
     let Says::Step(said) = &line.says else {
       return Column::new();

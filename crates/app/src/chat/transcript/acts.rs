@@ -77,7 +77,8 @@ fn number(key: Key) -> u64 {
   | Key::Repeated(number)
   | Key::GoesOnAfter(number)
   | Key::Untold(number)
-  | Key::Unread(number)) = key;
+  | Key::Unread(number)
+  | Key::Thought(number, _)) = key;
   number
 }
 

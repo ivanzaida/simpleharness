@@ -1,8 +1,8 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
+use std::{iter, mem};
 
-use crate::controls::scrolled::Scrolled;
 use lurq::app::component::Component;
 use lurq::app::ctx::{Ctx, StreamEmitter};
 use lurq::app::events::MouseEvent;
@@ -29,6 +29,9 @@ const ALL: Dimension = Dimension::Pct(100.0);
 const HIGH: f32 = 20.0;
 const AROUND: f32 = 2.0;
 const SECOND: u64 = 1000;
+
+/// In bytes.
+const PART: usize = 4096;
 
 /// A word with more letters gives way to those with fewer, but never all of its room.
 const LONG: usize = 24;
@@ -590,11 +593,34 @@ impl Component for Counting {
   }
 }
 
+/// Where the first of them ends does not change while more is told, so that only the last one is laid out again.
+pub fn parts_of_thought(words: &str) -> impl Iterator<Item = &str> {
+  let mut rest = words.trim_end();
+  iter::from_fn(move || {
+    if rest.len() <= PART {
+      return Some(mem::take(&mut rest)).filter(|part| !part.is_empty());
+    }
+    let fits = &rest[..rest.floor_char_boundary(PART)];
+    let (end, next) = end_of_line(fits)
+      .or_else(|| fits.rfind(' ').filter(|at| *at > 0))
+      .map_or((fits.len(), fits.len()), |at| (at, at + 1));
+    let part = &rest[..end];
+    rest = &rest[next..];
+    Some(part)
+  })
+}
+
+/// An empty line would be lost at the end of a text, but not at the beginning of the next one.
+fn end_of_line(text: &str) -> Option<usize> {
+  let mut ends = text.rmatch_indices('\n').map(|(at, _)| at);
+  ends.find(|at| !text[..*at].trim_end_matches('\r').is_empty() && !text[..*at].trim_end_matches('\r').ends_with('\n'))
+}
+
+/// One of [`parts_of_thought`]. Below each other they look like one.
 #[derive(Clone, PartialEq)]
 pub struct Thought {
   pub id: Arc<str>,
   pub words: Arc<str>,
-  pub moving: bool,
 }
 
 impl From<Thought> for Element {
@@ -603,77 +629,27 @@ impl From<Thought> for Element {
   }
 }
 
-#[derive(Default)]
-struct ThoughtBody {
-  reading: Scrolled,
-}
-
-fn grey(text: &str) -> Text {
-  Text::new(&written_out(text))
-    .variant(Type::Label.wrapped())
-    .color(Shade::Soft)
-    .width(ALL)
-}
+struct ThoughtBody;
 
 impl Component for ThoughtBody {
   type Props = Thought;
-
-  fn create(_: &mut Ctx) -> Self {
-    Self::default()
-  }
-
-  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Thought { id, words, moving } = ctx.props::<Thought>().clone();
-    let frame = Column::new()
-      .width(ALL)
-      .padding_left(Space::Md)
-      .border_left(Border::inside(1.0, Shade::Line));
-    if moving {
-      let text = words.trim_end();
-      let from = text.rmatch_indices('\n').nth(4).map_or(0, |(at, _)| at + 1);
-      // Align the bottom of the wrapped text with the bottom of the clip even when the text is taller.
-      let tail = grey(&text[from..])
-        .id(format!("{id}-tail"))
-        .flex_shrink(0.0)
-        .offset_by_size(0.0, -1.0);
-      let room = Column::new()
-        .width(ALL)
-        .max_height(5.0 * Type::Label.wrapped_line())
-        .offset_by_size(0.0, 1.0)
-        .overflow_visible()
-        .child(tail);
-      return frame.id(id).clip().child(room);
-    }
-    let mut pages = Vec::new();
-    let mut rest = &*words;
-    while !rest.is_empty() {
-      let end = rest.floor_char_boundary(rest.len().min(4096));
-      let (page, next) = rest.split_at(end);
-      pages.push((pages.len(), Arc::<str>::from(page)));
-      rest = next;
-    }
-    let label = Words::of(ctx).t("step.thought");
-    let list = self
-      .reading
-      .list(ctx, &Arc::new(pages))
-      .width(ALL)
-      .max_height(320.0)
-      .estimate_height(|(_, page)| Type::Label.wrapped_line() * page.len().div_ceil(90) as f32)
-      .mount_keyed::<Page, _, _, _>(|(at, _)| at.to_string(), |(_, page)| page.clone());
-    self.reading.around(frame, &label).id(id).child(list)
-  }
-}
-
-struct Page;
-
-impl Component for Page {
-  type Props = Arc<str>;
 
   fn create(_: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    grey(ctx.props::<Arc<str>>()).selectable(true)
+    let thought = ctx.props::<Thought>();
+    let words = Text::new(&written_out(&thought.words))
+      .variant(Type::Label.wrapped())
+      .color(Shade::Soft)
+      .width(ALL)
+      .selectable(true);
+    Column::new()
+      .id(thought.id.clone())
+      .width(ALL)
+      .padding_left(Space::Md)
+      .border_left(Border::inside(1.0, Shade::Line))
+      .child(words)
   }
 }
