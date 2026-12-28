@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
+  push:
+    branches: [agent/implementer-claude/sh-58]
 
 concurrency:
   group: versions

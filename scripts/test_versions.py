@@ -1,9 +1,16 @@
 import base64
 import copy
+import contextlib
+import io
 import json
+import subprocess
+import tempfile
 import unittest
 import urllib.error
+from pathlib import Path
+from unittest import mock
 
+import dev
 import versions
 
 FAILED = """running 2 tests
@@ -127,6 +134,50 @@ class Versions(unittest.TestCase):
             tried = codex("0.200.0", "failure", log)
             self.assertEqual((tried["failed"], versions.reason(tried)), (failed, reason))
             self.assertIn("main.rs", versions.issue(tried, set(), RUN)["body"])
+
+    def test_program_that_breaks_off_names_what_had_failed_in_words_one_can_read(self):
+        name = "codex::live_codex_calls_us"
+        program = mock.Mock(said=["running 40 tests", "test codex::live_codex_a ... ok", f"test {name} ... FAILED", "memory allocation failed"])
+        program.name = dev.CORE_TESTS
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            print(f"In {program.name}, which has ended with 0xc0000409:")
+            dev.show(program.said, None, r"test .* \.\.\. (ok|ignored.*)$")
+            dev.annotate(program)
+            print("test: failed after 9.0 s, 1 passed")
+        self.assertIn("%0A", output.getvalue())
+        tried = codex("0.200.0", "failure", output.getvalue())
+        self.assertEqual((tried["failed"], versions.reason(tried)), ([name], 'Fails our test "calls us"'))
+        body = versions.issue(tried, set(), RUN)["body"]
+        self.assertIn(f"- `{name}`", body)
+        self.assertIn("memory allocation failed\ntest: failed after", body)
+        self.assertNotIn("%0A", body)
+        self.assertNotIn("::error", body)
+
+    def test_program_that_does_not_start_is_in_the_list_and_in_an_issue(self):
+        ended = lambda code, said: mock.Mock(return_value=mock.Mock(returncode=code, stdout=said.encode()))
+        with tempfile.TemporaryDirectory() as folder:
+            missing = versions.why_it_does_not_start("codex", "0.200.0", folder)
+            self.assertIn("0 files named codex.exe", missing)
+            (Path(folder) / "bin").mkdir()
+            (Path(folder) / "bin/codex.exe").write_bytes(b"no program")
+            self.assertTrue(versions.why_it_does_not_start("codex", "0.200.0", folder))
+            for run, expected in [
+                (ended(3, "boom"), "ended with 3 and said: boom"),
+                (ended(0, "Codex, the newest"), "said: Codex, the newest"),
+                (ended(1, "codex-cli 0.200.0"), "ended with 1"),
+                (mock.Mock(side_effect=subprocess.TimeoutExpired("codex", 120)), "did not end within 120 s"),
+                (ended(0, "codex-cli 0.200.0"), None),
+            ]:
+                with mock.patch.object(versions.subprocess, "run", run), contextlib.redirect_stdout(io.StringIO()):
+                    why = versions.why_it_does_not_start("codex", "0.200.0", folder)
+                    if expected:
+                        self.assertIn(expected, why)
+                    else:
+                        self.assertIsNone(why)
+        github = Github()
+        kept = github.night(codex("0.200.0", "failure", f"{versions.DOES_NOT_START}{missing}\n"))
+        self.assertEqual(kept["codex"]["breaks"], {"0.200.0": "It does not start as it should"})
+        self.assertIn(missing, github.issues[0]["body"])
 
     def test_very_much_that_was_said_fits_into_an_issue(self):
         many = "".join(f"---- codex::live_codex_{number} stdout ----\n{'x' * 9000}\n" for number in range(60))

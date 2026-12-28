@@ -1,6 +1,7 @@
 """What the nightly run on GitHub knows about the newest Claude Code and Codex.
 
   python scripts/versions.py newest                                      say the newest version of each
+  python scripts/versions.py starts <agent> <version> <folder>          see that the program in this folder starts
   python scripts/versions.py result <agent> <version> <outcome> <log>    say what a run of `dev.py test --agent` came to
   python scripts/versions.py record <result>...                          write the list and open the issues
 
@@ -11,6 +12,7 @@ import base64
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -18,9 +20,10 @@ import urllib.request
 from pathlib import Path
 
 AGENTS = {
-    "claude_code": {"name": "Claude Code", "package": "@anthropic-ai/claude-code"},
-    "codex": {"name": "Codex", "package": "@openai/codex"},
+    "claude_code": {"name": "Claude Code", "program": "claude.exe", "package": "@anthropic-ai/claude-code"},
+    "codex": {"name": "Codex", "program": "codex.exe", "package": "@openai/codex"},
 }
+DOES_NOT_START = "It does not start as it should: "
 BRANCH = "versions"
 FILE = "versions.json"
 FIRST = {
@@ -49,20 +52,47 @@ def newest(package):
         return checked(json.load(answer)["latest"])
 
 
+def why_it_does_not_start(agent, version, folder, wait=120):
+    name = AGENTS[agent]["program"]
+    programs = list(Path(folder).rglob(name))
+    if len(programs) != 1:
+        return f"the package has {len(programs)} files named {name}"
+    try:
+        ran = subprocess.run([programs[0], "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=wait)
+    except subprocess.TimeoutExpired:
+        return f"--version did not end within {wait} s"
+    except OSError as error:
+        return str(error)
+    said = ran.stdout.decode(errors="replace").strip()
+    if ran.returncode or version not in said.split():
+        return f"--version ended with {ran.returncode} and said: {said}"
+    print(said)
+    return None
+
+
 def result(agent, version, outcome, log):
-    """None if the tests did not get as far as running: that says nothing about the version."""
+    """None if neither the program nor the tests were started: that says nothing about the version."""
     import dev
 
-    tried = {"agent": agent, "version": checked(version), "failed": [], "said": []}
+    tried = {"agent": agent, "version": checked(version), "starts": True, "failed": [], "said": []}
     if outcome == "success":
         return tried
-    if outcome != "failure" or not re.search(r"^In crates/\S+(, which has ended with .*)?:$", log, re.M):
+    if outcome != "failure":
+        return None
+    # For GitHub, `dev.py` says each fault a second time, in one line.
+    log = re.sub(r"^::error .*\n?", "", log, flags=re.M)
+    if found := re.search(f"^{DOES_NOT_START}", log, re.M):
+        return {**tried, "starts": False, "said": [["What it said", log[found.start():].strip()[:MOST_OF_A_TEXT]]]}
+    if not re.search(r"^In crates/\S+(, which has ended with .*)?:$", log, re.M):
         return None
     faults = dev.faults(log)
+    failed = [name for name, _ in faults] + re.findall(r"^test ([\w:]+)(?: - should panic)? \.\.\. FAILED$", log, re.M)
+    end = log.strip()[-MOST_OF_A_TEXT:]
     if stuck := re.search(r"^test: nothing has happened for .* These do not end: (.*)$", log, re.M):
-        faults += [(name, log[stuck.start():]) for name in stuck[1].split(", ") if re.fullmatch(r"[\w:]+", name)]
-    tried["failed"] = [name for name, _ in faults]
-    tried["said"] = [said.strip()[:MOST_OF_A_TEXT] for _, said in faults[:MOST_TEXTS]] or [log.strip()[-MOST_OF_A_TEXT:]]
+        failed += [name for name in stuck[1].split(", ") if re.fullmatch(r"[\w:]+", name)]
+        end = log[stuck.start():][:MOST_OF_A_TEXT]
+    tried["failed"] = list(dict.fromkeys(failed))
+    tried["said"] = [[name, said.strip()[:MOST_OF_A_TEXT]] for name, said in faults[:MOST_TEXTS]] or [["What the run said", end]]
     return tried
 
 
@@ -75,6 +105,8 @@ def in_words(test):
 
 
 def reason(tried):
+    if not tried["starts"]:
+        return "It does not start as it should"
     if not tried["failed"]:
         return "Our tests with it broke off"
     more = len(tried["failed"]) - 1
@@ -103,11 +135,14 @@ def issue(tried, titles, run):
         return None
     failed = tried["failed"]
     lines = [f"The nightly tests of `master` fail with {name} {tried['version']}: {run}", ""]
-    lines += [f"- `{test}`" for test in failed] or ["The tests broke off, and no single one was named."]
-    for at, said in enumerate(tried["said"]):
+    if tried["starts"]:
+        lines += [f"- `{test}`" for test in failed] or ["The tests broke off, and no single one was named."]
+    else:
+        lines += ["It was installed, but does not start as it should, so no test ran."]
+    for title_of_it, said in tried["said"]:
         fence = "`" * (max(map(len, re.findall("`+", said)), default=0) + 3)
-        lines += ["", f"### {failed[at] if failed else 'The end of the log'}", "", fence, said, fence]
-    if len(failed) > len(tried["said"]) > 0:
+        lines += ["", f"### {title_of_it}", "", fence, said, fence]
+    if len(failed) > MOST_TEXTS:
         lines += ["", "What the others said is in the log of the run."]
     return {"title": title, "body": "\n".join(lines)}
 
@@ -173,6 +208,10 @@ def main(what=None, *args):
     if what == "newest" and not args:
         for agent, about in AGENTS.items():
             print(f"{agent}={newest(about['package'])}")
+    elif what == "starts" and len(args) == 3 and args[0] in AGENTS:
+        if why := why_it_does_not_start(*args):
+            print(DOES_NOT_START + why)
+            sys.exit(1)
     elif what == "result" and len(args) == 4 and args[0] in AGENTS:
         agent, version, outcome, log = args
         log = Path(log)
