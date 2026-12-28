@@ -3,7 +3,7 @@ mod context;
 mod helpers;
 mod lines;
 mod plan;
-mod steps;
+pub(crate) mod steps;
 mod woken;
 pub mod words;
 

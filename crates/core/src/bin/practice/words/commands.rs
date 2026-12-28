@@ -30,7 +30,7 @@ const COMMIT: &str = "git add --all; git -c user.name=Practice -c user.email=pra
 
 /// It ends like `cargo test` does, whose exit code is 101 then.
 #[cfg(not(windows))]
-const FAILING: &str = "echo 'running 3 tests'; sleep 1; echo 'test keeps_header_only_file_empty ... ok'; \
+pub const FAILING: &str = "echo 'running 3 tests'; sleep 1; echo 'test keeps_header_only_file_empty ... ok'; \
                        echo 'test keeps_last_row_with_newline ... ok'; \
                        echo 'test keeps_last_row_without_newline ... FAILED'; echo; echo 'failures:'; echo; \
                        echo '---- keeps_last_row_without_newline stdout ----'; \
@@ -39,7 +39,7 @@ const FAILING: &str = "echo 'running 3 tests'; sleep 1; echo 'test keeps_header_
                        exit 101";
 
 #[cfg(windows)]
-const FAILING: &str = "'running 3 tests'; Start-Sleep 1; 'test keeps_header_only_file_empty ... ok'; \
+pub const FAILING: &str = "'running 3 tests'; Start-Sleep 1; 'test keeps_header_only_file_empty ... ok'; \
                        'test keeps_last_row_with_newline ... ok'; 'test keeps_last_row_without_newline ... FAILED'; ''; \
                        'failures:'; ''; '---- keeps_last_row_without_newline stdout ----'; \
                        'assertion `left == right` failed'; '  left: 0'; ' right: 1'; ''; \

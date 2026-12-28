@@ -68,6 +68,22 @@ The first word of a message says what the agent does, in every chat and with eve
 | `slow` | answers word by word for about half a minute, with a table, a list and code |
 | `full` | tells of a context that is nearly full, and sums up the older part of the chat for itself for four seconds |
 | `much` | makes a chat of more than three thousand entries in about ten seconds |
+| `reach` | for a goal: writes a step into `goal.md` and asks for a command that counts them. It fails until there are three |
+| `onward` | the same with a thousand steps, so that the goal is at work until you pause or end it |
+| `stuck` | for a goal: changes nothing and asks for the same tests, one of which fails each time |
+
+A goal begins with one of these words behind `/goal`, best with Autopilot, for each turn asks for its command again:
+
+| Goal | What there is to see |
+|---|---|
+| `/goal reach three steps` | is reached after three turns, first as a model judges. Choose the command that counts the steps in the line above the message box, and that decides |
+| `/goal onward to a thousand steps` | goes on without an end. Write something, pause it, end it, close the window or `stop` the runner in between |
+| `/goal stuck on a test` | after the fourth check in a row with the same result, "no progress any more" |
+| `/goal question first` | "waits for your answer", and stands still after some more checks, for nothing changes |
+| `/goal limit of the account` | stops because the account is at its limit for five minutes |
+| `/goal tests in the background` | nothing is checked before they are over |
+
+The model that judges here goes by the last command in the chat that has counted steps or run tests, and by nothing else.
 
 There are commands in JavaScript as well, in the menu of `/` from task 110 on. Each asks before it runs for the first time:
 

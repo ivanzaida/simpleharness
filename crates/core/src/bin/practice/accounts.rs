@@ -117,6 +117,14 @@ impl Actor {
       let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
       return words::sum_up(&mut scene, keep, &before.word).await;
     }
+    if turn.leaves_no_trace {
+      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
+      if scene.has("judge") {
+        words::judge(&mut scene, &turn.prompt).await;
+        scene.end().await;
+        return Ok(());
+      }
+    }
     let told = Told::of(&turn.prompt);
     let word = told.message.map_or_else(|| before.word.clone(), first_word);
     let window = models::window(&self.account.agent, turn.model.as_deref());
@@ -224,6 +232,10 @@ impl Agent for Actor {
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(async { self.check().map(|()| models::of(&self.account.agent)) })
+  }
+
+  fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
+    Box::pin(async { models::small(&self.account.agent) })
   }
 
   fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {

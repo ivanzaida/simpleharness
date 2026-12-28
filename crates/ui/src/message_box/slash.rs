@@ -55,6 +55,8 @@ pub struct Counts {
   pub takes: Takes,
   pub needs_words: bool,
   pub hint: Option<Arc<str>>,
+  /// Stands beside the plus as long as the message can go.
+  pub note: Option<Arc<str>>,
   pub is_possible: bool,
 }
 

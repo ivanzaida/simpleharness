@@ -41,6 +41,7 @@ use notes::Notes;
 use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, until, with};
 
 mod back;
+mod goal;
 mod helpers;
 mod later;
 pub mod notes;

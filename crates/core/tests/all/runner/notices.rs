@@ -16,6 +16,7 @@ use simpleharness_link::turn::Ended;
 use tokio::runtime::Runtime;
 
 use super::means;
+use super::goal::{judged, sets_goal};
 use super::near::{Near, near_in, until};
 use super::screen::{Screen, say, soon, with as by};
 use crate::support::model::Say;
@@ -327,5 +328,36 @@ fn notice_of_a_question_goes_when_the_next_runner_finds_its_turn_broken_off() {
     assert_eq!(one.shown(chat).chat.ended, Some(Outcome::Interrupted));
     soon(windows.shows_nothing(chat)).await;
     assert_eq!(windows.count(), 1);
+  });
+}
+
+#[test]
+fn notice_of_a_goal_comes_when_it_is_reached_or_stands_still_and_not_after_each_turn() {
+  near(async |near, windows| {
+    let mut script = Vec::new();
+    for _ in 0..4 {
+      script.extend([Say::text("I try."), judged(false, "Two tests fail.")]);
+    }
+    script.extend([Say::text("Once more."), judged(true, "All pass.")]);
+    let (mut one, _model, account, project) = near.set_up(script).await;
+    let chat = one.begin(&project, Some(Mode::Autopilot)).await;
+    one.open(chat).await;
+    one.done(sets_goal(chat, &account, "/goal All tests pass")).await;
+    let still = "Nobody works on the goal any more: All tests pass";
+    let [_, _, why] = windows.shows(chat, still).await;
+    assert_eq!(
+      why,
+      "For three turns neither the files nor the result of the check have changed."
+    );
+    assert_eq!(windows.count(), 1, "none came after a turn");
+    one.done(Ask::LooksAt(Some(chat))).await;
+    windows.shows_nothing(chat).await;
+    one.done(Ask::LooksAt(None)).await;
+
+    one.say(chat, &account, "Look again.").await;
+    let reached = "test-model judges that the goal is reached";
+    let [_, _, words] = windows.shows(chat, reached).await;
+    assert_eq!(words, "All tests pass");
+    assert_eq!(windows.count(), 2);
   });
 }

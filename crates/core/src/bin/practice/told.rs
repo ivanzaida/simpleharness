@@ -1,5 +1,5 @@
-//! `conversation/history.rs`, `conversation/woken/words.rs`, `helpers/words.rs`, `conversation/compacting.rs`, `commands.rs` and
-//! `skills/offered.rs` put this text together for a model. The sentences and marks here are taken from there.
+//! `conversation/history.rs`, `conversation/woken/words.rs`, `helpers/words.rs`, `conversation/compacting.rs`,
+//! `conversation/goal/words.rs`, `commands.rs` and `skills/offered.rs` put this text together for a model. The sentences and marks here are taken from there.
 
 const CHAT: (&str, &str) = ("<chat>\n", "</chat>\n\n");
 const BEHIND_CUT_OFF: &str = "</cut-off>\n\n";
@@ -18,6 +18,7 @@ const NO_MESSAGE: [&str; 3] = [
 ];
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]\n\n";
 const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
+const JUDGED: &str = " has judged that from what stands in the chat, ";
 const SUMMARY: (&str, &str) = ("<summary>\n", "\n</summary>");
 const WANTS_SUMMARY: &str = "[This comes from the app that you are in: the user wants this chat summed up for you.]";
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
@@ -103,7 +104,8 @@ pub fn keep(prompt: &str) -> Option<&str> {
 }
 
 pub fn in_short(by_app: &str) -> String {
-  let is_news = |line: &&str| line.starts_with("Background task ") || line.starts_with("Helper ");
+  let begins = ["Background task ", "Helper ", "The goal of the user ", "Checked with the command "];
+  let is_news = |line: &&str| begins.iter().any(|begins| line.starts_with(begins)) || line.contains(JUDGED);
   let lines = by_app.lines().filter(is_news);
   lines.map(|line| format!("> {line}\n")).collect()
 }
