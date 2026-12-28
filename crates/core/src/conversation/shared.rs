@@ -6,7 +6,7 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{
-  Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
+  Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Question, Reply, Waiting as Waits, What,
 };
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::OfHelper;
@@ -1217,7 +1217,7 @@ impl State {
     self.session = Some(session);
   }
 
-  pub fn ask(&mut self, who: Who, question: simpleharness_link::chat::Question, waiting: Waiting) -> u64 {
+  pub fn ask(&mut self, who: Who, question: Question, waiting: Waiting) -> u64 {
     let open = OpenQuestion {
       asker: Asker::of(&who),
       helper: who.helper,
