@@ -259,7 +259,7 @@ impl Work {
     stand_still();
   }
 
-  async fn send_now(&self, chat: ChatId, which: Which) -> Result<(), Refusal> {
+  async fn send_now(&self, chat: ChatId, which: Which) -> Result<bool, Refusal> {
     let chats = &self.parts.chats;
     let door = self.rooms.door_to_begin(chat).await?;
     if !is_to_be_made(&chats.listed(chat).await?) {
@@ -268,10 +268,11 @@ impl Work {
     }
     self.has_project(chat).await?;
     let chat = chats.chat(chat).await?;
-    if which.send(&chat)? {
+    let begins = which.send(&chat)?;
+    if begins == Some(true) {
       Rooms::begin_beside(door, chat);
     }
-    Ok(())
+    Ok(begins.is_some())
   }
 
   fn somebody_is_there(&self, window: &Window<Messages>) {
@@ -473,17 +474,18 @@ impl Work {
         };
         chat.put_back(waiting, message, by).await?;
       }
-      Ask::SendNow { chat, waiting } => self.send_now(chat, Which::Waiting(waiting)).await?,
+      Ask::SendNow { chat, waiting } => {
+        self.send_now(chat, Which::Waiting(waiting)).await?;
+      }
       Ask::SendFirst { chat } => {
-        let has_first = chats.chat(chat).await?.has_first_to_send();
-        if has_first {
-          self.somebody_is_there(window);
-          if chats.listed(chat).await?.put_away {
-            chats.put_away(chat, false).await?;
-          }
-          self.send_now(chat, Which::First).await?;
+        if !chats.chat(chat).await?.has_first_to_send() {
+          return Ok(Reply::SentFirst(false));
         }
-        return Ok(Reply::SentFirst(has_first));
+        self.somebody_is_there(window);
+        if chats.listed(chat).await?.put_away {
+          chats.put_away(chat, false).await?;
+        }
+        return self.send_now(chat, Which::First).await.map(Reply::SentFirst);
       }
       Ask::TellNow { chat, untold, with } => {
         let tell =

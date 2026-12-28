@@ -182,23 +182,23 @@ impl Rooms {
     }
   }
 
-  pub async fn begin_at(
+  pub async fn begin_at<T>(
     &self,
     door: AtDoor,
-    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
-  ) -> Result<(), Refusal> {
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
     let can = async |place: &Place| self.has_project(door.chat, place).await;
     self.enter_at(&door, true, can, work).await
   }
 
   /// `can` is asked at the door. So whoever stops the chat after that stops what comes of it, too.
-  async fn enter_at(
+  async fn enter_at<T>(
     &self,
     door: &AtDoor,
     makes_worktree: bool,
     can: impl AsyncFnOnce(&Place) -> Result<(), Refusal>,
-    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
-  ) -> Result<(), Refusal> {
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<T, Refusal>,
+  ) -> Result<T, Refusal> {
     let AtDoor {
       chat,
       place,

@@ -396,10 +396,10 @@ async fn conversation_first_that_was_not_sent_goes_and_the_next_press_takes_the_
   let chat = runner.chat().await;
   let mut shown = Shown::of(&chat);
   assert!(!chat.has_first_to_send());
-  assert!(!chat.send_first().unwrap(), "nothing waits");
+  assert_eq!(chat.send_first().unwrap(), None, "nothing waits");
   let agent = Script::new([hangs(vec![]), answers("Two."), answers("Three.")]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
-  assert!(!chat.send_first().unwrap(), "nothing waits");
+  assert_eq!(chat.send_first().unwrap(), None, "nothing waits");
   for (words, agent) in [("1", "Codex"), ("2", "Claude Code"), ("3", "DeepSeek"), ("4", "Codex")] {
     waits(&chat, words, agent).await;
   }
@@ -410,11 +410,15 @@ async fn conversation_first_that_was_not_sent_goes_and_the_next_press_takes_the_
 
   let first = shown.number("1");
   let (taken, who) = chat.take_out(first, pending()).await.unwrap().unwrap();
-  assert!(chat.send_first().unwrap(), "a turn begins");
+  assert_eq!(chat.send_first().unwrap(), Some(true), "a turn begins");
   shown
     .until_waiting(&[("2", Goes::Now), ("3", NOT_SENT), ("4", NOT_SENT)])
     .await;
-  assert!(!chat.send_first().unwrap(), "the first one is still on its way");
+  assert_eq!(
+    chat.send_first().unwrap(),
+    Some(false),
+    "the first one is still on its way"
+  );
   let both = [("2", Goes::Now), ("3", after("Claude Code")), ("4", NOT_SENT)];
   shown.until_waiting(&both).await;
   chat.put_back(first, taken, who).await.unwrap();

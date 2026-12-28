@@ -295,7 +295,7 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
   daily(&chat, "Planned").await;
   assert!(!looks(&chat, &at("2026-12-10T08:30")).await);
   shown.until_waiting(&[("Missed", NOT_SENT)]).await;
-  assert!(!chat.send_first().unwrap());
+  assert_eq!(chat.send_first().unwrap(), None);
   let first = Script::new([until(&CancellationToken::new())]);
   chat.say(message("Go."), by("Codex", &first)).await.unwrap();
   assert!(!looks(&chat, &morning(0)).await);
@@ -319,14 +319,14 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
     rows.map(|row| row.is_passed_over).collect()
   };
   assert_eq!(passed_over(&shown), [true, true, false]);
-  assert!(!chat.send_first().unwrap());
+  assert_eq!(chat.send_first().unwrap(), Some(false));
   shown
     .until_waiting(&[("Ordinary", Goes::Unread), rows[0].clone(), rows[1].clone()])
     .await;
   plays.sends(read("a")).await;
   plays.takes().await;
   shown.until_waiting(&rows[..2]).await;
-  assert!(!chat.has_first_to_send() && !chat.send_first().unwrap());
+  assert!(!chat.has_first_to_send() && chat.send_first().unwrap().is_none());
   assert_eq!(shown.words(), ["Missed", "Planned"]);
   let by_hand = daily(&chat, "By hand").await;
   chat.send_now(by_hand).unwrap();

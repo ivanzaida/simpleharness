@@ -675,6 +675,13 @@ fn runner_sends_the_first_that_waits_and_says_nothing_if_there_is_none() {
     until_rows(&mut one, chat, &[("Four", NOT_SENT)]).await;
     assert_eq!(said(&one, chat), ["Zero", "One", "Two", "Three"]);
     until(|| !near.work.works()).await;
+
+    let [first, second] = [(); 2].map(|()| asks(&one, Ask::SendFirst { chat }));
+    let both = [first.reply().await, second.reply().await];
+    assert!(both.contains(&Ok(Reply::SentFirst(true))) && both.contains(&Ok(Reply::SentFirst(false))));
+    desk.ends(1);
+    one.until_ended(chat, 5).await;
+    until(|| !near.work.works()).await;
   });
 }
 

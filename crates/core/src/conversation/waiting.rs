@@ -119,6 +119,7 @@ impl ToSave {
 enum Order {
   /// Before those that were sent now earlier.
   Next,
+  /// Behind those, and never behind one that stood after it.
   AsPressed,
 }
 
@@ -432,10 +433,19 @@ impl Queue {
 
   /// To where it is the next one: `works` is the agent that still gets those in front that are for it.
   fn send_now(&mut self, number: u64, works: Option<&Begun>, takes_messages: bool, order: Order) {
-    let Some(mut slot) = self.remove(number) else { return };
-    // One that was sent already steers all the same, for that is all that its arrow does.
-    let keeps_behind =
-      order == Order::AsPressed && !slot.is_sent && self.slots.iter().any(Slot::was_sent_now_and_waits);
+    let stood_at = self.slots.iter().position(|slot| slot.number == number);
+    let Some((stood_at, mut slot)) = stood_at.zip(self.remove(number)) else {
+      return;
+    };
+    let pressed_before = match order {
+      Order::Next => None,
+      Order::AsPressed => {
+        let waits = |slot: &Slot| slot.was_sent_now_and_waits() && !slot.is_taken_out;
+        self.slots.iter().rposition(waits)
+      }
+    };
+    // One that was pressed before as well is the first of them now, or it would have been passed over.
+    let keeps_behind = pressed_before.is_some() && !slot.was_sent_now_and_waits();
     (slot.is_sent, slot.is_sent_now, slot.why) = (true, true, None);
     let mut at = self.after_steering();
     let can_steer = takes_messages && works.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
@@ -448,8 +458,7 @@ impl Queue {
       at = for_it.last().map_or(at, |(at, _)| at + 1);
     }
     if order == Order::AsPressed && !slot.steers {
-      let before = self.slots.iter().rposition(|slot| slot.is_sent && slot.is_sent_now);
-      at = at.max(before.map_or(0, |before| before + 1));
+      at = pressed_before.map_or(at.min(stood_at), |before| at.max(before + 1));
     }
     self.insert(at, slot);
   }
@@ -890,10 +899,10 @@ impl Shared {
     self.state().first_to_send().is_some()
   }
 
-  pub fn send_first(&self) -> Result<bool, ChatError> {
-    self.change(|state| match state.first_to_send() {
-      Some(first) => state.send_now(first, Order::AsPressed),
-      None => Ok(false),
+  pub fn send_first(&self) -> Result<Option<bool>, ChatError> {
+    self.change(|state| {
+      let first = state.first_to_send();
+      first.map(|first| state.send_now(first, Order::AsPressed)).transpose()
     })
   }
 
