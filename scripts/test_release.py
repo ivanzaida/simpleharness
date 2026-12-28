@@ -19,6 +19,7 @@ def program(subsystem=release.WINDOWED, holds=b""):
     return bytes(head) + holds
 
 
+@unittest.skipUnless(sys.platform == "win32", "a release for a Mac is an app of its own")
 class Release(unittest.TestCase):
     def test_program_as_a_person_gets_it_has_no_fault(self):
         self.assertEqual(release.faults(program(holds=b"cargo\\registry\\src\\lurq-0.90.0\\src\\app.rs"), ROOT), [])
@@ -37,7 +38,6 @@ class Release(unittest.TestCase):
             with self.subTest(shown=shown):
                 self.assertEqual(release.faults(program(holds=shown.encode()), ROOT), [f"it names {ROOT}"])
 
-    @unittest.skipUnless(sys.platform == "win32", "the properties are of Windows")
     def test_wrong_properties_and_faults_end_the_build(self):
         shown = [{"FileDescription": text, "ProductName": "simpleharness", "FileVersion": release.version(ROOT), "ProductVersion": release.version(ROOT)}
                  for text in release.PROGRAMS.values()]

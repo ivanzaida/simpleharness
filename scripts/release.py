@@ -1,8 +1,10 @@
 """What `python scripts/dev.py release` makes: the programs as a person gets them, and a look at whether they are that."""
 
+import ctypes
 import json
 import os
 import re
+import shlex
 import struct
 import subprocess
 import sys
@@ -37,9 +39,18 @@ def homes(root):
     return {str(root): "simpleharness", str(Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))): "cargo", str(Path(rustup)): "rustup"}
 
 
+def short(folder):
+    """`C:\\Users\\kim\\CARGO~1`, as some build scripts name a folder. Itself if it has no such name."""
+    room = ctypes.create_unicode_buffer(32768)
+    return room.value if ctypes.windll.kernel32.GetShortPathNameW(folder, room, len(room)) else folder
+
+
 def environment(root):
     flags = [f"--remap-path-prefix={home}={name}" for home, name in homes(root).items()]
-    return {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags)}
+    # The C in some dependencies names its files as well.
+    named = dict.fromkeys(each for home in homes(root) for each in (home, short(home)))
+    in_c = " ".join(shlex.quote(f"/d1trimfile:{each}") for each in named)
+    return {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags), "CC_SHELL_ESCAPED_FLAGS": "1", "CFLAGS": in_c, "CXXFLAGS": in_c}
 
 
 def subsystem(program):
@@ -58,7 +69,7 @@ def faults(program, root):
     lower = program.lower()  # only the letters of ASCII, so nothing moves
     said += [why for mark, why in FOR_DEVELOPMENT.items() if holds(lower, mark)]
     for home in homes(root):
-        if any(holds(lower, each) for each in {home, home.replace("\\", "/")}):
+        if any(holds(lower, each) for name in (home, short(home)) for each in (name, name.replace("\\", "/"))):
             said.append(f"it names {home}")
     return said
 
