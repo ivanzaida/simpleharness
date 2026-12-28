@@ -17,7 +17,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::question::{self, ChoiceOption, Picked};
 use simpleharness_link::settings::Theme;
 use simpleharness_link::turn::Image;
-use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, to_the_end, your_message};
+use simpleharness_ui::chat::{begins, byline, changes_line, goes_on_from, summed_up, your_message};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::dialogs::{Dialogs, Own};
 use simpleharness_ui::explained::Explained;
@@ -31,6 +31,7 @@ use simpleharness_ui::question::{Answer, Choice, End, Press, Question, Round, an
 use simpleharness_ui::screen::{PATIENCE, now};
 use simpleharness_ui::step::{Opens, State, Word, step, sums_up, unanswered};
 use simpleharness_ui::theme::{self, Shade, Space};
+use simpleharness_ui::to_the_end::ToTheEnd;
 
 use crate::coloured::painted_in;
 use crate::controls::{Paper, rgb};
@@ -86,6 +87,15 @@ fn rendered(renders: &BTreeMap<&'static str, usize>, expected: &[(&str, usize)])
   assert_eq!(renders, expected);
 }
 
+fn way_to_the_end(id: &str, on_press: impl Fn() + Send + Sync + 'static) -> ToTheEnd {
+  ToTheEnd {
+    id: id.into(),
+    works: None,
+    has_new_answer: false,
+    on_press: Arc::new(on_press),
+  }
+}
+
 #[test]
 fn parts_are_as_large_as_drawn() {
   let choice_of = |name: &str, note: Option<&str>| Choice {
@@ -104,7 +114,7 @@ fn parts_are_as_large_as_drawn() {
     let named = |id: &str, part: Element| Row::new().width(656.0).child(part.id(id));
     let row = |id: &str, part: Element| Row::new().child(Column::new().id(id).child(part));
     let again = || [quiet("Try again").on_click(|_| {})];
-    let to_the_end = to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx);
+    let to_the_end = way_to_the_end("to-the-end", || {});
     Column::new()
       .spacing(Space::Xs)
       .child(named("short", message("Run the tests and review the change.")))
@@ -1109,7 +1119,7 @@ fn parts_the_buttons_of_the_chat_can_be_pressed() {
         Lines { added: 1, removed: 0 },
         does("changes"),
       ))
-      .child(to_the_end(&words).id("end").on_click(move |_| end()).mount(ctx))
+      .child(way_to_the_end("end", end))
       .child(fold(&words, "earlier", Fold::Earlier { hidden: 10 }, does("earlier")))
       .child(failed(
         ctx,

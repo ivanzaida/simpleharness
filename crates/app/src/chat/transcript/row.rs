@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo};
+use lurq::core::{ElementRef, Memo, Signal};
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Sticky;
 use lurq::node::Element;
 use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
@@ -22,7 +23,7 @@ use simpleharness_ui::words::is_on_this_pc;
 
 use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
-use super::lines::Item;
+use super::lines::{BELOW_UNREAD, Item};
 use super::reading::Reading;
 use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
@@ -178,6 +179,32 @@ impl PartialEq for RowProps {
   }
 }
 
+#[derive(Clone)]
+struct KeepsClearProps(Signal<f32>);
+
+impl PartialEq for KeepsClearProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.id() == other.0.id()
+  }
+}
+
+/// What takes the focus is scrolled by lurq to where nothing that sticks to the edge covers it, and lurq knows of nothing else
+/// that lies there. Each row has one, for only the rows near the view are built.
+struct KeepsClear;
+
+impl Component for KeepsClear {
+  type Props = KeepsClearProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let covered = ctx.props::<KeepsClearProps>().0.get();
+    Column::new().width(ALL).height(0.0).sticky(Sticky::bottom(covered))
+  }
+}
+
 pub struct LineRow {
   line: Memo<Option<Arc<Line>>>,
   grows: Memo<bool>,
@@ -215,12 +242,12 @@ impl Component for LineRow {
     }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
-      Item::Under(_) | Item::Unread(..) | Item::Bottom(_) => 0,
+      Item::Under(_) | Item::Unread(..) | Item::Bottom(_) | Item::Covered(_) => 0,
     });
     let standing = Standing::of(ctx);
     let stands_at = match &item {
       Item::Under(under) => Some(under.head.key),
-      Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) => key,
+      Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) | Item::Covered(_) => key,
     };
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let has_thought = (matches!(item, Item::Bottom(_)) && of.helper.is_none()).then(|| {
@@ -256,6 +283,9 @@ impl Component for LineRow {
     let props = ctx.props::<RowProps>().clone();
     let is_dimmed = self.goes_with_the_edited.as_ref().is_some_and(Memo::get);
     let dims = |row: Column| if is_dimmed { row.opacity(SOON_REMOVED) } else { row };
+    let can_be_covered = props.of.helper.is_none() && !matches!(props.item, Item::Bottom(_) | Item::Covered(_));
+    let keeps_clear = can_be_covered
+      .then(|| ctx.mount_keyed::<KeepsClear>("keeps-clear", KeepsClearProps(props.reading.covered().clone())));
     let above = match &props.item {
       Item::Line { above, .. } => *above,
       Item::Under(under) => {
@@ -270,7 +300,7 @@ impl Component for LineRow {
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
-        return dims(row);
+        return dims(row).with_children(keeps_clear);
       }
       Item::Unread(row, asking) => {
         let chat = props.of.chat.clone();
@@ -287,8 +317,8 @@ impl Component for LineRow {
           .spacing(Space::Sm)
           .child(message)
           .child(line)
-          .padding_bottom(Space::Sm);
-        return around(None, block);
+          .padding_bottom(BELOW_UNREAD);
+        return around(None, block).with_children(keeps_clear);
       }
       Item::Bottom(height) => {
         let bottom = Column::new().width(ALL).min_height(*height).overflow_visible();
@@ -297,6 +327,9 @@ impl Component for LineRow {
         } else {
           bottom
         };
+      }
+      Item::Covered(more) => {
+        return Column::new().width(ALL).height(more + props.reading.covered().get());
       }
     };
     let Some(line) = self.line.get() else {
@@ -320,7 +353,9 @@ impl Component for LineRow {
       }
       None => self.watched(column.child(said)),
     };
-    dims(around(props.of.helper, column)).ref_element(self.element.clone())
+    dims(around(props.of.helper, column))
+      .with_children(keeps_clear)
+      .ref_element(self.element.clone())
   }
 
   fn after_layout(&self) {

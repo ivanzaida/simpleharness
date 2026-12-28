@@ -1,27 +1,25 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::app::events::ScrollEvent;
 use lurq::components::{Column, Stack};
-use lurq::core::{Memo, Signal};
+use lurq::core::Memo;
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
-use lurq::node::padding::Padding;
 use simpleharness_link::chat::{Goes, Waiting};
-use simpleharness_ui::chat::to_the_end;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::keys::Keys;
 use simpleharness_ui::theme::Space;
 
 use super::acts::Standing;
+use super::end::{ToTheEnd, ToTheEndProps};
 use super::reading::Reading;
 use super::row::{LineRow, OnPress, RowProps, about, leads_there};
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
-use super::{ALL, TranscriptProps};
+use super::{ALL, TranscriptProps, reading_of};
 use crate::desk::Desk;
-use crate::known::lock;
 use crate::story::{Key, Line, Says, Showed};
+
+pub const BELOW_UNREAD: f32 = Space::Sm.px();
 
 #[derive(Clone)]
 pub enum Item {
@@ -34,13 +32,15 @@ pub enum Item {
   Under(Under),
   Unread(Arc<Waiting>, bool),
   Bottom(f32),
+  /// So much more than what lies over the lines.
+  Covered(f32),
 }
 
 impl Item {
   pub fn key(&self) -> Option<Key> {
     match self {
       Self::Line { line, .. } => Some(line.key),
-      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) => None,
+      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) | Self::Covered(_) => None,
     }
   }
 
@@ -54,7 +54,7 @@ impl Item {
         of: under.head.key,
         line: None,
       }),
-      Self::Unread(..) | Self::Bottom(_) => None,
+      Self::Unread(..) | Self::Bottom(_) | Self::Covered(_) => None,
     }
   }
 
@@ -62,14 +62,14 @@ impl Item {
     match self {
       Self::Line { line, .. } => matches!(line.says, Says::You { .. }),
       Self::Under(_) | Self::Unread(..) => true,
-      Self::Bottom(_) => false,
+      Self::Bottom(_) | Self::Covered(_) => false,
     }
   }
 
   fn stands(&self) -> Option<(Key, f32, Option<Key>)> {
     match self {
       Self::Line { line, above, head, .. } => Some((line.key, *above, *head)),
-      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) => None,
+      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) | Self::Covered(_) => None,
     }
   }
 
@@ -79,6 +79,7 @@ impl Item {
       Self::Under(under) => under.id(),
       Self::Unread(row, _) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
+      Self::Covered(_) => "covered".to_owned(),
     }
   }
 
@@ -91,6 +92,7 @@ impl Item {
       Self::Under(_) => ROW_BELOW,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) => *height,
+      Self::Covered(more) => more + reading.covered().get_untracked(),
     }
   }
 }
@@ -101,7 +103,7 @@ impl PartialEq for Item {
     match (self, other) {
       (Self::Under(one), Self::Under(two)) => one == two,
       (Self::Unread(a, asking), Self::Unread(b, other)) => a == b && asking == other,
-      (Self::Bottom(one), Self::Bottom(two)) => one == two,
+      (Self::Bottom(one), Self::Bottom(two)) | (Self::Covered(one), Self::Covered(two)) => one == two,
       (Self::Line { .. }, Self::Line { .. }) => self.stands() == other.stands(),
       _ => false,
     }
@@ -119,7 +121,7 @@ fn items_of_helper(lines: &[Arc<Line>]) -> Vec<Item> {
     },
     head: None,
   });
-  rows.chain([Item::Bottom(Space::Md.px())]).collect()
+  rows.chain([Item::Bottom(BETWEEN_BLOCKS)]).collect()
 }
 
 /// The row under a message or a reply stands in the space that is there anyway, and below the last line there is room for
@@ -229,8 +231,7 @@ impl Component for Lines {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, of) = (Desk::of(ctx), ctx.props::<TranscriptProps>().clone());
-    let whose = of.helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into()));
-    let reading = of.chat.own::<Reading>(whose).get_untracked();
+    let reading = reading_of(&of);
     reading.comes_back();
     ctx.provide(reading.clone());
     let pointed = Pointed::new(ctx);
@@ -247,6 +248,11 @@ impl Component for Lines {
             let (waiting, asked) = (of.chat.waiting.get(), of.chat.asked_back.get());
             let unread = waiting.iter().filter(|row| row.goes == Goes::Unread);
             items.extend(unread.map(|row| Item::Unread(row.clone(), asked.contains(&row.number))));
+            let more = match items.last() {
+              Some(Item::Unread(..)) => BETWEEN_BLOCKS - BELOW_UNREAD,
+              _ => 0.0,
+            };
+            items.push(Item::Covered(more));
             items
           }
           Some(_) => items_of_helper(&lines),
@@ -317,6 +323,7 @@ impl Component for Lines {
     };
     let end = ToTheEndProps {
       id: format!("{id}-end").into(),
+      of: self.of.clone(),
       reading: self.reading.clone(),
       on_press: self.on_end.clone(),
     };
@@ -326,6 +333,7 @@ impl Component for Lines {
       .stack_align(StackAlignment::BottomCenter)
       .child(region.id(id).size(ALL, ALL).child(list))
       .child(ctx.mount_keyed::<ToTheEnd>("end", end))
+      .child(ctx.mount_keyed::<GoesWithTheWheel>("wheel", self.reading.clone()))
   }
 
   fn after_layout(&self) {
@@ -333,65 +341,19 @@ impl Component for Lines {
   }
 }
 
-#[derive(Clone)]
-struct ToTheEndProps {
-  id: Arc<str>,
-  reading: Reading,
-  on_press: Arc<dyn Fn() + Send + Sync>,
-}
+/// By itself, so that a wheel that turns over what covers the lines renders nothing else.
+struct GoesWithTheWheel;
 
-impl PartialEq for ToTheEndProps {
-  fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.reading) == (&other.id, &other.reading) && Arc::ptr_eq(&self.on_press, &other.on_press)
-  }
-}
+impl Component for GoesWithTheWheel {
+  type Props = Reading;
 
-struct ToTheEnd {
-  turned_to: Arc<Mutex<Option<f32>>>,
-  turns: Signal<u64>,
-}
-
-impl Component for ToTheEnd {
-  type Props = ToTheEndProps;
-
-  fn create(ctx: &mut Ctx) -> Self {
-    Self {
-      turned_to: Arc::default(),
-      turns: ctx.signal(0),
-    }
+  fn create(_: &mut Ctx) -> Self {
+    Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let ToTheEndProps { id, reading, on_press } = ctx.props::<ToTheEndProps>().clone();
-    self.turns.get();
-    let turned_to = lock(&self.turned_to).take();
-    if !reading.is_away().get() {
-      return Column::new();
-    }
-    let goes = Keys::of(ctx).presses().once(&id, move || on_press());
-    let button = to_the_end(&Words::of(ctx)).id(&*id).on_click(goes);
-    let scroll = reading.scrolled().scroll.clone();
-    if let Some(to) = turned_to {
-      ctx.scroll_state_to(&scroll, 0.0, to);
-    }
-    let (turned_to, turns) = (self.turned_to.clone(), self.turns.clone());
-    // It lies over the lines and not within them, so they would not hear a wheel that turns here.
-    let hands_on = move |event: ScrollEvent| {
-      if event.notched {
-        let mut to = lock(&turned_to);
-        *to = Some(to.unwrap_or(scroll.scroll_target().1) - event.delta_y);
-        drop(to);
-        turns.update(|turns| *turns += 1);
-      } else {
-        scroll.scroll_by(0.0, -event.delta_y);
-      }
-      event.prevent_default();
-    };
-    // Its shadow reaches further than it does.
+    let reading = ctx.props::<Reading>().clone();
+    reading.goes_with_the_wheel(ctx);
     Column::new()
-      .overflow_visible()
-      .on_wheel(hands_on)
-      .padding(Padding::new().bottom(Space::Md))
-      .child(button.mount(ctx))
   }
 }

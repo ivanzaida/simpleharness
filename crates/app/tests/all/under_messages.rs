@@ -88,7 +88,7 @@ fn under_messages_a_reply_has_its_row_below_its_last_line_once_it_has_ended() {
       assert_eq!(screen.bounds(&words), stood, "nothing moves for it");
     }
     assert!(
-      bottom(&mut screen, "under-2") <= bottom(&mut screen, "lines"),
+      bottom(&mut screen, "under-2") <= bottom(&mut screen, "lines-in-sight"),
       "{how:?}"
     );
     assert_eq!(screen.text("under-2-when"), "just now");
@@ -220,7 +220,7 @@ fn under_messages_stand_in_the_space_that_is_there_anyway() {
 
 fn seen(screen: &mut Screen<'_>) -> Vec<String> {
   // Those above and below the view have other letters in their place.
-  let (begins, ends) = (screen.bounds("lines").y, bottom(screen, "lines"));
+  let (begins, ends) = (screen.bounds("lines").y, bottom(screen, "lines-in-sight"));
   let mut rows = rows(screen);
   rows.retain(|row| screen.bounds(row).y >= begins && bottom(screen, row) <= ends && screen.is_seen(row));
   rows
@@ -459,7 +459,7 @@ fn under_messages_a_row_that_is_scrolled_away_and_back_waits_for_the_pointer_aga
   assert_eq!(seen(&mut screen), [""; 0]);
 
   // Below the last line nothing takes the pointer, and there it is when the message is gone from under it.
-  let nothing = bottom(&mut screen, "lines") - 16.0;
+  let nothing = bottom(&mut screen, "lines-in-sight") - 16.0;
   let rows = rows(&screen);
   let row = rows.iter().find(|row| {
     let message = message_of(row);

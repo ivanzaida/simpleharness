@@ -144,7 +144,7 @@ fn pictures(stage: &Stage) -> Vec<String> {
 }
 
 fn end(screen: &mut Screen<'_>) -> f32 {
-  let lines = screen.bounds("lines");
+  let lines = screen.bounds("lines-in-sight");
   lines.y + lines.height
 }
 

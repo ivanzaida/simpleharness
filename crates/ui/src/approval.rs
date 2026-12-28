@@ -23,6 +23,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 
 use crate::clock::Clock;
+use crate::controls::scrolled::WheelWithin;
 use crate::controls::{dimmed_if, focus, plain, split_button, tip};
 use crate::explained::Explained;
 use crate::i18n::Words;
@@ -526,6 +527,7 @@ impl Asking {
     let mut body = ScrollVertical::new(content)
       .with_scroll_state(self.scrolled.clone())
       .middle_button_autoscroll(true)
+      .on_scroll(WheelWithin::takes(ctx))
       .ref_element(room)
       .flex(1.0)
       .min_width(0.0)

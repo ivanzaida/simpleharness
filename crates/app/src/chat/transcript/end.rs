@@ -1,0 +1,156 @@
+use std::sync::Arc;
+
+use lurq::app::component::Component;
+use lurq::app::ctx::Ctx;
+use lurq::components::Column;
+use lurq::core::Memo;
+use lurq::node::Element;
+use lurq::node::padding::Padding;
+use simpleharness_link::chat::Now;
+use simpleharness_link::goal::Goal;
+use simpleharness_ui::signals::set;
+use simpleharness_ui::theme::Space;
+use simpleharness_ui::to_the_end;
+
+use super::TranscriptProps;
+use super::reading::Reading;
+use crate::desk::Desk;
+use crate::known::Known;
+use crate::story::{Compacts, Helper, HelperIsAt, Line, Says};
+
+#[derive(Clone)]
+pub struct ToTheEndProps {
+  pub id: Arc<str>,
+  pub of: TranscriptProps,
+  pub reading: Reading,
+  pub on_press: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl PartialEq for ToTheEndProps {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.id, &self.of, &self.reading) == (&other.id, &other.of, &other.reading)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+pub struct ToTheEnd {
+  works: Memo<Option<Arc<str>>>,
+  has_new_answer: Memo<bool>,
+}
+
+impl Component for ToTheEnd {
+  type Props = ToTheEndProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let ToTheEndProps { of, reading, .. } = ctx.props::<ToTheEndProps>().clone();
+    let works = {
+      let (known, of) = (Desk::of(ctx).known.clone(), of.clone());
+      ctx.memo(move || who_works(&known, &of))
+    };
+    let answered = ctx.memo(move || last_answer(&of.lines()));
+    ctx.on_effect({
+      let (answered, reading) = (answered.clone(), reading.clone());
+      move || {
+        let (answered, is_away) = (answered.get(), reading.is_away().get());
+        if !is_away {
+          set(reading.seen(), answered);
+        }
+      }
+    });
+    Self {
+      works,
+      has_new_answer: ctx.memo(move || {
+        let (answered, seen) = (answered.get(), reading.seen().get());
+        answered > seen
+      }),
+    }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let ToTheEndProps {
+      id, reading, on_press, ..
+    } = ctx.props::<ToTheEndProps>().clone();
+    if !reading.is_away().get() {
+      return Column::new();
+    }
+    // Its shadow reaches further than it does.
+    Column::new()
+      .overflow_visible()
+      .on_wheel(reading.hears_wheel())
+      .padding(Padding::new().bottom(Space::Md.px() + reading.covered().get()))
+      .child(to_the_end::ToTheEnd {
+        id,
+        works: self.works.get(),
+        has_new_answer: self.has_new_answer.get(),
+        on_press,
+      })
+  }
+}
+
+/// Whoever waits for the person does not work.
+fn who_works(known: &Known, of: &TranscriptProps) -> Option<Arc<str>> {
+  let (chat, is_away, is_in_a_turn) = (&of.chat, known.is_away(), of.goes_on());
+  let (asked, last) = (chat.asked.get(), chat.answers.get());
+  let last = last.map(|by| Arc::from(&*by.agent));
+  let is_asked_by = |helper: Option<u32>| asked.iter().any(|asked| asked.who.helper == helper);
+  let works =
+    |helper: &Helper| helper.works() && helper.is_at != HelperIsAt::Place && !is_asked_by(Some(helper.number));
+  let (own, any) = chat.helpers.with(|helpers| {
+    let name = |helper: &Helper| Arc::from(&*helper.by.agent);
+    let own = of.helper(helpers).filter(|helper| works(helper)).map(name);
+    let any = helpers.iter().rev().find(|helper| works(helper));
+    (own, any.map(|helper| name(helper)))
+  });
+  let has_goal = chat.goal.with(|goal| {
+    let is_at_work = |goal: &Arc<Goal>| goal.state.is_at_work();
+    goal.as_ref().is_some_and(is_at_work)
+  });
+  let is_working = |now| {
+    chat
+      .listed
+      .with(|listed| listed.as_ref().is_some_and(|listed| listed.chat.now == now))
+  };
+  let sums_up = chat.lines.with(|lines| who_sums_up(lines));
+  if is_away {
+    None
+  } else if of.helper.is_some() {
+    own
+  } else if is_in_a_turn {
+    last
+  } else {
+    let sums_up = sums_up.filter(|_| is_working(Now::Working));
+    let of_goal = last.filter(|_| has_goal && !is_asked_by(None));
+    sums_up.or(any).or(of_goal)
+  }
+}
+
+fn who_sums_up(lines: &[Arc<Line>]) -> Option<Arc<str>> {
+  let says = lines.iter().rev().find_map(|line| match &line.says {
+    Says::Compacts(compacts) => Some(Some(compacts)),
+    Says::Agent { .. } => Some(None),
+    _ => None,
+  });
+  match says.flatten()? {
+    Compacts { by, became: None, .. } => Some(Arc::from(&*by.agent)),
+    _ => None,
+  }
+}
+
+/// A message parts a turn, and only the last part has its end. What was said before that is of the same answer.
+fn last_answer(lines: &[Arc<Line>]) -> Option<u64> {
+  let (mut has_words, mut end) = (false, None);
+  for line in lines.iter().rev() {
+    match &line.says {
+      Says::Text(_) => has_words = true,
+      Says::Agent { ended, .. } => {
+        end = ended.or(end);
+        if has_words && end.is_some() {
+          return end;
+        }
+        has_words = false;
+      }
+      _ => {}
+    }
+  }
+  None
+}
