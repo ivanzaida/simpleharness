@@ -717,6 +717,15 @@ impl Screen {
     self.turn();
   }
 
+  /// A notch of a mouse. What it scrolls comes to rest only after some frames.
+  #[track_caller]
+  pub fn turn_wheel(&mut self, id: &str, down: f32) {
+    let (x, y) = self.bounds(id).center();
+    self.tree.mouse_move(x, y);
+    self.tree.wheel(x, y, 0.0, -down, ScrollPhase::Scroll);
+    self.turn();
+  }
+
   #[track_caller]
   pub fn press_wheel(&mut self, id: &str) {
     let (x, y) = self.bounds(id).center();

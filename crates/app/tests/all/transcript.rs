@@ -1089,9 +1089,25 @@ fn transcript_scrolls_on_with_the_pointer_over_the_way_to_the_end() {
     assert_eq!(is_at, was_at - down);
     was_at = is_at;
   }
+  for down in [-100.0, -100.0, 60.0] {
+    screen.turn_wheel("lines-end", down);
+  }
+  assert!((screen.bounds(&id).y - (was_at + 140.0)).abs() > 1.0, "a notch glides");
+  screen.wait(Duration::from_secs(1));
+  assert!((screen.bounds(&id).y - (was_at + 140.0)).abs() < 1.0);
+
   screen.scroll("lines-end", 5000.0);
   screen.settle();
   assert!(!screen.is_there("lines-end"));
+  screen.scroll("lines", -300.0);
+  screen.awaits_id("lines-end");
+  let id = all(&screen, "reply-")
+    .into_iter()
+    .find(|id| screen.in_view(id))
+    .unwrap();
+  let is_at = screen.bounds(&id).y;
+  screen.wait(Duration::from_secs(1));
+  assert_eq!(screen.bounds(&id).y, is_at, "no turn from before is done again");
 }
 
 #[test]
