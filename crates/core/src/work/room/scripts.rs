@@ -1,3 +1,5 @@
+pub(super) mod tool;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -33,7 +35,9 @@ use super::kit::Kit;
 use super::refusal::{of_chat, refused};
 use super::{Room, begun, fault};
 use crate::conversation::{Chat, NotAnswered, Sent, TurnReply};
+use crate::helpers::rights::Rights;
 use crate::hidden::Hidden;
+use crate::tools::{Desk, tool::Answer as Output, picture};
 use crate::process;
 use crate::scripts::app::{self, Answer, AppError, Asked, Code, Running};
 use crate::scripts::count::count;
@@ -68,6 +72,7 @@ const MOST_BYTES_OF_A_STEP_IN_THE_CHAT: usize = 4 * 1024;
 pub struct Runs {
   /// Of two in one chat the second waits for the first.
   turn: Arc<tokio::sync::Mutex<()>>,
+  agent_turn: Arc<tokio::sync::Mutex<()>>,
   all: Mutex<HashMap<u64, Run>>,
 }
 
@@ -108,6 +113,8 @@ impl Room {
       let (run, stop) = (script.run, CancellationToken::new());
       let begins = Begins {
         room: self.me.clone(),
+        desk: self.kit.desk.clone(),
+        caller: None,
         chat: self.chat.clone(),
         kit: self.kit.clone(),
         with: with.clone(),
@@ -190,6 +197,8 @@ async fn load(kit: &Kit, name: &str, file: &str) -> Result<Loaded, Told> {
 }
 
 struct Begins {
+  caller: Option<(Who, Rights)>,
+  desk: Arc<Desk>,
   room: Weak<Room>,
   chat: Arc<Chat>,
   kit: Arc<Kit>,
@@ -224,7 +233,7 @@ impl Begins {
     };
     let work = async {
       let _turn = turn.lock_owned().await;
-      self.run().await
+      self.run(None, &mut Output::default()).await
     };
     // A stop drops the work, and with that all it does.
     if let Some(ended) = stop.run_until_cancelled(work).await {
@@ -232,14 +241,17 @@ impl Begins {
     }
   }
 
-  async fn run(self) -> ScriptEnded {
+  async fn run(self, loaded: Option<Loaded>, output: &mut Output) -> ScriptEnded {
     if let Err(ended) = self.catches_up().await {
       return ended;
     }
     // Only now, for the one before it can have run for an hour. From here on nobody looks at the files again.
-    let loaded = match load(&self.kit, &self.script.name, &self.file).await {
-      Ok(loaded) => loaded,
-      Err(why) => return ScriptEnded::Unusable(told!("script.changed_meanwhile", why).whole()),
+    let loaded = match loaded {
+      Some(loaded) => loaded,
+      None => match load(&self.kit, &self.script.name, &self.file).await {
+        Ok(loaded) => loaded,
+        Err(why) => return ScriptEnded::Unusable(told!("script.changed_meanwhile", why).whole()),
+      },
     };
     if !self.may_run(&loaded).await {
       return ScriptEnded::Denied;
@@ -259,9 +271,20 @@ impl Begins {
       Err(error) => return ScriptEnded::Unusable(told!("script.no_engine", why = &error).whole()),
     };
     let host = Arc::new(Host::new(self, loaded.uses()));
-    match host.serve(running).await {
+    let ended = host.serve(running).await;
+    *output = std::mem::take(&mut host.shown().output);
+    match ended {
       Ok(()) => ScriptEnded::Done,
-      Err(broke) => ScriptEnded::Failed(host.fault(broke)),
+      Err(broke) => {
+        let code = match broke.code.as_deref() {
+          Some(code @ ("denied" | "stopped" | "not-in-manifest" | "not-found" | "limit" | "offline")) => code.to_owned(),
+          _ => "failed".into(),
+        };
+        let fault = host.fault(broke);
+        output.failed = true;
+        output.text = format!("{code}: {}", fault.words);
+        ScriptEnded::Failed(fault)
+      }
     }
   }
 
@@ -272,7 +295,10 @@ impl Begins {
   }
 
   fn who(&self) -> Who {
-    who(&self.script)
+    match &self.caller {
+      Some((caller, _)) => Who { script: Some(self.script.clone()), ..caller.clone() },
+      None => who(&self.script),
+    }
   }
 
   async fn may_run(&self, loaded: &Loaded) -> bool {
@@ -315,7 +341,7 @@ impl Begins {
     let uses = loaded.uses();
     let code = compared(&loaded.code, allowed.as_ref().map_or(&[], |allowed| &allowed.code));
     let since = allowed.map(|allowed| (uses.new_since(&allowed.uses), allowed.uses.new_since(&uses)));
-    let desk = self.kit.desk.clone();
+    let desk = self.desk.clone();
     let trusted_folders = desk.workspace().trusted_in_settings().len() as u64;
     let mut since = since.map(|(new, gone)| Since {
       new: new.wants(),
@@ -370,13 +396,14 @@ impl Begins {
       ..Project::default()
     };
     let project = match &uses.project {
-      Some(_) => json!({"name": project.name(), "folder": self.kit.folder}),
+      Some(_) => json!({"name": project.name(), "folder": self.desk.folder()}),
       None => json!({}),
     };
     Ok(app::Command {
       code: loaded.code.clone(),
       parts: uses.parts(),
       given: json!({
+        "forAgent": self.caller.is_some(),
         "args": {"text": words, "words": apart(words)},
         "chat": chat,
         "project": project,
@@ -426,6 +453,7 @@ struct Host {
 
 #[derive(Default)]
 struct Shown {
+  output: Output,
   lines: usize,
   bytes: usize,
   notices: usize,
@@ -448,7 +476,7 @@ impl Host {
     let shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(tools)];
     let (script, uses) = (begins.script.clone(), Arc::new(uses));
     Self {
-      door: Door::for_script(begins.kit.desk.clone(), shelves, script.clone(), uses.clone()),
+      door: Door::for_script(begins.desk.clone(), shelves, script.clone(), uses.clone()),
       owner: Owner::of(&script.whose, &begins.kit.project, &script.name),
       uses,
       begins,
@@ -501,6 +529,13 @@ impl Host {
   async fn answer(&self, asked: &Asked) -> (Answer, Option<OwnedSemaphorePermit>) {
     let values = &asked.values;
     let answer = match &*asked.what {
+      "chat.send" | "chat.fill" | "chats.open" if self.begins.caller.is_some() => Err(AppError::new(
+        Code::NotInManifest, "A command called by an agent cannot send or prepare another message (depth limit: two commands)."
+      )),
+      "store.set" | "store.delete" | "you.notify" if self.only_reads() => Err(AppError::new(
+        Code::Denied, "This caller may only read."
+      )),
+      "picture" if self.begins.caller.is_some() => self.uses_tool("picture", values).await,
       "show" => self.show(values),
       "you.tell" => match self.has_window() {
         Ok(()) => self.show(values),
@@ -528,6 +563,10 @@ impl Host {
       },
     };
     (answer, None)
+  }
+
+  fn only_reads(&self) -> bool {
+    self.begins.caller.as_ref().is_some_and(|(_, rights)| rights.read_only || self.begins.desk.approval().wants_plan())
   }
 
   fn not_named(&self, what: NotNamed) -> AppError {
@@ -571,7 +610,16 @@ impl Host {
         )));
       }
     }
-    self.of_run(ScriptNews::Shows(written_out(&self.covered(&text)).into_owned()));
+    let text = written_out(&self.covered(&text)).into_owned();
+    if self.begins.caller.is_some() {
+      let mut shown = self.shown();
+      if !shown.output.text.is_empty() {
+        shown.output.text.push('\n');
+      }
+      shown.output.text.push_str(&text);
+    } else {
+      self.of_run(ScriptNews::Shows(text));
+    }
     Ok(Json::Null)
   }
 
@@ -842,7 +890,7 @@ impl Host {
 
   async fn set(&self, values: &[Json]) -> Answer {
     let (key, mut value): (String, Json) = (at(values, 0)?, at(values, 1)?);
-    self.begins.kit.desk.hidden().json(&mut value);
+    self.begins.desk.hidden().json(&mut value);
     self.keep(&key, Some(value)).await
   }
 
@@ -864,8 +912,12 @@ impl Host {
   }
 
   async fn uses_tool(&self, does: &str, values: &[Json]) -> Answer {
-    let hidden = self.begins.kit.desk.hidden();
+    let hidden = self.begins.desk.hidden();
     let (tool, arguments) = tool(does, values, hidden)?;
+    if let Some((_, rights)) = &self.begins.caller
+      && (!rights.allow(&[tool.into()]) || self.only_reads() && !RUN_DURING_A_PLAN.contains(&tool)) {
+      return Err(AppError::new(Code::Denied, "The caller may not use this tool."));
+    }
     self.has_its_secrets(&arguments).await?;
     let number = self.calls.fetch_add(1, Ordering::Relaxed);
     let call = ToolCall {
@@ -882,7 +934,9 @@ impl Host {
     let mut shown = call.clone();
     hidden.json(&mut shown.arguments);
     self.of_run(ScriptNews::Step(Step::ToolCall(shown)));
-    let (mut answer, aside) = self.door.call_with_aside(call.clone()).await;
+    let caller = self.begins.caller.as_ref().map(|(who, _)| who);
+    let (mut answer, aside) = self.door.call_for(call.clone(), caller).await;
+    let pictures = std::mem::take(&mut answer.images);
     let words = answer.text.clone();
     if answer.text.len() > MOST_BYTES_OF_A_STEP_IN_THE_CHAT {
       let end = answer.text.floor_char_boundary(MOST_BYTES_OF_A_STEP_IN_THE_CHAT);
@@ -897,6 +951,13 @@ impl Host {
       id: call.id.clone(),
       answer,
     }));
+    if !pictures.is_empty() && !is_failed {
+      let mut shown = self.shown();
+      if !picture::fit_together(shown.output.images.iter().chain(&pictures)) {
+        return Err(too_much("The pictures do not fit in one tool result.".into()));
+      }
+      shown.output.images.extend(pictures);
+    }
     match (aside.why_not, aside.value) {
       (Some(WhyNot::NotNamed(not_named)), _) => Err(self.not_named(not_named)),
       (Some(WhyNot::Denied(why)), _) => Err(AppError::new(Code::Denied, why)),
@@ -941,7 +1002,7 @@ impl Host {
 
   /// A command can have read a value out of a file that one of its programs has written.
   fn covered(&self, text: &str) -> String {
-    self.begins.kit.desk.hidden().text(text.to_owned())
+    self.begins.desk.hidden().text(text.to_owned())
   }
 
   fn readable(&self, text: &str) -> String {
@@ -951,7 +1012,7 @@ impl Host {
   /// Of what the manifest does not name it is never said, for that is more than the command may know. A search gets this far also
   /// with a file that is only named for changing, or with one outside, behind a link.
   async fn is_missing(&self, call: ToolCall) -> bool {
-    let (desk, uses) = (self.begins.kit.desk.clone(), self.uses.clone());
+    let (desk, uses) = (self.begins.desk.clone(), self.uses.clone());
     let looks = spawn_blocking(
       move || match (call.arguments["program"].as_str(), call.arguments["path"].as_str()) {
         (Some(program), _) => process::find(program).is_err(),
@@ -969,6 +1030,7 @@ impl Host {
 fn tool(does: &str, values: &[Json], hidden: &Hidden) -> Result<(&'static str, Json), AppError> {
   let text = |place: usize| at::<String>(values, place);
   Ok(match does {
+    "picture" => ("read_file", json!({"path": text(0)?, "picture": true})),
     "read" => ("read_file", json!({"path": text(0)?})),
     "write" => ("write_file", json!({"path": text(0)?, "content": text(1)?})),
     "edit" => (

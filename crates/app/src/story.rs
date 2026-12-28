@@ -268,6 +268,11 @@ pub enum Opens {
   NotKept,
   Pictures(Arc<[Picture]>),
   Sent(Sent),
+  Command {
+    steps: Arc<[Arc<Line>]>,
+    sent: Sent,
+    pictures: Arc<[Picture]>,
+  },
   Used {
     script: Arc<str>,
     /// `None` while it is awaited.

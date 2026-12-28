@@ -3238,6 +3238,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
   chat.calls("a", "run_command", json!({"command": "mine"}));
   for id in [3, 4] {
     let run = chat.add(What::Runs {
+      called: None,
       name: "watch".into(),
       whose: Whose::Project,
       file: "watch.js".into(),

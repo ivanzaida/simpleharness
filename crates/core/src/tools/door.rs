@@ -142,7 +142,7 @@ impl Desk {
     self.working.wait().await;
   }
 
-  fn has_its_worktree(&self) -> Result<(), String> {
+  pub(crate) fn has_its_worktree(&self) -> Result<(), String> {
     let worktree = self.worktree.lock().unwrap_or_else(PoisonError::into_inner);
     match &*worktree {
       Some(Worktree { top, mark }) if !worktrees::is_still(top, mark) => Err(format!(
@@ -175,9 +175,11 @@ impl Desk {
   }
 
   async fn ask(self: &Arc<Self>, who: &Who, request: &Request) -> Result<Allowed, String> {
-    // Nothing that an agent is allowed holds for a command in JavaScript, and each yes to that is for one call.
     if who.script.is_some() {
-      return self.approval.ask(who, request).await.map(|_| Allowed::ByAnswer);
+      if let Some(grant @ Grant::Secrets(_)) = self.approval.ask(who, request).await? {
+        self.approval.keep(grant, &self.workspace);
+      }
+      return Ok(Allowed::ByAnswer);
     }
     // Before anything is looked at, so that nothing is missed.
     let (mut grants, mut trusting) = (self.approval.granting(), self.workspace.trusting());
@@ -357,13 +359,13 @@ pub enum WhyNot {
 impl Door {
   /// Of one that is [for a script](Self::for_script).
   pub async fn call_with_aside(&self, call: ToolCall) -> (ToolAnswer, Aside) {
-    let name = self
-      .inner
-      .script
-      .as_ref()
-      .map(|(script, _)| format!("/{}", script.name));
+    self.call_for(call, None).await
+  }
+
+  pub(crate) async fn call_for(&self, call: ToolCall, caller: Option<&Who>) -> (ToolAnswer, Aside) {
+    let name = self.inner.script.as_ref().map(|(script, _)| format!("/{}", script.name));
     let aside = Arc::<Mutex<Aside>>::default();
-    let answer = self.visit(&name.unwrap_or_default(), call, aside.clone()).await;
+    let answer = self.visit_as(&name.unwrap_or_default(), call, aside.clone(), caller).await;
     let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
     (answer, aside)
   }
@@ -374,18 +376,23 @@ impl Door {
     call: ToolCall,
     aside: Arc<Mutex<Aside>>,
   ) -> impl Future<Output = ToolAnswer> + Send + 'static {
+    self.visit_as(agent, call, aside, None)
+  }
+
+  fn visit_as(&self, agent: &str, call: ToolCall, aside: Arc<Mutex<Aside>>, caller: Option<&Who>) -> impl Future<Output = ToolAnswer> + Send + 'static {
     let given_up = CancellationToken::new();
     let helper = self.inner.helper.as_ref();
     let visit = Arc::new(Visit {
       door: self.inner.clone(),
       account: self.account.clone(),
       who: Who {
-        agent: agent.into(),
-        helper_of: helper.map(|helper| helper.of.clone()),
-        helper: helper.map(|helper| helper.number),
+        agent: caller.map_or_else(|| agent.into(), |who| who.agent.clone()),
+        helper_of: caller.and_then(|who| who.helper_of.clone()).or_else(|| helper.map(|helper| helper.of.clone())),
+        helper: caller.and_then(|who| who.helper).or_else(|| helper.map(|helper| helper.number)),
         script: self.inner.script.as_ref().map(|(script, _)| script.clone()),
       },
       aside,
+      from_agent: caller.is_some(),
       called: call.tool.clone(),
       given_up: given_up.clone(),
       asked_at: OnceLock::new(),
@@ -431,6 +438,7 @@ impl Inner {
 struct Visit {
   door: Arc<Inner>,
   account: Option<String>,
+  from_agent: bool,
   who: Who,
   called: String,
   given_up: CancellationToken,
@@ -733,6 +741,7 @@ impl Visit {
       workspace, approval, ..
     } = &*self.door.desk;
     match &self.door.script {
+      Some((_, uses)) if self.from_agent => approval.verdict_of_called_script(call, needs, uses),
       Some((_, uses)) => approval.verdict_of_script(call, needs, uses),
       None => approval.verdict(workspace, call, needs),
     }

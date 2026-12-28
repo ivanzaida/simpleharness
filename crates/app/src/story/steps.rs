@@ -36,6 +36,7 @@ pub struct Call {
   pub asking: Option<Asking>,
   pub changes: Vec<Edited>,
   pub handed: Option<Handed>,
+  pub script: Option<Arc<crate::story::Run>>,
   pub task: Option<Task>,
   pub aims: Option<Word>,
   pub back: Option<(u64, Back)>,
@@ -99,10 +100,18 @@ impl Call {
       asking: None,
       changes: Vec::new(),
       handed: None,
+      script: None,
       task: None,
       aims: None,
       back: None,
       ran: None,
+    }
+  }
+
+  pub fn matches_run(&self, run: &crate::story::Run) -> bool {
+    self.is("use_command") && match &self.script {
+      Some(before) => before.script.run == run.script.run,
+      None => text(&self.arguments, "name").is_some_and(|name| name.trim_start_matches('/') == run.script.name),
     }
   }
 
@@ -390,6 +399,11 @@ impl Call {
     };
     let sent = || sent_and(self.answer());
     match (&*self.tool, state) {
+      ("use_command", _) => Opens::Command {
+        steps: self.script.as_ref().map(|run| run.steps.clone()).unwrap_or_default(),
+        sent: Sent { sent: self.arguments.clone(), back: self.answer() },
+        pictures: self.back.as_ref().map(|(_, back)| back.pictures.clone()).unwrap_or_default(),
+      },
       ("run_command", _) => self.opens_output(state),
       ("delegate", _) if self.handed.is_some() => {
         let helper = self.handed.as_ref().map(|handed| handed.helper);

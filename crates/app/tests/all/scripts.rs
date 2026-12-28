@@ -176,7 +176,7 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
       }
       if !long_names {
         assert!(
-          warning.contains("Agents can call this command.") && warning.contains("New, run") && warning.find("cmd11") < warning.find("cmd0"),
+          warning.contains("New, run") && warning.find("cmd11") < warning.find("cmd0"),
           "{warning}"
         );
       } else {
@@ -229,6 +229,7 @@ fn script_approval_during_compaction_allows_queueing_and_keeps_ctrl_enter() {
 
 fn check_queueing_with_script_approval(mut chat: crate::support::conversation::Conversation) {
   let run = chat.add(What::Runs {
+      called: None,
     name: "tidy".into(),
     whose: Whose::Project,
     file: "tidy.js".into(),
@@ -410,6 +411,7 @@ fn script_lines_notices_and_messages_are_attributed() {
   let stage = stage();
   stage.chat(CSV, |chat| {
     let run = chat.add(What::Runs {
+      called: None,
       name: "tidy".into(),
       whose: Whose::Project,
       file: "tidy.js".into(),

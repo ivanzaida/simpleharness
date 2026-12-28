@@ -9,6 +9,12 @@ use crate::told::Told;
 use crate::turn::Step;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Called {
+  pub id: String,
+  pub helper: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Script {
   /// The number of its [`What::Runs`](crate::chat::What::Runs).
   pub run: u64,

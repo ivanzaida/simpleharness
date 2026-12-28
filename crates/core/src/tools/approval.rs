@@ -722,6 +722,32 @@ impl Approval {
     }
   }
 
+  pub(super) fn verdict_of_called_script(&self, call: &ToolCall, needs: &[Need], uses: &Uses) -> Verdict {
+    let verdict = self.verdict_of_script(call, needs, uses);
+    if matches!(verdict, Verdict::Refuses(_)) {
+      return verdict;
+    }
+    let grants = self.grants.borrow();
+    let mut secrets = Vec::new();
+    let mut asks = matches!(verdict, Verdict::Asks(_));
+    for looked in look_at(needs) {
+      if let Need::Secret(secret) = looked.need {
+        if !grants.iter().any(|kept| kept.grant.covers(&call.tool, &looked)) {
+          secrets.push(secret.clone());
+        }
+      } else {
+        asks |= looked.asks(self.mode());
+      }
+    }
+    if !secrets.is_empty() {
+      Verdict::Asks(vec![Grant::Secrets(secrets)])
+    } else if asks {
+      Verdict::Asks(Vec::new())
+    } else {
+      verdict
+    }
+  }
+
   /// What else they allow with it comes back, and does not hold before the caller keeps it.
   pub async fn ask(&self, who: &Who, request: &Request) -> Result<Option<Grant>, String> {
     match self.questions.approve(who, request.clone()).await {

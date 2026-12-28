@@ -140,6 +140,7 @@ mod tests {
       text: "Tidy up.".into(),
     };
     let runs = What::Runs {
+      called: None,
       name,
       whose,
       file: "a".into(),

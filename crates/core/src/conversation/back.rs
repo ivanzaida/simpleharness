@@ -52,7 +52,7 @@ impl Said {
         ..
       }) => Ok(Self::default()),
       Some(Entry {
-        what: What::Runs { name, file, text, .. },
+        what: What::Runs { name, file, text, called: None, .. },
         ..
       }) => Ok(Self {
         text,

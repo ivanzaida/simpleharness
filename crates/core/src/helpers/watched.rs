@@ -169,7 +169,7 @@ impl Tool for WatchedTool {
     }
     drop(did);
     let Plan { needs, act } = plan?;
-    let unseen = needs.iter().any(|need| {
+    let unseen = self.tool.definition().name == "use_command" || needs.iter().any(|need| {
       matches!(
         need,
         Need::Command { .. } | Need::Input { .. } | Need::ServerTool { .. }
