@@ -14,8 +14,8 @@ use super::replacement::open_alone;
 use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
 use crate::hands::Did;
-use crate::hidden::Hidden;
 use crate::helpers::models::{agent_name, private};
+use crate::hidden::Hidden;
 use crate::question::Who;
 
 pub const KEPT_ANSWER: usize = 2 * 1024;
