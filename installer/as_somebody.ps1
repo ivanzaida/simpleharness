@@ -1,5 +1,5 @@
 # Runs the tests of a folder with packages on GitHub's Windows as a new person, who is no administrator.
-param([Parameter(Mandatory)] [string] $Packages)
+param([Parameter(Mandatory)] [string] $Packages, [Parameter(Mandatory)] [string] $Tests)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This adds an account and changes a policy of Windows, so it runs only on GitHub.' }
@@ -29,7 +29,7 @@ set "APPDATA=C:\Users\$name\AppData\Roaming"
 set "TEMP=C:\Users\$name\AppData\Local\Temp"
 set "TMP=%TEMP%"
 cd /d "$folder"
-"$python" installer\test_package.py run packages > said.txt 2>&1
+"$python" installer\test_package.py run packages $Tests > said.txt 2>&1
 echo %errorlevel%> code.txt
 "@ | Set-Content -Encoding ascii (Join-Path $folder 'run.cmd')
 

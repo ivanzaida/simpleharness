@@ -68,6 +68,7 @@
 
     <Property Id="OurFiles" Value="$(Names)" />
     <Binary Id="Actions" SourceFile="$(Actions)" />
+    <CustomAction Id="FindOtherFolder" BinaryRef="Actions" DllEntry="FindOtherFolder" />
     <CustomAction Id="FindInUse" BinaryRef="Actions" DllEntry="FindInUse" />
     <CustomAction Id="FindRestart" BinaryRef="Actions" DllEntry="FindRestart" />
     <CustomAction Id="RefuseOtherFolder" Error="simpleharness is already installed in [PREVIOUSFOLDER] and is updated there. To have it in another folder, remove it first: chats, keys and settings stay. Nothing was changed." />
@@ -76,7 +77,8 @@
     <CustomAction Id="OpenApp" FileRef="Window" ExeCommand="" Return="asyncNoWait" />
 
     <InstallExecuteSequence>
-      <Custom Action="RefuseOtherFolder" After="CostFinalize" Condition="PREVIOUSFOLDER AND NOT REMOVE AND NOT (INSTALLFOLDER ~= PREVIOUSFOLDER)" />
+      <Custom Action="FindOtherFolder" After="CostFinalize" Condition="PREVIOUSFOLDER AND NOT REMOVE" />
+      <Custom Action="RefuseOtherFolder" After="FindOtherFolder" Condition="OtherFolder" />
       <!-- An update has the old version removed by its own package, when the new one is in place already. -->
       <Custom Action="FindInUse" After="RefuseOtherFolder" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseInUse" After="FindInUse" Condition="InUse" />

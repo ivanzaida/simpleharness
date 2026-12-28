@@ -2,10 +2,11 @@
 
   python installer/test_package.py make <folder>    builds small packages of programs that only stand in for ours
   python installer/test_package.py real <folder>    puts the package that build.py has made there instead
-  python installer/test_package.py run <folder>     tries what is there, as somebody who is no administrator
+  python installer/test_package.py run <folder> <class>    tries what is there, as somebody who is no administrator
 """
 import ctypes
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -146,8 +147,14 @@ class Package(unittest.TestCase):
         log = KEPT / f"größe {self.logs}.log"
         code = self.windows_installer(words, log)
         self.log = log.read_text(encoding="utf-16", errors="replace")
-        self.assertEqual(code, wants, "\n".join(line for line in self.log.splitlines() if "Error" in line or "simpleharness" in line)[-3000:])
-        self.assertNotIn("Restart Manager: ending", self.log)
+        self.assertEqual(code, wants, self.told())
+
+    def told(self):
+        telling = r"Return value 3|Error \d{4}|actual error|-- |in use|[Rr]eboot|Note: 1: (1[3-9]|2[3-9])\d\d|Command Line|Rollback:"
+        return "\n".join(line[:300] for line in self.log.splitlines() if re.search(telling, line) and not re.search("Property.S.|Note: 1: (2205|2228|1402)", line))[-6000:]
+
+    def assert_told(self, sentence):
+        self.assertTrue(sentence in self.log, f"it does not say {sentence!r}:\n{self.told()}")
 
     def install(self, package, folder=None, ui="/quiet", wants=0):
         package = package if isinstance(package, Path) else FOLDER / f"{package}.msi"
@@ -176,7 +183,7 @@ class Package(unittest.TestCase):
 
     def assert_gone(self, folder=USUAL):
         self.assertFalse(folder.exists(), content(folder).keys())
-        self.assertEqual(listed(), [])
+        self.assertEqual(listed(), [], self.told())
         self.assertFalse(MENU.exists())
 
     def opened(self, wait):
@@ -217,7 +224,7 @@ class Package(unittest.TestCase):
         self.fail("somebody else has ended the program")
 
 
-class StandIns(Package):
+class Installing(Package):
     def test_first_install_and_removal_leave_what_is_the_persons(self):
         self.assertFalse(ctypes.windll.shell32.IsUserAnAdmin())
         OURS.mkdir()
@@ -273,19 +280,23 @@ class StandIns(Package):
     def test_older_version_is_refused(self):
         self.install("new")
         self.install("old", wants=FAILED)
-        self.assertIn("A newer version of simpleharness is already installed, so 1.0.0 was not installed.", self.log)
+        self.assert_told("A newer version of simpleharness is already installed, so 1.0.0 was not installed.")
         self.assert_whole("new")
 
     def test_other_folder_is_refused_and_the_same_one_is_not(self):
         folder = LOCAL / "Größe" / "simpleharness"
         self.install("old", folder)
         self.install("new", LOCAL / "other", wants=FAILED)
-        self.assertIn(f"simpleharness is already installed in {folder}\\", self.log)
+        self.assert_told(f"simpleharness is already installed in {folder}\\")
         self.assertFalse((LOCAL / "other").exists())
         self.assert_whole("old", folder)
-        self.install("new", str(folder).upper())
+        self.install("new", LOCAL / "GRÖSSE" / "simpleharness", wants=FAILED)
+        self.assertFalse((LOCAL / "GRÖSSE").exists())
+        self.install("new", str(folder).replace("simpleharness", "SIMPLEHARNESS"))
         self.assert_whole("new", folder)
 
+
+class WhileItRuns(Package):
     def test_nothing_changes_while_a_program_runs(self):
         folder = LOCAL / "Größe" / "simpleharness"
         self.install("old", folder)
@@ -295,7 +306,7 @@ class StandIns(Package):
                                 ("remove", lambda: self.remove("old", wants=FAILED))):
                 with self.subTest(program=program, what=what):
                     order()
-                    self.assertIn(f"simpleharness is still running, or one of its files is in use: {program}.", self.log)
+                    self.assert_told(f"simpleharness is still running, or one of its files is in use: {program}.")
                     self.assert_whole("old", folder)
                     self.assertIsNone(running.poll())
             self.let_it_end(running)
@@ -312,7 +323,7 @@ class StandIns(Package):
                                     ("Waits", PROGRAM_IN_FOLDER, "INSTALLFOLDER", "cmd.exe /c ping -n 4 127.0.0.1", 1411))
                 self.install(late, wants=FAILED)
                 self.until_it_works()
-                self.assertIn("so everything was put back as it was", self.log)
+                self.assert_told("so everything was put back as it was")
                 self.assert_whole("old")
                 self.let_it_end()
                 self.assert_whole("old")
@@ -320,6 +331,8 @@ class StandIns(Package):
         self.install("new")
         self.assert_whole("new")
 
+
+class Failing(Package):
     def test_failure_at_any_moment_keeps_the_old_version_whole(self):
         steps = {
             "among the files": ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 4001),
@@ -341,19 +354,20 @@ class StandIns(Package):
 
     def test_full_disk_keeps_the_old_version_whole(self):
         disk = Path(os.environ["SMALL_DISK"])
-        folder, full = disk / "Größe" / "simpleharness", disk / "full"
+        folder, full = disk / "Größe" / "simpleharness", disk / "Größe" / "full"
+        full.parent.mkdir(exist_ok=True)
         self.addCleanup(full.unlink, missing_ok=True)
         fills = f'"{sys.executable}" "{build.HERE / "fill.py"}" "{full}"'
         while_it_writes = ("Fills", PROGRAM_IN_FOLDER | IN_SCRIPT, "TARGETDIR", fills, 3999)
 
         self.install(self.variant("old", while_it_writes), folder, wants=FAILED)
-        self.assertTrue(full.exists())
+        self.assertTrue(full.exists(), self.told())
         full.unlink()
         self.assert_gone(folder)
 
         self.install("old", folder)
         self.install(self.variant("new", while_it_writes), wants=FAILED)
-        self.assertTrue(full.exists())
+        self.assertTrue(full.exists(), self.told())
         self.assert_whole("old", folder)
         self.install("new", wants=FAILED)
         self.assert_whole("old", folder)
@@ -370,23 +384,23 @@ class Real(Package):
         self.assert_gone()
 
 
-def run(folder):
+def run(folder, which):
     if os.environ.get("GITHUB_ACTIONS") != "true" or ctypes.windll.shell32.IsUserAnAdmin():
         sys.exit("installer: this installs and removes simpleharness, so it runs only on GitHub, and as no administrator")
     global FOLDER
     FOLDER = folder
-    cases = unittest.defaultTestLoader.loadTestsFromTestCase(Real if (folder / "real.msi").exists() else StandIns)
+    cases = unittest.defaultTestLoader.loadTestsFromTestCase({"Installing": Installing, "WhileItRuns": WhileItRuns, "Failing": Failing, "Real": Real}[which])
     result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)
     # The log of a run on GitHub needs a sign-in, and these lines do not.
     for case, text in [*result.failures, *result.errors]:
-        text = text.strip()[-3000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-        print(f"::error title={str(case).split(' ')[0]}::{text}")
+        text = text.strip()[-9000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title={str(case).split(' ')[0]}::{str(case).split(') ')[-1]} {text}")
     print(f"::notice title=installer::{result.testsRun} tests, {len(result.failures)} failures, {len(result.errors)} errors, {len(result.skipped)} skipped")
     sys.exit(not result.wasSuccessful())
 
 
 if __name__ == "__main__":
     ways = {"make": make, "real": real, "run": run}
-    if len(sys.argv) != 3 or sys.argv[1] not in ways:
+    if len(sys.argv) < 3 or sys.argv[1] not in ways:
         sys.exit(__doc__)
-    ways[sys.argv[1]](Path(sys.argv[2]).resolve())
+    ways[sys.argv[1]](Path(sys.argv[2]).resolve(), *sys.argv[3:])

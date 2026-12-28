@@ -21,6 +21,11 @@ permissions:
 
 jobs:
   stand-ins:
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [Installing, WhileItRuns, Failing]
+    name: Stand-ins, ${{ matrix.tests }}
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -46,7 +51,7 @@ jobs:
           if (-not (Test-Path S:\)) { throw 'There is no small disk.' }
           'SMALL_DISK=S:\' >> $env:GITHUB_ENV
       - name: Install, update, fail and remove
-        run: installer/as_somebody.ps1 "$env:RUNNER_TEMP\stand-ins"
+        run: installer/as_somebody.ps1 "$env:RUNNER_TEMP\stand-ins" ${{ matrix.tests }}
 
   real:
     runs-on: windows-latest
@@ -71,4 +76,4 @@ jobs:
         run: |
           python installer/test_package.py real "$env:RUNNER_TEMP\real"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          installer/as_somebody.ps1 "$env:RUNNER_TEMP\real"
+          installer/as_somebody.ps1 "$env:RUNNER_TEMP\real" Real

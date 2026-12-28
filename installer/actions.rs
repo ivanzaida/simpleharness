@@ -25,6 +25,19 @@ unsafe extern "system" {
   fn MsiGetMode(session: Session, mode: i32) -> i32;
 }
 
+/// Windows Installer itself takes `GRÖSSE` for `Größe`, which are two folders.
+#[unsafe(no_mangle)]
+pub extern "system" fn FindOtherFolder(session: Session) -> u32 {
+  let (Some(folder), Some(previous)) = (property(session, "INSTALLFOLDER"), property(session, "PREVIOUSFOLDER")) else {
+    return ERROR_INSTALL_FAILURE;
+  };
+  let is_same = match (Path::new(&folder).canonicalize(), Path::new(&previous).canonicalize()) {
+    (Ok(folder), Ok(previous)) => folder == previous,
+    _ => folder.to_string_lossy().to_lowercase() == previous.to_string_lossy().to_lowercase(),
+  };
+  set(session, "OtherFolder", if is_same { "" } else { "1" })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn FindInUse(session: Session) -> u32 {
   let (Some(folder), Some(files)) = (property(session, "INSTALLFOLDER"), property(session, "OurFiles")) else {
