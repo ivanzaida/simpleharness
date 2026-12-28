@@ -491,6 +491,7 @@ fn general_says_when_windows_tells_something() {
   }
 }
 
+#[cfg(windows)]
 #[test]
 fn general_lets_agents_use_programs_only_when_switched_on() {
   let stage = Stage::drawn();

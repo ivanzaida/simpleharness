@@ -17,8 +17,8 @@ use crate::web::agent::hands::Hands;
 use crate::web::agent::words;
 use crate::web::{Act, Aim, NotDone, Read, Reading, Spot, What};
 
-const SECRETS: &str = include_str!("secrets.js");
-const BESIDE: &str = include_str!("beside.js");
+const SECRETS: &str = include_str!("scripts/secrets.js");
+const BESIDE: &str = include_str!("scripts/beside.js");
 /// The page's own scripts do not see it.
 const WORLD: &str = "simpleharness";
 const HEARS: &str = "simpleharnessHears";

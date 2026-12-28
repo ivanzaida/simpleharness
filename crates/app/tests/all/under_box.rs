@@ -604,12 +604,12 @@ fn under_box_counts_programs_only_while_they_are_on() {
     world.servers.clear();
   });
   let mut screen = begun(&stage);
-  assert_eq!(says(&screen, "under-box-tools"), "25 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "29 tools on");
   stage.change(|world| world.settings.general.programs = true);
   screen.settle();
-  assert_eq!(says(&screen, "under-box-tools"), "26 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "30 tools on");
   screen.click("under-box-tools");
-  assert!(screen.shows("Built-in tools") && screen.shows("26 always on") && screen.shows("Manage servers"));
+  assert!(screen.shows("Built-in tools") && screen.shows("30 always on") && screen.shows("Manage servers"));
 }
 
 #[test]

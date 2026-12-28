@@ -254,6 +254,9 @@ If the page asks you something by itself, or you stay in a field, the chat waits
 dot and the notice of Windows, until the page has its answer or you have left it. Once you take the page over the chat asks nothing about
 it, for then the agent goes on only when you give it back.
 
+On a Mac no agent works in the pages beside the chat yet, for WebKit does not let us look into them as Edge does. The agent is told to use a
+hidden page instead.
+
 A page stays open after the turn, and when a turn is stopped. The next call finds it with `browser.shown()`, also that of a helper.
 Each page that an agent has opened has cookies and sign-ins of its own, which are gone once it is closed.
 With several windows, further pages open where the chat has some already, or else where you look at the chat.

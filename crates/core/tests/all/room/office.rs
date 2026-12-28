@@ -428,7 +428,7 @@ impl Office {
       NOT_TWICE_WITHIN,
     );
     let usage = Arc::new(usage.await.unwrap());
-    let chats = Arc::new(Chats::open(store.clone()).await.unwrap());
+    let chats = Arc::new(Chats::open_with(store.clone(), clock.clone()).await.unwrap());
     #[cfg(windows)]
     let drawn = Drawn::in_folder(folder.path());
     #[cfg(windows)]

@@ -8,7 +8,7 @@ whose model sees no pictures.
 
 It is off until you switch it on in the settings, for in Autopilot nothing asks. While it is off no agent is told of it. Switched on, it is
 there from your next message on. Switched off, it ends at once, also in the middle of a script. For files, commands and web pages an agent
-has better tools, and is told so.
+has better tools, and is told so. On a Mac there is neither the tool nor the switch yet.
 
 ## `computer`
 
@@ -45,6 +45,8 @@ does goes through the same check as a call of any other tool.
   ends before the first control in it, and what we say before that names no new number. A control that a script has waited for by its name is
   in the answer with all that is near it. A point counts only while that place of the window looks as in the picture.
 - **A field for a password** is never read, and nothing is typed into it: that is left to you.
+- **A [secret](commands.md#secrets)** that a command of the chat was given is `[hidden]` in the text that a script gives back, in the question to
+  you and in the log. It is not blacked out in a picture: whoever allows an app shows the agent what stands in its window.
 - **A picture** has the size that the model can take without loss, and its points are counted in that picture.
 
 ## What you see of it

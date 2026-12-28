@@ -150,21 +150,22 @@ struct NotForHelpers {
   schedule: Arc<dyn Tool>,
   others: Arc<dyn Others>,
   with_others: Vec<Arc<dyn Tool>>,
-  for_turn: RwLock<Vec<Arc<dyn Tool>>>,
+  for_turn: RwLock<ForTurn>,
+}
+
+#[derive(Default)]
+struct ForTurn {
+  send_message: Option<Arc<dyn Tool>>,
+  others: Vec<Arc<dyn Tool>>,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
+    let for_turn = self.for_turn.read().unwrap_or_else(PoisonError::into_inner);
     let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
+    tools.extend(for_turn.send_message.clone());
     tools.extend(self.with_others.iter().cloned());
-    tools.extend(
-      self
-        .for_turn
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .cloned(),
-    );
+    tools.extend(for_turn.others.iter().cloned());
     tools
   }
 }
@@ -539,11 +540,12 @@ impl Room {
 
     self.kit.renew().await?;
     let access = self.kit.computer.access();
-    let mut tools: Vec<Arc<dyn Tool>> = vec![Arc::new(SendMessage {
+    let send_message = SendMessage {
       helpers: Arc::downgrade(&self.helpers),
       others: self.not_for_helpers.others.clone(),
       programs: access.clone(),
-    })];
+    };
+    let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
     if settings.general.delegation {
       tools.push(Arc::new(Delegate(Arc::downgrade(&self.helpers), access.clone())));
       tools.push(Arc::new(ListHelpers(Arc::downgrade(&self.helpers))));
@@ -553,7 +555,10 @@ impl Room {
       .not_for_helpers
       .for_turn
       .write()
-      .unwrap_or_else(PoisonError::into_inner) = tools;
+      .unwrap_or_else(PoisonError::into_inner) = ForTurn {
+      send_message: Some(Arc::new(send_message)),
+      others: tools,
+    };
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
     let instructions = self.kit.instructions(agent.clone(), offered).await?;
     Ok(Answerer {

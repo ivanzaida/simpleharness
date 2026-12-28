@@ -890,10 +890,9 @@ impl Approval {
       Some(Decision::Deny { why: Some(why) }) => {
         Err(NotAllowed::Denied(format!("The user said no to this call: {why}")))
       }
-      Some(Decision::Deny { why: None }) => Err(NotAllowed::Denied(
+      Some(Decision::Deny { why: None }) | None => Err(NotAllowed::Denied(
         "The user said no to this call. Do not try the same in another way; ask them how to go on.".into(),
       )),
-      None => Err(NotAllowed::Failed("The approval question went unanswered.".into())),
     }
   }
 
