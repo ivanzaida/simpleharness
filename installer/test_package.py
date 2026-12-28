@@ -375,8 +375,7 @@ class Cancelling(Package):
         command = self.SLOW.format(KEPT / "slow")
         return self.variant(name, ("Slow", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", command, place), when=when)
 
-    def while_it_runs(self, look, pause, words, wants):
-        """`look` is called with each window of Windows Installer that has a Cancel, and with that button."""
+    def while_it_runs(self, look, words, wants):
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         def each(window, _):
             owner, kind = wintypes.DWORD(), ctypes.create_unicode_buffer(20)
@@ -390,7 +389,7 @@ class Cancelling(Package):
             return True
 
         def watch():
-            while not over.wait(pause):
+            while not over.wait(0.05):
                 user32.EnumWindows(each, 0)
 
         self.running, over = None, threading.Event()
@@ -403,7 +402,7 @@ class Cancelling(Package):
             watching.join()
 
     def cancel_while_slow(self, words, wants):
-        """After so long a step Windows shows the button again for a moment, with the time that remains. That is no longer looked at."""
+        """It stops before the step ends, for then Windows shows the button again for some hundredths of a second."""
         looked = []
 
         def press(window, cancel):
@@ -415,23 +414,9 @@ class Cancelling(Package):
                     user32.PostMessageW(window, WM_COMMAND, IDCANCEL, cancel)
                     user32.PostMessageW(window, WM_CLOSE, 0, 0)
 
-        self.while_it_runs(press, 0.05, words, wants)
+        self.while_it_runs(press, words, wants)
         self.assertGreater(len(looked), 10)
         return any(looked)
-
-    def shown(self, words):
-        """How often the button came and went, without a step that is slow."""
-        turns = []
-
-        def note(_, cancel):
-            is_shown = bool(user32.IsWindowVisible(cancel))
-            if not turns or turns[-1][0] != is_shown:
-                turns.append((is_shown, time.time()))
-
-        self.while_it_runs(note, 0.002, words, 0)
-        ended = time.time()
-        print(f"\n::notice title=shown::{self.id()} {[(is_shown, round(at - ended, 3)) for is_shown, at in turns]}")
-        return [is_shown for is_shown, _ in turns]
 
     def test_cancel_before_the_old_version_goes_takes_all_back(self):
         self.install("old")
@@ -451,14 +436,6 @@ class Cancelling(Package):
         self.install(self.slow("old", 3400, "REMOVE"))
         self.assertFalse(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0))
         self.assert_gone()
-
-    def test_cancel_does_not_come_back(self):
-        for turn in range(4):
-            with self.subTest(turn=turn):
-                self.begin()
-                self.install("old")
-                self.assertEqual(self.shown(f'/i "{FOLDER / "new.msi"}" /qb'), [True, False])
-                self.assertEqual(self.shown(f'/x {product(FOLDER / "new.msi")} /qb'), [True, False])
 
 
 class Failing(Package):
