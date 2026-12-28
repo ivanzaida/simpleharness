@@ -561,8 +561,8 @@ What the screens share:
 - A menu has the width it is drawn with. Those that list accounts or projects grow for a long line, to 320 at most. A long name is
   cut, a time never. A menu is as tall as the window has room for; then its lines scroll, while its heading, its search and a last
   line of its own, such as "Add project", "Manage accounts" or "Effort", stay in view.
-- Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once; Enter always belongs
-  to the message box.
+- Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once, and for a message to
+  another chat the message and its answer; Enter always belongs to the message box.
   - You always see all of it before you allow it: the row grows for what is sent to a server's tool, and an edit opens
     in the changes pane, its file marked "not applied yet". A long command stands folded to its first two lines and its
     last line, with a quiet "Show 9 more lines" control between them, so what it does at the end is seen without
