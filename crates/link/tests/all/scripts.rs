@@ -237,6 +237,11 @@ fn script_that_runs_is_told_step_by_step() {
     ScriptNews::Step(Step::ToolCall(call)),
     ScriptNews::Step(result),
     ScriptNews::Shows("3 crossings".into()),
+    ScriptNews::ShowsFile("out/crossings.csv".into()),
+    ScriptNews::ShowsMarkdown {
+      text: "**3** crossings\n\n![Map](out/map.png)".into(),
+      reads: vec!["out/**".into()],
+    },
     ScriptNews::Notice {
       title: "Done".into(),
       text: String::new(),

@@ -445,6 +445,11 @@ impl Uses {
     self.project.iter().any(|project| takes_in(&project.read, path))
   }
 
+  pub fn reads(&self) -> Vec<String> {
+    let reads = self.project.iter().flat_map(|project| &project.read);
+    reads.map(|pattern| pattern.0.clone()).collect()
+  }
+
   pub fn may_change(&self, path: &str) -> bool {
     self.project.iter().any(|project| takes_in(&project.write, path))
   }
@@ -548,6 +553,11 @@ impl Uses {
   pub fn wants_more_than(&self, before: &Self) -> bool {
     !self.new_since(before).wants_nothing()
   }
+}
+
+pub fn one_takes_in(reads: &[String], path: &str) -> bool {
+  let patterns: Vec<_> = reads.iter().filter_map(|text| Pattern::new(text).ok()).collect();
+  takes_in(&patterns, path)
 }
 
 /// A path that does not count from the project is whole, and only a pattern for every file takes it in.

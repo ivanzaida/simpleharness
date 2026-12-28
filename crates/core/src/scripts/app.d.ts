@@ -84,7 +84,11 @@ declare module "app" {
     delete(key: string): Promise<void>;
   };
 
-  /** A line in the chat. What is no text is shown as JSON. */
+  /**
+   * A line in the chat. `{ image: "out/boat.png" }` shows that picture of the project, and `{ markdown: "**Done.**" }` a text as a
+   * reply has it, with headings, lists, tables, code, links and pictures. Returning one of these shows it as well. Anything else
+   * that is no text is shown as JSON.
+   */
   export function show(value: any): void;
 
   /** What fails throws one of these. */

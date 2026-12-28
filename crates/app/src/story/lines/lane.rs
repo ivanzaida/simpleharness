@@ -4,8 +4,10 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Question, Reply, has_reply_text};
+use simpleharness_link::commands::Command;
 use simpleharness_link::goal::Checked;
 use simpleharness_link::mail::Mail;
+use simpleharness_link::scripts::Script;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
@@ -16,7 +18,7 @@ use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
-use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
+use crate::story::{Asked, Compacts, End, Key, Line, Run, Says, Showed, Step, Thinking, Word, plan};
 
 #[derive(Default)]
 pub struct Lane {
@@ -38,6 +40,7 @@ pub struct Lane {
   last_end: Option<usize>,
   last_compacts: Option<usize>,
   was_checked: bool,
+  agent_needs_its_name_again: bool,
   touched: BTreeSet<usize>,
   before: HashMap<Key, Arc<Line>>,
   plan: Option<Arc<Line>>,
@@ -66,7 +69,7 @@ struct Planned {
 
 #[derive(Default)]
 struct Ahead {
-  scripts: Vec<crate::story::Run>,
+  scripts: Vec<Run>,
   permits: HashMap<String, Permit>,
   asking: VecDeque<Asking>,
   changes: HashMap<String, Vec<usize>>,
@@ -94,6 +97,14 @@ pub enum What {
 impl Item {
   fn is_thought(&self) -> bool {
     matches!(self.what, What::Says(_, Says::Thought(_)))
+  }
+
+  fn is_of_a_command(&self) -> bool {
+    match &self.what {
+      What::Says(_, Says::Script(_) | Says::FromScript { .. }) => true,
+      What::Says(_, Says::You { command, .. }) => matches!(command, Some(Command::Script { .. })),
+      _ => false,
+    }
   }
 
   pub fn step(&self) -> Option<(&Call, &Step)> {
@@ -127,6 +138,7 @@ impl Lane {
 
   // Leading whitespace of the reply may already be in the lane when the thought folds.
   pub fn reserve_thought(&mut self, number: u64) -> usize {
+    self.agent_goes_on(number);
     self.push(number, What::Gone)
   }
 
@@ -135,12 +147,43 @@ impl Lane {
     self.touched.insert(place);
   }
 
-  pub fn script(&mut self, run: crate::story::Run) -> usize {
+  pub fn started(&mut self, message: Says, run: Run) -> usize {
     let number = run.script.run;
-    self.push(number, What::Says(Key::Entry(number), Says::Script(Arc::new(run))))
+    self.says(number, Key::Entry(number), message);
+    self.agent_needs_its_name_again = true;
+    self.push(number, What::Says(Key::Run(number), Says::Script(Arc::new(run))))
   }
 
-  pub fn update_called(&mut self, id: &str, run: &crate::story::Run) {
+  pub fn shows(&mut self, number: u64, script: &Script, showed: Showed, is_of_the_person: bool) {
+    let is_below_its_line = is_of_the_person && self.ends_with(script.run) && !matches!(showed, Showed::Notice { .. });
+    let says = Says::FromScript {
+      script: script.clone(),
+      showed,
+      is_named: !is_below_its_line,
+    };
+    self.says(number, Key::Entry(number), says);
+    self.agent_needs_its_name_again |= is_of_the_person;
+  }
+
+  fn ends_with(&self, run: u64) -> bool {
+    let mut seen = self.items.iter().rev().filter(|item| !matches!(item.what, What::Gone));
+    seen.next().is_some_and(|item| match &item.what {
+      What::Says(_, Says::Script(own)) => own.script.run == run,
+      What::Says(_, Says::FromScript { script, showed, .. }) => script.run == run && !matches!(showed, Showed::Sent(_)),
+      _ => false,
+    })
+  }
+
+  fn agent_goes_on(&mut self, number: u64) {
+    if self.agent_needs_its_name_again
+      && let Some(turn) = self.turns.last().filter(|turn| turn.over.is_none())
+    {
+      let by = turn.by.clone();
+      self.answers(number, Key::GoesOnAfter(number), &by);
+    }
+  }
+
+  pub fn update_called(&mut self, id: &str, run: &Run) {
     let fits = |place: &usize| self.call(*place).is_some_and(|call| call.matches_run(run));
     let place = self
       .calls
@@ -178,13 +221,13 @@ impl Lane {
     }
   }
 
-  pub fn update_script(&mut self, place: usize, run: &crate::story::Run) {
+  pub fn update_script(&mut self, place: usize, run: &Run) {
     if let What::Says(_, Says::Script(before)) = &self.items[place].what
       && before.as_ref() == run
     {
       return;
     }
-    self.items[place].what = What::Says(Key::Entry(run.script.run), Says::Script(Arc::new(run.clone())));
+    self.items[place].what = What::Says(Key::Run(run.script.run), Says::Script(Arc::new(run.clone())));
     self.touched.insert(place);
   }
 
@@ -203,6 +246,7 @@ impl Lane {
   }
 
   pub fn answers(&mut self, number: u64, key: Key, by: &Begun) {
+    self.agent_needs_its_name_again = false;
     let (by, ended) = (by.clone(), None);
     let place = self.push(number, What::Says(key, Says::Agent { by, ended }));
     if let Some(turn) = self.turns.last_mut() {
@@ -349,6 +393,9 @@ impl Lane {
   }
 
   pub fn text(&mut self, first: u64, more: &str) {
+    if has_reply_text(more) {
+      self.agent_goes_on(first);
+    }
     let last = self.items.len().saturating_sub(1);
     match self.items.last_mut() {
       Some(Item {
@@ -445,6 +492,7 @@ impl Lane {
     let mut call = Call::new(called, at);
     call.aims = aims;
     (call.mail.to, call.mail.asks) = (to, self.works_for.clone());
+    self.agent_goes_on(number);
     call.agent = self.by().map(|by| by.agent.clone()).unwrap_or_default();
     let place = self.items.len();
     if let Some(permit) = self.ahead.permits.remove(&called.id) {
@@ -813,9 +861,9 @@ impl Lane {
     let Some(next) = turn.bylines.iter().find(|next| **next > byline) else {
       return false;
     };
-    // The last one before `next` is the message.
+    // The last one before `next` is the message, or of a command that the person has started.
     let mut under = self.items[byline + 1..*next - 1].iter();
-    !under.any(|item| item.kind.is_seen())
+    !under.any(|item| item.kind.is_seen() && !item.is_of_a_command())
   }
 
   fn plan_at_the_end(&self) -> Option<Line> {

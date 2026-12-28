@@ -1,12 +1,14 @@
 use std::time::Duration;
 
+use serde_json::json;
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::{FileChange, Mode, Part};
-use simpleharness_link::chat::{Question, Reply, What};
+use simpleharness_link::chat::{Now, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Ask, Reply as Answer};
 use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::*;
+use simpleharness_link::turn::{Step, ToolAnswer, ToolCall};
 
 use crate::support::conversation::who;
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far};
@@ -474,6 +476,149 @@ fn script_lines_notices_and_messages_are_attributed() {
     text.contains("Notice from /tidy") && text.contains("sent this to the agent") && text.contains("output"),
     "{text}"
   );
+}
+
+fn starts(stage: &Stage, text: &str) -> u64 {
+  stage.chat(CSV, |chat| {
+    let run = chat.add(What::Runs {
+      called: None,
+      name: "tidy".into(),
+      whose: Whose::Project,
+      file: "lib/tidy.js".into(),
+      text: text.into(),
+    });
+    chat.listed.now = Now::Working;
+    run
+  })
+}
+
+fn tells(stage: &Stage, run: u64, what: ScriptNews) -> u64 {
+  stage.chat(CSV, |chat| {
+    let number = chat.add(What::OfScript { run, what });
+    chat.listed.now = Now::Working;
+    number
+  })
+}
+
+#[test]
+fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let run = starts(&stage, "/tidy a boat --ratio 3:4");
+  let (message, line) = (format!("message-{run}"), format!("script-{run}"));
+  screen.awaits_id(&line);
+  let said = screen.text(&message);
+  assert!(said.contains("/tidy") && said.contains("a boat --ratio 3:4"), "{said}");
+  tells(&stage, run, ScriptNews::Starts);
+  screen.until("it runs", |s| s.text(&line).contains("Running"));
+  screen.until("the box says so", |s| {
+    s.text("message-text").trim() == "/tidy is running"
+  });
+  let (bubble, below) = (screen.bounds(&message), screen.bounds(&line));
+  assert!(
+    bubble.x > below.x && below.y > bubble.y + bubble.height,
+    "{bubble:?} {below:?}"
+  );
+
+  let read = |id: &str| ToolCall {
+    id: id.into(),
+    tool: "read_file".into(),
+    arguments: json!({"path": "boat.png", "picture": true}),
+  };
+  tells(&stage, run, ScriptNews::Step(Step::ToolCall(read("a"))));
+  let picture = stage.chat(CSV, |chat| {
+    let picture = chat.keep(&scene::photo());
+    let what = ScriptNews::Step(Step::ToolResult {
+      id: "a".into(),
+      answer: ToolAnswer::ok("boat.png"),
+    });
+    chat.add_with(What::OfScript { run, what }, vec![picture])
+  });
+  let file = tells(&stage, run, ScriptNews::ShowsFile("out/a b.png".into()));
+  let markdown = ScriptNews::ShowsMarkdown {
+    text: "**Two** boats\n\n| Route | Leaves |\n|---|---|\n| A1 | 07:40 |".into(),
+    reads: Vec::new(),
+  };
+  let markdown = tells(&stage, run, markdown);
+  let fault = Fault {
+    file: Some("lib/tidy.js".into()),
+    line: Some(12),
+    kind: FaultKind::Threw,
+    words: "timetable.png cannot be read.".into(),
+  };
+  tells(&stage, run, ScriptNews::Ended(ScriptEnded::Failed(fault)));
+  let picture = format!("script-{picture}-picture-1");
+  screen.awaits_id(&picture);
+  screen.until("the picture is there", |s| {
+    s.said(&picture, "a11y_role").as_deref() == Some("button")
+  });
+  let reason = format!("{line}-reason");
+  screen.awaits_id(&reason);
+  assert!(screen.text(&line).contains("Ran") && screen.text(&line).contains("failed"));
+  assert_eq!(screen.text(&reason), "timetable.png cannot be read.");
+  let all = screen.texts();
+  assert_eq!(all.matches("cannot be read.").count(), 1, "{all}");
+  assert_eq!(all.matches("a boat --ratio").count(), 1, "{all}");
+  for hidden in ["lib/tidy.js", "line 12", "from ferry-times", "\"image\"", "**"] {
+    assert!(!all.contains(hidden), "{hidden}: {all}");
+  }
+  let link = format!("script-{file}-file");
+  let mut last = screen.bounds(&reason);
+  for id in [&picture, &link, &format!("script-{markdown}-reply")] {
+    let now = screen.bounds(id);
+    assert!(
+      now.y >= last.y + last.height && now.x == below.x,
+      "{id}: {now:?} {last:?}"
+    );
+    last = now;
+  }
+  screen.picture("script-started");
+
+  screen.click(&line);
+  screen.settle();
+  let all = screen.texts();
+  for shown in ["/tidy from ferry-times", "lib/tidy.js, line 12", "Read"] {
+    assert!(all.contains(shown), "{shown}: {all}");
+  }
+  assert_eq!(all.matches("a boat --ratio").count(), 1, "{all}");
+  assert_eq!(all.matches("cannot be read.").count(), 1, "{all}");
+  screen.picture("script-started-open");
+  screen.click(&line);
+  screen.settle();
+  assert!(!screen.texts().contains("line 12"));
+
+  screen.click(&link);
+  screen.settle();
+  let pane = Pane::File {
+    path: "out/a b.png".into(),
+  };
+  assert!(screen.desk.side.shows(&pane));
+  screen.click(&picture);
+  screen.awaits_id("picture-over");
+}
+
+#[test]
+fn script_message_offers_all_but_to_be_written_anew() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let run = starts(&stage, "/tidy now");
+  tells(&stage, run, ScriptNews::Starts);
+  stage.chat(CSV, |chat| {
+    chat.add(What::OfScript {
+      run,
+      what: ScriptNews::Ended(ScriptEnded::Denied),
+    });
+    chat.listed.now = Now::Idle;
+  });
+  let line = format!("script-{run}");
+  screen.until("it is over", |s| s.is_there(&line) && s.text(&line).contains("denied"));
+  let under = format!("under-{run}");
+  screen.awaits_id(&under);
+  let has = |screen: &mut Screen<'_>, act: &str| screen.is_there(&format!("{under}-{act}"));
+  assert!(has(&mut screen, "back") && has(&mut screen, "fork") && has(&mut screen, "copy"));
+  assert!(!has(&mut screen, "edit"));
 }
 
 #[test]

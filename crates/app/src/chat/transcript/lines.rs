@@ -21,7 +21,7 @@ use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
 use super::{ALL, TranscriptProps};
 use crate::desk::Desk;
 use crate::known::lock;
-use crate::story::{Key, Line, Says};
+use crate::story::{Key, Line, Says, Showed};
 
 #[derive(Clone)]
 pub enum Item {
@@ -135,7 +135,11 @@ fn items(lines: &[Arc<Line>]) -> Vec<Item> {
       || is_woken
       || matches!(
         line.says,
-        Says::FromScript { sent: true, .. } | Says::GoesOnFrom { .. } | Says::Compacts(_)
+        Says::FromScript {
+          showed: Showed::Sent(_),
+          ..
+        } | Says::GoesOnFrom { .. }
+          | Says::Compacts(_)
       );
     if is_block {
       items.extend(reply.take().and_then(|reply| reply.under()));

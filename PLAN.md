@@ -878,6 +878,10 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - Each says in a manifest what it reads, changes and runs, and can do nothing else.
 - Before the first run you see that in our words and allow it, also in Autopilot. One of a project asks again when its code has changed,
   one of your own when it wants more.
+- One that you start stands in the chat as your message, drawn as `Commands You Ran`, though it is no turn and no agent is told of it.
+  Below it is one folded line, "Ran /name 14 s", with its steps, and below that line what it shows: texts, pictures of the project, texts
+  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands there in its own words.
+- While it runs, the empty message box says "/name is running".
 
 **Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.
 
@@ -951,7 +955,7 @@ and its helpers is on the page `Worktrees and Helpers`.
 **Agents call commands**, moved into the first version by the user on 2026-12-28.
 
 - A command that says so in its manifest, `when: { agents: true }`, can be called by agents as well as with `/name`. They see its name, its
-  description and what goes in, and get back what it shows or returns. One that says nothing of it is for the person alone.
+  description and what goes in, and get back what it shows or returns, Markdown as text. One that says nothing of it is for the person alone.
 - An agent gets nothing through a command that the person has not allowed it: the command has to be allowed as before, the question
   before its first run says that agents can call it, and what it does follows the mode of the chat.
 - In the chat it is a step of the agent, with the steps of the command below it. A command that an agent has called gives no orders to an

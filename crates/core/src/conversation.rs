@@ -75,6 +75,7 @@ pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
+pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;

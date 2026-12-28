@@ -428,7 +428,7 @@ type Begins = fn(&mut Conversation);
 fn mail_that_asks_to_go_on_leaves_the_stop_of_what_works_between_turns() {
   let works: [(&str, Begins, &str); 4] = [
     ("a summary", |chat| chat.sums_up(&codex(), ""), "Codex is working"),
-    ("a script", |chat| _ = runs_a_script(chat), "Claude Code is working"),
+    ("a script", |chat| _ = runs_a_script(chat), "/tidy is running"),
     ("the check of a goal", checks_its_goal, "Claude Code is working"),
     (
       "a helper without a place",

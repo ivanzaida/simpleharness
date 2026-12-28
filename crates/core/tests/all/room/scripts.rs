@@ -2001,3 +2001,164 @@ async fn script_agent_in_workspace_read_still_asks_for_a_named_write() {
   screen.done().await;
   assert!(!office.path("app/a.txt").exists());
 }
+
+fn showed(seen: &[(u64, What)]) -> Vec<&ScriptNews> {
+  let news = seen.iter().filter_map(|(_, what)| match what {
+    What::OfScript { what, .. } => Some(what),
+    _ => None,
+  });
+  let is_shown = |news: &&ScriptNews| {
+    matches!(
+      news,
+      ScriptNews::Shows(_) | ScriptNews::ShowsFile(_) | ScriptNews::ShowsMarkdown { .. }
+    )
+  };
+  news.filter(is_shown).collect()
+}
+
+#[tokio::test]
+async fn script_line_that_is_the_path_of_a_file_of_the_project_leads_there() {
+  let office = Office::new(&[("app/docs/a b.md", "one"), ("app/.env", "KEY=1"), ("outside.md", "no")]).await;
+  let body = "show('docs/a b.md');
+    show('Written:\\n  docs/a b.md  \\nand docs/a b.md');
+    for (const path of ['docs', 'docs/none.md', '.env', '../outside.md', '']) show(path);";
+  write(&office, "files", &script("", body));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/files").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let seen = screen.until(|what| ended(what).is_some()).await;
+  let text = |text: &str| ScriptNews::Shows(text.into());
+  let file = || ScriptNews::ShowsFile("docs/a b.md".into());
+  let expected = [
+    file(),
+    text("Written:"),
+    file(),
+    text("and docs/a b.md"),
+    text("docs"),
+    text("docs/none.md"),
+    text(".env"),
+    text("../outside.md"),
+    text(""),
+  ];
+  assert_eq!(showed(&seen), expected.iter().collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn script_shows_markdown_to_the_person_and_gives_it_to_an_agent_as_text() {
+  const PLAIN: &str = "made-up-4711";
+  let office = Office::new(&[("app/a.txt", PLAIN)]).await;
+  add_secret_with(&office, "PLAIN", PLAIN).await;
+  image::RgbImage::new(8, 8).save(office.path("app/boat.png")).unwrap();
+  let run = here("run: ['cmd']", "run: ['sh']");
+  let gives = here(
+    "await project.run('cmd', ['/c', 'exit 0'], { secrets: ['PLAIN'] });",
+    "await project.run('sh', ['-c', ':'], { secrets: ['PLAIN'] });",
+  );
+  let uses = format!("secrets: {{ PLAIN: 'a' }}, project: {{ read: ['a.txt', '*.png'], {run} }}");
+  let body = format!(
+    "{gives}
+    show({{ markdown: `**${{await project.read('a.txt')}}** ![Boat](boat.png)` }});
+    show('**plain**');
+    return {{ markdown: '# Done' }};"
+  );
+  write(&office, "report", &for_agent(&uses, &body));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/report").await.unwrap();
+  allows(&room, &mut screen, Allows::UntilItChanges).await;
+  let seen = screen.until(|what| ended(what).is_some()).await;
+  let markdown = |text: &str| ScriptNews::ShowsMarkdown {
+    text: text.into(),
+    reads: vec!["a.txt".into(), "*.png".into()],
+  };
+  let expected = [
+    markdown("**[hidden]** ![Boat](boat.png)"),
+    ScriptNews::Shows("**plain**".into()),
+    markdown("# Done"),
+  ];
+  assert_eq!(showed(&seen), expected.iter().collect::<Vec<_>>());
+
+  let play = async |stage: Stage| {
+    let answer = use_command(&stage, "report").await;
+    assert!(answer.images.is_empty());
+    assert_eq!(
+      succeeds(answer),
+      "**[hidden]** ![Boat](boat.png)
+**plain**
+# Done"
+    );
+  };
+  begin_agent(&office, &room, scene(play)).await;
+  let mut seen = Vec::new();
+  loop {
+    let news = screen
+      .until(|what| matches!(what, What::Asked { .. } | What::Ended(_)))
+      .await;
+    let last = news.last().cloned();
+    seen.extend(news);
+    match last {
+      Some((number, What::Asked { .. })) => {
+        let yes = Reply::Decision(Decision::Allow { offer: None });
+        room.answer(number, yes).await.unwrap();
+      }
+      _ => break,
+    }
+  }
+  assert!(showed(&seen).is_empty(), "{seen:?}");
+}
+
+#[tokio::test]
+async fn script_shows_either_markdown_or_a_picture_and_only_so_much() {
+  let office = Office::new(&[]).await;
+  image::RgbImage::new(8, 8).save(office.path("app/boat.png")).unwrap();
+  fs::write(office.path("app/broken.png"), "no picture").unwrap();
+  let huge = fs::File::create(office.path("app/huge.png")).unwrap();
+  huge.set_len((128 << 20) + 1).unwrap();
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  for (body, kind, says) in [
+    (
+      "show({ markdown: '# A', image: 'boat.png' });",
+      FaultKind::Threw,
+      "either `image` or `markdown`",
+    ),
+    (
+      "return { markdown: '# A', image: 'boat.png' };",
+      FaultKind::Threw,
+      "either `image` or `markdown`",
+    ),
+    (
+      "for (let at = 0; at < 1001; at += 1) show({ markdown: '# A' });",
+      FaultKind::Limit,
+      "1000 lines",
+    ),
+    (
+      "for (let at = 0; at < 21; at += 1) show({ image: 'boat.png' });",
+      FaultKind::Limit,
+      "20 pictures",
+    ),
+    (
+      "show({ image: 'boat.png' }); show({ image: 'gone.png' });",
+      FaultKind::NotFound,
+      "`gone.png` cannot be shown: there is no such file.",
+    ),
+    (
+      "show({ image: 'huge.png' });",
+      FaultKind::Threw,
+      "`huge.png` cannot be shown: it has 129 MB",
+    ),
+    (
+      "show({ image: 'broken.png' });",
+      FaultKind::Threw,
+      "`broken.png` cannot be shown: it is no picture",
+    ),
+  ] {
+    write(&office, "much", &script("project: { read: ['*.png'] }", body));
+    starts(&office, &room, "/much").await.unwrap();
+    allows(&room, &mut screen, Allows::Once).await;
+    let fault = fails(&mut screen).await;
+    assert_eq!(fault.kind, kind, "{body}: {fault:?}");
+    assert!(fault.words.contains(says), "{body}: {fault:?}");
+  }
+}
