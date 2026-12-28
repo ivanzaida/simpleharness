@@ -662,7 +662,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls() -> [(&'static str, Value); 25] {
+fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 29] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -695,6 +695,10 @@ fn ordinary_calls() -> [(&'static str, Value); 25] {
     ("read_mcp_resource", json!({"server": "notes", "uri": "notes://a"})),
     ("delegate", json!({"agent": "Scripted", "task": "Say hello."})),
     ("helpers", json!({})),
+    ("list_chats", json!({})),
+    ("start_chat", json!({"name": "Harbour", "brief": "Look at the harbour."})),
+    ("hold_file", json!({"files": ["d.txt"], "reason": "I write it."})),
+    ("send_message", json!({"chat": nobody, "message": "Hello?"})),
     (
       "schedule",
       json!({"action": "plan", "message": "Look again.", "at": "09:00"}),
@@ -737,6 +741,7 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
           question: entry.number,
           reply: match question {
             Question::Plan(_) => Answer::Plan(PlanReply::Start { allow_edits: false }),
+            Question::NewChat(_) => Answer::Dropped,
             _ => Answer::Picked(vec![picked]),
           },
         };
@@ -749,7 +754,7 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
       }
       What::Ended(ended) => {
         assert_eq!(ended, Ended::Done);
-        assert_eq!(calls.len(), ordinary_calls().len());
+        assert_eq!(calls.len(), ordinary_calls(chat).len());
         return [asked, failed];
       }
       _ => {}
@@ -761,8 +766,8 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
 fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
   let modes = [Mode::Read, Mode::Write, Mode::Autopilot];
   near(Arc::new(OfSettings), async |near| {
-    let script = modes.iter().flat_map(|_| {
-      let calls = ordinary_calls().into_iter().flat_map(|(tool, arguments)| {
+    let script = (1..).step_by(2).take(modes.len()).flat_map(|nobody| {
+      let calls = ordinary_calls(nobody).into_iter().flat_map(|(tool, arguments)| {
         // The next one that the model hears is the helper.
         let helper = (tool == "delegate").then(|| Say::text("Hello."));
         [Say::call(tool, arguments)].into_iter().chain(helper)
@@ -793,11 +798,17 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       let skill = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";
       fs::write(folder.join(".agents/skills/greet/SKILL.md"), skill).unwrap();
       let project = screen.add_project(&folder).await;
+      let nobody = screen.begin(&project, Some(mode)).await;
       let chat = screen.begin(&project, Some(mode)).await;
+      assert_eq!(chat, nobody + 1);
       screen.open(chat).await;
       screen.say(chat, &account, "Use all of them.").await;
       let [mut asked, failed] = allow_all(&mut screen, chat).await;
-      assert_eq!(failed, ["web_fetch", "browser"], "{mode:?}");
+      assert_eq!(
+        failed,
+        ["web_fetch", "browser", "start_chat", "send_message"],
+        "{mode:?}"
+      );
       let asks = |tool: &&BuiltIn| match tool.asks_up_to {
         // It asks in the middle of its script, for which there is no browser here.
         _ if tool.name == "browser" => false,

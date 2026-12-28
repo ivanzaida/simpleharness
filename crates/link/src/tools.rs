@@ -9,7 +9,7 @@ pub struct BuiltIn {
 }
 
 /// The settings show them in this order.
-pub const BUILT_IN: [BuiltIn; 25] = [
+pub const BUILT_IN: [BuiltIn; 29] = [
   tool("read_file", None),
   tool("list_files", None),
   tool("search", None),
@@ -22,6 +22,9 @@ pub const BUILT_IN: [BuiltIn; 25] = [
   tool("skill", None),
   tool("delegate", None),
   tool("helpers", None),
+  tool("list_chats", None),
+  tool("start_chat", None),
+  tool("hold_file", None),
   tool("find_tools", None),
   tool("write_file", Some(Mode::Read)),
   tool("edit_file", Some(Mode::Read)),
@@ -31,6 +34,7 @@ pub const BUILT_IN: [BuiltIn; 25] = [
   tool("web_search", Some(Mode::Write)),
   tool("web_fetch", Some(Mode::Write)),
   tool("browser", Some(Mode::Write)),
+  tool("send_message", Some(Mode::Write)),
   tool("schedule", Some(Mode::Write)),
   tool("list_mcp_resources", Some(Mode::Write)),
   tool("read_mcp_resource", Some(Mode::Write)),

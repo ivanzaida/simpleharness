@@ -542,6 +542,10 @@ async fn door_refuses_without_repeating_a_long_name() {
       json!({"agent": "Codex", "account": "Main", "model": "m", "effort": "high", "name": "x", "task": "Look.", "helper": 9}),
     ),
     ("helpers", json!({"models": "Codex", "account": "Main"})),
+    ("send_message", json!({"helper": 9, "message": "x"})),
+    ("list_chats", json!({})),
+    ("start_chat", json!({"name": "", "brief": "x"})),
+    ("hold_file", json!({"files": ["a.txt"], "reason": "x"})),
     (
       "schedule",
       json!({"action": "plan", "message": "x", "at": "09:00", "every": "day", "until": "2026-12-16"}),

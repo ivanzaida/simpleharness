@@ -235,7 +235,7 @@ fn under_box_counts_the_tools_of_servers_that_are_on_and_ready() {
     assert_eq!(says(&screen, "under-box-tools"), many);
   };
   counts(|world| world.server("GitHub", ServerState::Connecting), "31 tools on");
-  counts(|world| world.server("Postgres", failed()), "25 tools on");
+  counts(|world| world.server("Postgres", failed()), "29 tools on");
   counts(|world| world.connects("GitHub"), "43 tools on");
   counts(|world| world.connects("Figma"), "47 tools on");
   counts(
@@ -568,7 +568,7 @@ fn under_box_has_its_own_tools_without_any_server() {
     world.servers.clear();
   });
   let mut screen = begun(&stage);
-  assert_eq!(says(&screen, "under-box-tools"), "25 tools on");
+  assert_eq!(says(&screen, "under-box-tools"), "29 tools on");
   screen.click("under-box-tools");
   assert_eq!(
     says(&screen, "servers-menu"),

@@ -60,7 +60,7 @@ fn mail(of: &Mail) -> String {
       Party::Agent(name) => name.clone(),
     };
     return format!(
-      "What you wrote to {whom} was not read: {} Nobody tries it again by itself. You had written:\n\n{}",
+      "What you wrote to {whom}, was not read: {} Nobody tries it again by itself. You had written:\n\n{}",
       why.clone().whole().sentence,
       ends_of_helper(&of.text, LEAST_BYTES_TOLD)
     );
