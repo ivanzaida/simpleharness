@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::time::SystemTime;
 
 use simpleharness_core::agent::AgentError;
-use simpleharness_link::chat::Message;
+use simpleharness_link::chat::{Compacted, Message};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, State, Why};
 use tokio::sync::oneshot;
@@ -471,4 +471,66 @@ async fn goal_offers_the_commands_that_ran_in_the_chat_the_newest_first() {
   screen.say(&room, "Run them.", CLAUDE).await;
   let ran = in_time(room.chat().commands_that_ran()).await.unwrap();
   assert_eq!(ran, ["echo one", "echo two"]);
+}
+
+#[tokio::test]
+async fn goal_is_not_checked_while_a_helper_works_in_the_background() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let _follows = follows(&room);
+  let (go, gone) = oneshot::channel::<()>();
+  let helps = scene(async move |stage: Stage| {
+    let _ = gone.await;
+    stage.step(Step::Text("It is the import.".into())).await;
+  });
+  office.cast.plays(CODEX, helps);
+  let hands_out = scene(async |stage: Stage| {
+    let order = json!({"agent": "Codex", "name": "import", "task": "Look at the import.", "background": true});
+    succeeds(stage.uses("delegate", order).await);
+  });
+  office.cast.plays(CLAUDE, hands_out);
+  office
+    .cast
+    .plays_for(CLAUDE, "It is the import.", says("a", "I have heard it."));
+  judges(&office, true, "All pass.");
+  sets_goal(&room).await;
+  is(&room, State::WaitsForOthers).await;
+  assert!(
+    office
+      .cast
+      .given()
+      .iter()
+      .all(|given| !given.prompt.contains(ASKS_JUDGE))
+  );
+  drop(go);
+  is(&room, State::Reached).await;
+  assert_eq!(office.cast.given().len(), 4);
+}
+
+#[tokio::test]
+async fn goal_is_kept_when_the_chat_is_summed_up() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let _follows = follows(&room);
+  let (go, gone) = oneshot::channel::<()>();
+  let begins = scene(async move |stage: Stage| {
+    stage.step(Step::Session("c1".into())).await;
+    stage.step(Step::Text("I begin.".into())).await;
+    let _ = gone.await;
+  });
+  office.cast.plays(CLAUDE, begins);
+  sets_goal(&room).await;
+  sends(&room, picked(Command::Compact, "/compact"), CLAUDE).await;
+  office.cast.plays(CLAUDE, says("aside", "1. The import is read."));
+  judges(&office, false, STOOD);
+  office.cast.plays_for(CLAUDE, STOOD, says("c2", "Done."));
+  judges(&office, true, "All pass.");
+  drop(go);
+  let seen = screen
+    .until(|what| matches!(what, What::Checked(checked) if checked.holds))
+    .await;
+  let summed_up = |what: &What| matches!(what, What::Compacted(Compacted::Done { .. }));
+  assert!(seen.iter().any(|(_, what)| summed_up(what)));
+  is(&room, State::Reached).await;
 }
