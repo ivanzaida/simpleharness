@@ -8,11 +8,11 @@ use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{Begun, Compacted, Message, Question, Reply, What};
 use simpleharness_link::commands::{Command, Offered, Whose};
-use simpleharness_link::memory::{Memory, Written};
+use simpleharness_link::memory::{Memory, SaidBefore, Written};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, Failure, FailureKind};
+use simpleharness_link::turn::{Ended, Failure, FailureKind, Step};
 use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::screen::{REDO, written_with_ctrl};
 
@@ -1518,6 +1518,114 @@ fn slash_compact_waits_like_a_message_while_an_agent_works() {
   });
   screen.settle();
   assert!(line_of_the_memory(&screen).starts_with("Compacting"));
+}
+
+fn memory_of_the_drawing() -> Memory {
+  let said = |number, text: &str| SaidBefore {
+    number,
+    text: text.into(),
+    pictures: Vec::new(),
+  };
+  let files = ["baltic_lines", "harbour_link", "island_ferries", "coast_lines"];
+  Memory {
+    said: vec![
+      said(1, "The last row of a CSV file is missing."),
+      said(9, "Let the other importers use the new reader."),
+    ],
+    changed_files: files.map(|name| format!("src/import/{name}.rs")).into(),
+    written: Written {
+      decided: "One reader for all operators.".into(),
+      stands: "6 of 14 are done.".into(),
+      ..Written::default()
+    },
+    ..Memory::default()
+  }
+}
+
+#[test]
+fn slash_compact_by_the_app_is_a_line_in_the_turn_that_opens_the_memory() {
+  let mut chat = csv(Far::Passed);
+  chat.begins(&codex());
+  chat.text("I look at the importers.");
+  chat.step(Step::Context(240_000));
+  chat.wait(3);
+  chat.autocompacts(&codex());
+  let stage = Stage::with(world_with(chat));
+  let mut screen = opened(&stage);
+  let line = line_of_the_memory(&screen);
+  assert!(line.starts_with("Autocompacting"), "{line}");
+  assert!(screen.shows("Codex is working"), "it is still the same turn");
+  assert!(screen.is_there("message-stop"));
+  screen.leave();
+  screen.picture("slash-autocompacts");
+
+  stage.chat(CSV, |chat| {
+    chat.wait(14);
+    chat.has_compacted(Compacted::Memory(memory_of_the_drawing().into()));
+    chat.text("The next one is the Baltic line.");
+  });
+  screen.settle();
+  let line = line_of_the_memory(&screen);
+  assert_eq!(line, "Autocompacted 14 s");
+  let id = screen.ids("compacts-").remove(0);
+  assert!(!screen.shows("One reader for all operators."), "it is folded at first");
+  screen.click(&id);
+  screen.settle();
+  let memory = format!("{id}-memory");
+  let says_memory = says(&screen, &memory);
+  for part in [
+    "Your words, as you wrote them Let the other importers use the new reader. … and 1 earlier",
+    "Changed files baltic_lines.rs, harbour_link.rs, island_ferries.rs and 1 more",
+    "Decided One reader for all operators.",
+    "Where it stands 6 of 14 are done.",
+  ] {
+    assert!(says_memory.contains(part), "{part}: {says_memory}");
+  }
+  assert!(!says_memory.contains("Did not work"), "nobody has written that");
+  screen.leave();
+  screen.picture("slash-memory");
+
+  screen.click(&format!("{memory}-copy"));
+  let copied = screen.copied().unwrap();
+  for part in [
+    "The last row of a CSV file is missing.",
+    "src/import/coast_lines.rs",
+    "6 of 14 are done.",
+  ] {
+    assert!(copied.contains(part), "{part}: {copied}");
+  }
+  screen.click(&format!("{memory}-earlier"));
+  screen.click(&format!("{memory}-files"));
+  screen.settle();
+  let all = says(&screen, &memory);
+  assert!(all.contains("The last row of a CSV file is missing."), "{all}");
+  assert!(all.contains("src/import/coast_lines.rs"), "{all}");
+  screen.leave();
+  screen.picture("slash-memory-unfolded");
+}
+
+#[test]
+fn slash_compact_by_the_app_that_failed_is_tried_again_by_the_person() {
+  let mut chat = csv(Far::Passed);
+  chat.begins(&codex());
+  chat.autocompacts(&codex());
+  chat.has_compacted(Compacted::Failed(Failure {
+    kind: FailureKind::Other,
+    told: Told::said("It broke."),
+  }));
+  chat.text("I go on with what I have.");
+  chat.ends(Ended::Done);
+  let stage = Stage::with(world_with(chat));
+  let mut screen = opened(&stage);
+  let line = line_of_the_memory(&screen);
+  assert!(
+    line.starts_with("Codex could not compact this chat. It broke.") && line.ends_with("Try again"),
+    "{line}"
+  );
+  let again = screen.ids("compact-again-").remove(0);
+  screen.click(&again);
+  screen.settle();
+  assert_eq!(said(&stage), [message("/compact", Some(Command::Compact))]);
 }
 
 #[test]

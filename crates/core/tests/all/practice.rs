@@ -1897,6 +1897,30 @@ async fn practice_sums_up_what_is_too_much() {
     holds.unwrap()
   };
   assert!(begun < done && holds(&since) < holds(&since[..begun]) / 2, "{since:?}");
+  let chat = chatting.chat;
+  let is_made = |screen: &Screen| memories(&screen.open[&chat].entries) == 1;
+  chatting.screen.until(is_made).await;
+}
+
+fn memories(entries: &[Entry]) -> usize {
+  let is_one = |entry: &&Entry| matches!(entry.what, What::Compacted(Compacted::Memory(_)));
+  entries.iter().filter(is_one).count()
+}
+
+#[tokio::test]
+async fn practice_goes_on_in_the_same_turn_with_the_memory() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  chatting.say("fill").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let entries = &chatting.open().entries;
+  assert_eq!(memories(entries), 1);
+  let begun = entries.iter().filter(|entry| matches!(entry.what, What::Begun(_)));
+  assert_eq!(begun.count(), 1, "{entries:?}");
+  let text = chatting.text();
+  assert_eq!(text.matches("I begin with a look").count(), 1, "{text}");
+  assert_eq!(text.matches("Now I do the rest of it.").count(), 1, "{text}");
+  assert_eq!(chatting.calls().len(), 3);
 }
 
 #[tokio::test]

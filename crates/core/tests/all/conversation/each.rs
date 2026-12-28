@@ -1,10 +1,11 @@
+use std::iter;
 use std::path::PathBuf;
 
 use reqwest::Response;
 use serde_json::Value;
 use simpleharness_core::agent::ChatApi;
 use simpleharness_core::secret::Secret;
-use simpleharness_link::chat::Goes;
+use simpleharness_link::chat::{Compacted, Goes};
 use tokio_util::sync::CancellationToken;
 
 use super::waiting::Shown;
@@ -44,7 +45,28 @@ struct Set {
 
 impl Set {
   async fn of(name: &str, is_refused: bool) -> Self {
+    let last = match is_refused {
+      true => Say::Raw {
+        status: 401,
+        headers: Vec::new(),
+        pieces: vec![b"{}".to_vec()],
+      },
+      false => Say::text("Both."),
+    };
+    Self::with(name, vec![last], None).await
+  }
+
+  /// `window` is how much its model holds, in tokens.
+  async fn with(name: &str, last: Vec<Say>, window: Option<u64>) -> Self {
     let runner = Runner::new().await;
+    if let Some(window) = window {
+      let model = if name == "DeepSeek" { "a-model" } else { "" };
+      let keep = "INSERT INTO context_windows VALUES (?, 'main', ?, ?)";
+      runner
+        .look()
+        .execute(keep, rusqlite::params![name, model, window as i64])
+        .unwrap();
+    }
     let (agent, plays): (Arc<dyn Agent>, _) = match name {
       "Claude Code" => {
         let claude = claude_code::played::Played::new().await;
@@ -56,15 +78,8 @@ impl Set {
       }
       _ => {
         let answers = CancellationToken::new();
-        let last = match is_refused {
-          true => Say::Raw {
-            status: 401,
-            headers: Vec::new(),
-            pieces: vec![b"{}".to_vec()],
-          },
-          false => Say::text("Both."),
-        };
-        let model = Model::start([Say::call("hold", json!({})), Say::after(&answers, last)]).await;
+        let last = last.into_iter().map(|say| Say::after(&answers, say));
+        let model = Model::start(iter::once(Say::call("hold", json!({}))).chain(last)).await;
         let api = ChatApi::new(name, &model.url, Secret::new("a-key")).with_sessions(runner.store.clone());
         (Arc::new(api), Plays::Api { model, answers })
       }
@@ -318,5 +333,85 @@ async fn conversation_has_a_message_once_when_the_runner_is_killed() {
         _ => assert_eq!((rows, entries_with_it(&shown)), (Vec::new(), 1), "{name}, {moment}"),
       }
     }
+  }
+}
+
+const WRITTEN: &str = "## Where the work stands\nThe reader is done.";
+
+#[tokio::test]
+async fn conversation_memory_is_made_by_each_agent_in_the_middle_of_its_turn() {
+  for name in EACH {
+    let window = if name == "DeepSeek" { 10 } else { 1_000 };
+    let mut set = Set::with(name, vec![Say::text(WRITTEN), Say::text("Both.")], Some(window)).await;
+    let call = set.call.take();
+    match &mut set.plays {
+      Plays::ClaudeCode { claude, .. } => {
+        claude.holds = Some(900);
+        claude.says_text("I look.").await;
+        let full = |what: &What| *what == What::Step(Step::Context(900));
+        let is_full = |shown: &Shown| shown.entries.iter().any(|entry| full(&entry.what));
+        set.shown.until(is_full).await;
+        set.hold.let_go();
+        // It has no answer yet, and stands still while another one of it writes the memory.
+        let held = claude.program.take();
+        let request = claude.begins().await;
+        assert!(claude_code::played::words(&request).contains("## Where the work stands"));
+        claude.says_text(WRITTEN).await;
+        claude.is_done().await;
+        let anew = claude.begins().await;
+        assert!(claude_code::played::words(&anew).contains("The reader is done.\n</memory>"));
+        claude.holds = Some(100);
+        claude.says_text("Both.").await;
+        claude.is_done().await;
+        drop((held, call));
+      }
+      Plays::Codex(codex) => {
+        set.hold.let_go();
+        read(call.unwrap()).await;
+        codex.holds = Some(900);
+        codex.has_answer("item_0").await;
+        codex.tells_of("item_1").await;
+        codex.is_over().await;
+        assert!(codex.begins().await.contains("## Where the work stands"));
+        codex.says_text(WRITTEN).await;
+        codex.is_done().await;
+        assert!(codex.begins().await.contains("The reader is done.\n</memory>"));
+        codex.holds = Some(100);
+        codex.says_text("Both.").await;
+        codex.is_done().await;
+      }
+      Plays::Api { answers, .. } => {
+        set.hold.let_go();
+        answers.cancel();
+      }
+    }
+    set.shown.until_ended(1).await;
+    let entries = &set.shown.entries;
+    let kinds: Vec<_> = story(entries)
+      .into_iter()
+      .filter(|what| {
+        !matches!(what, What::Step(Step::Session(_) | Step::Context(_) | Step::Usage(_)))
+          && !matches!(what, What::Step(Step::Text(text)) if text != "Both.")
+      })
+      .collect();
+    let [
+      What::Said(_),
+      What::Begun(_),
+      What::Step(Step::ToolCall(_)),
+      What::Step(Step::ToolResult { answer, .. }),
+      What::Compacts { alone: true, .. },
+      What::Compacted(Compacted::Memory(memory)),
+      What::Step(Step::Text(_)),
+      What::Ended(Ended::Done),
+    ] = &kinds[..]
+    else {
+      panic!("{name}: {kinds:#?}")
+    };
+    assert_eq!(
+      (&*answer.text, &*memory.written.stands),
+      ("held", "The reader is done."),
+      "{name}"
+    );
+    assert_eq!(set.hold.calls().len(), 1, "{name} did nothing twice");
   }
 }

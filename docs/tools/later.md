@@ -132,7 +132,7 @@ any other.
 
 **What you write goes first** and does not end it: a check that runs is broken off, and the goal goes on after your message, with the
 agent that has answered it. After it has stopped by itself, "Go on" or a message has it go on. Stop pauses it, and then only "Go on"
-does. Summing up the chat and another agent or account keep it. If you go back to before its message, it is gone; if to a later one, it
+does. Compacting the chat and another agent or account keep it. If you go back to before its message, it is gone; if to a later one, it
 is paused.
 
 If the runner ends or crashes, the goal is kept and says so, but it goes on only with "Go on" or your next message.

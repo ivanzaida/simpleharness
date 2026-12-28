@@ -6,7 +6,7 @@ A description of every tool in every request would cost tokens and make the choi
 a server that has very many, are left out of the list. An agent gets two tools instead: one that finds them, and one that calls
 what was found. If nothing is left out, neither of the two is offered: a helper without such a server has none of them. Of the
 built-in tools only [`schedule`](later.md) is found like this, which a helper does not have, and [`chat_history`](history.md) until the
-chat was summed up, which a helper always has. They never ask for your approval themselves.
+chat was compacted, which a helper always has. They never ask for your approval themselves.
 
 ## `find_tools`
 

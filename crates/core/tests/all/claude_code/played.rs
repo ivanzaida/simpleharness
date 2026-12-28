@@ -9,6 +9,8 @@ pub struct Played {
   pub program: Option<Program>,
   client: Option<Client>,
   requests: u64,
+  /// In tokens, as each of its messages says it.
+  pub holds: Option<u64>,
 }
 
 impl Played {
@@ -29,6 +31,7 @@ impl Played {
       program: None,
       client: None,
       requests: 1,
+      holds: None,
     }
   }
 
@@ -76,7 +79,10 @@ impl Played {
   }
 
   async fn says_block(&mut self, block: Value) {
-    let message = json!({"model": "a-model", "content": [block]});
+    let mut message = json!({"model": "a-model", "content": [block]});
+    if let Some(holds) = self.holds {
+      message["usage"] = json!({"input_tokens": holds});
+    }
     let line = json!({"type": "assistant", "message": message, "parent_tool_use_id": null});
     self.says(line).await;
   }

@@ -4,7 +4,7 @@ use simpleharness_core::agent::start_with_mail;
 
 use super::played::{Played, words};
 use super::*;
-use crate::support::letters::{Hold, Letterbox, Told, is_full, to_the_end};
+use crate::support::letters::{Hold, Letterbox, NoRoom, Told, is_full, to_the_end};
 
 #[tokio::test]
 async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
@@ -72,6 +72,32 @@ async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
   ];
   assert_eq!(told, expected);
   assert_eq!(hold.calls(), ["toolu_1", "toolu_2"]);
+}
+
+#[tokio::test]
+async fn claude_code_goes_on_with_its_answer_if_no_room_could_be_made() {
+  let mut claude = Played::new().await;
+  let (hold, crowded) = (Hold::new(), NoRoom::default());
+  let mut turn = crate::support::turn("Fix the reader.", claude.folder());
+  turn.tools = hold.clone();
+  let stop = CancellationToken::new();
+  let mut events = start_with_mail(Arc::new(claude.agent()), turn, crowded.mail(), stop);
+  claude.begins().await;
+  for call in ["toolu_1", "toolu_2"] {
+    claude.tells_of(call).await;
+    let answer = claude.makes(call).await;
+    hold.let_go();
+    assert_eq!(read(answer).await["result"]["content"][0]["text"], "held");
+    assert_eq!(crowded.tried(), 1, "at the end of its first step");
+    claude.has_answer(call).await;
+  }
+  claude.says_text("Both.").await;
+  claude.is_done().await;
+  let (told, end) = to_the_end(&mut events).await;
+  assert!(matches!(end, End::Done), "{end:?}");
+  let is_result = |told: &&Told| matches!(told, Told::Step(Step::ToolResult { .. }));
+  assert_eq!(told.iter().filter(is_result).count(), 2, "each is told once: {told:?}");
+  assert_eq!(told.last(), Some(&Told::Step(text("Both."))));
 }
 
 /// With what it has not taken it begins another turn by itself.

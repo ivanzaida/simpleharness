@@ -14,6 +14,8 @@ pub struct Played {
   calls: u64,
   in_the_sum: u64,
   not_in_the_sum: u64,
+  /// In tokens, as its last request says it.
+  pub holds: Option<u64>,
 }
 
 impl Played {
@@ -33,6 +35,7 @@ impl Played {
       calls: 0,
       in_the_sum: 0,
       not_in_the_sum: 0,
+      holds: None,
     }
   }
 
@@ -125,8 +128,12 @@ impl Played {
 
   fn adds_up(&mut self) {
     self.in_the_sum += mem::take(&mut self.not_in_the_sum);
+    let mut last = tokens(1);
+    if let Some(holds) = self.holds {
+      last["total_tokens"] = holds.into();
+    }
     let info = json!({
-      "total_token_usage": tokens(self.in_the_sum), "last_token_usage": tokens(1), "model_context_window": 1000,
+      "total_token_usage": tokens(self.in_the_sum), "last_token_usage": last, "model_context_window": 1000,
     });
     let line = json!({"type": "event_msg", "payload": {"type": "token_count", "info": info}});
     self.writes_down(&format!("{line}\n"));

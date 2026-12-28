@@ -8,8 +8,8 @@ use simpleharness::place::Pane;
 use simpleharness::start::TEXTS;
 use simpleharness::story::words::together;
 use simpleharness::story::{
-  self, Answers, Became, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says, Showed,
-  Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
+  self, Answers, Became, CompactsEnd, Context, Happened, HelperIsAt, Key, Line, Opens, ProposedPlan as ShownPlan, Says,
+  Showed, Step as Shown, Story, Told, Woken, WokenBy, Word as Holds,
 };
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -17,6 +17,7 @@ use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question,
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
+use simpleharness_link::memory::{Memory, Written};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::task::{Task, TaskState};
@@ -2388,6 +2389,53 @@ fn story_says_on_one_line_how_the_whole_chat_was_summed_up() {
   let lines = after_the_byline(&chat);
   assert_eq!(lines[3], "Claude Code compacts: done for itself, last: false");
   assert!(lines[1].ends_with("last: false"), "{}", lines[1]);
+}
+
+#[test]
+fn story_has_what_the_app_compacts_inside_of_the_turn() {
+  let mut chat = begun();
+  chat.step(Step::Context(20));
+  chat.text("One.");
+  chat.step(Step::Context(9_000));
+  let begun_with = told(&chat).answers.unwrap().agent.clone();
+  chat.autocompacts(&codex());
+  assert_eq!(
+    after_the_byline(&chat),
+    ["One.", "Codex autocompacts in its turn: works, last: true"]
+  );
+  chat.wait(14);
+  let memory = |stands: &str| {
+    Compacted::Memory(Box::new(Memory {
+      written: Written {
+        stands: stands.into(),
+        ..Written::default()
+      },
+      ..Memory::default()
+    }))
+  };
+  chat.has_compacted(memory("6 of 14 are done."));
+  assert_eq!(told(&chat).context[0].holds, 24, "until it says so itself");
+  chat.text("Two.");
+  chat.step(Step::Context(1_100));
+  assert_eq!(told(&chat).context[0].holds, 1_100);
+  assert_eq!(told(&chat).answers.unwrap().agent, begun_with);
+  assert_eq!(
+    after_the_byline(&chat),
+    [
+      "One.",
+      "Codex autocompacts in its turn: done after 14000, 6 of 14 are done., last: true",
+      "Two.",
+    ]
+  );
+  chat.ends(Ended::Done);
+  chat.autocompacts(&codex());
+  chat.wait(2);
+  chat.has_compacted(memory("All is well."));
+  let lines = after_the_byline(&chat);
+  assert_eq!(
+    lines.last().unwrap(),
+    "Codex autocompacts: done after 2000, All is well., last: true"
+  );
 }
 
 #[test]
