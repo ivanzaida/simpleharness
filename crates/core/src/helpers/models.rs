@@ -335,7 +335,9 @@ fn has_mail_address(text: &str) -> bool {
       .find(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-' | '_'))
       .unwrap_or(after.len());
     let domain = &after[..end];
-    before.is_some_and(|c| !c.is_whitespace() && !matches!(c, '/' | '(' | '`' | ',')) && !domain.contains('_') && is_domain(domain)
+    before.is_some_and(|c| !c.is_whitespace() && !matches!(c, '/' | '(' | '`' | ','))
+      && !domain.contains('_')
+      && is_domain(domain)
   })
 }
 
@@ -632,7 +634,13 @@ mod tests {
     assert!(private("Review (127.0.0.1:8080)"));
     assert!(private("192.0.2.80"));
     assert!(private("2001:db8::1"));
-    for shown in ["GPT-6.3-Astra", "qwen3-8b@q4_k_m", "qwen3@v1.5", "Team@A", "@cf/meta/llama-3.1-8b"] {
+    for shown in [
+      "GPT-6.3-Astra",
+      "qwen3-8b@q4_k_m",
+      "qwen3@v1.5",
+      "Team@A",
+      "@cf/meta/llama-3.1-8b",
+    ] {
       assert!(!private(shown), "{shown}");
     }
     for hidden in [

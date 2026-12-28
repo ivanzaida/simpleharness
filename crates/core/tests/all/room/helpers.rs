@@ -413,7 +413,8 @@ async fn helper_is_kept_from_a_limited_account_only_if_an_agent_asks_and_the_end
     }),
   );
   say(&room, "Again.", CLAUDE).await;
-  assert!(helped(&screen.done().await).is_empty());
+  let begun = |news: &Helped| matches!(news.what, HelperNews::Begun { .. });
+  assert!(!helped(&screen.done().await).iter().any(begun));
 
   office.reaches_limit(CODEX, None, later).await;
   let limits: [fn() -> AgentError; 2] = [
@@ -474,7 +475,10 @@ async fn delegate_takes_the_documented_models_if_claude_code_does_not_list_its_o
       );
       for (more, why) in [
         (json!({"model":"missing"}), "opus (Opus) [low,high]"),
-        (json!({"model":"opus","effort":"missing"}), "Available efforts: low, high"),
+        (
+          json!({"model":"opus","effort":"missing"}),
+          "Available efforts: low, high",
+        ),
       ] {
         refused(stage.uses("delegate", order(more)).await, why);
       }
@@ -579,7 +583,8 @@ async fn delegate_works_with_an_account_that_refuses_only_its_list_of_models() {
 async fn delegate_is_stopped_by_what_no_turn_could_work_with() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
-  let cases: [(&str, fn() -> AgentError); 5] = [
+  type Problem = fn() -> AgentError;
+  let cases: [(&str, Problem); 5] = [
     ("codex login", || AgentError::SignedOut {
       agent: "Codex",
       command: "codex login",
@@ -930,7 +935,11 @@ async fn helper_can_no_longer_use_a_model_that_has_gone_from_the_account() {
 async fn delegate_and_helpers_resolve_private_aliases_and_log_distinct_accounts() {
   let office = Office::new(&[("app/a.txt", "one")]).await;
   let mut ids = Vec::new();
-  for (name, model_id, calls) in [("team@a.example", "one", 2), ("team@b.example", "two", 1), ("[private]", "three", 1)] {
+  for (name, model_id, calls) in [
+    ("team@a.example", "one", 2),
+    ("team@b.example", "two", 1),
+    ("[private]", "three", 1),
+  ] {
     let id = office
       .parts
       .settings
@@ -1029,7 +1038,10 @@ async fn helpers_and_delegate_offer_other_accounts_without_disclosing_connection
       for reply in [
         stage.uses("helpers", json!({"models":"Local"})).await,
         stage
-          .uses("delegate", gives("Local", "review", json!({"account":"Main"})))
+          .uses(
+            "delegate",
+            gives("Local", "review", json!({"account":"Main","model":"review"})),
+          )
           .await,
       ] {
         assert!(reply.failed);

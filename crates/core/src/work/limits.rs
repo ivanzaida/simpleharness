@@ -57,7 +57,9 @@ impl Limits {
 
   pub fn with_known_end(&self, account: &str, model: Option<&str>) -> Option<Limit> {
     let met = self.all_met_by(account, model).into_iter();
-    met.filter(|limit| limit.until.is_some()).max_by_key(|limit| limit.until)
+    met
+      .filter(|limit| limit.until.is_some())
+      .max_by_key(|limit| limit.until)
   }
 
   fn all_met_by(&self, account: &str, model: Option<&str>) -> Vec<Limit> {

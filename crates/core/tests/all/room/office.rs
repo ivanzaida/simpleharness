@@ -453,7 +453,10 @@ impl Office {
   }
 
   pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: impl Into<Option<SystemTime>>) {
-    let agent = self.parts.limits.watched(account, Arc::new(AtLimit(until.into(), model)));
+    let agent = self
+      .parts
+      .limits
+      .watched(account, Arc::new(AtLimit(until.into(), model)));
     agent.standing().await.unwrap_err();
   }
 
