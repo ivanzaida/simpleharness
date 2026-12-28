@@ -49,7 +49,7 @@ Only these tools add files to Changes. After a command, a server tool, a backgro
 or Changes opens, the runner checks the listed paths in the background. It checks size and modification time before reading.
 A slow disk or a file it cannot reach leaves the last known state in place.
 
-A new file that has disappeared and one restored to its original contents leave the list and its totals. If an older file
+A new file that has disappeared and one that is back in its first place with its first contents leave the list and its totals. If an older file
 disappears it says “deleted”. A file that comes back with different contents appears again. When the disk differs from
 what the tools left, the row has no agent or line counts and the comparison leaves out the new text. The chat keeps the
 tool history for going back.
