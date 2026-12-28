@@ -213,28 +213,30 @@ impl Codex {
     }
     let begins_with = Arc::new((catalogue.list.to_string(), instructions));
     let mut files = self.files(&begins_with, turn.images.clone()).await?;
-    // Of one that leaves no trace there is no file.
-    let home = || self.home().filter(|_| !turn.leaves_no_trace);
-    let (own_home, session, message) = (home(), turn.session.clone(), turn.prompt.clone());
+    let (own_home, session, message) = (self.home(), turn.session.clone(), turn.prompt.clone());
     let record = blocking(move || {
       let mut record = Record::open(&own_home?, &session?, None)?;
       record.awaits(&message);
       Some(record)
     })
     .await;
+    // A copy counts on from what the conversation had spent, too.
+    let before = match &record {
+      Some(record) => Some(record.spent),
+      None => turn.session.is_none().then(Tokens::default),
+    };
+    // Of one that leaves no trace there is no file.
+    let record = record.filter(|_| !turn.leaves_no_trace);
 
     let mut reader = Reader {
       // The copy that it goes on with gets a name of its own.
       asked_for: turn.session.clone().filter(|_| !turn.leaves_no_trace),
-      before: match &record {
-        Some(record) => Some(record.spent),
-        None => turn.session.is_none().then(Tokens::default),
-      },
+      before,
       context_window: entry.model.context_window,
       ..Reader::default()
     };
     let written = Written {
-      home: home(),
+      home: self.home().filter(|_| !turn.leaves_no_trace),
       session: None,
       message: turn.prompt.clone(),
       told: record.as_ref().and_then(|record| record.context),

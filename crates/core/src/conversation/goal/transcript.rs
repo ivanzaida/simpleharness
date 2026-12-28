@@ -18,10 +18,12 @@ pub struct Transcript {
   agent: String,
   parts: Vec<Part>,
   helpers: HashMap<u32, String>,
+  most_of_a_result: Option<usize>,
 }
 
 #[derive(PartialEq)]
 enum Of {
+  Person,
   Words,
   Else,
 }
@@ -34,17 +36,23 @@ struct Part {
 
 impl Transcript {
   /// For one that does not begin where a turn does.
-  pub fn with(agent: &str) -> Self {
+  pub fn with(agent: &str, most_of_a_result: usize) -> Self {
     Self {
       agent: agent.to_owned(),
+      most_of_a_result: Some(most_of_a_result),
       ..Self::default()
     }
   }
 
   pub fn add(&mut self, entry: Entry) {
     let agent = self.agent.clone();
+    let of = if entry.planned_by.is_none() {
+      Of::Person
+    } else {
+      Of::Else
+    };
     match entry.what {
-      What::Said(text) | What::SaidMeanwhile(text) => self.push("User", text, Of::Else),
+      What::Said(text) | What::SaidMeanwhile(text) => self.push("User", text, of),
       What::SentBy { script, text } => self.push(&format!("/{}", script.name), text, Of::Else),
       What::Begun(begun) => self.agent = begun.agent,
       What::Step(step) => self.hears(&agent, step),
@@ -89,8 +97,9 @@ impl Transcript {
         self.push(&format!("{who} calls"), both_ends(&used, MOST_OF_A_CALL), Of::Else);
       }
       Step::ToolResult { answer, .. } => {
+        let most = self.most_of_a_result.unwrap_or(MOST_OF_A_RESULT);
         let how = if answer.failed { "This has failed:\n" } else { "" };
-        let text = format!("{how}{}", both_ends(&answer.text, MOST_OF_A_RESULT));
+        let text = format!("{how}{}", both_ends(&answer.text, most));
         self.push(&format!("What {who} got back"), text, Of::Else);
       }
       _ => {}
@@ -103,27 +112,50 @@ impl Transcript {
   }
 
   pub fn told(self) -> String {
-    self.told_within(MOST)
+    let written: Vec<_> = self.said().map(|part| part.written()).collect();
+    newest(&written, MOST)
   }
 
-  pub fn told_within(self, most: usize) -> String {
-    let parts = self.parts.into_iter().filter(|part| !part.text.trim().is_empty());
-    let written: Vec<_> = parts
-      .map(|part| format!("[{}]\n{}", part.who, part.text.trim()))
-      .collect();
-    let mut room = most;
-    let fit = written.iter().rev().take_while(|part| {
-      let fits = part.len() <= room;
-      room = room.saturating_sub(part.len());
-      fits
-    });
-    let count = fit.count();
-    let newest = written[written.len() - count..].join("\n\n");
-    match (count, written.last()) {
-      (all, _) if all == written.len() => newest,
-      (0, Some(last)) => format!("{LEFT_OUT}\n\n{}", &last[last.ceil_char_boundary(last.len() - most)..]),
-      _ => format!("{LEFT_OUT}\n\n{newest}"),
+  pub fn told_with_last_of_person(self, most: usize) -> String {
+    let mut said: Vec<_> = self.said().collect();
+    let Some(at) = said.iter().rposition(|part| part.of == Of::Person) else {
+      let written: Vec<_> = said.iter().map(Part::written).collect();
+      return newest(&written, most);
+    };
+    said[at].text = both_ends(said[at].text.trim(), most / 4);
+    let written: Vec<_> = said.iter().map(Part::written).collect();
+    let (last, behind) = (&written[at], &written[at + 1..]);
+    let room = most.saturating_sub(last.len());
+    match behind.iter().map(String::len).sum::<usize>() <= room {
+      true => newest(&written, most),
+      false => format!("{last}\n\n{}", newest(behind, room)),
     }
+  }
+
+  fn said(self) -> impl Iterator<Item = Part> {
+    self.parts.into_iter().filter(|part| !part.text.trim().is_empty())
+  }
+}
+
+impl Part {
+  fn written(&self) -> String {
+    format!("[{}]\n{}", self.who, self.text.trim())
+  }
+}
+
+fn newest(written: &[String], most: usize) -> String {
+  let mut room = most;
+  let fit = written.iter().rev().take_while(|part| {
+    let fits = part.len() <= room;
+    room = room.saturating_sub(part.len());
+    fits
+  });
+  let count = fit.count();
+  let newest = written[written.len() - count..].join("\n\n");
+  match (count, written.last()) {
+    (all, _) if all == written.len() => newest,
+    (0, Some(last)) => format!("{LEFT_OUT}\n\n{}", &last[last.ceil_char_boundary(last.len() - most)..]),
+    _ => format!("{LEFT_OUT}\n\n{newest}"),
   }
 }
 
@@ -148,17 +180,21 @@ mod tests {
   fn told(all: Vec<What>) -> String {
     let mut transcript = Transcript::default();
     for (what, number) in all.into_iter().zip(1..) {
-      transcript.add(Entry {
-        thinking_since: None,
-        number,
-        at: 0,
-        what,
-        pictures: Vec::new(),
-        planned_by: None,
-        command: None,
-      });
+      transcript.add(entry(number, what));
     }
     transcript.told()
+  }
+
+  fn entry(number: u64, what: What) -> Entry {
+    Entry {
+      thinking_since: None,
+      number,
+      at: 0,
+      what,
+      pictures: Vec::new(),
+      planned_by: None,
+      command: None,
+    }
   }
 
   fn begun() -> What {
@@ -219,5 +255,38 @@ mod tests {
     assert!(super::Transcript::default().told().is_empty());
     let one = self::told(vec![What::Said("a".repeat(2 * MOST))]);
     assert_eq!(one.len(), LEFT_OUT.len() + 2 + MOST);
+  }
+
+  #[test]
+  fn suggestion_knows_the_last_words_of_the_person_whatever_came_after() {
+    let most = 16_000;
+    let long = "ä".repeat(MOST_OF_A_RESULT);
+    let told = |said: &str, results: usize| {
+      let mut transcript = Transcript::with("Codex", 600);
+      let results = (0..results).map(|_| result(&long, false));
+      let all = [What::Said("The first".into()), What::Said(said.into())];
+      for what in all
+        .into_iter()
+        .chain(results)
+        .chain([What::Step(Step::Text("Done.".into()))])
+      {
+        transcript.add(entry(1, what));
+      }
+      transcript.told_with_last_of_person(most)
+    };
+    let short = told("Mach weiter", 4);
+    assert!(
+      short.starts_with("[User]\nThe first\n\n[User]\nMach weiter\n\n[What Codex got back]"),
+      "{short}"
+    );
+    for said in ["Mach weiter".to_owned(), format!("Mach weiter{}", "a".repeat(2 * most))] {
+      let long = told(&said, 100);
+      assert!(
+        long.starts_with("[User]\nMach weiter") && long.ends_with("[Codex]\nDone."),
+        "{long}"
+      );
+      assert!(long.contains(LEFT_OUT) && !long.contains("The first"));
+      assert!(long.len() <= most + 1000, "{}", long.len());
+    }
   }
 }

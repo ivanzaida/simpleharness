@@ -2,12 +2,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
 use simpleharness_link::chat::{Begun, ChatId};
 use simpleharness_link::turn::{Step, Usage, take_back};
 use simpleharness_link::visible::seen;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep};
 
 use super::{Came, SuggestionDue};
 use crate::agent::{self, Turn};
@@ -23,8 +23,10 @@ use crate::tools::{ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 const LONGEST: usize = 200;
 const LONGEST_ANSWER: usize = 4 * 1024;
 const LONGEST_TIME: Duration = Duration::from_secs(15);
+const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 /// In bytes, some 4,000 tokens.
 const MOST_OF_THE_END: usize = 16_000;
+const MOST_OF_A_RESULT: usize = 600;
 const ENTRIES_OF_THE_END: u32 = 200;
 const NOTHING: &str = "NONE";
 const NOTHING_RUNS: &str = "Nothing was done, for no tool runs now. Answer with the next message of the user alone.";
@@ -73,11 +75,7 @@ impl Chat {
       Ok(knows) => ask(knows, &due, by, &hidden).await,
       Err(error) => {
         tracing::warn!(%error, chat = self.id(), "no next message is suggested, for the chat cannot be read");
-        Came {
-          words: None,
-          used: None,
-          had_whole_chat: false,
-        }
+        Came::default()
       }
     };
     self.shared.change(|state| state.suggestion_came(&due, came));
@@ -102,19 +100,27 @@ fn end_of(look: &Connection, chat: ChatId, by: &Begun) -> rusqlite::Result<Strin
     SELECT number FROM chat_entries WHERE chat = ?1 ORDER BY number DESC LIMIT ?2
   )";
   let first: i64 = look.query_row(first, (sql(chat), ENTRIES_OF_THE_END), |row| row.get(0))?;
-  let mut transcript = Transcript::with(&by.agent);
-  database::between(look, chat, first.unsigned_abs().saturating_sub(1), u64::MAX, |entry| {
+  let first = first.unsigned_abs();
+  let last_of_person = "SELECT number FROM chat_entries WHERE chat = ? AND instr(entry, '\"said')
+    AND entry ->> '$.planned_by' IS NULL AND coalesce(entry ->> '$.what.said', entry ->> '$.what.said_meanwhile', '') <> '' ORDER BY number DESC LIMIT 1";
+  let last_of_person = look.query_row(last_of_person, [sql(chat)], |row| row.get::<_, i64>(0));
+  let mut transcript = Transcript::with(&by.agent, MOST_OF_A_RESULT);
+  if let Some(last) = last_of_person.optional()?.map(i64::unsigned_abs)
+    && last < first
+  {
+    database::between(look, chat, last - 1, last + 1, |entry| transcript.add(entry))?;
+  }
+  database::between(look, chat, first.saturating_sub(1), u64::MAX, |entry| {
     transcript.add(entry)
   })?;
-  Ok(transcript.told_within(MOST_OF_THE_END))
+  Ok(transcript.told_with_last_of_person(MOST_OF_THE_END))
 }
 
 async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, hidden: &Hidden) -> Came {
   let had_whole_chat = matches!(knows, Knows::WholeChat { .. });
   let mut came = Came {
-    words: None,
-    used: None,
     had_whole_chat,
+    ..Came::default()
   };
   let Ok((prompt, instructions, tools, session)) = (match knows {
     Knows::WholeChat { session } => {
@@ -144,24 +150,39 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, hidden: &Hidden) -
     in_words: None,
     parts: Vec::new(),
   };
+  if due.stop.is_cancelled() {
+    return came;
+  }
+  came.was_sent = true;
   // Not that of the person, for only theirs says that nobody wants it any more.
   let stop = due.stop.child_token();
   let _stops = stop.clone().drop_guard();
   let mut events = agent::start(by.agent, turn, stop.clone());
-  let (mut answer, mut is_done) = (String::new(), false);
-  let ends_at = Instant::now() + LONGEST_TIME;
+  let (mut answer, mut is_none, mut is_done) = (String::new(), false, false);
+  let (begun, begun_at) = (Instant::now(), due.clock.now());
+  // The timer stands still while the computer sleeps, and the clock can be set back.
+  let is_too_late = || {
+    let by_clock = begun_at.duration_until(&due.clock.now()).unsigned_abs();
+    begun.elapsed() >= LONGEST_TIME || by_clock >= LONGEST_TIME
+  };
   loop {
     let event = tokio::select! {
       event = events.recv() => event,
-      () = sleep_until(ends_at), if !stop.is_cancelled() => {
-        stop.cancel();
+      () = sleep(LOOKS_AGAIN), if !stop.is_cancelled() => {
+        if is_too_late() {
+          stop.cancel();
+        }
         continue;
       }
     };
     match event {
       Some(Event::Step(Step::Text(piece))) => answer.push_str(&piece),
       Some(Event::Step(Step::TakenBack(bytes))) => take_back(&mut answer, &mut { bytes }),
-      Some(Event::Step(Step::ToolCall(_))) => stop.cancel(),
+      // It goes on, for most agents tell what it has cost only at its end.
+      Some(Event::Step(Step::ToolCall(_))) => {
+        answer.clear();
+        is_none |= !had_whole_chat;
+      }
       Some(Event::Step(Step::Usage(used))) => add(&mut came.used, used),
       Some(Event::Step(_) | Event::Took(_)) => {}
       Some(Event::End(end)) => is_done = matches!(end, End::Done),
@@ -171,7 +192,7 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, hidden: &Hidden) -
       stop.cancel();
     }
   }
-  if is_done && !stop.is_cancelled() {
+  if is_done && !is_none && !stop.is_cancelled() {
     came.words = suggested(&answer, hidden);
   }
   came

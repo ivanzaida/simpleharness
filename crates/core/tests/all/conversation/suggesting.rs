@@ -238,32 +238,84 @@ async fn suggestion_on_its_way_ends_with_the_first_letter_and_with_a_turn() {
     goes.cancel();
     in_time(asked).await.unwrap();
     assert_eq!(asking.stage(), stands, "what still came is thrown away");
+    assert_eq!(asking.chat.spent_on_suggestions().requests, 1);
   }
 }
 
 #[tokio::test]
-async fn suggestion_ends_if_a_tool_is_called_or_the_agent_fails() {
-  let calls = does(vec![call("1", "read_file", "a.rs"), text(WORDS)]);
-  let breaks = fails(vec![text(WORDS)], AgentError::Failed(Told::said("no")));
-  for last in [calls, breaks] {
+async fn suggestion_that_calls_a_tool_is_paid_for_and_held_to_the_cache() {
+  let calls = |cached| {
+    let calls = vec![text("I look."), call("1", "read_file", "a.rs"), used(1000, cached)];
+    does(calls)
+  };
+  for (cached, goes_on) in [(900, true), (0, false)] {
     let runner = Runner::new().await;
-    let mut asking = Asking::new(&runner, [replies(900), replies(900), last]).await;
+    let parts = [replies(900), replies(900), calls(cached), replies(900)];
+    let mut asking = Asking::new(&runner, parts).await;
     asking.say("Fix it.").await;
     asking.say("And now?").await;
-    assert_eq!(asking.gets().await, None);
+    assert_eq!(asking.gets().await, None, "no word before a call is one of the person");
+    let spent = asking.chat.spent_on_suggestions();
+    assert_eq!((spent.requests, spent.input, spent.cached_input), (1, 1000, cached));
+    asking.say("Go on.").await;
+    assert_eq!(asking.stage().is_some(), goes_on, "{cached}");
   }
+}
+
+#[tokio::test]
+async fn suggestion_can_come_after_a_call_that_was_refused_unless_it_had_only_the_end() {
+  for (cached, comes) in [(900, words(WORDS)), (0, None)] {
+    let runner = Runner::new().await;
+    let calls = does(vec![call("1", "read_file", "a.rs"), text(WORDS), used(1000, cached)]);
+    let mut asking = Asking::new(&runner, [replies(cached), replies(cached), calls]).await;
+    asking.say("Fix it.").await;
+    asking.say("And now?").await;
+    assert_eq!(asking.gets().await, comes, "{cached}");
+  }
+}
+
+#[tokio::test]
+async fn suggestions_end_after_three_of_which_nobody_knows_the_price() {
+  let broken = || fails(vec![text(WORDS)], AgentError::Failed(Told::said("no")));
+  let runner = Runner::new().await;
+  let mut parts = vec![replies(900)];
+  for request in [broken(), broken(), answers(WORDS, 900), broken(), broken(), broken()] {
+    parts.extend([replies(900), request]);
+  }
+  parts.push(replies(900));
+  let mut asking = Asking::new(&runner, parts).await;
+  asking.say("Fix it.").await;
+  for comes in [None, None, words(WORDS), None, None, None] {
+    asking.say("And now?").await;
+    assert_eq!(asking.gets().await, comes);
+  }
+  assert_eq!(asking.chat.spent_on_suggestions().requests, 6);
+  asking.say("Go on.").await;
+  assert_eq!(asking.stage(), None);
 }
 
 #[tokio::test]
 async fn suggestion_that_takes_too_long_is_none() {
-  let runner = Runner::new().await;
+  let folder = tempfile::tempdir().unwrap();
+  let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+  let clock = Played::anywhere();
+  let chats = Chats::open_with(store.clone(), clock.clone()).await.unwrap();
+  let runner = Runner { store, chats, folder };
   let mut asking = Asking::new(&runner, [replies(900), replies(900), hangs(vec![text(WORDS)])]).await;
   asking.say("Fix it.").await;
   asking.say("And now?").await;
-  let begun = tokio::time::Instant::now();
-  asking.asks().await.unwrap().await.unwrap();
+  let asked = asking.asks().await.unwrap();
+  assert_eq!(asking.stage(), Some(Stage::OnItsWay));
+  in_time(async {
+    while asking.agent.turns().len() < 3 {
+      tokio::task::yield_now().await;
+    }
+  })
+  .await;
+  clock.passes(1);
+  in_time(asked).await.unwrap();
   assert_eq!(asking.stage(), None);
-  assert!(begun.elapsed() < Duration::from_secs(20), "{:?}", begun.elapsed());
+  assert_eq!(asking.chat.spent_on_suggestions().requests, 1);
 }
 
 #[tokio::test]
@@ -318,6 +370,32 @@ async fn suggestion_without_a_cache_gets_only_the_end_of_the_chat() {
   assert!(prompt.len() < 20_000, "{}", prompt.len());
   asking.say("Go on.").await;
   assert_eq!(asking.stage(), Some(Stage::Wanted), "it told of no cache before");
+}
+
+#[tokio::test]
+async fn suggestion_without_a_cache_knows_the_last_words_of_the_person_after_many_calls() {
+  let runner = Runner::new().await;
+  let calls = (0..150).flat_map(|at| {
+    let id = at.to_string();
+    let answer = ToolAnswer::ok("a".repeat(4000));
+    [call(&id, "read_file", "a.rs"), Step::ToolResult { id, answer }]
+  });
+  let works = [session("s")].into_iter().chain(calls).chain([text("Fertig.")]);
+  let parts = [replies(0), does(works.collect()), answers(WORDS, 0)];
+  let mut asking = Asking::new(&runner, parts).await;
+  asking.say("The first words.").await;
+  asking.say("Mach das bitte auf Deutsch.").await;
+  assert_eq!(asking.gets().await, words(WORDS));
+  let prompt = asking.agent.turns().pop().unwrap().prompt;
+  assert!(
+    prompt.contains("[User]\nMach das bitte auf Deutsch.\n\n(What came before this is left out"),
+    "{prompt}"
+  );
+  assert!(
+    prompt.contains("[Codex]\nFertig.") && !prompt.contains("The first words."),
+    "{prompt}"
+  );
+  assert!(prompt.len() < 20_000, "{}", prompt.len());
 }
 
 #[tokio::test]

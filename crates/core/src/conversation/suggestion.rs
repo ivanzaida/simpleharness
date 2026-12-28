@@ -24,12 +24,15 @@ pub(crate) const TABLES: &str = "
 
 const LONGEST_WAIT: u64 = 10 * 60 * 1000;
 const FEWEST_REPLIES: u32 = 2;
+const MOST_WITHOUT_A_NUMBER: u32 = 3;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Kept {
   reply: Option<LastReply>,
   asks_no_more: bool,
+  /// Of the last requests that had the whole chat: whether that came from the cache, nobody knows.
+  without_a_number: u32,
   spent: Spent,
 }
 
@@ -75,6 +78,7 @@ pub struct SuggestionDue {
   from_cache: bool,
   pub by: Begun,
   stop: CancellationToken,
+  clock: Arc<dyn Clock>,
 }
 
 impl Drop for SuggestionDue {
@@ -92,10 +96,12 @@ impl SuggestionDue {
   }
 }
 
+#[derive(Default)]
 struct Came {
   words: Option<String>,
   used: Option<Usage>,
   had_whole_chat: bool,
+  was_sent: bool,
 }
 
 impl Own {
@@ -249,6 +255,7 @@ impl State {
     }
     let own = &mut self.suggestion;
     let now = own.now();
+    let clock = own.clock.clone()?;
     let last = own.kept.reply.as_mut()?;
     if last.number != reply || last.is_asked {
       return None;
@@ -262,6 +269,7 @@ impl State {
       from_cache: last.from_cache,
       by: last.by.clone(),
       stop: CancellationToken::new(),
+      clock,
     });
     own.on_its_way = due.as_ref().map(SuggestionDue::stop);
     self.save_suggestion();
@@ -273,14 +281,24 @@ impl State {
       return;
     }
     let own = &mut self.suggestion;
+    if came.was_sent {
+      own.kept.spent.requests += 1;
+      own.version += 1;
+    }
     if let Some(used) = &came.used {
       let spent = &mut own.kept.spent;
-      spent.requests += 1;
       spent.input += used.input;
       spent.cached_input += used.cached_input;
       spent.output += used.output;
-      own.kept.asks_no_more |= came.had_whole_chat && used.cached_input * 2 < used.input;
-      own.version += 1;
+    }
+    if came.was_sent && came.had_whole_chat {
+      let kept = &mut own.kept;
+      kept.without_a_number = came.used.as_ref().map_or(kept.without_a_number + 1, |_| 0);
+      let is_dear = came
+        .used
+        .as_ref()
+        .is_some_and(|used| used.cached_input * 2 < used.input);
+      kept.asks_no_more |= is_dear || kept.without_a_number >= MOST_WITHOUT_A_NUMBER;
     }
     let is_wanted = !due.stop.is_cancelled();
     if let Some(last) = own
