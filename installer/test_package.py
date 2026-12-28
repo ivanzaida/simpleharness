@@ -38,7 +38,7 @@ user32.GetDlgItem.restype = wintypes.HWND
 user32.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 CANCELLED = 1602
-WM_CLOSE, WM_COMMAND, BM_CLICK, IDCANCEL, IDYES, SW_SHOW = 0x10, 0x111, 0xF5, 2, 6, 5
+WM_CLOSE, WM_COMMAND, BM_CLICK, IDCANCEL, IDYES = 0x10, 0x111, 0xF5, 2, 6
 
 
 def asked(done):
@@ -377,18 +377,21 @@ class Cancelling(Package):
 
     def cancel_while_slow(self, words, wants):
         over = threading.Event()
-        seen = {"windows": 0, "buttons": 0, "all": []}
+        seen = {"windows": 0, "buttons": 0, "all": [], "when": []}
         presses = threading.Thread(target=self.press_cancel, args=(over, seen))
         presses.start()
+        begun = time.time()
         try:
             self.order(words, wants)
         except subprocess.TimeoutExpired:
             self.fail("it does not end. The windows: " + "\n".join(dict.fromkeys(seen["all"])))
         finally:
+            ended = time.time()
             over.set()
             presses.join()
+            slow = (KEPT / 'slow').stat().st_mtime
+            print(f"\n::notice title=presses::{self.id()} looked {seen['windows']} pressed {seen['buttons']} {seen['when'][:6]} slow at {slow - begun:.2f} ended after it {ended - slow:.2f}")
         self.assertGreater(seen["windows"], 0, "no window has a Cancel: " + "\n".join(dict.fromkeys(seen["all"])))
-        print(f"\n::notice title=presses::{self.id()} looked {seen['windows']} pressed while shown {seen['buttons']}")
         return seen["buttons"]
 
     def press_cancel(self, over, seen):
@@ -421,11 +424,9 @@ class Cancelling(Package):
                 seen["windows"] += 1
                 if user32.IsWindowVisible(cancel) and user32.IsWindowEnabled(cancel):
                     seen["buttons"] += 1
+                    seen["when"].append(f"{time.time() - (KEPT / 'slow').stat().st_mtime:.2f} {texts[-1]}")
                     user32.PostMessageW(cancel, BM_CLICK, 0, 0)
                 else:
-                    # Windows shows it again by itself now and then, with the time that remains.
-                    user32.ShowWindow(cancel, SW_SHOW)
-                    user32.PostMessageW(cancel, BM_CLICK, 0, 0)
                     user32.PostMessageW(window, WM_COMMAND, IDCANCEL, cancel)
                     user32.PostMessageW(window, WM_CLOSE, 0, 0)
             return True
