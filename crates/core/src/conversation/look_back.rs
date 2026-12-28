@@ -188,16 +188,19 @@ impl LookBack {
   }
 
   /// The whole chat, or by its agent the older part of its own conversation.
-  pub async fn was_summed_up(&self) -> Result<bool, ChatError> {
+  pub async fn was_summed_up(&self, before: Option<u64>) -> Result<bool, ChatError> {
     const OF_CHAT: &str = r#""what":{"compacted":{"done":"#;
     const OF_AGENT: &str = r#""what":{"step":{"sums_up":"done""#;
     // Only the first `what` is that of the entry. In it there can be one of a helper.
     let find = r#"SELECT EXISTS (
-      SELECT 1 FROM (SELECT substr(entry, instr(entry, '"what":'), 40) AS what FROM chat_entries WHERE chat = ?1)
+      SELECT 1 FROM (SELECT substr(entry, instr(entry, '"what":'), 40) AS what FROM chat_entries
+        WHERE chat = ?1 AND (?4 IS NULL OR number < ?4))
       WHERE substr(what, 1, length(?2)) = ?2 OR substr(what, 1, length(?3)) = ?3
     )"#;
-    let was_summed_up =
-      move |look: &Connection, chat| look.query_row(find, params![sql(chat), OF_CHAT, OF_AGENT], |row| row.get(0));
+    let was_summed_up = move |look: &Connection, chat| {
+      let about = params![sql(chat), OF_CHAT, OF_AGENT, before.map(sql)];
+      look.query_row(find, about, |row| row.get(0))
+    };
     self.read(was_summed_up).await
   }
 }

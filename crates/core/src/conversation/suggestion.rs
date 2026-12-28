@@ -39,6 +39,7 @@ pub(super) struct Kept {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct LastReply {
   number: u64,
+  begun: u64,
   at: u64,
   by: Begun,
   from_cache: bool,
@@ -76,6 +77,7 @@ pub struct SuggestionDue {
   chat: Weak<Shared>,
   reply: u64,
   from_cache: bool,
+  pub begun: u64,
   pub by: Begun,
   stop: CancellationToken,
   clock: Arc<dyn Clock>,
@@ -214,13 +216,14 @@ impl State {
     }
   }
 
-  pub fn suggestion_hears_of_reply(&mut self, by: Begun) {
+  pub fn suggestion_hears_of_reply(&mut self, begun: u64, by: Begun) {
     if self.gone {
       return;
     }
     let own = &mut self.suggestion;
     own.kept.reply = Some(LastReply {
       number: self.ended,
+      begun,
       at: own.now(),
       by,
       from_cache: own.from_cache,
@@ -267,6 +270,7 @@ impl State {
       chat,
       reply,
       from_cache: last.from_cache,
+      begun: last.begun,
       by: last.by.clone(),
       stop: CancellationToken::new(),
       clock,

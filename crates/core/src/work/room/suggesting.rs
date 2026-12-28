@@ -18,7 +18,9 @@ impl Room {
       };
       self.has_room_for(&due.by)?;
       let stop = due.stop();
-      let ready = stop.run_until_cancelled(self.answerer(&with(&due.by))).await;
+      // With other tools than the reply had, nothing would come from the cache.
+      self.kit.chat_history.is_as_in_turn(due.begun).await;
+      let ready = stop.run_until_cancelled(self.answerer_as_offered(&with(&due.by))).await;
       Ok::<_, Refusal>(ready.transpose()?.map(|by| (due, by)))
     };
     if let Some(Some((due, by))) = given_up.run_until_cancelled(begins).await.transpose()? {

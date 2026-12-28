@@ -64,7 +64,16 @@ impl ChatHistory {
 
   /// Only between two turns, for an agent is told of its tools when a turn begins.
   pub async fn renew(&self) {
-    match self.chat.was_summed_up().await {
+    self.is_offered_as_of(None).await;
+  }
+
+  /// An agent can sum up in the middle of a turn, which then still goes on without this tool.
+  pub async fn is_as_in_turn(&self, begun: u64) {
+    self.is_offered_as_of(Some(begun)).await;
+  }
+
+  async fn is_offered_as_of(&self, before: Option<u64>) {
+    match self.chat.was_summed_up(before).await {
       Ok(was) => self.is_offered.store(was, Ordering::Relaxed),
       Err(error) => tracing::warn!(%error, "it could not be found out whether a chat was summed up"),
     }

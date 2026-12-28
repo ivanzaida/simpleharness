@@ -537,6 +537,11 @@ impl Room {
   }
 
   async fn answerer(&self, with: &With) -> Result<Answerer, Refusal> {
+    self.kit.chat_history.renew().await;
+    self.answerer_as_offered(with).await
+  }
+
+  async fn answerer_as_offered(&self, with: &With) -> Result<Answerer, Refusal> {
     let settings = self.kit.settings();
     let Begun {
       agent: name,
@@ -547,7 +552,6 @@ impl Room {
     let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
-    self.kit.chat_history.renew().await;
     let delegates = &self.not_for_helpers.delegates;
     delegates.store(settings.general.delegation, Ordering::Relaxed);
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
