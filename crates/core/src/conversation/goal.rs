@@ -431,7 +431,6 @@ impl Chat {
     self.shared.change(|state| {
       if state.goal.is_at_work() {
         state.goal_is(GoalState::StandsStill(Why::Interrupted));
-        state.follow();
       }
     });
   }

@@ -521,7 +521,9 @@ async fn goal_offers_the_commands_that_ran_in_the_chat_the_newest_first() {
   };
   office.cast.plays(CLAUDE, scene(runs));
   screen.say(&room, "Run them.", CLAUDE).await;
-  let ran = in_time(room.chat().commands_that_ran(&office.path("app"))).await.unwrap();
+  let ran = in_time(room.chat().commands_that_ran(&office.path("app")))
+    .await
+    .unwrap();
   assert_eq!(ran, ["echo one", "echo two"].map(Run::in_folder_of_chat));
 }
 
@@ -555,7 +557,9 @@ async fn goal_says_in_which_folder_a_command_ran_and_checks_there_only_if_that_o
   };
   office.cast.plays(CLAUDE, scene(runs));
   screen.say(&room, "Run them.", CLAUDE).await;
-  let ran = in_time(room.chat().commands_that_ran(&office.path("app"))).await.unwrap();
+  let ran = in_time(room.chat().commands_that_ran(&office.path("app")))
+    .await
+    .unwrap();
   let folders: Vec<_> = ran.iter().map(|run| run.folder.as_deref()).collect();
   assert_eq!(folders, [Some("empty/below"), Some("other"), None]);
 
@@ -564,7 +568,11 @@ async fn goal_says_in_which_folder_a_command_ran_and_checks_there_only_if_that_o
   sets_goal(&room).await;
   does(&room, command(&looks)).await;
   let hears = scene(async move |stage: Stage| {
-    assert!(!stage.turn.prompt.contains(" in `empty/below`"), "{}", stage.turn.prompt);
+    assert!(
+      !stage.turn.prompt.contains(" in `empty/below`"),
+      "{}",
+      stage.turn.prompt
+    );
     let _ = go_on.await;
   });
   office.cast.plays(CLAUDE, hears);

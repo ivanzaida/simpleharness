@@ -661,7 +661,6 @@ impl Shared {
       state.forget_plans_since(before);
       state.news_go_back(left.undone_time, left.untold);
       state.goal_goes_back(before);
-      state.follow();
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);
