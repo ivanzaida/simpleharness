@@ -274,6 +274,7 @@ impl Hand {
       {
         return Ok(true);
       }
+      let _part = timing::start("quiet");
       self.call.stop.wait(BEAT)?;
       self.call.waits_to_be_seen()?;
       Ok(false)

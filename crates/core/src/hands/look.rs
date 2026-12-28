@@ -353,6 +353,7 @@ impl Look for Eyes {
     let mut watch = None;
     loop {
       let part = timing::start("moved");
+      let picture = timing::start("picture");
       stop.check()?;
       let attached = popups(window)?;
       if last.is_none() && attached.is_empty() {
@@ -379,6 +380,8 @@ impl Look for Eyes {
           Rc::new(scene.tiles())
         }
       };
+      drop(picture);
+      let compare = timing::start("compare");
       let moved = last.as_ref().is_some_and(|(previous, pixels)| {
         *previous != attached || (!Rc::ptr_eq(pixels, &tiles) && pixels.differ(&tiles))
       });
@@ -386,7 +389,7 @@ impl Look for Eyes {
         .as_ref()
         .and_then(|then| then.tiles.as_ref())
         .is_some_and(|before| before.differ(&tiles));
-      drop(part);
+      drop((compare, part));
       if rested(moved, changed)? {
         drop(watch);
         let Some(then) = then else { return Ok(false) };

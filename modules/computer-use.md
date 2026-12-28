@@ -393,6 +393,21 @@ The test window used to be covered before it painted. `made::colour` now request
 Both `look_does_not_take_an_old_picture_of_a_covered_window` and `hands_look::covered` saw the new colour
 after a covered test window changed. The menu case on the real screen still needs a live check.
 
+### SH-114: where the seconds of settling go
+
+Middle of five runs each, as a release, off the screen, with no other build on the PC:
+`$env:SIMPLEHARNESS_UNSEEN = "1"`, then `simpleharness-prove computer deepseek --fake 6 7 --yes --times 5`. `quiet` is the time spent
+waiting, `picture` capturing, `compare` comparing the pixels, and `changed` reading the controls once it is quiet. The four make up `settle`.
+
+| task | seconds | act | look | since | aim | settle | quiet | picture | compare | changed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 17 | 13.25 | 2.23 | 0.20 | 3.98 | 7.99 | 2.85 | 2.54 | 0.00 | 2.59 |
+| 7. Table | 37 | 23.00 | 11.03 | 1.76 | 8.73 | 12.82 | 1.49 | 3.32 | 0.00 | 8.11 |
+
+For each of the 17 inputs of the form that is 0.17 s of waiting, 0.15 s of capturing and 0.15 s of reading. For each of the 5 of the
+table it is 0.30, 0.66 and 1.62 s. So the table is slow because its controls are read, wherever that happens: `look`, `since`, `aim`
+and `changed` together are 30 of its 37 seconds.
+
 ## Left out
 
 For the third part, found while this one was built:
