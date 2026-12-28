@@ -78,7 +78,8 @@ fn number(key: Key) -> u64 {
   | Key::GoesOnAfter(number)
   | Key::Run(number)
   | Key::Untold(number)
-  | Key::Unread(number)) = key;
+  | Key::Unread(number)
+  | Key::Thought(number, _)) = key;
   number
 }
 

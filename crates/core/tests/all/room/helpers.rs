@@ -1830,7 +1830,7 @@ async fn helper_that_only_reads_can_change_nothing_and_asks_about_nothing() {
   let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
   let reviews = async |stage: Stage| {
     let expected = "read_file list_files search task_output list_tasks web_search web_fetch ask_user update_plan skill \
-                    list_mcp_resources read_mcp_resource send_message";
+                    list_mcp_resources read_mcp_resource chat_history send_message";
     let mut offered = stage.offered();
     let mut expected: Vec<_> = expected.split_whitespace().collect();
     offered.sort_unstable();
@@ -1904,7 +1904,7 @@ async fn helper_takes_a_role_that_only_takes_away() {
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   let reads = |text: &'static str| {
     scene(async move |stage: Stage| {
-      assert_eq!(stage.offered(), ["read_file", "search", "send_message"]);
+      assert_eq!(stage.offered(), ["read_file", "search", "chat_history", "send_message"]);
       refused(
         stage.uses("run_command", json!({"command": "echo x"})).await,
         "There is no tool",
@@ -2142,7 +2142,7 @@ async fn helper_keeps_the_text_of_its_role_whatever_becomes_of_the_file() {
   let room = office.open(chat).await;
   let _goes_on = goes_on_as_in_rooms(&room);
   let looks = async |stage: Stage| {
-    assert_eq!(stage.offered(), ["read_file", "search", "send_message"]);
+    assert_eq!(stage.offered(), ["read_file", "search", "chat_history", "send_message"]);
     stage.step(Step::Text("It is fine.".into())).await;
   };
   office.cast.plays(CODEX, scene(looks));

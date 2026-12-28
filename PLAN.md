@@ -133,7 +133,8 @@ each does, takes and refuses.
 - **Steps 1 and 2, the everyday ones:** `read_file`, `write_file`, `edit_file`, `apply_patch`, `list_files`, `search` (ripgrep),
   `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`, `web_search`, `web_fetch`, `ask_user`, `update_plan`,
   `skill`, `delegate(agent, task)`, `list_mcp_resources`, `read_mcp_resource`, `find_tools`, `call_tool`. Since step 4 there is
-  `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one.
+  `present_plan` as well, which a helper does not have, and `helpers`, which lists the helpers of a chat and stops one,
+  and `chat_history`, with which an agent looks up what was said earlier in its chat.
 - **Step 4, those that need the window or a service of their own:** `edit_notebook`, `code_info`, `browser`, `computer`, `generate_image`,
   `worktree`, `run_script`, `remember`, `goal`, `schedule`. An agent finds them through `find_tools`
   and calls them through `call_tool`, so that not every request carries thirty descriptions. A helper does not have `schedule` either.
@@ -469,19 +470,19 @@ What the screens share:
   - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
     with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
     chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.
-  - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
-    folds it.
+  - Your pictures stand above your message. Those that a step brought stand small at the right end of its line, also when steps are put
+    together: three at most, then "+2". A click on one opens it over the window. Opened, the step has them large.
   - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and
     after a click on it in its own size, to scroll in. The arrows lead through the others of that message or step. Esc, the cross and
     a click beside it close it.
-- Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
-  open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
+- Command output and tool calls open inside the chat, under their own line. No step opens by itself: one that failed says so in orange
+  and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - Three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
     one line there, "3 times".
-  - Never put together are a picture, a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
+  - Never put together are a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
     steps around it. So does the step at work, below the line of those before it.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
@@ -507,10 +508,12 @@ What the screens share:
     backticks around a path or a name.
   - While an agent works, Enter and the button Send put a message into the queue: rows above the box, and above an approval, a question
     or a plan. Each says when it goes, "when Claude Code is done", and to whom. They go in the order in which you sent them, and 50 can
-    wait.
+    wait. Those that stand one after the other for the same agent, account, model and effort go together, in one turn: each stands in the
+    chat as a message of its own, and the agent answers below the last. A command goes alone, and so does what was planned for a time.
   - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
     The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
     the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
+    So does Ctrl+Enter while nothing but blanks is in the box: it presses the arrow of the first row that has one, and again for the next.
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
@@ -520,6 +523,12 @@ What the screens share:
     message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
     of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
     then, or are in another chat, the message stays where it was.
+  - The Up key, with the caret in the first line of the box, goes back through one row: what you are writing, then the messages that wait,
+    the last one first, then those that you have sent in this chat, the newest first. Down, in the last line, goes forward again, and what
+    you were writing is there as it was. One that waits is that message itself, as with the pencil. One that was sent is a copy: "Sent
+    before. Enter sends it again as a new message." Its pictures come along. In a new chat there is nothing to go back to.
+  - "Don't send" beside the cross takes a message that waits, or that the agent has not read yet, back for good; to send it with nothing in
+    it does the same. The Up key still finds it among those that were sent. If the agent was faster, it says so and the message stays.
   - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row
     of its own, and a straight arrow sends one. What you put back while the runner is gone stands in its row as well, and the next
     runner gets it.
@@ -622,9 +631,12 @@ What the screens share:
 - An agent that works while nothing else says so has a line "Thinking": from the moment your message is sent, and again between its
   steps. It does not stand beside a running step, a reply that is being written, a question, a plan, an approval or "No answer yet".
   After three seconds it says for how long.
-  - If the agent tells its thoughts, their last five lines stand below in grey and move on. A press folds them for the rest of the turn.
-  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it. After Stop it
-    says "stopped" too. Without words nothing stays behind.
+  - If the agent tells its thoughts, all of them stand below in grey and grow downwards, without a scroll of their own. A press
+    folds them for the rest of the turn.
+  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it,
+    which looks as it did while it came. After Stop it says "stopped" too. Without words nothing stays behind.
+  - What Claude Code writes to you between two steps is no thought, though it comes as one: it stands in the chat as text. Claude Code
+    marks it with `"thinking_display":"updates"`.
   - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
@@ -991,6 +1003,19 @@ parts of this plan say that an agent sums up a chat for itself, this takes their
   the commands have printed.
 - A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.
 - Going back to before it undoes it for all agents, and a chat begun from this one takes it along.
+
+**The next message is suggested**, moved into the first version by the user on 2026-12-28, and drawn as `Next Message Suggested` and in
+`Settings General`.
+
+- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and nothing is sent by
+  itself. It goes as soon as you write something else. It is the same for every agent.
+- It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
+  seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
+  gets it then, after five seconds as well; later nothing is asked, for by then the model would read the whole chat anew.
+- It is kept with the chat, also when the app is closed, until you write or the next turn begins.
+- There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
+  such a request turns out not to come from the cache, the chat asks for no more.
+- "Suggest my next message" under General turns it off, and then nothing is asked.
 
 ## Not in the first version
 

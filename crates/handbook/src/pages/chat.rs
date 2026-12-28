@@ -94,8 +94,8 @@ fn draw(ctx: &mut Ctx) -> Element {
       .state("Without", byline("Claude Code", "")),
     steps(ctx),
     component("step::Thought")
-      .within(COLUMN, "While thinking", thought("thinking", true))
-      .within(NARROW, "Opened", thought("thought", false)),
+      .within(COLUMN, "While thinking and opened later", thought("thought"))
+      .within(NARROW, "In a narrow window", thought("thought-narrow")),
     component("chat::changes_line").within(
       COLUMN,
       "At rest",
@@ -441,10 +441,9 @@ fn tests(id: &str, state: State, did: &str) -> Step {
     .result(passed.map(str::to_owned))
 }
 
-fn thought(id: &str, moving: bool) -> simpleharness_ui::step::Thought {
+fn thought(id: &str) -> simpleharness_ui::step::Thought {
   simpleharness_ui::step::Thought {
     id: id.into(),
-    moving,
     words: "A blank line gives the parser one field. It needs four. I can skip that line in the reader. "
       .repeat(12)
       .into(),
@@ -528,6 +527,18 @@ fn more(shown: Shown) -> Shown {
       below(step("step-stopped", State::Stopped { after: None }, "Ran"), false)
         .about([code("cargo test --test csv_rows")])
         .result(Some("broke off".to_owned())),
+    )
+    .within(
+      COLUMN,
+      "Looked up in its own chat",
+      below(step("step-chat-searched", DONE, "Searched this chat"), false)
+        .about([plain("“column list”")])
+        .result(Some("3 places".to_owned())),
+    )
+    .within(
+      COLUMN,
+      "Read in its own chat",
+      below(step("step-chat-read", DONE, "Read this chat"), false).about([plain("messages 14 to 16")]),
     )
     .within(
       COLUMN,

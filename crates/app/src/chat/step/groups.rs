@@ -6,18 +6,21 @@ use crate::story::{Key, Line, Opens, Says, Step, Told};
 
 pub(crate) fn keep_open(chat: &OpenChat, told: &Told) {
   let before = chat.lines.get_untracked();
-  regroup(chat, &before, &told.lines);
+  let live = chat.thinking.get_untracked().map(|thought| Key::Entry(thought.first));
+  let live = live.filter(|key| chat.fold(*key).get_untracked() == Fold::Open);
+  regroup(chat, &before, &told.lines, live);
   let helpers = chat.helpers.get_untracked();
   if !Arc::ptr_eq(&helpers, &told.helpers) {
     for next in told.helpers.iter() {
       if let Some(old) = helpers.iter().find(|old| old.number == next.number) {
-        regroup(chat, &old.lines, &next.lines);
+        regroup(chat, &old.lines, &next.lines, None);
       }
     }
   }
 }
 
-fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>) {
+/// `live` is a thought that was open and no line yet: it can join a group at once.
+fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>, live: Option<Key>) {
   if Arc::ptr_eq(old, new) {
     return;
   }
@@ -32,7 +35,7 @@ fn regroup(chat: &OpenChat, old: &Arc<[Arc<Line>]>, new: &Arc<[Arc<Line>]>) {
   {
     return;
   }
-  let mut keep = HashSet::new();
+  let mut keep = HashSet::from_iter(live);
   collect(chat, &old[..old.len() - end], false, &mut keep);
   if !keep.is_empty() {
     for line in new {

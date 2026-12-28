@@ -149,6 +149,7 @@ pub struct Room {
 }
 
 struct NotForHelpers {
+  chat_history: Arc<dyn Tool>,
   present_plan: Arc<dyn Tool>,
   schedule: Arc<dyn Tool>,
   delegate: Arc<dyn Tool>,
@@ -163,6 +164,7 @@ impl Shelf for NotForHelpers {
     let mut tools = vec![
       self.present_plan.clone(),
       self.schedule.clone(),
+      self.chat_history.clone(),
       self.send_message.clone(),
     ];
     tools.extend(self.with_others.iter().cloned());
@@ -185,7 +187,7 @@ impl Room {
         .upgrade()
         .is_some_and(|chat| chat.is_answering() || chat.has_helpers_at_work())
     };
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), works).await?;
+    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), chat.look_back(), works).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
@@ -208,6 +210,7 @@ impl Room {
     looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
     let others: Arc<dyn Others> = Arc::new(OfRoom::new(kit.parts().clone(), &chat, &kit));
     let not_for_helpers = Arc::new(NotForHelpers {
+      chat_history: kit.chat_history.clone(),
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
@@ -543,6 +546,7 @@ impl Room {
     let agent = self.kit.agent(&account).await.map_err(of_settings)?;
 
     self.kit.renew().await?;
+    self.kit.chat_history.renew().await;
     let delegates = &self.not_for_helpers.delegates;
     delegates.store(settings.general.delegation, Ordering::Relaxed);
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();

@@ -6,8 +6,9 @@ use lurq::core::ElementRect;
 use lurq::layout::quad::{Quad, QuadContent};
 use lurq::layout::render_list::RectCmd;
 use serde_json::json;
-use simpleharness::known::OpenChat;
+use simpleharness::known::{Fold, OpenChat};
 use simpleharness::place::Pane;
+use simpleharness::story::{Key, Says};
 use simpleharness_link::chat::{Question, What};
 use simpleharness_link::goal::{Check, Goal, State, Why};
 use simpleharness_link::messages::With;
@@ -142,7 +143,7 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   is_the_last_block_at_rest(&mut screen, &thinks);
   stage.chat(CSV, |chat| chat.step(Step::Thought("Which file is it?".into())));
   screen.awaits("Which file is it?");
-  let words = format!("{}-words", block(&mut screen, "step-", "Thinking"));
+  let words = format!("{}-words-0", block(&mut screen, "step-", "Thinking"));
   is_the_last_block_at_rest(&mut screen, &words);
   stage.chat(CSV, plan);
   screen.awaits("Skip blank lines");
@@ -251,6 +252,40 @@ fn bar(screen: &mut Screen<'_>) -> Quad {
   let mut bars: Vec<_> = screen.painted().into_iter().filter(is_bar).collect();
   assert_eq!(bars.len(), 1);
   bars.remove(0)
+}
+
+fn clues(from: usize, to: usize) -> String {
+  let clues = (from..to).map(|clue| format!("Clue {clue} says that the reader drops the last row of a file.\n"));
+  clues.collect()
+}
+
+#[test]
+fn way_to_the_end_a_long_thought_rests_above_the_box_while_it_comes_and_goes_on_behind_it() {
+  let mut chat = long(12);
+  chat.said("And now?");
+  chat.begins(&scene::claude());
+  chat.step(Step::Thought(clues(0, 400)));
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  let rests_after = |screen: &mut Screen<'_>, clue: usize| {
+    screen.awaits(&format!("Clue {clue} "));
+    screen.settle();
+    let parts = screen.ids("step-").into_iter().filter(|id| id.contains("-words-"));
+    let last = parts.max_by_key(|id| id.rsplit('-').next().unwrap().parse::<usize>().unwrap());
+    is_the_last_block_at_rest(screen, &last.expect("the thought has a part"));
+  };
+  rests_after(&mut screen, 399);
+  for from in [400, 440, 480] {
+    stage.chat(CSV, |chat| chat.step(Step::Thought(clues(from, from + 40))));
+    rests_after(&mut screen, from + 39);
+  }
+  let mut were_behind = false;
+  for _ in 0..6 {
+    screen.scroll(LINES, -90.0);
+    screen.settle();
+    were_behind |= goes_on_behind(&mut screen);
+  }
+  assert!(were_behind);
 }
 
 #[test]
@@ -454,6 +489,53 @@ fn way_to_the_end_what_takes_the_focus_is_not_behind_the_box() {
   let (top, edge) = (screen.bounds(LINES).y, edge(&mut screen));
   let mut were = 0;
   for _ in 0..90 {
+    screen.key("Tab");
+    screen.settle();
+    let Some(id) = screen.focus().filter(|id| id.starts_with("step-")) else {
+      continue;
+    };
+    let at = screen.bounds(&id);
+    assert!(at.y >= top && bottom(at) <= edge, "`{id}` is at {at:?}, above {edge}");
+    were += 1;
+  }
+  assert!(were > 8, "only {were} steps had the focus");
+}
+
+#[test]
+fn way_to_the_end_what_takes_the_focus_among_thoughts_is_not_behind_the_box() {
+  let mut chat = long(1);
+  for number in 1..=12 {
+    chat.said(&format!("Look at {number}"));
+    chat.begins(&scene::codex());
+    chat.step(Step::Thought(clues(0, 10)));
+    chat.text("I look.");
+    chat.uses(&format!("r{number}"), "read_file", json!({"path": "a.rs"}), "contents");
+    chat.ends(Ended::Done);
+  }
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = opened(&stage);
+  let of = shown(&screen);
+  let thoughts = of.lines.with_untracked(|lines| {
+    let thoughts = lines.iter().filter_map(|line| match &line.says {
+      Says::Thought(thought) => Some(thought.first),
+      _ => None,
+    });
+    thoughts.collect::<Vec<_>>()
+  });
+  assert_eq!(thoughts.len(), 12);
+  for thought in thoughts {
+    of.fold(Key::Entry(thought)).set(Fold::Open);
+  }
+  stage.chat(CSV, |chat| chat.said("Thanks."));
+  block(&mut screen, "message-", "Thanks.");
+  screen.click(LINES);
+  screen.key("Home");
+  screen.awaits("Clue 0 ");
+  screen.settle();
+  let (top, edge) = (screen.bounds(LINES).y, edge(&mut screen));
+  let mut were = 0;
+  for _ in 0..60 {
     screen.key("Tab");
     screen.settle();
     let Some(id) = screen.focus().filter(|id| id.starts_with("step-")) else {
