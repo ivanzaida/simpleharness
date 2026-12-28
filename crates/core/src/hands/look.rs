@@ -45,6 +45,8 @@ const WAKING_STEP: Duration = Duration::from_millis(100);
 /// The slowest that the settings of Windows offer. If nothing blinks at all, Windows says that it takes for ever.
 const LONGEST_BLINK: Duration = Duration::from_millis(1200);
 const BLINK_STEP: Duration = Duration::from_millis(50);
+/// A look that begins this soon after a reading has ended does not repeat it. To read a window takes about as long itself.
+const STILL_NEW: Duration = Duration::from_millis(100);
 const BESIDE_A_POINT: i32 = 120;
 const ABOVE_A_POINT: i32 = 24;
 /// At 100 %. Most signs are narrower, and most lines are lower.
@@ -107,7 +109,16 @@ struct Eyes {
   marked: u64,
   last_at_rest: Option<Moment>,
   last_aim: Option<(Handle, Mark)>,
+  once_settled: Option<Settled>,
   sees: bool,
+}
+
+/// Read once a window was at rest. The picture is older than the controls, so whatever changed in between shows in the next.
+#[derive(Clone)]
+struct Settled {
+  now: Now,
+  tiles: Rc<Tiles>,
+  read_at: Instant,
 }
 
 #[derive(Default)]
@@ -256,7 +267,11 @@ impl Look for Eyes {
     let known = known.transpose()?.cloned();
     let which = known.as_ref().map(|known| known.control);
     let depth = which.map_or(Depth::AndAllLookedInside, Depth::AndInside);
-    let now = self.read(window, depth, which.map(Sought::WithAllInside))?;
+    let settled = self.settled_just_now(window).filter(|_| wanted.inside.is_none());
+    let (now, tiles) = match settled {
+      Some(settled) => (settled.now, Some(settled.tiles).filter(|_| wanted.picture.is_none())),
+      None => (self.read(window, depth, which.map(Sought::WithAllInside))?, None),
+    };
     let inside = known.map(|known| {
       known
         .find_in(&now.tree)
@@ -273,7 +288,12 @@ impl Look for Eyes {
 
     let mut moment = Moment::of(&now);
     let mut picture: Option<Picture> = None;
-    match self.scene(&now) {
+    let scene = match &tiles {
+      Some(_) => None,
+      None => self.scene(&now),
+    };
+    moment.tiles = tiles;
+    match scene {
       Some(Ok(scene)) => {
         moment.tiles = Some(Rc::new(scene.tiles()));
         picture = wanted.picture.map(|largest| scene.picture(largest)).transpose()?;
@@ -308,8 +328,20 @@ impl Look for Eyes {
   fn since(&mut self, window: &Window, seen: Option<Mark>) -> Result<Since, Trouble> {
     let _part = timing::start("since");
     let then = seen.and_then(|seen| self.then(window, seen).ok());
-    let now = self.read(window, Depth::AndAllLookedInside, None)?;
-    let moment = self.moment(&now)?;
+    let (now, moment) = match self.settled_just_now(window) {
+      Some(Settled { now, tiles, .. }) => {
+        let moment = Moment {
+          tiles: Some(tiles),
+          ..Moment::of(&now)
+        };
+        (now, moment)
+      }
+      None => {
+        let now = self.read(window, Depth::AndAllLookedInside, None)?;
+        let moment = self.moment(&now)?;
+        (now, moment)
+      }
+    };
     Ok(Since {
       looks_different: then.is_some_and(|then| has_other_pixels(&then, &moment)),
       mark: self.keep(moment),
@@ -347,6 +379,7 @@ impl Look for Eyes {
     before: Option<Mark>,
     rested: &mut dyn FnMut(bool, bool) -> Result<bool, Trouble>,
   ) -> Result<bool, Trouble> {
+    self.once_settled = None;
     let then = before.map(|mark| self.then(window, mark)).transpose()?;
     let stop = &self.asker.stop;
     let mut last: Option<(Vec<Handle>, Rc<Tiles>)> = None;
@@ -395,7 +428,13 @@ impl Look for Eyes {
         let Some(then) = then else { return Ok(false) };
         let _part = timing::start("changed");
         let now = self.glance(window)?;
-        return Ok(changed || then.tree.has_changed_to(&now.tree));
+        let has_changed = changed || then.tree.has_changed_to(&now.tree);
+        self.once_settled = self.is_read_at_once(window.handle).then(|| Settled {
+          now,
+          tiles,
+          read_at: Instant::now(),
+        });
+        return Ok(has_changed);
       }
       last = Some((attached, tiles));
     }
@@ -512,6 +551,7 @@ impl Eyes {
   ) -> Result<[Result<Aim, Trouble>; N], Trouble> {
     let _part = timing::start("aim");
     self.last_aim = None;
+    self.once_settled = None;
     let began = Instant::now();
     let mut first = targets[0];
     let mut tried_again = false;
@@ -640,6 +680,7 @@ impl Eyes {
       marked: 0,
       last_at_rest: None,
       last_aim: None,
+      once_settled: None,
       sees: true,
     })
   }
@@ -720,6 +761,19 @@ impl Eyes {
     let slow = self.slow(window);
     let is_whole = self.read.get(&window).is_some_and(|read| read.tree.is_whole());
     is_whole && !slow.controls && !slow.values && !self.looked_inside.contains_key(&window)
+  }
+
+  fn settled_just_now(&self, window: &Window) -> Option<Settled> {
+    let settled = self.once_settled.as_ref()?;
+    let is_new = settled.read_at.elapsed() < STILL_NEW && self.stands_as(window, &settled.now);
+    is_new.then(|| settled.clone())
+  }
+
+  fn stands_as(&self, window: &Window, then: &Now) -> bool {
+    then.window.handle == window.handle
+      && popups(window).is_ok_and(|now| now == then.attached)
+      && whose::window(window.handle, &window.app) == then.window
+      && dialogs_before(window) == then.tree.dialogs_before
   }
 
   fn read(&mut self, window: &Window, depth: Depth, sought: Option<Sought>) -> Result<Now, Trouble> {
@@ -893,9 +947,7 @@ impl Eyes {
       None => (None, HashMap::new()),
     };
     let (mut tree, origins) = tree::grow(&parts, reading.is_minimized, &mut self.controls);
-    let mut before = whose::dialogs_before(handle);
-    before.retain(|other| whose::is_of(&window.app, *other));
-    tree.dialogs_before = before.into_iter().map(whose::title).collect();
+    tree.dialogs_before = dialogs_before(window);
     if let Some(old) = &old {
       let unread = old.absent_in(&tree).into_iter().filter(|absent| absent.is_unread_there);
       let unread: HashSet<_> = unread.map(|absent| absent.at).collect();
@@ -1376,6 +1428,12 @@ fn has_a_page(found: &Found) -> bool {
 
 fn popup_places(attached: &[Handle]) -> Vec<(Handle, Area)> {
   attached.iter().map(|&popup| (popup, place_in_sight(popup))).collect()
+}
+
+fn dialogs_before(window: &Window) -> Vec<String> {
+  let mut before = whose::dialogs_before(window.handle);
+  before.retain(|other| whose::is_of(&window.app, *other));
+  before.into_iter().map(whose::title).collect()
 }
 
 fn popups(window: &Window) -> Result<Vec<Handle>, Trouble> {
@@ -1914,6 +1972,16 @@ mod tests {
       self.until_it_answers(|eyes, window| eyes.glance(window)).unwrap().tree
     }
 
+    fn settles(&mut self) {
+      let before = self.mark();
+      let mut looks = 0;
+      let rested = &mut |_, _| {
+        looks += 1;
+        Ok(looks == 2)
+      };
+      self.eyes.watch_until(&self.window, Some(before), rested).unwrap();
+    }
+
     fn has_changed(&mut self, since: Mark) -> bool {
       self
         .until_it_answers(|eyes, window| eyes.has_changed(window, since))
@@ -2207,6 +2275,34 @@ mod tests {
     made::colour(popup, made::BLUE);
     made::move_to(popup, 160, 360);
     assert!(eyes.for_hover(&window, from).is_none());
+  }
+
+  #[test]
+  fn look_does_not_read_again_what_was_read_when_the_window_had_just_settled() {
+    if !apart::on_a_desktop_of_its_own(
+      "hands::look::tests::look_does_not_read_again_what_was_read_when_the_window_had_just_settled",
+    ) {
+      return;
+    }
+    let (window, _) = window_with_lists(&[("Few", 4)]);
+    let mut looking = Looking::new(window);
+    let reads = |looking: &mut Looking| {
+      looking.eyes.readings = 0;
+      assert!(looking.look(None).text.contains("Few 4"));
+      looking.eyes.readings
+    };
+    // A busy computer can take longer than that between two lines of this test.
+    let is_reused = (0..20).any(|_| {
+      looking.settles();
+      reads(&mut looking) == 0
+    });
+    assert!(is_reused);
+    looking.settles();
+    thread::sleep(STILL_NEW);
+    assert_eq!(reads(&mut looking), 1, "too much time has gone by");
+    looking.settles();
+    send(looking.window.handle, WM_SETTEXT, "another title");
+    assert_eq!(reads(&mut looking), 1, "it has another title");
   }
 
   #[test]
