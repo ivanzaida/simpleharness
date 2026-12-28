@@ -1,14 +1,16 @@
 //! `build.py` compiles this with `rustc` alone: a crate of the workspace would have every checkout build its dependencies anew.
 
-use std::ffi::OsString;
+use std::ffi::{OsString, c_void};
 use std::fs::OpenOptions;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::ptr::null_mut;
 use std::thread::sleep;
 use std::time::Duration;
 
 type Session = u32;
+type Key = *mut c_void;
 
 const ERROR_SUCCESS: u32 = 0;
 const ERROR_MORE_DATA: u32 = 234;
@@ -17,12 +19,20 @@ const ERROR_SHARING_VIOLATION: i32 = 32;
 const ERROR_LOCK_VIOLATION: i32 = 33;
 const MSIRUNMODE_REBOOTATEND: i32 = 6;
 const MSIRUNMODE_REBOOTNOW: i32 = 7;
+const KEY_ALL_ACCESS: u32 = 0xF003F;
 
 #[link(name = "msi", kind = "raw-dylib")]
 unsafe extern "system" {
   fn MsiGetPropertyW(session: Session, name: *const u16, value: *mut u16, units: *mut u32) -> u32;
   fn MsiSetPropertyW(session: Session, name: *const u16, value: *const u16) -> u32;
   fn MsiGetMode(session: Session, mode: i32) -> i32;
+}
+
+#[link(name = "advapi32", kind = "raw-dylib")]
+unsafe extern "system" {
+  fn RegOpenCurrentUser(access: u32, key: *mut Key) -> u32;
+  fn RegDeleteTreeW(key: Key, below: *const u16) -> u32;
+  fn RegCloseKey(key: Key) -> u32;
 }
 
 /// Windows Installer itself takes `GRÖSSE` for `Größe`, which are two folders.
@@ -58,6 +68,27 @@ pub extern "system" fn FindRestart(session: Session) -> u32 {
     .iter()
     .any(|mode| unsafe { MsiGetMode(session, *mode) } != 0);
   set(session, "WantsRestart", if wanted { "1" } else { "" })
+}
+
+/// Runs when an install is taken back: Windows Installer then leaves what it wrote under the installed apps of the person.
+#[unsafe(no_mangle)]
+pub extern "system" fn ForgetProduct(session: Session) -> u32 {
+  let code = property(session, "CustomActionData").unwrap_or_default();
+  let code = code.to_string_lossy();
+  // Without a name the whole list would go.
+  if code.len() != 38 || !code.starts_with('{') || !code.ends_with('}') {
+    return ERROR_SUCCESS;
+  }
+  let app = wide(&format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{code}"));
+  let mut person: Key = null_mut();
+  // SAFETY: Windows writes the key into `person`, which is used only if that went well and closed once. The text ends with a zero.
+  unsafe {
+    if RegOpenCurrentUser(KEY_ALL_ACCESS, &mut person) == ERROR_SUCCESS {
+      RegDeleteTreeW(person, app.as_ptr());
+      RegCloseKey(person);
+    }
+  }
+  ERROR_SUCCESS
 }
 
 /// Windows lets nobody write into a program that runs, whoever has started it.

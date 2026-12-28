@@ -71,6 +71,8 @@
     <CustomAction Id="FindOtherFolder" BinaryRef="Actions" DllEntry="FindOtherFolder" />
     <CustomAction Id="FindInUse" BinaryRef="Actions" DllEntry="FindInUse" />
     <CustomAction Id="FindRestart" BinaryRef="Actions" DllEntry="FindRestart" />
+    <CustomAction Id="ForgetProduct" BinaryRef="Actions" DllEntry="ForgetProduct" Execute="rollback" />
+    <SetProperty Id="ForgetProduct" Value="[ProductCode]" Before="ForgetProduct" Sequence="execute" Condition="NOT Installed" />
     <CustomAction Id="RefuseOtherFolder" Error="simpleharness is already installed in [PREVIOUSFOLDER] and is updated there. To have it in another folder, remove it first: chats, keys and settings stay. Nothing was changed." />
     <CustomAction Id="RefuseInUse" Error="simpleharness is still running, or one of its files is in use: [InUse]. Close it with everything it does, then try again. Nothing was changed." />
     <CustomAction Id="RefuseRestart" Error="A file of simpleharness was in use, so everything was put back as it was. Close simpleharness with everything it does, then try again." />
@@ -83,6 +85,8 @@
       <Custom Action="FindInUse" After="RefuseOtherFolder" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseInUse" After="FindInUse" Condition="InUse" />
       <!-- A program can start after that look. Until InstallFinalize all of it can still be taken back. -->
+      <!-- What is taken back goes in the opposite order: this comes after the entry of RegisterProduct. -->
+      <Custom Action="ForgetProduct" Before="RegisterProduct" Condition="NOT Installed" />
       <InstallExecute After="PublishProduct" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="FindRestart" After="RemoveExistingProducts" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseRestart" After="FindRestart" Condition="WantsRestart" />

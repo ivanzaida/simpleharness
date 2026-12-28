@@ -52,6 +52,10 @@ jobs:
           'SMALL_DISK=S:\' >> $env:GITHUB_ENV
       - name: Install, update, fail and remove
         run: installer/as_somebody.ps1 "$env:RUNNER_TEMP\stand-ins" ${{ matrix.tests }}
+      # Only for them Windows would put a file that is in use in its place at the next start.
+      - name: The same as an administrator
+        if: matrix.tests == 'WhileItRuns'
+        run: python installer/test_package.py run "$env:RUNNER_TEMP\stand-ins" WhileItRuns
 
   real:
     runs-on: windows-latest

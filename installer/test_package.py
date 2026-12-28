@@ -2,7 +2,7 @@
 
   python installer/test_package.py make <folder>    builds small packages of programs that only stand in for ours
   python installer/test_package.py real <folder>    puts the package that build.py has made there instead
-  python installer/test_package.py run <folder> <class>    tries what is there, as somebody who is no administrator
+  python installer/test_package.py run <folder> <class>    tries what is there
 """
 import ctypes
 import os
@@ -151,7 +151,7 @@ class Package(unittest.TestCase):
 
     def told(self):
         telling = r"Return value 3|Error \d{4}|actual error|-- |in use|[Rr]eboot|Note: 1: (1[3-9]|2[3-9])\d\d|Command Line|Rollback:"
-        return "\n".join(line[:300] for line in self.log.splitlines() if re.search(telling, line) and not re.search("Property.S.|Note: 1: (2205|2228|1402)", line))[-6000:]
+        return "\n".join(line[:300] for line in self.log.splitlines() if re.search(telling, line) and not re.search("Property.S.|Note: 1: (1401|1402|2205|2228|2318|2727|2898)", line))[-6000:]
 
     def assert_told(self, sentence):
         self.assertTrue(sentence in self.log, f"it does not say {sentence!r}:\n{self.told()}")
@@ -323,7 +323,7 @@ class WhileItRuns(Package):
                                     ("Waits", PROGRAM_IN_FOLDER, "INSTALLFOLDER", "cmd.exe /c ping -n 4 127.0.0.1", 1411))
                 self.install(late, wants=FAILED)
                 self.until_it_works()
-                self.assert_told("so everything was put back as it was")
+                self.assertRegex(self.told(), "is being held in use|so everything was put back as it was")
                 self.assert_whole("old")
                 self.let_it_end()
                 self.assert_whole("old")
@@ -385,8 +385,8 @@ class Real(Package):
 
 
 def run(folder, which):
-    if os.environ.get("GITHUB_ACTIONS") != "true" or ctypes.windll.shell32.IsUserAnAdmin():
-        sys.exit("installer: this installs and removes simpleharness, so it runs only on GitHub, and as no administrator")
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        sys.exit("installer: this installs and removes simpleharness, so it runs only on GitHub")
     global FOLDER
     FOLDER = folder
     cases = unittest.defaultTestLoader.loadTestsFromTestCase({"Installing": Installing, "WhileItRuns": WhileItRuns, "Failing": Failing, "Real": Real}[which])
