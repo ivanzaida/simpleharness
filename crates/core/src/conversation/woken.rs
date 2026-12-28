@@ -92,7 +92,7 @@ pub(super) struct News {
   entered: Vec<Entered>,
   /// What was started in them goes on, and wakes nobody.
   undone_times: Vec<Range<u64>>,
-  is_quiet: bool,
+  pub is_quiet: bool,
   reads: Option<Arc<Reads>>,
 }
 
@@ -470,6 +470,10 @@ impl State {
     if self.news.change(is_of_it, |_| {}) {
       self.changed_news();
     }
+    self.reads_no_more(helper, ended);
+  }
+
+  fn reads_no_more(&mut self, helper: u32, ended: &Ended) {
     match ended {
       Ended::Done => {}
       Ended::Failed(_) => self.has_not_read(helper, |name| told!("helper.failed_unread", name)),
@@ -733,6 +737,12 @@ impl MailOfHelpers {
   pub fn is_stopped_unread(&self, helper: u32) {
     if let Some(chat) = self.chat().upgrade() {
       chat.change(|state| state.has_not_read(helper, stopped_unread));
+    }
+  }
+
+  pub fn reads_no_more(&self, helper: u32, ended: &Ended) {
+    if let Some(chat) = self.chat().upgrade() {
+      chat.change(|state| state.reads_no_more(helper, ended));
     }
   }
 

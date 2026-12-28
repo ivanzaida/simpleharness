@@ -477,6 +477,79 @@ fn between_chats_one_that_may_do_more_is_asked_about_each_time() {
 }
 
 #[test]
+fn between_chats_an_allowed_answer_is_one_message_also_if_two_are_sent_at_once() {
+  between(async |near, cast| {
+    let mut two = Two::with_an_idle_one(near, cast, [Mode::Write, Mode::Read]).await;
+    let [winter, ferries] = two.chats;
+    two.play(0, writes(ferries, "Which year?"));
+    two.play(0, says("one", "Good."));
+    let answers = async move |stage: Stage| {
+      let sends = ["This year.", "Next year."].map(|text| stage.uses("send_message", to(winter, text)));
+      let answers = futures_util::future::join_all(sends).await;
+      let failed = answers.iter().filter(|answer| answer.failed).count();
+      assert_eq!(failed, 1, "{answers:?}");
+    };
+    two.play(1, scene(answers));
+    two.say(0, "Ask.").await;
+    two.allow(0, Some(Offer::WithItsAnswer)).await;
+    let (number, approval) = two.approval(1).await;
+    let more = Some(Mode::Write);
+    assert!(matches!(&approval.needs[..], [Need::Message { may_do_more, .. }] if *may_do_more == more));
+    two
+      .answer(1, number, Reply::Decision(Decision::Deny { why: None }))
+      .await;
+    two.ended(1, 2).await;
+    assert_eq!(two.asked_in_all(1), 1);
+  });
+}
+
+#[test]
+fn between_chats_a_no_ends_the_question_of_each_that_waits() {
+  between(async |near, cast| {
+    let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
+    let [winter, ferries] = two.chats;
+    let (listens, full) = (CancellationToken::new(), CancellationToken::new());
+    let (is_listening, is_full) = (listens.clone(), full.clone());
+    let there = async move |stage: Stage| {
+      is_listening.cancel();
+      is_full.cancelled().await;
+      let answer = stage.uses("send_message", to(winter, "The eleventh.")).await;
+      refused(answer, "who does not want that to go on now");
+      pending::<()>().await;
+    };
+    let here = async move |stage: Stage| {
+      listens.cancelled().await;
+      for number in 0..10 {
+        let text = format!("Number {number}.");
+        succeeds(stage.uses("send_message", to(ferries, &text)).await);
+      }
+      full.cancel();
+      let answer = stage.uses("send_message", to(ferries, "The eleventh.")).await;
+      refused(answer, "who does not want that to go on now");
+    };
+    two.play(1, scene(there));
+    two.say(1, "Listen.").await;
+    two.play(0, scene(here));
+    two.say(0, "Write.").await;
+    let asked = |screen: &Screen, chat: ChatId| {
+      let entries = screen.open[&chat].entries.iter();
+      entries.filter(|entry| matches!(entry.what, What::Asked { .. })).count()
+    };
+    let both = |screen: &Screen| [winter, ferries].iter().all(|chat| asked(screen, *chat) == 2);
+    two.screen.until(both).await;
+    let (number, _) = two.asked(0).await;
+    two.answer(0, number, Reply::GoesOn(false)).await;
+    let nobody_asks = |screen: &Screen| {
+      let mut chats = [winter, ferries].into_iter();
+      chats.all(|chat| open_question(screen, chat).is_none())
+    };
+    two.screen.until(nobody_asks).await;
+    two.ended(0, 1).await;
+    two.screen.done(Ask::StopAll).await;
+  });
+}
+
+#[test]
 fn between_chats_ten_messages_without_the_person_are_the_most() {
   between(async |near, cast| {
     let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;

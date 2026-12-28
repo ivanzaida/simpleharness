@@ -157,6 +157,7 @@ impl Tool for Delegate {
       role,
       role_file,
       from: GivenBy::Agent,
+      begins_by_itself: false,
     };
     helpers.check(&mut order)?;
     for (name, value) in [

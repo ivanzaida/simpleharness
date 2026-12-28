@@ -423,6 +423,92 @@ async fn helper_mail_that_nobody_has_read_says_why() {
   }
 }
 
+/// The chat hears nothing as long as it cannot take its note of the file that is written.
+async fn with_a_chat_that_is_behind(ends_by_itself: bool) -> (usize, Vec<What>) {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let (is_behind, go) = (CancellationToken::new(), CancellationToken::new());
+  let paints = {
+    let go = go.clone();
+    scene(async move |stage: Stage| {
+      stage.step(Step::Session("h1".into())).await;
+      go.cancelled().await;
+      if ends_by_itself {
+        assert_eq!(stage.hears().await.len(), 1);
+      } else {
+        pending::<()>().await;
+      }
+    })
+  };
+  office.cast.plays(CODEX, paints);
+  office.cast.plays(CODEX, says("h1", "Once more."));
+  let writes = {
+    let is_behind = is_behind.clone();
+    scene(async move |stage: Stage| {
+      succeeds(stage.uses("delegate", in_background("paint")).await);
+      succeeds(stage.uses("send_message", to_helper(1, "Make it blue.")).await);
+      is_behind.cancelled().await;
+      succeeds(stage.uses("write_file", json!({"path": "a.txt", "content": "a"})).await);
+    })
+  };
+  office.cast.plays(CLAUDE, writes);
+  office.cast.plays(CLAUDE, says("c", "I see."));
+  say(&room, "Paint it.", CLAUDE).await;
+  let kept = || {
+    let count = "SELECT count(*) FROM chat_untold WHERE news LIKE '%\"written_by\"%'";
+    let database = office.database();
+    database.query_row(count, [], |row| row.get::<_, i64>(0)).unwrap()
+  };
+  until(|| kept() == 1 && given_to(&office, CODEX).len() == 1).await;
+  let database = office.database();
+  database.execute_batch("BEGIN IMMEDIATE").unwrap();
+  is_behind.cancel();
+  let is_writing = |what: &What| matches!(what, What::Step(Step::ToolCall(call)) if call.tool == "write_file");
+  let mut seen = screen.until(is_writing).await;
+  breathes().await;
+  go.cancel();
+  if !ends_by_itself {
+    in_time(room.stop_helper(1)).await;
+  }
+  breathes().await;
+  database.execute_batch("COMMIT").unwrap();
+  seen.extend(screen.until(|what| matches!(what, What::Ended(_))).await);
+  is_quiet(&room).await;
+  let times = given_to(&office, CODEX).len();
+  seen.extend(
+    screen
+      .say(&room, "And now?", CLAUDE)
+      .await
+      .into_iter()
+      .map(|what| (0, what)),
+  );
+  (times, seen.into_iter().map(|(_, what)| what).collect())
+}
+
+/// Long enough for whatever does not wait for the chat.
+async fn breathes() {
+  for _ in 0..2000 {
+    tokio::task::yield_now().await;
+  }
+}
+
+#[tokio::test]
+async fn helper_mail_lets_no_stopped_one_begin_again_if_the_chat_is_behind() {
+  let (times, seen) = with_a_chat_that_is_behind(false).await;
+  assert_eq!(times, 1, "it was stopped");
+  let mail = mail_in(&seen);
+  let [mail] = &mail[..] else { panic!("{mail:?}") };
+  assert_eq!(mail.unread.as_ref().unwrap().key, "helper.stopped_unread");
+}
+
+#[tokio::test]
+async fn helper_mail_is_read_once_if_the_chat_is_behind() {
+  let (times, seen) = with_a_chat_that_is_behind(true).await;
+  assert_eq!(times, 1, "it has read all");
+  assert_eq!(read_by_helpers(&seen), ["Make it blue."]);
+  assert!(mail_in(&seen).is_empty());
+}
+
 #[tokio::test]
 async fn helper_mail_after_a_crash_is_with_its_agent_again_and_no_question_is_left() {
   let office = Office::new(&[]).await;

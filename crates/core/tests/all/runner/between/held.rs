@@ -147,6 +147,20 @@ fn held_file_that_its_agent_releases_lets_the_other_go_on() {
 }
 
 #[test]
+fn held_file_that_is_named_twice_is_held_once() {
+  between(async |near, cast| {
+    let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
+    two.play(0, hold(json!(["a.txt", "./a.txt", "new/../a.txt"])));
+    two.say(0, "Hold it.").await;
+    two.ended(0, 1).await;
+    assert_eq!(until_held(&mut two, |held| !held.is_empty()).await.len(), 1);
+    let file = two.screen.held[0].id;
+    two.screen.done(Ask::ReleaseFile(file)).await;
+    assert!(until_held(&mut two, <[_]>::is_empty).await.is_empty());
+  });
+}
+
+#[test]
 fn held_file_that_the_person_releases_is_told_to_both() {
   between(async |near, cast| {
     let mut two = with_a_refused_one(near, cast).await;

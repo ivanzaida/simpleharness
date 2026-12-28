@@ -48,7 +48,7 @@ struct Pair {
   messages: u32,
   stopped: BTreeSet<ChatId>,
   is_all_allowed: bool,
-  may_answer: Option<ChatId>,
+  may_answer: BTreeSet<ChatId>,
 }
 
 #[derive(Clone)]
@@ -135,15 +135,21 @@ impl Between {
     self.save_pair(two(from, to)).await
   }
 
-  /// Comes back once somebody has let the first write to the other again.
-  pub async fn may_write_again(&self, from: ChatId, to: ChatId) {
+  /// Whether the first may write again, once the person has said so. A no counts for every call that waits, or a question would stay.
+  pub async fn is_decided(&self, from: ChatId, to: ChatId) -> bool {
     let mut words = self.words.subscribe();
-    let may = || {
+    let decided = || {
       let state = self.state();
-      let pair = state.pairs.get(&two(from, to));
-      pair.is_none_or(|pair| pair.messages < MOST_WITHOUT_A_WORD && !pair.stopped.contains(&from))
+      match state.pairs.get(&two(from, to)) {
+        Some(pair) if pair.stopped.contains(&from) => Some(false),
+        Some(pair) if pair.messages >= MOST_WITHOUT_A_WORD => None,
+        _ => Some(true),
+      }
     };
-    while !may() {
+    loop {
+      if let Some(may_write) = decided() {
+        return may_write;
+      }
       // It cannot fail: we hold the sender.
       let _ = words.changed().await;
     }
@@ -191,11 +197,25 @@ impl Between {
     }
   }
 
-  /// Whether the person has allowed this message with an earlier one. The mode of the other chat can have changed since then.
-  pub fn is_allowed(&self, from: ChatId, to: ChatId, may_do_more: bool) -> bool {
+  /// It is for one message only, so of two at once only the first gets it.
+  pub fn takes_its_answer(&self, from: ChatId, to: ChatId) -> bool {
+    let mut state = self.state();
+    let pair = state.pairs.get_mut(&two(from, to));
+    pair.is_some_and(|pair| pair.may_answer.remove(&from))
+  }
+
+  pub fn may_still_answer(&self, from: ChatId, to: ChatId) {
+    if let Some(pair) = self.state().pairs.get_mut(&two(from, to)) {
+      pair.may_answer.insert(from);
+    }
+  }
+
+  pub fn is_all_allowed(&self, one: ChatId, other: ChatId) -> bool {
     let state = self.state();
-    let pair = state.pairs.get(&two(from, to));
-    pair.is_some_and(|pair| pair.may_answer == Some(from) || pair.is_all_allowed && !may_do_more)
+    state
+      .pairs
+      .get(&two(one, other))
+      .is_some_and(|pair| pair.is_all_allowed)
   }
 
   pub fn allows_all(&self, one: ChatId, other: ChatId) {
@@ -206,9 +226,7 @@ impl Between {
     let mut state = self.state();
     let pair = state.pairs.entry(two(from, to)).or_default();
     if with_its_answer || pair.is_all_allowed {
-      pair.may_answer = Some(to);
-    } else if pair.may_answer == Some(from) {
-      pair.may_answer = None;
+      pair.may_answer.insert(to);
     }
   }
 
@@ -246,6 +264,9 @@ impl Between {
       let state = self.state();
       for ToHold { place, path } in files {
         let place = Together::capital(&place);
+        if new.iter().any(|new: &Holding| new.place == place) {
+          continue;
+        }
         match state.held.iter().find(|held| held.place == place) {
           Some(held) if held.file.chat != chat => return Ok(Err(held.file.clone())),
           held => new.push(Holding {

@@ -226,6 +226,8 @@ pub(crate) struct Order {
   /// Only for a new one. What goes on keeps the text and the limits that it began with, whatever has become of the file.
   pub role_file: Option<RoleFile>,
   pub from: GivenBy,
+  /// No call wants it that would end with a Stop.
+  pub begins_by_itself: bool,
 }
 
 pub(crate) enum GivenBy {
@@ -654,8 +656,20 @@ impl Helpers {
   /// What its agent wrote while it said its last words. It begins again with that, in the background.
   async fn reads_what_is_left(self: Arc<Self>, number: u32) {
     let Some(mail) = &self.mail else { return };
+    mail.has_heard_the_end(number).await;
     while let Some(left) = mail.left_for(number) {
-      if mail.is_stopped() {
+      let ended = {
+        let known = self.known();
+        let helper = known.get(&number);
+        if helper.is_some_and(|helper| helper.works.is_some()) {
+          return;
+        }
+        helper.and_then(|helper| helper.ended.clone())
+      };
+      if let Some(ended @ (Ended::Stopped | Ended::Interrupted | Ended::Failed(_))) = ended {
+        return mail.reads_no_more(number, &ended);
+      }
+      if mail.is_quiet() {
         return mail.is_stopped_unread(number);
       }
       let order = self.known().get(&number).and_then(|helper| {
@@ -663,7 +677,13 @@ impl Helpers {
         Some(helper.goes_on(number, works_for, left.text, left.written_by, self.desk.folder()))
       });
       let begun = match order {
-        Some(order) => self.clone().begin(order, CancellationToken::new()).await,
+        Some(order) => {
+          let order = Order {
+            begins_by_itself: true,
+            ..order
+          };
+          self.clone().begin(order, CancellationToken::new()).await
+        }
         None => return mail.cannot_be_read(number, &told!("helper.gone")),
       };
       match begun {
@@ -986,6 +1006,9 @@ impl Helpers {
       };
       mail.leaves(to.clone(), of);
     }
+    if let Some(mail) = &self.mail {
+      mail.is_about_to_end(number);
+    }
     self.tell(number, HelperNews::Ended(ended.clone())).await;
     let did = tools.map_or_else(|| NOTHING_CHANGED.into(), |tools| tools.did());
     let beside = Beside { left, ..beside };
@@ -1179,7 +1202,8 @@ impl Helpers {
     });
     let mut known = self.known();
     // With the lock, so that whoever stops all of them either finds this one or was here before it.
-    if nobody_waits.is_cancelled() {
+    let is_quiet = || self.mail.as_ref().is_some_and(MailOfHelpers::is_quiet);
+    if nobody_waits.is_cancelled() || order.begins_by_itself && is_quiet() {
       return Err(NotGiven::cancelled());
     }
     let is_new = order.helper.is_none();
@@ -1832,6 +1856,7 @@ impl Helper {
       role: None,
       role_file: None,
       from: GivenBy::Agent,
+      begins_by_itself: false,
     }
   }
 }

@@ -83,6 +83,8 @@ pub(super) struct State {
   helpers: BTreeMap<u32, u64>,
   pub helpers_work_for: BTreeMap<u32, Begun>,
   pub left_by_helpers: BTreeMap<u32, (Begun, OfHelper)>,
+  /// The keeper can be behind, and only knows with the end of a helper what that one has read.
+  pub ends_on_their_way: BTreeSet<u32>,
   pub asking: BTreeMap<u32, Asks>,
   pub ended: u64,
   pub outcome: Option<Outcome>,
@@ -402,6 +404,7 @@ impl Shared {
         helpers: BTreeMap::new(),
         helpers_work_for: BTreeMap::new(),
         left_by_helpers: BTreeMap::new(),
+        ends_on_their_way: BTreeSet::new(),
         asking: BTreeMap::new(),
         ended: saved,
         outcome,
@@ -794,6 +797,7 @@ impl Shared {
       state.helpers.clear();
       state.helpers_work_for.clear();
       state.left_by_helpers.clear();
+      state.ends_on_their_way.clear();
       state.asking.clear();
       state.runs.clear();
       state.files = Arc::default();
@@ -1060,6 +1064,7 @@ impl State {
         HelperNews::Read(all) => self.helper_has_read(*helper, all),
         HelperNews::Ended(ended) => {
           self.helpers.remove(helper);
+          self.ends_on_their_way.remove(helper);
           self.helper_is_done(*helper, ended);
           self.hears_what_is_left_by(*helper);
           self.follow();

@@ -47,12 +47,16 @@ struct Counted {
   between: Arc<Between>,
   from: ChatId,
   to: ChatId,
+  is_answer: bool,
   is_sent: bool,
 }
 
 impl Drop for Counted {
   fn drop(&mut self) {
     if !self.is_sent {
+      if self.is_answer {
+        self.between.may_still_answer(self.from, self.to);
+      }
       let (between, from, to) = (self.between.clone(), self.from, self.to);
       tokio::spawn(async move {
         if let Err(error) = between.was_not_sent(from, to).await {
@@ -209,9 +213,10 @@ impl OfRoom {
       between: between.clone(),
       from: self.id,
       to,
+      is_answer: false,
       is_sent: false,
     };
-    let with_its_answer = self.is_allowed(to, &text, &asks).await?;
+    let with_its_answer = self.is_allowed(&mut counted, &text, &asks).await?;
     let (own, there) = (self.own().await?, self.other(to).await?);
     let mail = Mail {
       from: party(&own),
@@ -245,8 +250,8 @@ impl OfRoom {
   }
 
   /// `true` if the other chat may answer without being asked about it.
-  async fn is_allowed(&self, to: ChatId, text: &str, asks: &Asks) -> Result<bool, String> {
-    let between = self.between();
+  async fn is_allowed(&self, counted: &mut Counted, text: &str, asks: &Asks) -> Result<bool, String> {
+    let (between, to) = (self.between(), counted.to);
     let more = async || {
       let (own, there) = (self.own().await?, self.other(to).await?);
       let more = may_do_more(there.mode, own.mode).then_some(there.mode);
@@ -254,7 +259,8 @@ impl OfRoom {
     };
     loop {
       let (may_do_more, title) = more().await?;
-      if between.is_allowed(self.id, to, may_do_more.is_some()) {
+      counted.is_answer = between.takes_its_answer(self.id, to);
+      if counted.is_answer || may_do_more.is_none() && between.is_all_allowed(self.id, to) {
         return Ok(false);
       }
       let need = Need::Message {
@@ -296,7 +302,9 @@ impl OfRoom {
     let answer = tokio::select! {
       answer = questions.may_go_on(asks.who(), about(there)) => answer,
       answer = its_questions.may_go_on(&its_agent, about(own)) => answer,
-      () = self.between().may_write_again(self.id, to) => return Ok(()),
+      may_write = self.between().is_decided(self.id, to) => {
+        return may_write.then_some(()).ok_or_else(|| STOPPED.into());
+      }
     };
     let yes = answer.ok_or(NOBODY)?;
     let noted = self.between().go_on(self.id, to, yes).await;
