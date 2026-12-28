@@ -91,8 +91,9 @@ It is no lock. A command that has a secret can do with it what it likes, so allo
 - **Letters beyond ASCII**, such as `ü` or `€`, are found also as the code page of the console or of Windows has them, as `?` or `\u{FFFD}`
   where a letter is missing, and where a program has read UTF-8 in such a code page. The rest of the value goes with them. If nothing but `?`
   or `\u{FFFD}` is left of a value, that stays, and shows how long it is.
-- **Not found** is what a command makes of it: in capital letters, backwards, as Base64, without the marks on its letters, encrypted, one letter at a time, or only a
-  short piece. Nor can anybody see that a command sends it away or tells something about it, such as its length.
+- **Not found** is what a command makes of it: in capital letters, backwards, as Base64, without the marks on its letters, encrypted,
+  one letter at a time, or only a short piece. Nor can anybody see that a command sends it away or tells something about it, such as its
+  length.
 - What a command has written into a file stays there. An agent of another chat reads it, or of this one after the runner has begun anew. The
   chat keeps no text of a file with such a value in it, so when you go back that file stays as it is.
 - A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.
