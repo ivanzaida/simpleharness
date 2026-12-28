@@ -1,0 +1,392 @@
+"""Tries the installer against the real Windows Installer. It installs and removes simpleharness, so it runs only on GitHub.
+
+  python installer/test_package.py make <folder>    builds small packages of programs that only stand in for ours
+  python installer/test_package.py real <folder>    puts the package that build.py has made there instead
+  python installer/test_package.py run <folder>     tries what is there, as somebody who is no administrator
+"""
+import ctypes
+import os
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+import winreg
+from ctypes import wintypes
+from pathlib import Path
+
+import build
+
+CSC = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+MSIEXEC = Path(os.environ["SystemRoot"]) / "System32/msiexec.exe"
+LOCAL = Path(os.environ["LOCALAPPDATA"])
+USUAL = LOCAL / "Programs/simpleharness"
+OURS = LOCAL / "simpleharness"
+KEPT = LOCAL / "simpleharness-tests"
+MENU = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/simpleharness.lnk"
+BUILDS = {"old": "1.0.0", "new": "2.0.0", "again": "2.0.0"}
+PROGRAMS = [name for name in build.NAMES if name.endswith(".exe")]
+FAILED = 1603
+IN_SCRIPT, NO_WAIT, PROGRAM_IN_FOLDER, ERROR = 0x400, 0xC0, 34, 19
+FOLDER = Path()
+msi = ctypes.WinDLL("msi")
+
+
+def asked(done):
+    if done:
+        raise OSError(f"Windows Installer says {done}")
+
+
+def in_database(package, *orders, read=False):
+    database, view, row = wintypes.ULONG(), wintypes.ULONG(), wintypes.ULONG()
+    asked(msi.MsiOpenDatabaseW(str(package), ctypes.c_void_p(0 if read else 1), ctypes.byref(database)))
+    try:
+        for order in orders:
+            asked(msi.MsiDatabaseOpenViewW(database, order, ctypes.byref(view)))
+            asked(msi.MsiViewExecute(view, 0))
+            if read:
+                asked(msi.MsiViewFetch(view, ctypes.byref(row)))
+                text, units = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+                asked(msi.MsiRecordGetStringW(row, 1, text, ctypes.byref(units)))
+                msi.MsiCloseHandle(row)
+            msi.MsiCloseHandle(view)
+        if not read:
+            asked(msi.MsiDatabaseCommit(database))
+        return text.value if read else None
+    finally:
+        msi.MsiCloseHandle(database)
+
+
+def product(package):
+    return in_database(package, "SELECT `Value` FROM `Property` WHERE `Property` = 'ProductCode'", read=True)
+
+
+def make(folder):
+    for name, version in BUILDS.items():
+        files = folder / name
+        files.mkdir(parents=True)
+        for program in PROGRAMS:
+            source = folder / "build.cs"
+            source.write_text(f'static partial class StandIn {{ public const string Version = "{version}"; const string Build = "{name} {program}"; }}', encoding="utf-8")
+            build.run(CSC, "/nologo", "/target:winexe", "/platform:x64", f"/out:{files / program}", build.HERE / "standin.cs", source)
+        for other in build.OTHERS:
+            (files / other).write_text(f"{name} {other}", encoding="utf-8")
+        (files / "simpleharness.png").write_bytes(name.encode() + os.urandom(8 << 20))
+        build.package(files, version, folder / f"{name}.msi")
+
+
+def real(folder):
+    made = build.ROOT / "target/installer"
+    shutil.copytree(made / "files", folder / "real")
+    (package,) = made.glob("*.msi")
+    shutil.copy2(package, folder / "real.msi")
+
+
+def listed():
+    """Under the installed apps, for the person and for everybody."""
+    found = []
+    for root, view in ((winreg.HKEY_CURRENT_USER, 0), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY)):
+        try:
+            key = winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\Uninstall", 0, winreg.KEY_READ | view)
+        except FileNotFoundError:
+            continue
+        for at in range(winreg.QueryInfoKey(key)[0]):
+            with winreg.OpenKey(key, winreg.EnumKey(key, at)) as app:
+                try:
+                    if winreg.QueryValueEx(app, "DisplayName")[0] == "simpleharness":
+                        found.append(winreg.QueryValueEx(app, "DisplayVersion")[0])
+                except FileNotFoundError:
+                    pass
+    return found
+
+
+def for_next_start():
+    """What Windows would put in place, or take away, when it starts again."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager") as key:
+            return [each for each in winreg.QueryValueEx(key, "PendingFileRenameOperations")[0] if "simpleharness" in each]
+    except FileNotFoundError:
+        return []
+
+
+def leads_to():
+    if not MENU.exists():
+        return None
+    asks = f"[Console]::OutputEncoding = [Text.Encoding]::UTF8; (New-Object -ComObject WScript.Shell).CreateShortcut('{MENU}').TargetPath"
+    return Path(build.run("powershell", "-NoProfile", "-NonInteractive", "-Command", asks).strip())
+
+
+def content(folder):
+    return {str(file.relative_to(folder)): file.read_bytes() for file in folder.rglob("*") if file.is_file()} if folder.exists() else {}
+
+
+class Package(unittest.TestCase):
+    def setUp(self):
+        self.remains_of_all()
+        self.addCleanup(self.remains_of_all)
+        KEPT.mkdir()
+        self.logs = 0
+        self.log = ""
+
+    def remains_of_all(self):
+        if KEPT.exists():
+            (KEPT / "stop").touch()
+            time.sleep(0.5)
+        for package in FOLDER.glob("*.msi"):
+            self.windows_installer(f'/x {product(package)} /quiet')
+        for folder in (KEPT, OURS, LOCAL / "variant"):
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def windows_installer(self, words, log=None):
+        more = f' /norestart /l*v "{log}"' if log else ""
+        return subprocess.run(f'"{MSIEXEC}" {words}{more}', timeout=300).returncode
+
+    def order(self, words, wants=0):
+        self.logs += 1
+        log = KEPT / f"größe {self.logs}.log"
+        code = self.windows_installer(words, log)
+        self.log = log.read_text(encoding="utf-16", errors="replace")
+        self.assertEqual(code, wants, "\n".join(line for line in self.log.splitlines() if "Error" in line or "simpleharness" in line)[-3000:])
+        self.assertNotIn("Restart Manager: ending", self.log)
+
+    def install(self, package, folder=None, ui="/quiet", wants=0):
+        package = package if isinstance(package, Path) else FOLDER / f"{package}.msi"
+        self.order(f'/i "{package}" {ui}' + (f' INSTALLFOLDER="{folder}"' if folder else ""), wants)
+
+    def remove(self, build_name, ui="/quiet", wants=0):
+        self.order(f'/x {product(FOLDER / f"{build_name}.msi")} {ui}', wants)
+
+    def variant(self, name, *steps):
+        """The same package with more steps in it: name, kind, folder it begins in, command or sentence, and place."""
+        package = LOCAL / "variant" / f"{name}.msi"
+        package.parent.mkdir(exist_ok=True)
+        shutil.copyfile(FOLDER / f"{name}.msi", package)
+        for step, kind, source, target, place in steps:
+            in_database(package, f"INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES ('{step}', {kind}, '{source}', '{target}')",
+                        f"INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES ('{step}', 'NOT REMOVE', {place})")
+        return package
+
+    def assert_whole(self, name, folder=USUAL):
+        there, wanted = content(folder), content(FOLDER / name)
+        self.assertEqual(sorted(there), sorted(build.NAMES))
+        self.assertEqual([file for file in wanted if there[file] != wanted[file]], [], f"these are not of {name}")
+        self.assertEqual(listed(), [BUILDS.get(name) or build.release.version(FOLDER)])
+        self.assertEqual(leads_to(), folder / "simpleharness.exe")
+        self.assertEqual([each for each in for_next_start() if each.lower().endswith((".exe", ".png", ".txt", "license"))], [])
+
+    def assert_gone(self, folder=USUAL):
+        self.assertFalse(folder.exists(), content(folder).keys())
+        self.assertEqual(listed(), [])
+        self.assertFalse(MENU.exists())
+
+    def opened(self, wait):
+        for _ in range(wait * 10):
+            if (KEPT / "opened").exists():
+                time.sleep(0.5)
+                said = (KEPT / "opened").read_text(encoding="utf-8")
+                (KEPT / "opened").unlink()
+                return said
+            time.sleep(0.1)
+        return None
+
+    def work(self, folder, program):
+        for name in ("stop", "works", "ended by itself"):
+            (KEPT / name).unlink(missing_ok=True)
+        running = subprocess.Popen([folder / program, "work"])
+        self.until_it_works()
+        return running
+
+    def until_it_works(self):
+        for _ in range(100):
+            if (KEPT / "works").exists():
+                return
+            time.sleep(0.1)
+        self.fail("the program did not start")
+
+    def let_it_end(self, running=None):
+        """It says so only when it has ended by itself."""
+        self.assertFalse((KEPT / "ended by itself").exists())
+        (KEPT / "stop").touch()
+        for _ in range(100):
+            if (KEPT / "ended by itself").exists():
+                if running:
+                    running.wait(10)
+                time.sleep(0.5)
+                return
+            time.sleep(0.1)
+        self.fail("somebody else has ended the program")
+
+
+class StandIns(Package):
+    def test_first_install_and_removal_leave_what_is_the_persons(self):
+        self.assertFalse(ctypes.windll.shell32.IsUserAnAdmin())
+        OURS.mkdir()
+        (OURS / "chats.db").write_bytes(b"chats")
+        build.run("cmdkey", "/generic:simpleharness/installer-test", "/user:somebody", "/pass:made-up")
+        self.addCleanup(subprocess.run, ["cmdkey", "/delete:simpleharness/installer-test"], capture_output=True)
+        for ui in ("/quiet", "/passive"):
+            with self.subTest(ui=ui):
+                self.install("old", ui=ui)
+                self.assert_whole("old")
+                self.assertIsNone(self.opened(3))
+                self.remove("old", ui=ui)
+                self.assert_gone()
+                self.assertEqual(content(OURS), {"chats.db": b"chats"})
+                self.assertIn("installer-test", build.run("cmdkey", "/list"))
+
+    def test_update_stays_in_its_folder_and_opens(self):
+        for ui in ("/quiet", "/passive"):
+            folder = LOCAL / f"Größe der Äpfel {ui[1:]}" / "simpleharness"
+            with self.subTest(ui=ui):
+                self.install("old", folder, ui)
+                self.assert_whole("old", folder)
+                self.install("new", ui=ui)
+                self.assert_whole("new", folder)
+                self.assertFalse(USUAL.exists())
+                self.assertEqual(self.opened(20), f"new simpleharness.exe in {folder}\\")
+                self.remove("new", ui)
+                self.assert_gone(folder)
+
+    def test_update_in_the_usual_folder(self):
+        self.install("old")
+        self.install("new")
+        self.assert_whole("new")
+        self.assertIsNotNone(self.opened(20))
+
+    def test_same_package_again_mends_what_is_there(self):
+        self.install("new")
+        (USUAL / "simpleharness-pdf.exe").unlink()
+        shutil.copyfile(FOLDER / "old/simpleharness-hands.exe", USUAL / "simpleharness-hands.exe")
+        self.install("new")
+        self.assert_whole("new")
+
+    def test_other_build_of_the_same_version_takes_the_place_of_all(self):
+        self.install("new")
+        self.install("again")
+        self.assert_whole("again")
+
+    def test_files_that_nobody_has_installed_are_replaced(self):
+        shutil.copytree(FOLDER / "again", USUAL)
+        self.install("old")
+        self.assert_whole("old")
+
+    def test_older_version_is_refused(self):
+        self.install("new")
+        self.install("old", wants=FAILED)
+        self.assertIn("A newer version of simpleharness is already installed, so 1.0.0 was not installed.", self.log)
+        self.assert_whole("new")
+
+    def test_other_folder_is_refused_and_the_same_one_is_not(self):
+        folder = LOCAL / "Größe" / "simpleharness"
+        self.install("old", folder)
+        self.install("new", LOCAL / "other", wants=FAILED)
+        self.assertIn(f"simpleharness is already installed in {folder}\\", self.log)
+        self.assertFalse((LOCAL / "other").exists())
+        self.assert_whole("old", folder)
+        self.install("new", str(folder).upper())
+        self.assert_whole("new", folder)
+
+    def test_nothing_changes_while_a_program_runs(self):
+        folder = LOCAL / "Größe" / "simpleharness"
+        self.install("old", folder)
+        for program in PROGRAMS:
+            running = self.work(folder, program)
+            for what, order in (("update", lambda: self.install("new", wants=FAILED)), ("again", lambda: self.install("old", ui="/passive", wants=FAILED)),
+                                ("remove", lambda: self.remove("old", wants=FAILED))):
+                with self.subTest(program=program, what=what):
+                    order()
+                    self.assertIn(f"simpleharness is still running, or one of its files is in use: {program}.", self.log)
+                    self.assert_whole("old", folder)
+                    self.assertIsNone(running.poll())
+            self.let_it_end(running)
+        self.install("new")
+        self.assert_whole("new", folder)
+
+    def test_program_that_starts_after_the_look_keeps_the_old_version_whole(self):
+        self.install("old")
+        for program in PROGRAMS:
+            with self.subTest(program=program):
+                for name in ("stop", "works", "ended by itself"):
+                    (KEPT / name).unlink(missing_ok=True)
+                late = self.variant("new", ("StartsLate", PROGRAM_IN_FOLDER | NO_WAIT, "INSTALLFOLDER", f'"[INSTALLFOLDER]{program}" work', 1410),
+                                    ("Waits", PROGRAM_IN_FOLDER, "INSTALLFOLDER", "cmd.exe /c ping -n 4 127.0.0.1", 1411))
+                self.install(late, wants=FAILED)
+                self.until_it_works()
+                self.assertIn("so everything was put back as it was", self.log)
+                self.assert_whole("old")
+                self.let_it_end()
+                self.assert_whole("old")
+        self.assertIsNone(self.opened(3))
+        self.install("new")
+        self.assert_whole("new")
+
+    def test_failure_at_any_moment_keeps_the_old_version_whole(self):
+        steps = {
+            "among the files": ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 4001),
+            "when all is written": ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 6399),
+            "when the old one is removed": ("Fails", ERROR, "", "made to fail", 6599),
+        }
+        for when, step in steps.items():
+            with self.subTest(when=when):
+                self.install(self.variant("old", step), wants=FAILED)
+                self.assert_gone()
+                self.install("old")
+                self.install(self.variant("new", step), wants=FAILED)
+                self.assert_whole("old")
+                self.assertIsNone(self.opened(3))
+                self.install("new")
+                self.assert_whole("new")
+                self.remove("new")
+                self.assert_gone()
+
+    def test_full_disk_keeps_the_old_version_whole(self):
+        disk = Path(os.environ["SMALL_DISK"])
+        folder, full = disk / "Größe" / "simpleharness", disk / "full"
+        self.addCleanup(full.unlink, missing_ok=True)
+        fills = f'"{sys.executable}" "{build.HERE / "fill.py"}" "{full}"'
+        while_it_writes = ("Fills", PROGRAM_IN_FOLDER | IN_SCRIPT, "TARGETDIR", fills, 3999)
+
+        self.install(self.variant("old", while_it_writes), folder, wants=FAILED)
+        self.assertTrue(full.exists())
+        full.unlink()
+        self.assert_gone(folder)
+
+        self.install("old", folder)
+        self.install(self.variant("new", while_it_writes), wants=FAILED)
+        self.assertTrue(full.exists())
+        self.assert_whole("old", folder)
+        self.install("new", wants=FAILED)
+        self.assert_whole("old", folder)
+        full.unlink()
+        self.install("new")
+        self.assert_whole("new", folder)
+
+
+class Real(Package):
+    def test_real_package_installs_and_is_removed(self):
+        self.install("real")
+        self.assert_whole("real")
+        self.remove("real")
+        self.assert_gone()
+
+
+def run(folder):
+    if os.environ.get("GITHUB_ACTIONS") != "true" or ctypes.windll.shell32.IsUserAnAdmin():
+        sys.exit("installer: this installs and removes simpleharness, so it runs only on GitHub, and as no administrator")
+    global FOLDER
+    FOLDER = folder
+    cases = unittest.defaultTestLoader.loadTestsFromTestCase(Real if (folder / "real.msi").exists() else StandIns)
+    result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)
+    # The log of a run on GitHub needs a sign-in, and these lines do not.
+    for case, text in [*result.failures, *result.errors]:
+        text = text.strip()[-3000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title={str(case).split(' ')[0]}::{text}")
+    print(f"::notice title=installer::{result.testsRun} tests, {len(result.failures)} failures, {len(result.errors)} errors, {len(result.skipped)} skipped")
+    sys.exit(not result.wasSuccessful())
+
+
+if __name__ == "__main__":
+    ways = {"make": make, "real": real, "run": run}
+    if len(sys.argv) != 3 or sys.argv[1] not in ways:
+        sys.exit(__doc__)
+    ways[sys.argv[1]](Path(sys.argv[2]).resolve())

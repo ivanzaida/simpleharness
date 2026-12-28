@@ -1,0 +1,74 @@
+name: Installer
+
+on:
+  push:
+    branches: [agent/implementer-claude/sh-59]
+  pull_request:
+    branches: [master]
+    paths:
+      - installer/**
+      - .github/workflows/installer.yml
+      - scripts/release.py
+      - scripts/install.ps1
+  workflow_dispatch:
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  stand-ins:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 5.0.2
+      - name: Build two versions of stand-ins
+        run: python installer/test_package.py make "$env:RUNNER_TEMP\stand-ins"
+      - name: Make a small disk
+        run: |
+          $disk = "$env:RUNNER_TEMP\small.vhdx"
+          "create vdisk file=`"$disk`" maximum=96 type=expandable", "select vdisk file=`"$disk`"", 'attach vdisk', 'create partition primary',
+            'format fs=ntfs quick', 'assign letter=S' | Set-Content -Encoding ascii "$env:RUNNER_TEMP\disk.txt"
+          diskpart /s "$env:RUNNER_TEMP\disk.txt"
+          if (-not (Test-Path S:\)) { throw 'There is no small disk.' }
+          'SMALL_DISK=S:\' >> $env:GITHUB_ENV
+      - name: Install, update, fail and remove
+        run: installer/as_somebody.ps1 "$env:RUNNER_TEMP\stand-ins"
+
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: '1'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install WiX
+        run: dotnet tool install --global wix --version 5.0.2
+      - name: Build the release
+        run: python scripts/dev.py release
+      - name: Build the installer
+        run: python installer/build.py
+      - name: Install and remove the real one
+        run: |
+          python installer/test_package.py real "$env:RUNNER_TEMP\real"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          installer/as_somebody.ps1 "$env:RUNNER_TEMP\real"
