@@ -1844,31 +1844,12 @@ async fn script_agent_needs_the_secret_in_this_chat_even_after_the_manifest_was_
 #[tokio::test]
 async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_program() {
   let office = Office::new(&[]).await;
-  let is_step = |what: &What| {
-    matches!(
-      what,
-      What::OfScript {
-        what: ScriptNews::Step(_),
-        ..
-      }
-    )
-  };
-  let is_start = |what: &What| {
-    matches!(
-      what,
-      What::OfScript {
-        what: ScriptNews::Starts,
-        ..
-      }
-    )
-  };
   let program = "await project.run('ping', ['-n', '60', '127.0.0.1']);";
-  let until: [(&str, &str, Option<&dyn Fn(&What) -> bool>); 3] = [
+  for (uses, body, wanted) in [
     ("", "while (true) {}", None),
-    ("", "while (true) {}", Some(&is_start)),
-    ("project: { run: ['ping'] }", program, Some(&is_step)),
-  ];
-  for (uses, body, until) in until {
+    ("", "while (true) {}", Some("starts")),
+    ("project: { run: ['ping'] }", program, Some("called")),
+  ] {
     write(&office, "boats", &for_agent(uses, body));
     let room = office.room(Mode::Write).await;
     let mut screen = Screen::of(&room);
@@ -1880,10 +1861,17 @@ async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_p
       }),
     )
     .await;
-    match until {
-      Some(until) => {
+    match wanted {
+      Some(wanted) => {
         allows(&room, &mut screen, Allows::Once).await;
-        screen.until(until).await;
+        let has_come = |what: &What| match what {
+          What::OfScript { what, .. } => match wanted {
+            "starts" => matches!(what, ScriptNews::Starts),
+            _ => matches!(what, ScriptNews::Step(_)),
+          },
+          _ => false,
+        };
+        screen.until(has_come).await;
       }
       None => drop(asks_to_run(&mut screen).await),
     }
@@ -1896,7 +1884,7 @@ async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_p
     );
     assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped, "{body}");
     in_time(room.chat().all_saved()).await;
-    super::until(|| !room.works()).await;
+    until(|| !room.works()).await;
   }
 }
 

@@ -47,13 +47,13 @@ use crate::scripts::trust::{Allowed, MOST_BYTES_KEPT, Owner};
 use crate::scripts::uses::{OfChat, Uses};
 use crate::settings::secrets::is_same_name;
 use crate::skills::apart;
+use crate::tools::Image;
 use crate::tools::commands::{RunProgram, shown_line};
 use crate::tools::list_files::ListFiles;
 use crate::tools::search::Search;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, picture, tool::Answer as Output};
-use crate::tools::Image;
 use crate::tools::{Door, EditFile, ReadFile, WhyNot};
 
 const MOST_AT_ONCE: usize = 8;

@@ -1107,10 +1107,7 @@ impl State {
   }
 
   pub fn is_asking(&self, helper: u32) -> bool {
-    self
-      .questions
-      .values()
-      .any(|question| question.helper == Some(helper))
+    self.questions.values().any(|question| question.helper == Some(helper))
   }
 
   pub fn is_answering(&self) -> bool {
