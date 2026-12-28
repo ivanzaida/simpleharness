@@ -634,6 +634,8 @@ What the screens share:
     folds them for the rest of the turn.
   - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it,
     which looks as it did while it came. After Stop it says "stopped" too. Without words nothing stays behind.
+  - What Claude Code writes to you between two steps is no thought, though it comes as one: it stands in the chat as text. Claude Code
+    marks it with `"thinking_display":"updates"`.
   - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
