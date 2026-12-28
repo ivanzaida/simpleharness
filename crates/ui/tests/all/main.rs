@@ -46,6 +46,7 @@ mod sidebar;
 mod symbols;
 mod time_list;
 mod title_bar;
+mod to_the_end;
 mod under_box;
 mod under_message;
 mod usage;

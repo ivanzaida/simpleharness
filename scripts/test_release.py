@@ -12,11 +12,24 @@ import release
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def program(subsystem=release.WINDOWED, holds=b""):
-    head = bytearray(0x200)
+def program(subsystem=release.WINDOWED, holds=b"", at_start=(), delayed=()):
+    head = bytearray(0x400)
     struct.pack_into("<I", head, 0x3C, 0x80)
+    struct.pack_into("<HH", head, 0x80 + 6, 1, 0)
+    struct.pack_into("<H", head, 0x80 + 20, 240)
     struct.pack_into("<H", head, 0x80 + 24 + 68, subsystem)
-    return bytes(head) + holds
+    struct.pack_into("<4I", head, 0x80 + 24 + 240 + 8, 0x1000, 0x5000, 0x1000, len(head))
+    section = bytearray(0x1000)
+    names = 0x800
+    # As Windows lays them out, and not taken from `release`: a wrong number there has to fail here.
+    for directory, table, descriptor, needed in ((0x80 + 144, 0x100, "<12xI4x", at_start), (0x80 + 240, 0x400, "<4xI24x", delayed)):
+        if needed:
+            struct.pack_into("<I", head, directory, 0x5000 + table)
+        for each, dll in enumerate(needed):
+            struct.pack_into(descriptor, section, table + struct.calcsize(descriptor) * each, 0x5000 + names)
+            section[names:names + len(dll)] = dll.encode()
+            names += len(dll) + 1
+    return bytes(head + section) + holds
 
 
 @unittest.skipUnless(sys.platform == "win32", "a release for a Mac is an app of its own")
@@ -37,6 +50,14 @@ class Release(unittest.TestCase):
         for shown in (str(ROOT).upper(), str(ROOT).replace("\\", "/")):
             with self.subTest(shown=shown):
                 self.assertEqual(release.faults(program(holds=shown.encode()), ROOT), [f"it names {ROOT}"])
+
+    def test_dll_of_the_c_runtime_is_a_fault_also_when_it_is_needed_only_later(self):
+        usual = ("KERNEL32.dll", "api-ms-win-core-synch-l1-2-0.dll")
+        self.assertEqual(release.faults(program(at_start=usual, delayed=("dxgi.dll",)), ROOT), [])
+        for name in ("VCRUNTIME140.dll", "vcruntime140_1.dll", "MSVCP140.dll", "ucrtbase.dll", "api-ms-win-crt-heap-l1-1-0.dll"):
+            with self.subTest(name=name):
+                self.assertEqual(release.faults(program(at_start=(*usual, name)), ROOT), [f"it needs {name}"])
+                self.assertEqual(release.faults(program(at_start=usual, delayed=("dxgi.dll", name)), ROOT), [f"it needs {name}"])
 
     def test_wrong_properties_and_faults_end_the_build(self):
         shown = [{"FileDescription": text, "ProductName": "simpleharness", "FileVersion": release.version(ROOT), "ProductVersion": release.version(ROOT)}

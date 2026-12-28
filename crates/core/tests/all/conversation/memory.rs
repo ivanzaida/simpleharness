@@ -1,6 +1,7 @@
 use std::iter;
 
 use simpleharness_core::agent::Fullness;
+use simpleharness_core::commands::{Commands, SoFar};
 use simpleharness_core::conversation::{Around, Cover, ToPlan};
 use simpleharness_core::event::{SumsUp, Usage};
 use simpleharness_core::times::Rule;
@@ -274,6 +275,44 @@ async fn memory_leaves_a_turn_that_is_tried_again_what_its_command_has_told_it()
   let told = agent.prompts().pop().unwrap();
   assert!(
     told.contains(TOLD_AGAIN) && told.ends_with("</message>\n\nGo on where you stopped."),
+    "{told}"
+  );
+}
+
+struct LongSkill;
+
+impl Commands for LongSkill {
+  fn told(&self, _: &Command, message: &str, _: &SoFar) -> Result<String, Told> {
+    let filled = "Read all of it.\n".repeat(3_000);
+    Ok(format!("{message}\n\n{filled}Never on a Friday.\n{filled}"))
+  }
+}
+
+#[tokio::test]
+async fn memory_leaves_a_turn_all_of_a_long_skill_after_two_refusals() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let refuses = || fails(vec![], AgentError::Failed(Told::said("no")));
+  let agent = Script::new([refuses(), writes(WRITTEN), refuses(), refuses(), answers("Done.")]);
+  let answerer = || Answerer {
+    commands: Arc::new(LongSkill),
+    ..by("Codex", &agent)
+  };
+  let chat = window.chat.clone();
+  chat.say(release(), answerer()).await.unwrap();
+  window.see().await;
+  chat.compact(String::new(), answerer()).await.unwrap();
+  up_to(&mut window.watch, is_over).await;
+  for _ in 0..3 {
+    chat.try_again(answerer()).await.unwrap();
+    window.see().await;
+  }
+  let turns = agent.turns();
+  let pictures: Vec<_> = turns[2..].iter().map(|turn| turn.images.len()).collect();
+  assert_eq!(pictures, [1, 1, 0], "the last one is told what was refused twice");
+  let told = &turns[4].prompt;
+  assert!(
+    told.contains("Never on a Friday.") && !told.contains("characters are left out"),
     "{told}"
   );
 }

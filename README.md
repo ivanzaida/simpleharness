@@ -58,6 +58,27 @@ It builds `simpleharness.app`, signs it and puts it into `/Applications`. Name a
 To update, finish your work, close the app and stop the runner before running the same script from updated source.
 The script leaves your chats, keys and settings in place.
 
+## The installer
+
+On Windows 11 x64 `simpleharness-<version>-x64.msi` installs the app for you alone and never asks for an administrator. There is none to
+download yet. To build one, install the .NET SDK and WiX with `dotnet tool install --global wix --version 5.0.2`, then run
+
+```powershell
+python scripts/dev.py release
+python installer/build.py
+```
+
+It lies in `target\installer`. Open it, or run `msiexec /i <file> /quiet`, or `/passive` to see its progress. The app goes into
+`%LOCALAPPDATA%\Programs\simpleharness`. For another folder add `INSTALLFOLDER="D:\apps\simpleharness"` the first time; updates stay there.
+Install a newer version the same way, and it opens when it is there. While simpleharness or one of its programs runs, the installer
+changes nothing and says so. An older version is refused: remove the newer one first.
+
+Remove **simpleharness** under Installed apps in the settings of Windows. That leaves what is yours, and a new install finds it again:
+
+- **Chats and settings** lie in `%LOCALAPPDATA%\simpleharness`. To take them away too, delete this folder.
+- **Keys and tokens** are in Windows Credential Manager, under Windows Credentials. Their names begin with `simpleharness/`: open each
+  and choose Remove.
+
 ## Give commands a token
 
 A command such as `gh release create` needs a token that no agent should read. Add it under **Secrets** in the settings of the project, or

@@ -1,4 +1,5 @@
 mod acts;
+mod end;
 mod goes_on;
 mod lines;
 pub mod reading;
@@ -26,11 +27,12 @@ use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::lines::Lines;
+use self::reading::Reading;
 pub use self::row::{OnPress, leads_there, stands};
 pub use self::under::BETWEEN_BLOCKS;
 use crate::desk::Desk;
 use crate::known::{OpenChat, Opening};
-use crate::story::{Helper, Line, last_turn_is_over};
+use crate::story::{Helper, Key, Line, last_turn_is_over};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 
@@ -77,6 +79,11 @@ impl TranscriptProps {
   }
 }
 
+pub fn reading_of(of: &TranscriptProps) -> Reading {
+  let whose = of.helper.map_or(Key::Entry(0), |helper| Key::Several(helper.into()));
+  of.chat.own::<Reading>(whose).get_untracked()
+}
+
 pub struct Transcript;
 
 impl Component for Transcript {
@@ -91,7 +98,7 @@ impl Component for Transcript {
     let (chat, helper) = (of.chat.identity, of.helper);
     let shown = match of.chat.opening.get() {
       Opening::There => ctx.mount_keyed::<Lines>(&format!("{chat} {helper:?}"), of),
-      Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), ()),
+      Opening::Reading => ctx.mount_keyed::<Waits>(&format!("{chat} waits"), of),
       Opening::Lost { why } => {
         let why = Words::of(ctx).told(&why);
         stands(helper, Space::Xl.px(), notice::failed(ctx, &why, [])).into()
@@ -107,7 +114,7 @@ struct Waits {
 }
 
 impl Component for Waits {
-  type Props = ();
+  type Props = TranscriptProps;
 
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
@@ -126,8 +133,10 @@ impl Component for Waits {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let covered = reading_of(ctx.props::<TranscriptProps>()).covered_below().clone();
     let middle = Column::new()
       .size(ALL, ALL)
+      .padding_bottom(covered.get())
       .align_items(Alignment::Center)
       .justify(Justify::Center);
     if !self.is_long.get() {
