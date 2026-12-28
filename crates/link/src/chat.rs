@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
 use crate::commands::{Command, Whose};
+use crate::goal::{Checked, Goal};
 use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
@@ -244,6 +245,8 @@ pub enum Next {
     untold: Vec<Untold>,
     #[serde(default)]
     planned: Vec<Planned>,
+    #[serde(default)]
+    goal: Option<Box<Goal>>,
   },
 }
 
@@ -324,9 +327,9 @@ pub enum What {
     keep: String,
   },
   Compacted(Compacted),
-  /// The person has started a command in JavaScript with these words, which begin with `/` and its name. The number of this
-  /// entry is that of the run. It is no turn: an agent can work meanwhile, but no other run.
   Runs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    called: Option<crate::scripts::Called>,
     name: String,
     whose: Whose,
     file: String,
@@ -336,6 +339,7 @@ pub enum What {
     run: u64,
     what: ScriptNews,
   },
+  Checked(Checked),
   /// All before it is a copy from another chat, which can have another title since then, or be gone.
   GoesOnFrom {
     chat: ChatId,

@@ -745,6 +745,14 @@ impl Agent for ChatApi {
       Ok(list.map_or(Vec::new(), |list| self.maker.models(&list, self.sees)))
     })
   }
+
+  fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
+    Box::pin(async {
+      let small = self.maker.default_model()?;
+      let models = self.models().await.unwrap_or_default();
+      models.into_iter().find(|model| model.id == small)
+    })
+  }
 }
 
 fn add_up(used: &mut Option<Usage>, new: Option<&Usage>, context_window: Option<u64>) {

@@ -19,7 +19,10 @@ use crate::secrets::{Named, Secrets};
 use crate::tasks::wake::Wake;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
+mod check;
 pub mod shell;
+
+pub use check::RunCheck;
 
 use shell::{ABOUT, COMPUTER, LONGEST_COMMAND, MISSING, SYSTEM, Shell, Shells, where_nobody_answers};
 
@@ -192,6 +195,7 @@ impl Tool for RunCommand {
       folder,
       description: run.description,
       background,
+      ends_what_it_leaves: false,
     };
     let need = Need::Command {
       command: run.command,
@@ -307,6 +311,7 @@ impl Tool for RunProgram {
       folder: plain(&place.full),
       description: None,
       background,
+      ends_what_it_leaves: false,
     };
     let wanted = self.secrets.find(&secrets)?;
     let needs = [need].into_iter().chain(wanted.iter().cloned().map(Need::Secret));
@@ -860,6 +865,7 @@ mod tests {
       folder: String::new(),
       description: None,
       background: true,
+      ends_what_it_leaves: false,
     };
     let id = tasks.start(launch, order).unwrap().task.id;
     let input = |text: &str, close| {

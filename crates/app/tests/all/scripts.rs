@@ -5,7 +5,7 @@ use simpleharness_link::approval::{FileChange, Mode, Part};
 use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Ask, Reply as Answer};
-use simpleharness_link::question::ChoiceOption;
+use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::*;
 
 use crate::support::conversation::who;
@@ -35,7 +35,11 @@ fn script() -> Script {
   }
 }
 fn ask(screen: &mut Screen, question: Question) -> u64 {
-  let mut by = who("/tidy");
+  let mut by = who(if matches!(&question, Question::OfScript(_)) {
+    "Codex"
+  } else {
+    "/tidy"
+  });
   by.script = Some(script());
   let changed = matches!(&question, Question::ToRun(run) if run.since.is_some());
   let n = screen.stage.chat(CSV, |chat| chat.asks(by, question));
@@ -229,6 +233,7 @@ fn script_approval_during_compaction_allows_queueing_and_keeps_ctrl_enter() {
 
 fn check_queueing_with_script_approval(mut chat: crate::support::conversation::Conversation) {
   let run = chat.add(What::Runs {
+    called: None,
     name: "tidy".into(),
     whose: Whose::Project,
     file: "tidy.js".into(),
@@ -368,6 +373,7 @@ fn script_questions_have_a_source_and_return_the_right_kind_of_answer() {
     }),
   );
   assert!(screen.text("question").contains("/tidy"));
+  assert!(screen.text("question").contains("via Codex"));
   assert!(!screen.is_there("question-words"));
   screen.click("question-choice-1");
   screen.key("Ctrl+Enter");
@@ -406,10 +412,38 @@ fn script_questions_have_a_source_and_return_the_right_kind_of_answer() {
 }
 
 #[test]
+fn script_called_by_an_agent_has_the_message_box_say_who_waits() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let by = Who {
+    script: Some(script()),
+    ..who("Codex")
+  };
+  let words = Question::OfScript(ScriptAsks::Words {
+    question: "Who?".into(),
+    placeholder: String::new(),
+  });
+  for (question, answer) in [
+    (Question::ToRun(request(None)), Reply::ToRun(Allows::Once)),
+    (words, Reply::Dropped),
+  ] {
+    let number = stage.chat(CSV, |chat| chat.asks(by.clone(), question));
+    screen.until("the box says who", |screen| {
+      let box_says = screen.text("message");
+      box_says.contains("/tidy") && box_says.contains("via Codex waits for your answer")
+    });
+    stage.chat(CSV, |chat| chat.answered(number, answer));
+    screen.settle();
+  }
+}
+
+#[test]
 fn script_lines_notices_and_messages_are_attributed() {
   let stage = stage();
   stage.chat(CSV, |chat| {
     let run = chat.add(What::Runs {
+      called: None,
       name: "tidy".into(),
       whose: Whose::Project,
       file: "tidy.js".into(),
@@ -791,6 +825,7 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
       gone: vec![],
     }));
     run.wants = programs;
+    run.wants.push(Want::Agents);
     run.wants.push(Want::TellAgent);
     run.wants.push(Want::Change(Files {
       patterns: vec![Pattern {
@@ -803,7 +838,10 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
     let number = ask(&mut screen, Question::ToRun(run));
     let warning = screen.text("approval-warning");
     assert!(
-      warning.contains("New, run") && warning.contains("Autopilot") && warning.contains("trusted folders"),
+      warning.contains("Agents can call this command.")
+        && warning.contains("New, run")
+        && warning.contains("Autopilot")
+        && warning.contains("trusted folders"),
       "{warning}"
     );
     let before = screen.bounds("approval-warning");

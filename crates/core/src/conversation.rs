@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::Agent;
+use crate::clock::{Clock, SystemClock};
 use crate::commands::Commands;
 use crate::question::Questions;
 use crate::store::{Store, StoreError};
@@ -38,6 +39,7 @@ mod changes;
 mod compacting;
 mod copy;
 mod database;
+mod goal;
 mod helpers;
 mod history;
 mod keeper;
@@ -60,6 +62,9 @@ pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
+pub use goal::Due;
+pub(crate) use goal::TABLES as GOALS;
+pub(crate) use goal::why_of;
 pub(crate) use helpers::{Again, MailOfHelpers, Retold};
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
@@ -112,6 +117,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   Later(Wrong),
   #[error("{}", self.told())]
+  NoGoal,
+  #[error("{}", self.told())]
   Alone,
   #[error("{}", self.told())]
   NothingToCompact,
@@ -145,6 +152,7 @@ impl ChatError {
       Self::NotPlanned => told!("later.gone"),
       Self::PlanHeld => told!("later.held"),
       Self::Later(wrong) => wrong.told(),
+      Self::NoGoal => told!("goal.none"),
       Self::Alone => told!("chat.alone", count = alone::MOST),
       Self::NothingToCompact => told!("compact.nothing"),
       Self::CompactedAlready(agent) => told!("compact.already", agent),
@@ -196,10 +204,15 @@ pub struct Chats {
 impl Chats {
   /// Also ends what the last runner has left open, which can take a few seconds.
   pub async fn open(store: Arc<Store>) -> Result<Self, ChatError> {
+    Self::open_with(store, Arc::new(SystemClock::default())).await
+  }
+
+  /// The times of the entries come from the system all the same.
+  pub async fn open_with(store: Arc<Store>, clock: Arc<dyn Clock>) -> Result<Self, ChatError> {
     let settled = notes::settle(&store, &SETTLING).await?;
     let now = since_1970();
     let base = store.write(move |change| database::start(change, now, settled)).await?;
-    let list = List::new(store.clone());
+    let list = List::new(store.clone(), clock);
     list.timetable.is(store.read(later::timetable).await?);
     Ok(Self {
       list: Arc::new(list),
@@ -324,6 +337,11 @@ impl Chats {
 
   pub fn timetable(&self) -> latest::Receiver<BTreeMap<ChatId, Upcoming>> {
     self.list.timetable.follow()
+  }
+
+  pub fn break_off_goals(&self) {
+    let chats: Vec<_> = self.chats().values().cloned().collect();
+    chats.iter().for_each(|chat| chat.goal_is_broken_off());
   }
 
   pub fn working(&self) -> Vec<Arc<Chat>> {

@@ -20,6 +20,7 @@ use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
 use super::refusal::{fault, of_settings, refused};
+use super::scripts::tool::Catalog;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
@@ -40,7 +41,7 @@ use crate::tools::ask_user::AskUser;
 use crate::tools::browser::{Pane, UseBrowser};
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
-use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
+use crate::tools::commands::{ListTasks, RunCheck, RunCommand, SendToTask, StopTask, TaskOutput};
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
@@ -51,7 +52,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
-use crate::tools::{Desk, EditFile, ReadFile, Setup};
+use crate::tools::{Desk, Door, EditFile, ReadFile, Setup};
 use crate::work::pages::Pages;
 use crate::worktrees::git::GitError;
 use crate::worktrees::table::Row;
@@ -108,6 +109,7 @@ pub struct Kit {
   questions: Questions,
   pub browser: Arc<UseBrowser>,
   skill: Arc<Skill>,
+  pub(super) scripts: Arc<Catalog>,
   roles: RwLock<Roles>,
   tools: Arc<dyn Shelf>,
   /// The same ones for a helper with a folder of its own: what they keep is kept for the chat.
@@ -175,6 +177,7 @@ impl Kit {
         questions,
         browser,
         skill,
+        scripts: Arc::default(),
         roles: RwLock::default(),
         tools: Arc::new(tools),
         more_tools,
@@ -183,6 +186,11 @@ impl Kit {
       }))
     })
     .await
+  }
+
+  pub fn check(&self) -> Door {
+    let check: Arc<dyn Tool> = Arc::new(RunCheck::new(self.tasks.clone(), self.shells.clone()));
+    Door::new(self.desk.clone(), vec![Arc::new(vec![check])])
   }
 
   pub fn settings(&self) -> Arc<Settings> {
@@ -222,13 +230,19 @@ impl Kit {
   }
 
   pub fn shelves(&self, not_for_helpers: Arc<dyn Shelf>) -> Vec<Arc<dyn Shelf>> {
-    with_finding(vec![self.tools.clone(), not_for_helpers, self.parts.servers.clone()])
+    with_finding(vec![
+      self.tools.clone(),
+      self.scripts.clone(),
+      not_for_helpers,
+      self.parts.servers.clone(),
+    ])
   }
 
-  fn shelves_of_helper(&self, tools: Arc<dyn Shelf>, rights: &Rights) -> Vec<Arc<dyn Shelf>> {
+  fn shelves_of_helper(&self, tools: Arc<dyn Shelf>, scripts: Arc<Catalog>, rights: &Rights) -> Vec<Arc<dyn Shelf>> {
     let allowed = |shelf: Arc<dyn Shelf>, rights: Rights| -> Arc<dyn Shelf> { Arc::new(Allowed { shelf, rights }) };
     let mut shelves = vec![
       allowed(tools, rights.clone()),
+      allowed(scripts, rights.clone()),
       allowed(self.parts.servers.clone(), rights.clone()),
     ];
     // They find and call only what is on the others, so the helper has them unless its role names them.
@@ -249,7 +263,10 @@ impl Kit {
     let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
     let home = self.parts.home.clone();
     let data = self.parts.data.clone();
+    let scripts = self.scripts.clone();
+    let commands = self.commands();
     let roles = blocking(move || {
+      scripts.offer(commands, desk.clone(), &Rights::default());
       let trusted = desk.workspace().trusted();
       let folder = folder.as_ref();
       skill.offer(skills::find(folder, &trusted, Some(&data), &own));
@@ -392,7 +409,11 @@ impl Staff for Kit {
 
   fn role(&self, name: &str) -> Result<RoleFile, String> {
     let roles = self.roles.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let shelves = with_finding(vec![self.tools.clone(), self.parts.servers.clone()]);
+    let shelves = with_finding(vec![
+      self.tools.clone(),
+      self.scripts.clone(),
+      self.parts.servers.clone(),
+    ]);
     let known = shelves.iter().flat_map(|shelf| shelf.tools());
     let known = known.flat_map(|tool| tool.names_in_roles());
     roles.read(name, &known.collect::<Vec<_>>())
@@ -440,7 +461,18 @@ impl Staff for Kit {
         }
         None => (self.tools.clone(), None),
       };
-      let shelves = self.shelves_of_helper(tools, &rights);
+      let scripts = Arc::new(self.scripts.beside());
+      let desk = own.as_ref().map_or(&self.desk, |(desk, _)| desk).clone();
+      let folder = desk.folder().to_string_lossy().into_owned();
+      let commands = commands(&self.parts, &folder, desk.workspace().trusted());
+      let for_helper = rights.clone();
+      let scripts = blocking(move || {
+        scripts.offer(commands, desk, &for_helper);
+        Ok(scripts)
+      })
+      .await
+      .map_err(told)?;
+      let shelves = self.shelves_of_helper(tools, scripts, &rights);
       let offered = shelves.iter().flat_map(|shelf| shelf.tools());
       let offered = offered.filter(|tool| !tool.on_demand());
       let names = offered.map(|tool| tool.definition().name).collect();

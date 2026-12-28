@@ -3,10 +3,12 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use rusqlite::Transaction;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome};
+use simpleharness_link::goal::Goal;
 use tokio::sync::watch;
 
 use super::later::Timetable;
 use super::{ChatError, database};
+use crate::clock::Clock;
 use crate::store::{Store, StoreError};
 use crate::times::millis;
 
@@ -17,6 +19,7 @@ pub enum Happened {
     account: String,
   },
   Entry(Arc<Entry>),
+  Goal(Option<Box<Goal>>),
   /// Comes after the entries that have brought it about.
   Now(Now),
   Deleted,
@@ -27,6 +30,7 @@ pub type Listener = Box<dyn Fn(ChatId, Happened) + Send + Sync>;
 
 pub(super) struct List {
   pub store: Arc<Store>,
+  pub clock: Arc<dyn Clock>,
   listener: OnceLock<Listener>,
   marks: Mutex<HashMap<ChatId, Mark>>,
   /// It only grows while `marks` is held.
@@ -43,9 +47,10 @@ struct Mark {
 }
 
 impl List {
-  pub fn new(store: Arc<Store>) -> Self {
+  pub fn new(store: Arc<Store>, clock: Arc<dyn Clock>) -> Self {
     Self {
       store,
+      clock,
       listener: OnceLock::new(),
       marks: Mutex::default(),
       newest: watch::Sender::new(0),

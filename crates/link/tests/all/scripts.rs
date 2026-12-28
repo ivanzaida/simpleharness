@@ -252,6 +252,7 @@ fn script_that_runs_is_told_step_by_step() {
   let ends = ends.into_iter().chain(kinds.into_iter().map(failed));
   news.extend(ends.map(ScriptNews::Ended));
   arrives(&entry(What::Runs {
+    called: None,
     name: "changelog".into(),
     whose: Whose::Project,
     file: FILE.into(),

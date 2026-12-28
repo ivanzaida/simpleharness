@@ -69,7 +69,8 @@ fn is_open(fold: Fold, step: &Step, nested: bool) -> bool {
   match fold {
     Fold::Open => true,
     Fold::Folded => false,
-    Fold::AsItBegins if nested || matches!(step.opens, Opens::Steps(_)) => false,
+    Fold::AsItBegins if matches!(&step.opens, Opens::Command { pictures, .. } if !pictures.is_empty()) => true,
+    Fold::AsItBegins if nested || step.is_check() || matches!(step.opens, Opens::Steps(_)) => false,
     Fold::AsItBegins => matches!(
       (step.state, &step.opens),
       (State::Failed { .. }, _) | (_, Opens::Pictures(_)) | (State::Running { .. }, Opens::Written(_))
@@ -282,7 +283,7 @@ fn below(
     }
     Opens::Pictures(pictures) => Some(small(chat, id, pictures, Whose::Tool)),
     Opens::Sent(of) => Some(sent(&format!("{id}-sent"), of.clone())),
-    Opens::Steps(lines) => {
+    Opens::Steps(lines) | Opens::Command { steps: lines, .. } => {
       let lines = lines.iter().map(|line| {
         let props = StepLineProps {
           chat: chat.clone(),
@@ -299,8 +300,18 @@ fn below(
         .overflow_visible()
         .spacing(Space::Sm)
         .with_children(lines);
+      let lines = match &step.opens {
+        Opens::Command { sent: of, pictures, .. } => {
+          let images = (!pictures.is_empty()).then(|| small(chat, id, pictures, Whose::Tool));
+          lines
+            .child(sent(&format!("{id}-sent"), of.clone()))
+            .with_children(images)
+        }
+        _ => lines,
+      };
       Some(lines.into())
     }
+    Opens::Reason(says) => Some(in_place_of_output(&format!("{id}-reason"), says)),
     Opens::Written(text) => {
       let file = File {
         id: format!("{id}-file").into(),

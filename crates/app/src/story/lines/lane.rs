@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, Compacted, Question, Reply, has_reply_text};
+use simpleharness_link::goal::Checked;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, take_back};
 
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
+use crate::story::steps::goal::checked;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
 use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
 
@@ -29,6 +31,7 @@ pub struct Lane {
   has_broken_off: bool,
   last_end: Option<usize>,
   last_compacts: Option<usize>,
+  was_checked: bool,
   touched: BTreeSet<usize>,
   before: HashMap<Key, Arc<Line>>,
   plan: Option<Arc<Line>>,
@@ -57,6 +60,7 @@ struct Planned {
 
 #[derive(Default)]
 struct Ahead {
+  scripts: Vec<crate::story::Run>,
   permits: HashMap<String, Permit>,
   asking: VecDeque<Asking>,
   changes: HashMap<String, Vec<usize>>,
@@ -130,6 +134,44 @@ impl Lane {
     self.push(number, What::Says(Key::Entry(number), Says::Script(Arc::new(run))))
   }
 
+  pub fn update_called(&mut self, id: &str, run: &crate::story::Run) {
+    let fits = |place: &usize| self.call(*place).is_some_and(|call| call.matches_run(run));
+    let place = self
+      .calls
+      .get(id)
+      .into_iter()
+      .flatten()
+      .copied()
+      .filter(fits)
+      .min_by_key(|place| self.items[*place].number.abs_diff(run.script.run))
+      .or_else(|| {
+        self
+          .items
+          .iter()
+          .enumerate()
+          .rev()
+          .filter(|(_, item)| item.turn == self.turns.len())
+          .map(|(place, _)| place)
+          .find(fits)
+      });
+    if let Some(place) = place {
+      let call = self.call_mut(place).expect("a matching command call");
+      if call.script.as_deref() != Some(run) {
+        call.script = Some(Arc::new(run.clone()));
+        self.touched.insert(place);
+      }
+    } else if let Some(old) = self
+      .ahead
+      .scripts
+      .iter_mut()
+      .find(|old| old.script.run == run.script.run)
+    {
+      *old = run.clone();
+    } else {
+      self.ahead.scripts.push(run.clone());
+    }
+  }
+
   pub fn update_script(&mut self, place: usize, run: &crate::story::Run) {
     if let What::Says(_, Says::Script(before)) = &self.items[place].what
       && before.as_ref() == run
@@ -142,6 +184,7 @@ impl Lane {
 
   pub fn said(&mut self, number: u64, says: Says) {
     self.cannot_be_tried();
+    self.was_checked = false;
     self.says(number, Key::Entry(number), says);
   }
 
@@ -243,6 +286,29 @@ impl Lane {
     self.says(number, Key::Entry(number), Says::Compacts(compacts));
   }
 
+  pub fn checked(&mut self, number: u64, checked_goal: &Checked) {
+    self.cannot_be_tried();
+    self.says(number, Key::Entry(number), Says::Step(checked(checked_goal)));
+    self.was_checked = true;
+  }
+
+  pub fn goes_on_after_check(&mut self) -> bool {
+    let was_checked = mem::take(&mut self.was_checked);
+    let now = self.turns.len();
+    let [.., before, turn] = &mut self.turns[..] else {
+      return false;
+    };
+    if !was_checked || before.by != turn.by || before.bylines.is_empty() {
+      return false;
+    }
+    turn.bylines = mem::take(&mut before.bylines);
+    for place in &turn.bylines {
+      self.items[*place].turn = now;
+      self.touched.insert(*place);
+    }
+    true
+  }
+
   pub fn compacted(&mut self, became: &Compacted) {
     if let Some(at) = self.last_compacts
       && let What::Says(_, Says::Compacts(compacts)) = &mut self.items[at].what
@@ -324,6 +390,11 @@ impl Lane {
     if let Some(asking) = asks.and_then(|at| self.ahead.asking.remove(at)) {
       self.asked.insert(asking.asked.number, place);
       call.asking = Some(asking);
+    }
+    if call.is("use_command")
+      && let Some(at) = self.ahead.scripts.iter().position(|run| call.matches_run(run))
+    {
+      call.script = Some(Arc::new(self.ahead.scripts.remove(at)));
     }
     if call.is("delegate") {
       call.handed = self.ahead.handed.remove(&called.id);

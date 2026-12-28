@@ -434,13 +434,16 @@ async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>) {
     && let Some(place) = place.upgrade()
   {
     let given_up = place.given_up().clone();
-    let _begins = place.door.read().await;
+    let begins = place.door.read().await;
     if still.while_it_lasts(|| chat.stands_still()) {
       continue;
     }
     if let Some(room) = place.room() {
       // Why one cannot go is told with it.
       let _ = room.go_on(&given_up).await;
+      // The check can take an hour, and nobody else is to wait at the door for so long.
+      drop(begins);
+      room.checks_goal(&given_up).await;
     }
   }
 }

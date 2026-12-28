@@ -41,8 +41,9 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `run_script` | runs a small script that calls the other tools, for many calls at once | later |
 | **Knowledge and time** | | |
 | `skill` | loads the instructions of a skill | 2 |
+| `use_command` | runs one of your [commands](scripts.md#when-an-agent-calls-a-command) that allows agents, found through `find_tools` | 4 |
 | `remember` | keeps a note on the project for later chats | later |
-| `goal` | sets a goal and goes on until it is reached | later |
+| `goal` | lets an agent set a goal for itself and go on until it is reached. You set one [with `/goal`](tools/later.md#a-goal), and that needs no tool | later |
 | `schedule` | sends a message to its chat later, once or again and again | 4 |
 | **Your MCP servers** | | |
 | `list_mcp_resources` | lists the documents your servers offer | 2 |
@@ -66,7 +67,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
 - **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
   KB of the answer. One that is stopped before it has begun, such as a call that still waits for your approval, is not in
   there, for it did nothing.
-  A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
+  A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it. A step of a command that an
+  agent has called is logged as one of that agent, with the command in `through_command`, as in `/image`.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
   to an agent of that chat, and so in the log.
@@ -103,8 +105,8 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Using the apps on your computer](tools/computer.md): `computer`, not built yet
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`, `helpers`
-- [Skills, and what every agent is told](tools/skills.md): `skill`
-- [Messages sent later](tools/later.md): `schedule`
+- [Skills, and what every agent is told](tools/skills.md): `skill`, `use_command`
+- [Messages sent later](tools/later.md): `schedule`, and what a goal of yours is
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
 - [Tools that are found when they are needed](tools/finding-tools.md): `find_tools`, `call_tool`
 - [Modes, approvals and trusted folders](tools/approval.md): which calls ask you

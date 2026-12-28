@@ -4,6 +4,7 @@ use serde_json::Value;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Entry, Picture, Reply, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::Checked;
 use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
@@ -53,7 +54,11 @@ pub enum News {
   Holds(u64),
   Fits(u64),
   Quiet,
-  Runs(simpleharness_link::scripts::Script, String),
+  Runs(
+    simpleharness_link::scripts::Script,
+    String,
+    Option<simpleharness_link::scripts::Called>,
+  ),
   OfScript(u64, Box<simpleharness_link::scripts::ScriptNews>),
   SentBy(simpleharness_link::scripts::Script, String),
   Silent(Unanswered),
@@ -64,6 +69,7 @@ pub enum News {
     keep: String,
   },
   Compacted(Compacted),
+  Checked(Arc<Checked>),
   Ended(Ended),
   Changed {
     call: String,
@@ -162,8 +168,15 @@ impl From<Entry> for Event {
       What::Ended(how) => (None, News::Ended(how)),
       What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
       What::Compacted(became) => (None, News::Compacted(became)),
+      What::Checked(checked) => (None, News::Checked(Arc::new(checked))),
       What::SentBy { script, text } => (None, News::SentBy(script, text)),
-      What::Runs { name, whose, text, .. } => (
+      What::Runs {
+        name,
+        whose,
+        text,
+        called,
+        ..
+      } => (
         None,
         News::Runs(
           simpleharness_link::scripts::Script {
@@ -172,6 +185,7 @@ impl From<Entry> for Event {
             whose,
           },
           text,
+          called,
         ),
       ),
       What::OfScript { run, what } => (None, News::OfScript(run, Box::new(what))),

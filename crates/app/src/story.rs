@@ -3,7 +3,7 @@ mod context;
 mod helpers;
 mod lines;
 mod plan;
-mod steps;
+pub(crate) mod steps;
 mod woken;
 pub mod words;
 
@@ -255,6 +255,9 @@ pub enum Outcome {
   TestsPassed(usize),
   TestsFailed(usize),
   Exit { code: i32 },
+  GoalHolds,
+  GoalHoldsNotYet,
+  JudgedBy { model: String, tokens: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -268,6 +271,11 @@ pub enum Opens {
   NotKept,
   Pictures(Arc<[Picture]>),
   Sent(Sent),
+  Command {
+    steps: Arc<[Arc<Line>]>,
+    sent: Sent,
+    pictures: Arc<[Picture]>,
+  },
   Used {
     script: Arc<str>,
     /// `None` while it is awaited.
@@ -277,6 +285,7 @@ pub enum Opens {
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),
   Written(Arc<str>),
+  Reason(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

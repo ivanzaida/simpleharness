@@ -604,14 +604,17 @@ impl Whole {
 
   fn note(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Element> {
     let (many, words) = (message.pictures.len(), Words::of(ctx));
+    let of_command = || {
+      let counted = self.naming.counted_in_render(&message.text)?;
+      counted.counts.note.filter(|_| counted.can_go)
+    };
     let (symbol, says) = match message.state {
-      _ if many == 0 => return None,
-      State::OnItsWay => (spinner(), words.t_count("message_box.preparing", many)),
-      _ if message.sees_no_pictures => (
-        symbol("image-off").size(IconSize::Sm),
+      State::OnItsWay if many > 0 => (Some(spinner()), words.t_count("message_box.preparing", many)),
+      _ if many > 0 && message.sees_no_pictures => (
+        Some(symbol("image-off").size(IconSize::Sm)),
         words.t("message_box.cannot_see"),
       ),
-      _ => return None,
+      _ => (None, of_command()?),
     };
     let note = Row::new()
       .id(message.part("note"))
@@ -620,7 +623,7 @@ impl Whole {
       .spacing(Space::Xs)
       .align_items(Alignment::Center)
       .describe("a11y_role", "status")
-      .child(symbol)
+      .with_children(symbol)
       .child(cut(&says, Type::Label, &self.note).color(Shade::Soft));
     Some(tip(&says).when_cut(&self.note).mount(ctx, note))
   }
