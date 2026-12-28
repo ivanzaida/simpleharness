@@ -96,10 +96,8 @@ fn has_text(folder: &Path, name: &str, expected: &str) -> Result<(), String> {
   ))
 }
 
-/// A look at an app that is slow, as on a busy computer, lacks a part of it. A line is `12 field "Name" = "old" (focused)`, and
-/// what has no name can have a value or an ID in quotes. A label can have the same name as what it stands beside, so the first
-/// control that takes it is meant. Rows are made anew once a table is sorted: then an old number is refused, and the refusal says
-/// which one it is now and shows what stands near it.
+/// A line is `12 field "Name" = "old" (focused)`, and without a name the quotes can hold a value or an ID. A label can have the
+/// name of what it stands beside, and a sorted table has new numbers, which the refusal of an old one says.
 const FIND: &str = r#"
 const linesOf = (win) => {
   for (let tries = 1; ; tries++) {

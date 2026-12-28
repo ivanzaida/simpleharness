@@ -188,7 +188,7 @@ impl Taker {
     let mut now = vec![0_u16; self.send(WM_GETTEXTLENGTH, 0, 0)? + 1];
     let length = self.send(WM_GETTEXT, now.len(), now.as_mut_ptr() as isize)?;
     let now = lines(&String::from_utf16_lossy(&now[..length.min(now.len())]));
-    Ok(Went::arrived_if(now == wanted))
+    Ok(Went::read_back_if(now == wanted))
   }
 
   /// By UI Automation the program would not hear of it.
@@ -273,7 +273,7 @@ impl Taker {
     };
     self.tells(turned, (to as usize & 0xffff) << 16 | TB_THUMBPOSITION as usize)?;
     self.tells(turned, TB_ENDTRACK as usize)?;
-    Ok(Went::arrived_if(self.send(TBM_GETPOS, 0, 0)? as i32 == to))
+    Ok(Went::read_back_if(self.send(TBM_GETPOS, 0, 0)? as i32 == to))
   }
 
   /// A control tells its program only of what a person does. So this says it in its name.

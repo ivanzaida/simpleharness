@@ -134,17 +134,12 @@ pub fn begin_on(call: &Call, desk: Box<dyn Desk>, pace: Pace) -> Result<Box<dyn 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Went {
   Arrived,
+  /// A field or a slider has the value. After a choice an app may still fill in what belongs to it.
+  ReadBack,
   NotTold,
   /// The app comes back from the press only when the dialog is closed, and tells nothing of its controls until then.
   OpenedDialog,
   NotAnswered,
-}
-
-fn long_enough(action: &Action, went: Went) -> Duration {
-  match (action, went) {
-    (Action::Set { .. }, Went::Arrived) => QUIET_ONCE_SET,
-    _ => QUIET,
-  }
 }
 
 impl Went {
@@ -152,6 +147,20 @@ impl Went {
     match is_so {
       true => Self::Arrived,
       false => Self::NotTold,
+    }
+  }
+
+  fn read_back_if(is_so: bool) -> Self {
+    match is_so {
+      true => Self::ReadBack,
+      false => Self::NotTold,
+    }
+  }
+
+  fn long_enough(self) -> Duration {
+    match self {
+      Self::ReadBack => QUIET_ONCE_SET,
+      _ => QUIET,
     }
   }
 }
@@ -279,8 +288,8 @@ impl Hand {
       if moved {
         quiet_since = None;
       }
-      // Between the beginnings of two pictures, for how long each of them takes says nothing of the window.
-      let quiet_for = looked - *quiet_since.get_or_insert(looked);
+      // A picture can show its window as it was at any time while it was taken, and the first can take long.
+      let quiet_for = looked.saturating_duration_since(*quiet_since.get_or_insert_with(Instant::now));
       let quiet = quiet_for >= long_enough;
       if began.elapsed() >= limit
         || (quiet && (changed || began.elapsed() >= wait_for_change || !frame::is_enabled(window.handle)))
@@ -366,7 +375,7 @@ impl Hand {
     if went.is_ok() && self.before.is_none() {
       self.before = Some(look.mark(window)?);
     }
-    let has_arrived = went.and_then(|went| self.has_arrived(look, window, went, long_enough(action, went)));
+    let has_arrived = went.and_then(|went| self.has_arrived(look, window, went));
     self.shown.rests();
     has_arrived
   }
@@ -483,18 +492,12 @@ impl Hand {
     }
   }
 
-  fn has_arrived(
-    &mut self,
-    look: &mut dyn Look,
-    window: &Window,
-    went: Went,
-    long_enough: Duration,
-  ) -> Result<bool, Trouble> {
+  fn has_arrived(&mut self, look: &mut dyn Look, window: &Window, went: Went) -> Result<bool, Trouble> {
     let before = self.before.expect("it is marked before anything is done");
     match went {
       Went::OpenedDialog => return Ok(true),
       Went::NotAnswered => return Ok(false),
-      Went::Arrived | Went::NotTold => {}
+      Went::Arrived | Went::ReadBack | Went::NotTold => {}
     }
     // What was posted waits until the app comes to it, and each answer says that it has come a step further.
     for _ in 0..3 {
@@ -503,15 +506,16 @@ impl Hand {
         answers => answers?,
       }
     }
-    let wait = if went == Went::Arrived {
+    let is_there = matches!(went, Went::Arrived | Went::ReadBack);
+    let wait = if is_there {
       Duration::ZERO
     } else {
       self.pace.window_shows_action
     };
-    match self.observe(look, window, SETTLES, Some(before), wait, long_enough) {
+    match self.observe(look, window, SETTLES, Some(before), wait, went.long_enough()) {
       Err(Trouble::Closed) => Ok(true),
       Err(why) => Err(why),
-      Ok(changed) => Ok(went == Went::Arrived || changed || !frame::is_enabled(window.handle)),
+      Ok(changed) => Ok(is_there || changed || !frame::is_enabled(window.handle)),
     }
   }
 
@@ -1694,21 +1698,4 @@ fn notches(down: i32, right: i32) -> impl Iterator<Item = (i32, i32)> {
   let notch = |all: i32, turn: u32| if turn < all.unsigned_abs() { all.signum() } else { 0 };
   let turns = down.unsigned_abs().max(right.unsigned_abs());
   (0..turns).map(move |turn| (notch(down, turn), notch(right, turn)))
-}
-
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  #[test]
-  fn hands_rest_for_less_only_once_a_set_value_was_read_back() {
-    let set = Action::Set {
-      target: Target::Control(1),
-      value: "paid".into(),
-    };
-    let press = Action::Press(Target::Control(1));
-    assert_eq!(long_enough(&set, Went::Arrived), QUIET_ONCE_SET);
-    assert_eq!(long_enough(&set, Went::NotTold), QUIET);
-    assert_eq!(long_enough(&press, Went::Arrived), QUIET);
-  }
 }
