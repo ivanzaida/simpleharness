@@ -409,3 +409,26 @@ async fn secrets_are_blacked_out_as_powershell_prints_them() {
     assert!(!text.contains("made-up"), "{command}: {text}");
   }
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn secrets_are_blacked_out_as_powershell_writes_them_in_an_address_or_in_json() {
+  let mut chat = Chat::new(Mode::Autopilot).await;
+  chat.add("ONE", "Qx8~made up/4711", false).await;
+  chat.add("OTHER", "probe-Value&'<31337>", false).await;
+  let command = "Add-Type -AssemblyName System.Web
+    foreach ($value in $env:ONE, $env:OTHER) {
+      [uri]::EscapeDataString($value)
+      [uri]::EscapeUriString($value)
+      [System.Web.HttpUtility]::UrlEncode($value)
+      [System.Net.WebUtility]::UrlEncode($value)
+      ConvertTo-Json $value
+    }";
+  let said = succeeds(chat.run(command, &["ONE", "OTHER"], ONCE).await.1);
+  let printed: Vec<_> = said.lines().filter(|line| line.contains("[hidden]")).collect();
+  let expected = [["[hidden]"; 4].as_slice(), &["\"[hidden]\""]].concat().repeat(2);
+  assert_eq!(printed, expected, "{said}");
+  for part in ["Qx8", "4711", "probe", "31337"] {
+    assert!(!said.contains(part), "{said}");
+  }
+}
