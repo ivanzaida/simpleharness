@@ -5,7 +5,6 @@ use crate::told::Told;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Update {
   pub version: String,
-  /// Only the installer can put another version in the place of this one.
   pub is_installed: bool,
   /// In milliseconds since 1970: when it was last heard which version is the newest.
   pub looked: Option<u64>,

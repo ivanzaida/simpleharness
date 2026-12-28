@@ -37,6 +37,7 @@ pub enum Became {
   NotInstalled { version: String, why: Told },
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) enum Ended {
   Well,
   With(u32),

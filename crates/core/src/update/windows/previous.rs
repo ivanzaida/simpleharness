@@ -28,7 +28,6 @@ unsafe extern "system" {
   fn MsiCloseHandle(handle: Handle) -> u32;
 }
 
-/// Fails if there is no way back from the next version to this one.
 pub fn keeps(folder: &Path) -> io::Result<()> {
   let version = Version::parse(env!("CARGO_PKG_VERSION")).map_err(io::Error::other)?;
   keeps_one_of(&folder.join(PREVIOUS), &version, packages_of_windows)
@@ -67,7 +66,6 @@ fn packages_of_windows() -> Vec<PathBuf> {
   opened.into_iter().chain(info("LocalPackage")).collect()
 }
 
-/// Whether it is a package of ours for this version that still has the files in it.
 fn installs(package: &Path, version: &Version) -> bool {
   let Some(package) = package
     .is_file()

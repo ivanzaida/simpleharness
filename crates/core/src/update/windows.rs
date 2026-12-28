@@ -147,7 +147,6 @@ fn open(process: u32) -> io::Result<OwnedHandle> {
   }
 }
 
-/// With which code, or `None` if it runs for longer.
 fn ends(process: &OwnedHandle, patience: Duration) -> Option<u32> {
   let patience = u32::try_from(patience.as_millis()).unwrap_or(INFINITE);
   let process = HANDLE(process.as_raw_handle());

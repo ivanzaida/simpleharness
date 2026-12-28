@@ -89,8 +89,9 @@ for Windows on x64. As with every website, it also sees the address you connect 
 accounts. To send nothing at all, switch off **Look for updates once a day** in Settings under General.
 
 If an update fails, the old version opens again and says why. If a new version is installed but does not start, go back to the one before:
-remove **simpleharness** under Installed apps, then open the package in `%LOCALAPPDATA%\simpleharness\updates\previous`. If it is not
-there, download the older version. Your chats, keys and settings stay.
+remove **simpleharness** under Installed apps, then open its package in `%LOCALAPPDATA%\simpleharness\updates\previous`, which has the
+older version in its name. Your chats, keys and settings stay. The app puts that package there and looks whether it is whole before it
+installs an update. If it can find none, it installs nothing and says so. You can then still install the new version by hand.
 
 ## Give commands a token
 

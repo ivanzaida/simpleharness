@@ -763,7 +763,6 @@ impl Work {
         // So that it is known as one that is there.
         self.windows.number(window);
         let around = Around {
-          parts: self.parts.clone(),
           rooms: self.rooms.clone(),
           windows: self.windows.clone(),
         };
@@ -856,8 +855,10 @@ impl Work {
       Change::LooksForUpdates(looks) => Some(looks),
       _ => None,
     };
-    if looks_for_updates == Some(false) {
-      self.updating.sends_nothing_more().await;
+    match looks_for_updates {
+      Some(true) => self.updating.may_send_again(),
+      Some(false) => self.updating.sends_nothing_more().await,
+      None => {}
     }
     let added = self.parts.settings.change(change).await;
     if looks_for_updates.is_some() {

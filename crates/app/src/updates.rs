@@ -70,7 +70,6 @@ enum Shows {
   Failure {
     version: String,
     why: Told,
-    /// What came out meanwhile, which nobody has said yes to.
     newer: Option<Offer>,
   },
   Nothing,

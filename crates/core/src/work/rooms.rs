@@ -192,7 +192,6 @@ impl Rooms {
     &self.gate
   }
 
-  /// `None` while something works, or is about to. Until it is dropped, nothing begins.
   pub fn shuts_if_idle(&self) -> Option<Shut> {
     let is_idle = || self.parts.chats.working().is_empty() && !self.works();
     self.gate.shuts_if(is_idle)

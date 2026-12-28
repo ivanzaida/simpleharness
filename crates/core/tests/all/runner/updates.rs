@@ -265,11 +265,11 @@ fn update_sends_nothing_at_all_while_it_is_switched_off() {
   world.shipmap.becomes(|shelf| shelf.is = Is::Broken);
   world.runs("1.0.0", async |near| {
     let mut one = Screen::following(near).await;
+    until(|| !world.shipmap.asked().is_empty()).await;
     one.change(Change::LooksForUpdates(false)).await;
     one
       .until(|one| !one.settings.as_ref().unwrap().general.looks_for_updates)
       .await;
-    until(|| !world.shipmap.asked().is_empty()).await;
   });
   nothing_from_now_on(&world);
 }
@@ -565,25 +565,21 @@ fn update_sends_nothing_more_once_it_is_switched_off() {
     ("authorize", "package"),
   ] {
     let world = World::with(Some("1.0.2"));
+    world.shipmap.becomes(|shelf| shelf.holds = Some(holds));
     world.runs("1.0.0", async |near| {
       let mut one = Screen::following(near).await;
       if holds == "authorize" {
         one.until(|one| offered(one).is_some()).await;
-        world.shipmap.becomes(|shelf| shelf.holds = Some(holds));
         one.done(install("1.0.2")).await;
-      } else {
-        one.change(Change::LooksForUpdates(false)).await;
-        world.shipmap.becomes(|shelf| shelf.holds = Some(holds));
-        one.change(Change::LooksForUpdates(true)).await;
       }
-      let before = world.shipmap.asks_for(comes_after);
       until(|| world.shipmap.asks_for(holds) > 0).await;
       one.change(Change::LooksForUpdates(false)).await;
       world.shipmap.becomes(|shelf| shelf.holds = None);
       nothing_comes().await;
-      assert_eq!(world.shipmap.asks_for(comes_after), before, "after {holds}");
-      until_stands(&mut one, |stands| *stands == Stands::AtRest).await;
-      assert_eq!(offered(&one), None);
+      assert_eq!(world.shipmap.asks_for(comes_after), 0, "after {holds}");
+      one
+        .until(|one| now(one).stands == Stands::AtRest && offered(one).is_none())
+        .await;
     });
   }
 }
@@ -627,7 +623,7 @@ fn update_stays_wanted_whatever_the_daily_look_hears() {
     until(|| world.shipmap.checks() > before).await;
     one.done(install("1.0.2")).await;
     world.shipmap.becomes(|shelf| shelf.holds = None);
-    until_stands(&mut one, |stands| *stands != Stands::Downloading).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
     assert_eq!(why(&one), "update.withdrawn");
 
     world.shipmap.becomes(|shelf| shelf.newest = Some("1.0.2"));
@@ -658,10 +654,11 @@ fn update_does_not_go_on_if_the_last_window_goes_during_the_last_look() {
     world.desk.ends(1);
     until(|| world.shipmap.checks() > before).await;
     drop(one);
+    nothing_comes().await;
     world.shipmap.becomes(|shelf| shelf.holds = None);
-    let mut one = Screen::following(near).await;
-    until_stands(&mut one, |stands| *stands == Stands::AtRest).await;
+    nothing_comes().await;
     assert!(!near.work.ends_with_its_windows() && near.work.take_update().is_none());
+    assert_eq!(now(&Screen::following(near).await).stands, Stands::AtRest);
   });
 }
 

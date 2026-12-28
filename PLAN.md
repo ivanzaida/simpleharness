@@ -821,9 +821,13 @@ Each step is one module or more.
      - It is the runner that looks, at Shipmap, and only in a copy that the installer has put there. The address, the application and
        our public key stand in one place in the code, and nothing on the computer can name others. Only a package that is signed with
        this key is started. One that was damaged or withdrawn is not, also if that happens while it waits for the agents.
-     - It is looked at once more right before it is installed. Then window, runner and their programs end, and a copy of the runner
-       waits for the installer: if that fails, it opens the old version again, which says why. The package of the version before is
-       kept in `updates\previous` in the folder of the data, for a new version that does not start.
+     - A yes holds for the version whose notes were shown. If a newer one comes out before it is installed, nothing is, and the window
+       asks anew. What was planned waits from the last look on, and goes if nothing is installed after all.
+     - A small program of its own asks Shipmap, so that switching it off ends at once what is still on its way.
+     - It is looked at once more right before it is installed. Then window, runner and their programs end. That small program is a copy
+       of the runner outside the folder of the app: once the runner has ended it starts the installer, and if that fails, it opens the
+       old version again, which says why. The package of the version before lies in `updates\previous` in the folder of the data, for a
+       new version that does not start. Without a whole one nothing is installed.
      - A look that fails by itself says nothing and is tried again an hour later. Pressed by a person, it says why.
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
      - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is

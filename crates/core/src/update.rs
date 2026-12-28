@@ -32,7 +32,6 @@ pub const FOLDER: &str = "updates";
 const PACKAGES: &str = "packages";
 const LONGEST_NOTES: usize = 20_000;
 
-/// Neither a setting nor an environment variable has a say in it.
 #[derive(Clone)]
 pub struct Source {
   address: String,
@@ -94,7 +93,6 @@ impl Source {
     }
   }
 
-  /// It asks once more whether the version may be installed.
   fn fetch(&self, data: &Path, offer: &UpdateOffer, into: &Path) -> Result<VerifiedArtifact, Fault> {
     Ok(self.client(&data.join(FOLDER))?.download(offer, into)?)
   }
@@ -230,7 +228,6 @@ impl Fault {
 }
 
 pub trait Installer: Send + Sync + 'static {
-  /// One that begins with [`runs_errands`].
   fn program(&self) -> io::Result<PathBuf>;
 
   /// The same, where the installer does not replace it while it runs.

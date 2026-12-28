@@ -15,7 +15,6 @@ pub struct Gate(Arc<watch::Sender<Stands>>);
 /// To be held until the chat counts as working.
 pub struct Pass(Gate);
 
-/// Dropping it opens the gate.
 pub struct Shut(Gate);
 
 impl Gate {
@@ -35,7 +34,6 @@ impl Gate {
       if let Some(pass) = self.enters() {
         return pass;
       }
-      // It lives as long as we do.
       let _ = stands.wait_for(|stands| !stands.is_shut).await;
     }
   }

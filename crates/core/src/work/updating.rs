@@ -17,7 +17,6 @@ use tokio_util::task::AbortOnDropHandle;
 use super::gate::Shut;
 use super::refusal::refused;
 use super::remembered;
-use super::room::Parts;
 use super::rooms::Rooms;
 use super::windows::Windows;
 use crate::clock::Clock;
@@ -64,15 +63,8 @@ struct Couriers {
 }
 
 pub struct Around {
-  pub parts: Arc<Parts>,
   pub rooms: Arc<Rooms>,
   pub windows: Arc<Windows>,
-}
-
-impl Around {
-  fn works(&self) -> bool {
-    !self.parts.chats.working().is_empty() || self.rooms.works()
-  }
 }
 
 enum Why {
@@ -80,7 +72,6 @@ enum Why {
   NotWanted,
   Failed(Told),
   Withdrawn,
-  /// The person has only seen what is new in the other one.
   IsAnother(Found),
 }
 
@@ -146,7 +137,7 @@ impl Updating {
       shut: Mutex::default(),
     });
     match updating.may_look() {
-      true => locked(&updating.couriers).may_go = true,
+      true => updating.may_send_again(),
       false => updating.is_off(),
     }
     if updating.save().await {
@@ -243,6 +234,11 @@ impl Updating {
       Ok(courier)
     })
     .await
+  }
+
+  /// Before the settings say so: whoever follows them looks at once.
+  pub fn may_send_again(&self) {
+    locked(&self.couriers).may_go = true;
   }
 
   /// Returns when no request can be sent any more. [`is_switched`](Self::is_switched) has to come after it.
@@ -378,7 +374,7 @@ impl Updating {
       if !around.windows.is_anybody_there() {
         return Err(Why::NotWanted);
       }
-      if !around.works() {
+      if around.rooms.shuts_if_idle().is_some() {
         return Ok(());
       }
       if self.stops_everything.load(Ordering::Relaxed) {
@@ -420,8 +416,7 @@ impl Updating {
 
   pub async fn is_switched(&self) {
     if self.may_look() {
-      locked(&self.couriers).may_go = true;
-      return;
+      return self.may_send_again();
     }
     self.sends_nothing_more().await;
     self.is_off();
