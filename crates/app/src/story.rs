@@ -102,6 +102,7 @@ pub enum Key {
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
   Unread(u64),
+  Thought(u64, usize),
 }
 
 impl fmt::Display for Key {
@@ -114,6 +115,7 @@ impl fmt::Display for Key {
       Self::Run(number) => write!(out, "{number}-run"),
       Self::Untold(number) => write!(out, "{number}-untold"),
       Self::Unread(number) => write!(out, "{number}-unread"),
+      Self::Thought(number, part) => write!(out, "{number}-words-{part}"),
     }
   }
 }

@@ -622,9 +622,10 @@ What the screens share:
 - An agent that works while nothing else says so has a line "Thinking": from the moment your message is sent, and again between its
   steps. It does not stand beside a running step, a reply that is being written, a question, a plan, an approval or "No answer yet".
   After three seconds it says for how long.
-  - If the agent tells its thoughts, their last five lines stand below in grey and move on. A press folds them for the rest of the turn.
-  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it. After Stop it
-    says "stopped" too. Without words nothing stays behind.
+  - If the agent tells its thoughts, all of them stand below in grey and grow downwards, without a scroll of their own. A press
+    folds them for the rest of the turn.
+  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it,
+    which looks as it did while it came. After Stop it says "stopped" too. Without words nothing stays behind.
   - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
