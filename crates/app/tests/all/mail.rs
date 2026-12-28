@@ -309,6 +309,7 @@ fn mail_that_is_allowed_is_allowed_with_its_answer() {
       screen.settle();
       screen.wait(TO_SEE_IT);
       press(&mut screen);
+      screen.until("the answer is there", |screen| !screen.is_there("approval"));
       assert_eq!(answers(&stage), [Reply::Decision(Decision::Allow { offer })]);
     }
   }
@@ -350,6 +351,7 @@ fn may_go_on(mut chat: Conversation) {
   screen.click(MESSAGE);
   screen.write("Go on with the old ones.");
   assert!(screen.value(MESSAGE).contains("Go on with the old ones."));
+  screen.wait(TO_SEE_IT);
   screen.click("message-send");
   screen.until("the message is sent", |screen| screen.value(MESSAGE).is_empty());
   let sent = stage.asked(|ask| match ask {
