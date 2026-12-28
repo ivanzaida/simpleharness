@@ -2541,3 +2541,116 @@ fn transcript_keeps_an_open_group_when_an_earlier_call_joins_or_merges_it() {
     }
   }
 }
+
+const LONG_STEP: &str = "Write each one to import.log with its file and line, and say at the end of a file how many of \
+                         its lines were blank, so that whoever reads the log finds out at a glance";
+
+fn plans(chat: &mut Conversation, call: &str, done: usize) {
+  let steps = [
+    "Skip blank lines",
+    LONG_STEP,
+    "Add tests",
+    "Run them",
+    "Say it in the README",
+  ];
+  let steps = steps.iter().enumerate().map(|(at, step)| {
+    let status = match at {
+      at if at < done => "completed",
+      at if at == done => "in_progress",
+      _ => "pending",
+    };
+    json!({"step": step, "status": status})
+  });
+  let steps: Vec<_> = steps.collect();
+  chat.uses(call, "update_plan", json!({"plan": steps}), "The user sees the plan.");
+}
+
+fn block_of_plan(screen: &Screen<'_>) -> String {
+  let mut blocks = screen.ids("plan-");
+  blocks.retain(|id| id.ends_with("-block"));
+  assert_eq!(blocks.len(), 1, "{blocks:?}");
+  blocks.remove(0)
+}
+
+#[test]
+fn transcript_frames_a_plan_apart_from_the_steps_and_the_message_box() {
+  let mut chat = long(12);
+  chat.said("Fix that as well.");
+  chat.begins(&scene::codex());
+  chat.uses("r1", "read_file", json!({"path": "a.rs"}), "contents");
+  plans(&mut chat, "p1", 1);
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("1 of 5 done");
+  screen.settle();
+  for size in [(1440, 900), (640, 600)] {
+    screen.resize(size.0, size.1);
+    screen.settle();
+    let block = block_of_plan(&screen);
+    let read = step(&mut screen, "Read");
+    let (read, framed) = (screen.bounds(&read), screen.bounds(&block));
+    assert_eq!(framed.y, read.y + read.height + 8.0);
+    assert_eq!(framed.x, read.x);
+    assert_eq!(screen.sticks_out_of(&block), Vec::<String>::new());
+    assert!(screen.shows(LONG_STEP));
+    assert_eq!(framed.y + framed.height, end(&mut screen) - ROW_AND_REST_BELOW);
+    screen.picture(&format!("plan-in-a-frame-{}", size.0));
+  }
+
+  stage.chat(CSV, |chat| chat.step(Step::Thought("Which file is it?".into())));
+  screen.wait(Duration::from_secs(1));
+  screen.awaits("Which file is it?");
+  screen.settle();
+  let block = block_of_plan(&screen);
+  let thinking = step(&mut screen, "Thinking");
+  let (framed, thinking) = (screen.bounds(&block), screen.bounds(&thinking));
+  assert_eq!((thinking.x, thinking.y), (framed.x, framed.y + framed.height + 8.0));
+  screen.picture("plan-above-thinking");
+}
+
+#[test]
+fn transcript_leaves_the_frame_of_a_plan_where_it_is_while_steps_are_ticked_off() {
+  let mut chat = begun("Fix that as well.");
+  plans(&mut chat, "p1", 1);
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("1 of 5 done");
+  screen.settle();
+  let block = block_of_plan(&screen);
+  let before = screen.bounds(&block);
+  for done in 2..=5 {
+    stage.chat(CSV, |chat| plans(chat, &format!("p{done}"), done));
+    screen.awaits(&format!("{done} of 5 done"));
+    screen.settle();
+    assert_eq!(screen.bounds(&block), before, "with {done} done");
+  }
+  stage.chat(CSV, |chat| {
+    chat.text("All is done.");
+    chat.ends(Ended::Done);
+    chat.ends_at(scene::now());
+  });
+  screen.awaits("All is done.");
+  screen.until("the plan is folded", |screen| screen.bounds(&block).height == 20.0);
+}
+
+#[test]
+fn transcript_frames_the_plan_of_a_helper_too() {
+  let mut chat = scene::csv(Far::Delegated);
+  chat.as_helper(1, |chat| plans(chat, "hp", 1));
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.desk.side.open(Pane::Helpers { helper: Some(1) });
+  screen.awaits_id("lines-of-1");
+  screen.awaits("1 of 5 done");
+  screen.settle();
+  let block = block_of_plan(&screen);
+  let head = block.strip_suffix("-block").unwrap().to_owned();
+  let (framed, lines) = (screen.bounds(&block), screen.bounds("lines-of-1"));
+  assert_eq!(framed.width, lines.width - 24.0);
+  assert_eq!(screen.bounds(&head).x, framed.x + 16.0);
+  assert_eq!(screen.sticks_out_of(&block), Vec::<String>::new());
+  screen.picture("plan-of-a-helper");
+}
