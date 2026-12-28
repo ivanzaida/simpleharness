@@ -688,6 +688,9 @@ pub enum Dialog {
   DeleteChat {
     chat: ChatId,
   },
+  ReleaseFile {
+    file: u64,
+  },
   RemoveWorktree {
     worktree: WorktreeId,
     chat: ChatId,

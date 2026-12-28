@@ -482,6 +482,7 @@ fn helpers_show_what_a_helper_was_asked_to_do() {
     let task = HelperTaskProps {
       from: "Claude Code".into(),
       text: "Add tests for read_rows.\nDon\u{202e}’t run them.".into(),
+      is_later: false,
     };
     let task = ctx.mount::<HelperTask>(task);
     Column::new().id("task").width(ALL).child(task).into()

@@ -5,6 +5,7 @@ mod commands;
 mod diff;
 mod fault;
 mod helper;
+mod mail;
 mod messages;
 mod on_screen;
 mod runner;

@@ -102,6 +102,72 @@ pub async fn crowd(scene: &mut Scene<'_>) {
   look(scene).await;
 }
 
+fn number(answer: &str) -> Option<u32> {
+  let (_, rest) = answer.split_once("elper ")?;
+  let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+  digits.parse().ok()
+}
+
+const DOUBT: &str = "doubt: read the winter files, and ask me what is not clear.";
+
+pub async fn tell(scene: &mut Scene<'_>) {
+  let Some(other) = other(scene).await else { return };
+  let order = in_background(other, "winter", "plan how the winter files are read.", false);
+  let Some(begun) = scene.try_to("delegate", order).await else {
+    return;
+  };
+  let Some(helper) = number(&begun) else { return };
+  scene.say("It is at work, and I have forgotten something.").await;
+  let message = json!({"helper": helper, "message": "Leave the README as it is."});
+  if scene.try_to("send_message", message).await.is_some() {
+    scene
+      .say(&format!("Helper {helper} reads that before its next step."))
+      .await;
+  }
+}
+
+pub async fn ask(scene: &mut Scene<'_>) {
+  let Some(other) = other(scene).await else { return };
+  let Some(answer) = scene.try_to("delegate", order(other, "winter", DOUBT)).await else {
+    return;
+  };
+  let Some((about, question)) = answer.split_once("It asks:\n\n") else {
+    return scene.say("It is done, and had no question.").await;
+  };
+  let Some(helper) = number(about) else { return };
+  scene.say(&format!("It has a question:\n\n> {question}")).await;
+  if let Some(answer) = self::answer(scene, helper).await {
+    let last = answer.lines().last().unwrap_or_default();
+    scene.say(&format!("Now it is done. It says:\n\n> {last}")).await;
+  }
+}
+
+pub async fn ask_later(scene: &mut Scene<'_>) {
+  let Some(other) = other(scene).await else { return };
+  let order = in_background(other, "winter", DOUBT, false);
+  if scene.try_to("delegate", order).await.is_some() {
+    scene.say("It is at work. If it has a question, I am here.").await;
+  }
+}
+
+pub async fn answer(scene: &mut Scene<'_>, helper: u32) -> Option<String> {
+  let message = json!({"helper": helper, "message": "No, it is no row. Skip it."});
+  scene.try_to("send_message", message).await
+}
+
+pub async fn doubt(scene: &mut Scene<'_>) {
+  if !scene.has("send_message") || scene.takes("send_message", "helper") {
+    let why = "I work for you, so there is no agent whom I could ask. `ask` gives this word to a helper.";
+    return scene.say(why).await;
+  }
+  scene.say("One thing is not clear.").await;
+  let question = json!({"message": "The last line of a file has only spaces: is that a row?"});
+  if let Some(answer) = scene.try_to("send_message", question).await {
+    let last = answer.lines().last().unwrap_or_default();
+    scene.say(&format!("I go on with this: {last}")).await;
+  }
+}
+
 pub async fn look(scene: &mut Scene<'_>) {
   if let Some(list) = scene.try_to("helpers", json!({})).await {
     scene.say(&format!("This is how they stand:\n\n{list}")).await;

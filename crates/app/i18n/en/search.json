@@ -1,5 +1,14 @@
 {
   "about_another_chat": "About “{{chat}}”: {{why}}",
+  "release": {
+    "has_held_it": "has held it {{since}}",
+    "holds": "It holds {{file}} for “{{why}}” and may not be done with it.",
+    "is_told": "{{holder}} is told.",
+    "many_go_on": "{{holder}} is told, and {{chats}} and {{last}}, which need the file, go on.",
+    "one_goes_on": "{{holder}} is told, and {{chat}}, which needs the file, goes on.",
+    "release": "Release",
+    "title": "Release {{file}}?"
+  },
   "delete": {
     "agent_stops": "The agent in it is stopped, and all that was said is gone for good. The files it changed stay as they are.",
     "all_is_gone": "All that was said in it is gone for good. The files it changed stay as they are.",

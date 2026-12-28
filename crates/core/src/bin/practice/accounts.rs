@@ -154,10 +154,7 @@ impl Actor {
       scene.say("I go on where this was cut off.").await;
     }
     let done = match told.by_app {
-      Some(by_app) if told.message.is_none() && !told.is_begun => {
-        words::go_on(&word, &mut scene, by_app).await;
-        Ok(())
-      }
+      Some(by_app) if told.message.is_none() && !told.is_begun => words::go_on(&word, &mut scene, by_app).await,
       by_app => {
         if let Some(by_app) = by_app {
           let short = in_short(by_app);

@@ -68,7 +68,7 @@ impl Component for Asking {
           },
         ))
       }
-      Question::InPage(_) => None,
+      Question::InPage(_) | Question::GoesOn(_) | Question::NewChat(_) => None,
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(asks)
   }
@@ -80,7 +80,7 @@ fn oldest(chat: &OpenChat) -> Option<Arc<Asked>> {
 
 /// One that nobody can answer here must not hold back those of the helpers behind it.
 fn shown(asked: &[Arc<Asked>]) -> impl Iterator<Item = &Arc<Asked>> {
-  asked.iter().filter(|asked| asked.in_chat())
+  asked.iter().filter(|asked| asked.is_above_the_box())
 }
 
 pub fn first(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {

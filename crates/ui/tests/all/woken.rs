@@ -398,3 +398,65 @@ fn woken_agent_is_not_told_twice_or_without_a_runner() {
     assert_eq!(shown.taken(), [], "{tells:?}");
   }
 }
+
+fn of(subject: Subject, happened: Happened, why: Option<Why>, width: u32) -> (Screen, Arc<Mutex<Vec<Press>>>) {
+  let (button, pressed) = (ElementRef::new(), Arc::<Mutex<Vec<Press>>>::default());
+  let presses = pressed.clone();
+  let on_press: Arc<dyn Fn(Press) + Send + Sync> = Arc::new(move |press| presses.lock().unwrap().push(press));
+  let mut screen = Screen::of((width, 500), move |_| {
+    let untold = why.clone().map(|why| Untold {
+      agent: CLAUDE.to_owned(),
+      why,
+      tells: Tells::AtAPress,
+      button: button.clone(),
+    });
+    let woken = Woken {
+      id: "woken".into(),
+      of: subject.clone(),
+      happened: happened.clone(),
+      opens: Opens::Pane { is_open: false },
+      untold,
+      on_press: on_press.clone(),
+    };
+    Column::new()
+      .id("all")
+      .width(Dimension::Pct(100.0))
+      .child(Element::from(woken))
+      .into()
+  });
+  screen.settle();
+  (screen, pressed)
+}
+
+#[test]
+fn woken_card_of_another_chat_says_what_it_has_written_and_leads_there() {
+  let long: String = (1..=100).map(|line| format!("line {line}\n")).collect();
+  let wrote = |says: &str| Happened::Wrote(says.into());
+  let winter = || Subject::Chat("Winter timetable".into());
+  let (mut screen, pressed) = of(winter(), wrote("The feed is done."), None, WIDTH);
+  assert_eq!(screen.text("woken-text"), "The feed is done.");
+  assert_eq!(screen.label("woken-message"), "From Winter timetable");
+  screen.click("woken-chat");
+  assert_eq!(std::mem::take(&mut *pressed.lock().unwrap()), [Press::Opens]);
+
+  let (mut screen, _) = of(winter(), wrote(&long), None, WIDTH);
+  let card = screen.bounds("woken-message");
+  assert!(card.height < 420.0 && card.width <= 525.0, "{card:?}");
+
+  let name = Subject::Chat("every departure ".repeat(40).into());
+  let (mut screen, pressed) = of(name, wrote("The feed is done."), Some(stopped()), 320);
+  assert_eq!(screen.sticks_out_of("all"), Vec::<String>::new());
+  assert!(screen.shows(NOT_TOLD));
+  screen.click_text("Tell it now");
+  assert_eq!(*pressed.lock().unwrap(), [Press::Tells]);
+}
+
+#[test]
+fn woken_line_says_that_a_file_can_be_changed_again() {
+  let file = || Subject::File("src/feed.rs".into());
+  let (mut free, _) = of(file(), Happened::IsFree, None, WIDTH);
+  let (mut released, _) = of(file(), Happened::Released, None, WIDTH);
+  assert!(free.label("woken-line").starts_with("src/feed.rs "));
+  assert!(released.label("woken-line").contains("released"));
+  assert_ne!(free.label("woken-line"), released.label("woken-line"));
+}

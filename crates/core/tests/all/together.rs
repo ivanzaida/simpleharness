@@ -224,6 +224,7 @@ impl Chat {
           Question::Plan(asked) => asked.answer(PlanReply::Start { allow_edits: false }),
           Question::InPage(asked) => asked.answer(true),
           Question::ToRun(_) | Question::OfScript(_) => panic!("there is no command"),
+          Question::GoesOn(_) | Question::NewChat(_) => panic!("there is no other chat"),
         }
       }
     };

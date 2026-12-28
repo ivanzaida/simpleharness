@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 use simpleharness_link::approval as shown;
 pub use simpleharness_link::approval::Mode;
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::later::Times;
 use simpleharness_link::server::ServerPlace;
 use simpleharness_link::visible::{name_written_out, written_out};
@@ -78,6 +79,13 @@ pub enum Need {
     message: String,
     times: Times,
   },
+  Message {
+    to: ChatId,
+    title: String,
+    text: String,
+    /// The mode of that chat, if it may do more than this one. Then each message is asked about, in every mode.
+    may_do_more: Option<Mode>,
+  },
 }
 
 /// Compared whole: by the name alone, what is allowed for one would hold for whatever is called so later.
@@ -128,11 +136,19 @@ impl Need {
       Self::ServerTool { server, tool, .. } => format!("{}: {tool}", server.name),
       Self::ServerResource { server, uri } => format!("{}: {}", server.name, uri.as_deref().unwrap_or("all")),
       Self::Later { message, .. } => message.clone(),
+      Self::Message { to, title, .. } => format!("chat {to}: {title}"),
     }
   }
 
-  fn is_secret(&self) -> bool {
-    matches!(self, Self::Secret(_))
+  fn asks_in_every_mode(&self) -> bool {
+    matches!(
+      self,
+      Self::Secret(_)
+        | Self::Message {
+          may_do_more: Some(_),
+          ..
+        }
+    )
   }
 
   /// Typing into a command is never granted: whoever could type anything would no longer be asked about anything. Neither is a
@@ -157,6 +173,8 @@ impl Need {
         Grant::Server(server),
       ],
       Self::ServerResource { server, .. } => vec![Grant::Server(server)],
+      Self::Message { may_do_more: None, .. } => vec![Grant::WithItsAnswer, Grant::AllBetween],
+      Self::Message { .. } => Vec::new(),
     }
   }
 
@@ -254,6 +272,17 @@ impl Need {
         message: visible(message),
         times: times.clone(),
       },
+      Self::Message {
+        to,
+        title,
+        text,
+        may_do_more,
+      } => shown::Need::Message {
+        to: *to,
+        title: visible(title),
+        text: visible(text),
+        may_do_more: *may_do_more,
+      },
     })
   }
 }
@@ -266,7 +295,7 @@ struct Looked<'a> {
 impl Looked<'_> {
   fn asks(&self, mode: Mode) -> bool {
     match (mode, self.need) {
-      (_, Need::Secret(_)) => true,
+      (_, need) if need.asks_in_every_mode() => true,
       (Mode::Autopilot, _) => false,
       (_, Need::Read(place)) => place.outside || self.special.is_some(),
       // To write a file with keys is no more than to write any other.
@@ -516,6 +545,9 @@ pub enum Grant {
   Site(String),
   Folder(PathBuf),
   Secrets(Vec<secrets::Named>),
+  /// This one and the next are kept by whoever writes the message, for they hold for the other chat as well.
+  WithItsAnswer,
+  AllBetween,
 }
 
 impl Grant {
@@ -547,6 +579,7 @@ impl Grant {
         allowed == server
       }
       (Self::Secrets(allowed), Need::Secret(secret)) => allowed.iter().any(|allowed| allowed.id == secret.id),
+      (Self::WithItsAnswer | Self::AllBetween, Need::Message { may_do_more: None, .. }) => true,
       (Self::Site(allowed), Need::Page { url } | Need::Open { url, .. }) => site(url).as_ref() == Some(allowed),
       _ => false,
     }
@@ -572,6 +605,8 @@ impl Grant {
           .map(|secret| written_out(&secret.name).into_owned())
           .collect(),
       ),
+      Self::WithItsAnswer => shown::Offer::WithItsAnswer,
+      Self::AllBetween => shown::Offer::AllBetween,
     }
   }
 }
@@ -683,7 +718,7 @@ impl Approval {
       return Verdict::Refuses(plan_first::REFUSED);
     }
     let mode = self.mode();
-    if mode == Mode::Autopilot && !needs.iter().any(Need::is_secret) {
+    if mode == Mode::Autopilot && !needs.iter().any(Need::asks_in_every_mode) {
       return Verdict::Runs(Decided::Mode(mode));
     }
     let looked = look_at(needs);
@@ -701,7 +736,7 @@ impl Approval {
 
   /// A question that is there already stays when somebody changes only the mode.
   pub(super) fn is_granted(&self, workspace: &Workspace, call: &ToolCall, needs: &[Need]) -> bool {
-    let asks = self.mode() != Mode::Autopilot || needs.iter().any(Need::is_secret);
+    let asks = self.mode() != Mode::Autopilot || needs.iter().any(Need::asks_in_every_mode);
     asks && matches!(self.verdict(workspace, call, needs), Verdict::Runs(_))
   }
 

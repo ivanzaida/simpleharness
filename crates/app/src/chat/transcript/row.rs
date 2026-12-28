@@ -11,6 +11,7 @@ use simpleharness_link::chat::Begun;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::chat::{FIRST_LINES, MOST_LINES, SOON_REMOVED, byline, summed_up};
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::sums_up;
@@ -27,6 +28,7 @@ use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
 use crate::chat::answers;
+use crate::chat::asks_you::{About, AsksYouLine, AsksYouLineProps};
 use crate::chat::compacts::{CompactsLine, CompactsLineProps};
 use crate::chat::end::{EndLine, EndLineProps};
 use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
@@ -40,7 +42,7 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
-use crate::story::{Key, Line, Says};
+use crate::story::{Key, Line, Says, WokenBy};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
@@ -127,9 +129,21 @@ pub fn about(says: &Says) -> f32 {
     | Says::Compacts(_)
     | Says::End(_) => ROW,
     Says::GoesOnFrom { .. } => ROW + Space::Sm.px(),
+    Says::Written(texts) => {
+      let all = texts.iter().map(|text| rows(text) + ROW + 2.0 * Space::Sm.px());
+      all.sum::<f32>() + texts.len().saturating_sub(1) as f32 * Space::Sm.px()
+    }
+    Says::GoesOn { .. } => 2.0 * ROW + 2.0 * Space::Sm.px(),
+    Says::NewChat { suggested, .. } => {
+      rows(&suggested.brief).min(output::HIGH) + 2.0 * ROW + 2.0 * Space::Md.px() + Space::Sm.px()
+    }
     Says::Woken(woken) => {
       let below = woken.untold.as_ref().map_or(0.0, |_| height::ROW);
-      woken.by.len() as f32 * (ROW + Space::Sm.px()) - Space::Sm.px() + below
+      let all = woken.by.iter().map(|by| match by {
+        WokenBy::Mail(mail) => rows(&mail.text).min(output::HIGH) + ROW + 3.0 * Space::Sm.px(),
+        WokenBy::Task(_) | WokenBy::Helper(_) | WokenBy::File(_) => ROW + Space::Sm.px(),
+      });
+      all.sum::<f32>() - Space::Sm.px() + below
     }
   }
 }
@@ -352,16 +366,35 @@ impl LineRow {
       ),
       Says::Task(text) => {
         // It is said once, together with the task.
-        let from = chat.helpers.with_untracked(|helpers| {
-          let helper = props.of.helper(helpers);
-          helper.map(|helper| helper.works_for.as_str().into())
-        });
+        let from = works_for(props);
         let task = HelperTaskProps {
           from: from.unwrap_or_default(),
           text: text.as_str().into(),
+          is_later: false,
         };
         ctx.mount_keyed::<HelperTask>("task", task)
       }
+      Says::Written(texts) => {
+        let from = works_for(props).unwrap_or_default();
+        let texts = texts.iter().enumerate().map(|(at, text)| {
+          let task = HelperTaskProps {
+            from: from.clone(),
+            text: text.clone(),
+            is_later: true,
+          };
+          ctx.mount_keyed::<HelperTask>(&format!("written-{at}"), task)
+        });
+        let texts: Vec<Element> = texts.collect();
+        Column::new().width(ALL).spacing(Space::Sm).with_children(texts).into()
+      }
+      Says::GoesOn { question, with, title } => {
+        let about = About::GoesOn {
+          with: *with,
+          title: title.clone(),
+        };
+        asks_you(ctx, chat, *question, about)
+      }
+      Says::NewChat { question, suggested } => asks_you(ctx, chat, *question, About::NewChat(suggested.clone())),
       Says::Text(text) => Reply {
         id: format!("reply-{key}").into(),
         text: text.as_str().into(),
@@ -420,6 +453,18 @@ impl LineRow {
       }
     }
   }
+}
+
+fn works_for(props: &RowProps) -> Option<Arc<str>> {
+  props.of.chat.helpers.with_untracked(|helpers| {
+    let helper = props.of.helper(helpers);
+    helper.map(|helper| helper.works_for.as_str().into())
+  })
+}
+
+fn asks_you(ctx: &mut Ctx, chat: OpenChat, question: u64, about: About) -> Element {
+  let line = AsksYouLineProps { chat, question, about };
+  ctx.mount_keyed::<AsksYouLine>("asks-you", line)
 }
 
 #[derive(Clone, PartialEq)]

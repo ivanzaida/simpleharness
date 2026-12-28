@@ -48,6 +48,10 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/start.rs",
     &["simpleharness (practice)", "Library/Application Support"],
   ),
+  (
+    "app/src/story/steps/mail.rs",
+    &["Nobody can answer you now", "You were stopped."],
+  ),
   ("app/src/story/steps/scheduled.rs", &["%A, %d %B %Y, %H:%M"]),
   (
     "app/src/story/steps/words.rs",

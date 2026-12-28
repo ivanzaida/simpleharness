@@ -5,6 +5,7 @@ use simpleharness_ui::dialogs;
 use crate::chat::going_back::{GoBack, GoBackProps};
 use crate::chat::picture::{PictureOver, PictureOverProps};
 use crate::chats::delete::{DeleteChat, DeleteChatProps};
+use crate::chats::release_file::{ReleaseFile, ReleaseFileProps};
 use crate::chats::remove_worktree::{RemoveWorktree, RemoveWorktreeProps};
 use crate::chats::search::{Search, SearchProps};
 use crate::closing::{Closing, ClosingProps};
@@ -45,6 +46,7 @@ impl dialogs::Dialog for Dialog {
       }
       Dialog::Search => ctx.mount_keyed::<Search>(key, SearchProps { opened }),
       Dialog::DeleteChat { chat } => ctx.mount_keyed::<DeleteChat>(key, DeleteChatProps { opened, chat }),
+      Dialog::ReleaseFile { file } => ctx.mount_keyed::<ReleaseFile>(key, ReleaseFileProps { opened, file }),
       Dialog::RemoveWorktree { worktree, chat } => {
         let props = RemoveWorktreeProps { opened, worktree, chat };
         ctx.mount_keyed::<RemoveWorktree>(key, props)

@@ -17,9 +17,11 @@ use crate::story::Helper;
 
 const MOST_COUNTS: usize = 3;
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 struct Count {
   wait_for_you: usize,
+  wait_for_agent: usize,
+  works_for: Arc<str>,
   stopped: usize,
   running: usize,
   not_started: usize,
@@ -37,8 +39,9 @@ impl Count {
     }
   }
 
-  fn of_helpers(stand: impl Iterator<Item = Stands>) -> Self {
+  fn of_helpers(works_for: Option<&str>, stand: impl Iterator<Item = Stands>) -> Self {
     let mut count = Self {
+      works_for: works_for.unwrap_or_default().into(),
       are_helpers: true,
       ..Self::default()
     };
@@ -46,6 +49,7 @@ impl Count {
       match stands {
         Stands::WaitsForYou => count.wait_for_you += 1,
         Stands::Works { .. } | Stands::MakesWorktree => count.running += 1,
+        Stands::WaitsForAgent => count.wait_for_agent += 1,
         Stands::WaitsForPlace => count.not_started += 1,
         Stands::Done { .. } => count.done += 1,
         Stands::AtLimit { .. } | Stands::WasAtLimit | Stands::Failed | Stands::BrokeOff | Stands::Stopped(_) => {
@@ -66,9 +70,13 @@ impl Count {
       };
     }
     let count = |key, many| (many > 0).then(|| words.t_count(key, many));
+    let agent = [("agent", self.works_for.as_ref())];
+    let waits_for_agent =
+      (self.wait_for_agent > 0).then(|| words.t_count_args("panes.wait_for", self.wait_for_agent, agent));
     let counts = [
       count("panes.wait_for_you", self.wait_for_you),
       count("panes.stopped", self.stopped),
+      waits_for_agent,
       count("panes.running", self.running),
       count("panes.not_started", self.not_started),
       count("panes.done", self.done),
@@ -94,9 +102,10 @@ impl Component for Works {
         ctx.memo(move || {
           let (asked, _) = (chat.asked.get(), clock.by_the_minute());
           let stands = |helper: &Arc<Helper>| Stands::of(helper, &asked, &clock);
-          chat
-            .helpers
-            .with(|helpers| Count::of_helpers(helpers.iter().map(stands)))
+          chat.helpers.with(|helpers| {
+            let works_for = helpers.first().map(|helper| helper.works_for.as_str());
+            Count::of_helpers(works_for, helpers.iter().map(stands))
+          })
         })
       }
       _ => ctx.memo(move || {

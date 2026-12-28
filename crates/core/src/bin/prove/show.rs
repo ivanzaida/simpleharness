@@ -29,6 +29,8 @@ impl Printer {
               "",
               &format!("> helper {}, `{}`: {}", of.helper, of.name, over(&of.ended)),
             ),
+            Became::Mail(of) => self.line("", &format!("> from {:?}: {}", of.from, short(&of.text))),
+            Became::File(of) => self.line("", &format!("> `{}`: {:?}", of.file, of.now)),
           }
         }
       }
@@ -52,6 +54,9 @@ impl Printer {
         }
         HelperNews::Step(step) => self.step(HELPER, step, entry.at),
         HelperNews::Woken(all) => self.of_tasks(HELPER, all),
+        HelperNews::Read(all) => all
+          .iter()
+          .for_each(|mail| self.line(HELPER, &format!("(read {:?})", mail.text))),
         HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
         HelperNews::Stage(stage) => self.line(HELPER, &format!("({stage:?})")),
         HelperNews::StoppedBy(stopper) => self.line(HELPER, &format!("(stopped by {stopper:?})")),
@@ -177,6 +182,8 @@ fn asked(question: &Question) -> String {
     Question::InPage(asked) => format!("at {}: {}", asked.site, short(&asked.words)),
     Question::ToRun(asks) => format!("may it run? {:?}", asks.wants),
     Question::OfScript(asks) => format!("{asks:?}"),
+    Question::GoesOn(asked) => format!("may it go on with {}?", asked.title),
+    Question::NewChat(suggested) => format!("suggests the chat {}", suggested.name),
   }
 }
 
@@ -191,6 +198,7 @@ fn need(need: &Need) -> String {
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
     Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
     Need::Later { message, .. } => format!("goes on later with {}", short(message)),
+    Need::Message { title, text, .. } => format!("writes to {title}: {}", short(text)),
   }
 }
 
@@ -226,6 +234,8 @@ fn answered(reply: &Answer) -> String {
     Answer::InPage { done: false } => "not now".into(),
     Answer::ToRun(allows) => format!("{allows:?}"),
     Answer::OfScript(answer) => format!("{answer:?}"),
+    Answer::GoesOn(yes) => format!("goes on: {yes}"),
+    Answer::NewChat(chat) => format!("begun: {chat:?}"),
     Answer::Dropped => "closed without an answer".into(),
   }
 }

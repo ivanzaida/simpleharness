@@ -25,7 +25,7 @@ use crate::commands::SoFar;
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
-use crate::tools::{Image, delegate, find_tools};
+use crate::tools::{Image, delegate, find_tools, send_message};
 
 pub(super) struct Begin {
   pub begun: u64,
@@ -503,7 +503,7 @@ impl Keeper {
             turn.session = Some(name.clone());
             turn.named = true;
           }
-          Step::ToolCall(call) if call.tool == delegate::NAME => {
+          Step::ToolCall(call) if [delegate::NAME, send_message::NAME].contains(&&*call.tool) => {
             turn.handed_on.insert(call.id.clone());
           }
           _ => {}
@@ -585,6 +585,15 @@ impl Keeper {
         let shown = shown::Question::OfScript(asks.clone());
         self.wait(asked, shown, |answer| Waiting::OfScript(asks, answer));
       }
+      Question::GoesOn(asked) => {
+        let shown = shown::Question::GoesOn(asked.what.clone());
+        self.wait(asked, shown, Waiting::GoesOn);
+      }
+      Question::NewChat(asked) => {
+        let suggested = asked.what.clone();
+        let shown = shown::Question::NewChat(suggested.clone());
+        self.wait(asked, shown, |answer| Waiting::NewChat(suggested, answer));
+      }
     }
   }
 
@@ -596,9 +605,10 @@ impl Keeper {
   ) {
     let (answer, answered) = oneshot::channel();
     let who = asked.who.clone();
+    let asker = Asker::of(&who, &question);
     let number = self.shared.change(|state| {
       state
-        .is_at_work(Asker::of(&who))
+        .is_at_work(asker)
         .then(|| state.ask(who, question, waiting(answer)))
     });
     // It is from a turn or a run that was stopped, and dropped here.

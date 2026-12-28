@@ -31,10 +31,12 @@ use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
+use crate::tools::chats::{HoldFile, ListChats, Others, StartChat};
 use crate::tools::delegate::Delegate;
 use crate::tools::helpers::ListHelpers;
 use crate::tools::present_plan::PresentPlan;
 use crate::tools::schedule::Schedule;
+use crate::tools::send_message::SendMessage;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
@@ -44,10 +46,12 @@ use crate::work::project::Lists;
 use crate::work::usage::Usage;
 use crate::worktrees::Worktrees;
 use kit::Kit;
+use others::OfRoom;
 use refusal::{fault, of_chat, of_settings, refused};
 
 mod goal;
 pub(super) mod kit;
+mod others;
 mod pictures;
 pub(super) mod refusal;
 mod scripts;
@@ -114,6 +118,8 @@ pub struct Parts {
   pub models: crate::helpers::models::Lists,
   pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
+  /// Set once they are there, for they need these.
+  pub rooms: std::sync::OnceLock<Weak<super::rooms::Rooms>>,
 }
 
 impl Parts {
@@ -147,12 +153,19 @@ struct NotForHelpers {
   schedule: Arc<dyn Tool>,
   delegate: Arc<dyn Tool>,
   list_helpers: Arc<dyn Tool>,
+  send_message: Arc<dyn Tool>,
+  with_others: Vec<Arc<dyn Tool>>,
   delegates: AtomicBool,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
-    let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
+    let mut tools = vec![
+      self.present_plan.clone(),
+      self.schedule.clone(),
+      self.send_message.clone(),
+    ];
+    tools.extend(self.with_others.iter().cloned());
     if self.delegates.load(Ordering::Relaxed) {
       tools.extend([self.delegate.clone(), self.list_helpers.clone()]);
     }
@@ -193,11 +206,21 @@ impl Room {
     let cut_off = chat.cut_off_helpers().into_iter();
     let looked_at = join_all(cut_off.map(|helper| kit.looks_at_what_was_cut_off(helper, given_up))).await;
     looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
+    let others: Arc<dyn Others> = Arc::new(OfRoom::new(kit.parts().clone(), &chat, &kit));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
       list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
+      send_message: Arc::new(SendMessage {
+        helpers: Arc::downgrade(&helpers),
+        others: others.clone(),
+      }),
+      with_others: vec![
+        Arc::new(ListChats(others.clone())),
+        Arc::new(StartChat(others.clone())),
+        Arc::new(HoldFile(others)),
+      ],
       delegates: AtomicBool::new(false),
     });
     let room = Arc::new_cyclic(|me| Self {
@@ -562,6 +585,9 @@ impl Room {
 
   /// The yes to a plan can set the mode, and an agent that hears it goes on at once.
   pub async fn answer(&self, question: u64, reply: Reply) -> Result<(), Refusal> {
+    if let Reply::NewChat(_) = reply {
+      return self.begins_suggested(question).await;
+    }
     let Reply::Plan(PlanReply::Start { allow_edits }) = reply else {
       return self.chat.answer(question, reply).map_err(of_chat);
     };

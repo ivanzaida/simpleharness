@@ -30,7 +30,7 @@ impl Person<'_> {
       }
       Question::Plan(_) => Reply::Plan(PlanReply::Start { allow_edits: false }),
       Question::InPage(_) => Reply::InPage { done: false },
-      Question::ToRun(_) | Question::OfScript(_) => Reply::Dropped,
+      Question::ToRun(_) | Question::OfScript(_) | Question::GoesOn(_) | Question::NewChat(_) => Reply::Dropped,
     }
   }
 
@@ -87,6 +87,7 @@ impl Person<'_> {
         format!("I allow only the list of documents of the server `{SERVER}`, and the one document in it."),
       ),
       Need::Later { .. } => (false, "I allow nothing that goes on later. Do it all now.".into()),
+      Need::Message { .. } => (false, "I allow no message to another chat. This one has all that you need.".into()),
       // What the task needs of files is allowed without a question.
       Need::Read { .. } | Need::Change { .. } => (
         false,

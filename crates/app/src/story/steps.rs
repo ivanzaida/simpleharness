@@ -1,5 +1,6 @@
 pub mod explored;
 pub mod goal;
+pub mod mail;
 mod ran;
 mod scheduled;
 pub mod tested;
@@ -19,6 +20,7 @@ use crate::place::Pane;
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
+use crate::story::steps::mail::{OfMail, held_by_another};
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
 use crate::story::steps::words::{Form, command, did, one_line, text};
@@ -40,6 +42,7 @@ pub struct Call {
   pub script: Option<Arc<crate::story::Run>>,
   pub task: Option<Task>,
   pub aims: Option<Word>,
+  pub mail: OfMail,
   pub back: Option<(u64, Back)>,
   ran: Option<Ran>,
 }
@@ -104,6 +107,7 @@ impl Call {
       script: None,
       task: None,
       aims: None,
+      mail: OfMail::default(),
       back: None,
       ran: None,
     }
@@ -156,8 +160,11 @@ impl Call {
 
   pub fn shown(&self, over: Option<&Ended>) -> Shown {
     let goes_on = self.back.is_none() && over.is_none();
-    if goes_on && !self.permit.open().is_empty() {
+    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back) {
       return Shown::Nothing;
+    }
+    if let Some(says) = self.suggests().filter(|_| goes_on) {
+      return Shown::Alone(says);
     }
     if let Some(asking) = &self.asking {
       if let Some(answers) = asking.answers(over.is_none()) {
@@ -182,7 +189,16 @@ impl Call {
       || self.is_question()
       || matches!(
         &*self.tool,
-        "delegate" | "helpers" | "update_plan" | "task_output" | "list_tasks" | "stop_task" | "send_to_task"
+        "delegate"
+          | "helpers"
+          | "update_plan"
+          | "task_output"
+          | "list_tasks"
+          | "stop_task"
+          | "send_to_task"
+          | "send_message"
+          | "start_chat"
+          | "hold_file"
       )
       || (self.is("run_command")
         && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
@@ -227,7 +243,9 @@ impl Call {
       {
         result.push(Outcome::WithoutBrowser);
       } else if result == [Outcome::Failed] {
-        if self.is("browser") && text.starts_with("There is no browser to read the web with.") {
+        if held_by_another(text).is_some() {
+          result[0] = Outcome::HeldByAnother;
+        } else if self.is("browser") && text.starts_with("There is no browser to read the web with.") {
           result[0] = Outcome::NeedsBrowser;
         } else if self.is("web_fetch") || self.is("browser") || self.is("web_search") {
           let reason = in_frame(text).map_or(text.as_str(), |frame| frame.after).trim_end();
@@ -255,7 +273,7 @@ impl Call {
       did: did(self, form, is_done),
       lines,
       result,
-      opens: if form == Form::Wants {
+      opens: if form == Form::Wants && !self.is("send_message") {
         Opens::Nothing
       } else {
         self.opens(state)
@@ -285,6 +303,9 @@ impl Call {
     }
     if self.asking.as_ref().is_some_and(|asking| asking.is_withdrawn) {
       return Stands::stopped(None, over);
+    }
+    if let Some(stands) = self.mail_stands(over) {
+      return stands;
     }
     let since = self.permit.since(self.at);
     if self.is("run_command") {
@@ -388,6 +409,10 @@ impl Call {
         | "present_plan"
         | "update_plan"
         | "schedule"
+        | "send_message"
+        | "list_chats"
+        | "start_chat"
+        | "hold_file"
     );
     !is_quick
   }
@@ -400,6 +425,15 @@ impl Call {
       })
     };
     let sent = || sent_and(self.answer());
+    if let Some(message) = self.message(state) {
+      return Opens::Message(message);
+    }
+    if matches!(state, State::Failed { .. })
+      && let Some((_, back)) = &self.back
+      && let Some(why) = held_by_another(&back.answer.text)
+    {
+      return Opens::Reason(why.into());
+    }
     match (&*self.tool, state) {
       ("use_command", _) => Opens::Command {
         steps: self.script.as_ref().map(|run| run.steps.clone()).unwrap_or_default(),

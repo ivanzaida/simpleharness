@@ -5,11 +5,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
-use futures_util::future::join_all;
-use simpleharness_link::chat::{ChatId, Message};
+use futures_util::future::{BoxFuture, join_all};
+use simpleharness_link::chat::{Begun, ChatId, Message};
+use simpleharness_link::mail::{FileNow, HeldFile, Mail, OfFile, Party};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
 use simpleharness_link::told;
+use simpleharness_link::told::Told;
+use simpleharness_link::woken::Became;
 use simpleharness_link::worktree::{Stage, Worktree};
 use tokio::sync::{OnceCell, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard, watch};
 use tokio_util::sync::CancellationToken;
@@ -19,7 +22,7 @@ use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
 use super::worktrees::will_have;
-use crate::conversation::{Chat, stopped, title};
+use crate::conversation::{Chat, since_1970, stopped, title};
 use crate::worktrees::WorktreeError;
 use crate::worktrees::git::GitError;
 
@@ -364,6 +367,104 @@ impl Rooms {
     let place = self.place(chat);
     drop(place.stop(What::Agent).await);
     self.clear(chat, &place);
+  }
+
+  /// Kept with the chat before this comes back.
+  pub async fn tells(self: &Arc<Self>, chat: ChatId, of: Became) -> Result<(), Refusal> {
+    self.tells_by(chat, None, of).await
+  }
+
+  /// `by` is for a chat in which nobody has worked yet.
+  pub fn tells_by(
+    self: &Arc<Self>,
+    chat: ChatId,
+    by: Option<Begun>,
+    of: Became,
+  ) -> BoxFuture<'static, Result<(), Refusal>> {
+    // Boxed, for a room that begins to work can tell another one.
+    Box::pin(self.clone().tells_there(chat, by, of))
+  }
+
+  async fn tells_there(self: Arc<Self>, chat: ChatId, by: Option<Begun>, of: Became) -> Result<(), Refusal> {
+    let there = self.parts.chats.chat(chat).await?;
+    let Some(by) = there.last_agent().await?.or(by) else {
+      return Ok(());
+    };
+    there.hears_of(by.clone(), of).await;
+    if self.there(chat).is_none() && there.next_to_wake().is_some() {
+      let rooms = self.clone();
+      tokio::spawn(async move {
+        // Its room has it go on.
+        if let Err(why) = rooms.begin(chat, async |_, _| Ok(())).await {
+          there.cannot_wake(&by, &why);
+        }
+      });
+    }
+    Ok(())
+  }
+
+  pub async fn gives_mail_back(self: &Arc<Self>, chat: ChatId, why: &Told) -> Result<(), Refusal> {
+    self.gives_one_back(chat, None, why).await
+  }
+
+  /// First with the chats that have written it, and only then gone here.
+  pub async fn gives_one_back(self: &Arc<Self>, chat: ChatId, untold: Option<u64>, why: &Told) -> Result<(), Refusal> {
+    let there = self.parts.chats.chat(chat).await?;
+    for mail in there.unread_from_others(untold) {
+      let Some(from) = mail.from.chat() else { continue };
+      let title = self.parts.chats.listed(chat).await?.title;
+      let of = Mail {
+        from: mail.to.clone(),
+        to: Party::Chat { chat, title },
+        unread: Some(why.clone().whole()),
+        ..mail.clone()
+      };
+      match self.tells(from, of.into()).await {
+        Ok(()) => {}
+        Err(_) if self.parts.chats.chat(from).await.is_err() => {}
+        Err(why) => return Err(why),
+      }
+      there.is_back(&mail);
+    }
+    Ok(())
+  }
+
+  pub async fn releases_all_of(self: &Arc<Self>, chat: ChatId) -> Result<(), Refusal> {
+    let released = self.parts.chats.between().release(|_, file| file.chat == chat).await?;
+    self.are_free(&released).await;
+    Ok(())
+  }
+
+  pub async fn releases_for_the_person(self: &Arc<Self>, id: u64) -> Result<(), Refusal> {
+    let released = self.parts.chats.between().release(|_, file| file.id == id).await?;
+    for file in &released {
+      let of = OfFile {
+        file: file.path.clone(),
+        at: since_1970(),
+        now: FileNow::Released,
+      };
+      self.tells(file.chat, of.into()).await?;
+    }
+    self.are_free(&released).await;
+    Ok(())
+  }
+
+  pub async fn are_free(self: &Arc<Self>, released: &[HeldFile]) {
+    for file in released {
+      for chat in &file.refused {
+        let is_there = self.parts.chats.listed(*chat).await;
+        if is_there.is_ok_and(|listed| !listed.put_away) {
+          let of = OfFile {
+            file: file.path.clone(),
+            at: since_1970(),
+            now: FileNow::Free,
+          };
+          if let Err(why) = self.tells(*chat, of.into()).await {
+            tracing::warn!(why = why.told.sentence, chat, "a chat is not told that a file is free");
+          }
+        }
+      }
+    }
   }
 
   pub fn running(&self, chat: ChatId) -> u32 {

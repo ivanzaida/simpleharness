@@ -35,6 +35,8 @@ use crate::support::helping::{Order, delegates, ended};
 use crate::support::scene::{self, Far, claude, codex, csv, deepseek_flash, picture, runs};
 use crate::support::words;
 
+mod mail;
+
 fn clock() -> &'static Clock {
   static CLOCK: LazyLock<Clock> = LazyLock::new(|| Clock::standing(scene::now(), scene::zone()));
   &CLOCK
@@ -102,6 +104,9 @@ fn says(line: &Line) -> String {
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
     Says::Woken(woken) => woken_says(woken),
+    Says::Written(texts) => format!("written: {}", texts.join(" | ")),
+    Says::NewChat { question, suggested } => format!("{question}: start {}?", suggested.name),
+    Says::GoesOn { question, title, .. } => format!("{question}: go on with {title}?"),
   }
 }
 
@@ -112,6 +117,8 @@ fn woken_says(woken: &Woken) -> String {
       "{} by {}: {:?}, {} commits, {} not committed",
       of.name, of.agent, of.how, of.commits, of.not_committed
     ),
+    WokenBy::Mail(mail) => format!("{:?} wrote {}", mail.from, mail.text),
+    WokenBy::File(of) => format!("{} is {:?}", of.file, of.now),
   });
   let tasks = tasks.collect::<Vec<_>>().join("; ");
   match &woken.untold {
@@ -654,6 +661,25 @@ fn tools() -> Vec<ToolSays> {
     ),
     ("schedule", json!({}), "Using `schedule`", "Used `schedule`"),
     ("helpers", json!({}), "Using `helpers`", "Used `helpers`"),
+    ("list_chats", json!({}), "Listing the chats", "Listed the chats"),
+    (
+      "send_message",
+      json!({"chat": 7, "message": "Is the feed done?"}),
+      "Writing to another chat",
+      "Wrote to another chat",
+    ),
+    (
+      "start_chat",
+      json!({"name": "Winter", "brief": "Read the winter feed."}),
+      "Suggesting Winter",
+      "Suggested Winter",
+    ),
+    (
+      "hold_file",
+      json!({"files": ["src/feed.rs"], "reason": "I rewrite it"}),
+      "Holding src/feed.rs “I rewrite it”",
+      "Held src/feed.rs “I rewrite it”",
+    ),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]
 }
@@ -684,7 +710,12 @@ fn story_every_tool_has_its_words() {
     let mut refused = chat.clone();
     refused.fails("a", "There is no such thing.");
     let said = after_the_byline(&refused);
-    assert!(said[0].starts_with(&format!("failed: {over} (failed")), "{said:?}");
+    let how = if tool == "send_message" {
+      "not delivered"
+    } else {
+      "failed"
+    };
+    assert!(said[0].starts_with(&format!("failed: {over} ({how}")), "{said:?}");
 
     chat.gives("a", "Fine.");
     let said = after_the_byline(&chat);

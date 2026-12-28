@@ -86,6 +86,11 @@ pub enum About {
     words: String,
     end: Option<String>,
   },
+  MessageTo {
+    to: String,
+    words: String,
+    warns: Option<String>,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +134,7 @@ pub struct Approval {
   pub waiting_behind: usize,
   pub wants: Arc<[Want]>,
   pub permissions: Option<Permissions>,
+  pub instead_of_once: Option<String>,
   pub offers: Arc<[Offer]>,
   pub can_be_allowed: When,
   pub can_be_answered: bool,
@@ -161,7 +167,7 @@ impl Approval {
   fn asks_the_same(&self, other: &Self) -> bool {
     (self.number, &self.agent, &self.asked_by) == (other.number, &other.agent, &other.asked_by)
       && self.permissions == other.permissions
-      && (&self.wants, &self.offers) == (&other.wants, &other.offers)
+      && (&self.wants, &self.instead_of_once, &self.offers) == (&other.wants, &other.instead_of_once, &other.offers)
   }
 
   fn takes(&self, press: Press) -> bool {
@@ -624,7 +630,7 @@ impl Asking {
           .child(verb)
           .child(message(words, texts, text, end.as_deref()));
       }
-      About::Link(name) => {
+      About::Link(name) | About::MessageTo { to: name, .. } => {
         let (guard, own) = (self.guard.clone(), texts.ctx.element_ref());
         let pressed = own.clone();
         let link = leads(&own, name)
@@ -672,6 +678,17 @@ impl Asking {
     let below = want.below.as_deref();
     let below = below.map(|below| texts.in_front(Type::Label, says(&look, words, below, Shade::Soft)));
     let about = about.with_children(below.map(|below| Row::new().width(ALL).child(below)));
+    let about = match &want.about {
+      About::MessageTo { words: text, warns, .. } => {
+        let text = message(words, texts, text, None);
+        let warns = warns.as_deref();
+        let warns = warns.map(|warns| texts.in_front(Type::Label, says(&look, words, warns, Shade::Attention)));
+        about
+          .child(Row::new().width(ALL).child(text))
+          .with_children(warns.map(|warns| Row::new().width(ALL).child(warns)))
+      }
+      _ => about,
+    };
     let about = match &want.explained {
       Some(explained) => {
         let id = approval.part(&format!("command-{at}"));
@@ -781,8 +798,12 @@ impl Asking {
         guard.press(press);
       }
     };
+    let says = match &approval.instead_of_once {
+      Some(says) => from_the_left(says),
+      None => words.t("approval.allow_once").to_string(),
+    };
     let once = || {
-      item(&words.t("approval.allow_once"))
+      item(&says)
         .shortcut(&words.t(CTRL_ENTER))
         .id(approval.part("once"))
         .on_select(presses(Press::Allow))
@@ -801,7 +822,7 @@ impl Asking {
       let mut entry = item(&from_the_left(&offer.says))
         .id(approval.part(&format!("offer-{at}")))
         .on_select(this.clone())
-        // The key beside "Allow once" allows once here as well.
+        // The key beside the first one allows that here as well.
         .on_open_aside(move |event: MouseEvent| match event.from_keyboard {
           true => once(),
           false => this(),

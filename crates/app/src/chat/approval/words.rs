@@ -112,6 +112,26 @@ pub fn wants(
         let with = with.map(|account| words.t_args("approvals.with_account", [("account", account)]));
         wants.push(code(words, "approvals.search_web", query).beside(with));
       }
+      Need::Message {
+        title,
+        text,
+        may_do_more,
+        ..
+      } => {
+        let about = About::MessageTo {
+          to: match title.trim() {
+            "" => words.t("words.new_chat").to_string(),
+            title => title.to_owned(),
+          },
+          words: text.clone(),
+          warns: may_do_more.map(|mode| {
+            words
+              .t_args("approvals.may_do_more", [("mode", words.mode(mode))])
+              .to_string()
+          }),
+        };
+        wants.push(want(words, "approvals.write_to", about, &[]));
+      }
       Need::Page { url } => wants.push(code(words, "approvals.read", url.as_str())),
       Need::Open { url, script } => {
         let text = match script {
@@ -186,6 +206,8 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
       },
       Offered::ServerTool { tool, .. } => words.t_args("approvals.offer.tool", [("tool", tool)]),
       Offered::Server(server) => words.t_args("approvals.offer.server", [("server", server)]),
+      Offered::WithItsAnswer => words.t("approvals.offer.with_its_answer"),
+      Offered::AllBetween => words.t("approvals.offer.all_between"),
       Offered::Site(_) => words.t("approvals.offer.site"),
       Offered::Folder(_) => words.t("approvals.offer.folder"),
       Offered::Secrets(secrets) => words.t_count("approvals.offer.secrets", secrets.len()),

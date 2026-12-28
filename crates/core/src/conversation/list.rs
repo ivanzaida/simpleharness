@@ -6,6 +6,7 @@ use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome};
 use simpleharness_link::goal::Goal;
 use tokio::sync::watch;
 
+use super::between::Between;
 use super::later::Timetable;
 use super::{ChatError, database};
 use crate::clock::Clock;
@@ -36,6 +37,7 @@ pub(super) struct List {
   /// It only grows while `marks` is held.
   newest: watch::Sender<u64>,
   pub timetable: Timetable,
+  pub between: Arc<Between>,
 }
 
 #[derive(Default)]
@@ -47,7 +49,7 @@ struct Mark {
 }
 
 impl List {
-  pub fn new(store: Arc<Store>, clock: Arc<dyn Clock>) -> Self {
+  pub fn new(store: Arc<Store>, clock: Arc<dyn Clock>, between: Arc<Between>) -> Self {
     Self {
       store,
       clock,
@@ -55,7 +57,14 @@ impl List {
       marks: Mutex::default(),
       newest: watch::Sender::new(0),
       timetable: Timetable::default(),
+      between,
     }
+  }
+
+  #[cfg(test)]
+  pub fn of_a_test(store: Arc<Store>) -> Self {
+    let between = Arc::new(Between::empty(store.clone()));
+    Self::new(store, Arc::<crate::clock::SystemClock>::default(), between)
   }
 
   pub fn tell(&self, listener: Listener) {

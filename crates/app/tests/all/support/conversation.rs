@@ -82,7 +82,11 @@ impl Open {
           }
         }
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
-        HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
+        HelperNews::Step(_)
+        | HelperNews::Woken(_)
+        | HelperNews::Read(_)
+        | HelperNews::Stage(_)
+        | HelperNews::StoppedBy(_) => {}
       },
       What::Woken(_) | What::WokenMeanwhile(_) | What::Checked(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
@@ -904,6 +908,8 @@ pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
     }
     (Question::Approval(_), Reply::Decision(_))
     | (Question::Plan(_), Reply::Plan(_))
+    | (Question::GoesOn(_), Reply::GoesOn(_))
+    | (Question::NewChat(_), Reply::NewChat(None))
     | (Question::InPage(_), Reply::InPage { .. }) => true,
     (Question::Choices(choices), Reply::Picked(picked)) => {
       picked.len() == choices.len()

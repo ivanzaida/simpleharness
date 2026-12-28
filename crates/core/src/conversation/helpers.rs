@@ -116,6 +116,30 @@ impl MailOfHelpers {
     self.0.upgrade().is_some_and(|chat| chat.state().was_stopped())
   }
 
+  pub fn is_quiet(&self) -> bool {
+    self.0.upgrade().is_some_and(|chat| {
+      let state = chat.state();
+      state.was_stopped() || state.news.is_quiet
+    })
+  }
+
+  pub fn is_about_to_end(&self, helper: u32) {
+    if let Some(chat) = self.0.upgrade() {
+      let mut state = chat.state();
+      if !state.gone {
+        state.ends_on_their_way.insert(helper);
+      }
+    }
+  }
+
+  pub async fn has_heard_the_end(&self, helper: u32) {
+    if let Some(chat) = self.0.upgrade() {
+      chat
+        .until(|state| (!state.ends_on_their_way.contains(&helper)).then_some(()))
+        .await;
+    }
+  }
+
   pub fn is_asking(&self, helper: u32) -> bool {
     self.0.upgrade().is_some_and(|chat| chat.state().is_asking(helper))
   }
@@ -189,6 +213,11 @@ impl Again {
         }
         HelperNews::Step(step) => add(number, at, What::Step(step)),
         HelperNews::Woken(all) => add(
+          number,
+          at,
+          What::WokenMeanwhile(all.into_iter().map(Into::into).collect()),
+        ),
+        HelperNews::Read(all) => add(
           number,
           at,
           What::WokenMeanwhile(all.into_iter().map(Into::into).collect()),

@@ -36,7 +36,7 @@ pub struct Delegate(pub Weak<Helpers>);
 /// Claude Code 2.1.358 and Codex 0.180.0 run calls of one step at the same time only if the server says that their tool just reads. Else
 /// a second helper would wait for the first.
 pub(crate) fn runs_beside_others(tool: &str) -> bool {
-  tool == NAME
+  [NAME, super::send_message::NAME].contains(&tool)
 }
 
 fn of_roles(roles: &[(String, String)]) -> String {
@@ -157,6 +157,7 @@ impl Tool for Delegate {
       role,
       role_file,
       from: GivenBy::Agent,
+      begins_by_itself: false,
     };
     helpers.check(&mut order)?;
     for (name, value) in [

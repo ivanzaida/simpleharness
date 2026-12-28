@@ -33,10 +33,19 @@ fn draw(_: &mut Ctx) -> Element {
   let task = |from: &str, text: &str| HelperTask {
     from: from.into(),
     text: text.into(),
+    is_later: false,
+  };
+  let later = HelperTask {
+    is_later: true,
+    ..task(
+      "Claude Code",
+      "A line with only spaces is no row. Skip it, and say so in a test.",
+    )
   };
   all([component("helper_task::HelperTask")
     .on(Shade::Panel)
     .within(PANE, "In one paragraph", task("Claude Code", TESTS))
     .within(PANE, "A long one", task("Codex", LONG))
-    .within(PANE, "From right to left", task("DeepSeek", HEBREW))])
+    .within(PANE, "From right to left", task("DeepSeek", HEBREW))
+    .within(PANE, "What its agent writes while it works", later)])
 }

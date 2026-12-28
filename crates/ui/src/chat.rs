@@ -610,7 +610,7 @@ pub fn goes_on_from(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn
       .color(Shade::Soft)
       .nowrap()
       .into(),
-    Part::Place(_) => name(ctx, id, chat, on_open.clone()),
+    Part::Place(_) => link_or_name(ctx, id, chat, on_open.clone()),
   });
   let says: Vec<Element> = says.collect();
   let line = Row::new()
@@ -625,7 +625,12 @@ pub fn goes_on_from(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn
   Element::from(line).id(id)
 }
 
-fn name(ctx: &mut Ctx, id: &str, chat: &str, on_open: Option<Arc<dyn Fn() + Send + Sync>>) -> Element {
+pub(crate) fn link_or_name(
+  ctx: &mut Ctx,
+  id: &str,
+  chat: &str,
+  on_open: Option<Arc<dyn Fn() + Send + Sync>>,
+) -> Element {
   let Some(on_open) = on_open else {
     return cut(chat, Type::Label).color(Shade::Soft).into();
   };

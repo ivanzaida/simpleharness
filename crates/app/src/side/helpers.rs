@@ -139,6 +139,7 @@ impl Helpers {
 pub struct HelperTaskProps {
   pub from: Arc<str>,
   pub text: Arc<str>,
+  pub is_later: bool,
 }
 
 pub struct HelperTask;
@@ -151,7 +152,7 @@ impl Component for HelperTask {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let HelperTaskProps { from, text } = ctx.props::<HelperTaskProps>().clone();
-    helper_task::HelperTask { from, text }
+    let HelperTaskProps { from, text, is_later } = ctx.props::<HelperTaskProps>().clone();
+    helper_task::HelperTask { from, text, is_later }
   }
 }

@@ -55,6 +55,16 @@ The first word of a message says what the agent does, in every chat and with eve
 | `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten |
 | `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
 | `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
+| `tell` | gives a task away in the background and writes to that helper while it works: "not read yet" until its next step, then the message is in its pane |
+| `ask` | gives a task to a helper that has a question. The step says "has a question", the agent answers, and the helper goes on |
+| `ask-later` | the same in the background: the turn ends, and another one begins by itself for the question. Press Stop while the helper asks, and it is told |
+| `doubt` | the word that `ask` gives to its helper: it asks the agent that it works for. In a chat there is nobody to ask |
+| `chats` | lists the chats of the project, who works there and what they hold |
+| `write` | writes to the other chat in which somebody has worked last. It asks, and more often if that chat may do more. Without another one the agent says so |
+| `talk` | writes to that chat, and both answer each other. After ten messages both wait for you. Choose "Allow all between these two chats", or take Autopilot in both |
+| `hold` | keeps `src/import/csv.rs` for this chat: it is on the card "Held files" of each chat, where a press can release it, and `edit` in another chat is refused |
+| `release` | releases it, and the chat that was refused goes on |
+| `suggest` | suggests a new chat on a card. "Start chat" sets it to work with `read` |
 | `work-review` | asks the Work account of Claude Code for a read-only review using Sonnet 5.6 with high effort. Open the helper to see the account and model |
 | `astra` | with the practice Codex installed as described below, asks it for a read-only review using `gpt-6.3-astra` with `high` effort. Open the helper to see GPT-6.3-Astra |
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
@@ -107,7 +117,7 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
   `target/practice/data/practice/clock`. Do that between `stop` and the next `run`, with some hours, and it was missed. The window itself
   goes on by the real time.
 - Anything else is answered with this list. Whatever asks can be denied, and the agent says so.
-- What the app tells an agent of its commands and its helpers, that one repeats first: "The app has told me this". After Stop it is not told until
+- What the app tells an agent of its commands, its helpers and other chats, that one repeats first: "The app has told me this". After Stop it is not told until
   you write again.
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
