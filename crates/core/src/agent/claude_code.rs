@@ -464,6 +464,9 @@ const LOST: [&str; 2] = ["No conversation found with session ID", "Failed to res
 /// Newer versions can refuse what another account has begun, and name this switch with the reason.
 const OF_ANOTHER: &str = "--allow-account-switch";
 
+/// With this display the reasoning comes empty, and a thinking block with words is a note to the person between two steps.
+const NOTES: &str = "updates";
+
 #[derive(Default)]
 struct Transcript {
   /// Set once its tools were found to be ours alone.
@@ -614,6 +617,7 @@ impl Transcript {
     if !line["parent_tool_use_id"].is_null() {
       return Ok(Vec::new());
     }
+    let is_note = event["delta"]["type"] == "thinking_delta" && line["thinking_display"] == NOTES;
     match event["type"].as_str() {
       Some("message_start") => {
         self.thinking = false;
@@ -625,7 +629,7 @@ impl Transcript {
           tokens: tokens_of(&message["usage"]),
         };
       }
-      Some("content_block_delta") if event["delta"]["type"] == "thinking_delta" => {
+      Some("content_block_delta") if event["delta"]["type"] == "thinking_delta" && !is_note => {
         if let Ok(Streamed { event }) = serde_json::from_str(written) {
           let (text, half) = event.delta.text.after(self.half.take());
           self.half = half;
@@ -635,7 +639,7 @@ impl Transcript {
           }
         }
       }
-      Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+      Some("content_block_delta") if event["delta"]["type"] == "text_delta" || is_note => {
         // Read anew, for in `line` half an emoji is a letter that is missing.
         if let Ok(Streamed { event }) = serde_json::from_str(written) {
           let Self {
@@ -679,6 +683,13 @@ impl Transcript {
     // Each line has whole blocks, and no block comes twice.
     for block in line.message.content.blocks() {
       match block {
+        Block::Thinking { thinking }
+          if line.parent_tool_use_id.is_none()
+            && line.thinking_display.as_deref() == Some(NOTES)
+            && !thinking.trim().is_empty() =>
+        {
+          steps.extend(self.coming.whole(thinking));
+        }
         Block::Thinking { thinking } if line.parent_tool_use_id.is_none() => {
           self.half = None;
           if !std::mem::take(&mut self.thinking) && !thinking.trim().is_empty() {
@@ -857,6 +868,7 @@ struct Server {
 struct Assistant {
   message: Message,
   parent_tool_use_id: Option<String>,
+  thinking_display: Option<String>,
   #[serde(default)]
   is_api_error_message: bool,
   error: Option<String>,
