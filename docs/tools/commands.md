@@ -89,12 +89,12 @@ It is no lock. A command that has a secret can do with it what it likes, so allo
   or more, and the part behind the first space, as in `Bearer …`. It is found also if a program breaks it over two lines, indents these
   in another way, colours a part of it, writes it in UTF-16, or leaves out its end or its middle with `...`, as PowerShell does.
 - **Letters beyond ASCII**, such as `ü` or `€`, are found also as the code page of the console or of Windows has them, where a program has
-  read UTF-8 in such a code page, as Python escapes them (`\xfc`, `\u20ac`), and with `?` or `\u{FFFD}` for a missing letter, once or for
-  each of its bytes. The rest of the value goes with them. If nothing but `?` or `\u{FFFD}` is left of a value, that stays, and shows how
-  long it is.
-- **Not found** is what a command makes of it: in capital letters, backwards, as Base64, without the marks on its letters, encrypted,
-  one letter at a time, or only a short piece. Nor can anybody see that a command sends it away or tells something about it, such as its
-  length.
+  read UTF-8 in such a code page, as Python escapes them (`\xfc`, `\u20ac`) or prints their bytes (`b'\xc3\xbc'`), and with `?` or
+  `\u{FFFD}` for a missing letter, once or for each of its bytes. The rest of the value goes with them. If nothing but `?` or `\u{FFFD}` is
+  left of a value, that stays, and shows how long it is.
+- **Not found** is what a command makes of it: in capital letters, backwards, as Base64, without the marks on its letters, encrypted, one
+  letter at a time, as the bytes of UTF-16 that Python prints (`b'k\x00e\x00y\x00'`), or only a short piece. Nor can anybody see that a
+  command sends it away or tells something about it, such as its length.
 - What a command has written into a file stays there. An agent of another chat reads it, or of this one after the runner has begun anew. The
   chat keeps no text of a file with such a value in it, so when you go back that file stays as it is.
 - A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.

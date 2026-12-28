@@ -46,9 +46,12 @@ impl Letter {
       _ => format!("\\U{number:08x}"),
     };
     let mut ways = system::in_code_pages(&text);
+    ways.push(text.clone().into_bytes());
+    let as_python_prints_bytes = |way: &Vec<u8>| way.escape_ascii().to_string().into_bytes();
+    ways.extend(ways.iter().map(as_python_prints_bytes).collect::<Vec<_>>());
     ways.extend(system::misread(&text).into_iter().map(String::into_bytes));
     ways.push(text.encode_utf16().flat_map(u16::to_le_bytes).collect());
-    ways.extend([escaped.into_bytes(), text.into_bytes()]);
+    ways.push(escaped.into_bytes());
     ways.retain(|way| !says_nothing(way));
     Self {
       length: letter.len_utf8(),
@@ -349,19 +352,25 @@ impl Form {
 fn escaped_in_address(bytes: &[u8], wanted: u8) -> Escaped {
   let number = match bytes {
     [b'+', ..] if wanted == b' ' => return Escaped::Is(vec![b' '], 1),
-    [b'%', number @ ..] => &number[..number.len().min(2)],
+    [b'%', number @ ..] => number,
     _ => return Escaped::Not,
   };
+  escaped_by_two_digits(number, 3)
+}
+
+fn escaped_by_two_digits(number: &[u8], whole_length: usize) -> Escaped {
+  let number = &number[..number.len().min(2)];
   if !number.iter().all(u8::is_ascii_hexdigit) {
     return Escaped::Not;
   }
   let number = std::str::from_utf8(number).ok().filter(|number| number.len() == 2);
   match number.and_then(|number| u8::from_str_radix(number, 16).ok()) {
-    Some(byte) => Escaped::Is(vec![byte], 3),
+    Some(byte) => Escaped::Is(vec![byte], whole_length),
     None => Escaped::Cut,
   }
 }
 
+/// Python escapes in the same way, but for `\'` and `\x1b`.
 fn escaped_in_json(bytes: &[u8]) -> Escaped {
   let [b'\\', rest @ ..] = bytes else {
     return Escaped::Not;
@@ -373,8 +382,9 @@ fn escaped_in_json(bytes: &[u8]) -> Escaped {
     Some(b't') => '\t',
     Some(b'b') => '\u{8}',
     Some(b'f') => '\u{c}',
-    Some(letter @ (b'"' | b'\\' | b'/')) => char::from(*letter),
+    Some(letter @ (b'"' | b'\'' | b'\\' | b'/')) => char::from(*letter),
     Some(b'u') => return escaped_by_number(bytes),
+    Some(b'x') => return escaped_by_two_digits(&rest[1..], 4),
     Some(_) => return Escaped::Not,
   };
   Escaped::Is(letter.to_string().into_bytes(), 2)
@@ -975,6 +985,42 @@ mod tests {
   }
 
   #[test]
+  fn secrets_are_blacked_out_as_python_prints_bytes() {
+    let cases = [
+      (
+        "Z\u{fc} \u{20ac}rich+100%/key==",
+        r"b'Z\xc3\xbc \xe2\x82\xacrich+100%/key=='",
+        "b'[hidden]'",
+      ),
+      (
+        "\u{c3}\u{fc}-\u{1f511}\\rich",
+        r"b'\xc3\x83\xc3\xbc-\xf0\x9f\x94\x91\\rich'",
+        "b'[hidden]'",
+      ),
+      ("\u{c3}\u{fc}-rich+100", r"'\xc3\xfc-rich+100'", "'[hidden]'"),
+      (
+        "it's \"\u{fc}\"\t\u{1b}\u{7f}\n rich",
+        r#"b'it\'s "\xc3\xbc"\t\x1b\x7f\n rich'"#,
+        "b'[hidden]'",
+      ),
+      ("it's-\"made-up\"", r#"b'it\'s-"made-up"'"#, "b'[hidden]'"),
+    ];
+    for (value, said, shown) in cases {
+      let hidden = hidden(&[value]);
+      assert_eq!(hidden.text(said.into()), shown);
+      for size in 1..=said.len() {
+        assert_eq!(in_pieces(&hidden, said.as_bytes(), size), shown, "{said} {size}");
+      }
+    }
+    let hidden = hidden(&["Z\u{fc} \u{20ac}rich+100%/key=="]);
+    for said in [r"b'Z\xc3\xa4 \xe2\x82\xacrich'", r"C:\xampp\x", r"Z\xc3"] {
+      for size in 1..=said.len() {
+        assert_eq!(in_pieces(&hidden, said.as_bytes(), size), said, "{size}");
+      }
+    }
+  }
+
+  #[test]
   fn secrets_of_many_letters_do_not_double_the_work_with_each_mark() {
     let hidden = hidden(&[&format!("{}key", "\u{43f}".repeat(60))]);
     let said = "?".repeat(300);
@@ -1002,7 +1048,9 @@ mod tests {
     let value = "Z\u{fc} \u{20ac}rich+100%/key==";
     let hidden = hidden(&[value]);
     let shown = system::misread(value).into_iter().map(String::into_bytes);
-    for said in shown.chain(system::in_code_pages(value)) {
+    let in_pages = system::in_code_pages(value);
+    let as_python_prints_them = in_pages.iter().map(|said| said.escape_ascii().to_string().into_bytes());
+    for said in shown.chain(as_python_prints_them).chain(in_pages.clone()) {
       for size in 1..=said.len() {
         assert_eq!(in_pieces(&hidden, &said, size), MARK, "{said:?} {size}");
       }
