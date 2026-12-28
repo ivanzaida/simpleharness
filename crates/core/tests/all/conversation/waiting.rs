@@ -418,8 +418,8 @@ async fn conversation_first_that_was_not_sent_goes_and_the_next_press_takes_the_
   let both = [("2", Goes::Now), ("3", after("Claude Code")), ("4", NOT_SENT)];
   shown.until_waiting(&both).await;
   chat.put_back(first, taken, who).await.unwrap();
-  shown.until(|shown| shown.words() == ["1", "2", "3", "4"]).await;
-  assert_eq!(shown.waiting.as_ref().unwrap()[0].goes, NOT_SENT);
+  let four = [both[0].clone(), both[1].clone(), ("1", NOT_SENT), both[2].clone()];
+  shown.until_waiting(&four).await;
 
   let [two, three] = ["2", "3"].map(|words| shown.number(words));
   assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, two);

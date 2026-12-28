@@ -291,32 +291,38 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
   let runner = Runner::new().await;
   let chat = runner.chat().await;
   let mut shown = Shown::of(&chat);
-  let (work, mut plays) = Played::new();
-  let agent = Script::taking([work]);
   once(&chat, "Missed", "2026-12-10T08:00").await;
   daily(&chat, "Planned").await;
   assert!(!looks(&chat, &at("2026-12-10T08:30")).await);
   shown.until_waiting(&[("Missed", NOT_SENT)]).await;
   assert!(!chat.send_first().unwrap());
-  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  let first = Script::new([until(&CancellationToken::new())]);
+  chat.say(message("Go."), by("Codex", &first)).await.unwrap();
   assert!(!looks(&chat, &morning(0)).await);
   waits(&chat, "Ordinary", "Codex").await;
-  let rows = [
-    ("Missed", NOT_SENT),
-    ("Planned", after("Codex")),
-    ("Ordinary", after("Codex")),
-  ];
-  shown.until_waiting(&rows).await;
+  shown
+    .until_waiting(&[
+      ("Missed", NOT_SENT),
+      ("Planned", after("Codex")),
+      ("Ordinary", after("Codex")),
+    ])
+    .await;
+  in_time(chat.stop()).await;
 
+  let (work, mut plays) = Played::new();
+  let second = Script::taking([work]);
+  chat.say(message("Go on."), by("Codex", &second)).await.unwrap();
+  let rows = ["Missed", "Planned", "Ordinary"].map(|words| (words, NOT_SENT));
+  shown.until_waiting(&rows).await;
   assert!(!chat.send_first().unwrap());
   shown
-    .until(|shown| shown.words() == ["Ordinary", "Missed", "Planned"])
+    .until_waiting(&[("Ordinary", Goes::Unread), rows[0].clone(), rows[1].clone()])
     .await;
   plays.sends(read("a")).await;
   plays.takes().await;
   shown.until_waiting(&rows[..2]).await;
   assert!(!chat.has_first_to_send() && !chat.send_first().unwrap());
-  shown.until_waiting(&rows[..2]).await;
+  assert_eq!(shown.words(), ["Missed", "Planned"]);
   drop(plays);
   in_time(chat.stop()).await;
 }
