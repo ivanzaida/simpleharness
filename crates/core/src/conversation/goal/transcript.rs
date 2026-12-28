@@ -63,7 +63,11 @@ impl Transcript {
 
   fn hears(&mut self, who: &str, step: Step) {
     match step {
-      Step::Text(piece) => match self.parts.last_mut().filter(|last| last.who == who && last.of == Of::Words) {
+      Step::Text(piece) => match self
+        .parts
+        .last_mut()
+        .filter(|last| last.who == who && last.of == Of::Words)
+      {
         Some(last) => last.text.push_str(&piece),
         None => self.push(who, piece, Of::Words),
       },
@@ -93,7 +97,9 @@ impl Transcript {
 
   pub fn told(self) -> String {
     let parts = self.parts.into_iter().filter(|part| !part.text.trim().is_empty());
-    let written: Vec<_> = parts.map(|part| format!("[{}]\n{}", part.who, part.text.trim())).collect();
+    let written: Vec<_> = parts
+      .map(|part| format!("[{}]\n{}", part.who, part.text.trim()))
+      .collect();
     let mut room = MOST;
     let fit = written.iter().rev().take_while(|part| {
       let fits = part.len() <= room;
@@ -156,10 +162,9 @@ mod tests {
   fn result(text: &str, failed: bool) -> What {
     What::Step(Step::ToolResult {
       id: "1".into(),
-      answer: ToolAnswer {
-        text: text.into(),
-        failed,
-        ..ToolAnswer::default()
+      answer: match failed {
+        true => ToolAnswer::failed(text),
+        false => ToolAnswer::ok(text),
       },
     })
   }

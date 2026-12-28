@@ -91,7 +91,9 @@ fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::
   raw(look, chat, number.saturating_sub(1), |at, entry| {
     let kind = Kind::of(entry);
     let is_of_a_reply = match kind {
-      Kind::Said | Kind::SentBy | Kind::Woken | Kind::Checked | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => false,
+      Kind::Said | Kind::SentBy | Kind::Woken | Kind::Checked | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => {
+        false
+      }
       // It is beside the reply, but going on until it is over would take in what comes behind the reply.
       Kind::Runs | Kind::OfScript { .. } if !found => false,
       Kind::Begun => !found,

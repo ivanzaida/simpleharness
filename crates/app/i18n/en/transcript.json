@@ -1,5 +1,7 @@
 {
   "approved": "approved",
+  "checked_goal": "Checked the goal",
+  "checked_goal_with": "Checked the goal {{command}}",
   "copy_message": "Copy your message: {{begins}}",
   "copy_own_message": "Copy the message that {{agent}} has planned: {{begins}}",
   "copy_reply": "Copy the reply of {{agent}}: {{begins}}",

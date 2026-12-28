@@ -255,6 +255,9 @@ pub enum Outcome {
   TestsPassed(usize),
   TestsFailed(usize),
   Exit { code: i32 },
+  GoalHolds,
+  GoalHoldsNotYet,
+  JudgedBy { model: String, tokens: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -277,6 +280,7 @@ pub enum Opens {
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),
   Written(Arc<str>),
+  Reason(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

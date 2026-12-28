@@ -32,9 +32,9 @@ pub fn told(checked: &Checked) -> String {
     ),
   };
   match holds {
-    true => format!(
-      "{APP}\n\nThe goal of the user is reached, and nobody works on it any more:\n\n{condition}\n\n{result}"
-    ),
+    true => {
+      format!("{APP}\n\nThe goal of the user is reached, and nobody works on it any more:\n\n{condition}\n\n{result}")
+    }
     false => format!(
       "{APP}\n\nThe goal of the user is not reached yet:\n\n{condition}\n\n{result}\n\nGo on working on it, unless the user \
        has said something else since. If you cannot go on without the user, ask them."
@@ -50,6 +50,10 @@ pub fn retold(checked: &Checked) -> String {
       format!("by {name}, who said: {why}")
     }
   };
-  let stands = if checked.holds { "is reached" } else { "is not reached yet" };
+  let stands = if checked.holds {
+    "is reached"
+  } else {
+    "is not reached yet"
+  };
   format!("(the app has checked the goal of the user {with}. It {stands})")
 }

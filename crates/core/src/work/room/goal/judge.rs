@@ -93,10 +93,7 @@ impl Toolbox for Bench {
       match serde_json::from_value(call.arguments) {
         Ok(verdict) if call.tool == TOOL => {
           *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(verdict);
-          ToolAnswer {
-            text: "Thank you. Nothing else is to be done.".into(),
-            ..ToolAnswer::default()
-          }
+          ToolAnswer::ok("Thank you. Nothing else is to be done.")
         }
         _ => ToolAnswer::failed("There is only `judge`, with `holds` and `why`."),
       }
@@ -189,7 +186,10 @@ mod tests {
     };
     for (answer, is) in [
       (r#"{"holds": false, "why": "Two tests fail."}"#, verdict(false)),
-      ("So:\n```json\n{\"why\": \"Two tests fail.\", \"holds\": true}\n```", verdict(true)),
+      (
+        "So:\n```json\n{\"why\": \"Two tests fail.\", \"holds\": true}\n```",
+        verdict(true),
+      ),
       ("It holds.", None),
       ("}{", None),
       ("{}", None),

@@ -46,8 +46,8 @@ use crate::worktrees::Worktrees;
 use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
-pub(super) mod kit;
 mod goal;
+pub(super) mod kit;
 mod pictures;
 pub(super) mod refusal;
 mod scripts;

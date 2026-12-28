@@ -12,7 +12,11 @@ pub fn without_times(printed: &str) -> String {
 fn line(line: &str) -> String {
   let words: Vec<_> = line.split_whitespace().collect();
   let is_of_thread = words.first() == Some(&"thread");
-  let bare = |word: &str| word.trim_matches(|letter: char| "()[]{},;:.".contains(letter)).to_owned();
+  let bare = |word: &str| {
+    word
+      .trim_matches(|letter: char| "()[]{},;:.".contains(letter))
+      .to_owned()
+  };
   let mut kept: Vec<&str> = Vec::new();
   for (at, word) in words.iter().enumerate() {
     let word_alone = bare(word);
@@ -44,7 +48,8 @@ fn is_time(word: &str) -> bool {
 
 fn is_clock(word: &str) -> bool {
   let has_digits_around = |(before, after): (&str, &str)| {
-    before.ends_with(|letter: char| letter.is_ascii_digit()) && after.starts_with(|letter: char| letter.is_ascii_digit())
+    before.ends_with(|letter: char| letter.is_ascii_digit())
+      && after.starts_with(|letter: char| letter.is_ascii_digit())
   };
   let is_of_a_time = |letter: char| letter.is_ascii_digit() || ":.,+-TZ".contains(letter);
   word.chars().all(is_of_a_time) && word.split_once(':').is_some_and(has_digits_around)
@@ -58,7 +63,9 @@ fn is_length(word: &str) -> bool {
       return false;
     };
     let behind = &rest[number..];
-    let unit = behind.find(|letter: char| letter.is_ascii_digit()).unwrap_or(behind.len());
+    let unit = behind
+      .find(|letter: char| letter.is_ascii_digit())
+      .unwrap_or(behind.len());
     if !UNITS.contains(&&behind[..unit]) {
       return false;
     }

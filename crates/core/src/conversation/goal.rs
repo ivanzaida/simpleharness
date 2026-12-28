@@ -137,7 +137,9 @@ impl Own {
 
   fn is(&mut self, state: GoalState) {
     let now = self.now();
-    let Some(Kept { goal, .. }) = &mut self.kept else { return };
+    let Some(Kept { goal, .. }) = &mut self.kept else {
+      return;
+    };
     if goal.state == state {
       return;
     }
@@ -458,7 +460,9 @@ impl Chat {
     let chat = self.id();
     let told = self.shared.store.read(move |look| {
       let mut transcript = Transcript::default();
-      database::between(look, chat, begun.saturating_sub(1), u64::MAX, |entry| transcript.add(entry))?;
+      database::between(look, chat, begun.saturating_sub(1), u64::MAX, |entry| {
+        transcript.add(entry)
+      })?;
       Ok(transcript.told())
     });
     Ok(told.await?)
@@ -471,7 +475,9 @@ impl Chat {
       if is_one_line && !commands.iter().any(|known| known == command) {
         commands.push(command.into());
       }
-      (commands.len() >= MOST_OFFERED).then(|| commands.clone()).ok_or_else(|| commands.clone())
+      (commands.len() >= MOST_OFFERED)
+        .then(|| commands.clone())
+        .ok_or_else(|| commands.clone())
     };
     self.looks_at_what_ran(offers).await
   }

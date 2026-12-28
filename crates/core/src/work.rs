@@ -895,7 +895,9 @@ fn says_something(message: &Message) -> Result<(), Refusal> {
     (_, None) => told!("command.not_at_the_beginning", name = command.name()),
     (Command::Plan, Some(words)) if is_empty(words) => told!("command.plan_without_words"),
     (Command::Goal, Some(words)) if is_empty(words) => told!("goal.without_words"),
-    (Command::Goal, Some(words)) if words.chars().count() > goal::LONGEST => told!("goal.too_long", most = goal::LONGEST),
+    (Command::Goal, Some(words)) if words.chars().count() > goal::LONGEST => {
+      told!("goal.too_long", most = goal::LONGEST)
+    }
     (Command::Compact, _) if !message.images.is_empty() => told!("compact.with_pictures"),
     _ => return Ok(()),
   }))

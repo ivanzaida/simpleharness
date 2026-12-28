@@ -837,7 +837,12 @@ mod tests {
         compare(before, after).lines
       };
       Self {
-        shared: Shared::new(1, Arc::new(List::new(store, Arc::<crate::clock::SystemClock>::default())), 0, Found::default()),
+        shared: Shared::new(
+          1,
+          Arc::new(List::new(store, Arc::<crate::clock::SystemClock>::default())),
+          0,
+          Found::default(),
+        ),
         counting: Box::leak(Box::new(Counting {
           places: Semaphore::new(places),
           patience: Duration::from_secs(2),

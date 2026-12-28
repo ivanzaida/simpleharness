@@ -133,7 +133,9 @@ fn why_of_goal(why: &Why, settings: &Settings, now: &ZonedDateTime) -> Told {
   match why {
     Why::NoProgress => told!("goal.no_progress"),
     Why::AtLimit { account, until } => at_limit(*until, account, settings, now).unwrap_or_else(|| {
-      let name = settings.account(account).map_or(account.as_str(), |account| &account.name);
+      let name = settings
+        .account(account)
+        .map_or(account.as_str(), |account| &account.name);
       told!("goal.at_limit", account = name)
     }),
     Why::WantsPlan => told!("goal.wants_plan"),

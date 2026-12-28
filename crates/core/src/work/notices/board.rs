@@ -57,7 +57,9 @@ impl Subject {
   fn about(&self) -> About {
     match self {
       Self::Done { .. } | Self::GoalReached { .. } | Self::OfScript { .. } => About::Done,
-      Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } | Self::GoalStandsStill { .. } => About::Needs,
+      Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } | Self::GoalStandsStill { .. } => {
+        About::Needs
+      }
     }
   }
 }
@@ -175,7 +177,10 @@ impl Own {
       }
       Happened::Now(Now::Idle) => {
         // It only waits for what runs beside it, and goes on by itself.
-        let over = self.over.take().filter(|over| !self.works_for_goal || over.about() == About::Needs)?;
+        let over = self
+          .over
+          .take()
+          .filter(|over| !self.works_for_goal || over.about() == About::Needs)?;
         return is_told(over.about()).then(|| self.shows(chat, Shown::End, over));
       }
       Happened::Now(Now::Working | Now::Waiting) | Happened::Deleted => return None,

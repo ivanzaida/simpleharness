@@ -98,7 +98,10 @@ impl Room {
     let mut at_check = self.files_at_check.lock().await;
     let before = at_check.take();
     let now = self.files(before.as_ref()).await;
-    let is_same = before.as_ref().zip(now.as_ref()).is_some_and(|(before, now)| before == now);
+    let is_same = before
+      .as_ref()
+      .zip(now.as_ref())
+      .is_some_and(|(before, now)| before == now);
     let checked = match &due.check {
       Check::Command(command) => self.runs_check(due, command).await?,
       Check::ByModel => self.asks_judge(due).await?,

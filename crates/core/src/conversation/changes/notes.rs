@@ -278,7 +278,10 @@ mod tests {
         .store
         .write(|change| database::begin(change, "app", Mode::Write, None, 0));
       let chat = begin.await.unwrap();
-      let list = Arc::new(List::new(self.store.clone(), Arc::<crate::clock::SystemClock>::default()));
+      let list = Arc::new(List::new(
+        self.store.clone(),
+        Arc::<crate::clock::SystemClock>::default(),
+      ));
       let shared = Shared::new(chat, list, 0, Found::default());
       for call in calls {
         let what = Meant::new(&who("Codex"), "call", &Arc::new(call)).unwrap();

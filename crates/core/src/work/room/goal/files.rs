@@ -44,7 +44,8 @@ impl File {
   fn of(path: &PathBuf, metadata: &Metadata, known: &Files, read: &AtomicU64) -> Self {
     let (size, changed) = (metadata.len(), metadata.modified().ok());
     let before = known.0.get(path);
-    if let Some(before) = before.filter(|before| changed.is_some() && (before.size, before.changed) == (size, changed)) {
+    if let Some(before) = before.filter(|before| changed.is_some() && (before.size, before.changed) == (size, changed))
+    {
       return before.clone();
     }
     let is_read = size <= LONGEST_READ && read.fetch_add(size, Ordering::Relaxed) + size <= MOST_READ;

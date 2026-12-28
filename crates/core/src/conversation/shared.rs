@@ -28,9 +28,9 @@ use super::changes::notes::Note;
 use super::changes::returning::{self, Put, Reach};
 use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Ends, Found, Session};
+use super::goal::Own as OwnGoal;
 use super::kind::Kind;
 use super::later::{Later, Timetable};
-use super::goal::Own as OwnGoal;
 use super::list::{Happened, List};
 use super::scripts::Runs;
 use super::turns::Turn;
@@ -429,9 +429,7 @@ impl Shared {
     }
     let now = state.goal.shown();
     if now.map(|now| &now.state) != goal.as_ref() {
-      self
-        .list
-        .tells(self.chat, Happened::Goal(now.cloned().map(Box::new)));
+      self.list.tells(self.chat, Happened::Goal(now.cloned().map(Box::new)));
     }
     if (state.now(), state.outcome) != before {
       self.list.set_now(self.chat, state.now(), state.outcome);
@@ -1370,7 +1368,12 @@ mod tests {
     let folder = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
     // There is no chat 1 in the database, so it refuses the entries.
-    let chat = Shared::new(1, Arc::new(List::new(store, Arc::<crate::clock::SystemClock>::default())), 0, Found::default());
+    let chat = Shared::new(
+      1,
+      Arc::new(List::new(store, Arc::<crate::clock::SystemClock>::default())),
+      0,
+      Found::default(),
+    );
     let said = || What::Said("Hello.".into());
     let append = || chat.change(|state| state.append(said().into()));
     append();
