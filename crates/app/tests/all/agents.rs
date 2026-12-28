@@ -215,7 +215,9 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
     assert!(top > last, "{id} is not in its place");
     last = top;
   }
-  assert!(screen.shows("The menu on the right is the model a chat with that account starts with."));
+  assert!(screen.shows(
+    "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another."
+  ));
   assert!(under_the_pointer_at(&mut screen, PERSONAL).contains("personal@example.com"));
   assert!(under_the_pointer_at(&mut screen, CLAUDE).contains("work@example.com"));
   for (id, spoken) in [
@@ -417,7 +419,7 @@ fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
   assert!(codex.contains("Not installed") && !screen.is_there("codex"), "{codex}");
   let deepseek = says(&mut screen, "agent-DeepSeek");
   assert!(deepseek.contains("No key yet"), "{deepseek}");
-  assert!(screen.shows("A helper uses its agent’s first account."));
+  assert!(screen.shows("A helper uses its agent’s first account unless the agent that asks for it chooses another."));
   assert!(!screen.shows("The menu on the right"));
 
   screen.click("how-to-install-agent-Codex");
