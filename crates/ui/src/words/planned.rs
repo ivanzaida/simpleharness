@@ -276,6 +276,20 @@ impl Words {
     self.t(WEEKDAYS[day.weekday().to_monday_zero_offset() as usize])
   }
 
+  /// Always by its date, also where it was yesterday.
+  pub fn date_of(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    let (day, today) = (local(time, zone).date(), local(now, zone).date());
+    if day.year() == today.year() {
+      return self.date(day);
+    }
+    let month = self.t(MONTHS[day.month() as usize - 1]);
+    let (day, year) = (day.day().to_string(), day.year().to_string());
+    self.t_args(
+      "words.day.later_year",
+      [("day", &*day), ("month", &month), ("year", &year)],
+    )
+  }
+
   pub(crate) fn date(&self, day: Date) -> Arc<str> {
     let month = self.t(MONTHS[day.month() as usize - 1]);
     self.t_args("words.day.later", [("day", &*day.day().to_string()), ("month", &month)])

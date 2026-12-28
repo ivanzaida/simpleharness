@@ -1,0 +1,38 @@
+{
+  "changed": {
+    "from": "Updated from {{from}} to {{to}}",
+    "to": "Updated to {{to}}"
+  },
+  "general": {
+    "daily": "Look for updates once a day",
+    "daily_says": "Sends a random number for this installation, its version and the kind of Windows. Nothing about you, your chats or projects.",
+    "is_off": "Nothing is looked for or sent while this is off.",
+    "look_now": "Look now",
+    "newer": "Looked {{time}}. Version {{version}} is newer.",
+    "newest": "Looked {{time}}. This is the newest version.",
+    "not_from_installer": "This copy did not come from the installer, so it does not look for updates.",
+    "not_looked": "Not looked yet.",
+    "title": "Updates",
+    "version": "simpleharness {{version}}",
+    "what_changed": "What changed"
+  },
+  "new": {
+    "later": "Later",
+    "says": "You have {{version}}. The window closes for a moment and opens again here. Chats, keys and settings stay.",
+    "update": "Update"
+  },
+  "not_installed": {
+    "stays": "You still have {{version}}. Chats, keys and settings are as they were.",
+    "title": "{{version}} wasn’t installed"
+  },
+  "waits": {
+    "keep": "Keep waiting",
+    "nobody": "No agent works any more. The window closes for a moment and opens again here.",
+    "says": "What you start meanwhile is waited for too. One that waits for you holds the update up until you have answered.",
+    "stop": "Stop everything and update",
+    "take_back": "Don’t update now",
+    "title": "Update when these are done?",
+    "under_way": "Updating to {{version}}",
+    "when_done": "Update when done"
+  }
+}

@@ -21,7 +21,9 @@ use super::waiting::{Desk, Seats, Set, set};
 use crate::support::clock::Played;
 use crate::support::shipmap::{Is, Shipmap};
 
-const LATER: Ask = Ask::Update { stops_everything: false };
+const LATER: Ask = Ask::Update {
+  stops_everything: false,
+};
 const DAY: i64 = 24 * 60;
 
 #[derive(Default)]
@@ -138,7 +140,11 @@ fn update_is_looked_for_once_a_day_and_only_offered() {
     assert_eq!(offered(&Screen::following(near).await), None);
   });
   let asked = world.shipmap.asked();
-  assert!(!asked.iter().any(|asked| asked.starts_with("package") || asked.starts_with("authorize")));
+  assert!(
+    !asked
+      .iter()
+      .any(|asked| asked.starts_with("package") || asked.starts_with("authorize"))
+  );
   assert!(world.shop.installed.lock().unwrap().is_empty());
 }
 
@@ -149,11 +155,16 @@ fn update_look_sends_nothing_of_the_person() {
     let Set { mut one, project, .. } = set(near).await;
     one.until(|one| now(one).looked.is_some()).await;
     let asked = world.shipmap.asked().join("\n");
-    let person = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
+    let person = std::env::var("USERNAME")
+      .or_else(|_| std::env::var("USER"))
+      .unwrap_or_default();
     for own in [&*project, "ferry-times", "Scripted", "Main"] {
       assert!(!asked.contains(own), "{own} in {asked}");
     }
-    assert!(person.is_empty() || !asked.contains(&format!("\"{person}\"")), "{asked}");
+    assert!(
+      person.is_empty() || !asked.contains(&format!("\"{person}\"")),
+      "{asked}"
+    );
     assert!(asked.contains("1.0.0"), "{asked}");
   });
 }
@@ -194,7 +205,10 @@ fn update_says_nothing_of_a_server_that_does_not_help_unless_somebody_asks() {
   }
   let world = World::with(Some("1.0.2"));
   drop(world.server);
-  let gone = World { server: Runtime::new().unwrap(), ..world };
+  let gone = World {
+    server: Runtime::new().unwrap(),
+    ..world
+  };
   gone.runs("1.0.0", async |near| {
     let one = Screen::following(near).await;
     assert_eq!(one.refused(Ask::LookForUpdate).await.told.key, "update.not_reached");
@@ -243,14 +257,21 @@ fn nothing_from_now_on(world: &World) {
     one.change(Change::LooksForUpdates(true)).await;
     one.until(|one| offered(one) == Some("1.0.2")).await;
     one.change(Change::LooksForUpdates(false)).await;
-    one.until(|one| offered(one).is_none() && now(one).looked.is_none()).await;
+    one
+      .until(|one| offered(one).is_none() && now(one).looked.is_none())
+      .await;
   });
 }
 
 #[test]
 fn update_is_installed_once_the_windows_are_gone_and_says_what_has_changed() {
   let world = World::with(Some("1.0.3"));
-  let history = [("1.0.3", "Third."), ("1.0.2", "Second."), ("1.0.1", "First."), ("1.0.0", "Old.")];
+  let history = [
+    ("1.0.3", "Third."),
+    ("1.0.2", "Second."),
+    ("1.0.1", "First."),
+    ("1.0.0", "Old."),
+  ];
   world.shipmap.becomes(|shelf| shelf.history = history.into());
   world.runs("1.0.0", async |near| {
     let mut one = Screen::following(near).await;
@@ -261,7 +282,9 @@ fn update_is_installed_once_the_windows_are_gone_and_says_what_has_changed() {
     drop(one);
     let ready = near.work.take_update().unwrap();
     let data = near.data();
-    soon(tokio::task::spawn_blocking(move || ready.installs(&data))).await.unwrap();
+    soon(tokio::task::spawn_blocking(move || ready.installs(&data)))
+      .await
+      .unwrap();
   });
   assert_eq!(*world.shop.installed.lock().unwrap(), ["the package of 1.0.3"]);
   assert_eq!(*world.shop.opened.lock().unwrap(), 0, "the installer opens it");
@@ -271,7 +294,11 @@ fn update_is_installed_once_the_windows_are_gone_and_says_what_has_changed() {
     let mut one = Screen::following(near).await;
     let changed = now(&one).changed.clone().unwrap();
     assert_eq!((&*changed.from, &*changed.to), ("1.0.0", "1.0.3"));
-    let notes: Vec<_> = changed.releases.iter().map(|release| (&*release.version, &*release.notes)).collect();
+    let notes: Vec<_> = changed
+      .releases
+      .iter()
+      .map(|release| (&*release.version, &*release.notes))
+      .collect();
     assert_eq!(notes, history[..3]);
     assert!(!changed.is_seen);
     one.done(Ask::SawWhatChanged).await;
@@ -296,7 +323,9 @@ fn update_that_the_installer_refuses_opens_the_window_and_says_why() {
     drop(one);
     let ready = near.work.take_update().unwrap();
     let data = near.data();
-    soon(tokio::task::spawn_blocking(move || ready.installs(&data))).await.unwrap();
+    soon(tokio::task::spawn_blocking(move || ready.installs(&data)))
+      .await
+      .unwrap();
   });
   assert_eq!(*world.shop.opened.lock().unwrap(), 1);
   world.runs("1.0.0", async |near| {
@@ -321,7 +350,7 @@ fn update_never_starts_what_is_damaged_foreign_or_withdrawn() {
         _ => shelf.is_withdrawn = true,
       });
       one.done(LATER).await;
-      until_stands(&mut one, |stands| !stands.is_under_way()).await;
+      until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
       assert_eq!(why(&one), says);
       assert!(near.work.take_update().is_none() && !near.work.ends_with_its_windows());
     });
@@ -332,14 +361,16 @@ fn update_never_starts_what_is_damaged_foreign_or_withdrawn() {
 fn update_that_is_withdrawn_while_it_waits_is_not_installed() {
   let world = World::with(Some("1.0.2"));
   world.runs("1.0.0", async |near| {
-    let Set { mut one, chat, account, .. } = set(near).await;
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
     one.until(|one| offered(one).is_some()).await;
     one.done(say(chat, &account, "Work")).await;
     one.done(LATER).await;
     until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
     world.shipmap.becomes(|shelf| shelf.newest = None);
     world.desk.ends(1);
-    until_stands(&mut one, |stands| !stands.is_under_way()).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
     assert_eq!(why(&one), "update.withdrawn");
     assert_eq!(offered(&one), None);
     assert!(near.work.take_update().is_none());
@@ -350,7 +381,9 @@ fn update_that_is_withdrawn_while_it_waits_is_not_installed() {
 fn update_waits_until_no_agent_works_and_can_be_taken_back() {
   let world = World::with(Some("1.0.2"));
   world.runs("1.0.0", async |near| {
-    let Set { mut one, chat, account, .. } = set(near).await;
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
     one.open(chat).await;
     one.until(|one| offered(one).is_some()).await;
     one.done(say(chat, &account, "Work")).await;
@@ -371,7 +404,9 @@ fn update_goes_on_when_the_agent_is_done_or_everything_is_stopped() {
   for stops_everything in [false, true] {
     let world = World::with(Some("1.0.2"));
     world.runs("1.0.0", async |near| {
-      let Set { mut one, chat, account, .. } = set(near).await;
+      let Set {
+        mut one, chat, account, ..
+      } = set(near).await;
       one.open(chat).await;
       one.until(|one| offered(one).is_some()).await;
       one.done(say(chat, &account, "Work")).await;
@@ -394,7 +429,9 @@ fn update_goes_on_when_the_agent_is_done_or_everything_is_stopped() {
 fn update_does_not_go_on_without_a_window() {
   let world = World::with(Some("1.0.2"));
   world.runs("1.0.0", async |near| {
-    let Set { mut one, chat, account, .. } = set(near).await;
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
     one.until(|one| offered(one).is_some()).await;
     one.done(say(chat, &account, "Work")).await;
     one.done(LATER).await;

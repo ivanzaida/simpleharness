@@ -17,6 +17,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::sidebar::{self, Pressed, Shows, WIDTH};
 use simpleharness_ui::signals::set;
+use simpleharness_ui::update::Line;
 
 use self::filed::{Filed, Files, most_urgent};
 use self::here::Here;
@@ -25,7 +26,7 @@ use self::project::{ListedProject, ProjectProps};
 use crate::desk::Desk;
 use crate::errand::Errand;
 use crate::place::{Dialog, Page, Place};
-use crate::projects;
+use crate::{projects, updates};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const FILTER_WIDTH: f32 = 200.0;
@@ -36,6 +37,7 @@ pub struct Sidebar {
   adding: Errand,
   stands: Memo<Stands>,
   is_new_chat: Memo<bool>,
+  update: Memo<Option<Line>>,
   new_chat: ElementRef,
   onward: Onward,
   on_press: Arc<dyn Fn(Pressed) + Send + Sync>,
@@ -112,6 +114,10 @@ impl Component for Sidebar {
         now.with(|now| matches!(now, Place::NewChat { .. })) && has_projects
       })
     };
+    let update = {
+      let update = desk.known.update().clone();
+      ctx.memo(move || update.with(|now| updates::line(now)))
+    };
     let adding = Errand::default();
     let on_press = {
       let (is_archive, adding) = (is_archive.clone(), adding.clone());
@@ -127,6 +133,7 @@ impl Component for Sidebar {
           }
           Pressed::BackToChats => set(&is_archive, false),
           Pressed::Settings => desk.places.go(Place::Settings(Page::General)),
+          Pressed::Update => updates::open(&desk),
         }
       })
     };
@@ -136,6 +143,7 @@ impl Component for Sidebar {
       adding,
       stands,
       is_new_chat,
+      update,
       new_chat,
       onward,
       on_press,
@@ -158,6 +166,7 @@ impl Component for Sidebar {
       filter: self.filter.clone(),
       is_adding: self.adding.is_busy(),
       refused: self.adding.refused().map(|refusal| words.told(&refusal.told)),
+      update: self.update.get(),
       rows: rows.collect(),
       on_press: self.on_press.clone(),
     };

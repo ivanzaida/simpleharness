@@ -55,6 +55,7 @@ pub mod time_list;
 pub mod title_bar;
 pub mod under_box;
 pub mod under_message;
+pub mod update;
 pub mod usage;
 pub mod waiting;
 pub mod window;

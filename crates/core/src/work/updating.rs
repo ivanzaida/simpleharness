@@ -83,7 +83,7 @@ impl Updating {
   ) -> Result<Arc<Self>, StoreError> {
     let version = updates
       .as_ref()
-      .map_or_else(|| Source::ours(), |updates| updates.source.clone());
+      .map_or_else(Source::ours, |updates| updates.source.clone());
     let version = version.version().clone();
     let kept: Kept = remembered::find(&store, NAME).await?.unwrap_or_default();
     let is_newer = |offer: &Offer| semver::Version::parse(&offer.version).is_ok_and(|offered| offered > version);

@@ -137,7 +137,10 @@ fn answer(shelf: &Shelf, address: &str, what: &str) -> Response {
 
 fn offer(shelf: &Shelf, version: &str) -> Value {
   let package = package(version);
-  let digest: String = Sha256::digest(&package).iter().map(|byte| format!("{byte:02x}")).collect();
+  let digest: String = Sha256::digest(&package)
+    .iter()
+    .map(|byte| format!("{byte:02x}"))
+    .collect();
   let number = version.rsplit('.').next().unwrap().parse::<u8>().unwrap();
   let release = id(100 + number);
   // Its keys stand in the order of the alphabet, as those who sign and those who read it expect.
@@ -185,5 +188,8 @@ fn encoded(bytes: &[u8]) -> String {
 
 fn says(status: StatusCode, body: impl Into<Body>) -> Response {
   let answer = Response::builder().status(status);
-  answer.header("content-type", "application/json").body(body.into()).unwrap()
+  answer
+    .header("content-type", "application/json")
+    .body(body.into())
+    .unwrap()
 }

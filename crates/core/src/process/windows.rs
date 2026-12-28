@@ -166,6 +166,9 @@ fn add_to_the_error_mode(flag: u32) {
 mod tests {
   use std::env;
   use std::os::windows::process::CommandExt;
+  use std::process::Stdio;
+  use std::thread;
+  use std::time::Duration;
 
   use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
   use windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
@@ -217,6 +220,45 @@ mod tests {
     for who in ["runner", "agent"] {
       let refused = format!("{who}: Err(Some({ERROR_ACCESS_DENIED}))");
       assert!(said.lines().any(|line| line == refused), "{who} in {said}");
+    }
+  }
+
+  #[test]
+  #[ignore = "started by another test"]
+  fn process_helper_whose_child_outlives_it() {
+    let Ok(who) = env::var(WHO) else { return };
+    if who == "child" {
+      // The pipe closes when the other program has ended.
+      let _ = io::copy(&mut io::stdin(), &mut io::sink());
+      thread::sleep(Duration::from_millis(500));
+      println!("\nstill here");
+      return;
+    }
+    limit_this_program(Limit::ChildrenEndWithUs).unwrap();
+    let child = std::process::Command::new(env::current_exe().unwrap())
+      .args(env::args().skip(1))
+      .env(WHO, "child")
+      .stdin(Stdio::piped())
+      .spawn()
+      .unwrap();
+    if who == "lets go" {
+      let_children_outlive_this_program().unwrap();
+    }
+    // Dropping it would close the pipe.
+    std::mem::forget(child);
+  }
+
+  #[test]
+  fn process_lets_its_children_live_on_only_if_it_says_so() {
+    let test = "process::system::tests::process_helper_whose_child_outlives_it";
+    for (who, lives_on) in [("keeps", false), ("lets go", true)] {
+      let said = std::process::Command::new(env::current_exe().unwrap())
+        .args(["--exact", test, "--ignored", "--nocapture"])
+        .env(WHO, who)
+        .output()
+        .unwrap();
+      let said = String::from_utf8(said.stdout).unwrap();
+      assert_eq!(said.contains("still here"), lives_on, "{who}: {said}");
     }
   }
 

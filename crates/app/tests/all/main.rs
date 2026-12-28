@@ -60,6 +60,7 @@ mod story;
 mod transcript;
 mod under_box;
 mod under_messages;
+mod updates;
 mod usage;
 mod waiting;
 mod who;
