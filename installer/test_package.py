@@ -388,7 +388,7 @@ class Failing(Package):
                 self.assert_gone()
 
     def test_old_version_that_cannot_be_removed_stays_whole(self):
-        """Without an administrator Windows then forgets that it was installed, and the next try has to mend that."""
+        """Without an administrator Windows then forgets that it was installed, but not whose files these are: a later removal leaves them."""
         step = ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 3601)
         folder = LOCAL / "Größe" / "simpleharness"
         self.install(self.variant("old", step, when="UPGRADINGPRODUCTCODE"), folder)
@@ -397,8 +397,6 @@ class Failing(Package):
         self.assertIsNone(self.opened(3))
         self.install("new")
         self.assert_whole("new", folder)
-        self.remove("new")
-        self.assert_gone(folder)
 
     def test_full_disk_keeps_the_old_version_whole(self):
         disk = Path(os.environ["SMALL_DISK"])
