@@ -197,6 +197,13 @@ impl Item for File {
 }
 
 impl File {
+  pub fn on_disk(&self, room: Room, words: &Words) -> Says {
+    if self.applied_by.is_some() {
+      return self.says(room, words);
+    }
+    self.describe(words, (self.how == How::Deleted).then(|| words.t("pane.file.gone")))
+  }
+
   pub fn without_status(&self, words: &Words) -> Says {
     self.describe(words, None)
   }
