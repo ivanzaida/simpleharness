@@ -890,7 +890,8 @@ fn general_pages_stand_in_the_middle_and_scroll() {
   let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
   assert_eq!(column.width, (panel.width - 48.0).min(800.0));
   assert!(!screen.in_view("remove-from-list"));
-  screen.scroll("settings-page", 1000.0);
+  // The middle of the page itself is below the window.
+  screen.scroll("add-folder", 1000.0);
   screen.settle();
   assert!(screen.in_view("remove-from-list"));
   let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
@@ -1152,6 +1153,7 @@ fn general_works_by_the_keyboard_alone() {
     "add-folder",
     &folders[0],
     &folders[1],
+    "add-secret",
     "start-with",
     "mode",
     "commands-folder",

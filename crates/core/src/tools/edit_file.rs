@@ -77,6 +77,7 @@ impl Tool for EditFile {
       before: Some(before),
       after: Some(after),
       moved_from: None,
+      has_secret: false,
     };
     Ok(Plan {
       needs: Vec::new(),

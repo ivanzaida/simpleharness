@@ -17,6 +17,7 @@ pub mod hands {
 }
 pub mod helpers;
 mod here;
+pub mod hidden;
 pub mod instructions;
 pub mod keys;
 pub mod mcp;
@@ -25,6 +26,7 @@ pub mod question;
 mod reach;
 pub mod scripts;
 pub mod secret;
+pub mod secrets;
 pub mod server;
 pub mod settings;
 pub mod skills;

@@ -9,7 +9,8 @@ use std::sync::Arc;
 use rusqlite::{Transaction, params};
 use simpleharness_link::project::FolderKind;
 pub use simpleharness_link::settings::{
-  Account, AgentKind, Beginning, Change, General, NewAccount, Notify, Project, ServerForm, Settings, Theme, Typed,
+  Account, AgentKind, Beginning, Change, General, KeptSecret, NewAccount, NewSecret, Notify, Project, SHORTEST_SECRET,
+  ServerForm, Settings, Theme, Typed,
 };
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -28,6 +29,7 @@ use rows::Rows;
 pub(crate) mod edit;
 pub(crate) mod folder;
 mod rows;
+pub(crate) mod secrets;
 
 /// A new one has the sign-ins that may be on the computer already.
 pub(crate) const TABLES: &str = r#"
@@ -108,6 +110,10 @@ enum Order {
     account: String,
     browser: Browser,
     done: oneshot::Sender<Result<Arc<dyn Agent>, SettingsError>>,
+  },
+  Used {
+    secrets: Vec<String>,
+    at: u64,
   },
 }
 
@@ -191,6 +197,39 @@ impl SettingsStore {
     self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
     result.await.map_err(|_| SettingsError::Broken)?
   }
+
+  /// It blocks for a moment. The error names the secret, never its value.
+  pub fn value_of(&self, id: &str) -> Result<Secret, Told> {
+    let kept = || self.now().secrets.iter().find(|secret| secret.id == id).cloned();
+    let mut secret = kept().ok_or_else(|| told!("secret.gone"))?;
+    loop {
+      let gone = || told!("secret.value_gone", name = &secret.name);
+      match self.outside.keys.read(&secret.key) {
+        Ok(Some(value)) => return Ok(value),
+        Ok(None) => {}
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(gone()),
+        Err(error) => return Err(told!("secret.not_read", name = &secret.name, why = &error)),
+      }
+      // It can have been replaced between the two looks.
+      match kept() {
+        Some(now) if now.key != secret.key => secret = now,
+        _ => return Err(gone()),
+      }
+    }
+  }
+
+  /// Nobody waits for it, and once in a minute is enough.
+  pub fn have_been_used(&self, secrets: Vec<String>, at: u64) {
+    let settings = self.now();
+    let is_old = |id: &String| {
+      let secret = settings.secrets.iter().find(|secret| secret.id == *id);
+      secret.is_some_and(|secret| secret.used.is_none_or(|used| at.abs_diff(used) >= 60_000))
+    };
+    let secrets: Vec<_> = secrets.into_iter().filter(is_old).collect();
+    if !secrets.is_empty() && self.orders.try_send(Order::Used { secrets, at }).is_err() {
+      tracing::warn!("when a secret was used last is not in the settings");
+    }
+  }
 }
 
 fn of_account(settings: &Settings, id: &str) -> Result<Account, SettingsError> {
@@ -216,7 +255,20 @@ impl Keeper {
         Order::Agent { account, browser, done } => {
           let _ = done.send(self.agent(&account, browser).await);
         }
+        Order::Used { secrets, at } => self.used(&secrets, at).await,
       }
+    }
+  }
+
+  async fn used(&mut self, secrets: &[String], at: u64) {
+    let old = self.said.borrow().clone();
+    let mut new = (*old).clone();
+    let meant = new.secrets.iter_mut().filter(|secret| secrets.contains(&secret.id));
+    meant.for_each(|secret| secret.used = Some(at));
+    if new != *old
+      && let Err(error) = self.put(&old, new, Vec::new()).await
+    {
+      tracing::warn!(%error, "when a secret was used last is not in the settings");
     }
   }
 
@@ -384,7 +436,8 @@ impl Loose {
     let folders = folders.map(|account| Self::Folder(account.id.clone()));
     let servers = settings.servers.iter().flat_map(edit::locked);
     let keys = accounts.filter_map(|account| account.key.clone()).chain(servers);
-    folders.chain(keys.map(Self::Key)).collect()
+    let secrets = settings.secrets.iter().map(|secret| secret.key.clone());
+    folders.chain(keys.chain(secrets).map(Self::Key)).collect()
   }
 
   fn row(&self) -> (&'static str, &str) {

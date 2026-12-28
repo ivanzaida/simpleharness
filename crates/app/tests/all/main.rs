@@ -45,6 +45,7 @@ mod questions;
 mod quick;
 mod scripts;
 mod search;
+mod secrets;
 mod server_form;
 mod servers;
 mod sidebar;

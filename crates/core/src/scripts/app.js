@@ -109,6 +109,7 @@
         folder: maybe(options.folder, "`folder`"),
         seconds: options.seconds,
         background: options.background === true,
+        secrets: [...(options.secrets ?? [])].map((name) => text(name, "Each of `secrets`")),
       }),
   };
 

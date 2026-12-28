@@ -15,6 +15,7 @@ pub struct Settings {
   pub accounts: Vec<Account>,
   pub servers: Vec<Server>,
   pub projects: Vec<Project>,
+  pub secrets: Vec<KeptSecret>,
 }
 
 impl Settings {
@@ -28,6 +29,18 @@ impl Settings {
 
   pub fn project(&self, folder: &str) -> Option<&Project> {
     self.projects.iter().find(|project| project.folder == folder)
+  }
+
+  /// Those of the project first. One of them goes before one of the same name for every project, which is left out here.
+  pub fn secrets_of(&self, project: &str) -> Vec<&KeptSecret> {
+    let (own, others): (Vec<_>, Vec<_>) = self
+      .secrets
+      .iter()
+      .filter(|secret| secret.project.as_deref().is_none_or(|its| its == project))
+      .partition(|secret| secret.project.is_some());
+    let is_hidden = |secret: &&KeptSecret| own.iter().any(|own| own.name.eq_ignore_ascii_case(&secret.name));
+    let others: Vec<_> = others.into_iter().filter(|secret| !is_hidden(secret)).collect();
+    own.into_iter().chain(others).collect()
   }
 
   pub fn beginning(&self, project: &str) -> Beginning<'_> {
@@ -184,7 +197,29 @@ impl Project {
   }
 }
 
-/// An account goes by its id, a server by its name and a project by its folder.
+/// A value for commands, which only the runner has. No message to a window ever holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptSecret {
+  /// It stays when the value is replaced, and one that is added again later under the same name gets another.
+  pub id: String,
+  /// Not the value, but the name under which the runner's store of keys has it.
+  pub key: String,
+  /// That of the environment variable in which a command finds it.
+  pub name: String,
+  #[serde(default)]
+  pub purpose: String,
+  /// Its folder, or `None` if it can be used in every project.
+  #[serde(default)]
+  pub project: Option<String>,
+  /// In milliseconds since 1970.
+  #[serde(default)]
+  pub used: Option<u64>,
+}
+
+/// In characters.
+pub const SHORTEST_SECRET: usize = 6;
+
+/// An account and a secret go by their id, a server by its name and a project by its folder.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Change {
@@ -237,7 +272,7 @@ pub enum Change {
   RemoveServer(String),
 
   AddProject(String),
-  /// The folder and its chats stay, but what runs in them is stopped, for nobody would see it.
+  /// The folder and its chats stay, but what runs in them is stopped, for nobody would see it. Its secrets go with it.
   RemoveProject(String),
   Trust {
     project: String,
@@ -260,6 +295,24 @@ pub enum Change {
     project: String,
     on: bool,
   },
+
+  AddSecret(NewSecret),
+  ReplaceSecret {
+    secret: String,
+    value: Typed,
+  },
+  RemoveSecret(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewSecret {
+  pub name: String,
+  pub value: Typed,
+  #[serde(default)]
+  pub purpose: String,
+  /// `None` for every project.
+  #[serde(default)]
+  pub project: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -375,5 +428,41 @@ mod tests {
       panic!("{sent}")
     };
     assert_eq!(key.reveal(), "sk-123");
+    let added = Change::AddSecret(NewSecret {
+      name: "TOKEN".into(),
+      value: Typed::new("made-up-1"),
+      purpose: String::new(),
+      project: None,
+    });
+    let replaced = Change::ReplaceSecret {
+      secret: "1".into(),
+      value: Typed::new("made-up-1"),
+    };
+    assert!(!format!("{added:?} {replaced:?}").contains("made-up-1"));
+  }
+
+  #[test]
+  fn secrets_of_a_project_go_before_those_of_the_same_name_for_all() {
+    let secret = |id: &str, name: &str, project: Option<&str>| KeptSecret {
+      id: id.into(),
+      key: String::new(),
+      name: name.into(),
+      purpose: String::new(),
+      project: project.map(Into::into),
+      used: None,
+    };
+    let settings = Settings {
+      secrets: vec![
+        secret("1", "TOKEN", None),
+        secret("2", "OTHER", None),
+        secret("3", "TOKEN", Some("app")),
+        secret("4", "THIRD", Some("app-2")),
+      ],
+      ..Settings::default()
+    };
+    let ids = |project: &str| -> Vec<_> { settings.secrets_of(project).iter().map(|secret| &*secret.id).collect() };
+    assert_eq!(ids("app"), ["3", "2"]);
+    assert_eq!(ids("app-2"), ["4", "1", "2"]);
+    assert_eq!(ids("elsewhere"), ["1", "2"]);
   }
 }

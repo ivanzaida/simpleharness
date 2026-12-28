@@ -13,7 +13,6 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::output::Output;
-use super::terminal::clean;
 use super::{Inner, MOMENT, Task, TaskState, find, reader};
 use crate::question::Who;
 
@@ -388,7 +387,9 @@ impl Lines {
 
   fn judge(&mut self, end: u64, look: &mut Look) {
     self.goes_back = false;
-    let line = clean(&String::from_utf8_lossy(&std::mem::take(&mut self.line)));
+    let line = self
+      .output
+      .clean(&String::from_utf8_lossy(&std::mem::take(&mut self.line)));
     let line = line.trim_end();
     if line.is_empty() || !self.pattern.is_match(line.as_bytes()).unwrap_or(false) {
       return;
@@ -420,6 +421,7 @@ mod tests {
 
   use super::super::{Entry, Heard, change};
   use super::*;
+  use crate::hidden::Hidden;
 
   const SOON: Duration = Duration::from_secs(60);
 
@@ -446,7 +448,7 @@ mod tests {
       (&["\n\n  \n"], ".*", &[]),
       (&["gr\u{fc}n\n"], "gr.n", &["gr\u{fc}n"]),
     ] {
-      let output = Arc::new(Output::new().unwrap());
+      let output = Arc::new(Output::new(Hidden::default()).unwrap());
       let mut lines = Lines::new(output.clone(), pattern(wanted), 0);
       let mut all: Vec<String> = Vec::new();
       for piece in pieces {
@@ -459,7 +461,7 @@ mod tests {
 
   #[test]
   fn waking_line_without_an_end_counts_once_the_output_is_over() {
-    let output = Arc::new(Output::new().unwrap());
+    let output = Arc::new(Output::new(Hidden::default()).unwrap());
     let mut lines = Lines::new(output.clone(), pattern("sure"), 0);
     output.add(b"Are you sure? ");
     assert!(texts(&lines.look().unwrap()).is_empty() && !lines.is_over);
@@ -470,7 +472,7 @@ mod tests {
 
   #[test]
   fn waking_lines_are_only_so_long_and_so_many() {
-    let output = Arc::new(Output::new().unwrap());
+    let output = Arc::new(Output::new(Hidden::default()).unwrap());
     let mut lines = Lines::new(output.clone(), pattern("a|z"), 0);
     let megabyte = vec![b'a'; 1024 * 1024];
     output.add(&megabyte);
@@ -558,7 +560,7 @@ mod tests {
 
     fn begin_looking_at_most(wanted: Option<&str>, reads_at_once: bool, last_look: Duration) -> Self {
       let tasks = Tasks::new();
-      let output = Arc::new(Output::new().unwrap());
+      let output = Arc::new(Output::new(Hidden::default()).unwrap());
       let task = Task {
         id: 1,
         who: who(),
@@ -683,7 +685,7 @@ mod tests {
     const COUNT: usize = 2_000;
     let line = format!("{}\n", "ab".repeat(MOST_BYTES_OF_A_LINE / 2 - 1));
     let looking_through_all = {
-      let output = Arc::new(Output::new().unwrap());
+      let output = Arc::new(Output::new(Hidden::default()).unwrap());
       output.add(line.repeat(COUNT).as_bytes());
       output.close();
       let mut lines = Lines::new(output, pattern(SLOW), 0);

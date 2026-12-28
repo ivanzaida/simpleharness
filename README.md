@@ -50,6 +50,13 @@ It builds `simpleharness.app`, signs it and puts it into `/Applications`. Name a
 To update, finish your work, close the app and stop the runner before running the same script from updated source.
 The script leaves your chats, keys and settings in place.
 
+## Give commands a token
+
+A command such as `gh release create` needs a token that no agent should read. Add it under **Secrets** in the settings of the project, or
+in **General** for every project. Agents see its name and what it is for. simpleharness keeps the value in Windows Credential Manager, or
+in the Keychain on a Mac, gives it only to a command that names it, and asks you first, in Autopilot too. Where the value turns up
+in the output it is blacked out. A command that has it could still send it away: [what this can and cannot do](docs/tools/commands.md#secrets).
+
 ## Report a problem
 
 For an ordinary fault, [open an issue](https://github.com/ivanzaida/simpleharness/issues/new/choose).

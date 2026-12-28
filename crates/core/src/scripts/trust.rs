@@ -55,6 +55,17 @@ pub(crate) const EACH_VERSION: &str = "
   DROP TABLE script_allowed;
 ";
 
+pub(crate) const SECRETS: &str = "
+  -- For commands of the person's own, which are allowed for all projects: the secrets of each are allowed for itself.
+  CREATE TABLE script_secrets (
+    project TEXT NOT NULL,
+    name TEXT NOT NULL,
+    -- A list of names in JSON.
+    secrets TEXT NOT NULL,
+    PRIMARY KEY (project, name)
+  ) STRICT;
+";
+
 const MOST_VERSIONS_ALLOWED: usize = 20;
 pub const MOST_BYTES_KEPT: usize = 1024 * 1024;
 
@@ -159,18 +170,58 @@ impl Trust {
     kept.await.map(drop)
   }
 
+  /// Whether one of the person's own may use what it names in this project too.
+  pub async fn has_secrets_in(&self, project: &str, loaded: &Loaded) -> Result<bool, StoreError> {
+    let uses = loaded.uses();
+    if uses.secrets.is_empty() || loaded.whose != Whose::Person {
+      return Ok(true);
+    }
+    let of = [project.to_owned(), loaded.name.clone()];
+    let find = "SELECT secrets FROM script_secrets WHERE project = ? AND name = ?";
+    let found = self
+      .0
+      .read(move |look| look.query_row(find, of, |row| row.get::<_, String>(0)).optional());
+    let allowed: Vec<String> = found
+      .await?
+      .and_then(|names| serde_json::from_str(&names).ok())
+      .unwrap_or_default();
+    Ok(uses.secrets.iter().all(|secret| allowed.contains(&secret.name)))
+  }
+
+  pub async fn allow_secrets_in(&self, project: &str, loaded: &Loaded) -> Result<(), StoreError> {
+    if loaded.whose != Whose::Person {
+      return Ok(());
+    }
+    let uses = loaded.uses();
+    let names: Vec<_> = uses.secrets.iter().map(|secret| &secret.name).collect();
+    let row = [project.to_owned(), loaded.name.clone(), json(&names)];
+    let keep = "INSERT OR REPLACE INTO script_secrets VALUES (?, ?, ?)";
+    let kept = self.0.write(move |change| change.execute(keep, row));
+    kept.await.map(drop)
+  }
+
   pub async fn take_back(&self, owner: &Owner) -> Result<(), StoreError> {
     let Owner { project, name } = owner.clone();
-    let remove = "DELETE FROM script_yeses WHERE project = ? AND name = ?";
-    let removed = self.0.write(move |change| change.execute(remove, [project, name]));
+    let removed = self.0.write(move |change| {
+      change.execute(
+        "DELETE FROM script_yeses WHERE project = ? AND name = ?",
+        [&project, &name],
+      )?;
+      match project.is_empty() {
+        true => change.execute("DELETE FROM script_secrets WHERE name = ?", [&name]),
+        false => Ok(0),
+      }
+    });
     removed.await.map(drop)
   }
 
   /// Once a project has left the settings nobody sees any more what is allowed there.
   pub async fn take_back_all_of(&self, project: &str) -> Result<(), StoreError> {
     let project = project.to_owned();
-    let remove = "DELETE FROM script_yeses WHERE project = ?";
-    let removed = self.0.write(move |change| change.execute(remove, [project]));
+    let removed = self.0.write(move |change| {
+      change.execute("DELETE FROM script_yeses WHERE project = ?", [&project])?;
+      change.execute("DELETE FROM script_secrets WHERE project = ?", [&project])
+    });
     removed.await.map(drop)
   }
 

@@ -427,6 +427,7 @@ impl Tool for Slow {
       before: None,
       after: Some(Text::new("slow\n".into())),
       moved_from: None,
+      has_secret: false,
     };
     self.begun.notify_one();
     self.goes_on.lock().unwrap().recv().unwrap();

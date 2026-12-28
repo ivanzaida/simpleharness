@@ -19,6 +19,8 @@
   "tell_missing": "wanted to tell the agent what to do without permission",
   "chat_missing": "wanted to read the chat without permission",
   "open_missing": "wanted to open a chat without permission",
+  "secret_missing": "wanted to use the secret {{name}}, which it had not named",
+  "secrets": "uses {{names}}",
   "queued": "{{name}} · {{text}}",
   "sent": "{{name}} sent this to the agent",
   "notice": "Notice from {{name}}",

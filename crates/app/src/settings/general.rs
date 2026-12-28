@@ -16,6 +16,7 @@ use simpleharness_ui::words::mode_symbol;
 use crate::desk::Desk;
 use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
 use crate::settings::search_with::SearchWith;
+use crate::settings::secrets::{Secrets, SecretsProps};
 use crate::settings::start_with::StartWith;
 
 pub const MODES: [Mode; 3] = [Mode::Read, Mode::Write, Mode::Autopilot];
@@ -47,6 +48,7 @@ impl Component for GeneralPage {
       .child(ctx.mount::<Notifications>(()))
       .child(ctx.mount::<SearchWith>(()))
       .child(ctx.mount::<Look>(()))
+      .child(ctx.mount::<Secrets>(SecretsProps { project: None }))
       .child(ctx.mount_keyed::<super::scripts::Scripts>("personal-commands", None))
   }
 }

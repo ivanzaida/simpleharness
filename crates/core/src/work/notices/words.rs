@@ -65,10 +65,13 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
           (told!("notice.needs_yes", agent), why.sentence)
         }
         Question::OfScript(asks) => {
-          let (ScriptAsks::Words { question, .. }
-          | ScriptAsks::Choice { question, .. }
-          | ScriptAsks::Confirm { question, .. }) = asks;
-          (told!("notice.asks", agent), question.clone())
+          let question = match asks {
+            ScriptAsks::Words { question, .. }
+            | ScriptAsks::Choice { question, .. }
+            | ScriptAsks::Confirm { question, .. } => question.clone(),
+            ScriptAsks::Secret(secret) => told!("notice.command_needs_secret", name = &secret.name).sentence,
+          };
+          (told!("notice.asks", agent), question)
         }
       }
     }
@@ -416,6 +419,7 @@ mod tests {
       words
     };
     let command = |command: &str, background| Need::Command {
+      secrets: Vec::new(),
       command: command.into(),
       shell: "PowerShell".into(),
       folder: r"E:\code\ferry-times".into(),

@@ -302,6 +302,7 @@ fn settings() -> Settings {
       project(PHOTO_SORTER),
       project(NOTES_SITE),
     ],
+    secrets: Vec::new(),
   }
 }
 
@@ -875,6 +876,7 @@ pub fn runs(call: ToolCall, command: &str, background: bool) -> Question {
       folder: FERRY_TIMES.to_owned(),
       is_own_folder: true,
       background,
+      secrets: Vec::new(),
     }],
     changes: Vec::new(),
     offers: vec![Offer::Command(command.to_owned())],

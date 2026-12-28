@@ -4,7 +4,10 @@ use simpleharness_link::approval::{FileChange, Part};
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Refusal, Until};
-use simpleharness_link::scripts::{Allows, Fault, FaultKind, NotNamed, Script, ScriptEnded, ScriptNews, ToRun, Want};
+use simpleharness_link::scripts::{
+  Allows, Fault, FaultKind, NotNamed, Script, ScriptEnded, ScriptNews, Secret, ToRun, Want,
+};
+use simpleharness_link::settings::{NewSecret, Typed};
 
 use super::waking::goes_on_as_in_rooms;
 use super::*;
@@ -1415,4 +1418,124 @@ async fn script_has_an_end_when_its_room_goes_away() {
     .await;
   drop(room);
   assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped);
+}
+
+const VALUE: &str = "made-up/Value.4711";
+
+async fn add_secret(office: &Office, name: &str) {
+  let secret = Change::AddSecret(NewSecret {
+    name: name.into(),
+    value: Typed::new(VALUE),
+    purpose: "publishes releases".into(),
+    project: None,
+  });
+  office.parts.settings.change(secret).await.unwrap();
+}
+
+fn prints(name: &str) -> String {
+  match cfg!(windows) {
+    true => format!("await project.run('cmd', ['/c', 'echo %{name}%'], {{ secrets: ['{name}'] }})"),
+    false => format!("await project.run('sh', ['-c', 'echo ${name}'], {{ secrets: ['{name}'] }})"),
+  }
+}
+
+const USES: &str = "secrets: { GITHUB_TOKEN: 'publishes releases' }, project: { read: ['a.txt'], run: ['cmd', 'sh'] }";
+
+#[tokio::test]
+async fn script_gives_a_secret_to_a_program_and_never_gets_its_value() {
+  let office = Office::new(&[("app/a.txt", &format!("key: {VALUE}\n"))]).await;
+  add_secret(&office, "GITHUB_TOKEN").await;
+  add_secret(&office, "OTHER").await;
+  let body = format!(
+    "show(({}).output.trim()); show(await project.read('a.txt'));
+    const error = new Error(await project.read('a.txt')); throw error;",
+    prints("GITHUB_TOKEN")
+  );
+  write(&office, "release", &script(USES, &body));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/release").await.unwrap();
+  let to_run = allows(&room, &mut screen, Allows::Once).await;
+  let secret = Secret {
+    name: "GITHUB_TOKEN".into(),
+    purpose: "publishes releases".into(),
+  };
+  assert!(to_run.wants.contains(&Want::Secrets(vec![secret])), "{to_run:?}");
+  let (shown, ended) = ends(&mut screen).await;
+  assert_eq!(shown, ["[hidden]", "key: [hidden]\n"]);
+  let ScriptEnded::Failed(fault) = ended else {
+    panic!("{ended:?}")
+  };
+  assert!(fault.words.contains("key: [hidden]"), "{fault:?}");
+  let log = format!("{:?}", office.log(room.chat().id()));
+  assert!(log.contains("[hidden]") && !log.contains(VALUE), "{log}");
+
+  write(&office, "release", &script(USES, &prints("OTHER")));
+  starts(&office, &room, "/release").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  let fault = fails(&mut screen).await;
+  assert_eq!(fault.kind, FaultKind::NotNamed(NotNamed::UseSecret("OTHER".into())));
+}
+
+#[tokio::test]
+async fn script_of_the_person_asks_in_each_project_before_it_uses_a_secret_there() {
+  let office = Office::new(&[("clone/a.txt", "")]).await;
+  add_secret(&office, "GITHUB_TOKEN").await;
+  let folder = "home/.simpleharness/commands";
+  fs::create_dir_all(office.path(folder)).unwrap();
+  let write = |uses: &str| {
+    let body = format!("return ({}).output.trim();", prints("GITHUB_TOKEN"));
+    fs::write(office.path(&format!("{folder}/release.js")), script(uses, &body)).unwrap();
+  };
+  write(USES);
+  let starts = async |room: &Room| {
+    let message = Message {
+      command: Some(Command::Script {
+        name: "release".into(),
+        file: office.shown(&format!("{folder}/release.js")),
+      }),
+      ..message("/release")
+    };
+    room
+      .say(message, &with(CODEX), None, &CancellationToken::new())
+      .await
+      .unwrap();
+  };
+  let here = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&here);
+  starts(&here).await;
+  allows(&here, &mut screen, Allows::UntilItChanges).await;
+  assert_eq!(shows(&mut screen).await, ["[hidden]"]);
+  starts(&here).await;
+  assert_eq!(shows(&mut screen).await, ["[hidden]"]);
+
+  let clone = Change::AddProject(office.path("clone").to_str().unwrap().to_owned());
+  let clone = office.parts.settings.change(clone).await.unwrap().unwrap();
+  let chat = office.parts.chats.begin(&clone, Mode::Autopilot).await.unwrap().id();
+  let there = office.open(chat).await;
+  let mut elsewhere = Screen::of(&there);
+  starts(&there).await;
+  let to_run = allows(&there, &mut elsewhere, Allows::No).await;
+  assert_eq!(to_run.since, None);
+  assert!(to_run.wants.iter().any(|want| matches!(want, Want::Secrets(_))));
+  assert_eq!(ends(&mut elsewhere).await.1, ScriptEnded::Denied);
+  starts(&there).await;
+  allows(&there, &mut elsewhere, Allows::UntilItChanges).await;
+  assert_eq!(shows(&mut elsewhere).await, ["[hidden]"]);
+  for (room, screen) in [(&here, &mut screen), (&there, &mut elsewhere)] {
+    starts(room).await;
+    assert_eq!(shows(screen).await, ["[hidden]"]);
+  }
+
+  office
+    .parts
+    .trust
+    .take_back(&Owner::new(None, "release"))
+    .await
+    .unwrap();
+  starts(&here).await;
+  allows(&here, &mut screen, Allows::UntilItChanges).await;
+  shows(&mut screen).await;
+  starts(&there).await;
+  allows(&there, &mut elsewhere, Allows::No).await;
 }

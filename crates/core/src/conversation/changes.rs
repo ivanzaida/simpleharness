@@ -322,7 +322,8 @@ fn steps(files: &Files, changes: &[FileChange]) -> Vec<Step> {
         .moved_from
         .as_ref()
         .map(|from| from.to_string_lossy().into_owned()),
-      keys: has_keys(full)
+      keys: change.has_secret
+        || has_keys(full)
         || change.moved_from.as_deref().is_some_and(has_keys)
         || goes_to.any(|other| has_keys(&other.place.full)),
     }
@@ -568,6 +569,7 @@ mod tests {
       before: before.map(text),
       after: after.map(text),
       moved_from: None,
+      has_secret: false,
     }
   }
 

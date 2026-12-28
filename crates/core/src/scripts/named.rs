@@ -39,6 +39,11 @@ pub fn before(uses: &Uses, workspace: &Workspace, call: &ToolCall) -> Result<(),
       if uses.may_run(&words) == Named::Not {
         return Err(not_run(uses, &words));
       }
+      let secrets = call.arguments["secrets"].as_array().into_iter().flatten();
+      let mut secrets = secrets.map(|name| name.as_str().unwrap_or_default());
+      if let Some(name) = secrets.find(|name| !uses.may_use(name)) {
+        return Err(NotNamed::UseSecret(written_out(&shortened(name)).into_owned()));
+      }
       return place("workdir").map(drop).ok_or(NotNamed::Read(shown("workdir")));
     }
     // Nobody asks for another one.
@@ -59,6 +64,8 @@ pub fn with(uses: &Uses, call: &ToolCall, needs: &[Need]) -> Result<(), NotNamed
       let words: Vec<_> = words.iter().map(String::as_str).collect();
       (uses.may_run(&words) == Named::Not).then(|| not_run(uses, &words))
     }
+    Need::Secret(secret) if uses.may_use(&secret.name) => None,
+    Need::Secret(secret) => Some(NotNamed::UseSecret(secret.name.clone())),
     other => Some(NotNamed::Run(other.logged())),
   });
   not_named.map_or(Ok(()), Err)
@@ -91,5 +98,6 @@ pub fn in_words(not_named: &NotNamed) -> String {
     NotNamed::TellAgent => word("chat", "send"),
     NotNamed::ReadChat => word("chat", "read"),
     NotNamed::OpenChats => word("chats", "open"),
+    NotNamed::UseSecret(name) => format!("The manifest does not name `{name}` in `uses.secrets`."),
   }
 }

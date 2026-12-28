@@ -14,6 +14,7 @@ use super::tool::{Act, Answer, Call, Plan, Tool};
 use crate::process::{Launch, find};
 use crate::question::Who;
 use crate::scripts::uses::{QUIET_GIT, known};
+use crate::secrets::{Named, Secrets};
 use crate::tasks::wake::Wake;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
@@ -66,12 +67,24 @@ fn wait(asked: Option<u64>) -> Duration {
 pub struct RunCommand {
   tasks: Tasks,
   shells: Shells,
+  secrets: Secrets,
 }
 
 impl RunCommand {
-  pub fn new(tasks: Tasks, shells: Shells) -> Self {
-    Self { tasks, shells }
+  /// `tasks` has to hide what `secrets` gives.
+  pub fn new(tasks: Tasks, shells: Shells, secrets: Secrets) -> Self {
+    Self { tasks, shells, secrets }
   }
+}
+
+/// Into the environment of this command alone.
+async fn with_secrets(launch: Launch, secrets: &Secrets, wanted: Vec<Named>) -> Result<Launch, String> {
+  let taken = secrets.take(wanted).await?;
+  Ok(
+    taken
+      .into_iter()
+      .fold(launch, |launch, (name, value)| launch.env(name, value.reveal())),
+  )
 }
 
 #[derive(Deserialize)]
@@ -84,6 +97,8 @@ struct Run {
   timeout: Option<u64>,
   run_in_background: Option<bool>,
   wake: Option<String>,
+  #[serde(default)]
+  secrets: Vec<String>,
 }
 
 impl Tool for RunCommand {
@@ -92,7 +107,7 @@ impl Tool for RunCommand {
     let names = self.shells.names();
     let shells: Vec<_> = names.iter().map(|(name, what)| format!("`{name}`: {what}")).collect();
     let names: Vec<_> = names.iter().map(|(name, _)| name).collect();
-    ToolDefinition {
+    let mut definition = ToolDefinition {
       name: "run_command".into(),
       description: format!("Runs a command in a shell on the user's {COMPUTER}. {before}\n{ABOUT}\n{after}"),
       parameters: json!({
@@ -131,7 +146,11 @@ impl Tool for RunCommand {
         "required": ["command"],
         "additionalProperties": false,
       }),
+    };
+    if let Some(secrets) = told_of(&self.secrets) {
+      definition.parameters["properties"]["secrets"] = secrets;
     }
+    definition
   }
 
   /// Nobody knows what a command does to the files, so changes wait for it until it goes to the background.
@@ -179,11 +198,14 @@ impl Tool for RunCommand {
       folder: place.full.clone(),
       background,
     };
-    let (tasks, wait) = (self.tasks.clone(), wait(run.timeout));
+    let wanted = self.secrets.find(&run.secrets)?;
+    let needs = [need].into_iter().chain(wanted.iter().cloned().map(Need::Secret));
+    let (tasks, secrets, wait) = (self.tasks.clone(), self.secrets.clone(), wait(run.timeout));
     Ok(Plan {
-      needs: vec![need],
+      needs: needs.collect(),
       act: Act::run(async move {
         is_folder(&place)?;
+        let launch = with_secrets(launch, &secrets, wanted).await?;
         let front = tasks
           .start(launch, order)
           .map_err(|error| format!("The command could not be started: {error}."))?;
@@ -217,7 +239,11 @@ impl Tool for RunCommand {
 }
 
 /// For a command in JavaScript, which has no shell: whatever stands in an argument is a part of that argument.
-pub struct RunProgram(pub Tasks);
+pub struct RunProgram {
+  /// They have to hide what `secrets` gives.
+  pub tasks: Tasks,
+  pub secrets: Secrets,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -230,6 +256,8 @@ struct Start {
   workdir: Option<String>,
   timeout: Option<u64>,
   run_in_background: Option<bool>,
+  #[serde(default)]
+  secrets: Vec<String>,
 }
 
 impl Tool for RunProgram {
@@ -252,6 +280,7 @@ impl Tool for RunProgram {
       workdir,
       timeout,
       run_in_background,
+      secrets,
       ..
     } = arguments(call.arguments)?;
     let words: Vec<_> = [program].into_iter().chain(args).collect();
@@ -278,12 +307,16 @@ impl Tool for RunProgram {
       description: None,
       background,
     };
-    let (tasks, at_most) = (self.0.clone(), timeout.map(Duration::from_millis));
+    let wanted = self.secrets.find(&secrets)?;
+    let needs = [need].into_iter().chain(wanted.iter().cloned().map(Need::Secret));
+    let (tasks, at_most) = (self.tasks.clone(), timeout.map(Duration::from_millis));
+    let secrets = self.secrets.clone();
     Ok(Plan {
-      needs: vec![need],
+      needs: needs.collect(),
       act: Act::run(async move {
         is_folder(&place)?;
         let launch = without_a_shell(&words, &order.folder)?;
+        let launch = with_secrets(launch, &secrets, wanted).await?;
         let front = tasks
           .start(launch, order)
           .map_err(|error| format!("The program could not be started: {error}."))?;
@@ -316,6 +349,30 @@ impl Tool for RunProgram {
       }),
     })
   }
+}
+
+/// `None` without any, for then there is nothing to choose from.
+fn told_of(secrets: &Secrets) -> Option<serde_json::Value> {
+  let all = secrets.all();
+  let lines = all.iter().map(|secret| match &*secret.purpose {
+    "" => format!("- `{}`", secret.name),
+    purpose => format!("- `{}`: {purpose}", secret.name),
+  });
+  let lines: Vec<_> = lines.collect();
+  let names: Vec<_> = all.iter().map(|secret| &secret.name).collect();
+  (!all.is_empty()).then(|| {
+    json!({
+      "type": "array",
+      "items": {"type": "string", "enum": names},
+      "description": format!(
+        "Secrets of the user that this command needs. It finds each in the environment variable of the same name, `$env:NAME` in \
+         PowerShell and `$NAME` in Bash, and no other command has it. You never see a value: where one is printed you read \
+         `[hidden]`. Name only those that it needs, for the user is asked about each, and never write a value to a file or into \
+         the command. There are:\n{}",
+        lines.join("\n")
+      ),
+    })
+  })
 }
 
 fn without_a_shell(words: &[String], folder: &str) -> Result<Launch, String> {
@@ -776,7 +833,7 @@ mod tests {
     };
 
     let tasks = Tasks::new();
-    let run = RunCommand::new(tasks.clone(), Shells::find());
+    let run = RunCommand::new(tasks.clone(), Shells::find(), Secrets::default());
     let [usual, other] = [Shell::default().name(), Shell::Bash.name()];
     let plain = needs(&run, json!({"command": "echo x"}));
     assert_eq!(plain, Ok(vec![need(usual, root.clone(), false)]));
