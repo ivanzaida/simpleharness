@@ -14552,7 +14552,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. A picture, a question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
+                  "content": "Three steps or more between two texts of an agent are one folded line: what was done, the lines changed and the time. When the last step failed it says so in orange and stays folded. Opened, one tool used several times in a row is one line too. Pictures that a step brought stand small at the right end of its line, three at most and then a number; a click opens one over the window. A question, a plan, a helper, a workflow and a background task stand alone, and so does what runs now. Thoughts between the steps divide nothing and are not named; opened, they stand where they were.",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -14803,6 +14803,125 @@
                           "content": "4 times, 36 s"
                         }
                       }
+                    }
+                  ]
+                },
+                {
+                  "type": "frame",
+                  "id": "DDeSs",
+                  "name": "Step with Pictures",
+                  "width": "fill_container",
+                  "reusable": true,
+                  "gap": "$space-sm",
+                  "justifyContent": "space_between",
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "id": "L0nXX",
+                      "type": "ref",
+                      "ref": "egk6Z",
+                      "name": "Steps Line",
+                      "variant": {
+                        "state": "done"
+                      },
+                      "descendants": {
+                        "mgxcD": {
+                          "content": "Ran"
+                        },
+                        "nhFzp": {
+                          "content": "2 commands, explored 5 files",
+                          "fontSize": "$size-label",
+                          "fontFamily": "$font-ui"
+                        },
+                        "hwRjb": {
+                          "content": "6 s"
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "sJv7U",
+                      "name": "Step Pictures",
+                      "gap": "$space-xs",
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "kqsbg",
+                          "name": "Small Picture",
+                          "width": 56,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "pictures/timetable-page-before.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": "$radius-sm"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "CM67P",
+                          "name": "Small Picture",
+                          "width": 56,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "pictures/timetable-page-after.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": "$radius-sm"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "j9YJNi",
+                          "name": "Small Picture",
+                          "width": 56,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "fill": {
+                            "type": "image",
+                            "enabled": true,
+                            "url": "pictures/timetable-page-phone.png",
+                            "mode": "cover"
+                          },
+                          "cornerRadius": "$radius-sm"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "DHh9S",
+                          "name": "More Pictures",
+                          "width": 32,
+                          "height": 32,
+                          "stroke": "$edge",
+                          "strokeWidth": 1,
+                          "strokeAlignment": "inner",
+                          "cornerRadius": "$radius-sm",
+                          "justifyContent": "center",
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ZxcYZ",
+                              "name": "More Pictures Text",
+                              "fill": "$soft",
+                              "fontFamily": "$font-ui",
+                              "fontSize": "$size-label",
+                              "fontWeight": "$weight-regular",
+                              "content": "+2"
+                            }
+                          ]
+                        }
+                      ]
                     }
                   ]
                 }
@@ -52727,92 +52846,24 @@
                                           "content": "The import keeps that row now, but the page is older: it was built on Friday, before the fix. I’ll build it again and look at it."
                                         },
                                         {
-                                          "id": "DxpDN",
+                                          "id": "AxU7K",
                                           "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "cargo run -- build-site"
-                                            },
-                                            "hwRjb": {
-                                              "content": "4 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "lR1za",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "npx playwright screenshot http://localhost:8080 page.png"
-                                            },
-                                            "hwRjb": {
-                                              "content": "2 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "oObtB",
-                                          "name": "Opened Picture",
+                                          "ref": "DDeSs",
+                                          "name": "Steps with Pictures",
                                           "width": "fill_container",
-                                          "layout": "vertical",
-                                          "gap": "$space-sm",
-                                          "children": [
-                                            {
-                                              "id": "yllUe",
-                                              "type": "ref",
-                                              "ref": "egk6Z",
-                                              "name": "Read Step",
-                                              "variant": {
-                                                "state": "open"
-                                              },
-                                              "descendants": {
-                                                "nCu0J": {
-                                                  "content": "Read"
-                                                },
-                                                "F5HjS": {
-                                                  "content": "page.png",
-                                                  "fontSize": "$size-label",
-                                                  "fontFamily": "$font-ui",
-                                                  "fontWeight": "$weight-regular",
-                                                  "fill": "$link"
-                                                },
-                                                "rKpNA": {
-                                                  "enabled": false
-                                                }
-                                              }
+                                          "descendants": {
+                                            "L0nXX/nhFzp": {
+                                              "content": "2 commands, explored 3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui"
                                             },
-                                            {
-                                              "id": "s4uyP",
-                                              "type": "ref",
-                                              "ref": "RQbZS",
-                                              "name": "Picture",
-                                              "width": 384,
-                                              "height": 240,
-                                              "fill": {
-                                                "type": "image",
-                                                "enabled": true,
-                                                "url": "pictures/timetable-page-after.png",
-                                                "mode": "cover"
-                                              }
+                                            "L0nXX/hwRjb": {
+                                              "content": "7 s"
+                                            },
+                                            "DHh9S": {
+                                              "enabled": false
                                             }
-                                          ]
+                                          }
                                         },
                                         {
                                           "id": "j7GLyC",
