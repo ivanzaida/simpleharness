@@ -96,7 +96,8 @@
       <Custom Action="FindInUse" After="RefuseOtherFolder" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseInUse" After="FindInUse" Condition="InUse" />
       <!-- A program can start after that look. Until InstallFinalize all of it can still be taken back. -->
-      <InstallExecute After="PublishProduct" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <!-- Before PublishProduct: what fails after that stays known to Windows as installed. -->
+      <InstallExecute After="PublishFeatures" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="FindRestart" After="RemoveExistingProducts" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseRestart" After="FindRestart" Condition="WantsRestart" />
       <Custom Action="OpenApp" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED" />
