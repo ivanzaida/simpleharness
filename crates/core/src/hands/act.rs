@@ -165,6 +165,13 @@ enum ByMessage {
   Sent,
   NotTaken,
   AimAgain,
+  NeedsAPlace,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum AimedAt {
+  Control,
+  Place,
 }
 
 struct Hand {
@@ -503,6 +510,10 @@ impl Hand {
     self.checked(window, look.aim(window, target)?)
   }
 
+  fn aim_at_control(&self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    self.checked(window, look.aim_at_control(window, target)?)
+  }
+
   fn checked(&self, window: &Window, aim: Aim) -> Result<Aim, Trouble> {
     let mut is_password = aim.control.as_ref().is_some_and(|control| control.is_password);
     if let (false, Some(element)) = (is_password, &aim.element) {
@@ -518,11 +529,16 @@ impl Hand {
   }
 
   fn press(&mut self, look: &mut dyn Look, window: &Window, target: Target) -> Result<Went, Trouble> {
+    let mut aimed_at = AimedAt::Control;
     loop {
-      let aim = self.aim_and_go_there(look, window, target, |hand, look| hand.aim(look, window, target))?;
-      match self.press_by_message(window, &aim)? {
+      let aim = self.aim_and_go_there(look, window, target, |hand, look| match aimed_at {
+        AimedAt::Control => hand.aim_at_control(look, window, target),
+        AimedAt::Place => hand.aim(look, window, target),
+      })?;
+      match self.press_by_message(window, &aim, aimed_at)? {
         ByMessage::Sent => return Ok(Went::NotTold),
         ByMessage::AimAgain => {}
+        ByMessage::NeedsAPlace => aimed_at = AimedAt::Place,
         ByMessage::NotTaken => {
           let (asked, on) = (self.asked(window, &aim)?, seen_spot(&aim));
           return self.by_control(window, &asked, |shown| shown.presses(on, 1), Asked::press);
@@ -531,7 +547,7 @@ impl Hand {
     }
   }
 
-  fn press_by_message(&mut self, window: &Window, aim: &Aim) -> Result<ByMessage, Trouble> {
+  fn press_by_message(&mut self, window: &Window, aim: &Aim, aimed_at: AimedAt) -> Result<ByMessage, Trouble> {
     let Some(element) = &aim.element else {
       return Ok(ByMessage::NotTaken);
     };
@@ -553,6 +569,9 @@ impl Hand {
     let Some(around) = around.filter(Taker::wants_a_click) else {
       return Ok(ByMessage::NotTaken);
     };
+    if aimed_at == AimedAt::Control {
+      return Ok(ByMessage::NeedsAPlace);
+    }
     let around = can_take(around)?;
     if !self.automation.is_on(app, element)? {
       return Err(refused(OFF));
@@ -579,7 +598,9 @@ impl Hand {
   }
 
   fn set(&mut self, look: &mut dyn Look, window: &Window, target: Target, value: &str) -> Result<Went, Trouble> {
-    let aim = self.aim_and_go_there(look, window, target, |hand, look| hand.aim(look, window, target))?;
+    let aim = self.aim_and_go_there(look, window, target, |hand, look| {
+      hand.aim_at_control(look, window, target)
+    })?;
     let Spot { window: around, at } = seen_spot(&aim);
     self.shown.types(around, Some(at));
     let own = self.own_window(window, &aim)?;

@@ -109,6 +109,8 @@ struct Eyes {
   marked: u64,
   last_at_rest: Option<Moment>,
   last_aim: Option<(Handle, Mark)>,
+  /// What was found when a window was last read.
+  last_found: Option<(Handle, Parts)>,
   once_settled: Option<Settled>,
   sees: bool,
 }
@@ -117,6 +119,7 @@ struct Eyes {
 #[derive(Clone)]
 struct Settled {
   now: Now,
+  found: Parts,
   tiles: Rc<Tiles>,
   read_at: Instant,
 }
@@ -188,6 +191,8 @@ enum Depth {
   AndAllLookedInside,
   AndInside(u32),
 }
+
+type Parts = Rc<Vec<(Handle, Found)>>;
 
 struct Reading {
   window_and_popups: Vec<(Handle, Found)>,
@@ -429,8 +434,10 @@ impl Look for Eyes {
         let _part = timing::start("changed");
         let now = self.glance(window)?;
         let has_changed = changed || then.tree.has_changed_to(&now.tree);
-        self.once_settled = self.is_read_at_once(window.handle).then(|| Settled {
+        let found = self.last_found.take().filter(|_| self.is_read_at_once(window.handle));
+        self.once_settled = found.map(|(_, found)| Settled {
           now,
+          found,
           tiles,
           read_at: Instant::now(),
         });
@@ -492,6 +499,15 @@ impl Look for Eyes {
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     let [aim] = self.aim_together(window, [target])?;
     aim
+  }
+
+  fn aim_at_control(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
+    if let Target::Control(number) = target
+      && let Some(aim) = self.aim_by_what_is_near(window, number)?
+    {
+      return Ok(aim);
+    }
+    self.aim(window, target)
   }
 
   fn aim_pair(&mut self, window: &Window, targets: [Target; 2]) -> [Result<Aim, Trouble>; 2] {
@@ -640,6 +656,69 @@ impl Eyes {
     }
   }
 
+  /// `None` if anything is not as it was when the window had settled, and then all of it has to be read.
+  fn aim_by_what_is_near(&mut self, window: &Window, number: u32) -> Result<Option<Aim>, Trouble> {
+    let _part = timing::start("aim");
+    let handle = window.handle;
+    let Some(settled) = self
+      .once_settled
+      .take()
+      .filter(|settled| settled.now.window.handle == handle)
+    else {
+      return Ok(None);
+    };
+    self.last_aim = None;
+    let Settled { now, found, tiles, .. } = settled;
+    let known = self.numbers.find(&self.who, handle, number)?;
+    let Some(around) = known.find_in(&now.tree).map(|at| cards::holds_the_card(&now.tree, at)) else {
+      return Ok(None);
+    };
+    let node = &now.tree.nodes[around];
+    // To read most of the window takes as long as to read all of it.
+    if around == 0 || (node.end - around) * 2 > now.tree.nodes.len() {
+      return Ok(None);
+    }
+    let read = self.read.get(&handle).filter(|read| Rc::ptr_eq(&read.tree, &now.tree));
+    let Some(element) = read.and_then(|read| read.elements.get(&node.control)).cloned() else {
+      return Ok(None);
+    };
+    if !self.stands_as(window, &now) {
+      return Ok(None);
+    }
+    let scene = self.camera.take(window, &now.attached, &self.asker.stop);
+    self.is_still_wanted()?;
+    let looks_the_same = scene.is_ok_and(|scene| scene.tiles() == *tiles);
+    if !looks_the_same || !patience::answers(handle, &self.asker.stop)? {
+      return Ok(None);
+    }
+    let last_question = Instant::now() + self.asker.limits.whole_reading;
+    let windows = [&now.attached[..], &[handle]].concat();
+    let branch = self
+      .asker
+      .branch_from_the_window_down(&element, &windows, last_question);
+    let Some((part, branch)) = branch else {
+      self.is_still_wanted()?;
+      return Ok(None);
+    };
+    let inside = self.ask(part, Some(element), &now.attached, last_question);
+    self.is_still_wanted()?;
+    let before = found.iter().find(|(handle, _)| *handle == part);
+    let is_the_same =
+      inside.is_ok_and(|inside| before.is_some_and(|(_, before)| before.has_the_same(&branch, &inside)));
+    if !is_the_same || !self.stands_as(window, &now) {
+      return Ok(None);
+    }
+    let Ok(aim) = self.aim_at_number(&now, number) else {
+      return Ok(None);
+    };
+    let moment = Moment {
+      tiles: Some(tiles),
+      ..Moment::of(&now)
+    };
+    self.last_aim = Some((handle, self.keep(moment)));
+    Ok(Some(aim))
+  }
+
   fn aim_in(&mut self, now: &Now, target: Target, check: &mut PointCheck) -> Result<Aim, Trouble> {
     match target {
       Target::Point { at, seen } => {
@@ -680,6 +759,7 @@ impl Eyes {
       marked: 0,
       last_at_rest: None,
       last_aim: None,
+      last_found: None,
       once_settled: None,
       sees: true,
     })
@@ -823,6 +903,7 @@ impl Eyes {
     }
     self.is_still_wanted()?;
     let now = self.grow(window, &reading);
+    self.last_found = Some((handle, Rc::new(reading.window_and_popups.clone())));
     #[cfg(test)]
     if let Some(change) = self.during_read.take() {
       change();
@@ -2303,6 +2384,44 @@ mod tests {
     looking.settles();
     send(looking.window.handle, WM_SETTEXT, "another title");
     assert_eq!(reads(&mut looking), 1, "it has another title");
+  }
+
+  #[test]
+  fn look_reads_only_what_is_near_a_control_if_the_window_is_as_it_had_settled() {
+    if !apart::on_a_desktop_of_its_own(
+      "hands::look::tests::look_reads_only_what_is_near_a_control_if_the_window_is_as_it_had_settled",
+    ) {
+      return;
+    }
+    let (window, lists) = window_with_lists(&[("Few", 4), ("More", 4)]);
+    let mut looking = Looking::new(window);
+    looking.look(None);
+    let target = Target::Control(looking.number("Few 2").unwrap());
+    let reads = |looking: &mut Looking| {
+      looking.eyes.readings = 0;
+      let aim = looking.eyes.aim_at_control(&looking.window, target);
+      assert_eq!(aim.unwrap().control.unwrap().name, "Few 2");
+      looking.eyes.readings
+    };
+    looking.settles();
+    assert_eq!(reads(&mut looking), 0);
+    assert!(looking.eyes.aim_mark(&looking.window).is_some());
+    // Something can have been done since then.
+    assert_eq!(reads(&mut looking), 1);
+
+    looking.settles();
+    show(lists[1], SW_HIDE);
+    assert_eq!(reads(&mut looking), 1, "it looks different elsewhere");
+
+    looking.settles();
+    let settled = looking.eyes.once_settled.as_mut().unwrap();
+    let raws = Rc::make_mut(&mut settled.found)
+      .iter_mut()
+      .flat_map(|(_, found)| &mut found.raws);
+    raws
+      .filter(|raw| raw.name == "Few 2")
+      .for_each(|raw| raw.is_chosen = !raw.is_chosen);
+    assert_eq!(reads(&mut looking), 1, "it is not as it was, and looks the same");
   }
 
   #[test]

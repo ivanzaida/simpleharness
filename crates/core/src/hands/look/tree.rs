@@ -17,7 +17,7 @@ const END_OF_TEXT: usize = 50;
 /// In percent, from the left and from above. `None` where it does not scroll.
 pub type Scrolled = (Option<f64>, Option<f64>);
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Raw {
   /// It stands behind its parent.
   pub parent: Option<usize>,

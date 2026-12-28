@@ -52,6 +52,13 @@ pub fn lines_near_each(tree: &Tree) -> Vec<Range<usize>> {
   (0..nodes.len()).map(lines_near).collect()
 }
 
+/// The nearest that holds all of the card of `at`, itself if need be.
+pub fn holds_the_card(tree: &Tree, at: usize) -> usize {
+  let lines = lines_near_each(tree).swap_remove(at);
+  let holds_all = |around: &usize| *around <= lines.start && lines.end <= tree.nodes[*around].end;
+  once(at).chain(tree.above(at)).find(holds_all).unwrap_or(0)
+}
+
 /// A card can have a list in it. But a branch of a tree is no row of the one around it.
 fn row_around(tree: &Tree, at: usize) -> Option<usize> {
   let mut rows = once(at).chain(tree.above(at)).filter(|at| is_row(&tree.nodes[*at]));
