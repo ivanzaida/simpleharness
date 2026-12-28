@@ -182,6 +182,19 @@ impl Stage {
     }
   }
 
+  /// The button of a list fades back after the list has closed.
+  fn is_again_as(&mut self, window: &Window, seen: Mark) {
+    let began = Instant::now();
+    loop {
+      let since = self.since(window, seen);
+      if since.is_empty() {
+        return;
+      }
+      assert!(began.elapsed() < MINUTE, "it does not become what it was:\n{since}");
+      thread::sleep(Duration::from_millis(20));
+    }
+  }
+
   fn changed(&mut self, window: &Window, seen: Mark) -> Changed {
     let since = self.look.since(window, Some(seen)).unwrap();
     let mut text = changes(&self.read[&seen], &since.tree, &HashMap::new(), 6000);
@@ -484,7 +497,7 @@ fn look_sees_menus_and_dropped_lists() {
     matches!(&gone, Trouble::Renumbered(why) if why.contains("it is gone")),
     "{gone}"
   );
-  assert_eq!(stage.since(&window, seen.mark), "");
+  stage.is_again_as(&window, seen.mark);
 
   let (_, before) = stage.picture(&window, LARGEST);
   made::open_a_menu(made.window);

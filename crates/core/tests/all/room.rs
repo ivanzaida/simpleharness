@@ -37,6 +37,7 @@ use crate::claude_code::{Held, tools_of};
 use crate::server::Client;
 use crate::support::model::{Model, Say};
 use crate::support::project::{edit, refused, succeeds};
+use crate::web::Site;
 use notes::Notes;
 use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, until, with};
 
@@ -78,12 +79,14 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Of a browser there is none here, and that is what the two tools say that need one.
+/// Of a browser there is none here: a plain page is read without one, and `browser` says that it needs one.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
   let notes = Notes::start().await;
   office.connects(notes.server()).await;
+  let site = Site::of(&[("/ferries", "<h1>Ferry timetable</h1>")]).await;
+  let page = site.url("/ferries");
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
 
@@ -142,16 +145,13 @@ async fn room_has_every_tool() {
       ("find_tools", json!({"query": "note 7"}), "notes__note_7"),
       ("call_tool", json!({"name": "notes__note_7", "arguments": {}}), "note_7"),
       ("web_search", json!({"query": "ferries"}), "ferries for claude-code"),
+      ("web_fetch", json!({"url": page}), "Ferry timetable"),
     ] {
       let said = succeeds(stage.uses(tool, arguments).await);
       assert!(said.contains(answer), "{tool}: {said}");
     }
-    for (tool, arguments) in [
-      ("web_fetch", json!({"url": "https://example.com/"})),
-      ("browser", json!({"code": "show(1);"})),
-    ] {
-      refused(stage.uses(tool, arguments).await, "There is no browser");
-    }
+    let browser = stage.uses("browser", json!({"code": "show(1);"})).await;
+    refused(browser, "There is no browser");
   };
   office.cast.plays(CLAUDE, scene(play));
 

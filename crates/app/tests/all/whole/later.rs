@@ -171,12 +171,21 @@ fn whole_agent_that_plans_messages_says_for_when_they_are() {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
     window.says(TO_ITSELF);
-    for step in ["Planned a message to go", "Planned a message to go every 5 minutes"] {
-      window.allows();
-      window.last_with_text("step-", step);
-    }
-    window.last_with_text("step-", "Looked at what is planned");
+    window.allows();
+    window.last_with_text("step-", "Planned a message to go");
+    window.allows();
+    window.awaits("This is what is planned now:");
     window.awaits_the_end();
+    // Three steps are folded into one line, and in there two of the same tool into another.
+    for fold in ["-more", "-times"] {
+      window.until(&format!("a step ends with `{fold}`"), |own| {
+        own.ids("step-").iter().any(|id| id.ends_with(fold))
+      });
+      let folded = window.ids("step-").into_iter().rfind(|id| id.ends_with(fold));
+      window.press(&folded.unwrap());
+    }
+    window.last_with_text("step-", "Planned a message to go every 5 minutes");
+    window.last_with_text("step-", "Looked at what is planned");
     for words in ["whether the timetable is still the same", "run the tests for CSV files"] {
       let planned = row(&mut window, words);
       window.press(&format!("{planned}-remove"));
