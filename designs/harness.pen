@@ -55301,17 +55301,22 @@
                               "name": "To The End",
                               "layoutPosition": "absolute",
                               "x": 464,
-                              "y": 687
+                              "y": 687,
+                              "descendants": {
+                                "AAjfk": {
+                                  "icon": "ellipsis"
+                                }
+                              }
                             },
                             {
                               "type": "rectangle",
                               "id": "zbg83",
                               "x": 952,
-                              "y": 164,
+                              "y": 300,
                               "name": "Scroll Thumb",
                               "layoutPosition": "absolute",
                               "width": 4,
-                              "height": 396,
+                              "height": 520,
                               "fill": "$edge",
                               "cornerRadius": "$radius-full"
                             }
@@ -81868,6 +81873,179 @@
                       ]
                     }
                   ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "QU2vF",
+          "x": 6464,
+          "y": 9800,
+          "name": "To the End Item",
+          "width": 560,
+          "fill": "$panel",
+          "cornerRadius": "$radius-xl",
+          "layout": "vertical",
+          "gap": "$space-md",
+          "padding": "$space-xl",
+          "children": [
+            {
+              "type": "text",
+              "id": "gmtfW",
+              "name": "End Rule",
+              "width": "fill_container",
+              "fill": "$soft",
+              "fontFamily": "$font-ui",
+              "fontSize": "$size-caption",
+              "fontWeight": "$weight-regular",
+              "lineHeight": "$leading",
+              "content": "The round button to the end, only while you are scrolled up. Three dots move in it while the agent works. The mark says that an answer has come since, and goes once you are at the end. The chat scrolls behind the message box, and its bar goes down past the box; a wheel over the box scrolls the chat as well.",
+              "textGrowth": "fixed-width"
+            },
+            {
+              "type": "frame",
+              "id": "h1UB5S",
+              "name": "End while at work",
+              "width": "fill_container",
+              "gap": "$space-lg",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "h4vHh0",
+                  "name": "Button Area",
+                  "width": 34,
+                  "height": 34,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "id": "IH4Rh",
+                      "type": "ref",
+                      "ref": "B1RbYI",
+                      "name": "To The End",
+                      "x": 2,
+                      "y": 2,
+                      "descendants": {
+                        "AAjfk": {
+                          "icon": "ellipsis"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "u0rorN",
+                  "name": "Says",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "The agent works",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "eAvv0",
+              "name": "End at rest",
+              "width": "fill_container",
+              "gap": "$space-lg",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "bT8hp",
+                  "name": "Button Area",
+                  "width": 34,
+                  "height": 34,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "id": "wcwHa",
+                      "type": "ref",
+                      "ref": "B1RbYI",
+                      "name": "To The End",
+                      "x": 2,
+                      "y": 2,
+                      "descendants": {
+                        "AAjfk": {
+                          "icon": "arrow-down"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "USmUn",
+                  "name": "Says",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "The turn is over",
+                  "textGrowth": "fixed-width"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "KXCs0",
+              "name": "End with an answer",
+              "width": "fill_container",
+              "gap": "$space-lg",
+              "alignItems": "center",
+              "children": [
+                {
+                  "type": "frame",
+                  "id": "KUh79",
+                  "name": "Button Area",
+                  "width": 34,
+                  "height": 34,
+                  "layout": "none",
+                  "children": [
+                    {
+                      "id": "Hyifk",
+                      "type": "ref",
+                      "ref": "B1RbYI",
+                      "name": "To The End",
+                      "x": 2,
+                      "y": 2,
+                      "descendants": {
+                        "AAjfk": {
+                          "icon": "arrow-down"
+                        }
+                      }
+                    },
+                    {
+                      "type": "ellipse",
+                      "id": "g6Ervh",
+                      "x": 25,
+                      "y": 2,
+                      "name": "New Mark",
+                      "width": 8,
+                      "height": 8,
+                      "fill": "$link"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "id": "MUcop",
+                  "name": "Says",
+                  "width": "fill_container",
+                  "fill": "$text",
+                  "fontFamily": "$font-ui",
+                  "fontSize": "$size-label",
+                  "fontWeight": "$weight-regular",
+                  "content": "An answer has come since you scrolled up",
+                  "textGrowth": "fixed-width"
                 }
               ]
             }
