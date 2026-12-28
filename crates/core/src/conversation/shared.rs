@@ -36,6 +36,7 @@ use super::scripts::Runs;
 use super::turns::Turn;
 use super::waiting::{Letter, Queue};
 use super::woken::News;
+use super::woken::asking::Asks;
 use super::{Answerer, ChatError, pieces};
 use crate::question::{Choice, Picked, PlanReply, answers, fits};
 use crate::store::Store;
@@ -81,6 +82,7 @@ pub(super) struct State {
   helpers: BTreeMap<u32, u64>,
   pub helpers_work_for: BTreeMap<u32, Begun>,
   pub left_by_helpers: BTreeMap<u32, (Begun, OfHelper)>,
+  pub asking: BTreeMap<u32, Asks>,
   pub ended: u64,
   pub outcome: Option<Outcome>,
   questions: BTreeMap<u64, OpenQuestion>,
@@ -390,6 +392,7 @@ impl Shared {
         helpers: BTreeMap::new(),
         helpers_work_for: BTreeMap::new(),
         left_by_helpers: BTreeMap::new(),
+        asking: BTreeMap::new(),
         ended: saved,
         outcome,
         questions: BTreeMap::new(),
@@ -766,6 +769,7 @@ impl Shared {
       state.helpers.clear();
       state.helpers_work_for.clear();
       state.left_by_helpers.clear();
+      state.asking.clear();
       state.runs.clear();
       state.files = Arc::default();
       state.unsaved_files = false;
@@ -1023,11 +1027,15 @@ impl State {
     }
     if let What::Helped(Helped { helper, what }) = &what {
       match what {
-        HelperNews::Begun { .. } => _ = self.helpers.insert(*helper, self.last),
+        HelperNews::Begun { call, .. } => {
+          self.helpers.insert(*helper, self.last);
+          self.helper_begins_with(*helper, call);
+        }
         HelperNews::Woken(all) => self.helper_has_news(*helper, all),
-        HelperNews::Ended(_) => {
+        HelperNews::Read(all) => self.helper_has_read(*helper, all),
+        HelperNews::Ended(ended) => {
           self.helpers.remove(helper);
-          self.helper_is_done(*helper);
+          self.helper_is_done(*helper, ended);
           self.hears_what_is_left_by(*helper);
           self.follow();
         }
@@ -1257,7 +1265,7 @@ impl State {
 
   pub fn works(&self) -> bool {
     let to_save = !self.is_saved() && !self.given_up;
-    !self.gone && (self.open().is_some() || self.follows || to_save || self.goes_back)
+    !self.gone && (self.open().is_some() || self.follows || to_save || self.goes_back || self.news.has_mail_for_helpers())
   }
 
   pub fn remember(&mut self, session: Session) {
@@ -1353,6 +1361,9 @@ impl State {
     self.goal_hears_of_end(by.as_ref(), &ended);
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
+    if let Some(by) = &by {
+      self.ends_without_an_answer(&by.agent);
+    }
     self.goes_on_after(goes_on, was_stopped);
   }
 
@@ -1385,6 +1396,7 @@ impl State {
       true => self.is_stopped(),
       false => self.follow(),
     }
+    self.let_go_on_alone();
   }
 }
 

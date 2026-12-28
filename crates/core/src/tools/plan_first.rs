@@ -37,6 +37,7 @@ pub fn only_reads(call: &ToolCall, needs: &[Need]) -> bool {
   let is_list = match call.tool.as_str() {
     "schedule" => call.arguments["action"] == "list",
     "helpers" => call.arguments["stop"].is_null(),
+    "send_message" => call.arguments["chat"].is_null(),
     _ => false,
   };
   let reads = |need: &Need| {

@@ -12,6 +12,7 @@ use crate::commands::Offered;
 use crate::goal::{OfGoal, Run};
 use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
+use crate::mail::HeldFile;
 use crate::pages::{AllowedPage, Does, PageAnswer};
 use crate::project::{Folder, Found, Page, Surroundings};
 use crate::question::Who;
@@ -361,6 +362,9 @@ pub enum Ask {
     chat: ChatId,
     task: u32,
   },
+  /// By [`HeldFile::id`]. The chat that holds it is told, and each one that was refused it goes on. Nothing happens if nobody
+  /// holds it any more.
+  ReleaseFile(u64),
   Goal {
     chat: ChatId,
     does: OfGoal,
@@ -517,6 +521,8 @@ pub enum News {
   Limits(Vec<Limit>),
   /// In the order of the settings, without the accounts that nobody has asked yet. All of them whenever one has changed.
   Usage(Vec<AccountUsage>),
+  /// Of all projects, the one that was held first comes first. All of them whenever one has changed.
+  Held(Vec<HeldFile>),
   /// Comes once, after [`Ask::Follow`].
   Chats(Vec<Shown>),
   Chat(Shown),

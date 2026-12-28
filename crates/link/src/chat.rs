@@ -5,6 +5,7 @@ use crate::changes::Edited;
 use crate::commands::{Command, Whose};
 use crate::goal::{Checked, Goal};
 use crate::later::{Planned, PlannedBy};
+use crate::mail::{AskedToGoOn, SuggestedChat};
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
@@ -384,6 +385,9 @@ pub enum Question {
   /// Whether a command in JavaScript may run. This one and the next are only withdrawn with their run, and not with a turn.
   ToRun(ToRun),
   OfScript(ScriptAsks),
+  /// It stands in both chats, and the answer in one of them is that of the other as well.
+  GoesOn(AskedToGoOn),
+  NewChat(SuggestedChat),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,6 +402,9 @@ pub enum Reply {
   },
   ToRun(Allows),
   OfScript(ScriptAnswer),
+  GoesOn(bool),
+  /// A window says `None`, and the runner puts in the chat that it has begun.
+  NewChat(Option<ChatId>),
   /// Closed without an answer. It means no.
   Dropped,
 }

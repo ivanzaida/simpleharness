@@ -193,6 +193,11 @@ impl Again {
           at,
           What::WokenMeanwhile(all.into_iter().map(Into::into).collect()),
         ),
+        HelperNews::Read(all) => add(
+          number,
+          at,
+          What::WokenMeanwhile(all.into_iter().map(Into::into).collect()),
+        ),
         HelperNews::Ended(ended) => add(number, at, What::Ended(ended)),
         HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       }

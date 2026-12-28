@@ -65,6 +65,7 @@ pub(crate) use database::beginning;
 pub use goal::Due;
 pub(crate) use goal::TABLES as GOALS;
 pub(crate) use goal::why_of;
+pub(crate) use woken::asking::Answered;
 pub(crate) use helpers::{Again, LABELS, MailOfHelpers, Retold};
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;

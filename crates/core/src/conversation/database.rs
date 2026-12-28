@@ -661,7 +661,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
           HelperNews::Ended(_) => {
             helpers.remove(&helper);
           }
-          HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {
+          _ => {
             helpers
               .entry(helper)
               .and_modify(|open: &mut Open| open.last_heard = entry.at);
@@ -727,6 +727,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
   change.execute("UPDATE chats SET open = NULL", [])?;
   change.execute("DELETE FROM chat_notes", [])?;
   scripts::forget_what_waits(change)?;
+  woken::no_helper_reads(change)?;
   Ok(base)
 }
 

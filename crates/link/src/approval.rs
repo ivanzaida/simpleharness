@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
+use crate::chat::ChatId;
 use crate::later::Times;
 use crate::turn::ToolCall;
 
@@ -85,6 +86,14 @@ pub enum Need {
     message: String,
     times: Times,
   },
+  Message {
+    to: ChatId,
+    title: String,
+    text: String,
+    /// The mode of that chat. It is there only if that one may do more, and then each message is asked about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    may_do_more: Option<Mode>,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +145,10 @@ pub enum Offer {
   Folder(String),
   /// Those of the question alone, for every command in this chat that names them. The command itself asks as before.
   Secrets(Vec<String>),
+  /// This message to another chat and the next one from there.
+  WithItsAnswer,
+  /// All between the two chats, whoever of them writes.
+  AllBetween,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

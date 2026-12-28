@@ -35,6 +35,7 @@ use crate::tools::delegate::Delegate;
 use crate::tools::helpers::ListHelpers;
 use crate::tools::present_plan::PresentPlan;
 use crate::tools::schedule::Schedule;
+use crate::tools::send_message::SendMessage;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
@@ -147,12 +148,17 @@ struct NotForHelpers {
   schedule: Arc<dyn Tool>,
   delegate: Arc<dyn Tool>,
   list_helpers: Arc<dyn Tool>,
+  send_message: Arc<dyn Tool>,
   delegates: AtomicBool,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
-    let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
+    let mut tools = vec![
+      self.present_plan.clone(),
+      self.schedule.clone(),
+      self.send_message.clone(),
+    ];
     if self.delegates.load(Ordering::Relaxed) {
       tools.extend([self.delegate.clone(), self.list_helpers.clone()]);
     }
@@ -198,6 +204,9 @@ impl Room {
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
       delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
       list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
+      send_message: Arc::new(SendMessage {
+        helpers: Arc::downgrade(&helpers),
+      }),
       delegates: AtomicBool::new(false),
     });
     let room = Arc::new_cyclic(|me| Self {

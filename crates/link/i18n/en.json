@@ -210,7 +210,9 @@
     "no_account": "There is no account for {{agent}} any more. It needs one in the settings.",
     "of_older_version": "`{{name}}` is from an older version of simpleharness and cannot go on. Ask its agent to give the task away again.",
     "of_another_agent": "This helper cannot go on with {{agent}}: take an account of its own agent.",
-    "worktree_gone": "The worktree of this helper is no longer there: `{{folder}}`. Restore it, or have the task given to a new helper."
+    "worktree_gone": "The worktree of this helper is no longer there: `{{folder}}`. Restore it, or have the task given to a new helper.",
+    "stopped_unread": "`{{name}}` was stopped before it read this.",
+    "failed_unread": "`{{name}}` failed before it read this."
   },
   "command": {
     "not_at_the_beginning": "This message has to begin with `/{{name}}`.",

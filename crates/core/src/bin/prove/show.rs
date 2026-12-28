@@ -52,6 +52,7 @@ impl Printer {
         }
         HelperNews::Step(step) => self.step(HELPER, step, entry.at),
         HelperNews::Woken(all) => self.of_tasks(HELPER, all),
+        HelperNews::Read(all) => all.iter().for_each(|mail| self.line(HELPER, &format!("(read {:?})", mail.text))),
         HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
         HelperNews::Stage(stage) => self.line(HELPER, &format!("({stage:?})")),
         HelperNews::StoppedBy(stopper) => self.line(HELPER, &format!("(stopped by {stopper:?})")),

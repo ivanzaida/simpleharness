@@ -25,6 +25,7 @@ pub mod read_file;
 pub(crate) mod replacement;
 pub mod schedule;
 pub mod search;
+pub mod send_message;
 pub mod skill;
 pub mod text;
 pub mod tool;
