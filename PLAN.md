@@ -460,6 +460,8 @@ What the screens share:
     edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the box can scroll.
   - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else it
     has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
+    How the dots move is chosen under General: "Fade", one after the other grows brighter, which is there at first; "Grow", one after the
+    other grows larger; "Bounce", one after the other hops. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
