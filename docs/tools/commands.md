@@ -90,8 +90,8 @@ It is no lock. A command that has a secret can do with it what it likes, so allo
   leaves out its end or its middle with `...`, as PowerShell does.
 - **Not found** is what a command makes of it: in capital letters, backwards, as Base64, encrypted, one letter at a time, or only a
   short piece. Nor can anybody see that a command sends it away or tells something about it, such as its length.
-- What stands in a file stays there. The window shows you the file and its changes as they are, and an agent of another chat reads it, or of
-  this one after the runner has begun anew.
+- What a command has written into a file stays there. An agent of another chat reads it, or of this one after the runner has begun anew. The
+  chat keeps no text of a file with such a value in it, so when you go back that file stays as it is.
 - A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.
 - It takes away too much rather than too little: a value that is also an ordinary word is hidden wherever that word stands. A value of fewer
   than 6 characters is therefore refused.

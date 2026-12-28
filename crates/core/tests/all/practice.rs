@@ -50,13 +50,14 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 36] = [
+const WORDS: [&str; 37] = [
   "read",
   "edit",
   "commit",
   "project",
   "command",
   "long",
+  "secret",
   "failing",
   "background",
   "tests",
@@ -879,7 +880,7 @@ async fn practice_uses_a_secret_and_reads_nothing_of_it() {
     purpose: "timetables of the harbours".into(),
     project: None,
   });
-  chatting.screen.done(Ask::Change(add)).await;
+  chatting.screen.ask(Ask::Change(add)).await.unwrap();
   let needs = chatting.say_and_allow("secret").await;
   let [Need::Command { secrets, .. }] = &needs[..] else {
     panic!("{needs:?}")

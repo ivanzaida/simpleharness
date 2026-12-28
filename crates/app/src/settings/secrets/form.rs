@@ -161,7 +161,7 @@ impl SecretForm {
     };
     let label = words.t("secrets.where");
     let here = words.t_args("secrets.here", [("project", written_out(project.name()))]);
-    let places = [(false, here), (true, words.t("secrets.everywhere"))];
+    let places = [(false, here), (true, words.t("secrets.in_every"))];
     let control = inner.desk.keys.presses().control("secret-where");
     let (is_everywhere, saving) = (inner.is_everywhere.clone(), inner.saving.clone());
     let chooses = move |chosen: &bool| {

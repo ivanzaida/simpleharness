@@ -631,9 +631,9 @@ fn runner_waits_with_a_command_for_a_secret_that_is_not_there() {
         project: Some(project.clone()),
       }))
     };
-    other.done(add("OTHER")).await;
+    other.ask(add("OTHER")).await.unwrap();
     assert!(open_question(&one, chat).is_some());
-    other.done(add("GITHUB_TOKEN")).await;
+    other.ask(add("GITHUB_TOKEN")).await.unwrap();
     for screen in [&mut one, &mut other] {
       until_ended(screen, chat, 2).await;
       assert_eq!(ends(screen, chat).last(), Some(&ScriptEnded::Done));

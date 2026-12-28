@@ -20,6 +20,7 @@ use super::change::FileChange;
 use super::log::Decided;
 use super::path::{Place, Together, Workspace, is_no_more_than_a_folder, plain};
 use super::plan_first;
+use crate::hidden::Hidden;
 use crate::question::{Questions, Who};
 use crate::scripts::uses::{Named, Uses};
 use crate::secrets;
@@ -336,6 +337,7 @@ pub struct Request {
   /// Keys-holding files named by the call, so a retry after the decision still leaves them out of the log.
   pub keys: BTreeSet<String>,
   works_in: PathBuf,
+  hidden: Hidden,
 }
 
 impl Request {
@@ -355,7 +357,14 @@ impl Request {
       changes,
       offers,
       keys: BTreeSet::new(),
+      hidden: Hidden::default(),
     }
+  }
+
+  /// The question is saved with the chat, and so are the texts of the files in it.
+  pub fn with_hidden(mut self, hidden: Hidden) -> Self {
+    self.hidden = hidden;
+    self
   }
 
   pub fn with_keys(mut self, keys: BTreeSet<String>) -> Self {
@@ -374,7 +383,11 @@ impl Request {
     let needs = self.needs.iter().zip(&self.special);
     let needs = needs.filter_map(|(need, special)| need.shown(special.clone(), &self.works_in, &secrets, &mut room));
     let needs = needs.collect();
-    let changes = self.changes.iter().map(|change| room.change(change)).collect();
+    let changes = self
+      .changes
+      .iter()
+      .map(|change| room.change(change, &self.hidden))
+      .collect();
     let arguments = all_visible(&self.call.arguments);
     // Last, for whatever a call of ours takes is in one of the others already.
     let fits = room.takes(&arguments);
@@ -422,7 +435,7 @@ impl Room {
     }
   }
 
-  fn change(&mut self, change: &FileChange) -> shown::FileChange {
+  fn change(&mut self, change: &FileChange, hidden: &Hidden) -> shown::FileChange {
     let unread = (change.before.is_none() && change.place.outside)
       .then(|| {
         std::fs::metadata(&change.place.full)
@@ -431,11 +444,12 @@ impl Room {
       })
       .flatten()
       .map(|found| found.len());
-    let sides = [&change.before, &change.after].map(|side| side.as_ref().map(|text| &*text.whole));
+    let sides =
+      [&change.before, &change.after].map(|side| side.as_ref().map(|text| hidden.text(text.whole.to_string())));
     let fits = self.takes(&sides);
     let [before, after] = sides.map(|side| {
       side.map(|text| match fits {
-        true => shown::Part::Whole(text.to_owned()),
+        true => shown::Part::Whole(text),
         false => shown::Part::LeftOut {
           bytes: text.len() as u64,
         },

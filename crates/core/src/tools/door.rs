@@ -213,14 +213,22 @@ impl Desk {
 
   /// In the list of the chat a path from another folder would be taken for that of its own.
   fn named_for_the_chat(&self, changes: &Arc<Vec<FileChange>>) -> Arc<Vec<FileChange>> {
-    if !self.is_of_a_helper {
+    let has_secret = |change: &FileChange| {
+      let mut texts = change.before.iter().chain(&change.after);
+      texts.any(|text| self.hidden.finds_something(&text.whole))
+    };
+    if !self.is_of_a_helper && !changes.iter().any(has_secret) {
       return changes.clone();
     }
     let named = changes.iter().map(|change| FileChange {
       place: Place {
-        shown: plain(&change.place.full),
+        shown: match self.is_of_a_helper {
+          true => plain(&change.place.full),
+          false => change.place.shown.clone(),
+        },
         ..change.place.clone()
       },
+      has_secret: has_secret(change),
       ..change.clone()
     });
     Arc::new(named.collect())
@@ -628,7 +636,9 @@ impl Visit {
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
           return Next::Ask(
-            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root()).with_keys(about.keys.clone()),
+            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root())
+              .with_keys(about.keys.clone())
+              .with_hidden(self.door.desk.hidden.clone()),
           );
         }
         Verdict::Refuses(why) => {
@@ -685,8 +695,7 @@ impl Visit {
       return false;
     };
     let marks = |text: &str| text.matches(MARK).count();
-    let before = before.whole.to_string();
-    marks(&after.whole) > marks(&before) && self.door.desk.hidden.text(before.clone()) != before
+    marks(&after.whole) > marks(&before.whole) && self.door.desk.hidden.finds_something(&before.whole)
   }
 
   fn of_commands(&self, changes: &[FileChange]) -> String {

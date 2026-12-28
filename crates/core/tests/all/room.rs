@@ -11,7 +11,7 @@ use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::helpers::{Helped, HelperNews};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::server::ToolServer;
-use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError, SettingsStore, Typed};
+use simpleharness_core::settings::{AgentKind, Change, NewAccount, NewSecret, SettingsError, SettingsStore, Typed};
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
@@ -208,6 +208,60 @@ async fn room_has_every_tool() {
   ] {
     assert!(instructions.contains(part), "{part}\n\n{instructions}");
   }
+}
+
+#[tokio::test]
+async fn room_keeps_no_secret_of_a_command_and_of_no_file_that_has_one() {
+  let value = "made-up/Value.4711";
+  let office = Office::new(&[("app/a.txt", "name: a\n")]).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new(value),
+    purpose: String::new(),
+    project: None,
+  });
+  office.parts.settings.change(secret).await.unwrap();
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let command = here(
+    "\"got $env:TOKEN\"; Add-Content a.txt \"key: $env:TOKEN\" -Encoding ascii",
+    "echo \"got $TOKEN\"; echo \"key: $TOKEN\" >> a.txt",
+  );
+  let play = async move |stage: Stage| {
+    let run = json!({"command": command, "secrets": ["TOKEN"]});
+    assert!(succeeds(stage.uses("run_command", run).await).contains("got [hidden]"));
+    assert!(succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await).contains("key: [hidden]"));
+    succeeds(stage.uses("edit_file", edit("a.txt", "name: a", "name: b")).await);
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  room
+    .say(message("Use it."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let (number, question) = screen.asked().await;
+  assert!(!format!("{question:?}").contains(value));
+  let yes = Decision::Allow { offer: Some(0) };
+  room.answer(number, Reply::Decision(yes)).await.unwrap();
+  let seen = screen.done().await;
+  assert!(!format!("{seen:?}").contains(value));
+  assert!(fs::read_to_string(office.path("app/a.txt")).unwrap().contains(value));
+  room.chat().all_saved().await;
+  let mut looked_at = 0;
+  let mut folders = vec![office.path("")];
+  while let Some(folder) = folders.pop() {
+    for entry in fs::read_dir(folder).unwrap() {
+      let entry = entry.unwrap();
+      if entry.file_type().unwrap().is_dir() {
+        folders.push(entry.path());
+      } else if entry.file_name() != "a.txt" {
+        looked_at += 1;
+        let bytes = fs::read(entry.path()).unwrap_or_default();
+        let has = bytes.windows(value.len()).any(|part| part == value.as_bytes());
+        assert!(!has, "{}", entry.path().display());
+      }
+    }
+  }
+  assert!(looked_at > 1);
 }
 
 #[tokio::test]

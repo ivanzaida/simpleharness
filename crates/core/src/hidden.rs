@@ -1,3 +1,4 @@
+use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 
 use serde_json::Value as Json;
@@ -13,9 +14,14 @@ const LONGEST_LINE_BEGIN: usize = 16;
 /// In bytes, between two characters of a value.
 const MOST_NOISE: usize = 256;
 
-/// It has no `Debug`, so that it cannot show them itself.
 #[derive(Clone, Default)]
 pub struct Hidden(Arc<RwLock<Vec<Form>>>);
+
+impl fmt::Debug for Hidden {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("Hidden")
+  }
+}
 
 struct Form {
   text: String,
@@ -161,6 +167,10 @@ impl Hidden {
   pub fn text(&self, text: String) -> String {
     let (covered, _) = self.cover(b"", text.as_bytes(), true);
     covered.map_or(text, |bytes| String::from_utf8_lossy(&bytes).into_owned())
+  }
+
+  pub fn finds_something(&self, text: &str) -> bool {
+    self.cover(b"", text.as_bytes(), true).0.is_some()
   }
 
   /// For a text that somebody has cut, maybe in the middle of a value: what is there of that goes too.

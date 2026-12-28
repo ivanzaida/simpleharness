@@ -407,6 +407,7 @@ impl<'a> Changing<'a> {
       before,
       after,
       moved_from: now.map(|now| (&now.full).into()),
+      has_secret: false,
     })
   }
 }

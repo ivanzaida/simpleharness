@@ -281,6 +281,7 @@ impl Tool for Patches {
         after: Some(Text::new(contents.into())),
         place,
         moved_from: None,
+        has_secret: false,
       })
     });
     Ok(Plan {
