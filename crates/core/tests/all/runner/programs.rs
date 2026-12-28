@@ -379,11 +379,11 @@ async fn runner_program_begins_with_an_empty_folder_and_ends() {
 #[cfg(windows)]
 #[tokio::test]
 async fn runner_program_opens_no_console_for_a_command() {
-  const LOOK: &str = r#"param($into)
-$kernel = Add-Type -PassThru -Namespace Look -Name Kernel -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();'
-Set-Content -Encoding ascii -NoNewline $into ([string]$kernel::GetConsoleWindow())"#;
+  const LOOK: &str = r#"$kernel = Add-Type -PassThru -Namespace Look -Name Kernel -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();'
+"The window of the console is $($kernel::GetConsoleWindow())."
+"#;
   let call = |shell: &str| {
-    let command = format!("powershell -NoProfile -ExecutionPolicy Bypass -File look.ps1 {shell}.txt");
+    let command = "powershell -NoProfile -ExecutionPolicy Bypass -File look.ps1";
     Say::call("run_command", serde_json::json!({"command": command, "shell": shell}))
   };
   let shells = ["powershell", "bash"];
@@ -398,6 +398,8 @@ Set-Content -Encoding ascii -NoNewline $into ([string]$kernel::GetConsoleWindow(
     .arg(&folder)
     // Not the instructions and sign-ins of the person.
     .envs(["USERPROFILE", "APPDATA", "LOCALAPPDATA"].map(|name| (name, &home)))
+    // `Add-Type` stops at a folder in it that is not there.
+    .env_remove("LIB")
     .stdin(Stdio::null())
     .stdout(Stdio::null())
     .stderr(Stdio::null())
@@ -423,10 +425,8 @@ Set-Content -Encoding ascii -NoNewline $into ([string]$kernel::GetConsoleWindow(
     screen.until(|screen| screen.open[&chat].asked().is_empty()).await;
   }
   screen.until_ended(chat, 1).await;
-  for shell in shells {
-    let window = std::fs::read_to_string(project.join(format!("{shell}.txt")));
-    assert_eq!(window.unwrap(), "0", "{shell}");
-  }
+  let told = format!("{:?}", screen.open[&chat].told());
+  assert_eq!(told.matches("The window of the console is 0.").count(), 2, "{told}");
   drop(screen);
   let ended = tokio::task::spawn_blocking(move || runner.wait().unwrap());
   assert!(soon(ended).await.unwrap().success());
