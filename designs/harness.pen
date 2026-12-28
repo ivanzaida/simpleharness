@@ -80697,7 +80697,7 @@
               "fontSize": "$size-caption",
               "fontWeight": "$weight-regular",
               "lineHeight": "$leading",
-              "content": "“/goal” and what is to hold, typed in the message box; Enter starts it, and nothing asks. The line above the box then holds it: at work, checking, paused, needs you, reached, only judged by a model, and why it stands still. It has no limit and counts nothing but the time: it goes on until it holds, you pause or end it, it needs you, an account is at its limit, or it makes no progress any more. How it is checked is chosen in the line, at any time: a model judges at first, or the command whose result in this chat fits. The commands are those that ran in this chat. What you write goes first and does not end it.",
+              "content": "“/goal” and what is to hold, typed in the message box; Enter starts it, and nothing asks. The line above the box then holds it: at work, checking, paused, needs you, reached, only judged, and why it stands still. It has no limit and counts nothing but the time: it goes on until it holds, you pause or end it, it needs you, an account is at its limit, or it makes no progress any more. How it is checked is chosen in the line, at any time: the model that works in the chat judges at first, or the command whose result in this chat fits. The commands are those that ran in this chat. What you write goes first and does not end it.",
               "textGrowth": "fixed-width"
             },
             {
@@ -81163,7 +81163,7 @@
                   "fontFamily": "$font-ui",
                   "fontSize": "$size-label",
                   "fontWeight": "$weight-regular",
-                  "content": "reached, as Haiku 5.5 judges"
+                  "content": "reached, as Opus 5.6 judges"
                 },
                 {
                   "id": "fKHu3",
