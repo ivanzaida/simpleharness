@@ -162,7 +162,7 @@ fn runner_asks_every_window_before_a_command_runs_and_hears_the_first() {
       until_ended(screen, chat, 1).await;
       assert_eq!(
         (ends(screen, chat), shown(screen, chat)),
-        (vec![ScriptEnded::Done], vec!["write".into()])
+        (vec![ScriptEnded::Done], vec!["autopilot".into()])
       );
       screen.until(|screen| screen.now(chat) == Some(Now::Idle)).await;
     }

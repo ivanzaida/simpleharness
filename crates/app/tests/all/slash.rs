@@ -6,7 +6,7 @@ use simpleharness::chat::attached::Read;
 use simpleharness::known::{OpenChat, Opening};
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{Compacted, Message, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Compacted, Message, Question, Reply, What};
 use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::{PlanReply, ProposedPlan};

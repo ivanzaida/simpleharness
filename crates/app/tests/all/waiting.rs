@@ -1460,7 +1460,9 @@ fn waiting_ctrl_enter_steers_a_turn_that_began_without_a_model() {
   let listed = screen.desk.known.models(CLAUDE);
   assert!(!matches!(listed.get_untracked(), Said::Is(_)));
   lists.go();
-  screen.until("its models are known", |_| matches!(listed.get_untracked(), Said::Is(_)));
+  screen.until("its models are known", |_| {
+    matches!(listed.get_untracked(), Said::Is(_))
+  });
   let shows = shown(&screen).goes_with().unwrap();
   assert_eq!(shows.model.as_deref(), Some("claude-opus-5-6"));
   // An account that begins with another model from now on changes nothing for this turn.

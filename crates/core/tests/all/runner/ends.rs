@@ -105,7 +105,7 @@ fn runner_takes_a_message_while_a_change_of_the_settings_lasts() {
     let going = NewAccount {
       name: "Going".into(),
       agent: AgentKind::Api {
-        name: "Scripted".into(),
+        name: "Leaving".into(),
         address: Url::parse("https://api.example").unwrap(),
         images: false,
       },
