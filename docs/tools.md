@@ -68,6 +68,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
   there, for it did nothing.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
   An edit is logged with the file's hash (SHA-256) before and after.
+- **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
+  to an agent of that chat, and so in the log.
 - **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
   chats, of an agent and its helper or of two helpers. Reading goes on beside them, and so do commands in the background. Whoever has a
   [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it.

@@ -68,6 +68,7 @@ texts! {
     "steps.read_resource_from.did", "steps.read_resource_from.helper";
   READ_SKILL: "steps.read_skill.wants", "steps.read_skill.does", "steps.read_skill.did", "steps.read_skill.helper";
   RUN: "steps.run.wants", "steps.run.does", "steps.run.did", "steps.run.helper";
+  RUN_WITH: "steps.run_with.wants", "steps.run_with.does", "steps.run_with.did", "steps.run_with.helper";
   SEARCH: "steps.search.wants", "steps.search.does", "steps.search.did", "steps.search.helper";
   SEARCH_IN: "steps.search_in.wants", "steps.search_in.does", "steps.search_in.did", "steps.search_in.helper";
   SEARCH_TOOLS:
@@ -80,6 +81,7 @@ texts! {
   START_HELPER:
     "steps.start_helper.wants", "steps.start_helper.does", "steps.start_helper.did", "steps.start_helper.helper";
   START: "steps.start.wants", "steps.start.does", "steps.start.did", "steps.start.helper";
+  START_WITH: "steps.start_with.wants", "steps.start_with.does", "steps.start_with.did", "steps.start_with.helper";
   STOP: "steps.stop.wants", "steps.stop.does", "steps.stop.did", "steps.stop.helper";
   TAKE_PLANNED_OUT:
     "steps.take_planned_out.wants", "steps.take_planned_out.does",
@@ -189,8 +191,14 @@ fn says(call: &Call, is_done: bool) -> Says {
     "write_file" => WRITE_FILE.with([("file", changed(call).unwrap_or_else(|| file(given("path"), false)))]),
     "edit_file" | "apply_patch" => edited(call),
     "run_command" => {
-      let texts = if call.starts() { START } else { RUN };
-      texts.with([("command", command(call))])
+      let (texts, with_secrets) = match call.starts() {
+        true => (START, START_WITH),
+        false => (RUN, RUN_WITH),
+      };
+      match secrets(call) {
+        Some(secrets) => with_secrets.with([("command", command(call)), ("secrets", secrets)]),
+        None => texts.with([("command", command(call))]),
+      }
     }
     "task_output" => READ_OUTPUT.with([("task", task(call))]),
     "list_tasks" => LIST_TASKS.with([]),
@@ -272,6 +280,12 @@ pub fn command(call: &Call) -> Word {
       key: "steps.what.command",
     },
   }
+}
+
+fn secrets(call: &Call) -> Option<Word> {
+  let names = call.arguments.get("secrets")?.as_array()?;
+  let names: Vec<_> = names.iter().filter_map(Value::as_str).collect();
+  (!names.is_empty()).then(|| one_word(&names.join(", ")))
 }
 
 fn task(call: &Call) -> Word {

@@ -439,7 +439,7 @@ fn words_what_is_called_by_a_name() {
     (
       Mode::Autopilot,
       "Autopilot",
-      "Never asks, not even outside the workspace. Commands aren’t sandboxed.",
+      "Asks only before it uses a secret, even outside the workspace. Commands aren’t sandboxed.",
     ),
   ] {
     assert_eq!((&*says.mode(mode), &*says.mode_says(mode)), (name, about));

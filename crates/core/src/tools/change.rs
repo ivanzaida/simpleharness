@@ -25,6 +25,8 @@ pub struct FileChange {
   pub after: Option<Text>,
   /// By [`Place::full`]. The rights, attributes and streams of that file go along.
   pub moved_from: Option<PathBuf>,
+  /// The door finds out. Such a text is kept as little as one with keys.
+  pub has_secret: bool,
 }
 
 impl FileChange {
@@ -75,6 +77,7 @@ impl Meant {
       before: file.after.clone(),
       after: file.before.clone(),
       moved_from: went_to(&file.place.full),
+      has_secret: file.has_secret,
     });
     Self {
       who: self.who.clone(),
@@ -552,6 +555,7 @@ mod tests {
           after: after.map(|after| Text::new(after.into())),
           place,
           moved_from: None,
+          has_secret: false,
         }
       };
       let mut changes = vec![

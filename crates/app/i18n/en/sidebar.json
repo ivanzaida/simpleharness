@@ -19,6 +19,10 @@
       "one": "{{count}} chat and {{archived}} archived",
       "other": "{{count}} chats and {{archived}} archived"
     },
+    "secrets_go": {
+      "one": "Its secret goes too, and nobody can bring back the value.",
+      "other": "Its {{count}} secrets go too, and nobody can bring back their values."
+    },
     "stays": "The folder and all files in it stay as they are. The chats are kept too, and are back when you add the folder again. Its trusted folders and what its new chats start with are forgotten.",
     "stops_agent": "The agent at work is stopped.",
     "stops_all": "What runs in these chats is stopped.",

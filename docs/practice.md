@@ -40,6 +40,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `project` | changes `practice.md` in the project's own folder; from a worktree it asks for that |
 | `command` | asks for a command of one line, which prints for two seconds and passes |
 | `long` | asks for a command of thirty lines |
+| `secret` | asks for a command with the secret `FERRY_API_KEY`, which prints it: you see `[hidden]`. Add that one in the settings first, with any value; without it the agent says that it is not there. In Autopilot it asks too |
 | `failing` | asks for a command in which one test fails, with exit code 101 |
 | `background` | asks for a command that prints a line each second for five minutes, and goes on when the turn is over |
 | `tests` | asks for tests in the background and ends its turn; about five seconds later they have ended, one of them failed, and the agent goes on by itself |
@@ -77,6 +78,7 @@ There are commands in JavaScript as well, in the menu of `/` from task 110 on. E
 | `/changelog 0.5.0` | runs git, gives the agent something to do that begins with `read`, and writes `CHANGELOG.md`. Without a version it asks for one |
 | `/standup` | has no manifest, so it wants nothing: asks for words and for a choice, and fills the message box |
 | `/build` | shows a line, and fails because it wants `npm`, which it has not named |
+| `/publish` | gives the secret `FERRY_API_KEY` to a program, and shows what that prints. If it is not there, "Add secret" opens |
 | `/endless` | shows a line and goes on until Stop |
 | `/tally` | one of the person's own: reads the code and says how many lines are new since the last time |
 
@@ -112,5 +114,5 @@ It begins with these accounts and servers:
   `curl -sL "<address>"`. With `&refuse` behind the address the sign-in is refused. Without any of it, it waits.
 - Every key is good, unless `wrong` is in it. An API whose address has `wrong` in it cannot be reached. An API that you add has
   no list of models.
-- Keys and the sign-in to Figma are only in memory. When the runner was started again you have to sign in there once more; an
-  account with a key works all the same.
+- Keys, secrets and the sign-in to Figma are only in memory. When the runner was started again you have to sign in there once more, and to
+  replace the value of a secret; an account with a key works all the same.

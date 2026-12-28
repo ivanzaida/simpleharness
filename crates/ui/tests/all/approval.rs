@@ -31,6 +31,7 @@ fn want(verb: &str, about: About) -> Want {
     about,
     explained: None,
     beside: Vec::new(),
+    below: None,
     lines: None,
     left_out_bytes: None,
   }

@@ -103,6 +103,8 @@ pub struct Want {
   pub about: About,
   pub explained: Option<Explained>,
   pub beside: Vec<String>,
+  /// On a line of its own, below what it is about.
+  pub below: Option<String>,
   pub lines: Option<Lines>,
   pub left_out_bytes: Option<u64>,
 }
@@ -667,6 +669,9 @@ impl Asking {
       .align_items(Alignment::Start)
       .child(shown)
       .with_children(beside.map(|beside: Element| texts.in_front(Type::Label, beside)));
+    let below = want.below.as_deref();
+    let below = below.map(|below| texts.in_front(Type::Label, says(&look, words, below, Shade::Soft)));
+    let about = about.with_children(below.map(|below| Row::new().width(ALL).child(below)));
     let about = match &want.explained {
       Some(explained) => {
         let id = approval.part(&format!("command-{at}"));

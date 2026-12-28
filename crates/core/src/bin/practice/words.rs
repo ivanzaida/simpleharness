@@ -18,7 +18,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 37] = [
+pub const WORDS: [(&str, &str); 38] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -32,6 +32,10 @@ pub const WORDS: [(&str, &str); 37] = [
   ),
   ("command", "runs a command whose tests pass"),
   ("long", "runs a command of thirty lines"),
+  (
+    "secret",
+    "runs a command with the secret FERRY_API_KEY, which prints it",
+  ),
   ("failing", "runs a command in which a test fails"),
   (
     "background",
@@ -116,6 +120,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "project" => files::of_project(scene).await,
     "command" => commands::passing(scene).await,
     "long" => commands::long(scene).await,
+    "secret" => commands::secret(scene).await,
     "failing" => commands::failing(scene).await,
     "background" => commands::background(scene).await,
     "tests" => commands::tests(scene).await,

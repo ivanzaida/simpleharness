@@ -75,11 +75,11 @@ uses: {
     read?: string[];  write?: string[];            // paths and patterns inside the workspace: "src/**", "*.md"
     run?: string[];                                // a program and how its arguments begin: "git log", "npm run build"
   };
+  secrets?: Record<string, string>;                // its name and what it is for: { GITHUB_TOKEN: "publishes releases" }
   // v2
   web?: string[];                                  // sites: "api.github.com"
   agents?: number;                                 // how many it may start at most
   browser?: true;  computer?: string[];            // programs by name: "Paint"
-  secrets?: Record<string, Secret>;                // extensions only
 }
 ```
 
@@ -99,6 +99,17 @@ uses: {
   of those only with arguments that we know: `git log`, `git describe`, `git tag`, `git status` and `git branch`. With any other
   argument one of these asks each time, in every mode, for you have been told that it can do no harm. Git then starts no program that
   the settings of the repository name, but for one: a filter for the files, as Git LFS has it, that `git status` needs.
+- **A secret goes to a program and never to the script.** `uses.secrets` names each with what it is for, and
+  `project.run("gh", ["release", "create"], { secrets: ["GITHUB_TOKEN"] })` gives it to that program, in the environment variable of the
+  same name. What the program prints of the value is `[hidden]`, also in what the script gets, shows, keeps or tells the agent; see
+  [secrets](tools/commands.md#secrets) and what that cannot do. The question before the first run names them, in orange. It names the
+  secret of the project in which the command runs, and only then one for every project. That a file of the project names a secret gives
+  nobody a right to it: nothing happens before your yes.
+- **A value that the script has read from a file** goes on as it is to `project.write`, `project.edit` and `project.run`. The step, the
+  question, the task and the log show `[hidden]` for it, and so does what `store` keeps. A file with a value in its name is not changed,
+  for the chat keeps the names of files.
+- **If a secret is not there**, "Add secret" opens with its name. The command goes on once it is saved, and gets the error `denied` if you
+  close that.
 - **At most 12 entries of a kind.** Else a bad one could hide in a long list.
 - **A pattern** stands in the question as it is, with how many files it is now: `docs/**`, 14 files. One that takes in everything
   says "every file of the project". It counts from the project's folder and is compared with where a file really is: `*` and `?` stay
@@ -158,7 +169,7 @@ export const project: {
   edit(path: string, from: string, to: string): Promise<void>;
   find(pattern: string): Promise<string[]>;
   search(pattern: string, options?: { in?: string }): Promise<{ path: string; line: number; text: string }[]>;
-  run(program: string, args?: string[], options?: { folder?: string; seconds?: number; background?: boolean }): Promise<{ code: number | null; output: string }>;  // null while it goes on in the background
+  run(program: string, args?: string[], options?: { folder?: string; seconds?: number; background?: boolean; secrets?: string[] }): Promise<{ code: number | null; output: string }>;  // null while it goes on in the background
 };
 
 /** Kept between two runs, for this script alone: in this project with all its worktrees, or everywhere. */
@@ -250,7 +261,7 @@ a limit: `chat.send` says so in `ended`.
 | `agent`, `parallel`, `phase` | yes | yes | no | no | no |
 | `web` | yes | yes | yes | `fetch`, only the sites it names | no |
 | `browser`, `computer` | yes | yes | the one it was started for | no | no |
-| `secrets` | no | no | no | those it names | no |
+| `secrets.get` | no | no | no | those it names | no |
 | UI from `"lurq"` | no | no | no | no | yes |
 
 That an extension reads no files and runs no commands was decided when extensions were planned. Commands may, for they are yours
@@ -260,7 +271,8 @@ or your project's, and ask.
 
 - **Every command asks once before its first run**, with what its manifest says, whether it is yours or the project's. One without a
   manifest asks as well, although it can do no harm: no line of it runs before your yes.
-- **Yours**, in `C:\Users\you\.simpleharness`, asks again only when it wants more. So you can work on it in peace.
+- **Yours**, in `C:\Users\you\.simpleharness`, asks again only when it wants more. So you can work on it in peace. One that names secrets
+  asks once in each project, for it gets those of the project in which it runs.
 - **A project's**, in `.simpleharness` of the project, asks again after every change of its code, also in a file that it imports,
   for somebody else may have written it. `\r\n` in place of `\n` is no change, for git makes that on Windows. What you allowed is
   kept with the app's data, never in the project, so a cloned repository brings nothing in unseen.

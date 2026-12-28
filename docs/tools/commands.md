@@ -12,6 +12,7 @@ Part of [the built-in tools](../tools.md).
 | `shell` | `powershell` or `bash`, optional | Windows PowerShell 5.1 unless it says `bash`, which is Git Bash and offered only if Git is installed |
 | `timeout` | number, optional | how long to wait for its end, in milliseconds: 120,000 if left out; more than 600,000 counts as that |
 | `run_in_background` | yes or no, optional | do not wait for it at all |
+| `secrets` | names, optional | the [secrets](#secrets) that this command needs; offered only if there are any |
 | `wake` | text, optional | what the agent is told of it in the background, besides its end: a pattern for lines, or `never` for nothing, see [being told](#an-agent-is-told-when-a-task-ends) |
 
 Each command has a shell of its own, so a folder or a variable set by one is gone for the next. The answer says how it
@@ -57,6 +58,53 @@ background. Another chat does not wait for them.
 It refuses an empty command, one of more than 32,000 characters, a folder that does not exist, and `bash` where there is
 no Git Bash. In a folder whose path has more than 258 characters Windows starts no program at all. The agent is told so
 and can run the command in a folder further up.
+
+## Secrets
+
+A secret is a value that a command needs and no agent is to read, such as a token. You add it in the settings of a project, or under
+"General" for every project: a name such as `GITHUB_TOKEN`, the value, and a few words on what it is for. Agents are told the names and
+the words of those that they can use here, and never a value.
+
+- **Only the command that names it gets it.** `run_command` takes the names in `secrets`, and the runner puts the values into the
+  environment of that command and of what it starts: `$env:GITHUB_TOKEN` in PowerShell, `$GITHUB_TOKEN` in Bash. The next command has none
+  of it. It is the same in the background, for a helper and in a worktree, where the secrets are those of the project.
+- **You are asked, in Autopilot too.** The question names each secret of the command. "Allow" is for this one command. "Allow this secret
+  in this chat" is for every command of the chat that names it, and not for another secret; whether the command itself asks is decided
+  by the mode as always. It holds until the runner ends, also with a new value, but not for a secret that you remove and add again.
+- **One of the project goes before one of the same name for every project.**
+- **What is not there is refused.** The agent is told which there are, and that only you can add one.
+- **The value is blacked out**: where it turns up you, the agent, the chat, the log and all that is saved have `[hidden]` in its
+  place. That is so in what every command of this chat prints from then on, also one that ran before, in a background task and in the
+  lines of `wake`, and in what any tool answers to an agent, such as `read_file` for a file into which a command has written it. An agent
+  cannot save such a file with the word `[hidden]` in it.
+- **Where it is kept**: in Windows Credential Manager, on a Mac in the Keychain, and nowhere else. It is never shown again and can only be
+  replaced. The settings have the name, the words, the project and when it was used last. Removing a project from the list removes its
+  secrets.
+
+### What blacking out cannot do
+
+It is no lock. A command that has a secret can do with it what it likes, so allow it only to one that you would give it yourself.
+
+- **Found** is the value as it is, as JSON writes it, or as an address does, whatever these escape, each of its lines with 6 characters
+  or more, and the part behind the first space, as in `Bearer …`. It is found also if a program breaks it over two lines, indents these
+  in another way, colours a part of it, writes it in UTF-16, or leaves out its end or its middle with `...`, as PowerShell does.
+- **Letters beyond ASCII**, such as `ü` or `€`, are found also as the code page of the console or of Windows has them, where a program has
+  read UTF-8 in such a code page, as Python escapes them (`\xfc`, `\u20ac`), and with `?` or `\u{FFFD}` for a missing letter, once or for
+  each of its bytes. The rest of the value goes with them. If nothing but `?` or `\u{FFFD}` is left of a value, that stays, and shows how
+  long it is.
+- **Not found** is what a command makes of it: in capital letters, backwards, as Base64, without the marks on its letters, encrypted,
+  one letter at a time, or only a short piece. Nor can anybody see that a command sends it away or tells something about it, such as its
+  length.
+- What a command has written into a file stays there. An agent of another chat reads it, or of this one after the runner has begun anew. The
+  chat keeps no text of a file with such a value in it, so when you go back that file stays as it is.
+- A program can leave its environment to one that goes on after it, and every program that you run can look into the environment of another.
+- It takes away too much rather than too little: a value that is also an ordinary word is hidden wherever that word stands. A value of fewer
+  than 6 characters is therefore refused.
+- The beginning of a value at the end of what was printed is held back until more comes, or until the command ends.
+
+A name has only letters, digits and `_`, and no digit first. On Windows capital and small letters are the same. Names that change how
+programs start are refused, such as `PATH`, `COMSPEC`, `NODE_OPTIONS`, `LD_PRELOAD`, all of `GIT_CONFIG…` and `PYTHON…`: else such a value
+would be a command.
 
 ## Background tasks
 

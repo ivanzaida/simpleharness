@@ -82,6 +82,7 @@ pub fn wants(
         folder,
         is_own_folder,
         background,
+        secrets,
       } => {
         let key = if *background {
           "approvals.start"
@@ -91,8 +92,14 @@ pub fn wants(
         let want = code(words, key, command)
           .beside((!USUAL_SHELLS.contains(&&**shell)).then(|| words.t_args("approvals.with_shell", [("shell", shell)])))
           .beside((!is_own_folder).then(|| words.t_args("approvals.in_folder", [("folder", folder)])));
+        let names = [("names", secrets.join(", "))];
         wants.push(Want {
           explained: said.explains(words, command),
+          below: (!secrets.is_empty()).then(|| {
+            words
+              .t_count_args("approvals.with_secrets", secrets.len(), names)
+              .to_string()
+          }),
           ..want
         });
       }
@@ -181,13 +188,16 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
       Offered::Server(server) => words.t_args("approvals.offer.server", [("server", server)]),
       Offered::Site(_) => words.t("approvals.offer.site"),
       Offered::Folder(_) => words.t("approvals.offer.folder"),
+      Offered::Secrets(secrets) => words.t_count("approvals.offer.secrets", secrets.len()),
     };
     let detail = match offered {
       Offered::Folder(folder) => Some(last_name(folder)),
+      Offered::Secrets(secrets) => Some(secrets.join(", ")),
       _ => None,
     };
     let note = match offered {
       Offered::Command(_) => Some("approvals.offer.not_sandboxed"),
+      Offered::Secrets(_) => Some("approvals.offer.other_secrets_ask"),
       Offered::Tool(tool) => match &**tool {
         "edit_file" | "write_file" => Some("approvals.offer.still_asks"),
         "apply_patch" => Some("approvals.offer.patches_still_ask"),
@@ -229,6 +239,7 @@ fn want(words: &Words, key: &str, about: About, others: &[(&str, &str)]) -> Want
     about,
     explained: None,
     beside: (!beside.is_empty()).then(|| beside.to_owned()).into_iter().collect(),
+    below: None,
     lines: None,
     left_out_bytes: None,
   }
