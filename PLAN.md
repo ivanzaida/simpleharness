@@ -809,6 +809,9 @@ Each step is one module or more.
    - **Messages sent later.** You choose when a message goes, once or again and again, or an agent plans one with `schedule`.
 5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
    - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
+     - The installer is one MSI for one person, made with WiX. It goes into `%LOCALAPPDATA%\Programs\simpleharness` or a folder that is named
+       the first time, and an update stays there and opens the new version. It ends none of our programs: while one runs it changes
+       nothing and says so. Whatever goes wrong, the old version is whole or the new one. Removing it leaves chats, keys and settings.
      - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
        "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
        and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".

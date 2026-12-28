@@ -1,0 +1,113 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="simpleharness" Manufacturer="simpleharness" Version="$(Version)" UpgradeCode="3A8420CB-17A3-41CE-B0F2-24213AAB8A2E" Scope="perUser">
+    <!-- Any earlier schedule loses the old version when the new one fails. -->
+    <MajorUpgrade
+      Schedule="afterInstallExecute"
+      AllowSameVersionUpgrades="yes"
+      DowngradeErrorMessage="A newer version of simpleharness is already installed, so [ProductVersion] was not installed. Nothing was changed. To go back to it, remove the newer one first: chats, keys and settings stay." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <!-- Windows Installer writes its own entry with the rights of Windows and cannot take it back with those of the person: a failed
+         install would leave one, and a failed update would lose the old one. The component `InstalledApp` has ours. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
+
+    <!-- Otherwise a file of the same version, or of a higher one, would stay and make a mix. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <SetProperty Id="REINSTALL" Value="ALL" Before="CostInitialize" Sequence="both" Condition="Installed AND NOT REMOVE AND NOT REINSTALL" />
+
+    <!-- Windows Installer would close our programs, or put the files in place at the next start of Windows. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="PREVIOUSFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousFolder" Root="HKCU" Key="Software\simpleharness\Installer" Name="Folder" Type="raw" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER" Value="[PREVIOUSFOLDER]" After="AppSearch" Sequence="both" Condition="PREVIOUSFOLDER AND NOT INSTALLFOLDER" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="simpleharness" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- A component for each file, so that an update can leave one out. The registry says whether it is there: by the version of a
+         file Windows Installer would pass over one that is newer. -->
+    <Component Id="Window" Directory="INSTALLFOLDER" Guid="385D13B0-4620-48BE-981C-2A8C29D532C6">
+      <File Id="Window" Source="$(Files)\simpleharness.exe" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Folder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+      <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+    </Component>
+    <Component Id="Runner" Directory="INSTALLFOLDER" Guid="5B6AD069-97C7-4FDC-8D48-860ACC9616B6">
+      <File Source="$(Files)\simpleharness-runner.exe" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Runner" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="Pdf" Directory="INSTALLFOLDER" Guid="291618EA-B6E8-40DE-8B83-6EFF616E66DB">
+      <File Source="$(Files)\simpleharness-pdf.exe" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Pdf" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="Hands" Directory="INSTALLFOLDER" Guid="3C48014B-3AF2-485C-B86C-9FEA2DF5CD0A">
+      <File Source="$(Files)\simpleharness-hands.exe" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Hands" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="Symbol" Directory="INSTALLFOLDER" Guid="E6F90EA4-E931-4C4B-AF54-1CCB4D9092D7">
+      <File Source="$(Files)\simpleharness.png" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Symbol" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="Licence" Directory="INSTALLFOLDER" Guid="F9C2A3C0-E43B-47E5-852D-8F033C9CBE51">
+      <File Source="$(Files)\LICENSE" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Licence" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="Licences" Directory="INSTALLFOLDER" Guid="5A6F277C-E299-44C2-A97D-B5E725568C64">
+      <File Source="$(Files)\THIRD-PARTY-LICENCES.txt" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="Licences" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+    <Component Id="InstalledApp" Directory="INSTALLFOLDER" Guid="C44E6FAC-1071-44DB-A042-10703CBC26B6">
+      <RegistryKey Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Uninstall\simpleharness">
+        <RegistryValue Name="DisplayName" Type="string" Value="simpleharness" KeyPath="yes" />
+        <RegistryValue Name="DisplayVersion" Type="string" Value="[ProductVersion]" />
+        <RegistryValue Name="Publisher" Type="string" Value="[Manufacturer]" />
+        <RegistryValue Name="DisplayIcon" Type="string" Value="[INSTALLFOLDER]simpleharness.exe" />
+        <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" />
+        <RegistryValue Name="EstimatedSize" Type="integer" Value="$(Kilobytes)" />
+        <RegistryValue Name="UninstallString" Type="string" Value="MsiExec.exe /X[ProductCode]" />
+        <RegistryValue Name="NoModify" Type="integer" Value="1" />
+        <RegistryValue Name="NoRepair" Type="integer" Value="1" />
+      </RegistryKey>
+    </Component>
+    <Component Id="StartMenu" Directory="ProgramMenuFolder" Guid="D8D591C0-E8D5-4399-AFA5-DDE7655E9EE0">
+      <Shortcut Id="StartMenu" Name="simpleharness" Target="[INSTALLFOLDER]simpleharness.exe" WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\simpleharness\Installer" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Property Id="OurFiles" Value="$(Names)" />
+    <Binary Id="Actions" SourceFile="$(Actions)" />
+    <CustomAction Id="FindOtherFolder" BinaryRef="Actions" DllEntry="FindOtherFolder" />
+    <CustomAction Id="FindInUse" BinaryRef="Actions" DllEntry="FindInUse" />
+    <CustomAction Id="FindRestart" BinaryRef="Actions" DllEntry="FindRestart" />
+    <CustomAction Id="HideCancelOfUpdate" BinaryRef="Actions" DllEntry="HideCancel" />
+    <CustomAction Id="HideCancelOfRemoval" BinaryRef="Actions" DllEntry="HideCancel" />
+    <CustomAction Id="RefuseOtherFolder" Error="simpleharness is already installed in [PREVIOUSFOLDER] and is updated there. To have it in another folder, remove it first: chats, keys and settings stay. Nothing was changed." />
+    <CustomAction Id="RefuseInUse" Error="simpleharness is still running, or one of its files is in use: [InUse]. Close it with everything it does, then try again. Nothing was changed." />
+    <CustomAction Id="RefuseRestart" Error="A file of simpleharness was in use, so everything was put back as it was. Close simpleharness with everything it does, then try again." />
+    <CustomAction Id="OpenApp" FileRef="Window" ExeCommand="" Return="asyncNoWait" />
+
+    <InstallExecuteSequence>
+      <Custom Action="FindOtherFolder" After="CostFinalize" Condition="PREVIOUSFOLDER AND NOT REMOVE" />
+      <Custom Action="RefuseOtherFolder" After="FindOtherFolder" Condition="OtherFolder" />
+      <!-- An update has the old version removed by its own package, when the new one is in place already. -->
+      <Custom Action="FindInUse" After="RefuseOtherFolder" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RefuseInUse" After="FindInUse" Condition="InUse" />
+      <!-- A removal that is cancelled puts the files back, but Windows has forgotten them: see RemoveExistingProducts. Windows shows the
+           button again when it is all but done, for some hundredths of a second. -->
+      <Custom Action="HideCancelOfRemoval" Before="InstallInitialize" Condition="REMOVE" />
+      <!-- Nothing that can fail comes after RemoveExistingProducts, for Windows cannot take back what that does to its own lists without
+           an administrator. PublishProduct comes last: what fails later stays known as installed. -->
+      <InstallExecute After="PublishFeatures" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <!-- A program can start after the look above. -->
+      <Custom Action="FindRestart" Before="RefuseRestart" Condition="NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RefuseRestart" Before="HideCancelOfUpdate" Condition="WantsRestart" />
+      <Custom Action="HideCancelOfUpdate" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED" />
+      <Custom Action="OpenApp" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>
