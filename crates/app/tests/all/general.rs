@@ -134,6 +134,69 @@ fn general_and_project_offer_the_last_account_above_the_accounts() {
 }
 
 #[test]
+fn general_menu_shows_the_whole_account_of_the_last_one() {
+  const LONG: &str = "Northwind client of the harbour office in the old town";
+  let stage = Stage::drawn();
+  let sent_with = |id: &str| {
+    stage.change(|world| {
+      let last = Some(simpleharness_link::messages::With {
+        account: id.into(),
+        model: None,
+        effort: None,
+      });
+      world.settings.general.last = last.clone();
+      world.settings.general.start_with = Some(id.into());
+      world.settings.projects[0].last = last;
+      let mut accounts = world.settings.accounts.iter_mut();
+      accounts.find(|own| own.id == NORTHWIND).unwrap().name = LONG.into();
+    });
+  };
+  for (id, name) in [(PERSONAL, "Personal"), (CLAUDE, "Work"), (NORTHWIND, LONG)] {
+    for (settings, lines) in [
+      (Page::General, &["start-with-last"][..]),
+      (of(FERRY_TIMES), &["start-with-general", "start-with-last"]),
+    ] {
+      for size in [SIZE, (640, 800)] {
+        sent_with(id);
+        let mut screen = page(&stage, settings.clone());
+        screen.resize(size.0, size.1);
+        screen.settle();
+        let agent = stage.world(|world| world.settings.account(id).unwrap().agent.name().to_owned());
+        for line in lines {
+          screen.click("start-with");
+          screen.settle();
+          for is_chosen in [false, true] {
+            assert_eq!(screen.sticks_out_of("start-with-menu"), [""; 0], "{name} at {size:?}");
+            let heard = screen.said(line, "a11y_description");
+            assert_eq!(heard, Some(format!("{agent}, {name}")));
+            // Two lines and more: the name of the account stands below, where it wraps and is never cut.
+            assert!(screen.bounds(line).height > 40.0, "{line} for {name} at {size:?}");
+            if is_chosen {
+              assert!(is_marked(&mut screen, line));
+            }
+            let what = if is_chosen { "chosen" } else { "offered" };
+            if id == PERSONAL {
+              screen.picture(&format!("{line}-of-{}-{}-{what}", lines.len(), size.0));
+            }
+            if !is_chosen {
+              screen.wait(DOUBLE);
+              screen.click(line);
+              screen.settle();
+              screen.wait(DOUBLE);
+              screen.click("start-with");
+              screen.settle();
+            }
+          }
+          screen.key("Esc");
+          screen.settle();
+          screen.wait(DOUBLE);
+        }
+      }
+    }
+  }
+}
+
+#[test]
 fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);

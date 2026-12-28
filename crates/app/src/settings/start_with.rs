@@ -9,7 +9,7 @@ use simpleharness_link::settings::{AgentKind, Change};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{menu_button, quiet, symbol};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::menu::{Handle, Line, Menu, item, menu};
+use simpleharness_ui::menu::{Handle, Line, Menu, choice, item, menu};
 use simpleharness_ui::page::setting;
 use simpleharness_ui::words::agent_symbol;
 
@@ -195,26 +195,20 @@ impl StartWith {
     if !self.menu.is_open() {
       return menu;
     }
+    // On a line of its own the account is whole, and two of one agent are told apart only by it.
+    let now = |symbol, name: &str, account: Option<&str>| {
+      let who = begins.named(account).map(|account| account.says(words));
+      choice(symbol, name, &who.unwrap_or_default())
+    };
     let menu = match self.project {
       None => menu,
       Some(_) => {
-        let same = item(&words.t("general.same_as_general"))
-          .icon("settings-2")
-          .checked(*chosen == Pick::General);
-        let same = match begins.named(begins.general.as_deref()) {
-          Some(general) => same.named(&general.says(words)),
-          None => same,
-        };
+        let same = words.t("general.same_as_general");
+        let same = now("settings-2", &same, begins.general.as_deref()).checked(*chosen == Pick::General);
         menu.item(self.chooses(same, Pick::General).id("start-with-general"))
       }
     };
-    let last = item(&words.t("general.last"))
-      .icon("clock")
-      .checked(*chosen == Pick::Last);
-    let last = match begins.named(begins.last.as_deref()) {
-      Some(now) => last.named(&now.says(words)),
-      None => last,
-    };
+    let last = now("clock", &words.t("general.last"), begins.last.as_deref()).checked(*chosen == Pick::Last);
     let menu = menu
       .item(self.chooses(last, Pick::Last).id("start-with-last"))
       .separator();
