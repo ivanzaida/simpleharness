@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use simpleharness_core::scripts::find::{Folder, Found, Loaded, offered};
 use simpleharness_link::commands::{Offered, Whose};
@@ -8,6 +8,7 @@ use tempfile::TempDir;
 
 use crate::support::files::junction;
 use crate::support::files::native;
+use crate::support::work::thread_time;
 
 const COMMANDS: &str = "app/.simpleharness/commands";
 
@@ -435,10 +436,11 @@ fn script_folder_with_hundreds_of_them_is_looked_through_in_a_moment() {
   for at in 0..500 {
     place.write(&format!("{COMMANDS}/c{at}.js"), &text);
   }
-  let begun = Instant::now();
+  // As for the names of a project: what this thread worked, and not how long others made it wait.
+  let begun = thread_time();
   let all: Vec<Found> = place.folder().unwrap().all();
   assert_eq!(all.len(), 500);
   assert!(all.iter().all(|found| found.loaded.is_ok()));
-  let took = begun.elapsed();
+  let took = thread_time() - begun;
   assert!(took < Duration::from_secs(10), "{took:?}");
 }

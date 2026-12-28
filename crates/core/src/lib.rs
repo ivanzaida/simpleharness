@@ -42,3 +42,7 @@ mod test_files;
 #[cfg(test)]
 #[path = "../tests/all/support/port.rs"]
 mod test_port;
+
+#[cfg(test)]
+#[path = "../tests/all/support/work.rs"]
+mod test_work;
