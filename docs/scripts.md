@@ -188,7 +188,10 @@ export const browser: Browser;                       // as in docs/tools/web.md,
 export const computer: Computer;                     // as in docs/tools/computer.md
 export const secrets: { get(name: string): Promise<string> };   // extensions only, each named in the manifest
 
-/** Into the answer: of a tool, or of a command as a line in the chat. */
+/**
+ * Into the answer: of a tool, or of a command as a line in the chat. `{ image: "out/boat.png" }` is a picture of the project and
+ * `{ markdown: "**Done.**" }` a text as a reply has it; anything else that is no text is shown as JSON.
+ */
 export function show(value: any): void;
 ```
 
@@ -215,9 +218,9 @@ Adding it later asks again, even for a command in your own folder. You can still
 An agent or helper finds [use_command](tools/skills.md#use_command) through `find_tools`. Its step says **Used /image**.
 Open it to see the steps of the command, what went in and what came back. Stop ends the call.
 The agent gets the lines of `show` and the return value, in order. A line of `you.tell` is for you: it stands in the chat, and the agent
-is not told of it. A returned promise is awaited. For a picture, use
-`show({ image: "out/boat.png" })` or return that object. The path must be in `uses.project.read`. The same checks and
-picture limits apply as for `read_file`. A failure gives the agent the error code and the reason.
+is not told of it. A returned promise is awaited. A picture that the command shows with `show({ image: "out/boat.png" })`, or returns
+as that object, goes to the agent with the answer. Of `{ markdown: "..." }` it gets the text as it is written, without the pictures
+that are named in it. A failure gives the agent the error code and the reason.
 
 The command can use only what its manifest names and the caller may do in this chat. In "Workspace write" the programs that it names run
 without another question, as when you start it. The first use of a secret asks even
@@ -231,9 +234,20 @@ One you start can wait for an agent, which can call a second command while the f
 - **Refused** before it begins, nothing of it is in the chat, and its text stays in the message box with the reason: with a picture, with
   an account that is gone, if its file is gone or cannot be used, or if the [worktree](worktrees.md) of the chat is gone or would not have
   it. Once it has its line in the chat, that says what became of it, also that you have not allowed it.
-- **In the chat.** A command you start has its line in the chat, and below it each of its steps, as an agent's have. No agent is told of them, or of
-  what the command shows: else a command could give it orders without having asked for that. What it says with `chat.send` the agent
-  gets with a line that names the command and says that you have not written it yourself.
+- **In the chat.** A command you start stands there as your message, with all that you wrote, also while it waits for its first question.
+  It is no turn. Below it is one line, folded: "Running /name 10 s", then "Ran /name 14 s". Opened, it shows whose command it is and each of
+  its steps, and of a fault the file and the line. The reason of a fault stands under the line, in the words of the command.
+  No agent is told of any of it: else a command could give it orders without having asked for that. What it says with `chat.send` the
+  agent gets with a line that names the command and says that you have not written it yourself.
+- **What it shows** stands below that line, one after the other.
+  - A text is shown as it is. A line of it that is nothing but the path of a file of the project is a link that opens the file.
+  - `show({ image: "out/boat.png" })`, or that object returned, is a picture of the project. The path has to be in `uses.project.read`,
+    and the checks and limits are those of `read_file`. One that is too large, broken or not there throws, with the reason. The picture
+    is kept with the chat, also when the file is gone.
+  - `show({ markdown: "**Done.**" })`, or that object returned, is drawn like the reply of an agent: headings, lists, tables, code,
+    links, and pictures as `![Lion](generated-images/lion.jpg)`. For these hold the rules of a reply in the mode of the chat, so one from
+    the web can wait for "Show". A file has to be in `uses.project.read` besides, else there is only its name.
+  - One object holds either `image` or `markdown`; both throw. `you.tell` always shows plain text.
 - **One after the other.** Commands you start wait for each other. Calls by agents in the chat have their own queue. While an agent works, the message of a command
   waits as one of yours does, and begins a turn of its own. After 20 turns without a word from you the chat waits for you, as it does
   for an agent that goes on by itself.
@@ -260,7 +274,8 @@ One you start can wait for an agent, which can call a second command while the f
 | its files | 1 MB, 50 of them |
 | memory | 64 MB, and with that 4,194,304 places in a list |
 | uses of the parts of `app` in one run | 5,000; of those of `project` 8 work at a time |
-| lines of `show` and `you.tell` | 1,000, and 256 KB in all |
+| lines of `show` and `you.tell`, one Markdown text is one | 1,000, and 256 KB in all |
+| pictures of `show({ image })` | 20, and 8 MB in all |
 | `you.notify`, `chats.open` | 20, and 10 |
 | a question, a label | 2,000 characters, and 200 |
 | a text for the agent or the message box | 256 KB |
@@ -306,7 +321,8 @@ or your project's, and ask.
 - **What you allow an agent** in a chat does not give a command you start any more rights, or the other way round.
 - **Only a folder of the project itself**: `.simpleharness` is not looked for further up, and one that is a link to somewhere else is not
   used.
-- **What a command shows says whose it is**: a question, a line, a notice. So none can look like the app.
+- **What a command shows says whose it is**: a question and a notice name it, and what it shows stands below its own line. If something
+  else has come between, or an agent has called it, the name stands above. So none can look like the app or an agent, also in Markdown.
 - **Files with keys, and files that run by themselves**, ask each time and in every mode, also in Autopilot. So does `.simpleharness`
   itself.
 - **Taken back** in the settings, at any time, with the project's folder or that of a worktree: all versions of the command then ask again

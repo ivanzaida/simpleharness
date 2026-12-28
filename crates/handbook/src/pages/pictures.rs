@@ -21,7 +21,7 @@ static PAGE_AFTER: LazyLock<Image> = LazyLock::new(|| {
   let bytes = include_bytes!("../../../../designs/pictures/timetable-page-after.png");
   image("image/png", bytes)
 });
-static PRINTED: LazyLock<Image> = LazyLock::new(|| {
+pub static PRINTED: LazyLock<Image> = LazyLock::new(|| {
   let bytes = include_bytes!("../../../../designs/pictures/timetable-printed.jpg");
   image("image/jpeg", bytes)
 });
@@ -52,7 +52,7 @@ fn large(label: &str, got: Got) -> Large {
   }
 }
 
-fn there(image: &LazyLock<Image>) -> Got {
+pub fn there(image: &LazyLock<Image>) -> Got {
   Got::There(Image::clone(image))
 }
 

@@ -1,25 +1,28 @@
 use std::sync::Arc;
 
 use lurq::app::ctx::Ctx;
-use lurq::components::Column;
+use lurq::components::{Column, Text};
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::chat::{
-  WithCommand, begins, byline, changes_line, goes_on_from, not_summed_up, summed_up, summed_up_all, sums_up_all,
-  to_the_end, your_message, your_message_with_command,
+  WithCommand, begins, byline, changes_line, file_link, goes_on_from, not_summed_up, summed_up, summed_up_all,
+  sums_up_all, to_the_end, your_message, your_message_with_command,
 };
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::picture::{Picture, Whose};
+use simpleharness_ui::reply::Reply;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
-use simpleharness_ui::theme::Space;
+use simpleharness_ui::theme::{Space, Type};
 use simpleharness_ui::under_message::{Act, Runs, Shows, Under, UnderMessage};
 
 use crate::pages::Page;
+use crate::pages::pictures::{PRINTED, there};
 use crate::show::{Shown, all, component, keeps};
 
 pub const PAGE: Page = Page::of("chat", "Chat", draw);
@@ -104,6 +107,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     component("chat::summed_up_all").within(COLUMN, "At rest", summed_up_all(&words, "Codex")),
     not_done(ctx),
     goes_on(ctx),
+    of_a_command(ctx),
     component("chat::to_the_end").state(
       "At rest",
       to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
@@ -170,6 +174,82 @@ fn goes_on(ctx: &mut Ctx) -> Shown {
       from("goes-on-gone", "Last CSV row missing", false),
     )
     .within(NARROW, "In one with a long name", from("goes-on-long", long, true))
+}
+
+fn of_a_command(ctx: &mut Ctx) -> Shown {
+  let since = Clock::of(ctx).now() - 10_000;
+  let poster = "generated-images/a-printed-winter-timetable.jpg";
+  let [alone, shown, long] =
+    ["script-file", "script-file-shown", "script-file-long"].map(|id| file_link(ctx, id, poster, Arc::new(|| {})));
+  let took = |millis| State::Done { after: Some(millis) };
+  let started = |id: &str, text: &str, line: Step, shows: Vec<Element>| {
+    let command = WithCommand {
+      name: "generate-image".into(),
+      file: Some(r"E:\code\ferry-times\.simpleharness\commands\generate-image.js".into()),
+    };
+    let (folds, opens) = (Arc::new(|| {}), Arc::new(|_| {}));
+    let message = your_message_with_command(id, text, Some(command), false, folds, opens);
+    let line = below(line, false).about([plain("/generate-image")]);
+    let below = Column::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .child(line)
+      .with_children(shows);
+    Column::new()
+      .width(ALL)
+      .spacing(Space::Xl)
+      .child(at_the_right(message))
+      .child(below)
+  };
+  let picture = Picture {
+    id: "script-picture".into(),
+    label: "1 of 1 · a-printed-winter-timetable.jpg".into(),
+    got: there(&PRINTED),
+    whose: Whose::Tool,
+    on_open: Arc::new(|| {}),
+  };
+  let markdown = Reply {
+    id: "script-markdown".into(),
+    text: "**Done.** Two boats leave later:\n\n| Route | Leaves |\n|---|---|\n| A1 | 07:40 |\n| A2 | 08:15 |".into(),
+    grows: false,
+    on_press: Arc::new(|_| {}),
+  };
+  let failed = State::Failed { after: Some(1000) };
+  let failed = step("script-failed", failed, "Ran").result(Some("failed".into()));
+  let reason = Text::new("timetable.png cannot be read.").variant(Type::Label.wrapped());
+  component("chat::file_link")
+    .within(COLUMN, "At rest", alone)
+    .within(NARROW, "A long path", long)
+    .within(
+      COLUMN,
+      "Under a command that you have started",
+      started(
+        "message-script",
+        "/generate-image a printed winter timetable on a board --ratio 3:4",
+        step("script-done", took(14_000), "Ran"),
+        vec![picture.into(), shown, markdown.into()],
+      ),
+    )
+    .within(
+      COLUMN,
+      "Under one that failed, its reason",
+      started(
+        "message-script-failed",
+        "/generate-image the same in blue --from timetable.png",
+        failed,
+        vec![reason.into()],
+      ),
+    )
+    .within(
+      COLUMN,
+      "Under one that runs, nothing yet",
+      started(
+        "message-script-running",
+        "/generate-image a ferry at sunset",
+        step("script-running", State::Running { since }, "Running"),
+        vec![],
+      ),
+    )
 }
 
 fn under_message(ctx: &mut Ctx) -> Shown {
