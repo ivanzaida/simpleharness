@@ -469,8 +469,8 @@ What the screens share:
   - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
     with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
     chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.
-  - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
-    folds it.
+  - Your pictures stand above your message. Those that a step brought stand small at the right end of its line, also when steps are put
+    together: three at most, then "+2". A click on one opens it over the window. Opened, the step has them large.
   - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and
     after a click on it in its own size, to scroll in. The arrows lead through the others of that message or step. Esc, the cross and
     a click beside it close it.
@@ -481,7 +481,7 @@ What the screens share:
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
     one line there, "3 times".
-  - Never put together are a picture, a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
+  - Never put together are a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
     steps around it. So does the step at work, below the line of those before it.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below

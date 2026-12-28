@@ -17259,45 +17259,44 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "A step of the browser. Its pictures stand under the folded line; opened, it has the script and what came back as well",
+                  "content": "A step of the browser. Its picture stands small at the end of the folded line; opened, the step has the script, the picture and what came back",
                   "textGrowth": "fixed-width"
                 },
                 {
-                  "id": "f65O0",
+                  "id": "rrYvC",
                   "type": "ref",
-                  "ref": "egk6Z",
+                  "ref": "DDeSs",
                   "name": "Used Browser Step folded",
-                  "variant": {
-                    "state": "done"
-                  },
                   "width": "fill_container",
                   "descendants": {
-                    "mgxcD": {
+                    "L0nXX/mgxcD": {
                       "content": "Used"
                     },
-                    "nhFzp": {
+                    "L0nXX/nhFzp": {
                       "content": "the browser",
                       "fontSize": "$size-label",
-                      "fontFamily": "$font-ui",
-                      "fontWeight": "$weight-regular"
+                      "fontFamily": "$font-ui"
                     },
-                    "hwRjb": {
+                    "L0nXX/hwRjb": {
                       "content": "localhost:8080, 4 s"
+                    },
+                    "kqsbg": {
+                      "fill": {
+                        "type": "image",
+                        "enabled": true,
+                        "url": "pictures/timetable-page-phone.png",
+                        "mode": "cover"
+                      }
+                    },
+                    "CM67P": {
+                      "enabled": false
+                    },
+                    "j9YJNi": {
+                      "enabled": false
+                    },
+                    "DHh9S": {
+                      "enabled": false
                     }
-                  }
-                },
-                {
-                  "id": "eQ29l",
-                  "type": "ref",
-                  "ref": "RQbZS",
-                  "name": "Picture",
-                  "width": 167,
-                  "height": 240,
-                  "fill": {
-                    "type": "image",
-                    "enabled": true,
-                    "url": "pictures/timetable-page-phone.png",
-                    "mode": "cover"
                   }
                 },
                 {
@@ -28574,7 +28573,7 @@
                   "fontSize": "$size-caption",
                   "fontWeight": "$weight-regular",
                   "lineHeight": "$leading",
-                  "content": "In the chat: yours above your message, 120 high; a tool’s under its line, at most 240 high. None of yours is narrower than 90, none of a tool’s than 120: of a very tall one you see the upper part",
+                  "content": "In the chat: yours above your message, 120 high; a tool’s in its opened step, at most 240 high, and small at the end of its line. None of yours is narrower than 90, none of a tool’s than 120: of a very tall one you see the upper part",
                   "textGrowth": "fixed-width"
                 },
                 {
@@ -53166,92 +53165,24 @@
                                           "content": "The import keeps that row now, but the page is older: it was built on Friday, before the fix. I’ll build it again and look at it."
                                         },
                                         {
-                                          "id": "UAoL8",
+                                          "id": "VUnOq",
                                           "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "cargo run -- build-site"
-                                            },
-                                            "hwRjb": {
-                                              "content": "4 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "id": "gJDkJ",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Ran Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
-                                          "descendants": {
-                                            "mgxcD": {
-                                              "content": "Ran"
-                                            },
-                                            "nhFzp": {
-                                              "content": "npx playwright screenshot http://localhost:8080 page.png"
-                                            },
-                                            "hwRjb": {
-                                              "content": "2 s"
-                                            }
-                                          }
-                                        },
-                                        {
-                                          "type": "frame",
-                                          "id": "RCtAm",
-                                          "name": "Opened Picture",
+                                          "ref": "DDeSs",
+                                          "name": "Steps with Pictures",
                                           "width": "fill_container",
-                                          "layout": "vertical",
-                                          "gap": "$space-sm",
-                                          "children": [
-                                            {
-                                              "id": "A1Lb9",
-                                              "type": "ref",
-                                              "ref": "egk6Z",
-                                              "name": "Read Step",
-                                              "variant": {
-                                                "state": "open"
-                                              },
-                                              "descendants": {
-                                                "nCu0J": {
-                                                  "content": "Read"
-                                                },
-                                                "F5HjS": {
-                                                  "fill": "$link",
-                                                  "content": "page.png",
-                                                  "fontSize": "$size-label",
-                                                  "fontFamily": "$font-ui",
-                                                  "fontWeight": "$weight-regular"
-                                                },
-                                                "rKpNA": {
-                                                  "enabled": false
-                                                }
-                                              }
+                                          "descendants": {
+                                            "L0nXX/nhFzp": {
+                                              "content": "2 commands, explored 3 files",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui"
                                             },
-                                            {
-                                              "id": "y0uKh",
-                                              "type": "ref",
-                                              "ref": "RQbZS",
-                                              "name": "Picture",
-                                              "width": 384,
-                                              "height": 240,
-                                              "fill": {
-                                                "type": "image",
-                                                "enabled": true,
-                                                "url": "pictures/timetable-page-after.png",
-                                                "mode": "cover"
-                                              }
+                                            "L0nXX/hwRjb": {
+                                              "content": "7 s"
+                                            },
+                                            "DHh9S": {
+                                              "enabled": false
                                             }
-                                          ]
+                                          }
                                         },
                                         {
                                           "id": "QQ9Ok",
@@ -66948,41 +66879,40 @@
                                           "content": "I’ll open it at the width of a phone."
                                         },
                                         {
-                                          "id": "A3yLt",
+                                          "id": "C1qsy4",
                                           "type": "ref",
-                                          "ref": "egk6Z",
+                                          "ref": "DDeSs",
                                           "name": "Used Browser Step",
-                                          "variant": {
-                                            "state": "done"
-                                          },
                                           "width": "fill_container",
                                           "descendants": {
-                                            "mgxcD": {
+                                            "L0nXX/mgxcD": {
                                               "content": "Used"
                                             },
-                                            "nhFzp": {
+                                            "L0nXX/nhFzp": {
                                               "content": "the browser",
                                               "fontSize": "$size-label",
-                                              "fontFamily": "$font-ui",
-                                              "fontWeight": "$weight-regular"
+                                              "fontFamily": "$font-ui"
                                             },
-                                            "hwRjb": {
+                                            "L0nXX/hwRjb": {
                                               "content": "localhost:8080, 4 s"
+                                            },
+                                            "kqsbg": {
+                                              "fill": {
+                                                "type": "image",
+                                                "enabled": true,
+                                                "url": "pictures/timetable-page-phone.png",
+                                                "mode": "cover"
+                                              }
+                                            },
+                                            "CM67P": {
+                                              "enabled": false
+                                            },
+                                            "j9YJNi": {
+                                              "enabled": false
+                                            },
+                                            "DHh9S": {
+                                              "enabled": false
                                             }
-                                          }
-                                        },
-                                        {
-                                          "id": "W30xX",
-                                          "type": "ref",
-                                          "ref": "RQbZS",
-                                          "name": "Picture",
-                                          "width": 167,
-                                          "height": 240,
-                                          "fill": {
-                                            "type": "image",
-                                            "enabled": true,
-                                            "url": "pictures/timetable-page-phone.png",
-                                            "mode": "cover"
                                           }
                                         },
                                         {
