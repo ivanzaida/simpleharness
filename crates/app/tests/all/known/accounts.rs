@@ -1,6 +1,6 @@
 use std::mem;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use lurq::core::{Effect, Signal};
@@ -16,7 +16,7 @@ use url::Url;
 
 use super::{Writes, closes, comes_back, hidden_window, is_there};
 use crate::support::scene::{CLAUDE, DEEPSEEK, NORTHWIND};
-use crate::support::stage::Stage;
+use crate::support::stage::{Reach, Stage};
 use crate::support::words;
 
 fn standing_of(account: &'static str) -> impl Fn(&Ask) -> Option<()> {
@@ -50,6 +50,34 @@ fn known_asks_once_for_an_account_when_somebody_wants_to_see_it() {
   stage.until("the models are there", || matches!(models.get_untracked(), Said::Is(_)));
   desk.known.models(CLAUDE);
   stage.settle();
+  assert_eq!(asked(&stage, CLAUDE), (1, 1));
+}
+
+#[test]
+fn known_asks_again_for_what_was_asked_just_before_the_runner_came() {
+  let stage = Arc::new(Stage::drawn());
+  stage.reach(Reach::Waits);
+  let desk = stage.desk();
+  stage.rests();
+  let ((stands, wait), (goes_on, holds)) = (mpsc::channel(), mpsc::channel());
+  let comes = stage.clone();
+  let held = stage.runtime().spawn(async move {
+    stands.send(()).unwrap();
+    holds.recv().unwrap();
+    comes.reach(Reach::Works);
+  });
+  wait.recv().unwrap();
+  // All that comes from another thread stands in one line. Behind these it is heard so late that the questions were lost that
+  // the runner is there before.
+  for _ in 0..20_000 {
+    stage.runtime().spawn(async {});
+  }
+  let (standing, models) = (desk.known.standing(CLAUDE), desk.known.models(CLAUDE));
+  goes_on.send(()).unwrap();
+  stage.block_on(held).unwrap();
+  stage.until("both are there", || {
+    matches!(standing.get_untracked(), Said::Is(_)) && matches!(models.get_untracked(), Said::Is(_))
+  });
   assert_eq!(asked(&stage, CLAUDE), (1, 1));
 }
 
