@@ -22,6 +22,7 @@
     "other": "{{count}} pictures of this message were left out, because they are no longer kept."
   },
   "picture": "{{number}} of {{all}}",
+  "runs": "{{command}} is running",
   "waits": "{{agent}} waits for your answer",
   "works": "{{agent}} is working"
 }

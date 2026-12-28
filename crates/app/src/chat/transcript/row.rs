@@ -24,6 +24,7 @@ use super::acts::Standing;
 use super::goes_on::{GoesOn, GoesOnProps};
 use super::lines::Item;
 use super::reading::Reading;
+use super::script::{FromScript, FromScriptProps, ScriptLine};
 use super::under::{Part, Pointed, ROW_BELOW, Under, UnderRow};
 use super::yours::{Yours, YoursProps};
 use super::{ALL, TranscriptProps};
@@ -42,7 +43,7 @@ use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Pane;
 use crate::side::helpers::{HelperTask, HelperTaskProps};
-use crate::story::{Key, Line, Says, WokenBy};
+use crate::story::{Key, Line, Says, Showed, WokenBy};
 
 const WIDEST: f32 = 720.0;
 const BESIDE: f32 = 46.0;
@@ -94,6 +95,8 @@ pub fn about(says: &Says) -> f32 {
     ends + text.len().div_ceil(ACROSS)
   };
   let rows = |text: &str| lines(text) as f32 * ROW;
+  let reply =
+    |text: &str| rows(text) + text.matches("![").count().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * REPLY_PICTURE;
   match says {
     Says::You { text, pictures, .. } => {
       let pictures = if pictures.is_empty() { 0.0 } else { PICTURES };
@@ -103,12 +106,20 @@ pub fn about(says: &Says) -> f32 {
       };
       pictures + lines as f32 * ROW + 2.0 * Space::Sm.px() + ROW_BELOW
     }
-    Says::FromScript { text, .. } => ROW + rows(text),
+    Says::FromScript { showed, is_named, .. } => {
+      let name = if *is_named { ROW } else { 0.0 };
+      name
+        + match showed {
+          Showed::Text(text) | Showed::Sent(text) => rows(text),
+          Showed::File(_) => ROW,
+          Showed::Markdown(text) => reply(text),
+          Showed::Pictures(all) => all.len().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * PICTURES,
+          Showed::Notice { title, text } => rows(title) + rows(text),
+        }
+    }
     Says::Script(_) => ROW,
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
-    Says::Text(text) => {
-      rows(text) + text.matches("![").count().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * REPLY_PICTURE
-    }
+    Says::Text(text) => reply(text),
     Says::Answers(card) => {
       let pairs = card
         .answers
@@ -344,7 +355,22 @@ impl LineRow {
         command,
         ..
       } => yours(ctx, chat, key, text, pictures, command.clone()),
-      Says::Script(_) | Says::FromScript { .. } => ctx.mount_keyed::<super::script::ScriptLine>(
+      Says::FromScript {
+        script,
+        showed,
+        is_named,
+      } => ctx.mount_keyed::<FromScript>(
+        "from-script",
+        FromScriptProps {
+          chat,
+          key,
+          script: script.clone(),
+          showed: showed.clone(),
+          is_named: *is_named,
+          on_press: props.on_press.clone(),
+        },
+      ),
+      Says::Script(_) => ctx.mount_keyed::<ScriptLine>(
         "script",
         StepLineProps {
           nested: false,

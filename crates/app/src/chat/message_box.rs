@@ -51,6 +51,7 @@ pub struct MessageBox {
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   agent_that_sums_up: Memo<Option<String>>,
   helpers_that_work_on: Memo<Option<usize>>,
+  command_that_runs: Memo<Option<String>>,
 }
 
 impl Component for MessageBox {
@@ -90,6 +91,17 @@ impl Component for MessageBox {
         (is_over && many > 0).then_some(many)
       })
     };
+    let command_that_runs = {
+      let lines = chat.lines.clone();
+      ctx.memo(move || {
+        lines.with(|lines| {
+          lines.iter().rev().find_map(|line| match &line.says {
+            Says::Script(run) if run.began.is_some() && run.end.is_none() => Some(run.script.name.clone()),
+            _ => None,
+          })
+        })
+      })
+    };
     let on_press = {
       let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
@@ -124,6 +136,7 @@ impl Component for MessageBox {
       on_press,
       agent_that_sums_up,
       helpers_that_work_on,
+      command_that_runs,
     }
   }
 
@@ -284,6 +297,9 @@ impl MessageBox {
         .asked
         .with(|asked| asked.iter().any(|asked| matches!(asked.question, Question::NewChat(_)))),
     };
+    if !waits && let Some(name) = self.command_that_runs.get() {
+      return words.t_args("message_box.runs", [("command", format!("/{name}"))]);
+    }
     if !waits && let Some(helpers) = self.helpers_that_work_on.get() {
       return words.t_count("message_box.helpers_work", helpers);
     }

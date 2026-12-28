@@ -8,7 +8,8 @@ use std::mem;
 use std::sync::Arc;
 
 use serde_json::Value;
-use simpleharness_link::chat::{Begun, Entry, Next, Reply};
+use simpleharness_link::chat::{Begun, Entry, Next, Picture, Reply};
+use simpleharness_link::commands::Command;
 use simpleharness_link::mail::Mail;
 use simpleharness_link::scripts::ScriptNews;
 use simpleharness_link::task::Task;
@@ -20,7 +21,7 @@ use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::steps::mail::Reader;
-use crate::story::{Asked, Key, Line, OwnMessage, Says, Told, Word, woken};
+use crate::story::{Asked, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -286,7 +287,12 @@ impl Chat {
       return;
     };
     match &event.news {
-      News::Runs(script, text, called) => {
+      News::Runs {
+        script,
+        file,
+        text,
+        called,
+      } => {
         let run = crate::story::Run {
           script: script.clone(),
           text: text.clone(),
@@ -296,7 +302,20 @@ impl Chat {
         };
         let place = match called {
           Some(called) => ScriptPlace::InCall(called.clone()),
-          None => ScriptPlace::InChat(lane.script(run.clone())),
+          None => {
+            let command = Command::Script {
+              name: script.name.clone(),
+              file: file.clone(),
+            };
+            let says = Says::You {
+              text: text.clone(),
+              pictures: Arc::default(),
+              at,
+              is_meanwhile: false,
+              command: Some(command),
+            };
+            ScriptPlace::InChat(lane.started(says, run.clone()))
+          }
         };
         self.scripts.insert(
           number,
@@ -308,18 +327,17 @@ impl Chat {
           },
         );
       }
-      News::OfScript(run, what) => {
+      News::OfScript { run, what, pictures } => {
         if let Some(running) = self.scripts.get_mut(run) {
-          self.has_new_command |= running.hears(&mut self.lane, number, at, what);
+          self.has_new_command |= running.hears(&mut self.lane, number, at, what, pictures);
         }
       }
       News::SentBy(script, text) => lane.said(
         number,
         Says::FromScript {
           script: script.clone(),
-          title: None,
-          text: text.clone(),
-          sent: true,
+          showed: Showed::Sent(text.clone()),
+          is_named: true,
         },
       ),
       News::Said {
@@ -549,8 +567,12 @@ impl Running {
     let first = events.partition_point(|event| event.number < run);
     for event in &events[first..] {
       let belongs = match &event.news {
-        News::Runs(script, ..) => script.run == run,
-        News::OfScript(id, what) => *id == run && !matches!(&**what, ScriptNews::Shows(_) | ScriptNews::Notice { .. }),
+        News::Runs { script, .. } => script.run == run,
+        News::OfScript { run: id, what, .. } => {
+          let is_kept_with_the_steps =
+            matches!(&**what, ScriptNews::Starts | ScriptNews::Step(_) | ScriptNews::Ended(_));
+          *id == run && is_kept_with_the_steps
+        }
         News::Asked(asked) => asked.who.script.as_ref().is_some_and(|s| s.run == run),
         News::Answered { question, .. } | News::Withdrawn(question) => chat.asked.contains_key(question),
         News::Changed { files, .. } => files
@@ -569,7 +591,22 @@ impl Running {
     chat.scripts.remove(&run).expect("a finished run has a start")
   }
 
-  fn hears(&mut self, lane: &mut Lane, number: u64, at: u64, what: &ScriptNews) -> bool {
+  fn hears(&mut self, lane: &mut Lane, number: u64, at: u64, what: &ScriptNews, pictures: &Arc<[Picture]>) -> bool {
+    let showed = match what {
+      ScriptNews::Step(_) if !pictures.is_empty() => Some(Showed::Pictures(pictures.clone())),
+      ScriptNews::Shows(text) => Some(Showed::Text(text.clone())),
+      ScriptNews::ShowsFile(path) => Some(Showed::File(path.clone())),
+      ScriptNews::ShowsMarkdown { text, .. } => Some(Showed::Markdown(text.as_str().into())),
+      ScriptNews::Notice { title, text } => Some(Showed::Notice {
+        title: title.clone(),
+        text: text.clone(),
+      }),
+      _ => None,
+    };
+    if let Some(showed) = showed {
+      let is_of_the_person = matches!(self.place, ScriptPlace::InChat(_));
+      lane.shows(number, &self.run.script, showed, is_of_the_person);
+    }
     match what {
       ScriptNews::Starts => self.run.began = Some(at),
       ScriptNews::Ended(end) => {
@@ -589,19 +626,10 @@ impl Running {
         }
         _ => {}
       },
-      ScriptNews::Shows(text) | ScriptNews::Notice { text, .. } => {
-        let title = match what {
-          ScriptNews::Notice { title, .. } => Some(title.clone()),
-          _ => None,
-        };
-        let says = Says::FromScript {
-          script: self.run.script.clone(),
-          title,
-          text: text.clone(),
-          sent: false,
-        };
-        lane.says(number, Key::Entry(number), says);
-      }
+      ScriptNews::Shows(_)
+      | ScriptNews::ShowsFile(_)
+      | ScriptNews::ShowsMarkdown { .. }
+      | ScriptNews::Notice { .. } => {}
     }
     false
   }

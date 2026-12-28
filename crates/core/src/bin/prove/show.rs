@@ -91,7 +91,9 @@ impl Printer {
       What::Runs { text, .. } => self.line("", &format!("\n> {}", short(text))),
       What::OfScript { what, .. } => match what {
         ScriptNews::Step(step) => self.step(HELPER, step, entry.at),
-        ScriptNews::Shows(text) => self.line(HELPER, &short(text)),
+        ScriptNews::Shows(text) | ScriptNews::ShowsFile(text) | ScriptNews::ShowsMarkdown { text, .. } => {
+          self.line(HELPER, &short(text))
+        }
         other => self.line(HELPER, &format!("({other:?})")),
       },
     }

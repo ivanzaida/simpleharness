@@ -34,6 +34,12 @@ pub enum ScriptNews {
   Shows(String),
   /// A file of the project that was there when a line of what the command shows was nothing but its path.
   ShowsFile(String),
+  /// As the command wrote it. Whoever draws it writes it out, as a reply.
+  ShowsMarkdown {
+    text: String,
+    /// `uses.project.read` of that run: of the files of the project its pictures come only from these.
+    reads: Vec<String>,
+  },
   /// Windows shows it as well, unless somebody looks at the chat.
   Notice {
     title: String,

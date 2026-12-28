@@ -26,7 +26,9 @@ use crate::browser::{
   gate::{self, Net, Zone},
   is_same_site,
 };
+use crate::conversation::{ChatError, Wrote};
 use crate::process::Launch;
+use crate::scripts::uses::one_takes_in;
 use crate::tools::{
   Desk,
   approval::{Mode, Need, Verdict},
@@ -123,6 +125,10 @@ impl Work {
     if settings.project(&listed.project).is_none() {
       return ResultOf::Link;
     }
+    let Ok(wrote) = self.command_that_wrote(by).await else {
+      return ResultOf::Failed;
+    };
+    let reads = wrote.map(|wrote| wrote.reads);
     let trusted = kit::trusted(&settings, &listed.project);
     let Some(worktree) = self.worktree_of(by, &listed).await else {
       return ResultOf::Failed;
@@ -140,10 +146,23 @@ impl Work {
       return ResultOf::Failed;
     };
     let look = move || match Workspace::open(Path::new(&folder), &trusted, Some(&data)) {
-      Ok(workspace) => local(&workspace, &path),
+      Ok(workspace) => {
+        let place = reads.as_ref().and(workspace.picture(&path));
+        match (reads, place) {
+          (Some(reads), Some(place)) if !one_takes_in(&reads, &place.shown) => ResultOf::Link,
+          _ => local(&workspace, &path),
+        }
+      }
       Err(_) => ResultOf::Link,
     };
     spawn_blocking(look).await.unwrap_or(ResultOf::Broken)
+  }
+
+  async fn command_that_wrote(&self, by: Writer) -> Result<Option<Wrote>, ChatError> {
+    match by.helper {
+      Some(_) => Ok(None),
+      None => self.parts.chats.chat(by.chat).await?.command_that_wrote(by.entry).await,
+    }
   }
 
   /// `None` if nobody knows it, `Some(None)` for the folder of the project.
@@ -321,6 +340,9 @@ impl Work {
       chat.who_wrote(by.entry, helper).await.ok().flatten()
     };
     let agent = |begun: Option<(Begun, _)>| begun.map_or_else(|| "assistant".into(), |(by, _)| by.agent);
+    if let Ok(Some(wrote)) = self.command_that_wrote(by).await {
+      return (format!("/{}", wrote.command), None);
+    }
     let Some(helper) = by.helper else {
       return (agent(begun(None).await), None);
     };

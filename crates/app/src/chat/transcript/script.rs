@@ -5,17 +5,21 @@ use lurq::app::ctx::Ctx;
 use lurq::components::{Column, Text};
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_link::scripts::{Fault, FaultKind, NotNamed, ScriptEnded};
+use simpleharness_link::scripts::{Fault, FaultKind, Script, ScriptEnded};
 use simpleharness_link::visible::written_out;
+use simpleharness_ui::chat::file_link;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::picture::Whose;
+use simpleharness_ui::reply::{Pressed, Reply};
 use simpleharness_ui::step::{Opens, State, Word, step};
 use simpleharness_ui::theme::{Shade, Space, Type};
 
-use super::ALL;
+use super::{ALL, OnPress};
 use crate::chat::asking::script_name;
+use crate::chat::picture::small;
 use crate::chat::step::{StepLine, StepLineProps};
-use crate::known::Fold;
-use crate::story::Says;
+use crate::known::{Fold, OpenChat};
+use crate::story::{Key, Says, Showed};
 
 pub struct ScriptLine {
   fold: Signal<Fold>,
@@ -32,11 +36,10 @@ impl Component for ScriptLine {
     Self {
       fold,
       toggle: Arc::new(move || {
-        toggle.update(|f| {
-          *f = if matches!(f, Fold::Folded) {
-            Fold::Open
-          } else {
-            Fold::Folded
+        toggle.update(|fold| {
+          *fold = match *fold {
+            Fold::Open => Fold::Folded,
+            Fold::Folded | Fold::AsItBegins => Fold::Open,
           }
         })
       }),
@@ -46,36 +49,10 @@ impl Component for ScriptLine {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let StepLineProps { chat, line, .. } = ctx.props::<StepLineProps>().clone();
     let words = Words::of(ctx);
-    let id = format!("script-{}", line.key);
-    let body = |text: &str| Text::new(&written_out(text)).variant(Type::Label.wrapped());
-    if let Says::FromScript {
-      script,
-      text,
-      title,
-      sent,
-    } = &line.says
-    {
-      let name = script_name(&words, &chat, script);
-      let label = if *sent {
-        words.t_args("scripts.sent", [("name", name)])
-      } else if title.is_some() {
-        words.t_args("scripts.notice", [("name", name)])
-      } else {
-        name
-      };
-      return Element::from(
-        Column::new()
-          .width(ALL)
-          .id(id)
-          .spacing(Space::Xxs)
-          .child(body(&label).color(Shade::Soft))
-          .with_children(title.as_deref().map(body))
-          .child(body(text)),
-      );
-    }
     let Says::Script(run) = &line.says else {
-      return Column::new().into();
+      return Column::new();
     };
+    let id = format!("script-{}", run.script.run);
     let after = run
       .end
       .as_ref()
@@ -88,28 +65,31 @@ impl Component for ScriptLine {
         None => (done, "scripts.run", None),
       },
       Some(ScriptEnded::Done) => (done, "scripts.ran", None),
-      Some(ScriptEnded::Stopped) => (
-        State::Stopped { after },
-        "scripts.ran",
-        Some(words.t("scripts.stopped")),
-      ),
-      Some(ScriptEnded::Interrupted) => (failed, "scripts.ran", Some(words.t("scripts.interrupted"))),
-      Some(ScriptEnded::Denied) => (done, "scripts.run", Some(words.t("scripts.denied"))),
-      Some(ScriptEnded::Unusable(why)) => (failed, "scripts.run", Some(words.told(why))),
-      Some(ScriptEnded::Failed(fault)) => (failed, "scripts.ran", Some(problem(&words, fault))),
+      Some(ScriptEnded::Stopped) => (State::Stopped { after }, "scripts.ran", Some("scripts.stopped")),
+      Some(ScriptEnded::Interrupted) => (failed, "scripts.ran", Some("scripts.interrupted")),
+      Some(ScriptEnded::Denied) => (done, "scripts.run", Some("scripts.denied")),
+      Some(ScriptEnded::Unusable(_)) => (failed, "scripts.run", Some("scripts.failed")),
+      Some(ScriptEnded::Failed(fault)) => match fault.kind {
+        FaultKind::Denied => (failed, "scripts.ran", Some("scripts.denied")),
+        _ => (failed, "scripts.ran", Some("scripts.failed")),
+      },
     };
-    let is_open = !matches!(self.fold.get(), Fold::Folded);
-    let mut row = step(id, state, &words.t(verb))
+    let reason = match run.end.as_ref().map(|(_, end)| end) {
+      Some(ScriptEnded::Unusable(why)) => Some(words.told(why)),
+      Some(ScriptEnded::Failed(fault)) => (!fault.words.trim().is_empty()).then(|| fault.words.as_str().into()),
+      _ => None,
+    };
+    let is_open = self.fold.get() == Fold::Open;
+    let mut row = step(id.as_str(), state, &words.t(verb))
       .about([Word::Plain(format!("/{}", run.script.name))])
-      .result(result.map(|s| s.to_string()))
+      .result(result.map(|result| words.t(result).to_string()))
       .opens(Opens::Below { is_open }, self.toggle.clone());
     if is_open {
       let mut below = Column::new()
         .padding_left(Space::Md)
         .width(ALL)
         .spacing(Space::Xs)
-        .child(body(&script_name(&words, &chat, &run.script)).color(Shade::Soft))
-        .child(body(&run.text));
+        .child(body(&script_name(&words, &chat, &run.script)).color(Shade::Soft));
       for step in run.steps.iter() {
         if let Says::Step(_) = step.says {
           let props = StepLineProps {
@@ -122,31 +102,108 @@ impl Component for ScriptLine {
         }
       }
       if let Some((_, ScriptEnded::Failed(fault))) = &run.end {
-        below = below
-          .with_children(fault.file.as_deref().map(body))
-          .child(body(&fault.words));
+        below = below.with_children(place(&words, fault).map(|place| body(&place).color(Shade::Soft)));
       }
       row = row.below(below);
     }
-    Element::from(row)
+    Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .spacing(Space::Sm)
+      .child(Element::from(row))
+      .with_children(reason.map(|reason: Arc<str>| Element::from(body(&reason)).id(format!("{id}-reason"))))
   }
 }
 
-fn problem(words: &Words, fault: &Fault) -> Arc<str> {
-  match &fault.kind {
-    FaultKind::NotNamed(missing) => match missing {
-      NotNamed::Run(command) => words.t_args("scripts.unnamed", [("command", written_out(command))]),
-      NotNamed::Read(path) => words.t_args("scripts.read_missing", [("path", written_out(path))]),
-      NotNamed::Change(path) => words.t_args("scripts.change_missing", [("path", written_out(path))]),
-      NotNamed::TellAgent => words.t("scripts.tell_missing"),
-      NotNamed::ReadChat => words.t("scripts.chat_missing"),
-      NotNamed::OpenChats => words.t("scripts.open_missing"),
-      NotNamed::UseSecret(name) => words.t_args("scripts.secret_missing", [("name", written_out(name))]),
-    },
-    FaultKind::Denied => words.t("scripts.denied"),
-    _ => match fault.line {
-      Some(n) => words.t_args("scripts.line", [("line", words.number(n as usize))]),
-      None => words.t("scripts.failed"),
-    },
+fn body(text: &str) -> Text {
+  Text::new(&written_out(text)).variant(Type::Label.wrapped())
+}
+
+fn place(words: &Words, fault: &Fault) -> Option<Arc<str>> {
+  let file = written_out(fault.file.as_deref()?);
+  Some(match fault.line {
+    Some(line) => words.t_args(
+      "scripts.place",
+      [("file", &*file), ("line", &*words.number(line as usize))],
+    ),
+    None => file.into(),
+  })
+}
+
+#[derive(Clone)]
+pub struct FromScriptProps {
+  pub chat: OpenChat,
+  pub key: Key,
+  pub script: Script,
+  pub showed: Showed,
+  pub is_named: bool,
+  pub on_press: OnPress,
+}
+
+impl PartialEq for FromScriptProps {
+  fn eq(&self, other: &Self) -> bool {
+    (&self.chat, self.key, &self.script, self.is_named) == (&other.chat, other.key, &other.script, other.is_named)
+      && self.showed == other.showed
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+pub struct FromScript;
+
+impl Component for FromScript {
+  type Props = FromScriptProps;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let FromScriptProps {
+      chat,
+      key,
+      script,
+      showed,
+      is_named,
+      on_press,
+    } = ctx.props::<FromScriptProps>().clone();
+    let (words, id) = (Words::of(ctx), format!("script-{key}"));
+    let label = is_named.then(|| {
+      let name = script_name(&words, &chat, &script);
+      let label = match &showed {
+        Showed::Sent(_) => words.t_args("scripts.sent", [("name", name)]),
+        Showed::Notice { .. } => words.t_args("scripts.notice", [("name", name)]),
+        _ => name,
+      };
+      body(&label).color(Shade::Soft)
+    });
+    let shown: Element = match showed {
+      Showed::Text(text) | Showed::Sent(text) => body(&text).into(),
+      Showed::Notice { title, text } => Column::new()
+        .width(ALL)
+        .spacing(Space::Xxs)
+        .child(body(&title))
+        .child(body(&text))
+        .into(),
+      Showed::File(path) => {
+        let opens = path.clone();
+        let on_open = Arc::new(move || on_press(Pressed::File(opens.clone())));
+        file_link(ctx, &format!("{id}-file"), &path, on_open)
+      }
+      Showed::Markdown(text) => Reply {
+        id: format!("{id}-reply").into(),
+        text,
+        grows: false,
+        on_press,
+      }
+      .into(),
+      Showed::Pictures(pictures) => small(&chat, &id, &pictures, Whose::Tool),
+    };
+    Column::new()
+      .width(ALL)
+      .overflow_visible()
+      .id(id)
+      .spacing(Space::Xxs)
+      .with_children(label)
+      .child(shown)
   }
 }

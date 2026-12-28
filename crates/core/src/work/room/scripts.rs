@@ -25,7 +25,7 @@ use simpleharness_link::scripts::{
 use simpleharness_link::settings::Project;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
-use simpleharness_link::turn::{Ended, FailureKind, Step, ToolCall};
+use simpleharness_link::turn::{Ended, FailureKind, Step, ToolAnswer, ToolCall};
 use simpleharness_link::visible::written_out;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::spawn_blocking;
@@ -557,6 +557,7 @@ impl Host {
       }
       "picture" => self.uses_tool("picture", values).await,
       "show" => self.show(values).await,
+      "markdown" => self.show_markdown(values),
       "you.tell" => self.tell(values).await,
       "you.notify" => self.notify(values),
       "you.ask" => self.ask(values).await,
@@ -624,6 +625,18 @@ impl Host {
     match self.begins.caller {
       Some(_) => self.shown().for_agent.push(text),
       None => self.shows_the_person(text).await,
+    }
+    Ok(Json::Null)
+  }
+
+  fn show_markdown(&self, values: &[Json]) -> Answer {
+    let text = self.line(values)?;
+    match self.begins.caller {
+      Some(_) => self.shown().for_agent.push(text),
+      None => {
+        let reads = self.uses.reads();
+        self.of_run(ScriptNews::ShowsMarkdown { text, reads });
+      }
     }
     Ok(Json::Null)
   }
@@ -986,10 +999,7 @@ impl Host {
           picture::MOST_IMAGES,
           picture::MOST_IMAGE_BYTES >> 20
         );
-        answer = Output {
-          failed: true,
-          ..Output::from(too_many.as_str())
-        };
+        answer = ToolAnswer::failed(too_many);
       }
     }
     let words = answer.text.clone();

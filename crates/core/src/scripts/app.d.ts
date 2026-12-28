@@ -85,8 +85,9 @@ declare module "app" {
   };
 
   /**
-   * A line in the chat. `{ image: "out/boat.png" }` shows that picture of the project, and so does returning it. Anything else that is
-   * no text is shown as JSON.
+   * A line in the chat. `{ image: "out/boat.png" }` shows that picture of the project, and `{ markdown: "**Done.**" }` a text as a
+   * reply has it, with headings, lists, tables, code, links and pictures. Returning one of these shows it as well. Anything else
+   * that is no text is shown as JSON.
    */
   export function show(value: any): void;
 

@@ -631,10 +631,20 @@ pub(crate) fn link_or_name(
   chat: &str,
   on_open: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Element {
-  let Some(on_open) = on_open else {
-    return cut(chat, Type::Label).color(Shade::Soft).into();
-  };
-  let id = format!("{id}-chat");
+  match on_open {
+    Some(on_open) => small_link(ctx, format!("{id}-chat"), chat, on_open),
+    None => cut(chat, Type::Label).color(Shade::Soft).into(),
+  }
+}
+
+/// A line that is nothing but the path of a file.
+pub fn file_link(ctx: &mut Ctx, id: &str, path: &str, on_open: Arc<dyn Fn() + Send + Sync>) -> Element {
+  let line = Row::new().max_width(ALL).height(LINE).align_items(Alignment::Center);
+  let link = small_link(ctx, id.to_owned(), &written_out(path), on_open);
+  line.overflow_visible().child(link).into()
+}
+
+fn small_link(ctx: &mut Ctx, id: String, name: &str, on_open: Arc<dyn Fn() + Send + Sync>) -> Element {
   let link = components::Button::empty()
     .flex_shrink(1.0)
     .min_width(0.0)
@@ -643,9 +653,9 @@ pub(crate) fn link_or_name(
     .cursor(CursorIcon::Pointer)
     .tab_index(0)
     .describe("a11y_role", "link")
-    .describe("a11y_name", chat)
+    .describe("a11y_name", name)
     .on_click(Keys::of(ctx).presses().once(&id, move || on_open()))
-    .child(cut(chat, Type::Label).color(Shade::Link));
+    .child(cut(name, Type::Label).color(Shade::Link));
   Element::from(link).id(id)
 }
 
