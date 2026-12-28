@@ -122,8 +122,7 @@ pub type OnPress = Arc<dyn Fn(u64, Press) + Send + Sync>;
 pub struct Waiting {
   pub id: Arc<str>,
   pub messages: Arc<[Message]>,
-  /// The number of the message whose arrow Ctrl+Enter presses.
-  pub ctrl_enter: Option<u64>,
+  pub ctrl_enter_sends: Option<u64>,
   /// Made once, in `create`: a new one in each `render` would render all rows each time.
   pub on_press: OnPress,
   pub on_link: reply::OnPress,
@@ -131,7 +130,7 @@ pub struct Waiting {
 
 impl PartialEq for Waiting {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.messages, self.ctrl_enter) == (&other.id, &other.messages, other.ctrl_enter)
+    (&self.id, &self.messages, self.ctrl_enter_sends) == (&other.id, &other.messages, other.ctrl_enter_sends)
       && Arc::ptr_eq(&self.on_press, &other.on_press)
       && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
@@ -240,7 +239,7 @@ impl Component for Rows {
     let Waiting {
       id,
       messages,
-      ctrl_enter,
+      ctrl_enter_sends,
       on_press,
       on_link,
     } = ctx.props::<Waiting>().clone();
@@ -281,7 +280,7 @@ impl Component for Rows {
           let row = RowProps {
             id: id.as_str().into(),
             message: message.clone(),
-            has_ctrl_enter: ctrl_enter == Some(number),
+            has_ctrl_enter: ctrl_enter_sends == Some(number),
             buttons: self.buttons_of(number),
             is_just_pressed: self.is_just_pressed.clone(),
             on_press: on_press.clone(),
@@ -553,7 +552,9 @@ impl Row {
         is_just_pressed.store(true, Ordering::Relaxed);
         on_press(number, press);
       });
-      icon_button(symbol, &words.t_args(label, [("begins", &*begins), ("keys", &*keys)]))
+      let by_key = (has_ctrl_enter && press == Press::SendNow).then_some(("keys", &*keys));
+      let values: Vec<_> = [("begins", &*begins)].into_iter().chain(by_key).collect();
+      icon_button(symbol, &words.t_args(label, values))
         .size(ButtonSize::Xs)
         .disabled(is_asked)
         .tooltip(tip(&says))

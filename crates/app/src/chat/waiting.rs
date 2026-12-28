@@ -78,7 +78,9 @@ impl Component for WaitingRows {
     let (asked_back, makes_worktree) = (chat.asked_back.get(), self.makes_worktree.get());
     let works = works.as_deref().filter(|_| chat.takes_messages.get());
     let first = first_with_an_arrow(&waiting, &asked_back, works).map(|row| row.number);
-    let ctrl_enter = first.filter(|_| self.has_ctrl_enter.get());
+    // Not in the memo: a picture that is read comes into its draft while the queue is being changed, and the memo would wait for both.
+    let awaits_pictures = Queue::of(&chat).with(|queue| queue.awaited(&chat.draft)) > 0;
+    let ctrl_enter_sends = first.filter(|_| self.has_ctrl_enter.get() && !awaits_pictures);
     let waiting = waiting.iter().filter(|row| row.goes != Goes::Unread).map(|waiting| {
       let message = message(&words, &chat, waiting, works, makes_worktree);
       match asked_back.contains(&waiting.number) {
@@ -99,7 +101,7 @@ impl Component for WaitingRows {
     drawn::Waiting {
       id: ID.into(),
       messages: mail.chain(waiting).chain(planned).collect(),
-      ctrl_enter,
+      ctrl_enter_sends,
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
     }
@@ -112,8 +114,7 @@ fn leaves_ctrl_enter_to_the_rows(chat: &OpenChat) -> bool {
   let edits = chat.editing.with(Option::is_some);
   let has_words = chat.draft.text.with(|text| !text.trim().is_empty());
   let has_pictures = !chat.draft.pictures.with(|pictures| pictures.is_empty());
-  let awaits_pictures = Queue::of(chat).with(|queue| queue.awaited(&chat.draft)) > 0;
-  !(has_card || edits || has_words || has_pictures || awaits_pictures)
+  !(has_card || edits || has_words || has_pictures)
 }
 
 pub fn first_with_an_arrow<'r>(

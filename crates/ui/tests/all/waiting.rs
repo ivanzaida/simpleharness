@@ -84,7 +84,7 @@ impl List {
       let waiting = Waiting {
         id: "waiting".into(),
         messages: messages.get().into(),
-        ctrl_enter: ctrl_enter.get(),
+        ctrl_enter_sends: ctrl_enter.get(),
         on_press: on_press.clone(),
         on_link: on_link.clone(),
       };

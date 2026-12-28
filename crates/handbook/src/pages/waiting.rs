@@ -284,7 +284,7 @@ impl Component for Tried {
     let next = messages.iter().map(|message| message.number).max().unwrap_or_default() + 1;
     let waiting = (!messages.is_empty()).then(|| Waiting {
       id: format!("waiting-{id}").into(),
-      ctrl_enter: first_with_an_arrow(&messages),
+      ctrl_enter_sends: first_with_an_arrow(&messages),
       messages: messages.into(),
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
