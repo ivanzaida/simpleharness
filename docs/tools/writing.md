@@ -42,8 +42,9 @@ are over 1 MB. The same goes for a file that was moved from such a place or to o
 and with nothing to compare. If it takes over 5 seconds to count the lines, or 2 at a start after a crash, the numbers are missing
 too.
 
-Use the three file tools for direct edits. Use `apply_patch` to rename, move or delete files. Builds, git and formatters
-can still run as commands.
+Use the three file tools for direct edits. Use `apply_patch` to rename, move or delete text files. It takes no
+folders, pictures or other files that are not UTF-8 text: those are moved and deleted with a command. Builds, git and
+formatters can still run as commands.
 
 Only these tools add files to Changes. After a command, a server tool, a background task or a turn ends, and when the chat
 or Changes opens, the runner checks the listed paths in the background. It checks size and modification time before reading.

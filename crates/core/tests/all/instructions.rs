@@ -156,8 +156,8 @@ fn instructions_say_where_and_how() {
     "2026-12-22",
     "and no others: `read_file`, `edit_file`, `apply_patch`, `run_command`, `github__search`.",
     "Reading and changing files in the workspace runs by itself",
-    "Change files with the file tools",
-    "Rename, move or delete with `apply_patch`",
+    "Change text files with the file tools",
+    "Rename, move or delete them with `apply_patch`",
     "Remove-Item, del, rm, mv",
     "Builds, git and formatters",
   ] {
