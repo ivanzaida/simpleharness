@@ -637,7 +637,6 @@ pub(crate) fn link_or_name(
   }
 }
 
-/// A line that is nothing but the path of a file.
 pub fn file_link(ctx: &mut Ctx, id: &str, path: &str, on_open: Arc<dyn Fn() + Send + Sync>) -> Element {
   let line = Row::new().max_width(ALL).height(LINE).align_items(Alignment::Center);
   let link = small_link(ctx, id.to_owned(), &written_out(path), on_open);

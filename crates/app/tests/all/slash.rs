@@ -1372,6 +1372,19 @@ fn slash_plan_holds_under_the_box_for_as_long_as_the_runner_says() {
       first,
     ),
     (
+      "a command of yours is no turn and lifts nothing",
+      |chat| {
+        chat.add(What::Runs {
+          called: None,
+          name: "tidy".into(),
+          whose: Whose::Project,
+          file: "tidy.js".into(),
+          text: "/tidy".into(),
+        });
+      },
+      first,
+    ),
+    (
       "while it is summed up nothing is done",
       |chat| {
         chat.ends(Ended::Done);

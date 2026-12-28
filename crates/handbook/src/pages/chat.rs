@@ -179,8 +179,13 @@ fn goes_on(ctx: &mut Ctx) -> Shown {
 fn of_a_command(ctx: &mut Ctx) -> Shown {
   let since = Clock::of(ctx).now() - 10_000;
   let poster = "generated-images/a-printed-winter-timetable.jpg";
-  let [alone, shown, long] =
-    ["script-file", "script-file-shown", "script-file-long"].map(|id| file_link(ctx, id, poster, Arc::new(|| {})));
+  let far = "generated-images/2026/winter/checked-by-hand/a-printed-winter-timetable.jpg";
+  let [alone, shown, long] = [
+    ("script-file", poster),
+    ("script-file-shown", poster),
+    ("script-file-long", far),
+  ]
+  .map(|(id, path)| file_link(ctx, id, path, Arc::new(|| {})));
   let took = |millis| State::Done { after: Some(millis) };
   let started = |id: &str, text: &str, line: Step, shows: Vec<Element>| {
     let command = WithCommand {
