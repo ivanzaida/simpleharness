@@ -447,7 +447,7 @@ impl Whole {
           .child(
             Text::new(&written_out(&hint))
               .id(message.part("command-hint"))
-              .variant(Type::Body)
+              .variant(Type::Body.wrapped())
               .color(Shade::Soft)
               .nowrap()
               .flex_shrink(1.0),
