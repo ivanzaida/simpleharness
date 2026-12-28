@@ -804,11 +804,7 @@ impl Hand {
       };
       let went = went.and_then(|()| self.write_until_the_focus_moves(look, window, &signs, &mut done));
       went.map_err(|why| match why {
-        Trouble::Refused(why) if done > 0 => Trouble::Refused(format!(
-          "{why} Before that {done} of the {} signs were typed.",
-          signs.len()
-        )),
-        Trouble::Hangs { .. } if done > 0 => Trouble::Refused(format!(
+        Trouble::Refused(_) | Trouble::Hangs { .. } if done > 0 => Trouble::Refused(format!(
           "{why} Before that {done} of the {} signs were typed.",
           signs.len()
         )),
