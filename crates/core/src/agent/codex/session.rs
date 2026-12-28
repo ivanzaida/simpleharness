@@ -25,6 +25,7 @@ pub struct Record {
   pub spent: Tokens,
   /// 0.164.0 and 0.180.0 write down at once what a request has cost, and add it to `spent` only before the next one.
   pub not_in_spent: Tokens,
+  /// At a call `token_count` still speaks of the request before the one that has made it.
   pub context: Option<u64>,
   pub summaries: u64,
   calls: ModelCalls,
@@ -129,6 +130,7 @@ impl Record {
     {
       self.not_in_spent = self.not_in_spent.and(request);
       self.last_call_is_counted = true;
+      self.context = payload["usage"]["total_tokens"].as_u64().or(self.context);
     }
     let counted = &payload["info"];
     if payload["type"] == "token_count"

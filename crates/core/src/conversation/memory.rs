@@ -3,8 +3,9 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use rusqlite::{Connection, params};
-use simpleharness_link::chat::{ChatId, Entry, Question, Reply, What};
+use rusqlite::{Connection, OptionalExtension, params};
+use simpleharness_link::chat::{Begun, ChatId, Entry, Question, Reply, What};
+use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Goal, State as GoalState};
 use simpleharness_link::memory::{Background, Memory, SaidBefore, Written};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
@@ -17,7 +18,7 @@ use super::history::shortened_to;
 use super::kind::{self, Kind};
 
 /// In bytes, some 15,000 tokens. Every agent has the memory in each of its requests.
-const MOST_SAID: usize = 60_000;
+pub(super) const MOST_SAID: usize = 60_000;
 const MOST_FILES_TOLD: usize = 300;
 const MOST_WORDS: usize = 3000;
 
@@ -28,19 +29,15 @@ const STANDS: &str = "Where the work stands";
 
 pub type Cover = Arc<dyn Fn(String) -> String + Send + Sync>;
 
-/// What a chat does not know itself of where its agents work.
 pub trait Around: Send + Sync + 'static {
-  /// The number and the command of each that goes on in the background.
   fn tasks(&self) -> Vec<(u32, String)> {
     Vec::new()
   }
 
-  /// Takes the secrets out of a text. The reason, if they cannot be known.
   fn cover(&self) -> BoxFuture<'_, Result<Cover, String>> {
     Box::pin(async { Ok(Arc::new(|text| text) as Cover) })
   }
 
-  /// No agent has any more in its conversation what a tool has told it.
   fn forget_what_was_read(&self) {}
 }
 
@@ -61,7 +58,9 @@ pub(super) fn request(keep: &str, is_wanted: bool) -> String {
      the memory: what is not in it can only be looked up. It is made of the memory that you were told before, if there was one, \
      and of all that came since, also of what others have done here. Take over from the old one what still counts.\n\n\
      The app itself puts into it, word for word, what the user has written, the plan that they have approved, their goal, the \
-     names of the changed files, and what works in the background. So do not repeat these.\n\n\
+     names of the changed files, and what works in the background. So do not repeat these. Only what a skill or another \
+     command has told you besides is not in it, and is told again just as long as its turn goes on: if some of it still counts \
+     after that, write it down.\n\n\
      Use these four headings, exactly as they stand here, and leave none out:\n\n\
      ## {DECIDED}\nWhat was decided, by the user or by you, and why.\n\n\
      ## {DID_NOT_WORK}\nWhat was tried and did not work, and why, so that nobody tries it again.\n\n\
@@ -115,6 +114,13 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   let of_chat = OfChat::look_up(look, chat)?;
   let all = of_chat.said.into_iter().map(|said| SaidBefore {
     text: cover(said.text),
+    command: said.command.map(|command| match command {
+      Command::Skill { name, file } => Command::Skill {
+        name: cover(name),
+        file: cover(file),
+      },
+      other => other,
+    }),
     ..said
   });
   let (said, left_out) = newest(all.collect());
@@ -204,6 +210,7 @@ impl OfChat {
           number,
           text,
           pictures: entry.pictures,
+          command: entry.command,
         }),
         What::Asked {
           question: Question::Plan(plan),
@@ -236,6 +243,28 @@ pub(super) fn last(look: &Connection, chat: ChatId) -> rusqlite::Result<u64> {
   })
 }
 
+/// `None` if the memory is 0.
+pub(super) fn last_written_by(look: &Connection, chat: ChatId, memory: u64) -> rusqlite::Result<Option<Begun>> {
+  const COMPACTS: &str = r#""what":{"compacts":"#;
+  let find = r#"SELECT entry FROM chat_entries
+                WHERE chat = ?1 AND number < ?3 AND substr(entry, instr(entry, '"what":'), length(?2)) = ?2
+                ORDER BY number DESC LIMIT 1"#;
+  let found = look.query_row(find, params![sql(chat), COMPACTS, sql(memory)], |row| row.get(0));
+  let found: Option<String> = found.optional()?;
+  let entry = found.and_then(|entry| serde_json::from_str::<Entry>(&entry).ok());
+  Ok(entry.and_then(|entry| match entry.what {
+    What::Compacts { by, .. } => Some(by),
+    _ => None,
+  }))
+}
+
+pub(super) fn with_skill(text: &str, command: Option<&Command>) -> Option<String> {
+  match command {
+    Some(Command::Skill { name, file }) => Some(format!("{text}\n(with the skill `{name}`, which is in `{file}`)")),
+    _ => None,
+  }
+}
+
 pub(super) fn told(memory: &Memory) -> String {
   let mut text = String::new();
   let mut part = |heading: &str, words: &str| {
@@ -254,7 +283,8 @@ pub(super) fn told(memory: &Memory) -> String {
       1 => "\n(with a picture)".into(),
       count => format!("\n(with {count} pictures)"),
     };
-    format!("<said>\n{}{pictures}\n</said>", said.text)
+    let text = with_skill(&said.text, said.command.as_ref()).unwrap_or_else(|| said.text.clone());
+    format!("<said>\n{text}{pictures}\n</said>")
   });
   let said = said.collect::<Vec<_>>().join("\n");
   part(
@@ -316,6 +346,7 @@ mod tests {
       number,
       text: "a".repeat(bytes),
       pictures: Vec::new(),
+      command: None,
     };
     let numbers = |said: &[SaidBefore]| said.iter().map(|said| said.number).collect::<Vec<_>>();
     let (kept, left_out) = newest(vec![said(1, 10), said(2, 40_000), said(3, 30_000), said(4, 30_000)]);

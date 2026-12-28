@@ -19,7 +19,7 @@ const PLAN: &str = "The user wants to see a plan first. Until they have said yes
                     the tools of the user's servers are refused, and so they are for a helper. So look at all that the plan \
                     depends on, show it, and wait for the answer. After the yes you carry it out. None of this counts any more for \
                     what the user writes after this turn.";
-const APPROVED: &str = "The user wanted to see a plan first, and has said yes to the one that you find in <begun>. So carry it out from \
+const APPROVED: &str = "The user wanted to see a plan first, and has said yes to the one that you find in <begun>, or in <memory> if it is not there. So carry it out from \
                         where it stands, and do not show it again. What you were told about what runs without asking counts again.";
 
 const REVIEW: &str = "The user wants you to review what was changed in this chat, by whichever agent. Read each of these files as \

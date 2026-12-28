@@ -9,7 +9,6 @@ pub struct Played {
   pub program: Option<Program>,
   client: Option<Client>,
   requests: u64,
-  /// In tokens, as each of its messages says it.
   pub holds: Option<u64>,
 }
 

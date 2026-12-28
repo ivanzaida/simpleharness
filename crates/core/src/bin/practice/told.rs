@@ -26,6 +26,10 @@ const TURN_GOES_ON: (&str, &str) = (
   "This comes from the app that you are in: your context was nearly full, ",
   "do none of it a second time.",
 );
+const ABOUT: (&str, &str) = (
+  "This is what your turn is about, and what it tells you still counts:\n\n",
+  "\n</message>\n\n",
+);
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
 const PICKED: [&str; 5] = [
   "The skill `",
@@ -71,6 +75,11 @@ impl<'a> Told<'a> {
     let goes_on = rest.split_once(TURN_GOES_ON.0);
     let goes_on = goes_on.and_then(|(_, rest)| rest.split_once(TURN_GOES_ON.1));
     let (is_same_turn, rest) = goes_on.map_or((false, rest), |(_, behind)| (true, behind));
+    // What it is told a second time, for the memory does not have it.
+    let rest = match rest.trim_start().strip_prefix(ABOUT.0) {
+      Some(about) => about.split_once(ABOUT.1).map_or("", |(_, behind)| behind),
+      None => rest,
+    };
     let (by_app, rest) = match rest.split_once(FROM_APP) {
       Some((ahead, app)) => {
         let (app, behind) = app.split_once(APP_ENDS).unwrap_or_else(|| {
@@ -351,6 +360,7 @@ mod tests {
     let memory = "This chat has gone on.\n\n<memory>\n<said>\nedit\n</said>\n<said>\nlong, please\n</said>\n\nAll is well.\n</memory>";
     let (begins, ends) = TURN_GOES_ON;
     let same_turn = format!("\n\n{begins}so go on where it stands, and {ends}");
+    let about = format!("\n\n{}<message>\n/review\n\nChange nothing.\n</message>", ABOUT.0);
     let since = "\n\nHere is what was said since then.\n\n<chat>\n[User]\nedit\n</chat>";
     let new = "\n\nThis is the user's new message to you:\n\nread";
     for (prompt, before, message, is_begun) in [
@@ -363,6 +373,9 @@ mod tests {
       ),
       (format!("{memory}\n\nGo on where you stopped."), None, None, true),
       (format!("{memory}{same_turn}"), None, None, true),
+      (format!("{memory}{same_turn}{about}"), None, None, true),
+      (format!("{memory}{same_turn}{about}{new}"), None, Some("read"), true),
+      (format!("{memory}{about}\n\nGo on where you stopped."), None, None, true),
       (format!("{memory}{same_turn}{new}"), None, Some("read"), true),
     ] {
       let told = Told::of(&prompt);

@@ -35,7 +35,7 @@ pub(super) struct Begin {
   pub by: Answerer,
   pub reason: Reason,
   pub stop: CancellationToken,
-  /// The entry from which on its conversation has everything: the beginning of the turn, or a memory in the middle of it.
+  /// Can be a memory in the middle of the turn.
   pub since: u64,
 }
 
@@ -67,7 +67,6 @@ impl Begin {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum How {
   First,
-  /// The agent has no conversation of its own any more.
   Anew,
   GoesOn,
 }
@@ -79,7 +78,6 @@ enum Wanted {
 
 struct ToldBefore<'a> {
   by: &'a Answerer,
-  /// It is told what stands before this entry.
   until: u64,
   anew: bool,
   wanted: Wanted,
@@ -171,7 +169,7 @@ pub(super) struct Keeper {
   refresh: Arc<Notify>,
   turn: Option<Running>,
   compacting: Option<Compacting>,
-  /// Whose context is full, and who can write the memory only once the person has answered.
+  /// Only once the person has answered.
   compacts_later: Option<Answerer>,
   room: (mpsc::UnboundedSender<Room>, mpsc::UnboundedReceiver<Room>),
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
@@ -683,7 +681,6 @@ impl Keeper {
     }
   }
 
-  /// What was said meanwhile goes with the memory.
   async fn go_on_from_memory(&mut self) {
     let Some(Running { given, handed_on, .. }) = self.turn.take() else {
       return;

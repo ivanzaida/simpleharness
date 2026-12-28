@@ -4,6 +4,7 @@ use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{
   Begun, Changed, Compacted, Entry, Goes, Listed, Next, Now, Outcome, Picture, Question, Reply, Waiting, What,
 };
+use simpleharness_link::commands::Command;
 use simpleharness_link::later::{End, Every, OneOf, Planned, PlannedBy, Times};
 use simpleharness_link::memory::{Background, Memory, SaidBefore, Written};
 use simpleharness_link::messages::Refusal;
@@ -18,6 +19,7 @@ fn memory() -> Memory {
       number: 2,
       text: "Fix it.".into(),
       pictures: Vec::new(),
+      command: Some(Command::Review),
     }],
     left_out: 3,
     plan: None,

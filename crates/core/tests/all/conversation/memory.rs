@@ -1,24 +1,27 @@
 use std::iter;
 
 use simpleharness_core::agent::Fullness;
-use simpleharness_core::conversation::{Around, Cover};
+use simpleharness_core::conversation::{Around, Cover, ToPlan};
 use simpleharness_core::event::{SumsUp, Usage};
+use simpleharness_core::times::Rule;
 use simpleharness_link::chat::{Compacted, Goes};
+use simpleharness_link::commands::Command;
 use simpleharness_link::memory::{Background, Memory};
 use simpleharness_link::messages::Until;
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use tokio_util::sync::CancellationToken;
 
 use super::back::{all, answers, go_back, number, said};
+use super::later::{looks, morning, now, when};
 use super::meanwhile::{read, steers};
-use super::waiting::{Shown, until, waits};
+use super::picked::codex;
+use super::waiting::{Shown, begins_next, begun_by, until, waits};
 use super::*;
 
 const WINDOW: u64 = 1_000;
 const WRITTEN: &str = "## Decided\nBlocks, not lines.\n\n## Did not work\nLines.\n\n## Found out\nPort 7.\n\n## Where the \
                        work stands\nThe reader is done.";
 
-/// Works until its context holds `holds`, asks for room as an agent does at the end of a step, and goes on if it gets back.
 fn fills(name: &str, holds: u64, behind: Vec<Step>) -> Part {
   let before = [
     vec![session(name), text("I read.")],
@@ -34,6 +37,17 @@ fn fills(name: &str, holds: u64, behind: Vec<Step>) -> Part {
     for step in behind {
       steps.send(step).await;
     }
+    Ok(())
+  })
+}
+
+fn fills_from_memory(name: &str) -> Part {
+  let steps_before = [session(name), Step::Context(110), text("On."), Step::Context(900)];
+  part(async move |steps: Steps| {
+    for step in steps_before {
+      steps.send(step).await;
+    }
+    makes_room(&steps).await;
     Ok(())
   })
 }
@@ -141,6 +155,144 @@ async fn memory_is_made_in_the_middle_of_a_turn_which_goes_on_by_itself() {
     prompts[2]
   );
   assert_eq!(prompts[3], "Sure?");
+}
+
+#[tokio::test]
+async fn memory_is_made_at_ninety_percent_also_in_the_turn_after_one_that_had_one() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let goes_on = vec![session("s2"), Step::Context(110), text("The rest."), Step::Context(850)];
+  let agent = Script::new([
+    fills("s1", 900, vec![]),
+    writes(WRITTEN),
+    does(goes_on),
+    ends_with("s2", "Full again.", 900),
+    writes(WRITTEN),
+  ]);
+  window.ask("One.", by("Codex", &agent)).await;
+  let entries = asks_until_memory(&mut window, "Two.", by("Codex", &agent)).await;
+  assert_eq!(memories(&entries).len(), 1);
+}
+
+fn release() -> Message {
+  Message {
+    images: vec![image(b"red")],
+    command: Some(Command::Skill {
+      name: "release".into(),
+      file: "C:/skills/release/SKILL.md".into(),
+    }),
+    ..message("/release v2")
+  }
+}
+
+const NAMED: &str = "<said>\n/release v2\n(with the skill `release`, which is in `C:/skills/release/SKILL.md`)\n(with a picture)\n</said>";
+const TOLD_AGAIN: &str = "still counts:\n\n<message>\n/release v2 <release>\n</message>";
+
+#[tokio::test]
+async fn memory_leaves_a_turn_what_its_command_has_told_it() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let agent = Script::new([
+    fills("s1", 900, vec![]),
+    writes(WRITTEN),
+    fills_from_memory("s2"),
+    writes(WRITTEN),
+    answers("Done."),
+    answers("Hello."),
+  ]);
+  window.chat.say(release(), codex(&agent)).await.unwrap();
+  let entries = window.see().await;
+  assert_eq!(memories(&entries).len(), 2);
+  let turns = agent.turns();
+  assert_eq!(turns[0].prompt, "/release v2 <release>");
+  for turn in [&turns[2], &turns[4]] {
+    let told = &turn.prompt;
+    assert!(told.contains(NAMED) && told.contains(TOLD_AGAIN), "{told}");
+    assert_eq!(
+      (turn.images.len(), told.matches("/release v2").count()),
+      (1, 2),
+      "{told}"
+    );
+  }
+
+  window.ask("Hello?", by("DeepSeek", &agent)).await;
+  let told = agent.prompts().pop().unwrap();
+  assert!(told.contains(NAMED) && !told.contains("<release>"), "{told}");
+}
+
+#[tokio::test]
+async fn memory_leaves_a_turn_its_picture_also_after_a_second_one() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let go = CancellationToken::new();
+  let agent = Script::taking([
+    fills("s1", 900, vec![]),
+    until(&go, vec![text(WRITTEN)]),
+    fills_from_memory("s2"),
+    writes(WRITTEN),
+    answers("Done."),
+  ]);
+  let first = Message {
+    images: vec![image(b"red")],
+    ..message("Look at it.")
+  };
+  chat.say(first, by("Codex", &agent)).await.unwrap();
+  let is_writing = |entry: &Entry| matches!(entry.what, What::Compacts { .. });
+  shown.until(|shown| shown.entries.iter().any(is_writing)).await;
+  steers(&chat, "Also the tests.", "Codex").await;
+  shown.until_waiting(&[("Also the tests.", Goes::Unread)]).await;
+  go.cancel();
+  shown.until_ended(1).await;
+  let turns = agent.turns();
+  let pictures = |turn: usize| (turns[turn].images.len(), turns[turn].prompt.contains("turn is about"));
+  assert_eq!((pictures(2), pictures(4)), ((1, false), (1, true)), "{}", turns[4].prompt);
+}
+
+#[tokio::test]
+async fn memory_leaves_a_turn_that_is_tried_again_what_its_command_has_told_it() {
+  let runner = Runner::new().await;
+  let mut window = Window::new(runner.chat().await, 0);
+  let failed = AgentError::Failed(Told::said("no"));
+  let agent = Script::new([
+    fails(vec![session("s1"), text("I begin.")], failed),
+    writes(WRITTEN),
+    answers("Done."),
+  ]);
+  let chat = window.chat.clone();
+  chat.say(release(), codex(&agent)).await.unwrap();
+  window.see().await;
+  chat.compact(String::new(), codex(&agent)).await.unwrap();
+  up_to(&mut window.watch, is_over).await;
+  chat.try_again(codex(&agent)).await.unwrap();
+  window.see().await;
+  let told = agent.prompts().pop().unwrap();
+  assert!(
+    told.contains(TOLD_AGAIN) && told.ends_with("</message>\n\nGo on where you stopped."),
+    "{told}"
+  );
+}
+
+#[tokio::test]
+async fn memory_leaves_a_turn_what_the_person_has_not_written() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new([fills("s1", 900, vec![]), writes(WRITTEN), answers("Done.")]);
+  let to_plan = ToPlan {
+    message: message("Look at the server."),
+    by: begun_by("Codex"),
+    rule: Rule::of(&when("2026-12-10T09:00", None), &now()).unwrap(),
+    agent: Some("Codex".into()),
+  };
+  in_time(chat.plan(to_plan, &now())).await.unwrap();
+  assert!(looks(&chat, &morning(0)).await);
+  begins_next(&chat, codex(&agent)).await;
+  shown.until_ended(1).await;
+  let told = agent.prompts().pop().unwrap();
+  let (_, about) = told.split_once("still counts:\n\n<message>\n").expect(&told);
+  assert!(about.contains("Look at the server.\n</message>"), "{told}");
+  assert!(!told.contains("<said>"), "{told}");
 }
 
 #[tokio::test]

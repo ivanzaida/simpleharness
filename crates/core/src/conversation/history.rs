@@ -6,7 +6,7 @@ use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::Checked;
-use simpleharness_link::memory::Memory;
+use simpleharness_link::memory::{Memory, SaidBefore};
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
@@ -41,6 +41,8 @@ const MEMORY: &str = "This chat has gone on for so long that its memory takes th
                       of the chat go on from the same one. The app has written it from what it has itself, and an agent of this \
                       chat the last parts, from \"Decided\" on. What is not in it, `chat_history` can look up word for word:";
 const PICTURES_OF_LAST: &str = "This belongs to the last message that the memory has of the user.";
+const PICTURES_OF_TURN: &str = "This belongs to the message that your turn is about.";
+const ABOUT: &str = "This is what your turn is about, and what it tells you still counts:";
 const TURN_GOES_ON: &str = "This comes from the app that you are in: your context was nearly full, so the memory of the chat was \
                             written in the middle of your turn. The user sees one turn that goes on, so go on with the work where \
                             it stands, without a greeting and without a word about this. What the memory says is done is done: do \
@@ -71,8 +73,10 @@ pub(super) struct History {
   own: bool,
   silent: bool,
   begins: Option<Begins>,
+  /// From before the memory. If the turn goes on, or is tried again, it is still about this.
+  about: Option<About>,
   is_summing_up: bool,
-  /// Where in `since` what came while the memory was written begins.
+  /// An index into `since`.
   while_written: usize,
   tells_results: bool,
   keeps_what_was_cut_off: bool,
@@ -103,7 +107,17 @@ enum Begins {
 }
 
 #[derive(Clone)]
+struct About {
+  app_said: Option<Item>,
+  message: Option<Item>,
+  is_in_memory: bool,
+  /// These are told together with the memory if the message is the last one in it.
+  pictures_are_told: bool,
+}
+
+#[derive(Clone)]
 struct Item {
+  number: u64,
   who: String,
   text: String,
   kind: Kind,
@@ -120,6 +134,7 @@ struct Item {
 impl Item {
   fn new(who: String, text: String, kind: Kind) -> Self {
     Self {
+      number: 0,
       who,
       text,
       kind,
@@ -167,15 +182,8 @@ impl Item {
   }
 
   fn with(self, command: Option<Command>) -> Self {
-    let retold = match &command {
-      Some(Command::Skill { name, file }) => Some(format!(
-        "{}\n(with the skill `{name}`, which is in `{file}`)",
-        self.text
-      )),
-      _ => None,
-    };
     Self {
-      retold,
+      retold: memory::with_skill(&self.text, command.as_ref()),
       command,
       ..self
     }
@@ -247,6 +255,7 @@ impl History {
       own: last.is_some(),
       silent: last.is_some(),
       begins: None,
+      about: None,
       is_summing_up: false,
       while_written: 0,
       tells_results: false,
@@ -320,7 +329,10 @@ impl History {
         self.app_said = self.app_said_last.take();
         self.is_planned = entry.planned_by.is_some();
         let text = later::told(entry.planned_by.as_ref(), text);
-        self.message = Some(Item::of_person(text, entry.pictures).with(entry.command));
+        self.message = Some(Item {
+          number: entry.number,
+          ..Item::of_person(text, entry.pictures).with(entry.command)
+        });
       }
       What::SentBy { script, text } => {
         self.is_all_over();
@@ -415,6 +427,10 @@ impl History {
       Begins::FromMemory(memory) => memory.said.last().filter(|said| !said.pictures.is_empty()),
       Begins::FromOwnSummary(_) => None,
     };
+    let about = match &begins {
+      Begins::FromMemory(memory) => self.is_about_from(memory),
+      Begins::FromOwnSummary(_) => None,
+    };
     let pictures = last_said.map(|said| Item {
       pictures: said.pictures.clone(),
       ..Item::new(APP.into(), PICTURES_OF_LAST.into(), Kind::Words)
@@ -425,6 +441,7 @@ impl History {
         .chain(self.since.split_off(while_written))
         .collect(),
       begins: Some(begins),
+      about,
       helpers: mem::take(&mut self.helpers),
       questions: mem::take(&mut self.questions),
       agent: mem::take(&mut self.agent),
@@ -432,6 +449,25 @@ impl History {
       anew: true,
       ..anew
     };
+  }
+
+  fn is_about_from(&mut self, memory: &Memory) -> Option<About> {
+    let mut about = match (self.app_said.take(), self.message.take()) {
+      // It is the second memory in the same turn.
+      (None, None) => self.about.take()?,
+      (app_said, message) => About {
+        app_said,
+        message,
+        is_in_memory: false,
+        pictures_are_told: false,
+      },
+    };
+    if let Some(message) = &about.message {
+      let is_it = |said: &SaidBefore| said.number == message.number;
+      about.is_in_memory = about.app_said.is_none() && message.command.is_none() && memory.said.iter().any(is_it);
+      about.pictures_are_told = memory.said.last().is_some_and(is_it);
+    }
+    Some(about)
   }
 
   /// Claude Code has the results of a step only when that is over. Has to be called before anything is added.
@@ -445,7 +481,9 @@ impl History {
       pictures: [one.pictures.clone(), other.pictures.clone()].concat(),
       ..one.and(other)
     });
+    let about = self.about.take();
     self.is_all_over();
+    self.about = about;
     self.message = said;
     self.app_said = Some(Item::new(APP.into(), TURN_GOES_ON.into(), Kind::Words));
   }
@@ -473,7 +511,15 @@ impl History {
   }
 
   /// Not of a message that is a part of the chat: that was for somebody else, and what it named can be gone by now.
-  pub fn spell_out(&mut self, told: impl FnOnce(&Command, &str) -> Result<String, Told>) -> Result<(), Told> {
+  pub fn spell_out(&mut self, told: impl Fn(&Command, &str) -> Result<String, Told>) -> Result<(), Told> {
+    if let Some(message) = self.about.as_mut().and_then(|about| about.message.as_mut()) {
+      shortened_to(&mut message.text, memory::MOST_SAID);
+      if let Some(command) = &message.command {
+        // What it named can be gone by now, and the turn has begun with it all the same.
+        let spelled_out = told(command, &message.text).ok().or_else(|| message.retold.take());
+        message.text = spelled_out.unwrap_or_else(|| mem::take(&mut message.text));
+      }
+    }
     if let Some(message) = &mut self.message
       && let Some(command) = &message.command
     {
@@ -483,6 +529,7 @@ impl History {
   }
 
   fn is_all_over(&mut self) {
+    self.about = None;
     self.before.extend(self.app_said.take());
     self.before.extend(self.message.take());
     self.before.append(&mut self.since);
@@ -497,6 +544,8 @@ impl History {
       .chain(&mut self.message);
     let all = all.chain(&mut self.since);
     let all = all.chain(&mut self.cut_off.0);
+    let about = self.about.as_mut().and_then(|about| about.message.as_mut());
+    let all = all.chain(about);
     match ended {
       _ if self.heard || has_arrived(self.named, ended) => all.for_each(|item| item.arrived = true),
       // Other failures have a reason of their own.
@@ -513,15 +562,48 @@ impl History {
   }
 
   pub fn without_earlier_pictures(&self) -> Option<Self> {
-    let mut all = self.before.iter().chain(&self.cut_off.0).chain(&self.since);
+    let about = self.about.as_ref().and_then(|about| about.message.as_ref());
+    let mut all = self.before.iter().chain(&self.cut_off.0).chain(&self.since).chain(about);
     all.any(|item| !item.pictures.is_empty()).then(|| Self {
       most_pictures: 0,
       ..self.clone()
     })
   }
 
+  fn tell_about(&mut self, about: About) -> Option<String> {
+    let mut message = about.message;
+    if let Some(message) = &mut message {
+      if about.pictures_are_told {
+        message.pictures.clear();
+      }
+      if about.is_in_memory && message.pictures.is_empty() {
+        return None;
+      }
+      let pictures = Item {
+        pictures: mem::take(&mut message.pictures),
+        refused: message.refused,
+        ..Item::new(APP.into(), PICTURES_OF_TURN.into(), Kind::Words)
+      };
+      let is_alone = self.message.is_none() && self.app_said.is_none();
+      let items = if is_alone { &mut self.since } else { &mut self.before };
+      items.splice(..0, (!pictures.pictures.is_empty()).then_some(pictures));
+      if message.is_shortened() {
+        shorten(&mut message.text);
+      }
+    }
+    let message = message.map(|message| message.said_first.unwrap_or_default() + &message.text);
+    let words: Vec<_> = about
+      .app_said
+      .map(|said| said.text)
+      .into_iter()
+      .chain(message)
+      .collect();
+    Some(format!("{ABOUT}\n\n<message>\n{}\n</message>", words.join("\n\n")))
+  }
+
   pub fn told(mut self) -> Vec<Part<Picture>> {
     let also = self.app_said_last.take();
+    let about = self.about.take().and_then(|about| self.tell_about(about));
     for item in self.before.iter_mut().chain(&mut self.since) {
       if let Some(retold) = item.retold.take() {
         item.text = retold;
@@ -573,7 +655,7 @@ impl History {
       let ended = match (self.silent, cut_off.is_empty()) {
         (true, _) => format!("{NOTHING_YET} "),
         (false, true) => format!("{CUT_OFF} "),
-        (false, false) => format!("{cut_off}\n\n"),
+        (false, false) => format!("{cut_off}\n\n{}", about.map(|about| about + "\n\n").unwrap_or_default()),
       };
       let prompt = match (begun.is_empty(), self.silent) {
         (true, false) => format!("{ended}Go on where you stopped."),
@@ -618,6 +700,9 @@ impl History {
       }
     }
     let mut app_said = self.app_said.map(|item| from_app(item.text));
+    if let (Some(app_said), Some(about)) = (&mut app_said, about) {
+      app_said.text.push_str(&format!("\n\n{about}"));
+    }
     let mut message = self.message.map(|item| new(item.text, item.pictures));
     if let (Some(app_said), Some(_)) = (&mut app_said, &message) {
       app_said.text.push_str(&format!("\n\n{new_message}"));

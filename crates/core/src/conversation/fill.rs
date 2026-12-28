@@ -21,11 +21,9 @@ pub(crate) const TABLES: &str = "
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Fill {
   window: Option<u64>,
-  /// What it held when it began from the memory, or at the last attempt that has come to nothing. `None` until it has said
-  /// something since.
+  /// `None` until it has said something since the memory. An attempt that has come to nothing counts as a beginning too.
   began_with: Option<u64>,
   holds: Option<u64>,
-  /// It has shortened its own conversation before the app did.
   was_quicker: bool,
 }
 
@@ -38,7 +36,9 @@ impl Fill {
       ..Self::default()
     };
     let is_it = |other: &Begun| (&other.agent, &other.account) == (&by.agent, &by.account);
-    let (mut works, mut sums_up) = (false, false);
+    // A turn that goes on from the memory has no `Begun` behind it.
+    let mut works = memory::last_written_by(look, chat, memory)?.is_some_and(|by| is_it(&by));
+    let mut sums_up = false;
     raw(look, chat, memory, |_, entry| {
       let is_wanted = matches!(Kind::of(entry), Kind::Begun | Kind::Compacts | Kind::Compacted)
         || works && entry.contains(r#""what":{"step":{"context":"#);
@@ -74,7 +74,6 @@ impl Fill {
     }
   }
 
-  /// `true` if it was not known before.
   pub fn hears_of_window(&mut self, tokens: u64) -> bool {
     self.window.replace(tokens) != Some(tokens)
   }
@@ -84,7 +83,6 @@ impl Fill {
     self.was_quicker = false;
   }
 
-  /// `holds` is what the agent counts itself, with what its tools have answered since.
   pub fn is_full(&self, holds: Option<u64>) -> bool {
     let (Some(window), Some(holds)) = (self.window, self.holds.max(holds)) else {
       return false;

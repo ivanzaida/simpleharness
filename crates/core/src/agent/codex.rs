@@ -243,6 +243,7 @@ impl Codex {
       message: turn.prompt.clone(),
       told: record.as_ref().and_then(|record| record.context),
       told_summaries: record.as_ref().map_or(0, |record| record.summaries),
+      counts_too_late: false,
       record,
       look: None,
     };
@@ -707,15 +708,20 @@ async fn between_steps<'a>(
 ) -> Option<(calls::Held<'a>, Room)> {
   let mail = steps.mail();
   let held = calls.hold()?;
+  if mail.is_empty() && !mail.can_make_room() {
+    return None;
+  }
+  if !written.counts_the_call().await {
+    tracing::warn!("Codex has not written down what a request has cost, so it is not cut off here");
+    return None;
+  }
+  // How full it is, the app knows only from these.
+  send(written.news(), steps).await;
   let room = match mail.wants_room(Fullness { holds: None, fits }).await {
     true => Room::IsWanted,
     false if mail.is_empty() => return None,
     false => Room::IsThere,
   };
-  if !written.counts_the_call().await {
-    tracing::warn!("Codex has not written down what a request has cost, so it is not cut off here");
-    return None;
-  }
   Some((held, room))
 }
 
@@ -763,6 +769,7 @@ struct Written {
   look: Option<JoinHandle<Option<Record>>>,
   told: Option<u64>,
   told_summaries: u64,
+  counts_too_late: bool,
 }
 
 impl Written {
@@ -825,14 +832,22 @@ impl Written {
   }
 
   async fn counts_the_call(&mut self) -> bool {
-    let until = Instant::now() + LONGEST_COUNT;
+    // Else every call of a version that never writes it in time would take that much longer.
+    let longest = if self.counts_too_late {
+      FIRST_LOOK
+    } else {
+      LONGEST_COUNT
+    };
+    let until = Instant::now() + longest;
     while !self.record.as_ref().is_some_and(Record::has_counted_the_call) {
       if Instant::now() >= until {
+        self.counts_too_late = true;
         return false;
       }
       sleep(FIRST_LOOK).await;
       self.look().await;
     }
+    self.counts_too_late = false;
     true
   }
 }

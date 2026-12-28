@@ -1525,6 +1525,7 @@ fn memory_of_the_drawing() -> Memory {
     number,
     text: text.into(),
     pictures: Vec::new(),
+    command: None,
   };
   let files = ["baltic_lines", "harbour_link", "island_ferries", "coast_lines"];
   Memory {

@@ -1001,7 +1001,8 @@ and its helpers is on the page `Worktrees and Helpers`.
 - **What it holds.** The app itself writes down your messages word for word, the plan, the goal, the files that were changed and what works in
   the background; no model writes them anew, so they stay as they were after many times. The agent that is at work writes what was decided
   and why, what did not work, what was found out and is still needed, and where the work stands. If your messages alone are too long, the
-  oldest are left to be looked up, and the memory says so.
+  oldest are left to be looked up, and the memory says so. What a skill or another command has told the agent holds until its turn is over,
+  so a turn that goes on from the memory is told it again; after that the memory only names the skill.
 - **Nothing is lost.** The whole chat stays, for you and for the agents: they can search it and read any place in it word for word, with what
   the commands have printed.
 - A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.

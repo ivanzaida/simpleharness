@@ -343,6 +343,47 @@ async fn slash_command_is_only_named_to_another_agent_that_a_task_wakes() {
 }
 
 #[tokio::test]
+async fn slash_command_still_counts_after_a_memory_in_the_middle_of_its_turn() {
+  for (is_gone, command, text, still_told) in [
+    (false, "review", "/review", "Change nothing."),
+    (false, "release", "/release v2", "Tag it as v2."),
+    (
+      true,
+      "release",
+      "/release v2",
+      "/release v2\n(with the skill `release`, which is in `",
+    ),
+    (false, "plan", "/plan Skip blank lines", "you can only read"),
+  ] {
+    let office = Office::new(&[("app/a.txt", "one\n"), RELEASE]).await;
+    let room = office.room(Mode::Autopilot).await;
+    let mut screen = Screen::of(&room);
+    let file = office.path(RELEASE.0);
+    let begins = scene(async move |stage: Stage| {
+      stage.step(Step::Session("c1".into())).await;
+      if is_gone {
+        fs::remove_file(file).unwrap();
+      }
+      stage.is_full().await;
+      panic!("it would begin again");
+    });
+    office.cast.plays(CLAUDE, begins);
+    office.cast.plays(CLAUDE, says("aside", "All is well."));
+    office.cast.plays(CLAUDE, says("c2", "Done."));
+    let command = match command {
+      "review" => Command::Review,
+      "plan" => Command::Plan,
+      _ => release(&office),
+    };
+    sends(&room, picked(command, text), CLAUDE).await.unwrap();
+    screen.done().await;
+    let told = office.cast.last().prompt;
+    let (_, about) = told.split_once("\n</memory>").expect(&told);
+    assert!(about.contains(still_told), "{told}");
+  }
+}
+
+#[tokio::test]
 async fn slash_plan_still_holds_for_a_turn_that_a_task_begins() {
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
   let room = office.room(Mode::Autopilot).await;

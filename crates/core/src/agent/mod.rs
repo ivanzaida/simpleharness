@@ -363,7 +363,7 @@ impl Mail {
     }
   }
 
-  /// Whether the app keeps the context from getting full. Of all others the agent has to shorten its conversation itself.
+  /// If not, the agent has to shorten its conversation itself.
   pub fn can_make_room(&self) -> bool {
     self.0.as_ref().is_some_and(|letters| letters.can_make_room())
   }

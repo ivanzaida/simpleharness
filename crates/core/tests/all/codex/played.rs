@@ -14,7 +14,6 @@ pub struct Played {
   calls: u64,
   in_the_sum: u64,
   not_in_the_sum: u64,
-  /// In tokens, as its last request says it.
   pub holds: Option<u64>,
 }
 
@@ -99,9 +98,13 @@ impl Played {
 
   /// As 0.164.0 and 0.180.0 do it: what the request has cost is in the sum only when its call has an answer.
   pub async fn tells_of(&mut self, item: &str) {
+    self.tells_of_uncounted(item).await;
+    self.has_asked();
+  }
+
+  pub async fn tells_of_uncounted(&mut self, item: &str) {
     self.writes(json!({"type": "function_call", "name": "hold", "arguments": "{}", "call_id": item}));
     self.tells_of_one_in_a_script(item).await;
-    self.has_asked();
   }
 
   pub async fn tells_of_one_in_a_script(&mut self, item: &str) {
@@ -122,18 +125,23 @@ impl Played {
 
   pub fn has_asked(&mut self) {
     self.not_in_the_sum += 1;
-    let line = json!({"type": "token_usage_record", "payload": {"usage": tokens(1)}});
+    let line = json!({"type": "token_usage_record", "payload": {"usage": self.last_request()}});
     self.writes_down(&format!("{line}\n"));
   }
 
-  fn adds_up(&mut self) {
-    self.in_the_sum += mem::take(&mut self.not_in_the_sum);
+  fn last_request(&self) -> Value {
     let mut last = tokens(1);
     if let Some(holds) = self.holds {
       last["total_tokens"] = holds.into();
     }
+    last
+  }
+
+  fn adds_up(&mut self) {
+    self.in_the_sum += mem::take(&mut self.not_in_the_sum);
     let info = json!({
-      "total_token_usage": tokens(self.in_the_sum), "last_token_usage": last, "model_context_window": 1000,
+      "total_token_usage": tokens(self.in_the_sum), "last_token_usage": self.last_request(),
+      "model_context_window": 1000,
     });
     let line = json!({"type": "event_msg", "payload": {"type": "token_count", "info": info}});
     self.writes_down(&format!("{line}\n"));

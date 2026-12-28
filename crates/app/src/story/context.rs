@@ -12,7 +12,7 @@ struct Agent {
   now: Begun,
   fits: Option<u64>,
   told: Option<Context>,
-  /// What it has ever held at least, which is mostly what each of its requests begins with.
+  /// Mostly what each of its requests begins with.
   least: u64,
 }
 

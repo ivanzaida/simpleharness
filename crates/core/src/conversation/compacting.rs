@@ -30,7 +30,6 @@ pub(super) struct Compacts {
   pub begun: u64,
   pub by: Answerer,
   pub keep: String,
-  /// Not because somebody wanted it.
   pub alone: bool,
   /// The turn waits for it and has the same `stop`.
   pub in_turn: bool,
@@ -222,7 +221,6 @@ impl Chat {
   }
 }
 
-/// Gives the agent that has written it.
 fn ends_with_memory(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<String>> {
   let mut find = look.prepare_cached("SELECT entry FROM chat_entries WHERE chat = ? ORDER BY number DESC")?;
   let mut backwards = find.query([sql(chat)])?;

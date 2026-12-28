@@ -323,12 +323,10 @@ pub enum What {
     question: u64,
   },
   Ended(Ended),
-  /// The agent writes the memory of the chat. Between two turns nothing else begins before its [`What::Compacted`], and in the
-  /// middle of one the turn waits for that and goes on.
+  /// Between two turns nothing else begins before its [`What::Compacted`], and in the middle of one the turn waits for that.
   Compacts {
     by: Begun,
     keep: String,
-    /// Because the context was nearly full, and not because somebody wanted it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     alone: bool,
   },
@@ -357,7 +355,6 @@ pub enum What {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Compacted {
-  /// All agents of the chat go on from it.
   Memory(Box<Memory>),
   /// Of a chat from before there was one memory for all: only the agent that has written it goes on from it.
   Done {

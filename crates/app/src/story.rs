@@ -413,9 +413,7 @@ pub struct End {
 pub struct Compacts {
   pub by: Begun,
   pub keep: String,
-  /// Nobody has asked for it.
   pub alone: bool,
-  /// The turn goes on after it.
   pub in_turn: bool,
   /// In milliseconds since 1970.
   pub since: u64,

@@ -155,6 +155,7 @@ fn memory() -> Shown {
     number,
     text: text.into(),
     pictures: Vec::new(),
+    command: None,
   };
   let written = Written {
     decided: "One reader for all operators. Each keeps its own list of columns.".into(),
