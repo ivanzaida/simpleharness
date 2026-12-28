@@ -51,6 +51,7 @@ pub struct MessageBox {
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   agent_that_sums_up: Memo<Option<String>>,
   helpers_that_work_on: Memo<Option<usize>>,
+  is_turn_open: Memo<bool>,
 }
 
 impl Component for MessageBox {
@@ -90,6 +91,10 @@ impl Component for MessageBox {
         (is_over && many > 0).then_some(many)
       })
     };
+    let is_turn_open = {
+      let chat = chat.clone();
+      ctx.memo(move || !chat.lines.with(|lines| last_turn_is_over(lines)))
+    };
     let on_press = {
       let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
@@ -124,6 +129,7 @@ impl Component for MessageBox {
       on_press,
       agent_that_sums_up,
       helpers_that_work_on,
+      is_turn_open,
     }
   }
 
@@ -214,7 +220,7 @@ impl MessageBox {
     let asked = chat.asked.get();
     let has_asked = asked.iter().any(|asked| !asked.asks_to_go_on());
     // Whether two chats go on is also asked where nobody works.
-    let works_beside_it = self.is_turn_open() || self.helpers_that_work_on.get().is_some();
+    let works_beside_it = self.is_turn_open.get() || self.helpers_that_work_on.get().is_some();
     let works = |listed: &Arc<Shown>| match listed.chat.now {
       Now::Idle => false,
       Now::Waiting => asked.is_empty() || works_beside_it,
@@ -223,12 +229,8 @@ impl MessageBox {
     has_asked || chat.listed.get().as_ref().is_some_and(works) || Queue::of(chat).with(Queue::message) == Message::Taken
   }
 
-  fn is_turn_open(&self) -> bool {
-    !self.chat.lines.with(|lines| last_turn_is_over(lines))
-  }
-
   fn is_in_a_turn(&self) -> bool {
-    self.chat.is_at_work() && self.is_turn_open()
+    self.chat.is_at_work() && self.is_turn_open.get()
   }
 
   /// An earlier message cannot take the place of what an agent answers just now.
@@ -289,7 +291,7 @@ impl MessageBox {
       None => chat.asked.with(|asked| {
         asked.iter().any(|asked| match asked.question {
           Question::NewChat(_) => true,
-          Question::GoesOn(_) => self.is_turn_open(),
+          Question::GoesOn(_) => self.is_turn_open.get(),
           _ => false,
         })
       }),

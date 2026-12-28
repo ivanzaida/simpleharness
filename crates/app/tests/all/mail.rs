@@ -386,7 +386,8 @@ fn may_go_on(mut chat: Conversation, is_over: bool) {
   screen.click(&format!("{ask}-no"));
   screen.until("the card is gone", |screen| !screen.is_there(&ask));
   assert_eq!(answers(&stage), [Reply::GoesOn(false)]);
-  screen.awaits_id(STOP);
+  screen.settle();
+  assert_eq!(screen.is_there(STOP), !is_over, "a no ends no turn");
 }
 
 #[test]
