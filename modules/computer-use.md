@@ -418,11 +418,16 @@ same program took up to 5 s more or less for the table. So less than a second is
 | the quiet counts between the beginnings of two pictures | 12 | 24 | 0.4 s of `quiet` in the form; the table ran beside other builds |
 | what was read once the window had settled is not read again | 11 | 16 | nearly all of `look` and `since`: 1.3 s and 6.4 s |
 | 50 ms of rest and not 200 once a set value was read back | 10 and 11 | 17 and 19 | 0.6 s of `quiet` in the form; the table sets one cell |
+| the quiet counts from the end of a picture, and a choice rests for 200 ms | 9 and 9 | 13 and 15 | nothing: these ran on a quieter PC, but for the 15 s |
+
+The step before the last had the quiet count from the beginning of the first picture. In a window that is on the screen that one opens
+the capture and can take long, so the quiet was over before any was seen. All of this was measured off the screen, where that does not
+show.
 
 Tried and taken out again: to read only the card of a control before an act that needs no place on the screen, if the pixels are the
 same. The table took 16 to 20 s with it and 16 to 21 s without.
 
-The table does not get to 12 s. Each of its 5 acts reads all 375 controls twice, just before it and once it is quiet. WPF takes 0.5
+With no other build on the PC the table takes 13 s and not 12. Each of its 5 acts reads all 375 controls twice, just before it and once it is quiet. WPF takes 0.5
 to 1 s for that, and at least 0.2 s even if only one property is asked for. What would save more, and what it costs:
 
 - Before an act read only the control and what holds it, and trust the pixels for the rest: up to 4 s. Then nobody sees that the
