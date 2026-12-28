@@ -264,8 +264,7 @@ async fn slash_plan_that_has_its_answer_is_told_so_to_whoever_goes_on_with_it() 
       })
     })
   };
-  let approved =
-    "Skip blank lines\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>.";
+  let approved = "Skip blank lines\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>, or in <memory>";
   for (reply, begins, retold) in [
     (yes(false), approved, "(approved the plan \"Skip blank lines\""),
     (
@@ -363,6 +362,9 @@ async fn slash_command_still_counts_after_a_memory_in_the_middle_of_its_turn() {
       stage.step(Step::Session("c1".into())).await;
       if is_gone {
         fs::remove_file(file).unwrap();
+      }
+      if text == "/review" {
+        succeeds(stage.uses("write_file", writes("b.txt")).await);
       }
       stage.is_full().await;
       panic!("it would begin again");

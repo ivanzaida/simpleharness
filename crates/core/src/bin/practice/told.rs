@@ -393,7 +393,7 @@ mod tests {
     assert!(picked(skill).unwrap().starts_with("The skill `release` is in"));
     assert!(!wants_plan(skill));
     assert!(wants_plan("edit\n\nThe user wants to see a plan first. Until then"));
-    let approved = "edit\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>.";
+    let approved = "edit\n\nThe user wanted to see a plan first, and has said yes to the one that you find in <begun>, or in <memory>";
     assert!(picked(approved).is_some() && !wants_plan(approved));
     assert_eq!(picked("The skill `release`"), None);
 

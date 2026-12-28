@@ -436,12 +436,11 @@ impl History {
       ..Item::new(APP.into(), PICTURES_OF_LAST.into(), Kind::Words)
     });
     *self = Self {
-      since: pictures
-        .into_iter()
-        .chain(self.since.split_off(while_written))
-        .collect(),
+      cut_off: CutOff(pictures.into_iter().collect()),
+      since: self.since.split_off(while_written),
       begins: Some(begins),
       about,
+      app_said_last: self.app_said_last.take(),
       helpers: mem::take(&mut self.helpers),
       questions: mem::take(&mut self.questions),
       agent: mem::take(&mut self.agent),
@@ -563,7 +562,12 @@ impl History {
 
   pub fn without_earlier_pictures(&self) -> Option<Self> {
     let about = self.about.as_ref().and_then(|about| about.message.as_ref());
-    let mut all = self.before.iter().chain(&self.cut_off.0).chain(&self.since).chain(about);
+    let mut all = self
+      .before
+      .iter()
+      .chain(&self.cut_off.0)
+      .chain(&self.since)
+      .chain(about);
     all.any(|item| !item.pictures.is_empty()).then(|| Self {
       most_pictures: 0,
       ..self.clone()
@@ -584,9 +588,9 @@ impl History {
         refused: message.refused,
         ..Item::new(APP.into(), PICTURES_OF_TURN.into(), Kind::Words)
       };
-      let is_alone = self.message.is_none() && self.app_said.is_none();
-      let items = if is_alone { &mut self.since } else { &mut self.before };
-      items.splice(..0, (!pictures.pictures.is_empty()).then_some(pictures));
+      if !pictures.pictures.is_empty() {
+        self.cut_off.0.push(pictures);
+      }
       if message.is_shortened() {
         shorten(&mut message.text);
       }
@@ -646,7 +650,14 @@ impl History {
     let begun = written(&self.since, cut[0]);
     let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
     let cut_off = match &self.begins {
-      Some(Begins::FromMemory(memory)) => format!("{MEMORY}\n\n<memory>\n{}\n</memory>", memory::told(memory)),
+      Some(Begins::FromMemory(memory)) => {
+        let pictures: String = cut_off.iter().map(|item| format!("\n\n{}", item.text)).collect();
+        format!(
+          "{MEMORY}{}\n\n<memory>\n{}{pictures}\n</memory>",
+          order[1],
+          memory::told(memory)
+        )
+      }
       Some(Begins::FromOwnSummary(summary)) => format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>"),
       None => last_of_it(&cut_off, cut[1], order[1]),
     };

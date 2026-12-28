@@ -246,7 +246,12 @@ async fn memory_leaves_a_turn_its_picture_also_after_a_second_one() {
   shown.until_ended(1).await;
   let turns = agent.turns();
   let pictures = |turn: usize| (turns[turn].images.len(), turns[turn].prompt.contains("turn is about"));
-  assert_eq!((pictures(2), pictures(4)), ((1, false), (1, true)), "{}", turns[4].prompt);
+  assert_eq!(
+    (pictures(2), pictures(4)),
+    ((1, false), (1, true)),
+    "{}",
+    turns[4].prompt
+  );
 }
 
 #[tokio::test]
