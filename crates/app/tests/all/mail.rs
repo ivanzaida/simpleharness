@@ -113,11 +113,14 @@ fn mail_of_others_waits_above_the_message_box_until_the_next_step() {
   assert!(!screen.is_there(&format!("{}-remove", shown[1])));
   screen.picture("mail-waits");
   screen.click(&format!("{}-remove", shown[0]));
-  let removed = stage.asked(|ask| match ask {
-    Ask::RemoveMail { chat, untold } => Some((*chat, *untold)),
-    _ => None,
-  });
-  assert_eq!(removed, [(CSV, 1)]);
+  let removes = |_: &Screen<'_>| {
+    let removed = stage.asked(|ask| match ask {
+      Ask::RemoveMail { chat, untold } => Some((*chat, *untold)),
+      _ => None,
+    });
+    removed == [(CSV, 1)]
+  };
+  screen.until("the runner is asked to remove it", removes);
   screen.until("only the helper's row is left", |screen| rows(screen) == shown[1..]);
 }
 

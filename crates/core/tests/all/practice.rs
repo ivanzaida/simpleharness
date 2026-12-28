@@ -51,7 +51,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 44] = [
+const WORDS: [&str; 54] = [
   "tally",
   "read",
   "edit",
@@ -75,6 +75,16 @@ const WORDS: [&str; 44] = [
   "pair",
   "helpers",
   "crowd",
+  "tell",
+  "ask",
+  "ask-later",
+  "doubt",
+  "chats",
+  "write",
+  "talk",
+  "hold",
+  "release",
+  "suggest",
   "work-review",
   "astra",
   "review",
@@ -2686,4 +2696,132 @@ async fn practice_never_reaches_a_goal_that_is_far_away_and_stands_still_with_on
     stuck.iter().all(|checked| checked.said == "One of three tests fails."),
     "{stuck:?}"
   );
+}
+
+#[tokio::test]
+async fn practice_a_helper_asks_its_agent_and_goes_on_with_the_answer() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let chat = chatting.chat;
+  chatting.say("ask").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.tools(), ["delegate", "send_message"]);
+  let text = chatting.text();
+  assert!(text.contains("is that a row?") && text.contains("Skip it."), "{text}");
+
+  chatting.say("ask-later").await;
+  let is_answered = |screen: &Screen| {
+    let open = &screen.open[&chat];
+    let helped = helped(open).into_iter().filter(|news| news.helper == 2);
+    let has_read = helped.filter_map(|news| match news.what {
+      HelperNews::Step(Step::Text(text)) => Some(text),
+      _ => None,
+    });
+    has_read.collect::<String>().contains("I go on with this") && told_of(open).iter().any(|of| of.helper == 2)
+  };
+  chatting.screen.until(is_answered).await;
+}
+
+#[tokio::test]
+async fn practice_a_helper_reads_what_its_agent_writes_while_it_works() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let chat = chatting.chat;
+  chatting.say("tell").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let has_read = |screen: &Screen| {
+    let mut news = helped(&screen.open[&chat]).into_iter();
+    news.any(|news| matches!(&news.what, HelperNews::Read(all) if all[0].text == "Leave the README as it is."))
+  };
+  chatting.screen.until(has_read).await;
+  chatting.screen.done(Ask::Stop(chat)).await;
+}
+
+#[tokio::test]
+async fn practice_two_chats_write_to_each_other_until_they_need_the_person() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(Some(Mode::Autopilot)).await;
+  let (first, account) = (chatting.chat, chatting.account.clone());
+  chatting.say("write").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.tools(), ["list_chats"], "nobody is there yet");
+  chatting.say("hold").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+
+  let project = chatting.project.to_string_lossy().into_owned();
+  let second = chatting.screen.begin(&project, Some(Mode::Autopilot)).await;
+  chatting.screen.open(second).await;
+  chatting.screen.say(second, &account, "edit").await;
+  chatting.screen.until_ended(second, 1).await;
+  let refused = |screen: &Screen| {
+    let mut entries = screen.open[&second].entries.iter();
+    entries.any(|entry| match &entry.what {
+      What::Step(Step::ToolResult { answer, .. }) => answer.failed && answer.text.contains("has held this file since"),
+      _ => false,
+    })
+  };
+  assert!(refused(&chatting.screen));
+  chatting.say("release").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+
+  chatting.screen.say(second, &account, "talk").await;
+  let asks = |screen: &Screen, chat: ChatId| {
+    let entries = screen.open[&chat].entries.iter().rev();
+    let mut asked = entries.filter_map(|entry| match &entry.what {
+      What::Asked {
+        question: Question::GoesOn(asked),
+        ..
+      } => Some((entry.number, asked.messages)),
+      _ => None,
+    });
+    asked.next()
+  };
+  chatting
+    .screen
+    .until(|screen| asks(screen, first).is_some() && asks(screen, second).is_some())
+    .await;
+  let (question, messages) = asks(&chatting.screen, first).unwrap();
+  assert_eq!(messages, 10);
+  chatting.answer(question, Answer::GoesOn(false)).await;
+  for chat in [first, second] {
+    chatting
+      .screen
+      .until(|screen| screen.now(chat) == Some(Now::Idle))
+      .await;
+  }
+}
+
+#[tokio::test]
+async fn practice_a_suggested_chat_begins_with_its_brief() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  let chat = chatting.chat;
+  chatting.say("suggest").await;
+  let asked = |screen: &Screen| {
+    let mut entries = screen.open[&chat].entries.iter();
+    entries.find_map(|entry| match &entry.what {
+      What::Asked {
+        question: Question::NewChat(_),
+        ..
+      } => Some(entry.number),
+      _ => None,
+    })
+  };
+  chatting.screen.until(|screen| asked(screen).is_some()).await;
+  let question = asked(&chatting.screen).unwrap();
+  chatting.answer(question, Answer::NewChat(None)).await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  let begun = chatting.since().into_iter().find_map(|what| match what {
+    What::Answered {
+      reply: Answer::NewChat(begun),
+      ..
+    } => begun,
+    _ => None,
+  });
+  let begun = begun.unwrap();
+  chatting.screen.open(begun).await;
+  chatting.screen.until_ended(begun, 1).await;
+  let entries = &chatting.screen.open[&begun].entries;
+  let reads = |entry: &Entry| matches!(&entry.what, What::Step(Step::ToolCall(call)) if call.tool == "read_file");
+  assert!(entries.iter().any(reads), "it does what the brief says");
 }
