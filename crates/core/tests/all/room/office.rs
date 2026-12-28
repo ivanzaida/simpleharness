@@ -375,13 +375,27 @@ impl Office {
       fs::create_dir_all(path(file).parent().unwrap()).unwrap();
       fs::write(path(file), text).unwrap();
     }
-    let keys = Arc::<MemoryKeys>::default();
-    let clock = Played::anywhere();
+    Self::on(folder, agents, cast, Arc::default(), Played::anywhere()).await
+  }
+
+  /// Every room of it has to be gone before.
+  pub async fn restart(self) -> Self {
+    let agents = self.parts.agents.clone();
+    drop(self.parts);
+    Self::on(self.folder, agents, self.cast, self.keys, self.clock).await
+  }
+
+  async fn on(folder: TempDir, agents: Arc<dyn Agents>, cast: Cast, keys: Arc<MemoryKeys>, clock: Arc<Played>) -> Self {
+    let path = |path: &str| folder.path().join(path);
     let store = Arc::new(Store::open(&path("a.db")).unwrap());
     let settings = SettingsStore::open(store.clone(), keys.clone(), folder.path());
     let settings = Arc::new(settings.await.unwrap());
     let app = path("app").to_str().unwrap().to_owned();
-    let project = settings.change(Change::AddProject(app)).await.unwrap().unwrap();
+    let known = settings.now().projects.first().map(|project| project.folder.clone());
+    let project = match known {
+      Some(project) => project,
+      None => settings.change(Change::AddProject(app)).await.unwrap().unwrap(),
+    };
     let options = Options {
       program: Some(path("no browser.exe")),
       ..Options::default()

@@ -25,7 +25,7 @@ use crate::commands::SoFar;
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
 use crate::tools::change::News;
-use crate::tools::{Image, delegate, find_tools, send_message};
+use crate::tools::{Image, chat_history, delegate, find_tools, send_message};
 
 pub(super) struct Begin {
   pub begun: u64,
@@ -386,6 +386,16 @@ impl Keeper {
     };
     let by = given.by.clone();
     let compacts = given.compacts.is_some();
+    if !compacts {
+      let offers_history = by
+        .tools
+        .definitions()
+        .iter()
+        .any(|tool| tool.name == chat_history::NAME);
+      self
+        .shared
+        .change(|state| state.suggestion_hears_of_tools(offers_history));
+    }
     let (prompt, images) = in_one(&parts);
     let turn = agent::Turn {
       prompt,

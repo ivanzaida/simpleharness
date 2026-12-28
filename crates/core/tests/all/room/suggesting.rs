@@ -1,6 +1,7 @@
 use simpleharness_link::chat::{Message, SuggestionStage};
 use simpleharness_link::commands::Command;
 use simpleharness_link::turn::{SumsUp, Usage};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::*;
 
@@ -54,48 +55,124 @@ async fn suggestion_goes_to_the_agent_of_the_chat_with_what_its_turn_had() {
   );
 }
 
-async fn opened_anew(office: &Office, room: Arc<Room>) -> Arc<Room> {
-  let chat = room.chat().id();
-  drop(room);
-  let log = office.path(&format!("logs/{chat}.jsonl"));
-  until(|| ToolLog::open(&log).is_ok()).await;
-  office.open(chat).await
+const HISTORY: &str = "chat_history";
+
+type Offered = (Vec<String>, String);
+
+struct Offers {
+  office: Office,
+  room: Arc<Room>,
+  tell: UnboundedSender<Offered>,
+  told: UnboundedReceiver<Offered>,
+}
+
+impl Offers {
+  async fn new() -> Self {
+    let office = Office::new(&[]).await;
+    let (tell, told) = unbounded_channel();
+    Self {
+      room: office.room(Mode::Autopilot).await,
+      office,
+      tell,
+      told,
+    }
+  }
+
+  fn plays(&self, words: &'static str, sums_up: bool) {
+    let tell = self.tell.clone();
+    let play = scene(async move |stage: Stage| {
+      tell.send((stage.offered(), stage.turn.instructions.clone())).unwrap();
+      if sums_up {
+        stage.step(Step::SumsUp(SumsUp::Done)).await;
+      }
+      replies(words)(stage).await.unwrap();
+    });
+    self.office.cast.plays(CLAUDE, play);
+  }
+
+  async fn of_reply(&mut self) -> Offered {
+    until(|| !self.room.works() && stage(&self.room) == Some(SuggestionStage::Wanted)).await;
+    self.told.recv().await.unwrap()
+  }
+
+  async fn say(&mut self, said: &str, sums_up: bool) -> Offered {
+    self.plays("Done.", sums_up);
+    Screen::of(&self.room).say(&self.room, said, CLAUDE).await;
+    self.of_reply().await
+  }
+
+  async fn say_instead(&mut self, of: u64, said: &str) -> Offered {
+    self.plays("Done.", false);
+    let given_up = CancellationToken::new();
+    let with = with(CLAUDE);
+    let said = self.room.say_instead(of, message(said), &with, None, &given_up);
+    in_time(said).await.unwrap();
+    self.of_reply().await
+  }
+
+  async fn restart(self) -> Self {
+    let Self {
+      office,
+      room,
+      tell,
+      told,
+    } = self;
+    let chat = room.chat().id();
+    room.chat().all_saved().await;
+    drop(room);
+    let log = office.path(&format!("logs/{chat}.jsonl"));
+    until(|| ToolLog::open(&log).is_ok()).await;
+    let office = office.restart().await;
+    Self {
+      room: office.open(chat).await,
+      office,
+      tell,
+      told,
+    }
+  }
+
+  async fn suggestion(&mut self) -> Offered {
+    self.plays(WORDS, false);
+    suggests(&self.room).await;
+    until(|| stage(&self.room) == Some(SuggestionStage::Words(WORDS.into()))).await;
+    self.told.recv().await.unwrap()
+  }
+}
+
+fn has_history((tools, _): &Offered) -> bool {
+  tools.iter().any(|tool| tool == HISTORY)
 }
 
 #[tokio::test]
 async fn suggestion_offers_what_the_turn_of_the_reply_did_if_that_was_summed_up_in_it() {
-  const HISTORY: &str = "chat_history";
-  for is_opened_anew in [false, true] {
-    let office = Office::new(&[]).await;
-    let (tell, mut told) = tokio::sync::mpsc::unbounded_channel();
-    let plays = |words: &'static str, sums_up: bool| {
-      let tell = tell.clone();
-      scene(async move |stage: Stage| {
-        tell.send((stage.offered(), stage.turn.instructions.clone())).unwrap();
-        if sums_up {
-          stage.step(Step::SumsUp(SumsUp::Done)).await;
-        }
-        replies(words)(stage).await.unwrap();
-      })
-    };
-    let mut room = office.room(Mode::Autopilot).await;
-    for (said, sums_up) in [("Hello.", false), ("It is long.", true), ("Go on.", false)] {
-      office.cast.plays(CLAUDE, plays("Done.", sums_up));
-      Screen::of(&room).say(&room, said, CLAUDE).await;
-      let of_reply = told.recv().await.unwrap();
-      assert_eq!(of_reply.0.contains(&HISTORY.to_owned()), said == "Go on.");
-      until(|| !room.works() && stage(&room) == Some(SuggestionStage::Wanted)).await;
-      if said == "Hello." {
-        continue;
+  for restarts in [false, true] {
+    let mut offers = Offers::new().await;
+    offers.say("Hello.", false).await;
+    for (said, sums_up) in [("It is long.", true), ("Go on.", false)] {
+      let of_reply = offers.say(said, sums_up).await;
+      assert_eq!(has_history(&of_reply), !sums_up);
+      if restarts {
+        offers = offers.restart().await;
       }
-      if is_opened_anew {
-        room = opened_anew(&office, room).await;
-      }
-      office.cast.plays(CLAUDE, plays(WORDS, false));
-      suggests(&room).await;
-      until(|| stage(&room) == Some(SuggestionStage::Words(WORDS.into()))).await;
-      assert_eq!(told.recv().await.unwrap(), of_reply, "{said} {is_opened_anew}");
+      assert_eq!(offers.suggestion().await, of_reply, "{said} {restarts}");
     }
+  }
+}
+
+#[tokio::test]
+async fn suggestion_offers_what_the_turn_of_the_reply_did_if_that_took_the_summary_away() {
+  for restarts in [false, true] {
+    let mut offers = Offers::new().await;
+    offers.say("Hello.", false).await;
+    let long = offers.room.chat().newest() + 1;
+    offers.say("It is long.", true).await;
+    let of_reply = offers.say_instead(long, "It is short.").await;
+    assert!(has_history(&of_reply), "it was summed up until the message went");
+    if restarts {
+      offers = offers.restart().await;
+    }
+    assert_eq!(offers.suggestion().await, of_reply, "{restarts}");
+    assert!(!has_history(&offers.say("Go on.", false).await));
   }
 }
 

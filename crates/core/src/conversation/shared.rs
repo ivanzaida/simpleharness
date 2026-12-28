@@ -1415,7 +1415,6 @@ impl State {
     let was_stopped = turn.as_ref().is_some_and(|turn| turn.stop.is_cancelled());
     let goes_on = ended == Ended::Done && !was_stopped;
     let by = turn.as_ref().map(|turn| turn.by.clone());
-    let begun = turn.as_ref().map(|turn| turn.begun);
     let ended = match turn.and_then(|turn| turn.trouble) {
       Some(trouble) if ended == Ended::Stopped => Ended::Failed(Failure {
         kind: FailureKind::Other,
@@ -1436,8 +1435,8 @@ impl State {
     self.ended = self.append(What::Ended(ended).into());
     if let Some(by) = by {
       self.ends_without_an_answer(&by.agent);
-      if let Some(begun) = begun.filter(|_| goes_on) {
-        self.suggestion_hears_of_reply(begun, by);
+      if goes_on {
+        self.suggestion_hears_of_reply(by);
       }
     }
     self.goes_on_after(goes_on, was_stopped);

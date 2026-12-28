@@ -39,10 +39,12 @@ pub(super) struct Kept {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct LastReply {
   number: u64,
-  begun: u64,
   at: u64,
   by: Begun,
   from_cache: bool,
+  /// An agent can sum up in the middle of its turn, and an edit can take a summary away. So it cannot be found out later.
+  #[serde(default)]
+  offered_history: bool,
   is_asked: bool,
   words: Option<String>,
 }
@@ -66,6 +68,7 @@ pub(super) struct Own {
   kept: Kept,
   on_its_way: Option<CancellationToken>,
   from_cache: bool,
+  offered_history: bool,
   version: u64,
   saved: u64,
   /// `None` once the chat is gone.
@@ -77,7 +80,7 @@ pub struct SuggestionDue {
   chat: Weak<Shared>,
   reply: u64,
   from_cache: bool,
-  pub begun: u64,
+  pub offered_history: bool,
   pub by: Begun,
   stop: CancellationToken,
   clock: Arc<dyn Clock>,
@@ -208,6 +211,10 @@ impl State {
     self.suggestion_goes();
   }
 
+  pub fn suggestion_hears_of_tools(&mut self, offers_history: bool) {
+    self.suggestion.offered_history = offers_history;
+  }
+
   pub fn suggestion_hears(&mut self, what: &What) {
     match what {
       What::Step(Step::Usage(used)) => self.suggestion.from_cache |= used.cached_input > 0,
@@ -216,17 +223,17 @@ impl State {
     }
   }
 
-  pub fn suggestion_hears_of_reply(&mut self, begun: u64, by: Begun) {
+  pub fn suggestion_hears_of_reply(&mut self, by: Begun) {
     if self.gone {
       return;
     }
     let own = &mut self.suggestion;
     own.kept.reply = Some(LastReply {
       number: self.ended,
-      begun,
       at: own.now(),
       by,
       from_cache: own.from_cache,
+      offered_history: own.offered_history,
       is_asked: false,
       words: None,
     });
@@ -270,7 +277,7 @@ impl State {
       chat,
       reply,
       from_cache: last.from_cache,
-      begun: last.begun,
+      offered_history: last.offered_history,
       by: last.by.clone(),
       stop: CancellationToken::new(),
       clock,
@@ -397,4 +404,27 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<K
     }
     None => None,
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn suggestion_is_read_from_before_it_knew_what_was_offered() {
+    let by = r#"{"agent":"Codex","account":"main","model":null,"effort":null}"#;
+    for begun in ["", r#""begun":6,"#] {
+      let reply =
+        format!(r#"{{"number":9,{begun}"at":1,"by":{by},"from_cache":true,"is_asked":true,"words":"Commit this"}}"#);
+      let spent = r#"{"requests":2,"input":1000,"cached_input":900,"output":10}"#;
+      let kept: Kept =
+        serde_json::from_str(&format!(r#"{{"reply":{reply},"asks_no_more":false,"spent":{spent}}}"#)).unwrap();
+      let reply = kept.reply.unwrap();
+      assert_eq!(
+        (reply.words.as_deref(), reply.offered_history),
+        (Some("Commit this"), false)
+      );
+      assert_eq!((kept.spent.requests, kept.spent.input), (2, 1000));
+    }
+  }
 }
