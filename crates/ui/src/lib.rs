@@ -16,6 +16,7 @@ pub mod dialogs;
 pub mod diff;
 pub mod explained;
 pub mod file_menu;
+pub mod goal;
 pub mod going_back;
 pub mod helper_task;
 pub mod i18n;
@@ -39,6 +40,7 @@ pub mod rows;
 #[cfg(feature = "driven")]
 pub mod screen;
 pub mod search;
+pub mod secrets;
 pub mod send_later;
 pub mod sent;
 pub mod servers;

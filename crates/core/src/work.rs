@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{self, Check, OfGoal, Run};
 use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
@@ -59,6 +60,8 @@ pub mod notices;
 pub mod pages;
 pub mod program;
 mod project;
+mod reply_picture;
+pub use reply_picture::decode_picture;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -118,6 +121,7 @@ pub struct Work {
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
+  pictures: reply_picture::Pictures,
   telling: Mutex<()>,
   _finishes: AbortOnDropHandle<()>,
 }
@@ -166,7 +170,7 @@ impl Work {
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
     let still = Standstill::open(store.clone(), clock.now().timestamp()).await;
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
-    let chats = Chats::open(store.clone()).await;
+    let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
@@ -211,6 +215,7 @@ impl Work {
       parts,
       store,
       sign_ins: SignIns::default(),
+      pictures: Default::default(),
       telling: Mutex::default(),
       _finishes: AbortOnDropHandle::new(finishes),
     };
@@ -227,6 +232,7 @@ impl Work {
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
+    self.parts.chats.break_off_goals();
     self.rooms.stop_all().await;
     self.notices.close_once_all_is_told().await;
     self.parts.browser.close().await;
@@ -554,6 +560,7 @@ impl Work {
         None => chats.chat(chat).await?.answer(question, reply)?,
       },
       Ask::Stop(chat) => {
+        self.pictures.stop(Some(chat));
         self.rooms.stop(chat).await;
         // For a chat that is not there this is refused.
         chats.chat(chat).await?;
@@ -566,6 +573,28 @@ impl Work {
       Ask::GoOnHelper { chat, helper, with } => {
         let go_on = async |room: &Room, _: &CancellationToken| room.go_on_helper(helper, with.as_ref()).await;
         self.rooms.begin(chat, go_on).await?;
+      }
+      Ask::Goal { chat, does } => match does {
+        OfGoal::GoOn(ref with) => {
+          let by = begun(&settings.now(), with)?;
+          let go_on = async |room: &Room, _: &CancellationToken| Ok(room.chat().change_goal(does, Some(by)).await?);
+          self.rooms.begin(chat, go_on).await?;
+        }
+        OfGoal::CheckWith(Check::Command(run)) => {
+          let command = run.command.trim().to_owned();
+          if command.is_empty() {
+            return Err(refused(told!("goal.no_command")));
+          }
+          let check = OfGoal::CheckWith(Check::Command(Run { command, ..run }));
+          chats.chat(chat).await?.change_goal(check, None).await?;
+        }
+        does => chats.chat(chat).await?.change_goal(does, None).await?,
+      },
+      Ask::CommandsThatRan(chat) => {
+        let listed = chats.listed(chat).await?;
+        let folder = Path::new(kit::folder_of(&listed));
+        let ran = chats.chat(chat).await?.commands_that_ran(folder).await?;
+        return Ok(Reply::CommandsThatRan(ran));
       }
       Ask::StopTask { chat, task } => {
         if let Some(room) = self.rooms.there(chat) {
@@ -581,6 +610,17 @@ impl Work {
         };
         let printed = while_there(window, async { Ok(tasks.output(task, from).await) });
         return printed.await.map(Reply::Output);
+      }
+      Ask::ReplyPicture {
+        chat,
+        entry,
+        helper,
+        address,
+        show,
+      } => {
+        let by = reply_picture::Writer { chat, entry, helper };
+        let picture = self.reply_picture(by, address, show).await;
+        return Ok(Reply::ReplyPicture(picture));
       }
       Ask::Picture { chat, name } => {
         let picture = chats.chat(chat).await?.picture(&name).await?;
@@ -652,7 +692,10 @@ impl Work {
       Ask::PageSays { call, answer } => self.parts.pages.says(window, call, answer),
       Ask::PageWaits { call, for_person } => self.parts.pages.waits(window, call, for_person),
 
-      Ask::StopAll => self.stop_everything(window).await,
+      Ask::StopAll => {
+        self.pictures.stop(None);
+        self.stop_everything(window).await;
+      }
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
     }
     Ok(Reply::Done)
@@ -802,7 +845,7 @@ impl Service for Work {
   }
 
   fn is_large(ask: &Ask) -> bool {
-    // Not a piece of what a command prints: that can take long to come.
+    // Neither a piece of what a command prints nor a picture from the web: these can take long to come.
     matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
   }
 
@@ -833,6 +876,10 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
       | Ask::GoOnHelper { .. }
       | Ask::Plan { .. }
       | Ask::ChangePlanned { .. }
+      | Ask::Goal {
+        does: OfGoal::GoOn(_),
+        ..
+      }
   )
 }
 
@@ -870,6 +917,10 @@ fn says_something(message: &Message) -> Result<(), Refusal> {
   Err(refused(match (command, command.words(&message.text)) {
     (_, None) => told!("command.not_at_the_beginning", name = command.name()),
     (Command::Plan, Some(words)) if is_empty(words) => told!("command.plan_without_words"),
+    (Command::Goal, Some(words)) if is_empty(words) => told!("goal.without_words"),
+    (Command::Goal, Some(words)) if words.chars().count() > goal::LONGEST => {
+      told!("goal.too_long", most = goal::LONGEST)
+    }
     (Command::Compact, _) if !message.images.is_empty() => told!("compact.with_pictures"),
     _ => return Ok(()),
   }))

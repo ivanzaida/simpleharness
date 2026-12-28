@@ -12,7 +12,7 @@ use simpleharness_link::scripts::{
   Allows, FaultKind, ForWindow, InFolder, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptFolder, ScriptNews, Want,
 };
 use simpleharness_link::serve::Service;
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, NewSecret, Typed};
 use simpleharness_link::turn::Image;
 
 use super::near::{Near, near, near_in, until};
@@ -576,4 +576,71 @@ fn runner_writes_no_command_through_a_link() {
     );
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
   });
+}
+
+#[test]
+fn runner_waits_with_a_command_for_a_secret_that_is_not_there() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let runs = match cfg!(windows) {
+      true => "project.run('cmd', ['/c', 'echo %GITHUB_TOKEN%'], { secrets: ['GITHUB_TOKEN'] })",
+      false => "project.run('sh', ['-c', 'echo $GITHUB_TOKEN'], { secrets: ['GITHUB_TOKEN'] })",
+    };
+    let text = format!(
+      "import {{ project, show }} from 'app';
+      export const manifest = {{ api: 1, uses: {{
+        secrets: {{ GITHUB_TOKEN: 'publishes releases' }}, project: {{ run: ['cmd', 'sh'] }} }} }};
+      export default async () => show((await {runs}).output.trim());"
+    );
+    write(&super::project(&near.folder), "release", &text);
+    let set = (chat, account, project.clone());
+    starts(&one, &set, "/release").await;
+    answers(&mut one, chat, Answer::ToRun(Allows::UntilItChanges)).await;
+    let (_, wants) = answers(&mut one, chat, Answer::Dropped).await;
+    let Question::OfScript(ScriptAsks::Secret(secret)) = wants else {
+      panic!("{wants:?}")
+    };
+    assert_eq!(
+      (&*secret.name, &*secret.purpose),
+      ("GITHUB_TOKEN", "publishes releases")
+    );
+    until_ended(&mut one, chat, 1).await;
+    let [ScriptEnded::Failed(fault)] = &ends(&one, chat)[..] else {
+      panic!("{:?}", ends(&one, chat))
+    };
+    assert_eq!(fault.kind, FaultKind::Denied);
+
+    starts(&one, &set, "/release").await;
+    let (question, ..) = asked(&mut one, chat).await;
+    let reply = Answer::OfScript(ScriptAnswer::Confirmed(true));
+    is_a_sentence(&one.refused(Ask::Answer { chat, question, reply }).await);
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    let add = |name: &str| {
+      Ask::Change(Change::AddSecret(NewSecret {
+        name: name.into(),
+        value: Typed::new("made-up/Value.4711"),
+        purpose: String::new(),
+        project: Some(project.clone()),
+      }))
+    };
+    other.ask(add("OTHER")).await.unwrap();
+    assert!(open_question(&one, chat).is_some());
+    other.ask(add("GITHUB_TOKEN")).await.unwrap();
+    for screen in [&mut one, &mut other] {
+      until_ended(screen, chat, 2).await;
+      assert_eq!(ends(screen, chat).last(), Some(&ScriptEnded::Done));
+      assert_eq!(shown(screen, chat), ["[hidden]"]);
+      let told = format!("{:?}", screen.open[&chat].entries);
+      assert!(!told.contains("made-up"), "{told}");
+    }
+  });
+  assert!(desk.prompts().is_empty());
 }

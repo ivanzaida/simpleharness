@@ -9,8 +9,9 @@ use simpleharness_ui::signals::until;
 use super::just_put::comes_back;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::chat::attached::{Attaching, Read};
+use crate::chat::goal::changes;
 use crate::chat::refused::forget_all_refused;
-use crate::chat::slash::{cannot_go, is_unsure};
+use crate::chat::slash::{asks_for_the_goal, cannot_go, is_unsure};
 use crate::desk::Desk;
 use crate::known::{Draft, OpenChat};
 use crate::story::Key;
@@ -46,6 +47,9 @@ pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>, steer: bool) {
   let queue = Queue::of(chat);
   if !matches!(queue.with_untracked(Queue::message), Message::Written | Message::Taken) {
     return;
+  }
+  if asks_for_the_goal(chat) {
+    return changes(desk, chat);
   }
   chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
   // What is left out after this has been read by nobody when the message goes, so it stands there until the next one.

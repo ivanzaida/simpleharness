@@ -5,6 +5,7 @@ mod changes;
 mod copy;
 mod empty_pc;
 mod ends;
+mod goal;
 #[cfg(windows)]
 mod hands;
 mod helpers;

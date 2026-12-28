@@ -79,6 +79,10 @@ impl Printer {
       What::Compacts { by, .. } => self.line("", &format!("({} sums up the chat for itself)", by.agent)),
       What::Compacted(Compacted::Done { summary }) => self.line("", &format!("(summed up: {})", short(summary))),
       What::Compacted(_) => self.line("", "(not summed up)"),
+      What::Checked(checked) => {
+        let holds = if checked.holds { "holds" } else { "does not hold yet" };
+        self.line("", &format!("(the goal {holds}: {})", short(&checked.said)));
+      }
       What::Runs { text, .. } => self.line("", &format!("\n> {}", short(text))),
       What::OfScript { what, .. } => match what {
         ScriptNews::Step(step) => self.step(HELPER, step, entry.at),

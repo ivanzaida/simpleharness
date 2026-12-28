@@ -15,7 +15,7 @@ use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
@@ -30,6 +30,7 @@ use crate::instructions::{self, About, Worktree as InWorktree};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
 use crate::scripts::trust::Trust;
+use crate::secrets::Secrets;
 use crate::settings::{Change, Settings, SettingsError};
 use crate::skills;
 use crate::skills::roles::{self, RoleFile, Roles};
@@ -39,7 +40,7 @@ use crate::tools::ask_user::AskUser;
 use crate::tools::browser::{Pane, UseBrowser};
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
-use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
+use crate::tools::commands::{ListTasks, RunCheck, RunCommand, SendToTask, StopTask, TaskOutput};
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
@@ -50,7 +51,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
-use crate::tools::{Desk, EditFile, ReadFile, Setup};
+use crate::tools::{Desk, Door, EditFile, ReadFile, Setup};
 use crate::work::pages::Pages;
 use crate::worktrees::git::GitError;
 use crate::worktrees::table::Row;
@@ -66,6 +67,7 @@ fn tools(
   questions: Questions,
   tasks: &Tasks,
   shells: Shells,
+  secrets: &Secrets,
   browser: &Arc<UseBrowser>,
   skill: &Arc<Skill>,
 ) -> Vec<Arc<dyn Tool>> {
@@ -76,7 +78,7 @@ fn tools(
     Arc::new(EditFile),
     Arc::new(WriteFile),
     Arc::new(ApplyPatch),
-    Arc::new(RunCommand::new(tasks.clone(), shells)),
+    Arc::new(RunCommand::new(tasks.clone(), shells, secrets.clone())),
     Arc::new(TaskOutput(tasks.clone())),
     Arc::new(SendToTask(tasks.clone())),
     Arc::new(ListTasks(tasks.clone())),
@@ -101,6 +103,7 @@ pub struct Kit {
   worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
+  pub secrets: Secrets,
   shells: Shells,
   questions: Questions,
   pub browser: Arc<UseBrowser>,
@@ -143,13 +146,22 @@ impl Kit {
       if let Some(made) = made {
         desk.works_in_worktree(made.top.into(), made.mark);
       }
-      let tasks = Tasks::keeping_in(&parts.outputs);
+      let tasks = Tasks::hiding(&parts.outputs, desk.hidden().clone());
+      let secrets = Secrets::new(parts.settings.clone(), &chat.project, desk.hidden().clone());
       let shells = Shells::find();
       let skill = Arc::new(Skill::new(skills::Found::default()));
       let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
       let more_tools: Vec<_> = parts.more_tools.iter().map(|new| new()).collect();
-      let mut tools = tools(&parts, questions.clone(), &tasks, shells.clone(), &browser, &skill);
+      let mut tools = tools(
+        &parts,
+        questions.clone(),
+        &tasks,
+        shells.clone(),
+        &secrets,
+        &browser,
+        &skill,
+      );
       tools.extend(more_tools.iter().cloned());
       Ok(Arc::new(Self {
         chat: chat.id,
@@ -158,6 +170,7 @@ impl Kit {
         worktree,
         desk,
         tasks,
+        secrets,
         shells,
         questions,
         browser,
@@ -176,8 +189,17 @@ impl Kit {
     self.parts.settings.sent(&self.project, by);
   }
 
+  pub fn check(&self) -> Door {
+    let check: Arc<dyn Tool> = Arc::new(RunCheck::new(self.tasks.clone(), self.shells.clone()));
+    Door::new(self.desk.clone(), vec![Arc::new(vec![check])])
+  }
+
   pub fn settings(&self) -> Arc<Settings> {
     self.parts.settings.now()
+  }
+
+  pub fn follow_settings(&self) -> watch::Receiver<Arc<Settings>> {
+    self.parts.settings.follow()
   }
 
   pub fn limit_of(&self, by: &Begun) -> Option<Limit> {
@@ -497,7 +519,15 @@ impl Kit {
     });
     let (desk, skill) = made.await?;
     let (questions, shells) = (self.questions.clone(), self.shells.clone());
-    let mut tools = tools(&self.parts, questions, &self.tasks, shells, &self.browser, &skill);
+    let mut tools = tools(
+      &self.parts,
+      questions,
+      &self.tasks,
+      shells,
+      &self.secrets,
+      &self.browser,
+      &skill,
+    );
     tools.extend(self.more_tools.iter().cloned());
     Ok(Workplace {
       desk,

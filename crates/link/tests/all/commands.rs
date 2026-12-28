@@ -14,11 +14,12 @@ fn release() -> Command {
   }
 }
 
-fn all() -> [(Command, &'static str); 4] {
+fn all() -> [(Command, &'static str); 5] {
   [
     (Command::Plan, "/plan Skip blank lines"),
     (Command::Review, "/review"),
     (Command::Compact, "/compact keep the numbers"),
+    (Command::Goal, "/goal All tests pass"),
     (release(), "/Release Notes only a patch"),
   ]
 }

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use simpleharness_link::approval::Mode;
 
-use super::{Account, General, Project, Settings};
+use super::{Account, General, KeptSecret, Project, Settings};
 use crate::accounts::is_id;
 use crate::mcp::Server;
 
@@ -16,6 +16,7 @@ const GENERAL: &str = "general";
 const ACCOUNT: &str = "account";
 const SERVER: &str = "server";
 const PROJECT: &str = "project";
+const SECRET: &str = "secret";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rows(BTreeMap<(String, String), Row>);
@@ -83,6 +84,7 @@ impl Rows {
       }),
       servers: self.read(SERVER, |server: &Server, name| server.name == name),
       projects: projects.collect(),
+      secrets: self.read(SECRET, |secret: &KeptSecret, id| secret.id == id),
     }
   }
 
@@ -98,6 +100,7 @@ impl Rows {
     rows.change(ACCOUNT, &old.accounts, &new.accounts, |account| &account.id);
     rows.change(SERVER, &old.servers, &new.servers, |server| &server.name);
     rows.change(PROJECT, &old.projects, &new.projects, |project| &project.folder);
+    rows.change(SECRET, &old.secrets, &new.secrets, |secret| &secret.id);
     rows
   }
 

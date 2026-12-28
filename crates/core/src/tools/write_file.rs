@@ -99,5 +99,6 @@ pub(super) fn written(call: &Call, place: Place, content: String) -> Result<File
     before,
     after: Some(after),
     moved_from: None,
+    has_secret: false,
   })
 }

@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use simpleharness_link::chat::{ChatId, Message, Waiting};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::OfGoal;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, With};
 use simpleharness_ui::signals::set;
 
@@ -157,6 +158,10 @@ pub fn send_now(chat: &OpenChat, waiting: u64) {
 
 pub fn tell_now(chat: &OpenChat, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
   goes_on(chat, move |chat| Ask::TellNow { chat, untold, with }, then);
+}
+
+pub fn change_goal(chat: &OpenChat, does: OfGoal) {
+  goes_on(chat, |chat| Ask::Goal { chat, does }, || {});
 }
 
 pub fn compact(chat: &OpenChat, keep: &str, with: With) {

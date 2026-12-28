@@ -1,7 +1,9 @@
 pub(crate) mod block;
 pub(crate) mod leads;
 mod meant;
+mod pictures;
 mod pieces;
+pub use pictures::{LoadPicture, ReplyPictures};
 mod unfinished;
 mod written;
 
@@ -21,11 +23,19 @@ use self::block::KnownColours;
 pub use self::leads::Pressed;
 use self::leads::{leads_to, shown};
 use self::pieces::Pieces;
-use self::written::Written;
+use self::written::{Illustration, Section, Written, plain_end};
 use crate::i18n::Words;
 use crate::keys::Keys;
 use crate::presses::Control;
 use crate::theme::{Shade, Space, text};
+
+enum Part {
+  Text {
+    document: Box<MarkdownProps>,
+    plain_end: String,
+  },
+  Pictures(Vec<Illustration>),
+}
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -78,7 +88,7 @@ struct Names {
 struct ReplyText {
   app: App,
   keys: Keys,
-  pieces: Mutex<Pieces<MarkdownProps>>,
+  pieces: Mutex<Pieces<Vec<Part>>>,
   names_in_pieces: Mutex<Names>,
   /// What the links ask, for they are not made again with a new one.
   on_press: Arc<Mutex<OnPress>>,
@@ -117,18 +127,62 @@ impl Component for ReplyText {
     if mem::replace(&mut *lock(&self.names_in_pieces), names.clone()) != names {
       *pieces = Pieces::default();
     }
-    pieces.follow(&text, grows, &names.unnamed_picture, |written| {
-      self.document(&id, written, &names).state(text::SMALL, is_small)
+    let pictures = ctx.use_context::<ReplyPictures>().is_some();
+    pieces.follow(&text, grows, &names.unnamed_picture, |written, source, defined| {
+      let document = |part: &Written| Part::Text {
+        document: Box::new(self.document(&id, part, &names).state(text::SMALL, is_small)),
+        plain_end: plain_end(&part.source),
+      };
+      if pictures && source.contains("![") {
+        let parts = written::illustrated(source, defined, written.codes_before, &names.unnamed_picture);
+        if !parts.is_empty() {
+          return parts
+            .into_iter()
+            .map(|part| match part {
+              Section::Text(text) => document(&text),
+              Section::Pictures(pictures) => Part::Pictures(pictures),
+            })
+            .collect();
+        }
+      }
+      vec![document(written)]
     });
-    // A piece stays where it is, so that its number is its name.
-    let documents = pieces
-      .iter()
-      .map(|(number, document)| Element::component_keyed::<Markdown>(number.to_string(), document.clone()));
+    let mut documents = Vec::new();
+    let mut next = 0;
+    let mut group = Vec::new();
+    let mut above = "";
+    for (number, parts) in pieces.iter() {
+      for (at, part) in parts.iter().enumerate() {
+        match part {
+          Part::Text { document, plain_end } => {
+            above = plain_end;
+            if !group.is_empty() {
+              documents.push(pictures::row(mem::take(&mut group)));
+            }
+            documents.push(Element::component_keyed::<Markdown>(
+              format!("{number}-{at}"),
+              document.as_ref().clone(),
+            ))
+          }
+          Part::Pictures(pictures) => {
+            for picture in pictures {
+              next += 1;
+              let is_named_above = group.is_empty() && plain_end(&picture.name) == above;
+              let id = format!("{id}-picture-{next}");
+              group.push((id, picture.clone(), is_named_above));
+            }
+          }
+        }
+      }
+    }
+    if !group.is_empty() {
+      documents.push(pictures::row(group));
+    }
     Column::new()
       .id(id.clone())
       .width(Dimension::Pct(100.0))
       .spacing(if is_small { Space::Xs } else { text::APART })
-      .with_children(documents.collect::<Vec<_>>())
+      .with_children(documents)
   }
 }
 

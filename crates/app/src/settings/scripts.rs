@@ -215,6 +215,10 @@ fn summary(words: &Words, wants: &[Want]) -> String {
     .iter()
     .map(|want| match want {
       Want::Run(program) => words.t_args("scripts.runs", [("program", written_out(&program.command))]),
+      Want::Secrets(secrets) => {
+        let names: Vec<_> = secrets.iter().map(|secret| &*secret.name).collect();
+        words.t_args("scripts.secrets", [("names", names.join(", "))])
+      }
       Want::Change(files) => words.t(if files.every { "scripts.every" } else { "scripts.write" }),
       Want::Read(files) => words.t(if files.every {
         "scripts.all_files"

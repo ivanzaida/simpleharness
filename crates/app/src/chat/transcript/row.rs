@@ -49,6 +49,8 @@ const BESIDE: f32 = 46.0;
 const ROW: f32 = 20.0;
 const ACROSS: usize = 90;
 const PICTURES: f32 = 120.0;
+const REPLY_PICTURE: f32 = 166.0 + Space::Sm.px();
+const REPLY_PICTURES_IN_A_ROW: usize = 3;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -102,7 +104,9 @@ pub fn about(says: &Says) -> f32 {
     Says::FromScript { text, .. } => ROW + rows(text),
     Says::Script(_) => ROW,
     Says::Task(text) => rows(text) + 2.0 * Space::Md.px(),
-    Says::Text(text) => rows(text),
+    Says::Text(text) => {
+      rows(text) + text.matches("![").count().div_ceil(REPLY_PICTURES_IN_A_ROW) as f32 * REPLY_PICTURE
+    }
     Says::Answers(card) => {
       let pairs = card
         .answers
@@ -173,6 +177,17 @@ impl Component for LineRow {
       ..
     } = ctx.props::<RowProps>().clone();
     let key = item.key();
+    if let Some(Key::Entry(entry)) = key {
+      let desk = Desk::of(ctx);
+      let link = ctx.props::<RowProps>().on_press.clone();
+      ctx.provide(crate::chat::picture::replies(
+        desk,
+        of.chat.clone(),
+        of.helper,
+        entry,
+        link,
+      ));
+    }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
       Item::Under(_) | Item::Unread(..) | Item::Bottom(_) => 0,

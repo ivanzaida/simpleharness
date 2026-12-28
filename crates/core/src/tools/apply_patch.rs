@@ -180,6 +180,7 @@ fn change(
     before: Some(before),
     after: None,
     moved_from: None,
+    has_secret: false,
   };
   match section.what {
     What::Add { content } => {
@@ -228,6 +229,7 @@ fn change(
           before: Some(before),
           after: Some(after),
           moved_from: None,
+          has_secret: false,
         });
         return Ok(format!("Changed `{shown}` {}.", done.unwrap_or_default()));
       };
@@ -235,6 +237,7 @@ fn change(
       let moved = FileChange {
         before: Text::open_if_there(call, &to)?,
         after: Some(after),
+        has_secret: false,
         moved_from: Some(place.full.clone()),
         place: to,
       };

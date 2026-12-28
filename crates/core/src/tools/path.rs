@@ -164,7 +164,17 @@ impl Workspace {
   }
 
   pub(crate) fn look_up(&self, path: &str) -> Result<Place, NoPlace> {
-    let full = self.followed(spelled(path, &self.root)?)?;
+    self.resolve(path, false)
+  }
+
+  /// `None` without a look at what a path or a link on its way leads to outside of the workspace.
+  pub(crate) fn picture(&self, path: &str) -> Option<Place> {
+    let place = self.resolve(path, true).ok()?;
+    (!place.outside && !holds_keys(&place.full)).then_some(place)
+  }
+
+  fn resolve(&self, path: &str, only_inside: bool) -> Result<Place, NoPlace> {
+    let full = self.followed(spelled(path, &self.root)?, only_inside)?;
     let outside = !self.holds(&full);
     let shown = match full.strip_prefix(&self.root) {
       Ok(inside) if !outside => {
@@ -275,9 +285,15 @@ impl Workspace {
   }
 
   /// Only what is there decides where a path ends once every link is followed: the rest of it cannot lead elsewhere.
-  fn followed(&self, path: PathBuf) -> Result<PathBuf, NoPlace> {
+  fn followed(&self, path: PathBuf, only_inside: bool) -> Result<PathBuf, NoPlace> {
     let mut path = path;
     'links: for _ in 0..=MOST_LINKS {
+      if only_inside {
+        path = self.as_our_folders_are_spelled(&path).ok_or(NoPlace::ABadLink)?;
+        if !self.holds(&path) || holds_keys(&path) {
+          return Err(NoPlace::ABadLink);
+        }
+      }
       path = self.may_be_looked_at(path)?;
       // Our own folders go through no link.
       let mut there = self.around(&path).unwrap_or_else(|| top(&path));
@@ -315,11 +331,14 @@ impl Workspace {
     if !is_on_the_network(&path) {
       return Ok(path);
     }
+    self.as_our_folders_are_spelled(&path).ok_or(NoPlace::OnTheNetwork)
+  }
+
+  fn as_our_folders_are_spelled(&self, path: &Path) -> Option<PathBuf> {
     let folders = self.folders();
-    let ours = folders
+    folders
       .iter()
-      .find_map(|folder| Some(folder.join(below(&path, folder)?)));
-    ours.ok_or(NoPlace::OnTheNetwork)
+      .find_map(|folder| Some(folder.join(below(path, folder)?)))
   }
 }
 
@@ -452,6 +471,22 @@ fn top(path: &Path) -> PathBuf {
   path.ancestors().last().unwrap_or(path).into()
 }
 
+/// `None` for `base` itself, which has to be absolute. No disk is asked.
+pub(crate) fn seen_from(base: &Path, path: &str) -> Option<String> {
+  let spell = |path: &str| spelled(path, base);
+  let Ok(base) = spell(&base.to_string_lossy()) else {
+    return Some(path.into());
+  };
+  let Ok(full) = spelled(path, &base) else {
+    return Some(path.into());
+  };
+  let Some(inside) = below(&full, &base) else {
+    return Some(plain(&full));
+  };
+  let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+  (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 /// Whatever the case of the letters. The disk may tell them apart, but it is not asked here.
 fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
   let lower = |part: Component| part.as_os_str().to_string_lossy().to_lowercase();
@@ -467,6 +502,32 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn path_is_told_from_the_folder_that_it_is_in() {
+    let base = if cfg!(windows) {
+      r"C:\Projects\app"
+    } else {
+      "/projects/app"
+    };
+    let beside = if cfg!(windows) {
+      r"C:\Projects\other"
+    } else {
+      "/projects/other"
+    };
+    let whole = format!("{base}/packages/a");
+    for (path, seen) in [
+      (".", None),
+      ("packages/..", None),
+      (base, None),
+      ("./packages/a/", Some("packages/a")),
+      (&whole, Some("packages/a")),
+      ("../other", Some(beside)),
+      (beside, Some(beside)),
+    ] {
+      assert_eq!(seen_from(Path::new(base), path).as_deref(), seen, "{path}");
+    }
+  }
 
   #[test]
   fn path_that_is_long_is_repeated_with_both_ends() {

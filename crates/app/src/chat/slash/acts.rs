@@ -16,13 +16,13 @@ use crate::known::{Attached, Editing, OpenChat};
 use crate::place::{Page, Pane, Place};
 
 pub fn acts(desk: &Desk, chat: &OpenChat, ours: Ours) {
-  if ours == Ours::Plan || ours == Ours::Review {
+  if matches!(ours, Ours::Plan | Ours::Goal | Ours::Review) {
     return;
   }
   // The second Enter of a double press was meant for this as well, and not for what stands in the box after it.
   is_put(&desk.clock, chat);
   match ours {
-    Ours::Plan | Ours::Review | Ours::Init => {}
+    Ours::Plan | Ours::Goal | Ours::Review | Ours::Init => {}
     Ours::New => goes_into_a_new_chat(desk, chat),
     // The runner says the same of one that was written.
     Ours::Compact if edits_an_earlier_one(chat) => {

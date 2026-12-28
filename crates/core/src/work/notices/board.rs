@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::mem;
 
 use simpleharness_link::chat::{ChatId, Compacted, Now, Question, What};
+use simpleharness_link::goal::{By, Goal, State, Why};
 use simpleharness_link::question::Who;
 use simpleharness_link::scripts::{Script, ScriptNews};
 use simpleharness_link::settings::Notify;
@@ -36,6 +37,14 @@ pub enum Subject {
     account: String,
     why: Failure,
   },
+  GoalReached {
+    condition: String,
+    judge: Option<String>,
+  },
+  GoalStandsStill {
+    condition: String,
+    why: Why,
+  },
   OfScript {
     script: Script,
     title: String,
@@ -46,8 +55,10 @@ pub enum Subject {
 impl Subject {
   fn about(&self) -> About {
     match self {
-      Self::Done { .. } | Self::OfScript { .. } => About::Done,
-      Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } => About::Needs,
+      Self::Done { .. } | Self::GoalReached { .. } | Self::OfScript { .. } => About::Done,
+      Self::Asks { .. } | Self::Stopped { .. } | Self::NotSummedUp { .. } | Self::GoalStandsStill { .. } => {
+        About::Needs
+      }
     }
   }
 }
@@ -75,6 +86,7 @@ struct Own {
   over: Option<Subject>,
   shown: Shown,
   scripts: HashMap<u64, Script>,
+  works_for_goal: bool,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -101,6 +113,25 @@ impl About {
       Notify::OnlyNeeds => self == Self::Needs,
       Notify::Never => false,
     }
+  }
+}
+
+/// `None` if nobody has to hear of it: the person has done it themselves, or the runner ends.
+fn of_goal(goal: Goal) -> Option<Subject> {
+  let Goal {
+    condition, state, last, ..
+  } = goal;
+  match state {
+    State::Reached => Some(Subject::GoalReached {
+      condition,
+      judge: last.and_then(|last| match last.by {
+        By::Model { name, .. } => Some(name),
+        By::Command { .. } => None,
+      }),
+    }),
+    State::StandsStill(Why::Interrupted) => None,
+    State::StandsStill(why) => Some(Subject::GoalStandsStill { condition, why }),
+    State::AtWork | State::WaitsForOthers | State::Checking | State::Paused => None,
   }
 }
 
@@ -144,10 +175,20 @@ impl Own {
         };
       }
       Happened::Now(Now::Idle) => {
-        let over = self.over.take()?;
+        // It only waits for what runs beside it, and goes on by itself.
+        let over = self
+          .over
+          .take()
+          .filter(|over| !self.works_for_goal || over.about() == About::Needs)?;
         return is_told(over.about()).then(|| self.shows(chat, Shown::End, over));
       }
       Happened::Now(Now::Working | Now::Waiting) | Happened::Deleted => return None,
+      Happened::Goal(goal) => {
+        self.works_for_goal = goal.as_ref().is_some_and(|goal| goal.state.is_at_work());
+        let over = of_goal(*goal?)?;
+        self.over = None;
+        return is_told(over.about()).then(|| self.shows(chat, Shown::End, over));
+      }
       Happened::Entry(entry) => entry,
     };
     match &entry.what {

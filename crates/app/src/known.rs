@@ -27,6 +27,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
@@ -480,6 +481,14 @@ impl Known {
   }
 }
 
+fn as_begun(by: &Begun) -> With {
+  With {
+    account: by.account.clone(),
+    model: by.model.clone(),
+    effort: by.effort.clone(),
+  }
+}
+
 fn begins_with(account: &Account) -> With {
   With {
     account: account.id.clone(),
@@ -618,6 +627,7 @@ pub struct OpenParts {
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
   pub takes_messages: Signal<bool>,
+  pub goal: Signal<Option<Arc<Goal>>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
@@ -895,6 +905,7 @@ impl OpenChat {
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
       takes_messages: Signal::new(false),
+      goal: Signal::new(None),
       waiting: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
@@ -1005,29 +1016,31 @@ impl OpenChat {
   }
 
   fn goes_on_with(&self) -> Option<With> {
-    let sent = |by: &Begun| With {
-      account: by.account.clone(),
-      model: by.model.clone(),
-      effort: by.effort.clone(),
-    };
     let first = || {
       self.waiting.with(|waiting| {
         let mut rows = waiting.iter();
         let row = rows.find(|row| row.was_for.is_none() && row.script.is_none())?;
-        Some(sent(&row.by))
+        Some(as_begun(&row.by))
       })
     };
-    self.answers.get().as_deref().map(sent).or_else(first)
+    self.answers.get().as_deref().map(as_begun).or_else(first)
   }
 
   /// A message steers only a turn that began with the very same. So where that turn has named no model, this names none either,
-  /// though `goes_with` shows the agent's default by its name.
+  /// though `goes_with` shows the agent's default by its name. A choice without a model means the one that is set for the account.
   pub fn sends_with(&self) -> Option<With> {
     let known = Known(self.known.upgrade()?);
-    let with = known.with_default(self.goes_with()?);
-    let last = self.goes_on_with();
-    let is_same = |last: &With| known.with_default(last.clone()) == with;
-    Some(last.filter(is_same).unwrap_or(with))
+    let settings = known.0.settings.get();
+    let with = self.goes_with()?;
+    let begins = settings.beginning(&self.project.get().unwrap_or_default());
+    // Whoever was sent to last without a model had the agent's default, whatever has been set for the account since.
+    let had_the_default = self.chosen.get().as_ref() != Some(&with) && begins.last == Some(&with);
+    let whole = known.with_default(match had_the_default {
+      true => with.clone(),
+      false => as_begun(&with.begun(&settings)?),
+    });
+    let is_same = |last: &With| *last == with || known.with_default(last.clone()) == whole;
+    Some(self.goes_on_with().filter(is_same).unwrap_or(whole))
   }
 
   pub fn goes_with(&self) -> Option<With> {
@@ -1154,6 +1167,10 @@ impl OpenChat {
 
   pub fn try_again(&self) {
     chats::try_again(self);
+  }
+
+  pub fn change_goal(&self, does: OfGoal) {
+    chats::change_goal(self, does);
   }
 
   pub fn compact(&self, keep: &str, with: With) {

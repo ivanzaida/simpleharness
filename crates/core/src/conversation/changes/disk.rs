@@ -316,6 +316,7 @@ mod tests {
           before: None,
           after: Some(Text::new("abc".into())),
           moved_from: None,
+          has_secret: false,
         }
       })
       .collect();
@@ -454,12 +455,14 @@ mod tests {
         before: None,
         after: text(content),
         moved_from: Some(place(from).full),
+        has_secret: false,
       };
       let old = FileChange {
         place: place(from),
         before: text(content),
         after: None,
         moved_from: None,
+        has_secret: false,
       };
       vec![new, old]
     };

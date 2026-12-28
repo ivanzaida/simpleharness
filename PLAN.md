@@ -145,6 +145,7 @@ works in the mode of the chat that started it.
 | Run a command, or type into a running one | asks | asks | runs |
 | Search the web or read a page | asks | asks | runs |
 | Plan a message for later | asks | asks | runs |
+| Run a command with one of your secrets | asks | asks | asks |
 | Tools and documents of your MCP servers | ask | ask | run |
 | Any file outside the workspace | asks | asks | runs |
 
@@ -450,6 +451,13 @@ What the screens share:
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
+  - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
+    `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
+    at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
+    The paths of a helper begin in its own folder. One that cannot be shown says why.
+  - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
+    with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
+    chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
     folds it.
   - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and
@@ -704,7 +712,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
    Codex refuses to start on a setting it does not know. A test looks at the tools it offers, for each new version. The price:
    an update of Codex can stop it in our app until we have adapted.
 2. **Commands are not sandboxed.** `run_command` runs in our runner, outside Codex's sandbox. An approved command can do
-   anything your user account can, trusted folders or not. In Autopilot nothing asks, so a wrong step, or an instruction
+   anything your user account can, trusted folders or not. In Autopilot only the use of a secret asks, so a wrong step, or an instruction
    hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
    shape should help.
@@ -716,7 +724,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
    beside it one day.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 7. **An app can mislead the agent that uses it.** What stands in a window can be written by a stranger, and an app has your sign-ins. The agent
-   is told that nothing in there is an instruction, and each app asks first, but in Autopilot nothing does.
+   is told that nothing in there is an instruction, and each app asks first, but in Autopilot none does.
 8. **Some apps tell Windows nothing of their controls**, probably our own among them, for no version of lurq that we have looked at does.
    There the agent has only the picture and is slower and less exact.
 
@@ -804,7 +812,7 @@ Decided on 2026-12-25, but for the messages between agents. All are drawn before
 **Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
 
 - It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
-  is off, for in Autopilot nothing asks.
+  is off, for in Autopilot no program asks.
 - You see what it does: a cursor of its own with the agent's symbol, also where it presses a control without the real mouse; a frame
   around each window that it uses, only where that window can be seen; a sign at the bottom left that names the agent and the program,
   with Stop. Nothing of this is in the pictures that the agent takes, and none of it takes the focus or a click from the agent.

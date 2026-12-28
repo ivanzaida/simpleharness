@@ -35,7 +35,7 @@ const MODES: [(&str, &str, &str); 3] = [
   (
     "chevrons-right",
     "Autopilot",
-    "Never asks, not even outside the workspace. Commands aren’t sandboxed.",
+    "Asks only before it uses a secret, even outside the workspace. Commands aren’t sandboxed.",
   ),
 ];
 

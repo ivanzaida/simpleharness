@@ -94,6 +94,10 @@ impl Edit {
       Change::RemoveProject(project) => {
         self.project(&project)?;
         self.settings.projects.retain(|other| other.folder != project);
+        self
+          .settings
+          .secrets
+          .retain(|secret| secret.project.as_ref() != Some(&project));
       }
       Change::Trust { project, folder } => {
         let project = self.project(&project)?;
@@ -114,6 +118,10 @@ impl Edit {
       }
       Change::ProjectMode { project, mode } => self.project(&project)?.mode = mode,
       Change::ProjectInWorktree { project, on } => self.project(&project)?.in_worktree = on,
+
+      Change::AddSecret(new) => return self.add_secret(new).map(Some),
+      Change::ReplaceSecret { secret, value } => self.replace_secret(&secret, &value)?,
+      Change::RemoveSecret(secret) => self.remove_secret(&secret)?,
     }
     Ok(None)
   }
@@ -141,7 +149,7 @@ impl Edit {
     at.map_or_else(|| refused(told!("server.gone", name)), Ok)
   }
 
-  fn project(&mut self, folder: &str) -> Result<&mut Project, SettingsError> {
+  pub(super) fn project(&mut self, folder: &str) -> Result<&mut Project, SettingsError> {
     let project = self
       .settings
       .projects

@@ -67,12 +67,13 @@ declare module "app" {
     search(pattern: string, options?: { in?: string }): Promise<{ path: string; line: number; text: string }[]>;
     /**
      * Without a shell: each argument arrives as it is. Without `seconds` it waits until the program is done. In the background it
-     * gives `null` for the code at once.
+     * gives `null` for the code at once. It finds each of `secrets` in the environment variable of that name, and what it prints of
+     * their values is `[hidden]`. Each needs `uses: { secrets: { GITHUB_TOKEN: "what it is for" } }`.
      */
     run(
       program: string,
       args?: readonly string[],
-      options?: { folder?: string; seconds?: number; background?: boolean },
+      options?: { folder?: string; seconds?: number; background?: boolean; secrets?: readonly string[] },
     ): Promise<{ code: number | null; output: string }>;
   };
 

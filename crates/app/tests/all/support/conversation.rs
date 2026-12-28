@@ -8,6 +8,7 @@ use simpleharness_link::chat::{
   What,
 };
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{Check, Goal, Run, State as OfGoal};
 use simpleharness_link::helper::{Stage as HelperStage, Stopper};
 use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
@@ -37,6 +38,8 @@ pub struct Conversation {
   last_letter: u64,
   pub(super) entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
+  pub goal: Option<Goal>,
+  pub commands: Vec<Run>,
   pub(super) plans: Vec<Plan>,
   pub(super) last_plan: u64,
 }
@@ -81,7 +84,7 @@ impl Open {
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
         HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       },
-      What::Woken(_) | What::WokenMeanwhile(_) => {}
+      What::Woken(_) | What::WokenMeanwhile(_) | What::Checked(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
       What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } => {}
     }
@@ -131,6 +134,8 @@ impl Conversation {
       last_letter: 0,
       entered: Vec::new(),
       untold: Vec::new(),
+      goal: None,
+      commands: Vec::new(),
       plans: Vec::new(),
       last_plan: 0,
     }
@@ -653,6 +658,16 @@ impl Conversation {
     if let Some(command @ Command::Compact) = &message.command {
       let keep = command.words(&message.text).unwrap_or_default();
       return self.sums_up(by, keep);
+    }
+    if let Some(command @ Command::Goal) = &message.command {
+      self.goal = Some(Goal {
+        condition: command.words(&message.text).unwrap_or_default().trim().to_owned(),
+        check: Check::default(),
+        state: OfGoal::AtWork,
+        worked: 0,
+        since: Some(self.at),
+        last: None,
+      });
     }
     self.said_as(message);
     self.begins(by);

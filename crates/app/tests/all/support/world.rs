@@ -7,6 +7,7 @@ use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
 use simpleharness_link::commands::{Command, Offered};
+use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
@@ -379,6 +380,19 @@ impl World {
         false => self.chat_mut(*chat)?.stops(now),
       },
       // Whoever wants these two to end has what they want if they are not there.
+      Ask::Goal { chat, does } => {
+        let chat = self.chat_mut(*chat)?;
+        let Some(goal) = &mut chat.goal else {
+          return refused("This chat has no goal any more.");
+        };
+        match does {
+          OfGoal::Pause => goal.state = State::Paused,
+          OfGoal::GoOn(_) => goal.state = State::AtWork,
+          OfGoal::CheckWith(check) => goal.check = check.clone(),
+          OfGoal::End => chat.goal = None,
+        }
+      }
+      Ask::CommandsThatRan(chat) => return Ok(Reply::CommandsThatRan(self.chat_mut(*chat)?.commands.clone())),
       Ask::StopHelper { chat, helper } => {
         if let Ok(chat) = self.chat_mut(*chat) {
           chat.stops_helper(*helper, now);
@@ -389,6 +403,7 @@ impl World {
           chat.stops_task(*task, now);
         }
       }
+      Ask::ReplyPicture { .. } => return Ok(Reply::ReplyPicture(simpleharness_link::messages::ReplyPicture::Missing)),
       Ask::Picture { chat, name } => return Ok(Reply::Picture(self.chat_mut(*chat)?.pictures.get(name).cloned())),
       Ask::RefreshChanges(_) => {}
       Ask::FileChange { chat, path } => {

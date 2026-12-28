@@ -23,6 +23,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 
 pub const TROUBLE: &str = "trouble";
 pub const QUIET: &str = "quiet";
+pub const CODE: &str = "code";
 pub(crate) const CHOICE: &str = "choice";
 pub(crate) const SWITCH: &str = "switch";
 pub(crate) const MORE: &str = "more";

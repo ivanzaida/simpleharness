@@ -55,6 +55,29 @@ fn who_begins_a_new_chat_with_the_last_model_while_it_is_available() {
 }
 
 #[test]
+fn who_is_sent_to_without_a_model_has_the_one_that_is_set_for_the_account() {
+  let stage = Stage::drawn();
+  let desk = stage.desk();
+  let chat = desk.known.shown().get_untracked();
+  let set = goes(CODEX, Some("gpt-6.3-astra"), Some("medium"));
+  chat.chosen.set(Some(goes(CODEX, None, None)));
+  assert_eq!(chat.sends_with(), Some(set.clone()));
+  lists(&stage, &desk, CODEX, &[("small", &[]), ("gpt-6.3-astra", &["medium"])]);
+  assert_eq!(chat.sends_with(), Some(set));
+
+  // Whoever was sent to last without one had the agent's default.
+  chat.chosen.set(None);
+  stage.change(|world| {
+    world.settings.general.start_with_last = true;
+    world.settings.general.last = Some(goes(CODEX, None, None));
+  });
+  stage.until("the last one is known", || {
+    desk.known.settings().get().general.last.is_some()
+  });
+  assert_eq!(chat.sends_with(), Some(goes(CODEX, Some("small"), None)));
+}
+
+#[test]
 fn who_keeps_answering_in_an_open_chat_when_the_last_account_changes() {
   let stage = Stage::drawn();
   let desk = stage.desk();

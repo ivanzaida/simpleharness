@@ -8,7 +8,9 @@ pub use list::OfList;
 pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
 use waiting::hold_again;
-pub use waiting::{compact, hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now};
+pub use waiting::{
+  change_goal, compact, hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

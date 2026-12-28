@@ -12,6 +12,7 @@ use simpleharness_link::told::Told;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::proposed_plan::{Press, ProposedPlan};
 
+use crate::chat::picture::replies;
 use crate::chat::transcript::{OnPress, leads_there};
 use crate::desk::Desk;
 use crate::known::OpenChat;
@@ -71,6 +72,7 @@ impl Component for PlanCard {
       ctx.memo(move || chat.mode() == Mode::Read)
     };
     let on_link = leads_there(desk.clone(), chat.clone(), None);
+    ctx.provide(replies(desk.clone(), chat.clone(), None, asked.number, on_link.clone()));
     let on_press = {
       let (desk, answer) = (desk.clone(), answer.clone());
       Arc::new(move |press| pressed(&desk, &chat, asked.number, &answer, press))
