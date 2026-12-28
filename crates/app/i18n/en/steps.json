@@ -23,6 +23,36 @@
     "did": "Listed the chats",
     "helper": "{{helper}} is listing the chats"
   },
+  "look_at_picture_of_chat": {
+    "wants": "Look at a picture of this chat",
+    "does": "Looking at a picture of this chat",
+    "did": "Looked at a picture of this chat",
+    "helper": "{{helper}} is looking at a picture of its own work"
+  },
+  "read_message_of_chat": {
+    "wants": "Read this chat message {{from}}",
+    "does": "Reading this chat message {{from}}",
+    "did": "Read this chat message {{from}}",
+    "helper": "{{helper}} is reading message {{from}} of its own work"
+  },
+  "read_messages_of_chat": {
+    "wants": "Read this chat messages {{from}} to {{to}}",
+    "does": "Reading this chat messages {{from}} to {{to}}",
+    "did": "Read this chat messages {{from}} to {{to}}",
+    "helper": "{{helper}} is reading messages {{from}} to {{to}} of its own work"
+  },
+  "read_on_in_chat": {
+    "wants": "Read this chat from message {{from}}",
+    "does": "Reading this chat from message {{from}}",
+    "did": "Read this chat from message {{from}}",
+    "helper": "{{helper}} is reading its own work from message {{from}}"
+  },
+  "search_chat": {
+    "wants": "Search this chat “{{words}}”",
+    "does": "Searching this chat “{{words}}”",
+    "did": "Searched this chat “{{words}}”",
+    "helper": "{{helper}} is searching its own work “{{words}}”"
+  },
   "release": {
     "wants": "Release {{files}}",
     "does": "Releasing {{files}}",
@@ -260,6 +290,14 @@
     "tests_passed": {
       "one": "{{count}} passed",
       "other": "{{count}} passed"
+    },
+    "places": {
+      "one": "{{count}} place",
+      "other": "{{count}} places"
+    },
+    "places_or_more": {
+      "one": "{{count}} place or more",
+      "other": "{{count}} places or more"
     },
     "in_worktree": "in a worktree",
     "only_reads": "only reads",

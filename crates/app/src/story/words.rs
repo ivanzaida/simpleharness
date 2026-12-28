@@ -165,6 +165,8 @@ impl Outcome {
       Self::NotNow => words.t("steps.result.not_now"),
       Self::Times(many) => words.t_count("steps.counts.times", *many),
       Self::StepsFailed(many) => words.t_count("steps.result.failed_steps", *many),
+      Self::Places(many) => words.t_count("steps.result.places", *many),
+      Self::PlacesOrMore(many) => words.t_count("steps.result.places_or_more", *many),
       Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
       Self::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
       Self::GoalHolds => words.t("steps.result.goal_holds"),

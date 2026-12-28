@@ -18,6 +18,7 @@ use crate::helpers::models::{agent_name, private};
 use crate::hidden::Hidden;
 use crate::question::Who;
 
+const FROM_THE_CHAT: &str = "[Left out, as it stands in the chat.]";
 pub const KEPT_ANSWER: usize = 2 * 1024;
 
 /// What is in a file that is likely to hold keys gets in here only as a hash. The output of a command can hold keys.
@@ -103,6 +104,15 @@ impl Record {
     if let Some(note) = &note {
       leave_out_texts(&mut arguments);
       text = note;
+    }
+    if about.call.tool == super::chat_history::NAME {
+      if let Some(fields) = arguments.as_object_mut() {
+        fields.retain(|name, _| super::chat_history::ARGUMENTS.contains(&name.as_str()));
+      }
+      leave_out_texts(&mut arguments);
+      if !text.is_empty() {
+        text = FROM_THE_CHAT;
+      }
     }
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
