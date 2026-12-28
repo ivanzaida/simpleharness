@@ -133,7 +133,12 @@ pub enum Event {
   Press(VIRTUAL_KEY),
   Lift(VIRTUAL_KEY),
   Sign(char),
-  Wheel { down: i32, right: i32 },
+  /// Of a sign that Windows has only as two units. An app has to take the first before the second is sent.
+  Half(u16),
+  Wheel {
+    down: i32,
+    right: i32,
+  },
 }
 
 pub struct ThisDesk {

@@ -7,7 +7,7 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
 
-use super::patience::{Free, LONGEST_ANSWER, answers, aside};
+use super::patience::{Free, LONGEST_ANSWER, answers, aside, is_answered_within};
 use super::timing;
 use super::{
   Act, Action, Aim, Allowed, App, Area, Button, Call, Did, Done, Handle, Look, Mark, Point, Target, Trouble, Way,
@@ -40,6 +40,10 @@ const BEAT: Duration = Duration::from_millis(50);
 const SHORT: Duration = Duration::from_millis(10);
 /// The new Notepad mixes up what is typed faster, as others have found.
 const KEY: Duration = Duration::from_millis(5);
+/// An app that takes longer for an answer was behind, so what it said tells nothing yet of the last key.
+const QUICK_ANSWER: Duration = Duration::from_millis(30);
+/// So many tell enough, also if the app is slow each time.
+const MOST_ANSWERS: usize = 4;
 const QUIET: Duration = Duration::from_millis(200);
 /// Once a value was read back, there is nothing left to wait for but that the window has drawn it.
 const QUIET_ONCE_SET: Duration = Duration::from_millis(50);
@@ -804,6 +808,10 @@ impl Hand {
           "{why} Before that {done} of the {} signs were typed.",
           signs.len()
         )),
+        Trouble::Hangs { .. } if done > 0 => Trouble::Refused(format!(
+          "{why} Before that {done} of the {} signs were typed.",
+          signs.len()
+        )),
         why => why,
       })?;
     }
@@ -863,21 +871,70 @@ impl Hand {
     self.call.input(&window.app)?;
     let mut place = self.place(look, window)?;
     while let Some(sign) = signs.get(*done) {
-      self.wait_in_place(look, window, &mut place)?;
-      let events = match sign {
-        Sign::Of(sign) => vec![Event::Sign(*sign)],
+      let field = self.wait_in_place(look, window, &mut place)?.window;
+      let last = match sign {
+        Sign::Of(sign) => match *sign.encode_utf16(&mut [0; 2]) {
+          [first, second] => {
+            self.send(&[Event::Half(first)])?;
+            self.wait_until_taken(look, window, &mut place, field)?;
+            vec![Event::Half(second)]
+          }
+          _ => vec![Event::Sign(*sign)],
+        },
         Sign::Enter => vec![Event::Press(VK_RETURN), Event::Lift(VK_RETURN)],
         Sign::Tab => vec![Event::Press(VK_TAB), Event::Lift(VK_TAB)],
       };
-      self.send(&events)?;
+      self.send(&last)?;
       *done += 1;
-      thread::sleep(KEY);
+      self.wait_until_taken(look, window, &mut place, field)?;
       if !matches!(sign, Sign::Of(_)) && *done < signs.len() {
         // The next sign has to wait until the app has gone where this one leads, for that may be a password.
         let before = place.focus;
         let stays = |now: &Focus| now.control.is_some() && Some(*now) == before;
         if self.until(BEAT, |desk| !desk.focus().is_some_and(|now| stays(&now)))? {
           place.focus = None;
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// An app gets the letter of a key only when it comes to that key, and then it is the last one that was sent. An answer
+  /// comes before the keys that wait, so only the second one says that the app has gone on to them.
+  fn wait_until_taken(
+    &mut self,
+    look: &mut dyn Look,
+    window: &Window,
+    place: &mut Place,
+    field: Handle,
+  ) -> Result<(), Trouble> {
+    let mut asked = vec![field];
+    // In some apps the field is of another thread than the window, and hands the key on to it.
+    if window::thread_of(window.handle) != window::thread_of(field) {
+      asked.push(window.handle);
+    }
+    let (mut answers, mut quick_ones) = (0, 0);
+    let mut last = Instant::now();
+    while quick_ones < 2 && answers < MOST_ANSWERS {
+      thread::sleep(KEY / 2);
+      self.call.stop.check()?;
+      if self.have_they_left(place.since) {
+        self.wait_in_place(look, window, place)?;
+      }
+      let began = Instant::now();
+      let is_answered = |window: &Handle| is_answered_within(BEAT, *window) || !window::exists(*window);
+      if asked.iter().all(is_answered) {
+        answers += 1;
+        quick_ones = if began.elapsed() < QUICK_ANSWER {
+          quick_ones + 1
+        } else {
+          0
+        };
+        last = Instant::now();
+      } else {
+        quick_ones = 0;
+        if last.elapsed() >= LONGEST_ANSWER {
+          return Err(hangs(&window.app));
         }
       }
     }
@@ -918,7 +975,7 @@ impl Hand {
   }
 
   /// A look into a window can take seconds, and the person can begin in each of them. So they are asked for last.
-  fn wait_in_place(&mut self, look: &mut dyn Look, window: &Window, place: &mut Place) -> Result<(), Trouble> {
+  fn wait_in_place(&mut self, look: &mut dyn Look, window: &Window, place: &mut Place) -> Result<Focus, Trouble> {
     let mut came_between = self.person_came_between()?;
     let mut was_led_on = false;
     loop {
@@ -949,7 +1006,7 @@ impl Hand {
         focus => {
           came_between = self.person_came_between()?;
           if !came_between {
-            return focus.map(drop);
+            return focus;
           }
         }
       }

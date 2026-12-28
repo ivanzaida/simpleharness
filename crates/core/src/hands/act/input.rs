@@ -95,11 +95,12 @@ fn inputs(event: Event, screens: Area) -> Vec<INPUT> {
     Event::Up(which) => button(which, [MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_MIDDLEUP]),
     Event::Press(which) => vec![key(which, KEYBD_EVENT_FLAGS(0))],
     Event::Lift(which) => vec![key(which, KEYEVENTF_KEYUP)],
-    Event::Sign(sign) => {
-      let units = sign.encode_utf16(&mut [0; 2]).to_vec();
-      let both = |unit: u16| [unicode(unit, KEYBD_EVENT_FLAGS(0)), unicode(unit, KEYEVENTF_KEYUP)];
-      units.into_iter().flat_map(both).collect()
-    }
+    Event::Sign(sign) => sign
+      .encode_utf16(&mut [0; 2])
+      .iter()
+      .flat_map(|unit| both_ways(*unit))
+      .collect(),
+    Event::Half(unit) => both_ways(unit).into(),
     Event::Wheel { down, right } => {
       let notch = WHEEL_DELTA as i32;
       let turned = [(MOUSEEVENTF_WHEEL, -down), (MOUSEEVENTF_HWHEEL, right)];
@@ -146,6 +147,10 @@ fn key(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     false => flags,
   };
   keyboard(key, scan, flags)
+}
+
+fn both_ways(unit: u16) -> [INPUT; 2] {
+  [unicode(unit, KEYBD_EVENT_FLAGS(0)), unicode(unit, KEYEVENTF_KEYUP)]
 }
 
 fn unicode(unit: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {

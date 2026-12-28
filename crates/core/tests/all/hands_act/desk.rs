@@ -210,11 +210,12 @@ impl MadeUpDesk {
 
   pub fn typed(&self) -> String {
     let sent = self.sent().into_iter().flatten();
-    let signs = sent.filter_map(|event| match event {
-      Event::Sign(sign) => Some(sign),
-      _ => None,
+    let units = sent.flat_map(|event| match event {
+      Event::Sign(sign) => sign.encode_utf16(&mut [0; 2]).to_vec(),
+      Event::Half(unit) => vec![unit],
+      _ => Vec::new(),
     });
-    signs.collect()
+    String::from_utf16_lossy(&units.collect::<Vec<_>>())
   }
 }
 

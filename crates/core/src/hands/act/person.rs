@@ -13,16 +13,17 @@ use windows::Win32::System::Threading::{
   GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
   GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LAUNCH_APP2,
   VK_LBUTTON, VK_LSHIFT, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_XBUTTON1,
   VK_XBUTTON2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN,
-  MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-  WH_KEYBOARD_LL, WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_QUIT,
-  WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN, WindowFromPoint,
+  CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, KillTimer,
+  LLKHF_ALTDOWN, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
+  UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MBUTTONDOWN,
+  WM_QUIT, WM_RBUTTONDOWN, WM_SYSKEYDOWN, WM_XBUTTONDOWN, WindowFromPoint,
 };
 use windows::core;
 
@@ -32,6 +33,7 @@ use crate::hands::{Handle, Stop, Trouble, Why, window};
 /// What we send carries it. All else is the person's, also what other programs send, for that may be a remote control or
 /// the keyboard on the screen.
 pub const OURS: usize = 0x5348_4E44;
+const LOOKS_EVERY: Duration = Duration::from_millis(50);
 const HOLDS: [VIRTUAL_KEY; 10] = [
   VK_LBUTTON,
   VK_RBUTTON,
@@ -56,6 +58,7 @@ struct Heard {
   /// Not before we use the mouse and keyboard too, for until then they press Esc in their own apps.
   is_esc_for_us: AtomicBool,
   since: Mutex<Since>,
+  in_front: fn() -> Option<Handle>,
 }
 
 struct Since {
@@ -73,12 +76,6 @@ impl Since {
       front: None,
       fronts: Vec::new(),
     }
-  }
-
-  fn looks_at_the_front(&mut self) -> Option<Handle> {
-    let front = window::front()?;
-    self.comes_to_the_front(front);
-    Some(front)
   }
 
   fn comes_to_the_front(&mut self, window: Handle) {
@@ -125,6 +122,13 @@ impl Heard {
     }
   }
 
+  fn looks_at_the_front(&self) {
+    let mut since = self.since();
+    if let Some(front) = (self.in_front)() {
+      since.comes_to_the_front(front);
+    }
+  }
+
   fn since(&self) -> MutexGuard<'_, Since> {
     self.since.lock().unwrap_or_else(PoisonError::into_inner)
   }
@@ -141,6 +145,7 @@ impl Person {
       stop,
       is_esc_for_us: AtomicBool::new(false),
       since: Mutex::new(Since::new(now.checked_sub(idle_so_far()).unwrap_or(now))),
+      in_front: window::front,
     });
     let (begun, begins) = mpsc::channel();
     let ear = heard.clone();
@@ -167,8 +172,11 @@ impl Person {
 
   pub fn fronts(&self) -> Vec<Came> {
     let mut since = self.heard.since();
-    let now = since.looks_at_the_front();
-    let now = now.map(|front| Came::now(front, Instant::now(), since.touches));
+    let front = (self.heard.in_front)();
+    let now = front.map(|front| {
+      since.comes_to_the_front(front);
+      Came::now(front, Instant::now(), since.touches)
+    });
     mem::take(&mut since.fronts).into_iter().chain(now).collect()
   }
 
@@ -213,6 +221,8 @@ fn listen(heard: Arc<Heard>, begun: &Sender<core::Result<u32>>) {
   // ends. It takes a hook away that is slow to answer, so this thread goes before others.
   unsafe {
     let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    // The place of a click comes in real pixels.
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     let hooks = GetModuleHandleW(None).and_then(|ours| {
       let keys = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key), Some(ours.into()), 0)?;
       let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), Some(ours.into()), 0);
@@ -234,13 +244,7 @@ fn listen(heard: Arc<Heard>, begun: &Sender<core::Result<u32>>) {
       0,
       WINEVENT_OUTOFCONTEXT,
     );
-    let mut message = MSG::default();
-    // Until it has once asked for a message it cannot be told to end.
-    let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
-    let _ = begun.send(Ok(GetCurrentThreadId()));
-    while GetMessageW(&mut message, None, 0, 0).0 > 0 {
-      DispatchMessageW(&message);
-    }
+    looks_until_told_to_end(begun);
     for hook in hooks {
       let _ = UnhookWindowsHookEx(hook);
     }
@@ -248,11 +252,35 @@ fn listen(heard: Arc<Heard>, begun: &Sender<core::Result<u32>>) {
   }
 }
 
+fn looks_until_told_to_end(begun: &Sender<core::Result<u32>>) {
+  // SAFETY: the timer and the messages are of this thread, and the timer is gone before it ends.
+  unsafe {
+    let looks = SetTimer(None, 0, LOOKS_EVERY.as_millis() as u32, Some(looks_by_itself));
+    let mut message = MSG::default();
+    // Until it has once asked for a message it cannot be told to end.
+    let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+    let _ = begun.send(Ok(GetCurrentThreadId()));
+    while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+      DispatchMessageW(&message);
+    }
+    let _ = KillTimer(None, looks);
+  }
+}
+
 /// It asks for itself which one is in front, for what Windows tells here can be over by now.
 unsafe extern "system" fn front(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+  looks_at_the_front();
+}
+
+/// Windows does not tell of each window: one that an app brings up right as the person clicks is left out.
+unsafe extern "system" fn looks_by_itself(_: HWND, _: u32, _: usize, _: u32) {
+  looks_at_the_front();
+}
+
+fn looks_at_the_front() {
   EAR.with_borrow(|heard| {
     if let Some(heard) = heard {
-      heard.since().looks_at_the_front();
+      heard.looks_at_the_front();
     }
   });
 }
@@ -331,6 +359,7 @@ fn hears(mark: usize, touch: Touch) {
 #[cfg(test)]
 mod tests {
   use std::ptr;
+  use std::sync::atomic::AtomicIsize;
 
   use simpleharness_link::on_screen::WINDOW_PROPERTY;
   use windows::Win32::Foundation::HANDLE;
@@ -349,6 +378,7 @@ mod tests {
         stop: Stop::after(LONG),
         is_esc_for_us: AtomicBool::new(false),
         since: Mutex::new(Since::new(Instant::now())),
+        in_front: || None,
       }),
       thread: 0,
       listens: None,
@@ -371,6 +401,7 @@ mod tests {
       stop: Stop::after(LONG),
       is_esc_for_us: AtomicBool::new(true),
       since: Mutex::new(Since::new(long_ago)),
+      in_front: || None,
     };
     let command = Touch::Command(Handle(0));
     for touch in [Touch::Esc, Touch::Click(Handle(0)), Touch::Key, command, Touch::Switch] {
@@ -434,6 +465,45 @@ mod tests {
       let is = touch_of(key, is_ctrl_held, is_alt_held, front);
       assert_eq!(is, touch, "{key:?} {is_ctrl_held} {is_alt_held}");
     }
+  }
+
+  #[test]
+  fn hands_know_when_a_window_came_that_windows_tells_nothing_of() {
+    static IN_FRONT: AtomicIsize = AtomicIsize::new(4);
+    let heard = Arc::new(Heard {
+      stop: Stop::after(LONG),
+      is_esc_for_us: AtomicBool::new(false),
+      since: Mutex::new(Since::new(Instant::now())),
+      in_front: || Some(Handle(IN_FRONT.load(Ordering::Relaxed))),
+    });
+    let ((begun, begins), ear) = (mpsc::channel(), heard.clone());
+    let listens = thread::spawn(move || {
+      EAR.set(Some(ear));
+      looks_until_told_to_end(&begun);
+    });
+    let person = Person {
+      heard,
+      thread: begins.recv().unwrap().unwrap(),
+      listens: Some(listens),
+    };
+    let waits_for = |window: Handle| {
+      let ends = Instant::now() + LONG;
+      while !person.heard.since().fronts.iter().any(|came| came.window == window) {
+        assert!(Instant::now() < ends, "nobody has looked");
+        thread::sleep(Duration::from_millis(1));
+      }
+    };
+    waits_for(Handle(4));
+    person.heard.hears(0, Touch::Click(Handle(4)));
+    let came_at = Instant::now();
+    IN_FRONT.store(8, Ordering::Relaxed);
+    waits_for(Handle(8));
+    person.heard.hears(0, Touch::Key);
+    let fronts = person.fronts();
+    let came = fronts.iter().find(|came| came.window == Handle(8)).unwrap();
+    let late = came.when.saturating_duration_since(came_at);
+    assert!(late < Duration::from_millis(100), "{late:?}");
+    assert!(came.touches.click.is_some() && came.touches.key.is_none());
   }
 
   #[test]
