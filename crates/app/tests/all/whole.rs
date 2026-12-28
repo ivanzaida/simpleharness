@@ -56,9 +56,9 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
     found.any(|(at, _)| !window[at + name.len()..].starts_with(|next: char| next.is_ascii_alphanumeric()))
   };
   for (file, name, count) in [
-    ("messages.rs", "Ask", 74),
-    ("messages.rs", "News", 16),
-    ("settings.rs", "Change", 28),
+    ("messages.rs", "Ask", 78),
+    ("messages.rs", "News", 17),
+    ("settings.rs", "Change", 29),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
