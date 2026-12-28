@@ -1332,6 +1332,19 @@ fn agents_keep_their_accounts_without_a_runner() {
 }
 
 #[test]
+fn first_start_describes_the_mode_for_new_chats() {
+  use simpleharness_link::approval::Mode;
+  let stage = Stage::new();
+  let mut screen = first(&stage);
+  assert!(screen.shows("without asking, even outside the folder"));
+  assert!(screen.shows("Settings under General"));
+  stage.change(|world| world.settings.general.mode = Mode::Write);
+  screen.awaits("ask you before they run a command");
+  stage.change(|world| world.settings.general.mode = Mode::Read);
+  screen.awaits("ask before they change files or run commands");
+}
+
+#[test]
 fn agents_stand_on_the_page_of_the_first_start() {
   let stage = Stage::new();
   stage.change(only_claude_is_signed_in);

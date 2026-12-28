@@ -240,6 +240,11 @@ fn runner_says_why_nobody_is_woken_and_tells_with_another_account() {
     one.done(tell_now(chat, untold, Some(&other))).await;
     one.until_ended(chat, 2).await;
     assert_eq!(desk.accounts()[1..], [other]);
+    let fresh = Screen::following(near).await;
+    assert_eq!(
+      fresh.settings.unwrap().general.last.unwrap().account,
+      desk.accounts()[0]
+    );
     assert!(one.open[&chat].untold.is_empty());
   });
   let prompts = desk.prompts.lock().unwrap();

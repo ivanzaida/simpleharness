@@ -23,7 +23,7 @@ fn shown(now: Now, ended: Option<Outcome>, commands: u32) -> Shown {
       begun: CHANGED,
       changed: CHANGED,
       put_away: false,
-      mode: Mode::default(),
+      mode: Mode::Write,
       now,
       ended,
       next_planned: None,

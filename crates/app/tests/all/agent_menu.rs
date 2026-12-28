@@ -748,6 +748,51 @@ fn takes_the_first(world: &mut World, account: &str) {
 }
 
 #[test]
+fn agent_menu_keeps_the_sent_default_after_an_unsent_model_pick() {
+  let stage = Stage::drawn();
+  stage.change(|world| takes_the_first(world, CLAUDE));
+  let mut screen = Screen::on(&stage);
+  screen.awaits_id("message-text");
+  screen.settle();
+  assert_eq!(goes_with(&screen), Some(by_itself(CLAUDE)));
+  screen.write("Find the ferry.");
+  key(&mut screen, "Enter");
+  screen.awaits_id("message-stop");
+  let sent = stage.asked(|ask| match ask {
+    Ask::Say { with, .. } => Some(with.clone()),
+    _ => None,
+  });
+  let opus = with(CLAUDE, OPUS, None);
+  assert_eq!(sent, std::slice::from_ref(&opus));
+  stage.change(|world| {
+    let general = &mut world.settings.general;
+    general.start_with_last = true;
+    general.last = Some(sent[0].clone());
+  });
+  press(&mut screen, "agent");
+  press(&mut screen, "agent-Claude Code");
+  press(&mut screen, "model-claude-sonnet-5-6");
+  screen.until("the account now starts with Sonnet", |screen| {
+    let settings = screen.desk.known.settings().get();
+    settings.account(CLAUDE).unwrap().model.as_deref() == Some("claude-sonnet-5-6")
+  });
+  screen.desk.places.go(Place::NewChat {
+    project: Some(FERRY_TIMES.to_owned()),
+  });
+  screen.settle();
+  assert_eq!(goes_with(&screen), Some(opus.clone()));
+  // A send before the list arrived left the agent's default implicit.
+  stage.change(|world| world.settings.general.last = Some(by_itself(CLAUDE)));
+  screen.until("the default was implicit", |screen| {
+    screen.desk.known.settings().get().general.last == Some(by_itself(CLAUDE))
+  });
+  assert_eq!(goes_with(&screen), Some(opus));
+  let settings = screen.desk.known.settings().get();
+  let default = by_itself(CLAUDE).fixed().begun(&settings).unwrap();
+  assert_eq!((default.model, default.effort), (None, None));
+}
+
+#[test]
 fn agent_menu_gets_new_models_while_nothing_in_it_moves() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);

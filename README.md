@@ -36,8 +36,10 @@ and adds **simpleharness** to the Start menu. To choose a different parent folde
 `.\scripts\install.ps1 -Folder D:\apps` for an installation in `D:\apps\simpleharness`.
 
 Open **simpleharness**, set up an account in Settings, add a project folder and start a chat.
-Check the chat's permission mode before handing over work. Agents can run programs with your Windows account's
-access, and the runner can keep working after you close the window.
+**New chats default to Autopilot.** Agents can read and change files and run commands without asking, even outside
+the project folder, with your Windows account's access. Change the mode in Settings under General, for a project,
+or under the message box for one chat. A whole drive or your user folder starts in Workspace read. Existing chats
+keep their mode. The runner can keep working after you close the window.
 
 On a Mac, install Xcode's command line tools and rustup, and run
 

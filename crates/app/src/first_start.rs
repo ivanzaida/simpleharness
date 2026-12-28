@@ -8,6 +8,7 @@ use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::approval::Mode;
 use simpleharness_link::settings::Account;
 use simpleharness_ui::accounts::{AgentHeading, Keyed, first_start_card, first_start_heading};
 use simpleharness_ui::controls::{main, scroll};
@@ -96,9 +97,15 @@ impl Component for AddsProject {
         .on_click(move |_| projects::add(&desk, &adds))
     };
     let refused = self.adds.refused().map(|refusal| words.told(&refusal.told));
+    let mode = self.desk.known.settings().with(|settings| settings.general.mode);
+    let description = match mode {
+      Mode::Read => words.t("agents.first_start.read"),
+      Mode::Write => words.t("agents.first_start.note"),
+      Mode::Autopilot => words.t("agents.first_start.autopilot"),
+    };
     first_start_heading(
       &words.t("agents.first_start.title"),
-      &words.t("agents.first_start.note"),
+      &description,
       add,
       refused.as_deref(),
     )

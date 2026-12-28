@@ -218,6 +218,10 @@ fn runner_tells_an_agent_of_its_helper_though_no_window_is_there() {
       .iter()
       .filter(|entry| matches!(entry.what, What::Woken(_)));
     assert_eq!(told.count(), 1);
+    assert_eq!(
+      one.settings.as_ref().unwrap().general.last.as_ref().unwrap().account,
+      CLAUDE
+    );
     let given = cast.last();
     assert!(
       given.prompt.contains("It is a list.") && given.account == CLAUDE,

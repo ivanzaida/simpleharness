@@ -170,7 +170,7 @@ pub struct Answerer {
 }
 
 impl Answerer {
-  fn begun(&self) -> Begun {
+  pub(crate) fn begun(&self) -> Begun {
     Begun {
       agent: self.name.clone(),
       account: self.account.clone(),

@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 
 use rusqlite::{Connection, Transaction, params};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use simpleharness_link::approval::Mode;
 
-use super::{Account, Project, Settings};
+use super::{Account, General, Project, Settings};
 use crate::accounts::is_id;
 use crate::mcp::Server;
 
@@ -51,13 +52,31 @@ impl Rows {
 
   pub fn settings(&self) -> Settings {
     let general = self.of(GENERAL).into_iter();
-    let general = general.filter_map(|(name, value)| Some((name, serde_json::from_str(&value).ok()?)));
+    let general = general.map(|(name, value)| (name, serde_json::from_str(&value).unwrap_or_default()));
+    let mut general: Map<String, Value> = general.collect();
+    // Only an absent preference means Autopilot. An unreadable one must never grant it.
+    if let Some(mode) = general.get_mut("mode")
+      && Mode::deserialize(&*mode).is_err()
+    {
+      *mode = json(&Mode::default());
+    }
+    let general: General = known(general);
+    let fallback = match general.mode {
+      Mode::Read => Mode::Read,
+      Mode::Write | Mode::Autopilot => Mode::default(),
+    };
     let projects = self.of(PROJECT).into_iter().map(|(folder, value)| {
-      let saved = serde_json::from_str(&value).unwrap_or_default();
+      let mut saved: Map<String, Value> =
+        serde_json::from_str(&value).unwrap_or_else(|_| Map::from_iter([("mode".into(), json(&fallback))]));
+      if let Some(mode) = saved.get_mut("mode")
+        && Option::<Mode>::deserialize(&*mode).is_err()
+      {
+        *mode = json(&fallback);
+      }
       Project { folder, ..known(saved) }
     });
     Settings {
-      general: known(general.collect()),
+      general,
       // An id names a folder that is made and removed, so it has to be one of ours.
       accounts: self.read(ACCOUNT, |account: &Account, id| {
         account.id == id && (is_id(id) || !account.agent.has_own_folder())

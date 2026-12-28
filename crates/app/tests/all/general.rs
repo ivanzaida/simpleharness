@@ -87,6 +87,53 @@ fn goes(stage: &Stage, screen: &mut Screen) {
 }
 
 #[test]
+fn general_and_project_offer_the_last_account_above_the_accounts() {
+  let stage = Stage::drawn();
+  let last = |id: &str| simpleharness_link::messages::With {
+    account: id.into(),
+    model: None,
+    effort: None,
+  };
+  stage.change(|world| {
+    world.settings.general.last = Some(last(CODEX));
+    world.settings.projects[0].last = Some(last(CLAUDE));
+  });
+  for (settings, who) in [(Page::General, "Codex, Work"), (of(FERRY_TIMES), "Claude Code, Work")] {
+    let general = settings == Page::General;
+    let mut screen = page(&stage, settings);
+    screen.click("start-with");
+    screen.settle();
+    let title = "The last one you worked with";
+    assert_eq!(says(&screen, "start-with-last"), format!("{title} {who}"));
+    if !general {
+      assert_eq!(says(&screen, "start-with-general"), "Same as General Codex, Work");
+    }
+    screen.key("Home");
+    if !general {
+      screen.key("Down");
+    }
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("start-with-last"));
+    screen.key("Enter");
+    screen.until("last is saved", |_| {
+      stage.world(|world| {
+        if general {
+          world.settings.general.start_with_last
+        } else {
+          world.settings.projects[0].start_with_last
+        }
+      })
+    });
+    screen.settle();
+    assert_eq!(says(&screen, "start-with"), title);
+    assert!(screen.shows(&format!("Now {who}")));
+    screen.click("start-with");
+    screen.settle();
+    assert!(is_marked(&mut screen, "start-with-last"));
+  }
+}
+
+#[test]
 fn general_sidebar_leads_to_each_page_and_back_to_the_chat() {
   let stage = Stage::drawn();
   let mut screen = Screen::on(&stage);

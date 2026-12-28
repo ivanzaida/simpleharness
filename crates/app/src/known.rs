@@ -444,10 +444,14 @@ impl Known {
   }
 
   fn default_model(&self, account: &Account) -> Option<String> {
-    account.model.clone().or_else(|| match self.models(&account.id).get() {
+    account.model.clone().or_else(|| self.agent_default(&account.id))
+  }
+
+  fn agent_default(&self, account: &str) -> Option<String> {
+    match self.models(account).get() {
       Said::Is(models) => models.first().map(|model| model.id.clone()),
       _ => None,
-    })
+    }
   }
 
   /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_new`.
@@ -997,15 +1001,37 @@ impl OpenChat {
     let known = Known(self.known.upgrade()?);
     let settings = known.0.settings.get();
     let is_there = |with: &With| settings.account(&with.account).is_some();
-    let last = self.answers.get().map(|last| With {
-      account: last.account.clone(),
-      model: last.model.clone(),
-      effort: last.effort.clone(),
-    });
+    let sent = |by: &Begun| With {
+      account: by.account.clone(),
+      model: by.model.clone().or_else(|| known.agent_default(&by.account)),
+      effort: by.effort.clone(),
+    };
+    let answered = self.answers.get();
+    let first = || {
+      self.waiting.with(|waiting| {
+        let row = waiting
+          .iter()
+          .find(|row| row.was_for.is_none() && row.script.is_none())?;
+        Some(sent(&row.by))
+      })
+    };
+    let last = answered.as_deref().map(sent).or_else(first);
     let chosen = self.chosen.get().filter(is_there).or(last.filter(is_there));
     chosen.or_else(|| {
       let project = self.project.get().unwrap_or_default();
-      settings.beginning(&project).account.map(begins_with)
+      let beginning = settings.beginning(&project);
+      let account = beginning.account?;
+      if let Some(last) = beginning.last {
+        let mut last = last.clone();
+        if let Said::Is(models) = known.models(&account.id).get() {
+          if lacks(&models, &last) {
+            return Some(begins_with(account));
+          }
+          last.model = last.model.or_else(|| models.first().map(|model| model.id.clone()));
+        }
+        return Some(last);
+      }
+      Some(begins_with(account))
     })
   }
 
@@ -1049,10 +1075,8 @@ impl OpenChat {
     chats::send(self);
   }
 
-  /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
-  /// is by the time it goes.
-  pub fn waits(&self, when: Option<When>, steer: bool) {
-    chats::waits(self, when, steer);
+  pub fn waits(&self, when: Option<When>, steer: bool) -> bool {
+    chats::waits(self, when, steer)
   }
 
   pub fn goes_later(&self) -> bool {

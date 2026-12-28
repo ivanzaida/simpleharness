@@ -2,6 +2,11 @@
 
 Part of [the built-in tools](../tools.md).
 
+New chats start in Autopilot unless you set another mode in Settings under General or for the project.
+A whole drive or your user folder starts in Workspace read. Existing chats keep their mode. In Autopilot agents
+can read and change files and run commands without asking, even outside the project. The first run of
+[a command of your own](../scripts.md) still asks.
+
 ## When you are asked
 
 The mode of the chat decides, for every agent and for the helpers it starts.

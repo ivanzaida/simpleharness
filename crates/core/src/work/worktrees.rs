@@ -105,7 +105,8 @@ impl Work {
       will_have(&self.parts, listed, command, &door.given_up).await?;
     }
     let chat = self.parts.chats.chat(listed.id).await?;
-    chat.wait_first(message, by, place).await?;
+    chat.wait_first(message, by.clone(), place).await?;
+    self.parts.settings.sent(&listed.project, by).await;
     Rooms::begin_beside(door, chat);
     Ok(())
   }

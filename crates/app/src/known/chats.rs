@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use lurq::core::{Effect, Signal};
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::later::When;
-use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
@@ -54,7 +54,7 @@ pub struct Keeping {
   sending: Option<OnItsWay>,
   /// A chat whose message is on its way moves only if the message comes back.
   moves_to: Option<String>,
-  waits_on: Option<Place>,
+  waits_on: Option<(Place, With)>,
   pub goes_at: Option<When>,
   steer: bool,
   is_tried_again: bool,

@@ -139,6 +139,9 @@ fn later_message_goes_by_itself_when_its_time_has_come() {
       _ => None,
     });
     assert_eq!(accounts.collect::<Vec<_>>(), [&*other_account, &*account, &*account]);
+    let fresh = Screen::following(near).await;
+    let settings = fresh.settings.unwrap();
+    assert!(settings.general.last.is_none() && settings.projects[0].last.is_none());
   });
   assert_eq!(desk.prompts().len(), 3);
 }

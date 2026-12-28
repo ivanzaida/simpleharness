@@ -154,7 +154,13 @@ before a path is compared, so neither leads out of the workspace unnoticed. The 
 helper does goes through the same check.
 
 A new chat takes the mode set for its project. That is the one from General unless you change it, and General starts
-with Workspace write.
+with Autopilot. An existing chat keeps its mode. A whole drive or your user folder still starts in Workspace read.
+
+"Start with" in General sets the account for new chats. A project can follow General or choose for itself. With
+"The last one you worked with", a new chat takes the account, model and effort of the last message you sent anywhere
+for General, or in that project for a project choice. Planned messages, helpers and agents waking on their own do
+not count. Until you send one, or if the account is gone, the first account is used. If the model is gone the account's
+usual model is used. A choice you already made under the message box stays.
 
 Agents read the files of a workspace without asking, all but those that are likely to hold keys. If you pick a whole drive or your own
 user folder as a project, that is also your other projects, or your documents and what your programs have saved. So the window asks
