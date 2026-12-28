@@ -341,6 +341,7 @@ mod tests {
     let first = 100 - numbers.len() as u32;
     assert_eq!(numbers, (first..100).collect::<Vec<_>>());
   }
+
   const FOLDER: &str = "WHERE_THE_RUNNER_BREAKS";
 
   #[test]

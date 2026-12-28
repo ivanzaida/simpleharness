@@ -23,8 +23,6 @@ use simpleharness_link::turn::Ended;
 #[cfg(windows)]
 use simpleharness_link::turn::Step;
 
-#[cfg(windows)]
-use super::programs::RUNNER;
 use super::project;
 use super::screen::{Screen, say, soon};
 use super::stage::Stage;
@@ -120,7 +118,9 @@ async fn runner_shows_no_box_for_programs_that_are_none() {
   let beside = stage.folder().with_file_name(NO_BROWSER);
   fs::write(&beside, "this is no program").unwrap();
   let without = beside.with_file_name("ferry-times").join("without.exe");
-  fs::write(without, without_a_library(fs::read(RUNNER).unwrap())).unwrap();
+  // PowerShell waits only for a program with a console, and in a release the runner has none.
+  let with_console = env!("CARGO_BIN_EXE_simpleharness-practice");
+  fs::write(without, without_a_library(fs::read(with_console).unwrap())).unwrap();
 
   screen.say(chat, &account, "go").await;
   screen.until_ended(chat, 1).await;
