@@ -1458,3 +1458,34 @@ fn approval_follows_the_theme() {
   shown.change(|asks| asks.asked_by = Some("Explore".to_owned()));
   Paper(shown.screen).follows_the_theme();
 }
+
+#[test]
+fn approval_of_a_message_to_another_chat_shows_it_whole_and_leads_there() {
+  let warns = "That chat works in Autopilot and may do more than this one, so each message asks you.";
+  for (warns, width) in [(None, 760), (Some(warns), 760), (Some(warns), 400)] {
+    let message = want(
+      "Write to",
+      About::MessageTo {
+        to: "Winter timetable".to_owned(),
+        words: "Is the feed done?\nTell me.".to_owned(),
+        warns: warns.map(str::to_owned),
+      },
+    );
+    let mut shown = row((width, 900), [message]);
+    let said = shown.screen.text("asks").replace('\n', " ");
+    assert!(
+      said.contains("Winter timetable") && said.contains("Is the feed done? Tell me."),
+      "{said}"
+    );
+    assert_eq!(
+      warns.is_some_and(|warns| said.contains(warns)),
+      warns.is_some(),
+      "{said}"
+    );
+    assert_eq!(shown.screen.sticks_out_of("asks"), Vec::<String>::new());
+    shown.takes(
+      |screen| screen.click_text("Winter timetable"),
+      &[(1, Press::Link { want: 0 })],
+    );
+  }
+}

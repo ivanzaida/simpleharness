@@ -15,7 +15,7 @@
     "wants": "Hold {{files}} “{{why}}”",
     "does": "Holding {{files}} “{{why}}”",
     "did": "Held {{files}} “{{why}}”",
-    "helper": "{{helper}} is holding {{files}}"
+    "helper": "{{helper}} is holding {{files}} “{{why}}”"
   },
   "list_chats": {
     "wants": "List the chats",

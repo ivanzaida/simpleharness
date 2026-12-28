@@ -908,6 +908,8 @@ pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
     }
     (Question::Approval(_), Reply::Decision(_))
     | (Question::Plan(_), Reply::Plan(_))
+    | (Question::GoesOn(_), Reply::GoesOn(_))
+    | (Question::NewChat(_), Reply::NewChat(None))
     | (Question::InPage(_), Reply::InPage { .. }) => true,
     (Question::Choices(choices), Reply::Picked(picked)) => {
       picked.len() == choices.len()

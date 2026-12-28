@@ -11,7 +11,7 @@ use simpleharness_ui::presses::DOUBLE;
 use simpleharness_ui::reply::{self, Pressed};
 use simpleharness_ui::screen::time;
 use simpleharness_ui::theme::Shade;
-use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Press, Waiting};
+use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Press, Sender, Waiting};
 
 use crate::controls::Paper;
 use crate::drawn::symbols;
@@ -570,4 +570,28 @@ fn waiting_messages_render_only_what_changes() {
       .update(|messages| messages[1].goes = Goes::NotSent { why: None });
   });
   assert_eq!(renders.get("Row"), Some(&1), "{renders:?}");
+}
+
+#[test]
+fn waiting_messages_of_others_say_who_wrote_and_only_those_of_a_chat_can_be_removed() {
+  let from = |number, sender| Message {
+    from: Some(sender),
+    ..message(number, CLAUDE, "Which year is it for?", Goes::AfterStep)
+  };
+  let list = List::of(vec![
+    from(1, Sender::Chat("Winter timetable".into())),
+    from(2, Sender::Helper("winter".into())),
+  ]);
+  for width in [WIDTH, 320] {
+    let mut screen = list.screen(width);
+    for (id, who) in [("waiting-1", "Winter timetable"), ("waiting-2", "winter")] {
+      let shown = says(&screen, id);
+      assert!(shown.contains(who) && shown.contains("Which year"), "{shown}");
+      assert!(screen.sticks_out_of(id).is_empty(), "{id} at {width}");
+      assert!(!screen.is_there(&format!("{id}-change")));
+    }
+    assert!(!screen.is_there("waiting-2-remove"));
+    screen.click("waiting-1-remove");
+    assert_eq!(list.taken(), [(1, Press::Remove)]);
+  }
 }

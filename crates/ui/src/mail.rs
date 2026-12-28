@@ -5,6 +5,7 @@ use lurq::app::ctx::Ctx;
 use lurq::app::theme::IconSize;
 use lurq::components::{Column, Row, Text};
 use lurq::layout::Alignment;
+use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::ButtonSize;
@@ -20,6 +21,8 @@ use crate::theme::{Radius, Shade, Space, Type, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 525.0;
+/// With less room beside them the buttons go below the words.
+const LEAST: f32 = 240.0;
 
 fn text(id: &str, label: &str, says: &str) -> Element {
   let lines: Vec<_> = says.trim_end().lines().map(written_out).collect();
@@ -175,17 +178,17 @@ impl Component for Card {
       .spacing(Space::Sm)
       .align_items(Alignment::Center)
       .with_children(buttons);
-    let says = says
+    let says = Column::new()
       .flex(1.0)
-      .min_width(0.0)
-      .max_width(WIDEST)
-      .padding_vertical(Space::Xs);
+      .min_width(LEAST)
+      .child(says.width(ALL).max_width(WIDEST).padding_vertical(Space::Xs));
     let asks = Row::new()
       .width(ALL)
+      .wrap()
+      .justify(Justify::End)
       .spacing(Space::Lg)
       .align_items(Alignment::Start)
       .child(says)
-      .child(Row::new().flex(1.0))
       .child(buttons);
     let refused = card.refused.as_deref().map(|why| {
       Column::new()

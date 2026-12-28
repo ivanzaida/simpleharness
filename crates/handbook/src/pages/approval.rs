@@ -180,6 +180,7 @@ const ISSUE: [(&str, &str); 4] = [
 ];
 const READ_THE_LOG: &str = "Read import.log of last night. If a line was skipped or the import didn’t run, find out why, and say \
                             which ferries are missing because of it. Change nothing before I have seen it.";
+const ALL_ROWS: &str = "Does your reader keep the last row of a file without a line end?";
 const STOPPED: &str = "The runner, which does the work, has stopped.";
 
 fn script(days: usize) -> String {
@@ -233,6 +234,22 @@ fn goes_on(id: &'static str, verb: &str, words: &str) -> Asks {
     end: Some("6 times, the last today at 17:20.".to_owned()),
   };
   asks(id, [want(verb, message)], [])
+}
+
+fn writes(id: &'static str, words: &str, warns: Option<&str>) -> Asks {
+  let message = About::MessageTo {
+    to: "Read the winter timetable".to_owned(),
+    words: words.to_owned(),
+    warns: warns.map(str::to_owned),
+  };
+  let offers = [
+    offer("Allow this message and its answer"),
+    offer("Allow all between these two chats"),
+  ];
+  match warns {
+    Some(_) => asks(id, [want("Write to", message)], []),
+    None => asks(id, [want("Write to", message)], offers),
+  }
 }
 
 fn listed(name: &str, text: &str) -> Listed {
@@ -358,6 +375,15 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     (
       "Long words go below, over the whole width",
       goes_on("later-long", "Go on every weekday at 9:00 with", READ_THE_LOG),
+    ),
+    ("To another chat", writes("to-chat", ALL_ROWS, None)),
+    (
+      "To a chat that may do more, which offers nothing more",
+      writes(
+        "to-more",
+        READ_THE_LOG,
+        Some("That chat works in Autopilot and may do more than this one, so each message asks you."),
+      ),
     ),
     ("The tool of a server", server_tool("server-tool")),
     (

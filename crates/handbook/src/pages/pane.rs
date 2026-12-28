@@ -203,6 +203,7 @@ fn lists(now: u64) -> Shown {
     },
     helper(20, "routes", "DeepSeek", works(8)),
     helper(13, "arrivals", "Codex", Stands::MakesWorktree),
+    helper(16, "harbours", "Codex", Stands::WaitsFor("Claude Code".into())),
     helper(14, "docs", "OpenRouter", Stands::Failed),
     helper(15, "routes", "המודל של עדה", Stands::BrokeOff),
   ];

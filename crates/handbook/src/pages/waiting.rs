@@ -11,7 +11,7 @@ use simpleharness_link::later::{End, Every, Times};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, UnreadLine, Waiting};
+use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Sender, UnreadLine, Waiting};
 
 use crate::pages::Page;
 use crate::show::{all, component};
@@ -99,6 +99,18 @@ fn draw(ctx: &mut Ctx) -> Element {
         with_pictures(crlf(Goes::Now), 1),
         with_pictures(message(CLAUDE, "", turn(CLAUDE)), 3),
         with_pictures(message(CLAUDE, LONG, turn(CLAUDE)), 12),
+      ],
+    ),
+    (
+      "From another chat, and from a helper that waits for the answer",
+      "others",
+      vec![
+        from(
+          Sender::Chat("Read the winter timetable".into()),
+          "The feed is done. It has the times past midnight as well.",
+        ),
+        from(Sender::Helper("winter".into()), LONG),
+        crlf(turn(CLAUDE)),
       ],
     ),
   ];
@@ -200,6 +212,13 @@ fn message(agent: &str, words: &str, goes: Goes) -> Message {
     from: None,
     can_go_now: matches!(goes, Goes::NotSent { .. }),
     goes,
+  }
+}
+
+fn from(sender: Sender, words: &str) -> Message {
+  Message {
+    from: Some(sender),
+    ..message(CLAUDE, words, Goes::AfterStep)
   }
 }
 

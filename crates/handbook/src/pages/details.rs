@@ -11,7 +11,8 @@ use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::details::{
-  Changes, Context, Environment, Held, Helpers, OnPress, OwnWorktree, Server, ServerState, Servers, Tasks,
+  Changes, Context, Environment, Held, HeldFile, HeldFiles, Helpers, OnPress, OwnWorktree, Server, ServerState,
+  Servers, Tasks,
 };
 use simpleharness_ui::pane::{GoesOn, Helper, Room, Stands, Task};
 use simpleharness_ui::step::State;
@@ -42,6 +43,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     usage::cards(now),
     helpers(now),
     tasks(now),
+    held_files(),
     servers(),
   ])
 }
@@ -313,6 +315,7 @@ fn helpers(now: u64) -> Shown {
     winter,
     helper(4, "error texts", "Codex", Stands::WaitsForPlace),
     helper(5, "last-row", "Codex", Stands::MakesWorktree),
+    helper(6, "docs", "Codex", Stands::WaitsFor("Claude Code".into())),
   ];
   component("details::Helpers")
     .within(CARD, "Who needs you comes first", card(side_by_side.clone(), false))
@@ -415,6 +418,36 @@ fn tasks(now: u64) -> Shown {
     )
     .within(CARD, "Many", card(four_tasks(now), false))
     .within(CARD, "Many, opened", card(four_tasks(now), true))
+}
+
+fn held_files() -> Shown {
+  let card = |files: &[(&str, &str)], is_open| {
+    let files = (1..).zip(files).map(|(id, (name, holder))| HeldFile {
+      id,
+      name: (*name).into(),
+      holder: (*holder).into(),
+    });
+    let (files, on_press): (Arc<[HeldFile]>, _) = (files.collect(), nothing());
+    folds(is_open, move |is_open| {
+      HeldFiles {
+        files: files.clone(),
+        is_open,
+        on_press: on_press.clone(),
+      }
+      .into()
+    })
+  };
+  let many = [
+    ("feed.rs", "Read the winter timetable"),
+    ("import/mod.rs", "this chat"),
+    ("search/mod.rs", "this chat"),
+    ("a-table-of-every-harbour-of-the-north.csv", "Speed up route search"),
+    ("routes.rs", "Speed up route search"),
+  ];
+  component("details::HeldFiles")
+    .within(CARD, "One", card(&many[..1], false))
+    .within(CARD, "Many", card(&many, false))
+    .within(CARD, "Many, opened", card(&many, true))
 }
 
 fn server(name: &str, state: ServerState) -> Server {

@@ -44,6 +44,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     ("git-branch", "Branch"),
     ("square-terminal", "Command or background task"),
     ("clock", "Message that goes later"),
+    ("messages-square", "Message of another chat"),
     ("wrench", "Built-in tools"),
     ("lock", "Value that stays hidden"),
   ];

@@ -31,6 +31,19 @@ fn helper_task_is_as_large_as_drawn() {
 }
 
 #[test]
+fn helper_task_says_of_a_later_one_only_whom_it_is_from() {
+  let later = HelperTask {
+    from: "Claude Code".into(),
+    text: "Skip it.".into(),
+    is_later: true,
+  };
+  let screen = Screen::of((520, 300), move |_| {
+    Column::new().width(WIDE).id("task").child(later.clone()).into()
+  });
+  assert_eq!(screen.text("task"), "From Claude Code Skip it.");
+}
+
+#[test]
 fn helper_task_shows_a_text_of_any_length() {
   let lines: Vec<_> = (1..=200).map(|line| format!("{line}. {}", "row ".repeat(60))).collect();
   let mut long = shown("Claude Code", &format!("{}\n\n", lines.join("\n")));

@@ -22,6 +22,7 @@ mod helper_task;
 mod i18n;
 mod keys;
 mod look;
+mod mail;
 mod marks;
 mod menus;
 mod message_box;
