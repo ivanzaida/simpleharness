@@ -292,12 +292,6 @@ pub trait Look {
   /// the colours are others.
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble>;
 
-  /// For what is asked of the control itself and goes to no place on the screen. While the window looks as it did when it was
-  /// last read, only what stands near the control has to be read again.
-  fn aim_at_control(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
-    self.aim(window, target)
-  }
-
   fn aim_pair(&mut self, window: &Window, targets: [Target; 2]) -> [Result<Aim, Trouble>; 2] {
     targets.map(|target| self.aim(window, target))
   }

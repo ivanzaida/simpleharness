@@ -137,36 +137,6 @@ impl Found {
     std::iter::once(&self.raws[at]).chain(inside.map(|(raw, _)| raw))
   }
 
-  /// `branch` leads from the window down to `inside`, which was read to its end.
-  pub fn has_the_same(&self, branch: &Self, inside: &Self) -> bool {
-    let is_it = |raw: &&Raw| branch.raws.last().is_some_and(|last| raw.is_in_place_of(last));
-    let mut those = (0..self.raws.len()).filter(|at| is_it(&&self.raws[*at]));
-    let (Some(at), None) = (those.next(), those.next()) else {
-      return false;
-    };
-    // On the way down no values are read.
-    let without_values = |raw: &Raw| Raw {
-      parent: None,
-      value: None,
-      value_goes_on: false,
-      is_unread: false,
-      lacks_some_inside: false,
-      ..raw.clone()
-    };
-    let up = branch.raws.iter().rev().map(without_values);
-    let are_inside = self.are_inside(at);
-    let there: Vec<_> = (at..self.raws.len())
-      .filter(|index| *index == at || are_inside[*index])
-      .collect();
-    let own = |index: &usize| Raw {
-      parent: self.raws[*index]
-        .parent
-        .and_then(|parent| there.binary_search(&parent).ok()),
-      ..self.raws[*index].clone()
-    };
-    self.above(at).map(without_values).eq(up) && there.iter().map(own).eq(inside.raws.iter().cloned())
-  }
-
   pub fn lacks_some(&self, at: usize) -> bool {
     self
       .with_all_inside(at)
