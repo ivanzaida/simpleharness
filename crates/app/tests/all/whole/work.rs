@@ -124,8 +124,13 @@ fn whole_asks_before_a_command_runs() {
     window.awaits_in("under-box-mode", "Autopilot");
     window.says("failing");
     window.awaits("One test fails:");
-    window.last_with_text("step-", "1 failed");
-    window.last_with_text("step-", "test keeps_last_row_without_newline ... FAILED");
+    let failed = window.last_with_text("step-", "1 failed");
+    assert!(!window.is_there(&format!("{failed}-output")));
+    window.press(&failed);
+    window.awaits_in(
+      &format!("{failed}-output"),
+      "test keeps_last_row_without_newline ... FAILED",
+    );
   });
 }
 

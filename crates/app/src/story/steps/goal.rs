@@ -67,9 +67,3 @@ pub fn of_command(printed: &str, code: i32) -> Vec<Outcome> {
   let exit = (code != 0 && !tests_failed).then_some(Outcome::Exit { code });
   tested.map(|tested| tested.outcome()).into_iter().chain(exit).collect()
 }
-
-impl Step {
-  pub fn is_check(&self) -> bool {
-    [BY_MODEL, BY_COMMAND, BY_COMMAND_IN].contains(&self.did.key)
-  }
-}

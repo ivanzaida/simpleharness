@@ -86,6 +86,14 @@ fn over(chat: &mut Conversation, task: u32, code: i32) {
   chat.gives(&format!("call-{task}"), &format!("Exit code {code} after 1.0 s."));
 }
 
+fn opened(screen: &mut Screen<'_>, command: &str) -> String {
+  let line = step(screen, command);
+  screen.click(&line);
+  let output = format!("{line}-output");
+  screen.awaits_id(&output);
+  output
+}
+
 fn numbered(lines: usize) -> String {
   (1..=lines).map(|line| format!("line {line}.\n")).collect()
 }
@@ -322,9 +330,11 @@ fn transcript_keeps_what_is_opened_and_folded() {
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
 
-  screen.awaits("one warning");
-  assert!(!screen.shows("all is well"), "only what has failed is open by itself");
   let (passed, failed) = (step(&mut screen, "cargo test"), step(&mut screen, "cargo clippy"));
+  screen.settle();
+  assert!(!screen.shows("all is well") && !screen.shows("one warning"));
+  screen.click(&failed);
+  screen.awaits("one warning");
   assert_eq!(screen.said(&passed, "a11y_expanded").as_deref(), Some("false"));
   screen.click(&passed);
   screen.awaits("all is well");
@@ -344,6 +354,112 @@ fn transcript_keeps_what_is_opened_and_folded() {
 
   screen.click(&passed);
   screen.until("it is folded too", |screen| !screen.shows("all is well"));
+}
+
+#[track_caller]
+fn all_are_folded(screen: &mut Screen<'_>, results: &[&str]) {
+  screen.settle();
+  let steps = all(screen, "step-");
+  for result in results {
+    let failed = steps.iter().filter(|id| screen.label(id).contains(result));
+    assert!(failed.count() > 0, "no step says “{result}”:\n{}", screen.outline());
+  }
+  for id in &steps {
+    let name = screen.label(id);
+    let expanded = screen.said(id, "a11y_expanded");
+    assert_ne!(expanded.as_deref(), Some("true"), "{name}");
+    let is_failed = results.iter().any(|result| name.contains(result));
+    assert!(!is_failed || expanded.is_some(), "“{name}” does not say that it opens");
+  }
+  assert!(!screen.shows("the reason"), "{}", screen.texts());
+}
+
+#[test]
+fn transcript_opens_no_step_that_has_failed() {
+  let calls = [
+    ("edit", "edit_file", json!({"path": "src/a.rs"})),
+    ("server", "github__create_issue", json!({"title": "A"})),
+    ("own", "use_command", json!({"name": "image"})),
+    ("mail", "send_message", json!({"chat": ROUTES, "message": "the reason why I ask"})),
+  ];
+  for (call, tool, arguments) in calls {
+    let mut chat = long(12);
+    chat.said("Do it.");
+    chat.begins(&scene::codex());
+    chat.calls(call, tool, arguments);
+    let stage = with(chat);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.settle();
+    stage.chat(CSV, |chat| chat.fails(call, "the reason"));
+    let result = if call == "mail" { "not delivered" } else { "failed" };
+    screen.awaits(result);
+    all_are_folded(&mut screen, &[result]);
+    stage.chat(CSV, |chat| chat.ends(Ended::Done));
+    all_are_folded(&mut screen, &[result]);
+    screen.open(ROUTES);
+    screen.settle();
+    screen.open(CSV);
+    screen.awaits(result);
+    all_are_folded(&mut screen, &[result]);
+    let failed = step(&mut screen, result);
+    screen.click(&failed);
+    screen.awaits("the reason");
+  }
+}
+
+#[test]
+fn transcript_opens_no_command_that_has_failed_and_moves_nothing() {
+  let mut chat = long(12);
+  chat.said("Check it.");
+  chat.begins(&scene::codex());
+  runs(&mut chat, 1, "cargo clippy");
+  chat.prints(1, "the reason\n");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let line = step(&mut screen, "Running cargo clippy");
+  screen.settle();
+  let stood = screen.bounds(&line);
+  stage.chat(CSV, |chat| over(chat, 1, 2));
+  screen.awaits("exit code 2");
+  all_are_folded(&mut screen, &["exit code 2"]);
+  let stands = screen.bounds(&line);
+  assert_eq!((stands.y, stands.height), (stood.y, stood.height));
+
+  stage.chat(CSV, |chat| {
+    chat.text("And the tests.");
+    runs(chat, 2, "cargo test");
+    chat.prints(2, "the reason\n");
+    chat.is_over(2, 101);
+    chat.gives("call-2", &format!("Exit code 101 after 1.0 s.\n\n{FAILED}"));
+  });
+  screen.awaits("1 failed");
+  all_are_folded(&mut screen, &["exit code 2", "1 failed"]);
+}
+
+#[test]
+fn transcript_leaves_a_command_open_that_fails_after_it_was_opened() {
+  let mut chat = begun("Check it.");
+  runs(&mut chat, 1, "cargo clippy");
+  chat.prints(1, "the reason\n");
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let output = opened(&mut screen, "Running cargo clippy");
+  screen.awaits("the reason");
+  screen.settle();
+  let stood = screen.bounds(&output);
+  stage.chat(CSV, |chat| over(chat, 1, 1));
+  screen.awaits("exit code 1");
+  screen.settle();
+  assert!(screen.shows("the reason"));
+  assert_eq!(screen.bounds(&output), stood);
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.open(ROUTES);
+  screen.settle();
+  screen.open(CSV);
+  screen.awaits("the reason");
 }
 
 #[test]
@@ -729,8 +845,9 @@ fn transcript_gives_an_output_ten_lines_and_begins_at_its_end() {
   let stage = with(ended(chat));
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  screen.awaits("test result: FAILED");
   let failed = step(&mut screen, "cargo fmt");
+  screen.click(&failed);
+  screen.awaits("test result: FAILED");
   let output = format!("{failed}-output");
   assert_eq!(screen.bounds(&output).height, TEN_LINES);
   assert!(!screen.shows("line 1."), "it begins at its end");
@@ -770,8 +887,8 @@ fn transcript_leaves_the_keys_to_the_box_that_has_the_focus() {
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let short = format!("{}-output", step(&mut screen, "cargo fmt"));
-  let output = format!("{}-output", step(&mut screen, "cargo test"));
+  let short = opened(&mut screen, "cargo fmt");
+  let output = opened(&mut screen, "cargo test");
   let file = format!("{}-file", step(&mut screen, "Writing rows.rs"));
   screen.awaits("line 200.");
   screen.awaits("row 1;");
@@ -870,6 +987,7 @@ fn transcript_does_not_begin_as_an_empty_box_when_one_scrolls_back() {
   screen.open(CSV);
   screen.settle();
   screen.scroll("lines", -9000.0);
+  opened(&mut screen, "cargo test");
   screen.awaits("line 40.");
   screen.scroll("lines", 9000.0);
   screen.until("it is no longer built", |screen| !screen.shows("line 40."));
@@ -1347,8 +1465,8 @@ fn transcript_leaves_the_wheel_to_a_box_that_can_go_up_or_down() {
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let short = format!("{}-output", step(&mut screen, "cargo fmt"));
-  let output = format!("{}-output", step(&mut screen, "cargo test"));
+  let short = opened(&mut screen, "cargo fmt");
+  let output = opened(&mut screen, "cargo test");
   let file = format!("{}-file", step(&mut screen, "Writing rows.rs"));
   screen.awaits("line 200.");
   screen.awaits("row 1;");

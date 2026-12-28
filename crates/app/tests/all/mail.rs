@@ -188,12 +188,11 @@ fn mail_that_was_written_shows_at_a_press_and_leads_to_the_chat() {
   let stage = stage_with(chat);
   let mut screen = opened(&stage);
   let title = title_of(&stage, PARSER);
-  assert!(screen.shows("not delivered") && screen.shows("The account Work is at its limit until 16:00."));
-  assert_eq!(
-    screen.texts().matches("Is the feed done?").count(),
-    1,
-    "the refused one is open"
-  );
+  assert!(screen.shows("not delivered"));
+  assert!(!screen.shows("The account Work is at its limit until 16:00.") && !screen.shows("Is the feed done?"));
+  screen.click_text("not delivered");
+  screen.awaits("The account Work is at its limit until 16:00.");
+  assert_eq!(screen.texts().matches("Is the feed done?").count(), 1);
   screen.click_text("Wrote to");
   screen.settle();
   assert_eq!(screen.texts().matches("Is the feed done?").count(), 2);

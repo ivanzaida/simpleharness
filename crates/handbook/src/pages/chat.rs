@@ -492,7 +492,15 @@ fn steps(ctx: &mut Ctx) -> Shown {
     .within(
       COLUMN,
       "Failed",
-      below(tests("step-failed", State::Failed { after: Some(6000) }, "Ran"), true),
+      below(tests("step-failed", State::Failed { after: Some(6000) }, "Ran"), false),
+    )
+    .within(
+      COLUMN,
+      "Failed, open in the chat",
+      below(
+        tests("step-failed-open", State::Failed { after: Some(6000) }, "Ran"),
+        true,
+      ),
     );
   more(shown)
 }
