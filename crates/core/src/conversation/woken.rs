@@ -717,14 +717,12 @@ impl MailOfHelpers {
     )
   }
 
-  /// Kept for the helper until its next step.
   pub fn writes(&self, by: Begun, mail: Written) {
     if let Some(chat) = self.chat().upgrade() {
       chat.change(|state| state.hears_of(by, mail.into()));
     }
   }
 
-  /// The first message that a helper which is done has not read.
   pub fn left_for(&self, helper: u32) -> Option<Written> {
     let chat = self.chat().upgrade()?;
     let state = chat.state();

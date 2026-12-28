@@ -16,7 +16,8 @@ use super::{Parts, Room};
 use crate::conversation::{
   Between, Chat, ChatError, Gate, LastOf, MOST_WITHOUT_A_WORD, Taken, ToHold, main_agent, since_1970,
 };
-use crate::helpers::words::local_time;
+use crate::helpers::models::agent_name;
+use crate::helpers::words::{local_time, why_not};
 use crate::tools::approval::{Grant, Need};
 use crate::tools::chats::Others;
 use crate::tools::door::{Asks, Yes};
@@ -172,7 +173,7 @@ impl OfRoom {
       line += ", is this one";
     }
     if let Some(by) = last.by {
-      line += &format!(". {}", by.agent);
+      line += &format!(". {}", agent_name(&by.agent, None));
       line += match chat.now {
         Now::Working => " works",
         Now::Waiting => " waits for the user",
@@ -228,7 +229,7 @@ impl OfRoom {
       Ok(())
     };
     let sent = rooms.begin(to, receives).await;
-    sent.map_err(|why| why.told.whole().sentence)?;
+    sent.map_err(|why| why_not(why.told))?;
     counted.is_sent = true;
     between.wrote(self.id, to, with_its_answer);
     let then = match taken {

@@ -52,7 +52,6 @@ pub struct Role {
 pub enum Stage {
   WaitsForPlace,
   MakesWorktree,
-  /// It has asked the agent that it works for, and waits for the answer.
   WaitsForAgent,
   /// Only behind one of the others. Its time counts from here.
   Works,

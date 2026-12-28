@@ -54,7 +54,6 @@ pub struct Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sender {
   Chat(Arc<str>),
-  /// It asks the agent, and the person has nothing to do with that.
   Helper(Arc<str>),
 }
 

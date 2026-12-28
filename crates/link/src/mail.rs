@@ -35,7 +35,6 @@ impl Party {
   }
 }
 
-/// What one agent writes to another. It is never a word of the person.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mail {
   pub from: Party,

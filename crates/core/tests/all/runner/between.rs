@@ -9,6 +9,7 @@ use simpleharness_link::chat::{ChatId, Now, Question, Reply, What};
 use simpleharness_link::mail::{Mail, Party};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::serve::Service;
+use simpleharness_link::settings::{AgentKind, Change, NewAccount};
 use simpleharness_link::woken::{Became, Held, Untold};
 use tokio_util::sync::CancellationToken;
 
@@ -866,6 +867,37 @@ fn between_chats_what_is_unread_stays_when_the_person_goes_back() {
     let untold = two.untold(1).await;
     assert_eq!(untold.len(), 1);
     assert_eq!(untold[0].of.mail().unwrap().text, "Hello?");
+  });
+}
+
+#[test]
+fn between_chats_no_agent_is_told_the_address_of_an_api() {
+  between(async |near, cast| {
+    let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
+    let ferries = two.chats[1];
+    let nameless = NewAccount {
+      name: "Third".into(),
+      agent: AgentKind::Api {
+        name: "https://api.example.org".into(),
+        address: "http://127.0.0.1:1".parse().unwrap(),
+        images: false,
+      },
+      key: None,
+      model: Some("scripted".into()),
+      effort: None,
+    };
+    two.accounts[1] = two.screen.change(Change::AddAccount(nameless)).await.unwrap();
+    two.play(1, says("other", "Hello."));
+    two.say(1, "Begin.").await;
+    two.ended(1, 1).await;
+    let lists = async move |stage: Stage| {
+      let list = succeeds(stage.uses("list_chats", json!({})).await);
+      let own = format!("chat {ferries}, \"Ferries\". API ");
+      assert!(list.contains(&own) && !list.contains("example.org"), "{list}");
+    };
+    two.play(0, scene(lists));
+    two.say(0, "List them.").await;
+    two.ended(0, 1).await;
   });
 }
 

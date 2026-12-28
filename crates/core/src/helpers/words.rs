@@ -90,6 +90,15 @@ pub(super) fn reason(told: &Told) -> &str {
   }
 }
 
+/// For the agent of another chat, which is told no address of an account.
+pub(crate) fn why_not(told: Told) -> String {
+  let told = told.whole();
+  match super::models::private(&told.sentence) {
+    true => reason(&told).into(),
+    false => told.sentence,
+  }
+}
+
 pub(super) fn reset_time(until: Option<u64>) -> String {
   until
     .and_then(local_time)
@@ -384,6 +393,16 @@ mod tests {
         "{reply}"
       );
     }
+  }
+
+  #[test]
+  fn helper_words_for_another_agent_have_no_address_in_them() {
+    let refused = |agent: &str| simpleharness_link::told!("agent.key_refused", agent);
+    assert_eq!(
+      why_not(refused("https://example.org")),
+      "The provider refused the account key."
+    );
+    assert!(why_not(refused("DeepSeek")).contains("DeepSeek"));
   }
 
   #[test]

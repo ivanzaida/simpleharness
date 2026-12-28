@@ -389,7 +389,10 @@
   "notice": {
     "new_chat": "{{agent}} suggests a new chat",
     "chats_wait": "Two chats wait for you",
-    "chats_wrote": "It and {{title}} have written {{count}} messages to each other without you.",
+    "chats_wrote": {
+      "one": "It and {{title}} have written {{count}} message to each other without you.",
+      "other": "It and {{title}} have written {{count}} messages to each other without you."
+    },
     "write_to": "Wants to write to {{title}}",
     "done": "{{agent}} is done",
     "asks": "{{agent}} has a question",

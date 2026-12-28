@@ -160,7 +160,6 @@ pub enum HelperNews {
   Stage(Stage),
   Step(Step),
   Woken(Vec<OfTask>),
-  /// What its agent has written to it, once it gets that.
   Read(Vec<Mail>),
   /// Right before [`Ended::Stopped`], unless it was the person.
   StoppedBy(Stopper),

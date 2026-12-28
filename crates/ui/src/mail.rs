@@ -43,7 +43,6 @@ fn frame() -> Column {
     .border(edge(Shade::Line))
 }
 
-/// Of the step that has written it, below which it stands.
 pub fn message(id: &str, label: &str, says: &str) -> Element {
   frame().child(text(id, label, says)).into()
 }

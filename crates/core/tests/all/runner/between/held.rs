@@ -1,7 +1,7 @@
 use simpleharness_core::event::Step;
 use simpleharness_link::mail::{FileNow, HeldFile};
 use simpleharness_link::server::ServerState;
-use simpleharness_link::settings::{Change, ServerForm};
+use simpleharness_link::settings::ServerForm;
 use url::Url;
 
 use super::*;
@@ -32,7 +32,6 @@ async fn until_held(two: &mut Two, is_so: impl Fn(&[HeldFile]) -> bool) -> Vec<H
   two.screen.held.clone()
 }
 
-/// The second chat wants to change what the first one holds.
 async fn with_a_refused_one(near: &Near, cast: &Cast) -> Two {
   let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
   let app = near.folder.join("ferry-times");

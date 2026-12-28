@@ -20,7 +20,6 @@ const STOPPED: &str = "You were stopped.";
 #[derive(Default)]
 pub struct OfMail {
   pub to: Option<Reader>,
-  /// The agent that this helper works for.
   pub asks: Option<Arc<str>>,
   pub is_asked: bool,
   pub is_held_back: bool,

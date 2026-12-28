@@ -676,7 +676,7 @@ impl Helpers {
     }
   }
 
-  /// The agent writes to one of its helpers. If the helper has asked and the agent has waited for it before, it waits again.
+  /// If the helper has asked and the agent has waited for it before, it waits again.
   pub(crate) async fn write(self: Arc<Self>, number: u32, text: String, writer: Writer) -> Result<Answer, String> {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());
@@ -760,7 +760,7 @@ impl Helpers {
     }
   }
 
-  /// A helper asks its agent. It has no place meanwhile, and gets one again once it has its answer.
+  /// The helper has no place meanwhile, and gets one again once it has its answer.
   pub(crate) async fn ask(self: Arc<Self>, number: u32, text: String, call: String) -> Result<Answer, String> {
     let Some(mail) = &self.mail else {
       return Err("This conversation is closed.".into());

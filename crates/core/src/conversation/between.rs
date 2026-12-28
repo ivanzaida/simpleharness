@@ -155,7 +155,6 @@ impl Between {
     self.save_pair(two(from, to)).await
   }
 
-  /// What the person has said to the question whether the two go on.
   pub async fn go_on(self: &Arc<Self>, one: ChatId, other: ChatId, yes: bool) -> Result<(), ChatError> {
     {
       let mut state = self.state();

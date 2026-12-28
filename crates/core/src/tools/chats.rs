@@ -17,7 +17,6 @@ const LONGEST_NAME: usize = 100;
 const LONGEST_REASON: usize = 300;
 const MOST_FILES: usize = 50;
 
-/// The other chats of the project, seen from one.
 pub trait Others: Send + Sync + 'static {
   fn list(&self) -> Work;
   fn write(&self, to: ChatId, text: String, call: String, asks: Asks) -> Work;

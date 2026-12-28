@@ -6,7 +6,6 @@ use crate::told::first_word;
 
 const TALK: &str = "talk";
 
-/// The one in which somebody has worked last.
 async fn other(scene: &mut Scene<'_>) -> Option<u64> {
   let list = scene.try_to("list_chats", json!({})).await?;
   let mut others = list
