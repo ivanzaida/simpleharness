@@ -296,26 +296,33 @@ async fn suggestions_end_after_three_of_which_nobody_knows_the_price() {
 
 #[tokio::test]
 async fn suggestion_that_takes_too_long_is_none() {
-  let folder = tempfile::tempdir().unwrap();
-  let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
-  let clock = Played::anywhere();
-  let chats = Chats::open_with(store.clone(), clock.clone()).await.unwrap();
-  let runner = Runner { store, chats, folder };
-  let mut asking = Asking::new(&runner, [replies(900), replies(900), hangs(vec![text(WORDS)])]).await;
-  asking.say("Fix it.").await;
-  asking.say("And now?").await;
-  let asked = asking.asks().await.unwrap();
-  assert_eq!(asking.stage(), Some(Stage::OnItsWay));
-  in_time(async {
-    while asking.agent.turns().len() < 3 {
-      tokio::task::yield_now().await;
+  let thinks_on = part(async |steps: Steps| {
+    loop {
+      steps.send(Step::Thought("Hm. ".into())).await;
     }
-  })
-  .await;
-  clock.passes(1);
-  in_time(asked).await.unwrap();
-  assert_eq!(asking.stage(), None);
-  assert_eq!(asking.chat.spent_on_suggestions().requests, 1);
+  });
+  for last in [hangs(vec![text(WORDS)]), thinks_on] {
+    let folder = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+    let clock = Played::anywhere();
+    let chats = Chats::open_with(store.clone(), clock.clone()).await.unwrap();
+    let runner = Runner { store, chats, folder };
+    let mut asking = Asking::new(&runner, [replies(900), replies(900), last]).await;
+    asking.say("Fix it.").await;
+    asking.say("And now?").await;
+    let asked = asking.asks().await.unwrap();
+    assert_eq!(asking.stage(), Some(Stage::OnItsWay));
+    in_time(async {
+      while asking.agent.turns().len() < 3 {
+        tokio::task::yield_now().await;
+      }
+    })
+    .await;
+    clock.passes(1);
+    in_time(asked).await.unwrap();
+    assert_eq!(asking.stage(), None);
+    assert_eq!(asking.chat.spent_on_suggestions().requests, 1);
+  }
 }
 
 #[tokio::test]

@@ -166,14 +166,13 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, hidden: &Hidden) -
     begun.elapsed() >= LONGEST_TIME || by_clock >= LONGEST_TIME
   };
   loop {
+    // In each round, for a model that thinks aloud leaves no pause.
+    if is_too_late() {
+      stop.cancel();
+    }
     let event = tokio::select! {
       event = events.recv() => event,
-      () = sleep(LOOKS_AGAIN), if !stop.is_cancelled() => {
-        if is_too_late() {
-          stop.cancel();
-        }
-        continue;
-      }
+      () = sleep(LOOKS_AGAIN), if !stop.is_cancelled() => continue,
     };
     match event {
       Some(Event::Step(Step::Text(piece))) => answer.push_str(&piece),
@@ -185,7 +184,10 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, hidden: &Hidden) -
       }
       Some(Event::Step(Step::Usage(used))) => add(&mut came.used, used),
       Some(Event::Step(_) | Event::Took(_)) => {}
-      Some(Event::End(end)) => is_done = matches!(end, End::Done),
+      Some(Event::End(end)) => {
+        is_done = matches!(end, End::Done);
+        break;
+      }
       None => break,
     }
     if answer.len() > LONGEST_ANSWER {
