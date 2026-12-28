@@ -213,16 +213,22 @@ impl MessageBox {
     let chat = &self.chat;
     let asked = chat.asked.get();
     let has_asked = asked.iter().any(|asked| !asked.asks_to_go_on());
+    // Whether two chats go on is also asked where nobody works.
+    let works_beside_it = self.is_turn_open() || self.helpers_that_work_on.get().is_some();
     let works = |listed: &Arc<Shown>| match listed.chat.now {
       Now::Idle => false,
-      Now::Waiting => asked.is_empty(),
+      Now::Waiting => asked.is_empty() || works_beside_it,
       Now::Working => true,
     };
     has_asked || chat.listed.get().as_ref().is_some_and(works) || Queue::of(chat).with(Queue::message) == Message::Taken
   }
 
+  fn is_turn_open(&self) -> bool {
+    !self.chat.lines.with(|lines| last_turn_is_over(lines))
+  }
+
   fn is_in_a_turn(&self) -> bool {
-    self.chat.is_at_work() && !self.chat.lines.with(|lines| last_turn_is_over(lines))
+    self.chat.is_at_work() && self.is_turn_open()
   }
 
   /// An earlier message cannot take the place of what an agent answers just now.
@@ -280,9 +286,13 @@ impl MessageBox {
         (Question::Choices(_) | Question::OfScript(_), None) => return words.t("message_box.answer_above"),
         (_, None) => true,
       },
-      None => chat
-        .asked
-        .with(|asked| asked.iter().any(|asked| matches!(asked.question, Question::NewChat(_)))),
+      None => chat.asked.with(|asked| {
+        asked.iter().any(|asked| match asked.question {
+          Question::NewChat(_) => true,
+          Question::GoesOn(_) => self.is_turn_open(),
+          _ => false,
+        })
+      }),
     };
     if !waits && let Some(helpers) = self.helpers_that_work_on.get() {
       return words.t_count("message_box.helpers_work", helpers);

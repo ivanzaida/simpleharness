@@ -908,7 +908,7 @@ and its helpers is on the page `Worktrees and Helpers`.
   both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
   that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
 - After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
-  stopped; a message of yours lets that chat go on too.
+  stopped; a message of yours lets that chat go on too. Stop ends the turn of its chat, and the question in both.
 - A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
   the app does not try again by itself. An archived chat is not on the list.
 - You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
