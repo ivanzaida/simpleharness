@@ -345,7 +345,9 @@ fn small_pictures_are_tried_again_when_the_runner_refuses() {
   let line = step(&mut screen, "2.png");
   let tile = format!("{line}-small-1");
   for times in 1..=3 {
-    screen.until(&format!("it has been refused {times} times"), |_| asked(&stage) == times);
+    screen.until(&format!("it has been refused {times} times"), |_| {
+      asked(&stage) == times
+    });
     screen.settle();
     assert_eq!(waits(&mut screen, &tile), times < 3);
     screen.wait(REST);
@@ -483,7 +485,10 @@ fn small_pictures_left_behind_in_a_hurry_do_not_pile_up_before_those_in_view() {
     most = most.max(decoding());
   }
   assert!((1..=3).contains(&most), "{most} at once");
-  let seen = near(&screen).into_iter().find(|id| screen.in_view(id)).expect("one is in view");
+  let seen = near(&screen)
+    .into_iter()
+    .find(|id| screen.in_view(id))
+    .expect("one is in view");
   screen.until("the one in view is there", |screen| !waits(screen, &seen));
 }
 
