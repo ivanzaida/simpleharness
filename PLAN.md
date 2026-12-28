@@ -514,7 +514,7 @@ What the screens share:
     The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
     the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
     So does Ctrl+Enter while nothing but blanks is in the box: it presses the arrow of the first row that has one, and again for the next.
-    Planned messages are passed over. While the key would press it, the tip of that arrow names it: "Steer, Ctrl+Enter".
+    Planned messages are passed over, also one that was missed. While the key would press it, the tip of that arrow names it: "Steer, Ctrl+Enter".
   - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
     command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
     box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.

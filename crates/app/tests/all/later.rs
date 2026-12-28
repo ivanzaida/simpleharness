@@ -1988,3 +1988,34 @@ fn later_ctrl_enter_in_the_empty_box_passes_over_what_is_planned() {
   assert!(sent.is_empty());
   assert!(screen.is_there(&arrow));
 }
+
+#[test]
+fn later_ctrl_enter_in_the_empty_box_passes_over_what_was_missed() {
+  let mut chat = scene::csv(Far::Delegated);
+  let missed = plan(&mut chat, REVIEW, &codex(), times("2026-03-06 18:30", None));
+  chat.is_missed(missed);
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = opened(&stage);
+  let says_missed = format!("{REVIEW} was for Friday at 18:30, {NOT_SENT}");
+  shown(&screen).chosen.set(Some(with(&claude())));
+  writes(&mut screen, FILES);
+  screen.key("Enter");
+  let says_files = format!("{FILES} when Claude Code is done");
+  has_rows(&mut screen, &[&says_missed, &says_files]);
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  has_rows(&mut screen, &[&says_missed, &format!("{FILES} {NOT_SENT}")]);
+  let labels: Vec<String> = screen
+    .ids("waiting-")
+    .into_iter()
+    .filter(|id| id.ends_with("-send"))
+    .collect();
+  let labels: Vec<String> = labels.iter().map(|id| screen.label(id)).collect();
+  assert_eq!(labels[0], format!("Send the message now: {REVIEW}"));
+  assert!(labels[1].starts_with("Send the message now, "));
+  screen.key("Ctrl+Enter");
+  has_rows(&mut screen, &[&says_missed]);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  let sent = stage.asked(|ask| matches!(ask, Ask::SendNow { .. }).then_some(()));
+  assert_eq!(sent.len(), 1);
+}

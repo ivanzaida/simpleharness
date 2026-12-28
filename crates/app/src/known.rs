@@ -647,6 +647,8 @@ pub struct OpenParts {
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
+  /// Until the runner refuses it or tells of its row anew, the row still stands there as before.
+  pub sent_now: Signal<Arc<BTreeSet<u64>>>,
   /// `None` as long as the runner has not said it.
   pub surroundings: Signal<Option<Arc<Surroundings>>>,
 
@@ -927,6 +929,7 @@ impl OpenChat {
       mail: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
+      sent_now: Signal::new(Arc::default()),
       surroundings: Signal::new(None),
       chosen: Signal::new(None),
       chosen_mode: Signal::new(None),

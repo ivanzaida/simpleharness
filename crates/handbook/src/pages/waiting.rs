@@ -233,10 +233,10 @@ fn sent_at_will(message: Message) -> Message {
   }
 }
 
-fn first_with_an_arrow(messages: &[Message]) -> Option<u64> {
+fn first_for_ctrl_enter(messages: &[Message]) -> Option<u64> {
   let mut waiting = messages
     .iter()
-    .filter(|message| !matches!(message.goes, Goes::Planned { .. }));
+    .filter(|message| !matches!(message.goes, Goes::Planned { .. } | Goes::Missed { .. }));
   Some(waiting.find(|message| message.can_go_now)?.number)
 }
 
@@ -284,7 +284,7 @@ impl Component for Tried {
     let next = messages.iter().map(|message| message.number).max().unwrap_or_default() + 1;
     let waiting = (!messages.is_empty()).then(|| Waiting {
       id: format!("waiting-{id}").into(),
-      ctrl_enter_sends: first_with_an_arrow(&messages),
+      ctrl_enter_sends: first_for_ctrl_enter(&messages),
       messages: messages.into(),
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),

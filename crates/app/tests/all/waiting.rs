@@ -1601,8 +1601,24 @@ fn waiting_ctrl_enter_in_the_empty_box_steers_with_one_row_after_the_other() {
   screen.settle();
   // The second press comes before the runner has answered the first one.
   let held = stage.holds(|ask| matches!(ask, Ask::SendNow { .. }));
+  let arrows = [1, 2].map(|at| format!("waiting-{}-send", rows[at]));
+  let named = |screen: &mut Screen<'_>| {
+    screen.settle();
+    arrows
+      .each_ref()
+      .map(|arrow| screen.label(arrow).starts_with("Steer with the message, "))
+  };
+  assert_eq!(named(&mut screen), [true, false]);
   screen.key("Ctrl+Enter");
+  assert_eq!(named(&mut screen), [false, true]);
+  screen.wait(SECOND * 3);
+  shown(&screen)
+    .refused
+    .set(Some(refusal("Something else was refused.").into()));
+  assert_eq!(named(&mut screen), [false, true]);
   screen.key("Ctrl+Enter");
+  screen.wait(SECOND * 3);
+  assert_eq!(named(&mut screen), [false, false]);
   screen.key("Ctrl+Enter");
   held.go();
   waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
