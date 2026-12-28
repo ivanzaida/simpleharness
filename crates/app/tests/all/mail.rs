@@ -1,22 +1,27 @@
 use serde_json::{Value, json};
 use simpleharness::place::{Pane, Place};
 use simpleharness_link::approval::{Approval, Decision, Mode, Need, Offer};
-use simpleharness_link::chat::{ChatId, Question, Reply, What};
+use simpleharness_link::chat::{ChatId, Compacted, Question, Reply, What};
+use simpleharness_link::commands::Whose;
+use simpleharness_link::goal::{Check, Goal, State};
 use simpleharness_link::helper::Stage as At;
 use simpleharness_link::mail::{AskedToGoOn, FileNow, HeldFile, Mail, OfFile, Party, SuggestedChat};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::scripts::{ScriptEnded, ScriptNews};
 use simpleharness_link::turn::{Ended, HelperNews, ToolCall};
 use simpleharness_link::woken::{Became, Held, Untold};
 use simpleharness_ui::presses::TO_SEE_IT;
 
 use crate::support::conversation::{Conversation, who};
 use crate::support::helping::{Order, delegates};
-use crate::support::scene::{self, CSV, FERRY_TIMES, Far, HEIC, PARSER, PHOTO_SORTER, ROUTES, claude};
+use crate::support::scene::{self, CSV, FERRY_TIMES, Far, HEIC, PARSER, PHOTO_SORTER, ROUTES, claude, codex};
 use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const DOCS: u32 = 2;
 const MESSAGE: &str = "message-text";
+const SEND: &str = "message-send";
+const STOP: &str = "message-stop";
 
 fn stage_with(chat: Conversation) -> Stage {
   Stage::with(scene::world_with(chat))
@@ -315,6 +320,26 @@ fn mail_that_is_allowed_is_allowed_with_its_answer() {
   }
 }
 
+fn go_on() -> Question {
+  Question::GoesOn(AskedToGoOn {
+    with: PARSER,
+    title: "An older name".into(),
+    messages: 10,
+  })
+}
+
+fn writes_once_more(chat: &mut Conversation) {
+  let arguments = json!({"chat": PARSER, "message": "And the old ones?"});
+  chat.calls("s1", "send_message", arguments);
+}
+
+fn stops(stage: &Stage) -> Vec<ChatId> {
+  stage.asked(|ask| match ask {
+    Ask::Stop(chat) => Some(*chat),
+    _ => None,
+  })
+}
+
 #[test]
 fn mail_that_goes_on_without_the_person_asks_and_leaves_the_message_box_to_them() {
   for is_over in [true, false] {
@@ -323,45 +348,155 @@ fn mail_that_goes_on_without_the_person_asks_and_leaves_the_message_box_to_them(
       chat.ends(Ended::Done);
       chat.ends_at(scene::now());
     } else {
-      chat.calls(
-        "s1",
-        "send_message",
-        json!({"chat": PARSER, "message": "And the old ones?"}),
-      );
+      writes_once_more(&mut chat);
     }
-    may_go_on(chat);
+    may_go_on(chat, is_over);
   }
 }
 
-fn may_go_on(mut chat: Conversation) {
-  let asked = Question::GoesOn(AskedToGoOn {
-    with: PARSER,
-    title: "An older name".into(),
-    messages: 10,
-  });
-  let question = chat.asks(who("Claude Code"), asked);
+fn may_go_on(mut chat: Conversation, is_over: bool) {
+  let question = chat.asks(who("Claude Code"), go_on());
   let stage = stage_with(chat);
   let mut screen = opened(&stage);
   let ask = format!("asks-{question}");
   let title = title_of(&stage, PARSER);
   assert!(screen.text(&ask).contains(&title));
-  assert!(!screen.is_there("message-stop"), "nobody works");
-  assert!(screen.shows("Ask for a follow-up"));
-  screen.picture("mail-goes-on");
+  assert_eq!(screen.is_there(STOP), !is_over, "only a turn can be stopped");
+  assert_eq!(screen.is_there(SEND), is_over);
+  assert!(screen.shows(match is_over {
+    true => "Ask for a follow-up",
+    false => "Claude Code waits for your answer",
+  }));
+  screen.picture(if is_over {
+    "mail-goes-on"
+  } else {
+    "mail-goes-on-at-work"
+  });
   screen.click(MESSAGE);
   screen.write("Go on with the old ones.");
   assert!(screen.value(MESSAGE).contains("Go on with the old ones."));
+  screen.awaits_id(SEND);
+  assert_eq!(screen.is_there(STOP), !is_over, "it stays beside the arrow");
   screen.wait(TO_SEE_IT);
-  screen.click("message-send");
+  screen.click(SEND);
   screen.until("the message is sent", |screen| screen.value(MESSAGE).is_empty());
   let sent = stage.asked(|ask| match ask {
     Ask::Say { .. } => Some(()),
     _ => None,
   });
   assert_eq!(sent.len(), 1);
+  assert_eq!(stops(&stage), [0; 0]);
   screen.click(&format!("{ask}-no"));
   screen.until("the card is gone", |screen| !screen.is_there(&ask));
   assert_eq!(answers(&stage), [Reply::GoesOn(false)]);
+  screen.settle();
+  assert_eq!(screen.is_there(STOP), !is_over, "a no ends no turn");
+}
+
+#[test]
+fn mail_that_asks_to_go_on_is_stopped_with_its_turn() {
+  let mut chat = at_work();
+  writes_once_more(&mut chat);
+  let question = chat.asks(who("Claude Code"), go_on());
+  let stage = stage_with(chat);
+  let mut screen = opened(&stage);
+  let ask = format!("asks-{question}");
+  assert!(screen.is_there(&ask));
+  screen.wait(TO_SEE_IT);
+  screen.click(STOP);
+  screen.until("the card is gone", |screen| !screen.is_there(&ask));
+  screen.until("nobody works", |screen| !screen.is_there(STOP));
+  assert_eq!(stops(&stage), [CSV]);
+  assert_eq!(answers(&stage), []);
+}
+
+#[test]
+fn mail_that_asks_to_go_on_leaves_the_stop_of_the_helpers() {
+  let mut chat = at_work();
+  delegates(&mut chat, DOCS, &Order::of("docs", claude()));
+  chat.ends(Ended::Done);
+  chat.asks(who("Claude Code"), go_on());
+  let stage = stage_with(chat);
+  let mut screen = opened(&stage);
+  assert!(screen.shows("1 helper is working"));
+  assert!(screen.is_there(STOP));
+}
+
+type Begins = fn(&mut Conversation);
+
+#[test]
+fn mail_that_asks_to_go_on_leaves_the_stop_of_what_works_between_turns() {
+  let works: [(&str, Begins, &str); 4] = [
+    ("a summary", |chat| chat.sums_up(&codex(), ""), "Codex is working"),
+    ("a script", |chat| _ = runs_a_script(chat), "Claude Code is working"),
+    ("the check of a goal", checks_its_goal, "Claude Code is working"),
+    (
+      "a helper without a place",
+      has_a_helper_without_a_place,
+      "Claude Code is working",
+    ),
+  ];
+  for (what, works, hint) in works {
+    let mut chat = at_work();
+    chat.ends(Ended::Done);
+    works(&mut chat);
+    let question = chat.asks(who("Claude Code"), go_on());
+    let stage = stage_with(chat);
+    let mut screen = opened(&stage);
+    assert!(screen.is_there(&format!("asks-{question}")), "{what}");
+    assert!(screen.is_there(STOP), "{what}");
+    assert!(screen.shows(hint), "{what}");
+    screen.wait(TO_SEE_IT);
+    screen.click(STOP);
+    screen.until("it is stopped", |_| stops(&stage) == [CSV]);
+  }
+}
+
+#[test]
+fn mail_that_asks_to_go_on_has_no_stop_once_a_script_and_a_summary_are_over() {
+  let mut chat = at_work();
+  chat.ends(Ended::Done);
+  let run = runs_a_script(&mut chat);
+  let what = ScriptNews::Ended(ScriptEnded::Done);
+  chat.add(What::OfScript { run, what });
+  chat.sums_up(&codex(), "");
+  chat.has_summed_up(Compacted::Stopped);
+  chat.asks(who("Claude Code"), go_on());
+  let stage = stage_with(chat);
+  let mut screen = opened(&stage);
+  assert!(!screen.is_there(STOP));
+  assert!(screen.shows("Ask for a follow-up"));
+}
+
+fn runs_a_script(chat: &mut Conversation) -> u64 {
+  let run = chat.add(What::Runs {
+    called: None,
+    name: "tidy".into(),
+    whose: Whose::Project,
+    file: "tidy.js".into(),
+    text: "/tidy".into(),
+  });
+  let what = ScriptNews::Starts;
+  chat.add(What::OfScript { run, what });
+  run
+}
+
+fn checks_its_goal(chat: &mut Conversation) {
+  chat.goal = Some(Goal {
+    condition: "The winter tests pass.".into(),
+    check: Check::default(),
+    state: State::Checking,
+    worked: 0,
+    since: None,
+    last: None,
+  });
+}
+
+fn has_a_helper_without_a_place(chat: &mut Conversation) {
+  let mut order = Order::of("docs", claude());
+  order.terms.in_background = true;
+  delegates(chat, DOCS, &order);
+  chat.stage(DOCS, At::WaitsForPlace);
 }
 
 fn suggests(chat: &mut Conversation) -> u64 {

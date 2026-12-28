@@ -13,6 +13,7 @@ use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::chat::{Now, Question};
+use simpleharness_link::goal::{self, Goal};
 use simpleharness_link::messages::Shown;
 use simpleharness_link::settings::{AgentKind, deepseek};
 use simpleharness_link::visible::written_out;
@@ -33,7 +34,7 @@ use crate::chat::slash::{self, OfChat, has_begun};
 use crate::desk::Desk;
 use crate::known::{self, OpenChat, Opening};
 use crate::place::{Page, Place};
-use crate::story::{Helper, HelperIsAt, Says, last_turn_is_over};
+use crate::story::{Helper, HelperIsAt, Line, Says, last_turn_is_over};
 
 const ID: &str = "message";
 
@@ -51,6 +52,8 @@ pub struct MessageBox {
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
   agent_that_sums_up: Memo<Option<String>>,
   helpers_that_work_on: Memo<Option<usize>>,
+  is_turn_open: Memo<bool>,
+  works_between_turns: Memo<bool>,
 }
 
 impl Component for MessageBox {
@@ -90,6 +93,21 @@ impl Component for MessageBox {
         (is_over && many > 0).then_some(many)
       })
     };
+    let is_turn_open = {
+      let chat = chat.clone();
+      ctx.memo(move || !chat.lines.with(|lines| last_turn_is_over(lines)))
+    };
+    let works_between_turns = {
+      let chat = chat.clone();
+      ctx.memo(move || {
+        let is_running = |line: &Arc<Line>| matches!(&line.says, Says::Script(run) if run.end.is_none());
+        let runs_a_script = chat.lines.with(|lines| lines.iter().any(is_running));
+        let has_helpers = chat.helpers.with(|all| all.iter().any(|helper| !helper.is_over()));
+        let goes_on = |goal: &Arc<Goal>| matches!(goal.state, goal::State::AtWork | goal::State::Checking);
+        let has_goal = chat.goal.with(|goal| goal.as_ref().is_some_and(goes_on));
+        runs_a_script || has_helpers || has_goal
+      })
+    };
     let on_press = {
       let (words, focus, naming) = (Words::of(ctx), ctx.focus_handle(), naming.clone());
       let attaching = Attaching {
@@ -124,6 +142,8 @@ impl Component for MessageBox {
       on_press,
       agent_that_sums_up,
       helpers_that_work_on,
+      is_turn_open,
+      works_between_turns,
     }
   }
 
@@ -213,16 +233,19 @@ impl MessageBox {
     let chat = &self.chat;
     let asked = chat.asked.get();
     let has_asked = asked.iter().any(|asked| !asked.asks_to_go_on());
+    // Whether two chats go on is also asked where nobody works.
+    let works_beside_it =
+      self.is_turn_open.get() || self.agent_that_sums_up.get().is_some() || self.works_between_turns.get();
     let works = |listed: &Arc<Shown>| match listed.chat.now {
       Now::Idle => false,
-      Now::Waiting => asked.is_empty(),
+      Now::Waiting => asked.is_empty() || works_beside_it,
       Now::Working => true,
     };
     has_asked || chat.listed.get().as_ref().is_some_and(works) || Queue::of(chat).with(Queue::message) == Message::Taken
   }
 
   fn is_in_a_turn(&self) -> bool {
-    self.chat.is_at_work() && !self.chat.lines.with(|lines| last_turn_is_over(lines))
+    self.chat.is_at_work() && self.is_turn_open.get()
   }
 
   /// An earlier message cannot take the place of what an agent answers just now.
@@ -280,9 +303,13 @@ impl MessageBox {
         (Question::Choices(_) | Question::OfScript(_), None) => return words.t("message_box.answer_above"),
         (_, None) => true,
       },
-      None => chat
-        .asked
-        .with(|asked| asked.iter().any(|asked| matches!(asked.question, Question::NewChat(_)))),
+      None => chat.asked.with(|asked| {
+        asked.iter().any(|asked| match asked.question {
+          Question::NewChat(_) => true,
+          Question::GoesOn(_) => self.is_turn_open.get(),
+          _ => false,
+        })
+      }),
     };
     if !waits && let Some(helpers) = self.helpers_that_work_on.get() {
       return words.t_count("message_box.helpers_work", helpers);

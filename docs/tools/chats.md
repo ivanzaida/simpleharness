@@ -39,7 +39,8 @@ read the message.
 - If the other chat may do more than this one, each message asks you, also in Autopilot, and "Allow" is for this one alone. Only an answer
   that you have allowed before does not ask. Else a chat that may only read could have its changes made by another.
 - **Ten messages between two chats without a word of yours are the most.** Then both ask whether they should go on. An answer in one of them
-  counts for both. After "Not now" neither writes to the other, until you write in that chat yourself.
+  counts for both. After "Not now" neither writes to the other, until you write in that chat yourself. While they wait, the message box
+  has Stop as at any other time: it ends the turn of that chat, and the question in both. The arrow sends what you have typed.
 
 ## `start_chat`
 

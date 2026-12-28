@@ -549,6 +549,49 @@ fn between_chats_a_no_ends_the_question_of_each_that_waits() {
 }
 
 #[test]
+fn between_chats_stop_in_either_ends_the_question_in_both() {
+  for stopped in [0, 1] {
+    between(async |near, cast| {
+      let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
+      let [winter, ferries] = two.chats;
+      let listens = CancellationToken::new();
+      let is_listening = listens.clone();
+      let there = async move |_: Stage| {
+        is_listening.cancel();
+        pending::<()>().await;
+      };
+      let here = async move |stage: Stage| {
+        listens.cancelled().await;
+        for number in 0..10 {
+          let text = format!("Number {number}.");
+          succeeds(stage.uses("send_message", to(ferries, &text)).await);
+        }
+        let answer = stage.uses("send_message", to(ferries, "The eleventh.")).await;
+        refused(answer, "has not answered");
+        pending::<()>().await;
+      };
+      two.play(1, scene(there));
+      two.say(1, "Listen.").await;
+      two.play(0, scene(here));
+      two.say(0, "Write.").await;
+      two.asked(0).await;
+      two.asked(1).await;
+      two.screen.done(Ask::Stop(two.chats[stopped])).await;
+      two.ended(stopped, 1).await;
+      let nobody_asks = |screen: &Screen| {
+        let mut chats = [winter, ferries].into_iter();
+        chats.all(|chat| open_question(screen, chat).is_none())
+      };
+      two.screen.until(nobody_asks).await;
+      let other = two.chats[1 - stopped];
+      let works = |screen: &Screen| screen.now(other) == Some(Now::Working);
+      two.screen.until(works).await;
+      two.screen.done(Ask::StopAll).await;
+    });
+  }
+}
+
+#[test]
 fn between_chats_ten_messages_without_the_person_are_the_most() {
   between(async |near, cast| {
     let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
