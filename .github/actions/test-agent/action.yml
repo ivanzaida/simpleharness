@@ -25,12 +25,14 @@ runs:
         $folder = Join-Path $env:RUNNER_TEMP "$agent-$version"
         npm.cmd install --prefix $folder --ignore-scripts --no-audit --no-fund --no-save $package
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+        $log = Join-Path $env:RUNNER_TEMP "$agent.log"
+        $known = $agent -eq 'claude' ? 'claude_code' : $agent
+        python scripts/versions.py starts $known $version $folder | Tee-Object -FilePath $log
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
         $program = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter "$agent.exe")
-        if ($program.Count -ne 1) { throw "Expected one $agent.exe in $package" }
         $env:PATH = "$($program[0].DirectoryName);$env:PATH"
         $found = Get-Command "$agent.exe" -CommandType Application
         if ($found.Source -ne $program[0].FullName) { throw "Could not find $package on PATH" }
-        $said = & $found.Source --version
-        Write-Host $said
-        if ($LASTEXITCODE -or $version -notin ($said -split '\s+')) { throw "Expected $agent $version" }
-        python scripts/dev.py test --agent $agent
+        python scripts/dev.py test --agent $agent | Tee-Object -FilePath $log -Append
+        exit $LASTEXITCODE

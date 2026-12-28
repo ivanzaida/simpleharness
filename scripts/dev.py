@@ -494,11 +494,13 @@ def report_skipped(programs):
                 print(f"test: skipped {name}: {reason or 'marked ignored'}")
 
 
+def faults(said):
+    return re.findall(r"^---- (\S+) stdout ----\n(.*?)(?=^---- \S+ stdout ----$|^failures:$|\Z)", said, re.M | re.S)
+
+
 def annotate(program):
     """The log of a run on GitHub needs a sign-in, and these lines beside the pull request do not."""
-    said = "\n".join(program.said)
-    faults = re.findall(r"^---- (\S+) stdout ----\n(.*?)(?=^---- \S+ stdout ----$|^failures:$|\Z)", said, re.M | re.S)
-    for name, text in faults or [(program.name, "\n".join(program.said[-30:]))]:
+    for name, text in faults("\n".join(program.said)) or [(program.name, "\n".join(program.said[-30:]))]:
         # GitHub cuts a longer message off.
         text = text.strip()[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
         print(f"::error title={name.replace(':', '%3A')}::{text}")
