@@ -109,8 +109,10 @@ reached, nor change it or how it is checked.
   costs what it reads after each turn, about 30,000 tokens at the most, and the check in the chat says how many it was. It can be wrong,
   so what it has judged always says who has judged it.
 - **A command**, such as `cargo test`: if it ends with 0, the goal is reached. The menu has the commands that ran in this chat, and
-  "Another command…". It runs under the mode of the chat and with its questions, like any other command, and in the folder in which it
-  ran before. If it fails, the agent gets what it has printed.
+  "Another command…". It runs under the mode of the chat and with its questions, like any other command. One from the menu runs in the
+  folder in which it ran before, and the menu, the line and the chat name that where it is not the folder of the chat. One that you
+  type runs in the folder of the chat. What a check has started and left running, such as a server, ends with it. If the command fails,
+  the agent gets what it has printed.
 
 While a helper or a command in the background works, nothing is checked, and the goal waits. That holds also for a server that never
 ends: stop it, and it goes on.

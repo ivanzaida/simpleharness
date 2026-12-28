@@ -10,7 +10,7 @@ use lurq::layout::layout_kind::ShrinkLimit;
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use lurq::ui::{Button, ButtonPart, ButtonSize, MenuKeys, Recipe};
-use simpleharness_link::goal::Check;
+use simpleharness_link::goal::{Check, Run};
 use simpleharness_link::visible::written_out;
 
 use crate::agent_menu::name_field;
@@ -18,7 +18,7 @@ use crate::clock::Clock;
 use crate::controls::{icon_button, plain, quiet, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
-use crate::menu::{self, Handle, Menu, item, menu};
+use crate::menu::{self, Handle, Line as _, Menu, item, menu};
 use crate::pane::in_one_line;
 use crate::rows::{LEAST_OF_A_NAME, cut};
 use crate::signals::set;
@@ -75,9 +75,7 @@ pub struct GoalLine {
   pub condition: String,
   pub stands: Stands,
   pub check: Check,
-  /// The last one first.
-  pub commands: Arc<[String]>,
-  /// Not while something else stands in the message box.
+  pub commands: Arc<[Run]>,
   pub can_change: bool,
   /// Made once, in `create`: a new one in each `render` would render the line each time.
   pub on_press: OnPress,
@@ -216,7 +214,7 @@ impl Component for Line {
 }
 
 impl Line {
-  /// "Pause" and "Go on" stand in one place, and whoever has pressed one with a key is on the other after it.
+  /// "Pause" and "Go on" take the place of each other, and the focus would go with the one that goes.
   fn leads_the_focus_on(&self, ctx: &Ctx, goal: &GoalLine) {
     let has = |button: &ElementRef| button.focus_signal().get_untracked();
     if goal.can_go_on() && has(&self.pause) {
@@ -281,7 +279,7 @@ impl Line {
     }
     let (says, of) = match &goal.check {
       Check::ByModel => (words.t("goal.model"), Type::Label),
-      Check::Command(command) => (in_one_line(command).into(), Type::Code),
+      Check::Command(run) => (in_full(words, run), Type::Code),
     };
     let shade = if self.checks.is_open() {
       Shade::Text
@@ -341,7 +339,7 @@ impl Line {
     let on_press = goal.on_press.clone();
     let takes = item(&says)
       .id(goal.part("check-typed"))
-      .on_select(move || on_press(Press::CheckWith(Check::Command(typed.clone()))));
+      .on_select(move || on_press(Press::CheckWith(Check::Command(Run::in_folder_of_chat(typed.clone())))));
     shown.separator().item(takes)
   }
 }
@@ -371,20 +369,36 @@ fn choices_of(words: &Words, goal: &GoalLine) -> Vec<lurq::ui::MenuItem> {
     .checked(goal.check == Check::ByModel)
     .on_select(takes(Check::ByModel));
   let chosen = match &goal.check {
-    Check::Command(command) if !goal.commands.contains(command) => Some(command),
-    _ => None,
+    Check::Command(run) => Some(run),
+    Check::ByModel => None,
   };
-  let commands = chosen.into_iter().chain(&*goal.commands).enumerate();
-  let commands = commands.map(|(at, command)| {
-    let check = Check::Command(command.clone());
-    item(&in_one_line(command))
+  let is_chosen = |run: &Run| chosen.is_some_and(|chosen| chosen.looks_like(run));
+  let is_missing = !goal.commands.iter().any(is_chosen);
+  let commands = chosen.filter(|_| is_missing).into_iter().chain(&*goal.commands);
+  let commands = commands.enumerate().map(|(at, run)| {
+    let line = item(&in_one_line(&run.command))
       .id(goal.part(&format!("check-{at}")))
-      .key(command.as_str())
+      .key(in_full(words, run))
       .state(menu::CODE, true)
-      .checked(goal.check == check)
-      .on_select(takes(check))
+      .checked(is_chosen(run))
+      .on_select(takes(Check::Command(run.clone())));
+    match &run.folder {
+      Some(folder) => line.named(&in_one_line(folder)),
+      None => line,
+    }
   });
   [by_model].into_iter().chain(commands).collect()
+}
+
+fn in_full(words: &Words, run: &Run) -> Arc<str> {
+  let command = in_one_line(&run.command);
+  match &run.folder {
+    Some(folder) => words.t_args(
+      "goal.command_in",
+      [("command", command), ("folder", in_one_line(folder))],
+    ),
+    None => command.into(),
+  }
 }
 
 #[derive(Clone, PartialEq)]
@@ -422,7 +436,7 @@ impl Component for Says {
       Stands::Checking => {
         let says = match &check {
           Check::ByModel => words.t("goal.judging"),
-          Check::Command(command) => words.t_args("goal.checking_with", [("command", in_one_line(command))]),
+          Check::Command(run) => words.t_args("goal.checking_with", [("command", in_full(&words, run))]),
         };
         (says, Shade::Soft)
       }

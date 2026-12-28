@@ -8,7 +8,7 @@ use simpleharness_link::chat::{
   What,
 };
 use simpleharness_link::commands::Command;
-use simpleharness_link::goal::{Check, Goal, State as OfGoal};
+use simpleharness_link::goal::{Check, Goal, Run, State as OfGoal};
 use simpleharness_link::helper::{Stage as HelperStage, Stopper};
 use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
@@ -39,7 +39,7 @@ pub struct Conversation {
   pub(super) entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub goal: Option<Goal>,
-  pub commands: Vec<String>,
+  pub commands: Vec<Run>,
   pub(super) plans: Vec<Plan>,
   pub(super) last_plan: u64,
 }

@@ -452,6 +452,22 @@ fn top(path: &Path) -> PathBuf {
   path.ancestors().last().unwrap_or(path).into()
 }
 
+/// `None` for `base` itself, which has to be absolute. No disk is asked.
+pub(crate) fn seen_from(base: &Path, path: &str) -> Option<String> {
+  let spell = |path: &str| spelled(path, base);
+  let Ok(base) = spell(&base.to_string_lossy()) else {
+    return Some(path.into());
+  };
+  let Ok(full) = spelled(path, &base) else {
+    return Some(path.into());
+  };
+  let Some(inside) = below(&full, &base) else {
+    return Some(plain(&full));
+  };
+  let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+  (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 /// Whatever the case of the letters. The disk may tell them apart, but it is not asked here.
 fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
   let lower = |part: Component| part.as_os_str().to_string_lossy().to_lowercase();
@@ -467,6 +483,32 @@ fn below(path: &Path, folder: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn path_is_told_from_the_folder_that_it_is_in() {
+    let base = if cfg!(windows) {
+      r"C:\Projects\app"
+    } else {
+      "/projects/app"
+    };
+    let beside = if cfg!(windows) {
+      r"C:\Projects\other"
+    } else {
+      "/projects/other"
+    };
+    let whole = format!("{base}/packages/a");
+    for (path, seen) in [
+      (".", None),
+      ("packages/..", None),
+      (base, None),
+      ("./packages/a/", Some("packages/a")),
+      (&whole, Some("packages/a")),
+      ("../other", Some(beside)),
+      (beside, Some(beside)),
+    ] {
+      assert_eq!(seen_from(Path::new(base), path).as_deref(), seen, "{path}");
+    }
+  }
 
   #[test]
   fn path_that_is_long_is_repeated_with_both_ends() {

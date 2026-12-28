@@ -253,7 +253,6 @@ impl Lane {
     self.was_checked = true;
   }
 
-  /// The turn that has just begun is told of below the line of the agent that stands there already.
   pub fn goes_on_after_check(&mut self) -> bool {
     let was_checked = mem::take(&mut self.was_checked);
     let now = self.turns.len();

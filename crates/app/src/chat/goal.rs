@@ -6,7 +6,7 @@ use lurq::components::Column;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
 use simpleharness_link::commands::Command;
-use simpleharness_link::goal::{By, Checked, Goal, OfGoal, State, Why};
+use simpleharness_link::goal::{By, Checked, Goal, OfGoal, Run, State, Why};
 use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::goal::{GoalLine, Judged, OnPress, Press, Stands, Worked};
@@ -30,7 +30,7 @@ pub struct GoalOfChatProps {
 
 pub struct GoalOfChat {
   desk: Desk,
-  commands: Signal<Arc<[String]>>,
+  commands: Signal<Arc<[Run]>>,
   can_change: Memo<bool>,
   on_press: OnPress,
 }
@@ -185,7 +185,7 @@ fn judged(last: &Checked) -> Option<Judged> {
   }
 }
 
-fn looks_for_commands(desk: &Desk, chat: &OpenChat, looks: &Errand, commands: &Signal<Arc<[String]>>) {
+fn looks_for_commands(desk: &Desk, chat: &OpenChat, looks: &Errand, commands: &Signal<Arc<[Run]>>) {
   let Some(number) = chat.number.get_untracked() else {
     return;
   };
@@ -197,7 +197,6 @@ fn looks_for_commands(desk: &Desk, chat: &OpenChat, looks: &Errand, commands: &S
   });
 }
 
-/// What is sent with it then begins the goal anew, with the check that was chosen.
 pub fn changes(desk: &Desk, chat: &OpenChat) {
   let Some(goal) = chat.goal.get_untracked() else {
     return;

@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use lurq::node::Element;
-use simpleharness_link::goal::Check;
+use simpleharness_link::goal::{Check, Run};
 use simpleharness_ui::goal::{GoalLine, Judged, OnPress, Press, Stands, Worked};
 use simpleharness_ui::presses::DOUBLE;
 
@@ -30,7 +30,7 @@ impl Shown {
       condition: "All tests pass".into(),
       stands,
       check: Check::ByModel,
-      commands: ["cargo test".to_owned(), "cargo clippy".to_owned()].into(),
+      commands: ["cargo test", "cargo clippy"].map(Run::in_folder_of_chat).into(),
       can_change: true,
       on_press,
     };
@@ -137,7 +137,7 @@ fn goal_line_says_how_it_stands() {
     ),
   ] {
     let shown = Shown::new(stands);
-    shown.change(|goal| goal.check = Check::Command("cargo test".into()));
+    shown.change(|goal| goal.check = Check::Command(Run::in_folder_of_chat("cargo test")));
     let mut screen = shown.screen(WIDTH);
     assert_eq!(says(&screen), format!("All tests pass {words}"));
     assert_eq!(screen.bounds("goal").height, 44.0);
@@ -197,10 +197,10 @@ fn goal_line_has_its_check_chosen_from_what_ran_or_typed() {
   );
   assert!(screen.text("goal-check-0").contains("cargo test"));
   screen.click("goal-check-1");
-  let with = |command: &str| Press::CheckWith(Check::Command(command.into()));
+  let with = |command: &str| Press::CheckWith(Check::Command(Run::in_folder_of_chat(command)));
   assert_eq!(shown.taken(), [with("cargo clippy")]);
 
-  shown.change(|goal| goal.check = Check::Command("make".into()));
+  shown.change(|goal| goal.check = Check::Command(Run::in_folder_of_chat("make")));
   opens(&mut screen);
   assert!(
     screen.text("goal-check-0").contains("make"),
@@ -226,11 +226,46 @@ fn goal_line_has_its_check_chosen_from_what_ran_or_typed() {
 }
 
 #[test]
+fn goal_line_says_in_which_folder_a_command_checks_that_is_not_that_of_the_chat() {
+  let below = Run {
+    folder: Some("packages/empty".into()),
+    shell: Some("bash".into()),
+    ..Run::in_folder_of_chat("npm test")
+  };
+  let shown = Shown::new(at_work(None));
+  shown.change(|goal| {
+    goal.commands = [Run::in_folder_of_chat("npm test"), below.clone()].into();
+    goal.check = Check::Command(Run {
+      shell: None,
+      ..below.clone()
+    });
+  });
+  let mut screen = shown.screen(WIDTH);
+  assert_eq!(says(&screen), "All tests pass 18 min npm test in packages/empty");
+  screen.click("goal-check");
+  screen.settle();
+  shown.taken();
+  assert!(!screen.text("goal-check-0").contains("packages/empty"));
+  assert!(screen.text("goal-check-1").contains("packages/empty"));
+  assert!(
+    !screen.is_there("goal-check-2"),
+    "what looks the same stands there once"
+  );
+  screen.click("goal-check-1");
+  assert_eq!(shown.taken(), [Press::CheckWith(Check::Command(below))]);
+  shown.change(|goal| goal.stands = Stands::Checking);
+  screen.settle();
+  assert_eq!(says(&screen), "All tests pass checking with npm test in packages/empty");
+}
+
+#[test]
 fn goal_line_keeps_its_buttons_where_there_is_little_room() {
   let shown = Shown::new(at_work(Some("3 tests fail")));
   shown.change(|goal| {
     goal.condition = "Every page of the timetable says when the last boat goes.\nAlso in winter.".into();
-    goal.check = Check::Command("cargo test --workspace --all-features -- --nocapture".into());
+    goal.check = Check::Command(Run::in_folder_of_chat(
+      "cargo test --workspace --all-features -- --nocapture",
+    ));
   });
   for width in [400, 520, WIDTH] {
     let mut screen = shown.screen(width);

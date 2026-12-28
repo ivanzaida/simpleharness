@@ -6,7 +6,7 @@ use simpleharness_core::work::room::OfSettings;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Message, Now};
 use simpleharness_link::commands::Command;
-use simpleharness_link::goal::{Check, Goal, LONGEST, OfGoal, State, Why};
+use simpleharness_link::goal::{Check, Goal, LONGEST, OfGoal, Run, State, Why};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::serve::Service;
 use simpleharness_link::turn::Ended;
@@ -97,7 +97,7 @@ fn runner_refuses_a_goal_that_nobody_can_check() {
     for text in ["/goal", "/goal  \n", &long, "All tests pass"] {
       is_a_sentence(&screen.refused(sets_goal(chat, &account, text)).await);
     }
-    let does = OfGoal::CheckWith(Check::Command("  ".into()));
+    let does = OfGoal::CheckWith(Check::Command(Run::in_folder_of_chat("  ")));
     is_a_sentence(&screen.refused(Ask::Goal { chat, does }).await);
     assert!(model.asked().is_empty());
   });
@@ -110,7 +110,7 @@ async fn works_on_a_goal(near: &Near) -> (ChatId, String, Model) {
   let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
   screen.open(chat).await;
   screen.done(sets_goal(chat, &account, "/goal All tests pass")).await;
-  let does = OfGoal::CheckWith(Check::Command("exit 0".into()));
+  let does = OfGoal::CheckWith(Check::Command(Run::in_folder_of_chat("exit 0")));
   screen.done(Ask::Goal { chat, does }).await;
   super::near::until(|| model.asked().len() == 1).await;
   (chat, account, model)
@@ -148,7 +148,7 @@ fn goal_is_kept_when_the_runner_ends_or_crashes_and_goes_on_with_a_word() {
       until_goal(&mut screen, chat, State::StandsStill(Why::Interrupted)).await;
       let kept = goal(&screen, chat).unwrap();
       assert_eq!(kept.condition, "All tests pass");
-      assert_eq!(kept.check, Check::Command("exit 0".into()));
+      assert_eq!(kept.check, Check::Command(Run::in_folder_of_chat("exit 0")));
       assert_eq!(kept.since, None);
       assert_ne!(screen.now(chat), Some(Now::Working));
       let does = OfGoal::GoOn(with(&account));

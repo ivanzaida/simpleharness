@@ -64,7 +64,7 @@ impl Chat {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
   use std::path::PathBuf;
   use std::sync::Arc;
   use std::time::Duration;
@@ -107,7 +107,7 @@ mod tests {
     }
   }
 
-  fn by() -> Answerer {
+  pub fn by() -> Answerer {
     Answerer {
       agent: Arc::new(Nothing),
       name: "Codex".into(),
@@ -121,7 +121,7 @@ mod tests {
     }
   }
 
-  async fn is_done(chat: &Chat) {
+  pub async fn is_done(chat: &Chat) {
     let done = chat.shared.until(|state| state.turn.is_none().then_some(()));
     timeout(Duration::from_secs(30), done).await.expect("in time");
   }

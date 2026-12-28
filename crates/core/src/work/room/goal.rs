@@ -2,7 +2,7 @@ use std::sync::Weak;
 use std::time::Instant;
 
 use serde_json::json;
-use simpleharness_link::goal::{By, Check, Checked, Why};
+use simpleharness_link::goal::{By, Check, Checked, Run, Why};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::task::Task;
 use simpleharness_link::told;
@@ -88,12 +88,11 @@ impl Room {
     };
     match checked {
       None => self.chat.goal_was_not_checked(),
-      Some(Ok((checked, changed))) => self.chat.goal_was_checked(&due, checked, changed),
+      Some(Ok((checked, files_changed))) => self.chat.goal_was_checked(&due, checked, files_changed),
       Some(Err(why)) => self.chat.goal_stands_still(&due, why),
     }
   }
 
-  /// With it comes whether a file is not as it was at the end of the last check.
   async fn check(&self, due: &Due) -> Result<(Checked, bool), Why> {
     let mut at_check = self.files_at_check.lock().await;
     let before = at_check.take();
@@ -102,8 +101,9 @@ impl Room {
       .as_ref()
       .zip(now.as_ref())
       .is_some_and(|(before, now)| before == now);
+    let files_changed = !is_same;
     let checked = match &due.check {
-      Check::Command(command) => self.runs_check(due, command).await?,
+      Check::Command(run) => self.runs_check(due, run).await?,
       Check::ByModel => self.asks_judge(due).await?,
     };
     // What the check itself has written is no work on the goal.
@@ -111,13 +111,13 @@ impl Room {
       Check::Command(_) => self.files(now.as_ref()).await,
       Check::ByModel => now,
     };
-    Ok((checked, !is_same))
+    Ok((checked, files_changed))
   }
 
-  async fn runs_check(&self, due: &Due, command: &str) -> Result<Checked, Why> {
+  async fn runs_check(&self, due: &Due, run: &Run) -> Result<Checked, Why> {
+    let Run { command, shell, folder } = run;
     let mut arguments = json!({"command": command});
-    let runs = &due.runs;
-    for (name, word) in [("shell", &runs.shell), ("workdir", &runs.workdir)] {
+    for (name, word) in [("shell", shell), ("workdir", folder)] {
       if let Some(word) = word {
         arguments[name] = json!(word);
       }
@@ -145,7 +145,8 @@ impl Room {
     Ok(Checked {
       condition: due.condition.clone(),
       by: By::Command {
-        command: command.into(),
+        command: command.clone(),
+        folder: folder.clone(),
         code: code as i32,
       },
       holds: code == 0,

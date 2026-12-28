@@ -10,6 +10,7 @@
   "checked_with": "How the goal is checked: {{check}}",
   "checking_with": "checking with {{command}}",
   "command": "Command",
+  "command_in": "{{command}} in {{folder}}",
   "end": "End the goal",
   "go_on": "Go on",
   "goal": "Goal",

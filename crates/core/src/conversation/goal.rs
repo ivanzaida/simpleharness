@@ -1,9 +1,10 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, Entry, What};
-use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, State as GoalState, Why};
+use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, Run, State as GoalState, Why};
 use simpleharness_link::turn::{Ended, Failure, FailureKind, Helped, HelperNews, Step};
 
 use super::alone::Reason;
@@ -12,6 +13,7 @@ use super::shared::{State, since_1970};
 use super::{Answerer, Chat, ChatError};
 use crate::clock::Clock;
 use crate::times::millis;
+use crate::tools::path::seen_from;
 
 mod same;
 mod transcript;
@@ -36,19 +38,8 @@ const LONGEST_OFFERED: usize = 200;
 pub(super) struct Kept {
   goal: Goal,
   begun: u64,
-  /// The next turn is for the agent of the last one, whoever that was.
   #[serde(default)]
   by: Option<Begun>,
-  #[serde(default)]
-  runs: Runs,
-}
-
-/// As the command of the check ran when the person chose it: what an agent runs under the same words later changes nothing.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Runs {
-  pub shell: Option<String>,
-  pub workdir: Option<String>,
 }
 
 #[derive(Clone)]
@@ -60,8 +51,7 @@ pub(super) struct ToSave {
 #[derive(Default)]
 pub(super) struct Own {
   kept: Option<Kept>,
-  /// Another one after everything that makes a check or a turn for it pointless.
-  nth: u64,
+  times_changed: u64,
   is_checked: bool,
   without_progress: u32,
   said_last: Option<String>,
@@ -74,13 +64,11 @@ pub(super) struct Own {
 
 #[derive(Clone, Debug)]
 pub struct Due {
-  nth: u64,
+  times_changed: u64,
   pub condition: String,
   pub check: Check,
-  pub runs: Runs,
   pub is_checked: bool,
   pub by: Begun,
-  /// Of the last check, if it was done in the same way.
   pub said_last: Option<String>,
 }
 
@@ -156,13 +144,13 @@ impl Own {
   }
 
   fn begins_anew(&mut self) {
-    self.nth += 1;
+    self.times_changed += 1;
     (self.is_checked, self.without_progress, self.said_last) = (false, 0, None);
   }
 
   fn begins(&mut self, condition: String, begun: u64) {
     let before = self.kept.take().filter(|kept| kept.goal.state != GoalState::Reached);
-    let (check, runs) = before.map(|kept| (kept.goal.check, kept.runs)).unwrap_or_default();
+    let check = before.map(|kept| kept.goal.check).unwrap_or_default();
     self.begins_anew();
     self.version += 1;
     self.kept = Some(Kept {
@@ -176,7 +164,6 @@ impl Own {
       },
       begun,
       by: None,
-      runs,
     });
   }
 }
@@ -224,7 +211,7 @@ impl State {
       kept.by = Some(by.clone());
       self.goal.version += 1;
     }
-    (self.goal.is_checked, self.goal.nth) = (false, self.goal.nth + 1);
+    (self.goal.is_checked, self.goal.times_changed) = (false, self.goal.times_changed + 1);
     if !self.goal.is_at_work() {
       return;
     }
@@ -241,7 +228,7 @@ impl State {
 
   pub fn goal_is_paused(&mut self) {
     if self.goal.is_at_work() {
-      self.goal.nth += 1;
+      self.goal.times_changed += 1;
       self.goal_is(GoalState::Paused);
     }
   }
@@ -274,12 +261,11 @@ impl State {
     if !is_free || !self.goal.is_at_work() || self.queue.next().is_some() || self.wakes_next() {
       return None;
     }
-    let Kept { goal, by, runs, .. } = self.goal.kept.as_ref()?;
+    let Kept { goal, by, .. } = self.goal.kept.as_ref()?;
     Some(Due {
-      nth: self.goal.nth,
+      times_changed: self.goal.times_changed,
       condition: goal.condition.clone(),
       check: goal.check.clone(),
-      runs: runs.clone(),
       is_checked: self.goal.is_checked,
       by: by.clone()?,
       said_last: goal
@@ -291,7 +277,9 @@ impl State {
   }
 
   fn is_due(&self, due: &Due) -> bool {
-    self.due_goal().is_some_and(|now| now.nth == due.nth)
+    self
+      .due_goal()
+      .is_some_and(|now| now.times_changed == due.times_changed)
   }
 
   fn goal_was_checked(&mut self, checked: Checked, files_changed: bool) {
@@ -399,10 +387,6 @@ impl Chat {
   }
 
   pub async fn change_goal(&self, does: OfGoal, by: Option<Begun>) -> Result<(), ChatError> {
-    let runs = match &does {
-      OfGoal::CheckWith(Check::Command(command)) => self.how_it_ran(command).await?,
-      _ => Runs::default(),
-    };
     self.shared.change(|state| {
       state.can_be_saved()?;
       if state.goes_back {
@@ -426,7 +410,7 @@ impl Chat {
           state.goal.begins_anew();
         }
         OfGoal::CheckWith(check) => {
-          (kept.goal.check, kept.goal.last, kept.runs) = (check, None, runs);
+          (kept.goal.check, kept.goal.last) = (check, None);
           state.goal.begins_anew();
           if state.goal.is_being_checked() {
             state.goal_is(GoalState::AtWork);
@@ -443,11 +427,11 @@ impl Chat {
     Ok(())
   }
 
-  /// The runner ends, and that is no word of the person.
   pub fn goal_is_broken_off(&self) {
     self.shared.change(|state| {
       if state.goal.is_at_work() {
         state.goal_is(GoalState::StandsStill(Why::Interrupted));
+        state.follow();
       }
     });
   }
@@ -466,52 +450,23 @@ impl Chat {
     Ok(told.await?)
   }
 
-  pub async fn commands_that_ran(&self) -> Result<Vec<String>, ChatError> {
-    let mut commands: Vec<String> = Vec::new();
-    let offers = move |command: &str, _: Runs| {
-      let is_one_line = command.lines().count() == 1 && command.len() <= LONGEST_OFFERED;
-      if is_one_line && !commands.iter().any(|known| known == command) {
-        commands.push(command.into());
-      }
-      (commands.len() >= MOST_OFFERED)
-        .then(|| commands.clone())
-        .ok_or_else(|| commands.clone())
-    };
-    self.looks_at_what_ran(offers).await
-  }
-
-  async fn how_it_ran(&self, wanted: &str) -> Result<Runs, ChatError> {
-    let wanted = wanted.to_owned();
-    let finds = move |command: &str, runs: Runs| match command == wanted {
-      true => Ok(runs),
-      false => Err(Runs::default()),
-    };
-    self.looks_at_what_ran(finds).await
-  }
-
-  /// The newest first, until `look` says `Ok`. Else it is the last that it has said.
-  async fn looks_at_what_ran<T: Default + Send + 'static>(
-    &self,
-    look_at: impl FnMut(&str, Runs) -> Result<T, T> + Send + 'static,
-  ) -> Result<T, ChatError> {
+  pub async fn commands_that_ran(&self, folder_of_chat: &Path) -> Result<Vec<Run>, ChatError> {
     self.shared.all_saved().await;
-    let chat = self.id();
-    let looked = self.shared.store.read(move |look| what_ran(look, chat, look_at));
-    Ok(looked.await?)
+    let (chat, folder) = (self.id(), folder_of_chat.to_owned());
+    let ran = self.shared.store.read(move |look| what_ran(look, chat, &folder));
+    Ok(ran.await?)
   }
 }
 
-fn what_ran<T: Default>(
-  look: &Connection,
-  chat: ChatId,
-  mut look_at: impl FnMut(&str, Runs) -> Result<T, T>,
-) -> rusqlite::Result<T> {
+fn what_ran(look: &Connection, chat: ChatId, folder: &Path) -> rusqlite::Result<Vec<Run>> {
   let mut backwards = look.prepare_cached(
     "SELECT entry FROM chat_entries WHERE chat = ? AND instr(entry, '\"tool\":\"run_command\"') ORDER BY number DESC",
   )?;
   let mut rows = backwards.query([sql(chat)])?;
-  let mut last = T::default();
-  while let Some(row) = rows.next()? {
+  let mut ran: Vec<Run> = Vec::new();
+  while let Some(row) = rows.next()?
+    && ran.len() < MOST_OFFERED
+  {
     let entry = serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?);
     let Ok(
       What::Step(Step::ToolCall(call))
@@ -523,23 +478,27 @@ fn what_ran<T: Default>(
     else {
       continue;
     };
-    let word = |name: &str| call.arguments[name].as_str().map(|word| word.trim().to_owned());
-    let Some(command) = word("command").filter(|command| !command.is_empty()) else {
-      continue;
-    };
     if call.tool != "run_command" || call.arguments["run_in_background"] == true {
       continue;
     }
-    let runs = Runs {
-      shell: word("shell"),
-      workdir: word("workdir"),
+    let word = |name: &str| {
+      let word = call.arguments[name].as_str()?.trim();
+      (!word.is_empty()).then(|| word.to_owned())
     };
-    match look_at(&command, runs) {
-      Ok(found) => return Ok(found),
-      Err(so_far) => last = so_far,
+    let is_short = |command: &String| command.lines().count() == 1 && command.len() <= LONGEST_OFFERED;
+    let Some(command) = word("command").filter(is_short) else {
+      continue;
+    };
+    let run = Run {
+      command,
+      shell: word("shell"),
+      folder: word("workdir").and_then(|workdir| seen_from(folder, &workdir)),
+    };
+    if !ran.iter().any(|known| known.looks_like(&run)) {
+      ran.push(run);
     }
   }
-  Ok(last)
+  Ok(ran)
 }
 
 pub(super) fn save(change: &Transaction, chat: ChatId, new: &ToSave) -> rusqlite::Result<()> {
@@ -579,4 +538,52 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<K
     goal.state = GoalState::StandsStill(Why::Interrupted);
   }
   Ok(Some(kept))
+}
+
+#[cfg(test)]
+mod tests {
+  use std::collections::HashSet;
+
+  use simpleharness_link::approval::Mode;
+  use simpleharness_link::chat::Message;
+  use simpleharness_link::commands::Command;
+
+  use super::super::Chats;
+  use super::super::alone::tests::{by, is_done};
+  use super::*;
+  use crate::store::Store;
+
+  #[tokio::test]
+  async fn goal_is_waited_for_no_more_if_others_are_done_while_the_chat_goes_back_to_before_it_or_later() {
+    let folder = tempfile::tempdir().unwrap();
+    let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
+    let chats = Chats::open(store).await.unwrap();
+    for (back_to, state) in [("/goal All tests pass", None), ("Thank you.", Some(GoalState::Paused))] {
+      let chat = chats.begin("app", Mode::Read).await.unwrap();
+      chat.others_work(true);
+      let mut begun = 0;
+      for (text, command) in [("/goal All tests pass", Some(Command::Goal)), ("Thank you.", None)] {
+        if text == back_to {
+          begun = chat.newest() + 1;
+        }
+        let message = Message {
+          text: text.into(),
+          images: Vec::new(),
+          command,
+        };
+        chat.say(message, by()).await.unwrap();
+        is_done(&chat).await;
+      }
+      let others_are_done = async {
+        chat.shared.until(|state| state.goes_back.then_some(())).await;
+        chat.others_work(false);
+        assert!(chat.shared.state().goes_back, "the chat still goes back");
+      };
+      let goes_back = chat.go_back(begun, HashSet::new(), None, |_| ());
+      let (went_back, ()) = tokio::join!(goes_back, others_are_done);
+      went_back.unwrap();
+      assert_eq!(chat.goal().map(|goal| goal.state), state);
+      assert!(!chat.shared.state().follows, "nothing goes on in this chat");
+    }
+  }
 }

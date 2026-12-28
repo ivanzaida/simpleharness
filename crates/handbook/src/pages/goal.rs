@@ -5,7 +5,7 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::node::Element;
-use simpleharness_link::goal::Check;
+use simpleharness_link::goal::{Check, Run};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::goal::{GoalLine, Judged, OnPress, Press, Stands, Worked};
 
@@ -22,12 +22,19 @@ const TESTS: &str = "All tests pass";
 const LONG: &str = "Every page of the timetable reads the winter months right, also past midnight, and no test is \
   switched off or made to expect less for it";
 
+fn below() -> Run {
+  Run {
+    folder: Some("packages/empty".into()),
+    ..Run::in_folder_of_chat("npm test")
+  }
+}
+
 fn draw(ctx: &mut Ctx) -> Element {
   let time = Worked {
     before: 0,
     since: Some(Clock::of(ctx).now() - 18 * MINUTE),
   };
-  let by_command = || Check::Command("cargo test".into());
+  let by_command = || Check::Command(Run::in_folder_of_chat("cargo test"));
   let still = |why: &str, can_go_on| Stands::StandsStill {
     why: why.into(),
     can_go_on,
@@ -51,6 +58,13 @@ fn draw(ctx: &mut Ctx) -> Element {
       TESTS,
       Stands::WaitsForOthers { time },
       by_command(),
+    ),
+    (
+      "Checking in a folder below that of the chat",
+      "below",
+      TESTS,
+      at_work("3 tests fail"),
+      Check::Command(below()),
     ),
     ("Checking", "checking", TESTS, Stands::Checking, by_command()),
     ("Paused", "paused", TESTS, Stands::Paused, by_command()),
@@ -109,7 +123,9 @@ fn draw(ctx: &mut Ctx) -> Element {
     id: "narrow",
     condition: LONG,
     stands: at_work("3 tests fail"),
-    check: Check::Command("cargo test --workspace --no-fail-fast -- --skip live_".into()),
+    check: Check::Command(Run::in_folder_of_chat(
+      "cargo test --workspace --no-fail-fast -- --skip live_",
+    )),
   };
   all([shown.within(
     NARROWEST,
@@ -159,7 +175,7 @@ impl Component for Tried {
       condition: goal.condition.to_owned(),
       stands: goal.stands,
       check: goal.check,
-      commands: Arc::new(["cargo test".to_owned(), "cargo clippy".to_owned()]),
+      commands: Arc::new([Run::in_folder_of_chat("cargo test"), below()]),
       can_change: true,
       on_press: self.on_press.clone(),
     });

@@ -6,14 +6,13 @@ use crate::told::Told;
 /// In characters.
 pub const LONGEST: usize = 4000;
 
-/// A chat has one at most, and [`Command::Goal`](crate::commands::Command::Goal) begins it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Goal {
   pub condition: String,
   #[serde(default)]
   pub check: Check,
   pub state: State,
-  /// In milliseconds, without what has gone by since `since`. What it was paused or stood still is not in it.
+  /// In milliseconds, without what has gone by since `since`.
   #[serde(default)]
   pub worked: u64,
   /// In milliseconds since 1970, and only while it is at work.
@@ -29,19 +28,43 @@ pub struct Goal {
 pub enum Check {
   #[default]
   ByModel,
-  Command(String),
+  Command(Run),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+  pub command: String,
+  /// The usual one if there is none.
+  #[serde(default)]
+  pub shell: Option<String>,
+  /// Only where it is not that of the chat.
+  #[serde(default)]
+  pub folder: Option<String>,
+}
+
+impl Run {
+  pub fn in_folder_of_chat(command: impl Into<String>) -> Self {
+    Self {
+      command: command.into(),
+      shell: None,
+      folder: None,
+    }
+  }
+
+  /// Nothing shows the shell.
+  pub fn looks_like(&self, other: &Self) -> bool {
+    (&self.command, &self.folder) == (&other.command, &other.folder)
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
   AtWork,
-  /// For a helper or a command in the background: until they are done, nothing is checked.
   WaitsForOthers,
   Checking,
   Paused,
   Reached,
-  /// A word of the person has it go on, as [`OfGoal::GoOn`] does.
   StandsStill(Why),
 }
 
@@ -60,7 +83,6 @@ pub enum Why {
     /// In milliseconds since 1970.
     until: Option<u64>,
   },
-  /// The person wants to see a plan first and has not said yes to one, so nobody can do more than read.
   WantsPlan,
   Interrupted,
   CannotCheck(Told),
@@ -82,11 +104,13 @@ pub struct Checked {
 pub enum By {
   Command {
     command: String,
+    #[serde(default)]
+    folder: Option<String>,
     code: i32,
   },
   Model {
     name: String,
-    /// All that went there and came back. 0 if the agent does not say it.
+    /// 0 if the agent does not say it.
     tokens: u64,
   },
 }

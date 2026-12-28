@@ -9,7 +9,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
-use simpleharness_link::goal::{self, Check, OfGoal};
+use simpleharness_link::goal::{self, Check, OfGoal, Run};
 use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
@@ -574,19 +574,21 @@ impl Work {
           let go_on = async |room: &Room, _: &CancellationToken| Ok(room.chat().change_goal(does, Some(by)).await?);
           self.rooms.begin(chat, go_on).await?;
         }
-        OfGoal::CheckWith(Check::Command(command)) => {
-          let command = command.trim();
+        OfGoal::CheckWith(Check::Command(run)) => {
+          let command = run.command.trim().to_owned();
           if command.is_empty() {
             return Err(refused(told!("goal.no_command")));
           }
-          let check = OfGoal::CheckWith(Check::Command(command.into()));
+          let check = OfGoal::CheckWith(Check::Command(Run { command, ..run }));
           chats.chat(chat).await?.change_goal(check, None).await?;
         }
         does => chats.chat(chat).await?.change_goal(does, None).await?,
       },
       Ask::CommandsThatRan(chat) => {
-        let commands = chats.chat(chat).await?.commands_that_ran().await?;
-        return Ok(Reply::CommandsThatRan(commands));
+        let listed = chats.listed(chat).await?;
+        let folder = Path::new(kit::folder_of(&listed));
+        let ran = chats.chat(chat).await?.commands_that_ran(folder).await?;
+        return Ok(Reply::CommandsThatRan(ran));
       }
       Ask::StopTask { chat, task } => {
         if let Some(room) = self.rooms.there(chat) {

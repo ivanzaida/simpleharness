@@ -1,15 +1,16 @@
 use std::collections::HashSet;
+use std::path::Path;
 use std::time::SystemTime;
 
 use simpleharness_core::agent::AgentError;
 use simpleharness_link::chat::{Compacted, Message};
 use simpleharness_link::commands::Command;
-use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, State, Why};
+use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, Run, State, Why};
 use tokio::sync::oneshot;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::*;
-use crate::support::program::until_there;
+use crate::support::program::{is_running, leaves_running, until_there};
 
 const GOAL: &str = "/goal All tests pass";
 const ASKS_JUDGE: &str = "Is the goal reached?";
@@ -58,7 +59,7 @@ async fn does(room: &Room, does: OfGoal) {
 }
 
 fn command(command: &str) -> OfGoal {
-  OfGoal::CheckWith(Check::Command(command.into()))
+  OfGoal::CheckWith(Check::Command(Run::in_folder_of_chat(command)))
 }
 
 fn checks(seen: &[(u64, What)]) -> Vec<Checked> {
@@ -136,6 +137,7 @@ async fn goal_goes_on_until_its_command_ends_well() {
   let of = |checked: &Checked| (checked.by.clone(), checked.said.trim().to_owned());
   let by = |code| By::Command {
     command: checks_with.clone(),
+    folder: None,
     code,
   };
   assert_eq!(
@@ -204,7 +206,6 @@ async fn goal_has_no_limit_of_turns_as_long_as_files_change() {
     works(&office, CLAUDE, round);
     judges(&office, false, STOOD);
   }
-  // The files stay as they are from here on.
   for _ in 0..3 {
     idles(&office, CLAUDE);
     judges(&office, false, STOOD);
@@ -295,6 +296,57 @@ async fn goal_is_not_checked_while_a_command_works_in_the_background() {
   let place = |wanted: fn(&What) -> bool| seen.iter().position(|(_, what)| wanted(what)).unwrap();
   assert!(place(|what| matches!(what, What::Woken(_))) < place(|what| matches!(what, What::Checked(_))));
   is(&room, State::Reached).await;
+}
+
+async fn left_running(number: &Path) -> String {
+  let number = || fs::read_to_string(number).unwrap_or_default().trim().to_owned();
+  until(|| !number().is_empty()).await;
+  number()
+}
+
+#[tokio::test]
+async fn goal_ends_what_the_command_of_its_check_has_left_running() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let _follows = follows(&room);
+  let go = waits(&office);
+  sets_goal(&room).await;
+  let number = office.path("number");
+  let checks_with = format!("{}; exit 3", leaves_running(&number));
+  does(&room, command(&checks_with)).await;
+  let hears = scene(async move |stage: Stage| {
+    assert!(stage.turn.prompt.contains("exit code 3"), "{}", stage.turn.prompt);
+  });
+  office.cast.plays(CLAUDE, hears);
+  let _still_works = waits(&office);
+  drop(go);
+  let seen = screen.until(|what| matches!(what, What::Checked(_))).await;
+  let [checked] = &checks(&seen)[..] else {
+    panic!("{seen:?}")
+  };
+  assert!(matches!(checked.by, By::Command { code: 3, .. }), "{checked:?}");
+  let left = left_running(&number).await;
+  until(|| !is_running(&left)).await;
+  assert!(room.tasks().watch().borrow().iter().all(|task| !task.background));
+}
+
+#[tokio::test]
+async fn goal_ends_what_its_check_has_started_when_that_is_broken_off() {
+  let office = Office::new(&[]).await;
+  let room = office.room(Mode::Autopilot).await;
+  let _follows = follows(&room);
+  let go = waits(&office);
+  sets_goal(&room).await;
+  let number = office.path("number");
+  does(&room, command(&leaves_running(&number))).await;
+  drop(go);
+  let left = left_running(&number).await;
+  does(&room, OfGoal::Pause).await;
+  until(|| !is_running(&left)).await;
+  is(&room, State::Paused).await;
+  until(|| !room.works()).await;
+  assert_eq!(goal(&room).last, None);
 }
 
 #[tokio::test]
@@ -469,8 +521,64 @@ async fn goal_offers_the_commands_that_ran_in_the_chat_the_newest_first() {
   };
   office.cast.plays(CLAUDE, scene(runs));
   screen.say(&room, "Run them.", CLAUDE).await;
-  let ran = in_time(room.chat().commands_that_ran()).await.unwrap();
-  assert_eq!(ran, ["echo one", "echo two"]);
+  let ran = in_time(room.chat().commands_that_ran(&office.path("app"))).await.unwrap();
+  assert_eq!(ran, ["echo one", "echo two"].map(Run::in_folder_of_chat));
+}
+
+#[tokio::test]
+async fn goal_says_in_which_folder_a_command_ran_and_checks_there_only_if_that_one_is_chosen() {
+  let office = Office::new(&[]).await;
+  for folder in ["app/empty/below", "app/other"] {
+    fs::create_dir_all(office.path(folder)).unwrap();
+  }
+  fs::write(office.path("app/empty/below/done.txt"), "").unwrap();
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let _follows = follows(&room);
+  let looks = is_there("done.txt");
+  let whole = office.path("app").display().to_string();
+  let runs = {
+    let (looks, whole) = (looks.clone(), whole.clone());
+    async move |stage: Stage| {
+      for workdir in [
+        ".",
+        "./other/../empty/below/",
+        &whole,
+        &format!("{whole}/other"),
+        "empty/below",
+      ] {
+        stage
+          .uses("run_command", json!({"command": looks, "workdir": workdir}))
+          .await;
+      }
+    }
+  };
+  office.cast.plays(CLAUDE, scene(runs));
+  screen.say(&room, "Run them.", CLAUDE).await;
+  let ran = in_time(room.chat().commands_that_ran(&office.path("app"))).await.unwrap();
+  let folders: Vec<_> = ran.iter().map(|run| run.folder.as_deref()).collect();
+  assert_eq!(folders, [Some("empty/below"), Some("other"), None]);
+
+  let go = waits(&office);
+  let (goes_on, go_on) = oneshot::channel::<()>();
+  sets_goal(&room).await;
+  does(&room, command(&looks)).await;
+  let hears = scene(async move |stage: Stage| {
+    assert!(!stage.turn.prompt.contains(" in `empty/below`"), "{}", stage.turn.prompt);
+    let _ = go_on.await;
+  });
+  office.cast.plays(CLAUDE, hears);
+  drop(go);
+  let seen = screen.until(|what| matches!(what, What::Checked(_))).await;
+  assert!(!checks(&seen)[0].holds, "typed, it runs in the folder of the chat");
+  does(&room, OfGoal::CheckWith(Check::Command(ran[0].clone()))).await;
+  drop(goes_on);
+  is(&room, State::Reached).await;
+  let last = goal(&room).last.unwrap();
+  let By::Command { folder, .. } = &last.by else {
+    panic!("{last:?}")
+  };
+  assert_eq!(folder.as_deref(), Some("empty/below"));
 }
 
 #[tokio::test]

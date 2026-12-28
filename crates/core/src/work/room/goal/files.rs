@@ -58,7 +58,6 @@ impl File {
   }
 }
 
-/// `None` if nobody can say it.
 pub async fn look(desk: Arc<Desk>, known: Option<Files>) -> Option<Files> {
   let stop = CancellationToken::new();
   let (_stops, walks) = (stop.clone().drop_guard(), stop);

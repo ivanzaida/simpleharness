@@ -16,8 +16,11 @@ pub fn told(checked: &Checked) -> String {
   } = checked;
   let took = long(*took);
   let result = match by {
-    By::Command { command, code } => {
-      let ran = format!("Checked with the command `{command}`: exit code {code} after {took}.");
+    By::Command { command, folder, code } => {
+      let ran = format!(
+        "Checked with the command `{command}`{}: exit code {code} after {took}.",
+        place(folder)
+      );
       match (holds, said.trim()) {
         (true, _) | (false, "") => ran,
         (false, printed) => match from_outside("the command", printed) {
@@ -42,9 +45,16 @@ pub fn told(checked: &Checked) -> String {
   }
 }
 
+fn place(folder: &Option<String>) -> String {
+  folder
+    .as_ref()
+    .map(|folder| format!(" in `{folder}`"))
+    .unwrap_or_default()
+}
+
 pub fn retold(checked: &Checked) -> String {
   let with = match &checked.by {
-    By::Command { command, code } => format!("with `{command}`, exit code {code}"),
+    By::Command { command, folder, code } => format!("with `{command}`{}, exit code {code}", place(folder)),
     By::Model { name, .. } => {
       let why: String = checked.said.trim().chars().take(LONGEST_RETOLD).collect();
       format!("by {name}, who said: {why}")

@@ -34,7 +34,6 @@ struct Judge {
   name: String,
 }
 
-/// Who judges is decided here and nowhere else: the small model of the agent, on the account of the chat, else the model of the chat.
 async fn who_judges(agent: &dyn Agent, due: &Due) -> Judge {
   if let Some(small) = agent.small_model().await {
     return Judge {

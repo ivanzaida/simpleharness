@@ -24,6 +24,19 @@ pub const USUAL_SHELL_SHOWN: &str = if cfg!(windows) { "PowerShell" } else { "zs
 /// For [`USUAL_SHELL`], as the next one.
 pub const SLEEPS: &str = if cfg!(windows) { "Start-Sleep 600" } else { "sleep 600" };
 
+/// Also for [`USUAL_SHELL`]. Its number is in `number` once the command that has started it goes on.
+pub fn leaves_running(number: &Path) -> String {
+  let number = number.display();
+  here(
+    &format!(
+      "$p = Start-Process powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 300' -PassThru -NoNewWindow; \
+       Set-Content '{number}' $p.Id"
+    ),
+    &format!("sleep 300 & echo $! > '{number}'"),
+  )
+  .to_owned()
+}
+
 pub fn until_there(file: &Path) -> String {
   let file = file.display();
   here(

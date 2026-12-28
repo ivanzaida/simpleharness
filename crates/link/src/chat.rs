@@ -339,7 +339,6 @@ pub enum What {
     run: u64,
     what: ScriptNews,
   },
-  /// Whether the goal holds, after a turn. If it does not, the next turn begins with this.
   Checked(Checked),
   /// All before it is a copy from another chat, which can have another title since then, or be gone.
   GoesOnFrom {

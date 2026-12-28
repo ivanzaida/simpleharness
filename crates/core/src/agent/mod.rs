@@ -83,7 +83,6 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Vec::new()) })
   }
 
-  /// `None` if nobody knows which one that is.
   fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
     Box::pin(async { None })
   }

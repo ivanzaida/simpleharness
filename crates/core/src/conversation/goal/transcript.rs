@@ -6,14 +6,13 @@ use simpleharness_link::turn::{Helped, HelperNews, Step, take_back};
 use super::words::retold;
 use crate::conversation::woken::words as woken;
 
-/// In bytes, some 30,000 tokens. The model gets all of it after each turn.
+/// In bytes, some 30,000 tokens.
 const MOST: usize = 120_000;
 const MOST_OF_A_RESULT: usize = 4_000;
 const MOST_OF_A_CALL: usize = 600;
 const LEFT_OUT: &str = "(What came before this is left out, because it is too long.)";
 
-/// The chat for a model that knows nothing of it. Unlike what an agent is told, it has what the tools have said: that shows whether
-/// what the agent claims is so.
+/// Unlike what an agent is told, it has what the tools have said: that shows whether what the agent claims is so.
 #[derive(Default)]
 pub struct Transcript {
   agent: String,

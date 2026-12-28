@@ -70,6 +70,7 @@ impl Tool for RunCheck {
       folder,
       description: None,
       background: false,
+      ends_what_it_leaves: true,
     };
     let need = Need::Command {
       command,
@@ -85,12 +86,7 @@ impl Tool for RunCheck {
         let front = tasks.start(launch, order).map_err(|error| format!("{error}."))?;
         let task = front.wait(Duration::MAX).await;
         let code = match task.state {
-          TaskState::LeftRunning { code, .. } => {
-            // It would count as a command in the background, and the goal would wait for that.
-            let _ = tasks.stop(task.id).await;
-            Some(code)
-          }
-          TaskState::Ended { code, .. } => Some(code),
+          TaskState::LeftRunning { code, .. } | TaskState::Ended { code, .. } => Some(code),
           TaskState::Running | TaskState::Stopped { .. } => None,
         };
         let printed = tasks.read(&task, &task.who, true).await;

@@ -3693,12 +3693,14 @@ fn story_goes_on_after_a_check_of_the_goal_without_another_byline() {
   let mut chat = begun();
   chat.text("I begin.");
   chat.ends(Ended::Done);
-  let command = By::Command {
+  let command = |folder: Option<&str>| By::Command {
     command: "cargo test".into(),
+    folder: folder.map(Into::into),
     code: 101,
   };
   let printed = "test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out";
-  chat.add(checked(command, false, printed));
+  chat.add(checked(command(None), false, printed));
+  chat.add(checked(command(Some("packages/empty")), false, printed));
   chat.begins(&codex());
   chat.text("I go on.");
   chat.ends(Ended::Done);
@@ -3720,6 +3722,7 @@ fn story_goes_on_after_a_check_of_the_goal_without_another_byline() {
     checks,
     [
       "failed: Checked the goal `cargo test` (3 failed, 14 s)",
+      "failed: Checked the goal `cargo test` in `packages/empty` (3 failed, 14 s)",
       "failed: Checked the goal (it does not hold yet, as Haiku 5.5 judges with 3,100 tokens, which can be wrong, 14 s)",
       "Checked the goal (it holds, as Haiku 5.5 judges, which can be wrong, 14 s)",
     ]

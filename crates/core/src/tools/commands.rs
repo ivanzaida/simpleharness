@@ -175,6 +175,7 @@ impl Tool for RunCommand {
       folder,
       description: run.description,
       background,
+      ends_what_it_leaves: false,
     };
     let need = Need::Command {
       command: run.command,
@@ -280,6 +281,7 @@ impl Tool for RunProgram {
       folder: plain(&place.full),
       description: None,
       background,
+      ends_what_it_leaves: false,
     };
     let (tasks, at_most) = (self.0.clone(), timeout.map(Duration::from_millis));
     Ok(Plan {
@@ -799,6 +801,7 @@ mod tests {
       folder: String::new(),
       description: None,
       background: true,
+      ends_what_it_leaves: false,
     };
     let id = tasks.start(launch, order).unwrap().task.id;
     let input = |text: &str, close| {

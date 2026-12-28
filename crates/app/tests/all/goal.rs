@@ -2,7 +2,7 @@ use serde_json::json;
 use simpleharness::known::OpenChat;
 use simpleharness_link::chat::{Message, What};
 use simpleharness_link::commands::Command;
-use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, State, Why};
+use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, Run, State, Why};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::turn::Ended;
 use simpleharness_ui::presses::DOUBLE;
@@ -74,6 +74,7 @@ fn not_yet() -> Checked {
     condition: "All tests pass".into(),
     by: By::Command {
       command: "cargo test".into(),
+      folder: None,
       code: 101,
     },
     holds: false,
@@ -97,7 +98,7 @@ fn judged(holds: bool) -> Checked {
 fn at_work() -> Goal {
   Goal {
     condition: "All tests pass".into(),
-    check: Check::Command("cargo test".into()),
+    check: Check::Command(Run::in_folder_of_chat("cargo test")),
     state: State::AtWork,
     worked: 0,
     since: Some(now() - 18 * MINUTE),
@@ -201,7 +202,11 @@ fn goal_is_checked_with_a_command_that_ran_in_the_chat() {
     ..at_work()
   });
   stage.chat(CSV, |chat| {
-    chat.commands = vec!["cargo test".into(), "cargo clippy".into()]
+    let below = Run {
+      folder: Some("packages/empty".into()),
+      ..Run::in_folder_of_chat("cargo test")
+    };
+    chat.commands = vec![Run::in_folder_of_chat("cargo test"), below];
   });
   let mut screen = opened(&stage);
   presses(&mut screen, "goal-check");
@@ -209,9 +214,22 @@ fn goal_is_checked_with_a_command_that_ran_in_the_chat() {
   screen.picture("goal-checks");
   screen.click("goal-check-0");
   screen.settle();
-  let with_test = OfGoal::CheckWith(Check::Command("cargo test".into()));
-  assert_eq!(done(&stage), [with_test]);
+  let of = |folder: Option<&str>| {
+    let run = Run {
+      folder: folder.map(Into::into),
+      ..Run::in_folder_of_chat("cargo test")
+    };
+    OfGoal::CheckWith(Check::Command(run))
+  };
+  assert_eq!(done(&stage), [of(None)]);
   assert_eq!(line(&screen), "All tests pass 18 min cargo test");
+  presses(&mut screen, "goal-check");
+  screen.awaits_id("goal-check-1");
+  screen.click("goal-check-1");
+  screen.settle();
+  assert_eq!(done(&stage), [of(Some("packages/empty"))]);
+  assert_eq!(line(&screen), "All tests pass 18 min cargo test in packages/empty");
+  screen.picture("goal-checked-in-a-folder");
 }
 
 #[test]

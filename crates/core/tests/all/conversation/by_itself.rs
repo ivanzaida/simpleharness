@@ -1,8 +1,11 @@
+use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{OfGoal, State};
 use simpleharness_link::woken::Held;
 
 use super::back::{answers, go_back};
 use super::later::{at, looks, morning, now, once, plans_by_itself, when};
 use super::meanwhile::{Played, read};
+use super::picked::codex;
 use super::waiting::{Shown, begins_next, begun_by};
 use super::woken::{STOPPED, kinds, of_task, tells, until_untold, wakes};
 use super::*;
@@ -49,6 +52,32 @@ async fn by_itself_an_agent_goes_on_twenty_times_with_tasks_and_plans_together()
     wakes(&chat, by("Codex", &agent)).await,
     "what the person has planned is a word of theirs"
   );
+}
+
+#[tokio::test]
+async fn by_itself_an_agent_goes_on_more_than_twenty_times_while_a_goal_is_at_work() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let agent = Script::new((0..30).map(|_| answers("And the next one.")));
+  let sets_goal = Message {
+    command: Some(Command::Goal),
+    ..message("/goal All tests pass")
+  };
+  chat.say(sets_goal, codex(&agent)).await.unwrap();
+  let mut turns = 0;
+  ends_so_often(&mut shown, &mut turns).await;
+  for task in 0..25 {
+    tells(&chat, "Codex", &of_task(task));
+    assert!(wakes(&chat, by("Codex", &agent)).await);
+    ends_so_often(&mut shown, &mut turns).await;
+  }
+  assert_eq!(chat.goal().unwrap().state, State::AtWork);
+
+  chat.change_goal(OfGoal::Pause, None).await.unwrap();
+  tells(&chat, "Codex", &of_task(25));
+  until_untold(&mut shown, &[(25, Some(Held::Enough(20)))]).await;
+  assert!(!chat.is_answering() && chat.next_to_wake().is_none());
 }
 
 #[tokio::test]
