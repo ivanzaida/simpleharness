@@ -318,6 +318,7 @@ async fn chat_history_refuses_without_repeating_what_was_given() {
     json!({"from": 3, "to": 2}),
     json!({"before": 3}),
     json!({"from": 1, "to": 1, "skip": 4000}),
+    json!({"from": 1, "skip": u64::MAX}),
     json!({"picture": "quagga"}),
     json!({"picture": "0-1"}),
     json!({"picture": "1-1"}),
@@ -492,6 +493,62 @@ async fn chat_history_says_whose_word_each_message_is() {
     assert!(heading.contains(whose), "{heading}");
   }
   assert!(read.contains("That is not the user"), "{read}");
+}
+
+#[tokio::test]
+async fn chat_history_finds_what_the_user_has_answered() {
+  let office = Office::new(&[]).await;
+  let who = Who {
+    agent: "Codex".into(),
+    helper_of: None,
+    helper: None,
+    script: None,
+  };
+  let choice = json!({"question": "Which quagga?", "options": []});
+  let asked = |question| What::Asked {
+    who: who.clone(),
+    question,
+  };
+  let answered = |question, reply| What::Answered { question, reply };
+  let picked = Picked {
+    words: Some("The striped one.".into()),
+    ..Picked::default()
+  };
+  let plan = json!({"plan": {"title": "Count the stripes", "plan": "1. Count."}});
+  let no = Decision::Deny {
+    why: Some("Not on this quagga.".into()),
+  };
+  let all = [
+    begun("Codex"),
+    asked(Question::Choices(vec![serde_json::from_value(choice).unwrap()])),
+    answered(2, Reply::Picked(vec![picked])),
+    asked(serde_json::from_value(plan).unwrap()),
+    answered(
+      4,
+      Reply::Plan(PlanReply::SendBack {
+        different: "Count twice.".into(),
+      }),
+    ),
+    answered(1, Reply::Decision(no)),
+    answered(1, Reply::Dropped),
+  ];
+  let room = room_with(&office, Mode::Write, all).await;
+  let calls = [
+    json!({"search": "striped quagga"}),
+    json!({"search": "twice"}),
+    json!({"search": "no quagga"}),
+    json!({"from": 4, "to": 4}),
+  ];
+  let answers = asks(&office, &room, calls).await;
+  for (answer, number) in answers.iter().zip(1..=3) {
+    let found = headings(&answer.text);
+    assert_eq!(found.len(), 1, "{answer:?}");
+    assert!(
+      found[0].starts_with(&format!("{number}, the user, in answer to an agent")),
+      "{found:?}"
+    );
+  }
+  assert!(answers[3].text.contains("\nLook it up."), "{:?}", answers[3]);
 }
 
 #[tokio::test]

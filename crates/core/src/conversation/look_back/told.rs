@@ -186,7 +186,10 @@ fn whole(said: &mut Said, entries: Vec<Entry>, place: &Place, to_helper: bool) {
         question = Some(asked);
         continue;
       }
-      What::Answered { reply, .. } => ("the user".into(), answered(question.take(), reply).unwrap_or_default()),
+      What::Answered { reply, .. } => (
+        "the user, in answer to an agent, whose own words are quoted with it".into(),
+        answered(question.take(), reply).unwrap_or_default(),
+      ),
       What::Compacted(Compacted::Done { summary }) => (
         format!("{}, who has summed up all that was before", place.agent),
         summary,

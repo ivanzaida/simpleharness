@@ -14,7 +14,6 @@ mod told;
 
 pub(crate) use told::Said;
 
-/// Blacks out what nobody may read.
 pub(crate) type Cover = Arc<dyn Fn(String) -> String + Send + Sync>;
 
 /// Whoever keeps it does not keep the chat.
@@ -48,8 +47,7 @@ pub(crate) struct Found {
 
 pub(crate) struct Read {
   pub said: Vec<Said>,
-  /// How many there are in the whole chat.
-  pub all: usize,
+  pub in_chat: usize,
 }
 
 impl Words {
@@ -179,7 +177,7 @@ impl LookBack {
       }
       Ok(Read {
         said,
-        all: places.len(),
+        in_chat: places.len(),
       })
     };
     self.read(read).await

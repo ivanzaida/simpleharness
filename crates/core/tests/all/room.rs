@@ -471,7 +471,10 @@ fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
   says("call_tool", "that `mcp__harness__find_tools` has given you");
   // Such a tool is not offered. It is called by this name, through the other one.
   says("find_tools", "with `mcp__harness__call_tool`");
-  says("find_tools", "What there is: `schedule`, `notes__note_1`, ");
+  says(
+    "find_tools",
+    "What there is: `schedule`, `chat_history`, `notes__note_1`, ",
+  );
 }
 
 #[tokio::test]

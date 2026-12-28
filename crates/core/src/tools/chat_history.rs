@@ -156,7 +156,6 @@ enum Wanted {
 }
 
 impl Wanted {
-  /// No refusal repeats what was given, for that can be words of the chat, and refusals are written down.
   fn of(given: Arguments) -> Result<Self, String> {
     let Arguments {
       search,
@@ -306,10 +305,10 @@ async fn read(
   cover: Cover,
 ) -> Result<Answer, String> {
   let read = chat
-    .said(helper, (from, to), MOST_READ + skip, cover)
+    .said(helper, (from, to), MOST_READ.saturating_add(skip), cover)
     .await
     .map_err(said)?;
-  let (all, code) = (read.all, code()?);
+  let (all, code) = (read.in_chat, code()?);
   if read.said.is_empty() {
     return Err(match all {
       0 => "Nothing was said in this chat yet.".into(),
@@ -383,7 +382,7 @@ async fn picture(
     .await
     .map_err(said)?;
   let Some(said) = read.said.first() else {
-    return Err(format!("This chat has only {} messages.", read.all));
+    return Err(format!("This chat has only {} messages.", read.in_chat));
   };
   let Some(picture) = said.pictures.get(nth - 1) else {
     return Err(match said.pictures.len() {
@@ -435,7 +434,6 @@ struct Snippet {
   text: String,
 }
 
-/// Each word is in one of them, if there is room for so many.
 fn snippets(said: &SaidBefore, words: &Words) -> Vec<Snippet> {
   let mut snippets: Vec<Snippet> = Vec::new();
   for word in words.each() {
