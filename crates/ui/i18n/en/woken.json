@@ -1,6 +1,10 @@
 {
   "ended": "{{command}} has ended · {{time}}",
   "ended_with": "{{command}} has ended · {{result}} · {{time}}",
+  "file": {
+    "is_free": "{{file}} is free now",
+    "released": "{{file}} was released by you"
+  },
   "go_on": "Go on",
   "go_on_says": {
     "one": "Tell {{agent}}, and let it go on up to {{count}} more time",

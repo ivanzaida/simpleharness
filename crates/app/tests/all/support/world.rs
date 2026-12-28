@@ -8,6 +8,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
 use simpleharness_link::commands::{Command, Offered};
 use simpleharness_link::goal::{OfGoal, State};
+use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
@@ -36,6 +37,7 @@ const MOST_REMEMBERED: usize = 64 * 1024;
 pub struct World {
   pub settings: Settings,
   pub servers: Vec<ServerStatus>,
+  pub held: Vec<HeldFile>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
   /// An account that is not in it never says anything.
@@ -193,7 +195,11 @@ impl World {
           chat.listed.title = title;
         }
       }
-      Ask::ReleaseFile(_) => {} // SH69
+      Ask::ReleaseFile(file) => self.held.retain(|held| held.id != *file),
+      Ask::RemoveMail { chat, untold } => {
+        let chat = self.chat_mut(*chat)?;
+        chat.untold.retain(|mail| mail.number != *untold);
+      }
       Ask::PutAway { chat, away } => self.chat_mut(*chat)?.listed.put_away = *away,
       Ask::Delete(chat) => {
         self.chat_mut(*chat)?;

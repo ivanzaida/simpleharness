@@ -1,25 +1,26 @@
 use std::sync::Arc;
 
 use simpleharness_link::helper;
+use simpleharness_link::mail::{Mail, OfFile};
 use simpleharness_link::turn::Ended;
 use simpleharness_link::woken::{self as link, Became, Held, TaskEnd};
 
 use crate::story::steps::tested::tested;
-use crate::story::{Happened, HelperEnded, Key, Line, OfHelper, OfTask, Outcome, Says, Untold, Woken, WokenBy};
+use crate::story::{Happened, HelperEnded, Key, Line, OfHelper, OfTask, Outcome, Queued, Says, Untold, Woken, WokenBy};
 
 pub fn told(all: &[Became]) -> Option<Woken> {
-  let untold = None;
-  (!all.is_empty()).then(|| Woken {
-    by: all.iter().filter_map(by).collect(),
-    untold,
-  })
+  let by: Arc<[WokenBy]> = all.iter().filter_map(by).collect();
+  (!by.is_empty()).then_some(Woken { by, untold: None })
 }
 
 fn by(became: &Became) -> Option<WokenBy> {
   Some(match became {
     Became::Task(of) => WokenBy::Task(of_task(of)),
     Became::Helper(of) => WokenBy::Helper(of_helper(of)),
-    Became::Mail(_) | Became::File(_) => return None, // SH69
+    // The step that has written it says so.
+    Became::Mail(of) if of.unread.is_some() => return None,
+    Became::Mail(of) => WokenBy::Mail(Mail::clone(of)),
+    Became::File(of) => WokenBy::File(OfFile::clone(of)),
   })
 }
 
@@ -81,14 +82,32 @@ fn has_ended(of: &link::OfTask, TaskEnd { code, at, left_running }: TaskEnd) -> 
   }
 }
 
+pub fn queued(untold: &[link::Untold]) -> Vec<Queued> {
+  let queued = untold.iter().filter_map(|untold| {
+    let mail = untold.of.mail()?;
+    let is_queued = mail.unread.is_none() && mail.to.helper().is_none() && untold.held.is_none();
+    is_queued.then(|| Queued {
+      number: untold.number,
+      mail: mail.clone(),
+    })
+  });
+  queued.collect()
+}
+
 /// All that one press would tell stand together, and under the last of them why nobody has been told.
 pub fn lines(untold: &[link::Untold]) -> Vec<Line> {
   let is_together = |one: &link::Untold, next: &link::Untold| {
     let is_enough = |held: &Option<Held>| matches!(held, Some(Held::Enough(_)));
     one.held == next.held && (one.by == next.by || is_enough(&one.held))
   };
-  let groups = untold.chunk_by(is_together);
-  let line = |group: &[link::Untold]| {
+  let is_line = |untold: &&link::Untold| match &untold.of {
+    // As long as nothing holds it, it stands in a row above the message box.
+    Became::Mail(of) => of.unread.is_none() && of.to.helper().is_none() && untold.held.is_some(),
+    _ => true,
+  };
+  let untold: Vec<_> = untold.iter().filter(is_line).collect();
+  let groups = untold.chunk_by(|one, next| is_together(one, next));
+  let line = |group: &[&link::Untold]| {
     let last = group.last()?;
     Some(Line {
       key: Key::Untold(group.first()?.number),
@@ -105,13 +124,10 @@ pub fn lines(untold: &[link::Untold]) -> Vec<Line> {
   groups.filter_map(line).collect()
 }
 
-pub fn keep(before: &[Arc<Line>], now: Vec<Line>) -> Vec<Arc<Line>> {
-  let same = |line: Line| {
-    let own = before.iter().find(|before| before.key == line.key);
-    own
-      .filter(|before| ***before == line)
-      .cloned()
-      .unwrap_or_else(|| Arc::new(line))
+pub fn keep<T: PartialEq>(before: &[Arc<T>], now: Vec<T>) -> Vec<Arc<T>> {
+  let same = |new: T| {
+    let own = before.iter().find(|before| ***before == new);
+    own.cloned().unwrap_or_else(|| Arc::new(new))
   };
   now.into_iter().map(same).collect()
 }

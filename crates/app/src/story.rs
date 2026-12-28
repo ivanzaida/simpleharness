@@ -15,8 +15,10 @@ use simpleharness_link::chat::{Begun, ChatId, Compacted, Next, Picture, Question
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::later::{Every, PlannedBy};
+use simpleharness_link::mail::{Mail, OfFile, SuggestedChat};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
+use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, ToolAnswer};
 use simpleharness_link::woken::Held;
 use simpleharness_link::worktree::WorktreeId;
@@ -69,6 +71,15 @@ pub struct Told {
   /// The agent that worked last comes first.
   pub context: Arc<[Context]>,
   pub answers: Option<Arc<Begun>>,
+  /// What others have written to the agent of the chat, and it has not got yet.
+  pub mail: Arc<[Arc<Queued>]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queued {
+  /// As in [`Untold`].
+  pub number: u64,
+  pub mail: Mail,
 }
 
 pub fn last_turn_is_over(lines: &[Arc<Line>]) -> bool {
@@ -174,6 +185,17 @@ pub enum Says {
     chat: ChatId,
     title: String,
   },
+  /// To a helper, from the agent that it works for.
+  Written(Arc<[Arc<str>]>),
+  NewChat {
+    question: u64,
+    suggested: SuggestedChat,
+  },
+  GoesOn {
+    question: u64,
+    with: ChatId,
+    title: String,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,6 +229,8 @@ pub struct Did {
   pub key: &'static str,
   pub key_of_helper: &'static str,
   pub places: Vec<(&'static str, Word)>,
+  /// Whether a chat in it is still there, so that its title leads to it.
+  pub has_chat: bool,
 }
 
 /// Characters that hide something are written out in it already.
@@ -215,9 +239,21 @@ pub enum Word {
   Plain(String),
   Code(String),
   Command(Explained),
-  Link { name: String, opens: Pane },
-  Task { number: String },
-  Text { key: &'static str },
+  Link {
+    name: String,
+    opens: Pane,
+  },
+  /// The title that it had then, if that is known.
+  Chat {
+    chat: ChatId,
+    title: Option<String>,
+  },
+  Task {
+    number: String,
+  },
+  Text {
+    key: &'static str,
+  },
   Servers(Vec<String>),
   Counts(Vec<(&'static str, usize)>),
   Goes(Goes),
@@ -250,6 +286,14 @@ pub enum Outcome {
   InWorktree,
   OnlyReads,
   WaitsForPlace,
+  HasQuestion,
+  NotReadYet,
+  StoppedUnread,
+  FailedUnread,
+  NotDelivered,
+  HeldByAnother,
+  WentOnAlone,
+  NotNow,
   Times(usize),
   StepsFailed(usize),
   TestsPassed(usize),
@@ -286,6 +330,29 @@ pub enum Opens {
   Pane(Pane),
   Written(Arc<str>),
   Reason(Arc<str>),
+  Message(Message),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+  pub text: Arc<str>,
+  pub is_question: bool,
+  pub unread: Option<Unread>,
+  pub waits: Option<Waits>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+  Said(Arc<str>),
+  Told(told::Told),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waits {
+  pub did: Did,
+  /// In milliseconds since 1970.
+  pub since: u64,
+  pub opens: Option<Pane>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -358,6 +425,8 @@ pub struct Woken {
 pub enum WokenBy {
   Task(OfTask),
   Helper(OfHelper),
+  Mail(Mail),
+  File(OfFile),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -423,6 +492,16 @@ impl Asked {
   pub(crate) fn in_chat(&self) -> bool {
     !matches!(self.question, Question::InPage(_))
   }
+
+  /// The others stand among the lines, and the message box stays as it is.
+  pub(crate) fn is_above_the_box(&self) -> bool {
+    self.in_chat() && !matches!(self.question, Question::GoesOn(_) | Question::NewChat(_))
+  }
+
+  /// Both chats have stopped, and nobody works there until there is an answer.
+  pub(crate) fn asks_to_go_on(&self) -> bool {
+    matches!(self.question, Question::GoesOn(_))
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -445,6 +524,7 @@ pub struct Helper {
 pub enum HelperIsAt {
   Place,
   Worktree,
+  Agent,
   Work {
     since: u64,
   },

@@ -9,6 +9,7 @@ fn shown(from: &str, text: &str) -> Screen {
   let task = HelperTask {
     from: from.into(),
     text: text.into(),
+    is_later: false,
   };
   Screen::of((520, 900), move |_| {
     Column::new().width(WIDE).id("task").child(task.clone()).into()

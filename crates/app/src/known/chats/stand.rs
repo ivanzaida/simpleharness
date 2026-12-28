@@ -127,6 +127,7 @@ impl View {
     set(&chat.takes_messages, self.takes_messages);
     // Right after the lines, for one that an agent has got goes over to those.
     set(&chat.waiting, self.waiting);
+    set(&chat.mail, told.mail);
     set(&chat.planned, self.planned);
     set(&chat.goal, self.goal);
     set(&chat.tasks, self.tasks);

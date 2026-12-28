@@ -34,6 +34,10 @@
     "one": "{{count}} stopped",
     "other": "{{count}} stopped"
   },
+  "wait_for": {
+    "one": "{{count}} waits for {{agent}}",
+    "other": "{{count}} wait for {{agent}}"
+  },
   "wait_for_you": {
     "one": "{{count}} waits for you",
     "other": "{{count}} wait for you"

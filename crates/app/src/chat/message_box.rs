@@ -210,8 +210,14 @@ impl MessageBox {
       return false;
     }
     let chat = &self.chat;
-    let has_asked = || chat.asked.with(|asked| !asked.is_empty());
-    let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
+    let asked = chat.asked.get();
+    let has_asked = || asked.iter().any(|asked| !asked.asks_to_go_on());
+    let only_asks_to_go_on = !asked.is_empty() && !has_asked();
+    let works = |listed: &Arc<Shown>| match listed.chat.now {
+      Now::Idle => false,
+      Now::Waiting => !(only_asks_to_go_on && chat.lines.with(|lines| last_turn_is_over(lines))),
+      Now::Working => true,
+    };
     has_asked()
       || chat.listed.get().as_ref().is_some_and(works)
       || Queue::of(chat).with(Queue::message) == Message::Taken
@@ -272,7 +278,9 @@ impl MessageBox {
         (Question::Choices(_) | Question::OfScript(_), None) => return words.t("message_box.answer_above"),
         (_, None) => true,
       },
-      None => false,
+      None => chat
+        .asked
+        .with(|asked| asked.iter().any(|asked| matches!(asked.question, Question::NewChat(_)))),
     };
     if !waits && let Some(helpers) = self.helpers_that_work_on.get() {
       return words.t_count("message_box.helpers_work", helpers);

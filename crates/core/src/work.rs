@@ -353,6 +353,12 @@ impl Work {
         }
       }
       Ask::ReleaseFile(file) => self.rooms.releases_for_the_person(file).await?,
+      Ask::RemoveMail { chat, untold } => {
+        self
+          .rooms
+          .gives_one_back(chat, Some(untold), &told!("mail.removed"))
+          .await?;
+      }
       Ask::Delete(chat) => self.delete(chat, BTreeMap::new()).await?,
       Ask::DeleteWithWorktrees { chat, seen } => self.delete(chat, seen).await?,
 

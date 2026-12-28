@@ -197,6 +197,7 @@ fn message(agent: &str, words: &str, goes: Goes) -> Message {
     agent: agent.to_owned(),
     words: words.to_owned(),
     pictures: 0,
+    from: None,
     can_go_now: matches!(goes, Goes::NotSent { .. }),
     goes,
   }

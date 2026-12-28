@@ -17,6 +17,7 @@ use crate::controls::tip;
 use crate::explained::scrolls;
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
+use crate::mail::Received;
 use crate::pane::joined;
 use crate::signals::set;
 use crate::step::{Frame, Opens, can_hold_a_card, cut, marks, whole_if_one_is_cut, whole_under_the_pointer};
@@ -49,6 +50,10 @@ pub enum Happened {
     commits: usize,
     not_committed: usize,
   },
+  Wrote(Arc<str>),
+  /// What this chat was refused can be changed now.
+  IsFree,
+  Released,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,12 +74,14 @@ pub enum Became {
 pub enum Subject {
   Command(Arc<str>),
   Helper { name: Arc<str>, agent: Arc<str> },
+  Chat(Arc<str>),
+  File(Arc<str>),
 }
 
 impl Subject {
   fn name(&self) -> &str {
     match self {
-      Self::Command(name) | Self::Helper { name, .. } => name,
+      Self::Command(name) | Self::Helper { name, .. } | Self::Chat(name) | Self::File(name) => name,
     }
   }
 
@@ -90,6 +97,17 @@ impl Subject {
     match self {
       Self::Command(_) => "square-terminal",
       Self::Helper { agent, .. } => agent_symbol(agent),
+      Self::Chat(_) => "messages-square",
+      Self::File(_) => "lock-open",
+    }
+  }
+
+  fn part(&self) -> &'static str {
+    match self {
+      Self::Command(_) => "command",
+      Self::Helper { .. } => "helper",
+      Self::Chat(_) => "chat",
+      Self::File(_) => "file",
     }
   }
 }
@@ -185,7 +203,18 @@ impl Component for Line {
     if room > 0.0 && needs > room {
       happened.cut_what_was_printed(app, room - AROUND_TEXTS - name.min(READABLE));
     }
-    let line = line(ctx, &woken, &happened);
+    let on_press = woken.on_press.clone();
+    let line = match &woken.happened {
+      Happened::Wrote(says) => Received {
+        id: &woken.id,
+        symbol: woken.of.symbol(),
+        from: woken.of.name(),
+        says,
+        on_open: (woken.opens != Opens::Nothing).then(|| Arc::new(move || on_press(Press::Opens)) as _),
+      }
+      .drawn(ctx),
+      _ => line(ctx, &woken, &happened),
+    };
     let whole = Column::new()
       .width(ALL)
       .overflow_visible()
@@ -196,7 +225,8 @@ impl Component for Line {
     };
     let (says, why) = said_of(&words, untold);
     let button = button(ctx, &words, &woken, untold);
-    let has_room = why.is_none() && needs + Space::Lg.px() + wide_of_note(ctx, &says, &button.0) <= room;
+    let is_a_line = !matches!(woken.happened, Happened::Wrote(_));
+    let has_room = is_a_line && why.is_none() && needs + Space::Lg.px() + wide_of_note(ctx, &says, &button.0) <= room;
     let is_beside = has_room && matches!(untold.why, Why::NotTold { .. });
     let row = match is_beside {
       true => Row::new(),
@@ -210,6 +240,7 @@ impl Component for Line {
       .with_children(why.map(|why| note(&why, Shade::Attention)))
       .child(button.1);
     match untold.why {
+      Why::NotTold { .. } if !is_a_line => whole.spacing(Space::Sm).child(line).child(note),
       _ if is_beside => whole.child(
         Row::new()
           .overflow_visible()
@@ -268,6 +299,9 @@ impl Said {
         commits,
         not_committed,
       } => return Self::of_helper(words, how, *commits, *not_committed),
+      Happened::Wrote(_) => (Vec::new(), Shade::Soft, Vec::new()),
+      Happened::IsFree => (words.t_parts("woken.file.is_free"), Shade::Soft, Vec::new()),
+      Happened::Released => (words.t_parts("woken.file.released"), Shade::Soft, Vec::new()),
     };
     let mut pieces: Vec<Piece> = Vec::new();
     for part in parts {
@@ -391,7 +425,7 @@ fn line(ctx: &mut Ctx, woken: &Woken, happened: &Said) -> Element {
   } else {
     symbol
   };
-  let name_id = format!("{}-{}", woken.id, if is_code { "command" } else { "helper" });
+  let name_id = format!("{}-{}", woken.id, woken.of.part());
   let text = cut(Text::new(&shown).variant(woken.of.drawn_as()).nowrap());
   let text = if is_code { text } else { text.color(Shade::Text) };
   let named = whole_under_the_pointer(ctx, &name_id, name, is_code, text, |text, scrolls| {

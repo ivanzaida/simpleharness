@@ -696,7 +696,10 @@ fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 29] {
     ("delegate", json!({"agent": "Scripted", "task": "Say hello."})),
     ("helpers", json!({})),
     ("list_chats", json!({})),
-    ("start_chat", json!({"name": "Harbour", "brief": "Look at the harbour."})),
+    (
+      "start_chat",
+      json!({"name": "Harbour", "brief": "Look at the harbour."}),
+    ),
     ("hold_file", json!({"files": ["d.txt"], "reason": "I write it."})),
     ("send_message", json!({"chat": nobody, "message": "Hello?"})),
     (

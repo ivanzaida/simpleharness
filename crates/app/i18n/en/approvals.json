@@ -25,7 +25,9 @@
   "later_end": "{{end}}.",
   "list": "List {{file}}",
   "list_resources": "List {{resources}}",
+  "may_do_more": "That chat works in {{mode}} and may do more than this one, so each message asks you.",
   "offer": {
+    "all_between": "Allow all between these two chats",
     "command": "Allow this command in this chat",
     "edits": "Allow changing parts of files in this chat",
     "file": "Allow this file in this chat",
@@ -43,7 +45,8 @@
     "still_asks": "Still asks for files outside the workspace, likely to hold keys or run by other programs.",
     "tool": "Allow {{tool}} in this chat",
     "web_searches": "Allow web searches in this chat",
-    "whole_files": "Allow writing whole files in this chat"
+    "whole_files": "Allow writing whole files in this chat",
+    "with_its_answer": "Allow this message and its answer"
   },
   "open": "Open {{page}}",
   "read": "Read {{file}}",
@@ -64,5 +67,6 @@
   },
   "with_shell": "with {{shell}}",
   "write": "Write {{file}}",
-  "write_files": "Write {{files}}"
+  "write_files": "Write {{files}}",
+  "write_to": "Write to {{chat}}"
 }

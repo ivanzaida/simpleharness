@@ -28,6 +28,8 @@ pub struct Order<'a> {
   pub task: &'a str,
   pub call: &'a str,
   pub terms: &'a Terms,
+  /// It was done, and begins again with what its agent has written to it.
+  pub is_message: bool,
 }
 
 impl Helping {
@@ -61,7 +63,10 @@ impl Helping {
 
   pub fn begins(&mut self, number: u64, at: u64, order: &Order<'_>, works_for: String) {
     self.lane.begins(order.by, at);
-    let task = Says::Task(order.task.to_owned());
+    let task = match order.is_message {
+      true => Says::Written([order.task.into()].into()),
+      false => Says::Task(order.task.to_owned()),
+    };
     self.lane.says(number, Key::Entry(number), task);
     // Both come from one entry, and no step has its number.
     self.lane.answers(number, Key::Several(number), order.by);
@@ -80,6 +85,7 @@ impl Helping {
       changed: None,
     };
     self.by = order.by.clone();
+    self.lane.works_for(&works_for);
     self.works_for = works_for;
     self.terms = order.terms.clone();
     (self.begun, self.stopped_by) = (at, None);
@@ -124,7 +130,8 @@ impl Helping {
     let over = self.now.over.as_ref().map(|(at, how)| (*at, how));
     let is_at = match over.or(self.broke_off.map(|at| (at, &Ended::Interrupted))) {
       None => match self.now.stage {
-        Stage::WaitsForPlace | Stage::WaitsForAgent => HelperIsAt::Place, // SH69
+        Stage::WaitsForPlace => HelperIsAt::Place,
+        Stage::WaitsForAgent => HelperIsAt::Agent,
         Stage::MakesWorktree => HelperIsAt::Worktree,
         Stage::Works => HelperIsAt::Work { since: self.now.since },
       },

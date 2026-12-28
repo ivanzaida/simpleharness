@@ -403,10 +403,14 @@ impl Rooms {
     Ok(())
   }
 
-  /// First with the chats that have written it, and only then gone here.
   pub async fn gives_mail_back(self: &Arc<Self>, chat: ChatId, why: &Told) -> Result<(), Refusal> {
+    self.gives_one_back(chat, None, why).await
+  }
+
+  /// First with the chats that have written it, and only then gone here. Without `untold` it is all that nobody has read.
+  pub async fn gives_one_back(self: &Arc<Self>, chat: ChatId, untold: Option<u64>, why: &Told) -> Result<(), Refusal> {
     let there = self.parts.chats.chat(chat).await?;
-    for mail in there.unread_from_others() {
+    for mail in there.unread_from_others(untold) {
       let Some(from) = mail.from.chat() else { continue };
       let title = self.parts.chats.listed(chat).await?.title;
       let of = Mail {

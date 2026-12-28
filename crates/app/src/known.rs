@@ -29,6 +29,7 @@ use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
+use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
@@ -47,7 +48,7 @@ use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
-use crate::story::{Asked, Context, Helper, Key, Line};
+use crate::story::{Asked, Context, Helper, Key, Line, Queued};
 
 #[derive(Clone)]
 pub struct Known(Arc<Inner>);
@@ -63,6 +64,7 @@ struct Inner {
   has_begun: Signal<bool>,
   settings: Signal<Arc<Settings>>,
   servers: Signal<Arc<[ServerStatus]>>,
+  held: Signal<Arc<[HeldFile]>>,
   limits: Signal<Arc<[Limit]>>,
   usage: Signal<Arc<[AccountUsage]>>,
   used_up: Memo<Arc<[UsedUp]>>,
@@ -120,6 +122,7 @@ impl Known {
         has_begun: Signal::new(false),
         settings,
         servers: Signal::new(Arc::default()),
+        held: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
         used_up: usage::used_up(&usage),
         usage,
@@ -229,6 +232,18 @@ impl Known {
 
   pub fn servers(&self) -> &Signal<Arc<[ServerStatus]>> {
     &self.0.servers
+  }
+
+  /// Of all projects.
+  pub fn held(&self) -> &Signal<Arc<[HeldFile]>> {
+    &self.0.held
+  }
+
+  pub fn title_of(&self, chat: ChatId) -> Option<String> {
+    self.0.chats.with(|chats| {
+      let own = chats.iter().find(|shown| shown.chat.id == chat);
+      own.map(|own| own.chat.title.clone())
+    })
   }
 
   pub fn limits(&self) -> &Signal<Arc<[Limit]>> {
@@ -610,6 +625,7 @@ pub struct OpenParts {
   pub takes_messages: Signal<bool>,
   pub goal: Signal<Option<Arc<Goal>>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
+  pub mail: Signal<Arc<[Arc<Queued>]>>,
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
@@ -890,6 +906,7 @@ impl OpenChat {
       takes_messages: Signal::new(false),
       goal: Signal::new(None),
       waiting: Signal::new(Arc::default()),
+      mail: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
       surroundings: Signal::new(None),

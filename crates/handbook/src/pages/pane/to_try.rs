@@ -298,6 +298,7 @@ impl Component for HelpersPane {
         .child(HelperTask {
           from: "Claude Code".into(),
           text: TESTS.into(),
+          is_later: false,
         })
         .child(byline(&helper.agent, ""))
         .child(reads)

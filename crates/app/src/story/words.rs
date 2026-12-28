@@ -1,6 +1,7 @@
 use std::mem;
 use std::sync::Arc;
 
+use simpleharness_link::chat::ChatId;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{Part, Words};
@@ -24,6 +25,24 @@ impl Did {
 
   pub fn says_of_helper(&self, helper: &str, words: &Words, clock: &Clock) -> Vec<Drawn> {
     self.drawn((words, clock), words.t_parts(self.key_of_helper), Some(helper))
+  }
+
+  pub fn chat(&self) -> Option<ChatId> {
+    self.places.iter().find_map(|(_, word)| match word {
+      Word::Chat { chat, .. } => Some(*chat),
+      _ => None,
+    })
+  }
+
+  /// `title` is what it is called now, if it is still there.
+  pub fn with_chat(&self, title: Option<String>) -> Self {
+    let mut did = self.clone();
+    for (_, word) in &mut did.places {
+      if let Word::Chat { title: then, .. } = word {
+        (*then, did.has_chat) = (title.clone().or(then.take()), title.is_some());
+      }
+    }
+    did
   }
 
   pub fn link(&self) -> Option<&Pane> {
@@ -63,6 +82,19 @@ impl Did {
         Some(Word::Link { name, .. }) if helper.is_none() => {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Link(name.clone()));
+        }
+        Some(Word::Chat { title, .. }) => {
+          let title = match title.as_deref() {
+            None => words.t("steps.what.chat"),
+            Some("") => words.t("words.new_chat"),
+            Some(title) => written_out(title).as_ref().into(),
+          };
+          if self.has_chat && helper.is_none() {
+            drawn.extend(whole(&mut plain));
+            drawn.push(Drawn::Link(title.to_string()));
+          } else {
+            plain.push_str(&title);
+          }
         }
         Some(Word::Plain(says) | Word::Link { name: says, .. }) => plain.push_str(says),
         Some(Word::Task { number }) => plain.push_str(&words.t_args("steps.what.task_number", [("number", number)])),
@@ -124,6 +156,14 @@ impl Outcome {
       Self::InWorktree => words.t("steps.result.in_worktree"),
       Self::OnlyReads => words.t("steps.result.only_reads"),
       Self::WaitsForPlace => words.t("steps.result.waits_for_place"),
+      Self::HasQuestion => words.t("steps.result.has_question"),
+      Self::NotReadYet => words.t("steps.result.not_read_yet"),
+      Self::StoppedUnread => words.t("steps.result.stopped_unread"),
+      Self::FailedUnread => words.t("steps.result.failed_unread"),
+      Self::NotDelivered => words.t("steps.result.not_delivered"),
+      Self::HeldByAnother => words.t("steps.result.held_by_another"),
+      Self::WentOnAlone => words.t("steps.result.went_on_alone"),
+      Self::NotNow => words.t("steps.result.not_now"),
       Self::Times(many) => words.t_count("steps.counts.times", *many),
       Self::StepsFailed(many) => words.t_count("steps.result.failed_steps", *many),
       Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),

@@ -382,6 +382,7 @@
   "mail": {
     "nobody_yet": "Nobody has worked in that chat yet, so there is no agent to write to.",
     "stopped": "That chat was stopped before the message was there.",
+    "removed": "The user has removed it before that chat read it.",
     "put_away": "That chat was archived before it read this.",
     "deleted": "That chat was deleted before it read this."
   },

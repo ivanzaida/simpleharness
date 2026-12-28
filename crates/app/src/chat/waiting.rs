@@ -6,16 +6,22 @@ use lurq::core::Memo;
 use lurq::node::Element;
 use simpleharness_link::chat::{Begun, Goes, Now, Waiting};
 use simpleharness_link::later::Planned;
+use simpleharness_link::mail::Party;
+use simpleharness_link::messages::Ask;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press};
+use simpleharness_ui::waiting::{self as drawn, Message, Missed, OnPress, Press, Sender};
 
 use crate::chat::making::is_made_a_worktree;
 use crate::chat::message_box::changing::{changes, removes, sends_now};
 use crate::chat::transcript::{self, leads_there};
 use crate::desk::Desk;
-use crate::known::OpenChat;
+use crate::known::{Known, OpenChat};
+use crate::story::Queued;
 
 const ID: &str = "waiting";
+
+/// What another chat has written is counted by itself, and one row must not be taken for another.
+const OF_MAIL: u64 = 1 << 63;
 
 #[derive(Clone, PartialEq)]
 pub struct WaitingRowsProps {
@@ -23,6 +29,7 @@ pub struct WaitingRowsProps {
 }
 
 pub struct WaitingRows {
+  desk: Desk,
   on_press: OnPress,
   on_link: transcript::OnPress,
   can_send_planned: Memo<bool>,
@@ -46,8 +53,9 @@ impl Component for WaitingRows {
       ctx.memo(move || is_made_a_worktree(&chat))
     };
     let on_link = leads_there(desk.clone(), chat.clone(), None);
-    let on_press = on_waiting(desk, chat);
+    let on_press = on_waiting(desk.clone(), chat);
     Self {
+      desk,
       on_press,
       on_link,
       can_send_planned,
@@ -78,9 +86,14 @@ impl Component for WaitingRows {
     let planned = planned.iter().filter(|planned| !held.contains(&planned.number));
     let can_go_now = self.can_send_planned.get();
     let planned = planned.map(|planned| at_its_time(planned, can_go_now));
+    let works = chat.listed.get().is_some_and(|listed| listed.chat.now != Now::Idle);
+    let (mail, known) = (chat.mail.get(), &self.desk.known);
+    let mail = mail
+      .iter()
+      .filter_map(|queued| from_another(known, &chat, queued, works));
     drawn::Waiting {
       id: ID.into(),
-      messages: waiting.chain(planned).collect(),
+      messages: mail.chain(waiting).chain(planned).collect(),
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),
     }
@@ -89,9 +102,57 @@ impl Component for WaitingRows {
 
 pub fn on_waiting(desk: Desk, chat: OpenChat) -> OnPress {
   Arc::new(move |number, press| match press {
+    _ if number & OF_MAIL != 0 => removes_mail(&desk, &chat, number & !OF_MAIL),
     Press::Change => changes(&desk, &chat, number),
     Press::Remove => removes(&desk, &chat, number),
     Press::SendNow => sends_now(&desk, &chat, number),
+  })
+}
+
+fn removes_mail(desk: &Desk, open: &OpenChat, untold: u64) {
+  let Some(chat) = open.number.get_untracked() else {
+    return;
+  };
+  let (known, open) = (desk.known.clone(), open.clone());
+  desk.places.to_message_box();
+  desk.spawn(async move {
+    if let Err(refusal) = known.ask(Ask::RemoveMail { chat, untold }).await {
+      open.refused.set(Some(refusal.into()));
+    }
+  });
+}
+
+fn from_another(known: &Known, chat: &OpenChat, queued: &Queued, works: bool) -> Option<Message> {
+  let (agent, from) = match &queued.mail.from {
+    Party::Chat { chat, title } => {
+      let title = known.title_of(*chat).unwrap_or_else(|| title.clone());
+      (String::new(), Sender::Chat(title.into()))
+    }
+    Party::Helper { helper, name } => {
+      let agent = agent_of(chat, *helper).unwrap_or_default();
+      (agent, Sender::Helper(name.as_str().into()))
+    }
+    Party::Agent(_) => return None,
+  };
+  Some(Message {
+    number: queued.number | OF_MAIL,
+    agent,
+    from: Some(from),
+    words: queued.mail.text.clone(),
+    pictures: 0,
+    goes: if works {
+      drawn::Goes::AfterStep
+    } else {
+      drawn::Goes::Now
+    },
+    can_go_now: false,
+  })
+}
+
+pub fn agent_of(chat: &OpenChat, helper: u32) -> Option<String> {
+  chat.who_helps.with(|who| {
+    let own = who.iter().find(|own| own.number == helper)?;
+    Some(own.by.agent.clone())
   })
 }
 
@@ -100,6 +161,7 @@ fn at_its_time(planned: &Planned, can_go_now: bool) -> Message {
     number: planned.number,
     agent: planned.by.agent.clone(),
     words: planned.words.clone(),
+    from: None,
     pictures: planned.pictures.len(),
     goes: drawn::Goes::Planned {
       times: planned.times.clone(),
@@ -156,6 +218,7 @@ fn message(words: &Words, chat: &OpenChat, waiting: &Waiting, works: Option<&Beg
       }
       None => waiting.words.clone(),
     },
+    from: None,
     pictures: waiting.pictures.len(),
     goes,
     can_go_now,

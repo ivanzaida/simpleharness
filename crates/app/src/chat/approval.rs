@@ -7,9 +7,9 @@ use lurq::app::ctx::Ctx;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
-use simpleharness_link::approval::{Decision, Part};
+use simpleharness_link::approval::{Decision, Need, Part};
 use simpleharness_link::changes::Lines;
-use simpleharness_link::chat::{Question, Reply};
+use simpleharness_link::chat::{ChatId, Question, Reply};
 use simpleharness_link::commands::Whose;
 use simpleharness_link::messages::Ask;
 use simpleharness_link::question::Who;
@@ -22,7 +22,7 @@ use simpleharness_ui::i18n::Words;
 use crate::chat::asking::{asked_by, first};
 use crate::desk::Desk;
 use crate::known::OpenChat;
-use crate::place::Pane;
+use crate::place::{Pane, Place};
 use crate::story::{Asked, Key};
 
 #[derive(Clone)]
@@ -220,6 +220,7 @@ impl Component for ApprovalRow {
 
 fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Option<&ElementRef>) {
   let decision = match press {
+    Press::Link { .. } if let Some(chat) = writes_to(chat, question) => return desk.places.go(Place::Chat(chat)),
     Press::Link { .. } => {
       let pane = Pane::Proposed { question };
       return match link {
@@ -271,6 +272,19 @@ fn pressed(desk: &Desk, chat: &OpenChat, question: u64, press: Press, link: Opti
       });
     }
   });
+}
+
+fn writes_to(chat: &OpenChat, question: u64) -> Option<ChatId> {
+  chat.asked.with_untracked(|asked| {
+    let own = asked.iter().find(|asked| asked.number == question)?;
+    let Question::Approval(approval) = &own.question else {
+      return None;
+    };
+    approval.needs.iter().find_map(|need| match need {
+      Need::Message { to, .. } => Some(*to),
+      _ => None,
+    })
+  })
 }
 
 fn count_lines(asked: &Asked) -> Lines {

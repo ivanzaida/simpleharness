@@ -21,7 +21,7 @@ use crate::theme::{Shade, Space, Type};
 
 const LINE: f32 = 18.0;
 
-pub(crate) const HIGH: f32 = 10.0 * LINE;
+pub const HIGH: f32 = 10.0 * LINE;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Printed {

@@ -86,6 +86,12 @@ pub enum About {
     words: String,
     end: Option<String>,
   },
+  /// The name is a link, and what is written to it stands below that.
+  MessageTo {
+    to: String,
+    words: String,
+    warns: Option<String>,
+  },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -624,7 +630,7 @@ impl Asking {
           .child(verb)
           .child(message(words, texts, text, end.as_deref()));
       }
-      About::Link(name) => {
+      About::Link(name) | About::MessageTo { to: name, .. } => {
         let (guard, own) = (self.guard.clone(), texts.ctx.element_ref());
         let pressed = own.clone();
         let link = leads(&own, name)
@@ -672,6 +678,17 @@ impl Asking {
     let below = want.below.as_deref();
     let below = below.map(|below| texts.in_front(Type::Label, says(&look, words, below, Shade::Soft)));
     let about = about.with_children(below.map(|below| Row::new().width(ALL).child(below)));
+    let about = match &want.about {
+      About::MessageTo { words: text, warns, .. } => {
+        let text = message(words, texts, text, None);
+        let warns = warns.as_deref();
+        let warns = warns.map(|warns| texts.in_front(Type::Label, says(&look, words, warns, Shade::Attention)));
+        about
+          .child(Row::new().width(ALL).child(text))
+          .with_children(warns.map(|warns| Row::new().width(ALL).child(warns)))
+      }
+      _ => about,
+    };
     let about = match &want.explained {
       Some(explained) => {
         let id = approval.part(&format!("command-{at}"));

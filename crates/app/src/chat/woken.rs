@@ -7,6 +7,7 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Memo, Signal};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
+use simpleharness_link::mail::{FileNow, Mail, Party};
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::turn::{Failure, FailureKind, ToolAnswer};
 use simpleharness_link::woken::Held;
@@ -21,10 +22,12 @@ use simpleharness_ui::woken::{self as drawn, Press, Subject, Tells, Why};
 use super::end::again::{free_of_its_agent, is_used_up, model_in};
 use super::end::mended::is_mended;
 use super::step::output::AnsweredProps;
+use super::title::TitleNow;
 use super::transcript::reading::Reading;
+use super::waiting::agent_of;
 use crate::desk::Desk;
 use crate::known::{Known, OpenChat};
-use crate::place::Pane;
+use crate::place::{Pane, Place};
 use crate::story::words::together;
 use crate::story::{Happened, HelperEnded, Key, OfHelper, OfTask, Untold, Woken, WokenBy};
 
@@ -61,6 +64,8 @@ impl Component for WokenLines {
       let of = match of {
         WokenBy::Task(of) => format!("{}-{}-{at}", of.task, of.begun),
         WokenBy::Helper(of) => format!("helper-{}-{}-{at}", of.helper, of.begun),
+        WokenBy::Mail(of) => format!("mail-{}-{at}", of.at),
+        WokenBy::File(of) => format!("file-{}-{at}", of.at),
       };
       ctx.mount_keyed::<One>(&of, props)
     });
@@ -92,6 +97,7 @@ type Now = Arc<Mutex<Option<(u64, Option<With>)>>>;
 
 struct One {
   desk: Desk,
+  title: TitleNow,
   has_pane: Memo<bool>,
   is_in_pane: Memo<bool>,
   is_open: Memo<bool>,
@@ -108,6 +114,10 @@ impl Component for One {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let OneProps { chat, key, at, of, .. } = ctx.props::<OneProps>().clone();
+    let goes_to = match &of {
+      WokenBy::Mail(mail) => mail.from.chat(),
+      WokenBy::Task(_) | WokenBy::Helper(_) | WokenBy::File(_) => None,
+    };
     let (task, begun, has_pane, pane) = match &of {
       WokenBy::Task(OfTask { task, begun, .. }) => {
         let (task, begun, tasks) = (*task, *begun, chat.tasks.clone());
@@ -120,6 +130,17 @@ impl Component for One {
         let pane = Pane::Helpers { helper: Some(helper) };
         (helper, *begun, ctx.memo(is_there), pane)
       }
+      WokenBy::Mail(mail) => {
+        let (known, helpers, from) = (desk.known.clone(), chat.helpers.clone(), mail.from.clone());
+        let is_there = move || match &from {
+          Party::Chat { chat, .. } => known.title_of(*chat).is_some(),
+          Party::Helper { helper, .. } => helpers.with(|helpers| helpers.iter().any(|own| own.number == *helper)),
+          Party::Agent(_) => false,
+        };
+        let helper = mail.from.helper();
+        (0, 0, ctx.memo(is_there), Pane::Helpers { helper })
+      }
+      WokenBy::File(_) => (0, 0, ctx.memo(|| false), Pane::Helpers { helper: None }),
     };
     let is_in_pane = {
       let (side, pane) = (desk.side.clone(), pane.clone());
@@ -136,7 +157,10 @@ impl Component for One {
       let (desk, element, reading) = (desk.clone(), element.clone(), ctx.use_context::<Reading>());
       let (has_pane, is_being_told, tells) = (has_pane.clone(), is_being_told.clone(), tells.clone());
       Arc::new(move |press| match press {
-        Press::Opens if has_pane.get() => desk.side.open(pane.clone()),
+        Press::Opens if has_pane.get() => match goes_to {
+          Some(chat) => desk.places.go(Place::Chat(chat)),
+          None => desk.side.open(pane.clone()),
+        },
         Press::Opens => {
           if let Some(reading) = &reading {
             reading.opens(&element);
@@ -160,6 +184,7 @@ impl Component for One {
     };
     Self {
       desk,
+      title: TitleNow::default(),
       has_pane,
       is_in_pane,
       is_open,
@@ -188,7 +213,7 @@ impl Component for One {
       (false, WokenBy::Task(_)) => Opens::Below {
         is_open: self.is_open.get(),
       },
-      (false, WokenBy::Helper(_)) => Opens::Nothing,
+      (false, WokenBy::Helper(_) | WokenBy::Mail(_) | WokenBy::File(_)) => Opens::Nothing,
     };
     let untold = untold.map(|untold| self.untold(&words, &chat, key, &untold));
     if untold.is_none() {
@@ -196,14 +221,30 @@ impl Component for One {
     }
     let of = match of {
       WokenBy::Task(of) => of,
-      WokenBy::Helper(of) => {
+      WokenBy::Helper(_) | WokenBy::Mail(_) | WokenBy::File(_) => {
+        let (of, happened) = match of {
+          WokenBy::Mail(mail) => (
+            self.sender(&words, &chat, &mail),
+            drawn::Happened::Wrote(mail.text.into()),
+          ),
+          WokenBy::File(of) => {
+            let happened = match of.now {
+              FileNow::Free => drawn::Happened::IsFree,
+              FileNow::Released => drawn::Happened::Released,
+            };
+            (Subject::File(of.file.into()), happened)
+          }
+          WokenBy::Helper(of) => {
+            let happened = self.became(&words, &of);
+            let (name, agent) = (of.name, of.agent);
+            (Subject::Helper { name, agent }, happened)
+          }
+          WokenBy::Task(_) => unreachable!("it is drawn below"),
+        };
         let line = drawn::Woken {
           id: id.into(),
-          happened: self.became(&words, &of),
-          of: Subject::Helper {
-            name: of.name,
-            agent: of.agent,
-          },
+          happened,
+          of,
           opens,
           untold,
           on_press: self.on_press.clone(),
@@ -265,6 +306,26 @@ impl Component for One {
 }
 
 impl One {
+  fn sender(&self, words: &Words, chat: &OpenChat, mail: &Mail) -> Subject {
+    match &mail.from {
+      Party::Chat { chat, title } => {
+        let now = self.title.get(&self.desk.known, *chat).unwrap_or_else(|| title.clone());
+        Subject::Chat(match now.is_empty() {
+          true => words.t("words.new_chat"),
+          false => now.into(),
+        })
+      }
+      Party::Helper { helper, name } => Subject::Helper {
+        name: name.as_str().into(),
+        agent: agent_of(chat, *helper).unwrap_or_default().into(),
+      },
+      Party::Agent(agent) => Subject::Helper {
+        name: agent.as_str().into(),
+        agent: agent.as_str().into(),
+      },
+    }
+  }
+
   fn became(&self, words: &Words, of: &OfHelper) -> drawn::Happened {
     let how = match &of.how {
       HelperEnded::Done { after } => drawn::Became::Done { after: *after },

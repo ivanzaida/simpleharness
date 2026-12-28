@@ -365,6 +365,12 @@ pub enum Ask {
   /// By [`HeldFile::id`]. The chat that holds it is told, and each one that was refused it goes on. Nothing happens if nobody
   /// holds it any more.
   ReleaseFile(u64),
+  /// One that another chat has written, by [`Untold::number`](crate::woken::Untold::number). That chat is told. Nothing happens
+  /// if somebody has read it by then.
+  RemoveMail {
+    chat: ChatId,
+    untold: u64,
+  },
   Goal {
     chat: ChatId,
     does: OfGoal,

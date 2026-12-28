@@ -1,6 +1,7 @@
 mod browser;
 pub mod context;
 mod environment;
+mod held;
 mod servers;
 mod usage;
 pub(super) mod work;
@@ -18,12 +19,13 @@ use simpleharness_ui::i18n::Words;
 use self::browser::BrowserOfChat;
 use self::context::ContextOfChat;
 use self::environment::EnvironmentOfChat;
+use self::held::HeldOfChat;
 use self::servers::{HelpedServers, ServersOfChat};
 use self::usage::UsageOfChat;
 use self::work::{ChangesOfChat, HelpersOfChat, TasksOfChat};
 use crate::desk::Desk;
 use crate::known::{OpenChat, SignInTo};
-use crate::place::{Page, Pane, Place};
+use crate::place::{Dialog, Page, Pane, Place};
 use crate::story::Key;
 
 #[derive(Clone, PartialEq)]
@@ -59,6 +61,7 @@ impl Component for Details {
       ctx.mount_keyed::<UsageOfChat>("usage", card.clone()),
       ctx.mount_keyed::<HelpersOfChat>("helpers", card.clone()),
       ctx.mount_keyed::<TasksOfChat>("tasks", card.clone()),
+      ctx.mount_keyed::<HeldOfChat>("held", card.clone()),
       ctx.mount_keyed::<ServersOfChat>("servers", card),
     ])
   }
@@ -93,6 +96,7 @@ struct Kept {
   shows_usage: Signal<bool>,
   shows_all_helpers: Signal<bool>,
   shows_all_tasks: Signal<bool>,
+  shows_all_held: Signal<bool>,
   shows_all_servers: Signal<bool>,
   helped: HelpedServers,
 }
@@ -106,6 +110,7 @@ impl Default for Kept {
       shows_usage: folded(),
       shows_all_helpers: folded(),
       shows_all_tasks: folded(),
+      shows_all_held: folded(),
       shows_all_servers: folded(),
       helped: HelpedServers::default(),
     }
@@ -156,6 +161,7 @@ fn does(desk: &Desk, words: &Words, chat: &OpenChat, press: Press, at: &ElementR
     Press::Helper(number) => opens(Pane::Helpers { helper: Some(number) }),
     Press::Tasks => opens(Pane::Tasks { task: None }),
     Press::Task(id) => opens(Pane::Tasks { task: Some(id) }),
+    Press::Held(file) => desk.dialogs.open(Dialog::ReleaseFile { file }),
     Press::Servers => desk.places.go(Place::Settings(Page::Servers)),
     Press::SignIn(name) => Kept::with(chat).helped.signs_in(desk, &name),
     Press::Reconnect(name) => Kept::with(chat).helped.reconnects(desk, name),

@@ -723,6 +723,44 @@ fn between_chats_an_unread_message_goes_back_from_one_that_is_archived_or_delete
   }
 }
 
+#[test]
+fn between_chats_the_person_can_remove_a_message_that_nobody_has_read() {
+  between(async |near, cast| {
+    let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
+    let [winter, ferries] = two.chats;
+    two.is_stopped_at_work(1).await;
+    two.ended(1, 1).await;
+    two.play(
+      0,
+      scene(async move |stage: Stage| {
+        succeeds(stage.uses("send_message", to(ferries, "Keep this.")).await);
+        succeeds(stage.uses("send_message", to(ferries, "Not this.")).await);
+      }),
+    );
+    two.play(0, says("one", "I see."));
+    two.say(0, "Write.").await;
+    two.ended(0, 1).await;
+    two.screen.until(|screen| screen.open[&ferries].untold.len() == 2).await;
+    let untold = two.untold(1).await[1].number;
+    let remove = || Ask::RemoveMail { chat: ferries, untold };
+    two.screen.done(remove()).await;
+    // Pressed twice, or in two windows.
+    two.screen.done(remove()).await;
+    two.ended(0, 2).await;
+    let [back] = &mail(&two.told(0))[..] else { panic!() };
+    assert_eq!(back.text, "Not this.");
+    assert_eq!(back.unread.as_ref().unwrap().key, "mail.removed");
+    is_a_sentence_of(back);
+    two.screen.until(|screen| screen.open[&ferries].untold.len() == 1).await;
+    assert!(two.told(1).is_empty());
+    let nothing = Ask::RemoveMail {
+      chat: winter,
+      untold: 77,
+    };
+    two.screen.done(nothing).await;
+  });
+}
+
 fn is_a_sentence_of(back: &Mail) {
   let told = back.unread.clone().unwrap();
   is_a_sentence(&simpleharness_link::messages::Refusal {

@@ -21,6 +21,7 @@ pub mod going_back;
 pub mod helper_task;
 pub mod i18n;
 pub mod keys;
+pub mod mail;
 pub mod marks;
 pub mod menu;
 pub mod message_box;

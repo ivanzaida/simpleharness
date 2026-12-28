@@ -62,9 +62,10 @@ impl Chat {
     self.shared.queue_saved().await;
   }
 
-  pub(crate) fn unread_from_others(&self) -> Vec<Mail> {
+  pub(crate) fn unread_from_others(&self, untold: Option<u64>) -> Vec<Mail> {
     let state = self.shared.state();
     let unread = state.news.slots.iter().filter(|slot| slot.given.is_none());
+    let unread = unread.filter(|slot| untold.is_none_or(|untold| slot.number == untold));
     let unread = unread.filter(|slot| is_from_another(&slot.note.of));
     let mail = unread.filter_map(|slot| slot.note.of.mail());
     mail.filter(|mail| !mail.is_task).cloned().collect()

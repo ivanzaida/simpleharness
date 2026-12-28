@@ -3,15 +3,18 @@ use std::mem;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{Begun, Compacted, Question, Reply, has_reply_text};
+use simpleharness_link::chat::{Begun, ChatId, Compacted, Question, Reply, has_reply_text};
 use simpleharness_link::goal::Checked;
+use simpleharness_link::mail::Mail;
 use simpleharness_link::task::Task;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
 
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::goal::checked;
+use crate::story::steps::mail::Reader;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
 use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
 
@@ -28,6 +31,9 @@ pub struct Lane {
   ahead: Ahead,
   unsettled: BTreeSet<usize>,
   waiting: Option<usize>,
+  not_read_yet: BTreeSet<usize>,
+  asks_to_go_on: HashMap<u64, usize>,
+  works_for: Option<Arc<str>>,
   has_broken_off: bool,
   last_end: Option<usize>,
   last_compacts: Option<usize>,
@@ -370,9 +376,75 @@ impl Lane {
     }
   }
 
-  pub fn calls(&mut self, number: u64, at: u64, called: &Called, aims: Option<Word>) {
+  pub fn works_for(&mut self, agent: &str) {
+    self.works_for = Some(agent.into());
+  }
+
+  pub fn has_message(&self, id: &str) -> bool {
+    let call = self.last_with(id).and_then(|place| self.call(place));
+    call.is_some_and(|call| call.is("send_message"))
+  }
+
+  fn call_that_wrote(&self, mail: &Mail) -> Option<usize> {
+    let places = self.calls.get(&mail.written_by)?.iter().rev();
+    let is_it = |place: &&usize| {
+      let call = self.call(**place);
+      call.is_some_and(|call| call.is("send_message") && call.at <= mail.at)
+    };
+    places.copied().find(|place| is_it(&place))
+  }
+
+  pub fn is_unread(&mut self, mail: &Mail, why: &Told) {
+    if let Some(place) = self.call_that_wrote(mail)
+      && let Some(call) = self.call_mut(place)
+      && call.mail.unread.as_ref() != Some(why)
+    {
+      call.mail.unread = Some(why.clone());
+      self.touched.insert(place);
+    }
+  }
+
+  pub fn is_not_read_yet(&mut self, all: &[&Mail]) {
+    let now: BTreeSet<_> = all.iter().filter_map(|mail| self.call_that_wrote(mail)).collect();
+    let before = mem::replace(&mut self.not_read_yet, now.clone());
+    for place in before.symmetric_difference(&now) {
+      if let Some(call) = self.call_mut(*place) {
+        call.mail.is_not_read_yet = now.contains(place);
+        self.touched.insert(*place);
+      }
+    }
+  }
+
+  /// Whoever has waited for that helper gets the question as the answer of its call.
+  pub fn is_asked_by(&mut self, helper: u32) {
+    let waits = |place: &usize| self.call(*place).is_some_and(|call| call.waits_for(helper));
+    let waiting = self.unsettled.iter().copied().filter(waits).collect::<Vec<_>>();
+    for place in waiting {
+      if let Some(call) = self.call_mut(place) {
+        call.mail.is_asked = true;
+        self.touched.insert(place);
+      }
+    }
+  }
+
+  fn holds_back(&mut self, to: ChatId, is_held_back: bool) {
+    let writes = |place: &&usize| {
+      let call = self.call(**place);
+      call.is_some_and(|call| call.is("send_message") && call.back.is_none() && call.chat() == Some(to))
+    };
+    let own = self.unsettled.iter().rev().find(writes).copied();
+    if let Some(place) = own
+      && let Some(call) = self.call_mut(place)
+    {
+      call.mail.is_held_back = is_held_back;
+      self.touched.insert(place);
+    }
+  }
+
+  pub fn calls(&mut self, number: u64, at: u64, called: &Called, aims: Option<Word>, to: Option<Reader>) {
     let mut call = Call::new(called, at);
     call.aims = aims;
+    (call.mail.to, call.mail.asks) = (to, self.works_for.clone());
     call.agent = self.by().map(|by| by.agent.clone()).unwrap_or_default();
     let place = self.items.len();
     if let Some(permit) = self.ahead.permits.remove(&called.id) {
@@ -510,7 +582,7 @@ impl Lane {
         }
         self.notes_question(asked.number, own);
       }
-      Question::Choices(_) | Question::Plan(_) => {
+      Question::Choices(_) | Question::Plan(_) | Question::NewChat(_) => {
         let asking = Asking::new(asked.clone());
         let own = self.call_of_question(&asking);
         match own.and_then(|place| self.call_mut(place)) {
@@ -519,8 +591,17 @@ impl Lane {
         }
         self.notes_question(asked.number, own);
       }
-      Question::GoesOn(_) | Question::NewChat(_) | Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => {
+      Question::GoesOn(asks) => {
+        let says = Says::GoesOn {
+          question: asked.number,
+          with: asks.with,
+          title: asks.title.clone(),
+        };
+        let place = self.push(asked.number, What::Says(Key::Entry(asked.number), says));
+        self.asks_to_go_on.insert(asked.number, place);
+        self.holds_back(asks.with, true);
       }
+      Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => {}
     }
   }
 
@@ -545,6 +626,13 @@ impl Lane {
   }
 
   pub fn answered(&mut self, question: u64, at: u64, reply: Option<&Arc<Reply>>) {
+    if let Some(place) = self.asks_to_go_on.remove(&question) {
+      if let What::Says(_, Says::GoesOn { with, .. }) = mem::replace(&mut self.items[place].what, What::Gone) {
+        self.holds_back(with, false);
+      }
+      self.touched.insert(place);
+      return;
+    }
     let own = self.asked.remove(&question);
     self.touched.extend(own);
     let (permit, asking) = match own.and_then(|place| self.call_mut(place)) {

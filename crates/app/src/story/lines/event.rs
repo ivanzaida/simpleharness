@@ -7,6 +7,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::goal::Checked;
 use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::later::PlannedBy;
+use simpleharness_link::mail::Mail;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::Became;
 
@@ -30,7 +31,8 @@ pub enum News {
     command: Option<Command>,
   },
   Woken {
-    woken: Woken,
+    woken: Option<Woken>,
+    mail: Vec<Mail>,
     is_meanwhile: bool,
   },
   Begun(Begun, Option<u64>),
@@ -41,6 +43,7 @@ pub enum News {
     call: String,
     terms: Box<Terms>,
   },
+  Read(Arc<[Arc<str>]>),
   Stage(Stage),
   StoppedBy(Stopper),
   Text(String),
@@ -141,7 +144,7 @@ impl From<Entry> for Event {
           },
           HelperNews::Step(step) => of_step(step, pictures),
           HelperNews::Woken(all) => woken(&all.into_iter().map(Became::from).collect::<Vec<_>>(), true),
-          HelperNews::Read(_) => woken(&[], true), // SH69
+          HelperNews::Read(all) => News::Read(all.into_iter().map(|mail| mail.text.into()).collect()),
           HelperNews::Ended(how) => News::Ended(how),
           HelperNews::Stage(stage) => News::Stage(stage),
           HelperNews::StoppedBy(stopper) => News::StoppedBy(stopper),
@@ -202,9 +205,10 @@ impl From<Entry> for Event {
 }
 
 fn woken(all: &[Became], is_meanwhile: bool) -> News {
-  match woken::told(all) {
-    Some(woken) => News::Woken { woken, is_meanwhile },
-    None => News::Quiet,
+  News::Woken {
+    woken: woken::told(all),
+    mail: all.iter().filter_map(Became::mail).cloned().collect(),
+    is_meanwhile,
   }
 }
 
