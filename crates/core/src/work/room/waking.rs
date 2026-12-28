@@ -130,7 +130,7 @@ impl Room {
   }
 
   /// Only for a turn that begins by itself: a person may know better than we that the limit is over.
-  fn has_room_for(&self, by: &Begun) -> Result<(), Refusal> {
+  pub(super) fn has_room_for(&self, by: &Begun) -> Result<(), Refusal> {
     let Some(limit) = self.kit.limit_of(by) else {
       return Ok(());
     };
@@ -148,7 +148,7 @@ impl Room {
   }
 }
 
-fn with(by: &Begun) -> With {
+pub(super) fn with(by: &Begun) -> With {
   With {
     account: by.account.clone(),
     model: by.model.clone(),

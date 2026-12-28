@@ -9,6 +9,7 @@ use simpleharness_link::chat::{
   Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
 };
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::Goal;
 use simpleharness_link::helper::OfHelper;
 use simpleharness_link::later::{Planned, PlannedBy};
 use simpleharness_link::messages::Until;
@@ -29,6 +30,7 @@ use super::changes::{Files, Texts, Told};
 use super::database::{self, Batch, Ends, Found, Session};
 use super::kind::Kind;
 use super::later::{Later, Timetable};
+use super::goal::Own as OwnGoal;
 use super::list::{Happened, List};
 use super::scripts::Runs;
 use super::turns::Turn;
@@ -95,21 +97,23 @@ pub(super) struct State {
   pub later: Later,
   pub alone: Alone,
   pub news: News,
+  pub goal: OwnGoal,
 }
 
 pub(super) struct ToldOfQueue {
-  at: ([u64; 3], Option<u64>, bool),
+  at: ([u64; 4], Option<u64>, bool),
   pub waiting: Vec<Waits>,
   pub takes_messages: bool,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
+  pub goal: Option<Goal>,
 }
 
 impl ToldOfQueue {
   /// Each window is told once, also that nothing waits.
   pub fn is_news_after(&self, told: Option<&Self>) -> bool {
     told.is_none_or(|told| {
-      told.takes_messages != self.takes_messages
+      (told.takes_messages, &told.goal) != (self.takes_messages, &self.goal)
         || (&told.waiting, &told.untold, &told.planned) != (&self.waiting, &self.untold, &self.planned)
     })
   }
@@ -265,6 +269,13 @@ impl New {
     }
   }
 
+  fn new_goal(&self) -> Option<String> {
+    match &self.what {
+      What::Said(message) if self.command == Some(Command::Goal) => Some(condition(message)),
+      _ => None,
+    }
+  }
+
   pub fn of(letter: &Letter, what: fn(String) -> What) -> Self {
     let text = letter.text.clone();
     Self {
@@ -279,6 +290,10 @@ impl New {
       command: letter.command.clone(),
     }
   }
+}
+
+fn condition(message: &str) -> String {
+  Command::Goal.words(message).unwrap_or_default().into()
 }
 
 impl Instead {
@@ -317,6 +332,7 @@ impl Instead {
       waiting: None,
       untold: None,
       later: None,
+      goal: None,
     }
   }
 }
@@ -345,6 +361,7 @@ impl Shared {
       waiting,
       untold,
       later,
+      goal,
     } = found;
     let Ends { last: saved, newest } = ends;
     let edited = watch::Sender::new(Arc::new(files.shown()));
@@ -352,7 +369,6 @@ impl Shared {
       chat,
       project,
       store: list.store.clone(),
-      list,
       state: Mutex::new(State {
         gone: false,
         base,
@@ -385,7 +401,9 @@ impl Shared {
         later: Later::new(base, later),
         alone: Alone::default(),
         news: News::new(base, untold),
+        goal: OwnGoal::new(goal, list.clock.clone()),
       }),
+      list,
       changed: watch::Sender::new(()),
       edited,
       to_save: Notify::new(),
@@ -400,6 +418,7 @@ impl Shared {
     let mut state = self.state();
     let (save_at, before) = (state.save_at, (state.now(), state.outcome));
     let later = state.later.version();
+    let goal = state.goal.shown().map(|goal| goal.state.clone());
     let known = state.unsaved.len();
     let made = work(&mut state);
     for new in state.unsaved.get(known..).unwrap_or_default() {
@@ -407,6 +426,12 @@ impl Shared {
     }
     if state.save_at != save_at {
       self.to_save.notify_one();
+    }
+    let now = state.goal.shown();
+    if now.map(|now| &now.state) != goal.as_ref() {
+      self
+        .list
+        .tells(self.chat, Happened::Goal(now.cloned().map(Box::new)));
     }
     if (state.now(), state.outcome) != before {
       self.list.set_now(self.chat, state.now(), state.outcome);
@@ -616,6 +641,7 @@ impl Shared {
       state.goes_back = true;
       Ok::<_, ChatError>(state.last + 1)
     })?;
+    let new_goal = instead.as_ref().and_then(|instead| instead.said.new_goal());
     let next = instead
       .as_ref()
       .map(|instead| (instead.by.clone(), instead.stop.clone()));
@@ -636,9 +662,13 @@ impl Shared {
       state.has_only(&left);
       state.forget_plans_since(before);
       state.news_go_back(left.undone_time, left.untold);
+      state.goal_goes_back(before);
       if let (Some(begun), Some((by, stop))) = (begun, next) {
         (state.last, state.saved, state.newest) = (begun, begun, begun);
         state.this_turn = Turn::begun(begun);
+        if let Some(condition) = new_goal {
+          state.goal_begins(condition, begun - 1);
+        }
         state.begins(Reason::Person);
         state.turn = Some(Running::new(begun, &by, stop));
       }
@@ -719,6 +749,7 @@ impl Shared {
       state.queue.clear();
       state.news.clear();
       state.later.clear();
+      state.goal.clear();
       state.follows = false;
       if let Some(turn) = &state.turn {
         turn.stop.cancel();
@@ -743,7 +774,7 @@ impl Shared {
   }
 
   async fn save(&self) {
-    let (unsaved, over, last, session, mode, open, files, untold, planning) = {
+    let (unsaved, over, last, session, mode, open, files, untold, planning, goal) = {
       let mut state = self.state();
       state.save_at = None;
       if state.is_saved() {
@@ -766,6 +797,7 @@ impl Shared {
         files,
         untold,
         planning,
+        state.goal.to_save(),
       )
     };
     let (waiting, later) = planning.unzip();
@@ -784,6 +816,7 @@ impl Shared {
       waiting: waiting.clone(),
       untold: untold.clone(),
       later: later.clone(),
+      goal: goal.clone(),
     };
     for Unsaved {
       entry,
@@ -818,6 +851,7 @@ impl Shared {
         waiting.iter().for_each(|waiting| state.queue.was_saved(waiting));
         untold.iter().for_each(|untold| state.news.was_saved(untold));
         later.iter().for_each(|later| state.later.was_saved(later));
+        goal.iter().for_each(|goal| state.goal.was_saved(goal));
         state.saved = last;
         state.trouble = None;
         if is_told {
@@ -966,6 +1000,7 @@ impl State {
           self.helpers.remove(helper);
           self.helper_is_done(*helper);
           self.hears_what_is_left_by(*helper);
+          self.follow();
         }
         HelperNews::Step(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
       }
@@ -977,6 +1012,12 @@ impl State {
         what: ScriptNews::Ended(_),
       } => _ = self.runs.remove(run),
       _ => {}
+    }
+    if command == Some(Command::Goal)
+      && planned_by.is_none()
+      && let What::Said(message) = &what
+    {
+      self.goal_begins(condition(message), self.last);
     }
     let entry = Arc::new(Entry {
       thinking_since,
@@ -1006,7 +1047,12 @@ impl State {
 
   pub fn told_of_queue(&self, told: Option<&ToldOfQueue>) -> Option<ToldOfQueue> {
     let turn = self.turn.as_ref();
-    let versions = [self.queue.version(), self.news.version(), self.later.version()];
+    let versions = [
+      self.queue.version(),
+      self.news.version(),
+      self.later.version(),
+      self.goal.version(),
+    ];
     let at = (versions, turn.map(|turn| turn.begun), self.follows);
     if told.is_some_and(|told| told.at == at) {
       return None;
@@ -1017,6 +1063,7 @@ impl State {
       takes_messages: turn.is_some_and(|turn| turn.takes_messages),
       untold: self.untold(),
       planned: self.later.shown(),
+      goal: self.goal.shown().cloned(),
     })
   }
 
@@ -1031,6 +1078,7 @@ impl State {
       waiting: waiting.cloned().collect(),
       untold: self.news.without_entered(&told.untold, up_to),
       planned: planned.cloned().collect(),
+      goal: told.goal.clone(),
     }
   }
 
@@ -1042,7 +1090,7 @@ impl State {
 
   fn is_saved(&self) -> bool {
     let is_queue_saved = self.queue.is_saved() && self.news.is_saved() && self.later.is_saved();
-    self.unsaved.is_empty() && self.over.is_empty() && is_queue_saved
+    self.unsaved.is_empty() && self.over.is_empty() && is_queue_saved && self.goal.is_saved()
   }
 
   fn forget(&mut self, note: u64) {
@@ -1069,7 +1117,7 @@ impl State {
   /// A helper can go on after the turn in which it was given its task.
   pub fn is_at_work(&self, asker: Asker) -> bool {
     match asker {
-      Asker::Agent => self.turn.is_some(),
+      Asker::Agent => self.turn.is_some() || self.goal.is_being_checked(),
       Asker::Helper(helper) => self.has_helper(helper) || self.turn.is_some(),
       Asker::Run(run) => self.runs.contains(&run),
     }
@@ -1254,6 +1302,7 @@ impl State {
     let turn = self.turn.take();
     let was_stopped = turn.as_ref().is_some_and(|turn| turn.stop.is_cancelled());
     let goes_on = ended == Ended::Done && !was_stopped;
+    let by = turn.as_ref().map(|turn| turn.by.clone());
     let ended = match turn.and_then(|turn| turn.trouble) {
       Some(trouble) if ended == Ended::Stopped => Ended::Failed(Failure {
         kind: FailureKind::Other,
@@ -1269,6 +1318,7 @@ impl State {
     {
       self.withdraw_all_of(asker);
     }
+    self.goal_hears_of_end(by.as_ref(), &ended);
     self.outcome = Some((&ended).into());
     self.ended = self.append(What::Ended(ended).into());
     self.goes_on_after(goes_on, was_stopped);
@@ -1286,6 +1336,9 @@ impl State {
       }),
       _ => compacted,
     };
+    if let Compacted::Done { .. } = &compacted {
+      self.goal_is_summed_up();
+    }
     self.ended = self.append(What::Compacted(compacted).into());
     self.goes_on_after(goes_on, was_stopped);
     self.ended
@@ -1317,7 +1370,7 @@ mod tests {
     let folder = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(&folder.path().join("a.db")).unwrap());
     // There is no chat 1 in the database, so it refuses the entries.
-    let chat = Shared::new(1, Arc::new(List::new(store)), 0, Found::default());
+    let chat = Shared::new(1, Arc::new(List::new(store, Arc::<crate::clock::SystemClock>::default())), 0, Found::default());
     let said = || What::Said("Hello.".into());
     let append = || chat.change(|state| state.append(said().into()));
     append();

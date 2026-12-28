@@ -338,8 +338,12 @@ impl Door {
       .script
       .as_ref()
       .map(|(script, _)| format!("/{}", script.name));
+    self.call_as(&name.unwrap_or_default(), call).await
+  }
+
+  pub async fn call_as(&self, agent: &str, call: ToolCall) -> (ToolAnswer, Aside) {
     let aside = Arc::<Mutex<Aside>>::default();
-    let answer = self.visit(&name.unwrap_or_default(), call, aside.clone()).await;
+    let answer = self.visit(agent, call, aside.clone()).await;
     let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
     (answer, aside)
   }

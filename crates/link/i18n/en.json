@@ -192,6 +192,21 @@
     "not_in_commit": "`/{{name}}` is not in `{{commit}}`, where the worktree of this chat begins, so it would not have it.",
     "unusable": "`/{{name}}` cannot be used: {{why}}"
   },
+  "goal": {
+    "none": "This chat has no goal.",
+    "without_words": "Write behind `/goal` what is to hold.",
+    "too_long": "A goal can have {{most}} characters at most.",
+    "no_command": "Write the command that checks the goal.",
+    "no_progress": "For three turns neither the files nor the result of the check have changed.",
+    "at_limit": "{{account}} is at its limit.",
+    "wants_plan": "The agent can only read until you have said yes to a plan.",
+    "interrupted": "simpleharness was closed while an agent worked on the goal.",
+    "command_refused": "`{{command}}`, which checks the goal, was not allowed to run.",
+    "command_stopped": "`{{command}}`, which checks the goal, was stopped before it ended.",
+    "command_not_run": "`{{command}}`, which checks the goal, could not run: {{why}}",
+    "not_judged": "{{model}} could not judge the goal: {{why}}",
+    "no_verdict": "{{model}} did not say whether the goal is reached."
+  },
   "skill": {
     "no_front_matter": "it does not begin with `---`",
     "no_end": "its front matter does not end with `---`",
@@ -340,6 +355,9 @@
     "waits_in_browser": "{{agent}} waits for you in the browser",
     "stopped": "{{agent}} stopped",
     "not_summed_up": "{{agent}} could not sum up the chat",
+    "goal_reached": "The goal is reached",
+    "goal_judged": "{{model}} judges that the goal is reached",
+    "goal_stands_still": "Nobody works on the goal any more: {{goal}}",
     "command_of_project": "/{{name}} from {{project}}",
     "command_of_person": "Your own /{{name}}",
     "command_first_run": "It wants to run for the first time.",

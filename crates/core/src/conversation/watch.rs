@@ -121,6 +121,7 @@ impl Watch {
           takes_messages: queue.takes_messages,
           untold: queue.untold.clone(),
           planned: queue.planned.clone(),
+          goal: queue.goal.clone().map(Box::new),
         });
       }
       // All that was read may be of kinds that this version does not know.

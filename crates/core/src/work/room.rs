@@ -47,6 +47,7 @@ use kit::Kit;
 use refusal::{fault, of_chat, of_settings, refused};
 
 pub(super) mod kit;
+mod goal;
 mod pictures;
 pub(super) mod refusal;
 mod scripts;
@@ -134,6 +135,7 @@ pub struct Room {
   beginning: Mutex<()>,
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
+  files_at_check: Mutex<Option<goal::Files>>,
   me: Weak<Self>,
   #[cfg(feature = "testing")]
   gathering: std::sync::OnceLock<Arc<Gathering>>,
@@ -179,6 +181,7 @@ impl Room {
     kit.desk.approval().set_mode(mode);
     let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
     kit.tasks.tell(chat.bell());
+    tokio::spawn(goal::hears_of_commands(Arc::downgrade(&chat), kit.tasks.watch()));
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
     let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
@@ -200,6 +203,7 @@ impl Room {
       beginning: Mutex::default(),
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
+      files_at_check: Mutex::default(),
       me: me.clone(),
       #[cfg(feature = "testing")]
       gathering: std::sync::OnceLock::new(),
@@ -321,7 +325,9 @@ impl Room {
   pub async fn go_on(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
     self.gathers(given_up).await;
     let one_at_a_time = self.beginning.lock().await;
-    self.begin_next(&one_at_a_time, given_up).await
+    self.begin_next(&one_at_a_time, given_up).await?;
+    self.goes_on_for_goal(given_up).await;
+    Ok(())
   }
 
   async fn begin_next(&self, _: &MutexGuard<'_, ()>, given_up: &CancellationToken) -> Result<(), Refusal> {

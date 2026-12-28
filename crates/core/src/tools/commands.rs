@@ -17,7 +17,10 @@ use crate::scripts::uses::{QUIET_GIT, known};
 use crate::tasks::wake::Wake;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
+mod check;
 pub mod shell;
+
+pub use check::RunCheck;
 
 use shell::{ABOUT, COMPUTER, LONGEST_COMMAND, MISSING, SYSTEM, Shell, Shells, where_nobody_answers};
 

@@ -39,7 +39,7 @@ use crate::tools::ask_user::AskUser;
 use crate::tools::browser::{Pane, UseBrowser};
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
-use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
+use crate::tools::commands::{ListTasks, RunCheck, RunCommand, SendToTask, StopTask, TaskOutput};
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
@@ -50,7 +50,7 @@ use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
-use crate::tools::{Desk, EditFile, ReadFile, Setup};
+use crate::tools::{Desk, Door, EditFile, ReadFile, Setup};
 use crate::work::pages::Pages;
 use crate::worktrees::git::GitError;
 use crate::worktrees::table::Row;
@@ -170,6 +170,11 @@ impl Kit {
       }))
     })
     .await
+  }
+
+  pub fn check(&self) -> Door {
+    let check: Arc<dyn Tool> = Arc::new(RunCheck::new(self.tasks.clone(), self.shells.clone()));
+    Door::new(self.desk.clone(), vec![Arc::new(vec![check])])
   }
 
   pub fn settings(&self) -> Arc<Settings> {

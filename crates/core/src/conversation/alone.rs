@@ -12,6 +12,7 @@ pub enum Reason {
   /// Only for a message that an agent has planned. What the person has planned is their own word.
   Plan,
   Script,
+  Goal,
 }
 
 #[derive(Default)]
@@ -49,7 +50,7 @@ impl Chat {
         return Err(ChatError::Working);
       }
       state.can_be_saved()?;
-      if !state.alone.lets(reason) {
+      if !state.alone.lets(reason) && !state.goal.is_at_work() {
         return Err(ChatError::Alone);
       }
       Ok(enters(state).then(|| self.begin_turn(state, by, reason, None)))

@@ -3,7 +3,7 @@ use simpleharness_link::told;
 
 use super::found::{Missed, Reader, TOOL};
 use super::{ClaudeCode, last_words, models, unwritten, with_nothing_of_its_own};
-use crate::agent::AgentError;
+use crate::agent::{AgentError, Model};
 use crate::agent::search::{Found, Query, SearchError, prompt};
 
 /// Claude Code knows each family by this name, whatever its newest model is called.
@@ -23,6 +23,13 @@ impl ClaudeCode {
       Missed::Failure(failure) => self.explain(failure, None, model).into(),
       Missed::Search(error) => error,
     })
+  }
+
+  pub(super) async fn smallest_listed(&self) -> Option<Model> {
+    let mut models = self.listed_models().await.ok()?;
+    let mut families = FAMILIES_BY_SIZE.into_iter();
+    let at = families.find_map(|family| models.iter().position(|model| model.id == family))?;
+    Some(models.swap_remove(at))
   }
 
   /// An organization can have taken a model away from its accounts.

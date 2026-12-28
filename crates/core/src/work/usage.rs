@@ -588,6 +588,10 @@ impl Agent for Watched {
     self.agent.models()
   }
 
+  fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
+    self.agent.small_model()
+  }
+
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
     self.sign_in_with(None)
   }

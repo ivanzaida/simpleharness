@@ -9,6 +9,7 @@ use crate::approval::{FileChange, Mode};
 use crate::changes::{Edited, Returning};
 use crate::chat::{Begun, ChatId, Listed, Message, Next, Reply as Answer};
 use crate::commands::Offered;
+use crate::goal::OfGoal;
 use crate::helper::WorktreeOfChat;
 use crate::later::{Times, When};
 use crate::pages::{AllowedPage, Does, PageAnswer};
@@ -311,6 +312,13 @@ pub enum Ask {
     chat: ChatId,
     task: u32,
   },
+  /// Refused if the chat has no goal.
+  Goal {
+    chat: ChatId,
+    does: OfGoal,
+  },
+  /// Those that agents have run in this chat and not in the background, the last one first.
+  CommandsThatRan(ChatId),
   /// Answered only when there is a next piece.
   Output {
     chat: ChatId,
@@ -417,6 +425,7 @@ pub enum Reply {
   File(Page),
   Found(Found),
   Commands(Vec<Offered>),
+  CommandsThatRan(Vec<String>),
   Scripts(ScriptFolder),
   Remembered(Option<Value>),
   Worktrees(Worktrees),

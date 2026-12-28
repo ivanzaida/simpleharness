@@ -3,6 +3,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use simpleharness_link::approval::{Approval, Need, Part};
 use simpleharness_link::chat::{Listed, Question};
 use simpleharness_link::commands::Whose;
+use simpleharness_link::goal::Why;
 use simpleharness_link::scripts::{Script, ScriptAsks};
 use simpleharness_link::settings::{Project, Settings};
 use simpleharness_link::told;
@@ -35,6 +36,17 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
       told!("notice.not_summed_up", agent),
       self::why(why, account, settings, now).sentence,
     ),
+    Subject::GoalReached { condition, judge } => (
+      match judge {
+        Some(model) => told!("notice.goal_judged", model),
+        None => told!("notice.goal_reached"),
+      },
+      condition.clone(),
+    ),
+    Subject::GoalStandsStill { condition, why } => {
+      let why = why_of_goal(why, settings, now).sentence;
+      (told!("notice.goal_stands_still", goal = condition), why)
+    }
     Subject::OfScript { script, title, text } => {
       let command = command(script, project).sentence;
       (told!("notice.from_command", command, title), text.clone())
@@ -96,13 +108,17 @@ fn why(why: &Failure, account: &str, settings: &Settings, now: &ZonedDateTime) -
     FailureKind::AtLimit { until } if why.told.key == "agent.at_limit" => until,
     _ => None,
   };
+  at_limit(until, account, settings, now).unwrap_or_else(|| why.told.clone().whole())
+}
+
+fn at_limit(until: Option<u64>, account: &str, settings: &Settings, now: &ZonedDateTime) -> Option<Told> {
   let until = until.and_then(|until| Timestamp::from_millisecond(until.try_into().ok()?).ok());
   let (Some(until), Some(account)) = (until, settings.account(account)) else {
-    return why.told.clone().whole();
+    return None;
   };
   let (account, until) = (&account.name, until.to_zoned_datetime(now.time_zone().clone()));
   let time = until.strftime("%H:%M").to_string();
-  match (until.date() - now.date()).get_days() {
+  Some(match (until.date() - now.date()).get_days() {
     ..=0 => told!("notice.at_limit", account, time),
     1 => told!("notice.at_limit_until_tomorrow", account, time),
     days => told!(
@@ -110,6 +126,19 @@ fn why(why: &Failure, account: &str, settings: &Settings, now: &ZonedDateTime) -
       account,
       count = u64::from(days.unsigned_abs())
     ),
+  })
+}
+
+fn why_of_goal(why: &Why, settings: &Settings, now: &ZonedDateTime) -> Told {
+  match why {
+    Why::NoProgress => told!("goal.no_progress"),
+    Why::AtLimit { account, until } => at_limit(*until, account, settings, now).unwrap_or_else(|| {
+      let name = settings.account(account).map_or(account.as_str(), |account| &account.name);
+      told!("goal.at_limit", account = name)
+    }),
+    Why::WantsPlan => told!("goal.wants_plan"),
+    Why::Interrupted => told!("goal.interrupted"),
+    Why::CannotCheck(why) | Why::Failed(why) => why.clone().whole(),
   }
 }
 

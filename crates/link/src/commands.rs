@@ -11,6 +11,9 @@ pub enum Command {
   Review,
   /// Never comes to be a message in the chat, but [`What::Compacts`](crate::chat::What::Compacts).
   Compact,
+  /// Refused without words behind it. They are the condition of the [`Goal`](crate::goal::Goal) that begins with it, in the
+  /// place of the one before.
+  Goal,
   /// Both as in [`Offered`].
   Skill {
     name: String,
@@ -30,6 +33,7 @@ impl Command {
       Self::Plan => "plan",
       Self::Review => "review",
       Self::Compact => "compact",
+      Self::Goal => "goal",
       Self::Skill { name, .. } | Self::Script { name, .. } => name,
     }
   }
