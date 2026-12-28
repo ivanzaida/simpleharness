@@ -186,7 +186,9 @@ impl Windows {
   }
 
   pub fn is_anybody_there(&self) -> bool {
-    !locked(&self.all).is_empty()
+    // One that has gone a moment ago can still have its seat.
+    let is_there = |seat: &Arc<Seat>| seat.window.gone().now_or_never().is_none();
+    locked(&self.all).iter().any(is_there)
   }
 
   pub fn leave_all(&self) {

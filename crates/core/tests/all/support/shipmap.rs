@@ -35,6 +35,8 @@ pub struct Shelf {
   pub is_damaged: bool,
   pub is_withdrawn: bool,
   pub history: Vec<(&'static str, &'static str)>,
+  /// Nobody hears the answer to it until this is something else.
+  pub holds: Option<&'static str>,
   asked: Vec<String>,
 }
 
@@ -60,6 +62,7 @@ impl Shipmap {
       is_damaged: false,
       is_withdrawn: false,
       history: Vec::new(),
+      holds: None,
       asked: Vec::new(),
     }));
     let place = Place {
@@ -76,8 +79,11 @@ impl Shipmap {
   }
 
   pub fn source(&self, version: &str) -> Source {
-    let key = SigningKey::from_bytes(&OURS).verifying_key();
-    Source::of_a_test(&self.address, &encoded(key.as_bytes()), version)
+    Source::of_a_test(&self.address, &Self::key(), version)
+  }
+
+  pub fn key() -> String {
+    encoded(SigningKey::from_bytes(&OURS).verifying_key().as_bytes())
   }
 
   pub fn becomes(&self, change: impl FnOnce(&mut Shelf)) {
@@ -89,15 +95,22 @@ impl Shipmap {
   }
 
   pub fn checks(&self) -> usize {
-    self.asked().iter().filter(|asked| asked.starts_with("check")).count()
+    self.asks_for("check")
+  }
+
+  pub fn asks_for(&self, what: &str) -> usize {
+    self.asked().iter().filter(|asked| asked.starts_with(what)).count()
   }
 }
 
 async fn answers(State(place): State<Arc<Place>>, uri: Uri, body: String) -> Response {
   let what = uri.path().rsplit('/').next().unwrap().to_owned();
+  place.shelf.lock().unwrap().asked.push(format!("{what} {body}"));
+  while place.shelf.lock().unwrap().holds == Some(&*what) {
+    sleep(Duration::from_millis(10)).await;
+  }
   let (is, answer) = {
-    let mut shelf = place.shelf.lock().unwrap();
-    shelf.asked.push(format!("{what} {body}"));
+    let shelf = place.shelf.lock().unwrap();
     (shelf.is, answer(&shelf, &place.address, &what))
   };
   match is {

@@ -1,9 +1,12 @@
 use std::io;
-use std::path::Path;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use simpleharness_core::update::{Installer, Updates, VerifiedArtifact};
+use serde_json::{Value, json};
+use simpleharness_core::update::{ERRANDS, Installer, Ready, Updates};
 use simpleharness_core::work::Means;
 use simpleharness_link::messages::{Ask, Refusal};
 use simpleharness_link::serve::Service;
@@ -14,6 +17,7 @@ use simpleharness_link::update::{Stands, Update};
 use tokio::runtime::Runtime;
 use tokio::time::sleep;
 
+use super::later::{MORNING, plan};
 use super::means;
 use super::near::{Near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
@@ -21,29 +25,56 @@ use super::waiting::{Desk, Seats, Set, set};
 use crate::support::clock::Played;
 use crate::support::shipmap::{Is, Shipmap};
 
-const LATER: Ask = Ask::Update {
-  stops_everything: false,
-};
+fn install(version: &str) -> Ask {
+  Ask::Update {
+    version: version.into(),
+    stops_everything: false,
+  }
+}
+
 const DAY: i64 = 24 * 60;
 
 #[derive(Default)]
 struct Shop {
-  installed: Mutex<Vec<String>>,
+  let_go: Mutex<usize>,
   opened: Mutex<usize>,
+  no_way_back: Mutex<Option<Told>>,
   fails: Mutex<Option<Told>>,
 }
 
 impl Installer for Shop {
-  fn installs(&self, package: &VerifiedArtifact, _: &Path) -> Result<(), Told> {
-    let package = std::fs::read_to_string(package.path()).unwrap();
-    self.installed.lock().unwrap().push(package);
+  fn program(&self) -> io::Result<PathBuf> {
+    Ok(env!("CARGO_BIN_EXE_simpleharness-practice").into())
+  }
+
+  fn program_beside(&self, _: &Path) -> io::Result<PathBuf> {
+    self.program()
+  }
+
+  fn prepares(&self, _: &Path) -> Result<(), Told> {
+    self.no_way_back.lock().unwrap().clone().map_or(Ok(()), Err)
+  }
+
+  fn lets_go(&self) -> Result<(), Told> {
+    *self.let_go.lock().unwrap() += 1;
     self.fails.lock().unwrap().clone().map_or(Ok(()), Err)
+  }
+
+  fn window(&self) -> PathBuf {
+    "nothing-opens-in-a-test".into()
   }
 
   fn opens_window(&self) -> io::Result<()> {
     *self.opened.lock().unwrap() += 1;
     Ok(())
   }
+}
+
+async fn installs(ready: Ready, near: &Near) {
+  let data = near.data();
+  soon(tokio::task::spawn_blocking(move || ready.installs(&data)))
+    .await
+    .unwrap();
 }
 
 struct World {
@@ -145,7 +176,7 @@ fn update_is_looked_for_once_a_day_and_only_offered() {
       .iter()
       .any(|asked| asked.starts_with("package") || asked.starts_with("authorize"))
   );
-  assert!(world.shop.installed.lock().unwrap().is_empty());
+  assert_eq!(*world.shop.let_go.lock().unwrap(), 0);
 }
 
 #[test]
@@ -178,7 +209,7 @@ fn update_is_not_offered_where_the_version_is_no_newer_one() {
       one.until(|one| now(one).looked.is_some()).await;
       one.done(Ask::LookForUpdate).await;
       assert_eq!(offered(&one), None, "{newest:?}");
-      is_a_sentence(&one.refused(LATER).await);
+      is_a_sentence(&one.refused(install("1.0.2")).await);
     });
   }
 }
@@ -249,7 +280,7 @@ fn nothing_from_now_on(world: &World) {
   world.runs("1.0.0", async |near| {
     let mut one = Screen::following(near).await;
     world.clock.passes(3 * DAY);
-    for ask in [Ask::LookForUpdate, LATER] {
+    for ask in [Ask::LookForUpdate, install("1.0.2")] {
       assert_eq!(one.refused(ask).await.told.key, "update.is_off");
     }
     nothing_comes().await;
@@ -276,17 +307,13 @@ fn update_is_installed_once_the_windows_are_gone_and_says_what_has_changed() {
   world.runs("1.0.0", async |near| {
     let mut one = Screen::following(near).await;
     one.until(|one| offered(one).is_some()).await;
-    one.done(LATER).await;
+    one.done(install("1.0.3")).await;
     until_stands(&mut one, |stands| *stands == Stands::Installing).await;
     assert!(near.work.ends_with_its_windows() && !near.work.works());
     drop(one);
-    let ready = near.work.take_update().unwrap();
-    let data = near.data();
-    soon(tokio::task::spawn_blocking(move || ready.installs(&data)))
-      .await
-      .unwrap();
+    installs(near.work.take_update().unwrap(), near).await;
   });
-  assert_eq!(*world.shop.installed.lock().unwrap(), ["the package of 1.0.3"]);
+  assert_eq!(*world.shop.let_go.lock().unwrap(), 1);
   assert_eq!(*world.shop.opened.lock().unwrap(), 0, "the installer opens it");
 
   world.shipmap.becomes(|shelf| shelf.is = Is::Broken);
@@ -299,7 +326,7 @@ fn update_is_installed_once_the_windows_are_gone_and_says_what_has_changed() {
       .iter()
       .map(|release| (&*release.version, &*release.notes))
       .collect();
-    assert_eq!(notes, history[..3]);
+    assert_eq!(notes, [("1.0.3", "What is new in 1.0.3."), history[1], history[2]]);
     assert!(!changed.is_seen);
     one.done(Ask::SawWhatChanged).await;
     one.until(|one| now(one).changed.as_ref().unwrap().is_seen).await;
@@ -318,21 +345,17 @@ fn update_that_the_installer_refuses_opens_the_window_and_says_why() {
   world.runs("1.0.0", async |near| {
     let mut one = Screen::following(near).await;
     one.until(|one| offered(one).is_some()).await;
-    one.done(LATER).await;
+    one.done(install("1.0.2")).await;
     until_stands(&mut one, |stands| *stands == Stands::Installing).await;
     drop(one);
-    let ready = near.work.take_update().unwrap();
-    let data = near.data();
-    soon(tokio::task::spawn_blocking(move || ready.installs(&data)))
-      .await
-      .unwrap();
+    installs(near.work.take_update().unwrap(), near).await;
   });
   assert_eq!(*world.shop.opened.lock().unwrap(), 1);
   world.runs("1.0.0", async |near| {
     let mut one = Screen::following(near).await;
     assert_eq!(why(&one), "update.other_windows");
     assert_eq!(offered(&one), Some("1.0.2"));
-    one.done(LATER).await;
+    one.done(install("1.0.2")).await;
     until_stands(&mut one, |stands| *stands == Stands::Installing).await;
   });
 }
@@ -349,7 +372,7 @@ fn update_never_starts_what_is_damaged_foreign_or_withdrawn() {
         "update.not_ours" => shelf.is_signed_by_us = false,
         _ => shelf.is_withdrawn = true,
       });
-      one.done(LATER).await;
+      one.done(install("1.0.2")).await;
       until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
       assert_eq!(why(&one), says);
       assert!(near.work.take_update().is_none() && !near.work.ends_with_its_windows());
@@ -366,7 +389,7 @@ fn update_that_is_withdrawn_while_it_waits_is_not_installed() {
     } = set(near).await;
     one.until(|one| offered(one).is_some()).await;
     one.done(say(chat, &account, "Work")).await;
-    one.done(LATER).await;
+    one.done(install("1.0.2")).await;
     until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
     world.shipmap.becomes(|shelf| shelf.newest = None);
     world.desk.ends(1);
@@ -387,11 +410,11 @@ fn update_waits_until_no_agent_works_and_can_be_taken_back() {
     one.open(chat).await;
     one.until(|one| offered(one).is_some()).await;
     one.done(say(chat, &account, "Work")).await;
-    one.done(LATER).await;
+    one.done(install("1.0.2")).await;
     until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
     one.done(Ask::DoNotUpdate).await;
     until_stands(&mut one, |stands| *stands == Stands::AtRest).await;
-    one.done(LATER).await;
+    one.done(install("1.0.2")).await;
     until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
     nothing_comes().await;
     assert!(near.work.works() && near.work.take_update().is_none());
@@ -410,10 +433,18 @@ fn update_goes_on_when_the_agent_is_done_or_everything_is_stopped() {
       one.open(chat).await;
       one.until(|one| offered(one).is_some()).await;
       one.done(say(chat, &account, "Work")).await;
-      one.done(LATER).await;
+      one.done(install("1.0.2")).await;
       until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
       match stops_everything {
-        true => one.done(Ask::Update { stops_everything }).await,
+        true => {
+          let version = "1.0.2".into();
+          one
+            .done(Ask::Update {
+              version,
+              stops_everything,
+            })
+            .await;
+        }
         false => world.desk.ends(1),
       }
       until_stands(&mut one, |stands| *stands == Stands::Installing).await;
@@ -434,7 +465,7 @@ fn update_does_not_go_on_without_a_window() {
     } = set(near).await;
     one.until(|one| offered(one).is_some()).await;
     one.done(say(chat, &account, "Work")).await;
-    one.done(LATER).await;
+    one.done(install("1.0.2")).await;
     until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
     drop(one);
     nothing_comes().await;
@@ -462,4 +493,251 @@ fn update_is_looked_for_in_the_settings_of_an_earlier_version() {
   let before = r#"{"general": {"theme": "light"}}"#;
   let settings: Settings = serde_json::from_str(before).unwrap();
   assert!(settings.general.looks_for_updates && General::default().looks_for_updates);
+}
+
+#[test]
+fn update_keeps_the_package_for_the_way_back_from_the_next_one() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let mut one = Screen::following(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| *stands == Stands::Installing).await;
+    drop(one);
+    installs(near.work.take_update().unwrap(), near).await;
+  });
+  world.runs("1.0.2", async |near| {
+    let kept = near.data().join("updates/previous/simpleharness-1.0.2-x64.msi");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "the package of 1.0.2");
+  });
+}
+
+#[test]
+fn update_without_a_way_back_is_not_installed() {
+  let world = World::with(Some("1.0.2"));
+  *world.shop.no_way_back.lock().unwrap() = Some(told!("update.no_way_back", why = "it is gone"));
+  world.runs("1.0.0", async |near| {
+    let mut one = Screen::following(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
+    assert_eq!(why(&one), "update.no_way_back");
+    assert!(near.work.take_update().is_none() && !near.work.ends_with_its_windows());
+  });
+}
+
+#[test]
+fn update_installs_no_version_but_the_one_that_was_said_yes_to() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    assert_eq!(one.refused(install("1.0.1")).await.told.key, "update.other_version");
+
+    // Before it is downloaded.
+    world.shipmap.becomes(|shelf| shelf.newest = Some("1.0.3"));
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
+    assert_eq!((&*why(&one), offered(&one)), ("update.newer_came", Some("1.0.3")));
+    assert_eq!(world.shipmap.asks_for("authorize"), 0);
+    assert_eq!(one.refused(install("1.0.2")).await.told.key, "update.other_version");
+
+    // And while a chat works.
+    one.done(say(chat, &account, "Work")).await;
+    one.done(install("1.0.3")).await;
+    until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
+    world.shipmap.becomes(|shelf| shelf.newest = Some("1.0.4"));
+    world.desk.ends(1);
+    until_stands(&mut one, |stands| matches!(stands, Stands::NotInstalled { .. })).await;
+    assert_eq!((&*why(&one), offered(&one)), ("update.newer_came", Some("1.0.4")));
+    assert_eq!(world.shipmap.asks_for("package"), 1);
+    assert!(near.work.take_update().is_none());
+  });
+}
+
+#[test]
+fn update_sends_nothing_more_once_it_is_switched_off() {
+  for (holds, comes_after) in [
+    ("installations", "check"),
+    ("check", "authorize"),
+    ("authorize", "package"),
+  ] {
+    let world = World::with(Some("1.0.2"));
+    world.runs("1.0.0", async |near| {
+      let mut one = Screen::following(near).await;
+      if holds == "authorize" {
+        one.until(|one| offered(one).is_some()).await;
+        world.shipmap.becomes(|shelf| shelf.holds = Some(holds));
+        one.done(install("1.0.2")).await;
+      } else {
+        one.change(Change::LooksForUpdates(false)).await;
+        world.shipmap.becomes(|shelf| shelf.holds = Some(holds));
+        one.change(Change::LooksForUpdates(true)).await;
+      }
+      let before = world.shipmap.asks_for(comes_after);
+      until(|| world.shipmap.asks_for(holds) > 0).await;
+      one.change(Change::LooksForUpdates(false)).await;
+      world.shipmap.becomes(|shelf| shelf.holds = None);
+      nothing_comes().await;
+      assert_eq!(world.shipmap.asks_for(comes_after), before, "after {holds}");
+      until_stands(&mut one, |stands| *stands == Stands::AtRest).await;
+      assert_eq!(offered(&one), None);
+    });
+  }
+}
+
+#[test]
+fn update_that_is_taken_back_downloads_nothing_more() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let mut one = Screen::following(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    world.shipmap.becomes(|shelf| shelf.holds = Some("authorize"));
+    one.done(install("1.0.2")).await;
+    until(|| world.shipmap.asks_for("authorize") > 0).await;
+    one.done(Ask::DoNotUpdate).await;
+    nothing_comes().await;
+    world.shipmap.becomes(|shelf| shelf.holds = None);
+    nothing_comes().await;
+    assert_eq!(world.shipmap.asks_for("package"), 0);
+    // Nothing of the first stands in the way of the second.
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| *stands == Stands::Installing).await;
+  });
+}
+
+#[test]
+fn update_stays_wanted_whatever_the_daily_look_hears() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    one.done(say(chat, &account, "Work")).await;
+    // It is on its way when the person says yes.
+    world.shipmap.becomes(|shelf| {
+      shelf.holds = Some("check");
+      shelf.newest = None;
+    });
+    let before = world.shipmap.checks();
+    world.clock.passes(DAY + 1);
+    until(|| world.shipmap.checks() > before).await;
+    one.done(install("1.0.2")).await;
+    world.shipmap.becomes(|shelf| shelf.holds = None);
+    until_stands(&mut one, |stands| *stands != Stands::Downloading).await;
+    assert_eq!(why(&one), "update.withdrawn");
+
+    world.shipmap.becomes(|shelf| shelf.newest = Some("1.0.2"));
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
+    world.shipmap.becomes(|shelf| shelf.newest = None);
+    world.clock.passes(DAY + 1);
+    nothing_comes().await;
+    assert_eq!(now(&one).stands, Stands::WhenDone);
+    one.done(Ask::DoNotUpdate).await;
+    until_stands(&mut one, |stands| *stands == Stands::AtRest).await;
+  });
+}
+
+#[test]
+fn update_does_not_go_on_if_the_last_window_goes_during_the_last_look() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    one.done(say(chat, &account, "Work")).await;
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| *stands == Stands::WhenDone).await;
+    let before = world.shipmap.checks();
+    world.shipmap.becomes(|shelf| shelf.holds = Some("check"));
+    world.desk.ends(1);
+    until(|| world.shipmap.checks() > before).await;
+    drop(one);
+    world.shipmap.becomes(|shelf| shelf.holds = None);
+    let mut one = Screen::following(near).await;
+    until_stands(&mut one, |stands| *stands == Stands::AtRest).await;
+    assert!(!near.work.ends_with_its_windows() && near.work.take_update().is_none());
+  });
+}
+
+#[test]
+fn update_begins_nothing_that_was_planned_and_what_waited_goes_if_it_is_not_installed() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    one.done(plan(chat, &account, "Good morning", MORNING, None)).await;
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| *stands == Stands::Installing).await;
+    world.clock.is_set_to(MORNING);
+    nothing_comes().await;
+    assert!(world.desk.prompts().is_empty());
+    assert!(!near.work.works() && near.work.ends_with_its_windows());
+
+    one.change(Change::LooksForUpdates(false)).await;
+    until(|| world.desk.prompts() == ["Good morning"]).await;
+    assert!(near.work.works() && near.work.take_update().is_none());
+  });
+}
+
+#[test]
+fn update_begins_nothing_between_the_runner_and_its_end() {
+  let world = World::with(Some("1.0.2"));
+  world.runs("1.0.0", async |near| {
+    let Set {
+      mut one, chat, account, ..
+    } = set(near).await;
+    one.until(|one| offered(one).is_some()).await;
+    one.done(plan(chat, &account, "Good morning", MORNING, None)).await;
+    one.done(install("1.0.2")).await;
+    until_stands(&mut one, |stands| *stands == Stands::Installing).await;
+    let _ready = near.work.take_update().unwrap();
+    world.clock.is_set_to(MORNING);
+    nothing_comes().await;
+    assert!(world.desk.prompts().is_empty());
+  });
+}
+
+#[test]
+fn update_begins_the_installer_only_once_the_runner_has_ended() {
+  let world = World::with(Some("1.0.2"));
+  let source = json!({"From": {
+    "address": world.shipmap.address,
+    "key": Shipmap::key(),
+    "version": "1.0.0",
+  }});
+  let mut courier = Command::new(env!("CARGO_BIN_EXE_simpleharness-practice"))
+    .arg(ERRANDS)
+    .arg(world.folder.path())
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .spawn()
+    .unwrap();
+  let mut input = courier.stdin.take().unwrap();
+  let mut output = BufReader::new(courier.stdout.take().unwrap());
+  let mut does = |errand: Value| -> Value {
+    writeln!(input, "{errand}").unwrap();
+    let mut line = String::new();
+    output.read_line(&mut line).unwrap();
+    let said: Value = serde_json::from_str(&line).unwrap();
+    said.get("Ok").unwrap_or_else(|| panic!("{said}")).clone()
+  };
+  does(source);
+  let release = does(json!("Look"))["release"].clone();
+  does(json!({"Fetch": {"release": release, "into": world.folder.path()}}));
+  does(json!({"Install": {"release": release, "runner": std::process::id(), "window": "nothing"}}));
+  let installed = world.folder.path().join("updates/installed");
+  std::thread::sleep(Duration::from_millis(300));
+  assert!(!installed.exists() && courier.try_wait().unwrap().is_none());
+  // As it is closed when the runner has ended.
+  drop(input);
+  assert!(courier.wait().unwrap().success());
+  assert_eq!(std::fs::read_to_string(installed).unwrap(), "the package of 1.0.2");
 }

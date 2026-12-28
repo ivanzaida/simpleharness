@@ -66,6 +66,7 @@ mod project;
 mod reply_picture;
 pub use reply_picture::decode_picture;
 mod daily;
+mod gate;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -263,7 +264,6 @@ impl Work {
     self.parts.settings.settle().await;
   }
 
-  /// What is to be installed once the runner has nothing open any more. Asked when the last window has gone.
   pub fn take_update(&self) -> Option<Ready> {
     self.updating.take_ready()
   }
@@ -756,7 +756,10 @@ impl Work {
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
 
       Ask::LookForUpdate => while_there(window, self.updating.look()).await?,
-      Ask::Update { stops_everything } => {
+      Ask::Update {
+        version,
+        stops_everything,
+      } => {
         // So that it is known as one that is there.
         self.windows.number(window);
         let around = Around {
@@ -764,7 +767,7 @@ impl Work {
           rooms: self.rooms.clone(),
           windows: self.windows.clone(),
         };
-        self.updating.update(around, stops_everything)?;
+        self.updating.update(around, &version, stops_everything)?;
       }
       Ask::DoNotUpdate => self.updating.take_back(),
       Ask::SawWhatChanged => self.updating.saw_what_changed().await,
@@ -849,11 +852,18 @@ impl Work {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
     };
-    let is_of_updates = matches!(change, Change::LooksForUpdates(_));
-    let added = self.parts.settings.change(change).await?;
-    if is_of_updates {
+    let looks_for_updates = match change {
+      Change::LooksForUpdates(looks) => Some(looks),
+      _ => None,
+    };
+    if looks_for_updates == Some(false) {
+      self.updating.sends_nothing_more().await;
+    }
+    let added = self.parts.settings.change(change).await;
+    if looks_for_updates.is_some() {
       self.updating.is_switched().await;
     }
+    let added = added?;
     if let Some(name) = api {
       self.parts.models.forget_api(&name);
     }
@@ -937,7 +947,8 @@ impl Service for Work {
   }
 
   fn works(&self) -> bool {
-    !self.parts.chats.working().is_empty() || self.rooms.works()
+    // Nothing can begin then. What came in all the same is kept in its chat and goes on with the next runner.
+    !self.updating.is_installing() && (!self.parts.chats.working().is_empty() || self.rooms.works())
   }
 
   fn stays_for(&self) -> Option<String> {

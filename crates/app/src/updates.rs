@@ -67,20 +67,34 @@ pub struct OfUpdate {
 #[derive(Clone, PartialEq)]
 enum Shows {
   Offer(Offer),
-  Failure { version: String, why: Told },
+  Failure {
+    version: String,
+    why: Told,
+    /// What came out meanwhile, which nobody has said yes to.
+    newer: Option<Offer>,
+  },
   Nothing,
 }
 
 impl Shows {
   fn of(now: &Update) -> Self {
     match (&now.stands, &now.offer) {
-      (Stands::NotInstalled { version, why }, _) => Self::Failure {
+      (Stands::NotInstalled { version, why }, offer) => Self::Failure {
         version: version.clone(),
         why: why.clone(),
+        newer: offer.clone().filter(|offer| offer.version != *version),
       },
       (Stands::AtRest, Some(offer)) => Self::Offer(offer.clone()),
       _ => Self::Nothing,
     }
+  }
+}
+
+fn wanted_of(now: &Update) -> Option<&String> {
+  match (&now.offer, &now.stands) {
+    (Some(offer), _) => Some(&offer.version),
+    (None, Stands::NotInstalled { version, .. }) => Some(version),
+    (None, _) => None,
   }
 }
 
@@ -114,29 +128,37 @@ impl Component for WhatIsNew {
     let opened = ctx.props::<OfUpdate>().opened.clone();
     let (words, shows) = (Words::of(ctx), self.shows.get());
     let has = [("version", self.has.get())];
-    let (title, label) = match &shows {
+    let (title, label, wanted) = match &shows {
       Shows::Offer(offer) => (
         words.t_args("updates.general.version", [("version", &*offer.version)]),
         words.t("updates.new.update"),
+        offer.version.clone(),
       ),
-      Shows::Failure { version, .. } => (
+      Shows::Failure { version, newer, .. } => (
         words.t_args("updates.not_installed.title", [("version", &**version)]),
-        words.t("common.try_again"),
+        match newer {
+          Some(_) => words.t("updates.new.update"),
+          None => words.t("common.try_again"),
+        },
+        newer.as_ref().map_or(version, |offer| &offer.version).clone(),
       ),
       Shows::Nothing => Default::default(),
     };
+    let written = |offer: &Offer| match offer.notes.trim() {
+      "" => says(&words.t("update.nothing_said")).into(),
+      written => notes(written).into(),
+    };
     let body: Vec<Element> = match &shows {
-      Shows::Offer(offer) => {
-        let written = match offer.notes.trim() {
-          "" => says(&words.t("update.nothing_said")).into(),
-          written => notes(written).into(),
-        };
-        vec![written, says(&words.t_args("updates.new.says", has)).into()]
+      Shows::Offer(offer) => vec![written(offer), says(&words.t_args("updates.new.says", has)).into()],
+      Shows::Failure { why, newer, .. } => {
+        let why = refused(&words.told(why)).into();
+        let stays = says(&words.t_args("updates.not_installed.stays", has)).into();
+        [why]
+          .into_iter()
+          .chain(newer.as_ref().map(written))
+          .chain([stays])
+          .collect()
       }
-      Shows::Failure { why, .. } => vec![
-        refused(&words.told(why)).into(),
-        says(&words.t_args("updates.not_installed.stays", has)).into(),
-      ],
       Shows::Nothing => Vec::new(),
     };
     let presses = self.desk.keys.presses();
@@ -149,7 +171,7 @@ impl Component for WhatIsNew {
     let begin = {
       let (desk, asking, opened) = (self.desk.clone(), self.asking.clone(), opened.clone());
       let begins = move || match busy_chats(&desk.known).is_empty() {
-        true => asks_to_update(&desk, &asking, &opened, false),
+        true => asks_to_update(&desk, &asking, &opened, &wanted, false),
         false => desk.dialogs.open(Dialog::UpdateWaits),
       };
       main(&label)
@@ -188,11 +210,7 @@ impl Component for UpdateWaits {
     let (update, known) = (desk.known.update().clone(), desk.known.clone());
     let wanted = ctx.memo(move || {
       update.with(|now| {
-        let version = match (&now.stands, &now.offer) {
-          (Stands::NotInstalled { version, .. }, _) => Some(version),
-          (_, offer) => offer.as_ref().map(|offer| &offer.version),
-        };
-        version.map(|version| Wanted {
+        wanted_of(now).map(|version| Wanted {
           version: version.clone(),
           is_under_way: now.stands.is_under_way(),
         })
@@ -200,10 +218,13 @@ impl Component for UpdateWaits {
     });
     closes_if(ctx, &desk, {
       let (wanted, was_under_way) = (wanted.clone(), AtomicBool::new(false));
+      let at_first = desk.known.update().with_untracked(|now| wanted_of(now).cloned());
       move || {
+        // It does not say which version it asks about, so it stands only for the one whose notes were read.
+        let is_another = wanted.with(|wanted| wanted.as_ref().map(|wanted| &wanted.version) != at_first.as_ref());
         let is_under_way = wanted.with(|wanted| wanted.as_ref().map(|wanted| wanted.is_under_way));
         let was_under_way = was_under_way.fetch_or(is_under_way == Some(true), Ordering::Relaxed);
-        is_under_way.is_none() || (was_under_way && is_under_way == Some(false))
+        is_another || is_under_way.is_none() || (was_under_way && is_under_way == Some(false))
       }
     });
     Self {
@@ -222,7 +243,7 @@ impl Component for UpdateWaits {
     let chats = self.chats.get();
     let (is_asking, is_away) = (self.asking.is_busy(), self.desk.known.is_away());
     let title = match is_under_way {
-      true => words.t_args("updates.waits.under_way", [("version", version)]),
+      true => words.t_args("updates.waits.under_way", [("version", &*version)]),
       false => words.t("updates.waits.title"),
     };
     let rows = chats.iter().map(|chat| chat.row(&words, &self.desk.clock));
@@ -230,15 +251,16 @@ impl Component for UpdateWaits {
     let is_busy = !rows.is_empty();
     let waits_for = is_busy.then(|| card().child(folding(ctx, "update-more", &self.has_all, AT_FIRST, rows)));
     let presses = self.desk.keys.presses();
-    let press = |id: &'static str, does: fn(&Desk, &Errand, &Opened)| {
+    let press = |id: &'static str, does: fn(&Desk, &Errand, &Opened, &str)| {
       let (desk, asking, opened) = (self.desk.clone(), self.asking.clone(), opened.clone());
-      presses.once(id, move || does(&desk, &asking, &opened))
+      let version = version.clone();
+      presses.once(id, move || does(&desk, &asking, &opened, &version))
     };
     let take_back = is_under_way.then(|| {
       quiet(&words.t("updates.waits.take_back"))
         .id("update-take-back")
         .disabled(is_asking || is_away)
-        .on_click(press("update-take-back", |desk, asking, opened| {
+        .on_click(press("update-take-back", |desk, asking, opened, _| {
           let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
           asking.ask(desk, Ask::DoNotUpdate, move |_| dialogs.close(&opened));
         }))
@@ -247,19 +269,19 @@ impl Component for UpdateWaits {
       quiet(&words.t("updates.waits.stop"))
         .id("update-stop")
         .disabled(is_asking || is_away)
-        .on_click(press("update-stop", |desk, asking, opened| {
-          asks_to_update(desk, asking, opened, true);
+        .on_click(press("update-stop", |desk, asking, opened, version| {
+          asks_to_update(desk, asking, opened, version, true);
         }))
     });
     let wait = match is_under_way {
       true => main(&words.t("updates.waits.keep"))
         .id("update-keep")
-        .on_click(press("update-keep", |desk, _, opened| desk.dialogs.close(opened))),
+        .on_click(press("update-keep", |desk, _, opened, _| desk.dialogs.close(opened))),
       false => main(&words.t("updates.waits.when_done"))
         .id("update-when-done")
         .disabled(is_asking || is_away)
-        .on_click(press("update-when-done", |desk, asking, opened| {
-          asks_to_update(desk, asking, opened, false);
+        .on_click(press("update-when-done", |desk, asking, opened, version| {
+          asks_to_update(desk, asking, opened, version, false);
         })),
     };
     let what = match is_busy {
@@ -275,9 +297,13 @@ impl Component for UpdateWaits {
   }
 }
 
-fn asks_to_update(desk: &Desk, asking: &Errand, opened: &Opened, stops_everything: bool) {
+fn asks_to_update(desk: &Desk, asking: &Errand, opened: &Opened, version: &str, stops_everything: bool) {
   let (dialogs, opened) = (desk.dialogs.clone(), opened.clone());
-  asking.ask(desk, Ask::Update { stops_everything }, move |_| dialogs.close(&opened));
+  let update = Ask::Update {
+    version: version.to_owned(),
+    stops_everything,
+  };
+  asking.ask(desk, update, move |_| dialogs.close(&opened));
 }
 
 pub struct WhatChanged {

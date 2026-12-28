@@ -61,6 +61,7 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>,
   let mut clock = parts.clock.follow();
   let mut standstill = still.follow();
   let mut done = daily.follow();
+  let mut gate = rooms.gate().follow();
   let mut begins = JoinSet::new();
   loop {
     // Before anything is looked at, so that no change is missed.
@@ -68,10 +69,15 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>,
     clock.mark_unchanged();
     standstill.mark_unchanged();
     done.mark_unchanged();
+    gate.mark_unchanged();
     still.save().await;
     // One right after the other: what is due by `now` is missed only if everything still stands still then.
     let (now, goes_since) = (parts.clock.now(), still.goes_since());
-    let planned = there(&parts, &timetable.borrow_and_update());
+    let pass = rooms.gate().enters();
+    let mut planned = there(&parts, &timetable.borrow_and_update());
+    if pass.is_none() {
+      planned.clear();
+    }
     let looks = planned.iter().map(|(chat, _)| look(&parts, *chat, &now, goes_since));
     let mut is_well = true;
     for (looked, (chat, _)) in join_all(looks).await.into_iter().zip(&planned) {
@@ -84,10 +90,12 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>,
         }
       }
     }
+    let can_begin = pass.is_some();
+    drop(pass);
     let there = there(&parts, &timetable.borrow_and_update());
     let wakes = there.iter().filter_map(|(_, upcoming)| upcoming.wakes);
     // What cannot be looked at now would wake us at once, again and again.
-    let wakes = wakes.filter(|wakes| is_well || *wakes > now.timestamp());
+    let wakes = wakes.filter(|wakes| (is_well && can_begin) || *wakes > now.timestamp());
     let wakes = wakes.chain(daily.begins_what_is_due(now.timestamp()));
     if let Some(wakes) = wakes.min() {
       parts.clock.wakes_at(wakes);
@@ -99,6 +107,7 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>,
       Ok(()) = settings.changed() => {}
       Ok(()) = standstill.changed() => {}
       Ok(()) = done.changed() => {}
+      Ok(()) = gate.changed() => {}
       Some(_) = begins.join_next(), if !begins.is_empty() => {}
     }
   }
@@ -122,7 +131,7 @@ async fn begin(rooms: Arc<Rooms>, chat: Arc<Chat>) {
     Ok(())
   };
   while chat.next_to_send().is_some() {
-    if let Err(why) = rooms.begin(chat.id(), go_on).await {
+    if let Err(why) = rooms.begin_once_open(chat.id(), go_on).await {
       chat.cannot_begin(why);
     }
   }

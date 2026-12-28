@@ -1,6 +1,4 @@
-//! What comes from outside is only text and an offer that the SDK has checked. Nothing but its [`VerifiedArtifact`] reaches the
-//! installer.
-
+mod courier;
 pub mod record;
 #[cfg_attr(target_os = "macos", path = "update/mac.rs")]
 #[cfg_attr(windows, path = "update/windows.rs")]
@@ -8,28 +6,29 @@ mod system;
 
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jiff::Timestamp;
 use semver::Version;
-pub use shipmap_sdk::VerifiedArtifact;
-use shipmap_sdk::{SdkError, ShipmapClient, ShipmapConfig, Target, TrustedKey, UpdateCheck, UpdateOffer};
+use serde::{Deserialize, Serialize};
+use shipmap_sdk::{
+  SdkError, ShipmapClient, ShipmapConfig, Target, TrustedKey, UpdateCheck, UpdateOffer, VerifiedArtifact,
+};
 use shipmap_updater::UpdateError;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
-use simpleharness_link::update::Release;
+use simpleharness_link::update::{Offer, Release};
 
+pub use courier::{Courier, ERRANDS, Program, Stop, aside, runs_errands};
 use record::Record;
-#[cfg(windows)]
-pub use system::{AFTER_UPDATE, after_update};
 
 const ADDRESS: &str = "https://shipmap.lurq.dev";
 const APPLICATION: &str = "c47651c8-fd2a-4acd-9c5a-0ae96600a4de";
 const CHANNEL: &str = "stable";
 const KEY: &str = "UptrDNrUk3_-E5WoDByGgpblQOMViYmPc6mTVVCMq6E";
 
-const FOLDER: &str = "updates";
+pub const FOLDER: &str = "updates";
 const PACKAGES: &str = "packages";
 const LONGEST_NOTES: usize = 20_000;
 
@@ -83,11 +82,11 @@ impl Source {
     Ok(client)
   }
 
-  /// This and the next one block, and neither may be called by a task of the runtime.
-  pub fn look(&self, data: &Path) -> Result<Option<Found>, Fault> {
+  /// This and the next one block, and only [`runs_errands`] calls them: nothing else can end them before a server has answered.
+  fn look(&self, data: &Path) -> Result<Option<UpdateOffer>, Fault> {
     let checked = self.client(&data.join(FOLDER))?.check_for_update();
     match checked {
-      Ok(UpdateCheck::Available(offer)) => Ok(Some(Found::of(offer))),
+      Ok(UpdateCheck::Available(offer)) => Ok(Some(offer)),
       Err(SdkError::Update(UpdateError::NotNewer)) => Ok(None),
       Ok(UpdateCheck::MetadataStale { .. }) => Err(Fault::Nonsense("what it says is too old".into())),
       Ok(_) => Ok(None),
@@ -96,64 +95,64 @@ impl Source {
   }
 
   /// It asks once more whether the version may be installed.
-  pub fn fetch(&self, data: &Path, found: &Found, number: u64) -> Result<VerifiedArtifact, Fault> {
-    let folder = data.join(FOLDER);
-    let packages = folder.join(PACKAGES).join(number.to_string());
-    fs::create_dir_all(&packages)?;
-    Ok(self.client(&folder)?.download(&found.offer, &packages)?)
+  fn fetch(&self, data: &Path, offer: &UpdateOffer, into: &Path) -> Result<VerifiedArtifact, Fault> {
+    Ok(self.client(&data.join(FOLDER))?.download(offer, into)?)
   }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Found {
-  offer: UpdateOffer,
+  pub release: String,
+  pub version: String,
+  pub notes: String,
+  pub record: Record,
 }
 
 impl Found {
-  fn of(offer: UpdateOffer) -> Self {
-    Self { offer }
-  }
-
-  pub fn version(&self) -> String {
-    self.offer.version().to_string()
-  }
-
-  pub fn is_same(&self, other: &Self) -> bool {
-    self.offer.release_id() == other.offer.release_id()
-  }
-
-  pub fn notes(&self) -> String {
-    cut(self.offer.notes().unwrap_or_default())
-  }
-
-  pub fn record(&self, from: &Version) -> Record {
-    let mut releases: Vec<Release> = self
-      .offer
-      .history()
-      .iter()
-      // The server knows which version it was asked for, but nobody has signed that it has listened.
-      .filter(|entry| Version::parse(&entry.version).is_ok_and(|version| version > *from))
-      .map(|entry| Release {
-        version: entry.version.clone(),
-        published: millis(Some(&entry.published_at)),
-        notes: cut(&entry.notes),
-      })
-      .collect();
-    if releases.is_empty() {
-      releases.push(Release {
-        version: self.version(),
-        published: millis(self.offer.published_at()),
-        notes: self.notes(),
-      });
-    }
-    Record {
-      from: from.to_string(),
-      to: self.version(),
-      releases,
-      is_cut: self.offer.history_truncated(),
-      ended: None,
-      why: None,
+  fn of(offer: &UpdateOffer, from: &Version) -> Self {
+    let notes = cut(offer.notes().unwrap_or_default());
+    let newest = Release {
+      version: offer.version().to_string(),
+      published: millis(offer.published_at()),
+      notes: notes.clone(),
+    };
+    let history = offer.history().iter().map(|entry| Release {
+      version: entry.version.clone(),
+      published: millis(Some(&entry.published_at)),
+      notes: cut(&entry.notes),
+    });
+    Self {
+      release: offer.release_id().to_owned(),
+      version: offer.version().to_string(),
+      notes,
+      record: Record {
+        from: from.to_string(),
+        to: offer.version().to_string(),
+        releases: between(from, offer.version(), newest, history),
+        is_cut: offer.history_truncated(),
+        ended: None,
+        why: None,
+        package: None,
+      },
     }
   }
+
+  pub fn offer(&self) -> Offer {
+    Offer {
+      version: self.version.clone(),
+      notes: self.notes.clone(),
+    }
+  }
+}
+
+/// Nobody has signed the history, so it can hold any versions in any order.
+fn between(from: &Version, to: &Version, newest: Release, history: impl Iterator<Item = Release>) -> Vec<Release> {
+  let known = history.filter_map(|release| Some((Version::parse(&release.version).ok()?, release)));
+  let mut between: Vec<_> = known.filter(|(version, _)| version > from && version < to).collect();
+  between.sort_by(|(one, _), (other, _)| other.cmp(one));
+  between.dedup_by(|(one, _), (other, _)| one == other);
+  let older = between.into_iter().map(|(_, release)| release);
+  std::iter::once(newest).chain(older).collect()
 }
 
 fn cut(notes: &str) -> String {
@@ -165,7 +164,7 @@ fn millis(time: Option<&str>) -> Option<u64> {
   u64::try_from(time.as_millisecond()).ok()
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Serialize, Deserialize, thiserror::Error)]
 pub enum Fault {
   #[error("the place where updates come from is not reached: {0}")]
   NotReached(String),
@@ -216,26 +215,34 @@ impl From<SdkError> for Fault {
 }
 
 impl Fault {
-  pub fn told(&self, version: Option<&str>) -> Told {
-    match (self, version) {
-      (Self::NotReached(_), _) => told!("update.not_reached"),
-      (Self::NotOurs(_), _) => told!("update.not_ours"),
-      (Self::Damaged(_), _) => told!("update.damaged"),
-      (Self::Withdrawn, Some(version)) => told!("update.withdrawn", version),
-      (Self::Nonsense(_) | Self::Withdrawn, _) => told!("update.nonsense"),
-      (Self::NotKept(why), _) => told!("update.not_kept", why = &**why),
-      (Self::NotInstalled, _) => told!("update.not_installed"),
-      (Self::IsOff, _) => told!("update.is_off"),
-      (Self::Ours, _) => told!("update.fault"),
+  pub fn told(&self) -> Told {
+    match self {
+      Self::NotReached(_) => told!("update.not_reached"),
+      Self::NotOurs(_) => told!("update.not_ours"),
+      Self::Damaged(_) => told!("update.damaged"),
+      Self::Nonsense(_) | Self::Withdrawn => told!("update.nonsense"),
+      Self::NotKept(why) => told!("update.not_kept", why = &**why),
+      Self::NotInstalled => told!("update.not_installed"),
+      Self::IsOff => told!("update.is_off"),
+      Self::Ours => told!("update.fault"),
     }
   }
 }
 
-/// Tests put something else there, so that nothing is installed.
 pub trait Installer: Send + Sync + 'static {
-  /// Called when all that the runner has started is gone. It returns as soon as the runner may end. From then on somebody else sees
-  /// to it that a window opens, whatever comes of it.
-  fn installs(&self, package: &VerifiedArtifact, folder: &Path) -> Result<(), Told>;
+  /// One that begins with [`runs_errands`].
+  fn program(&self) -> io::Result<PathBuf>;
+
+  /// The same, where the installer does not replace it while it runs.
+  fn program_beside(&self, folder: &Path) -> io::Result<PathBuf>;
+
+  /// Called while everything still runs. Nothing is installed if it fails.
+  fn prepares(&self, folder: &Path) -> Result<(), Told>;
+
+  /// Called when all that the runner has started is gone, but for the courier. From then on that one may outlive the runner.
+  fn lets_go(&self) -> Result<(), Told>;
+
+  fn window(&self) -> PathBuf;
 
   fn opens_window(&self) -> io::Result<()>;
 }
@@ -257,32 +264,31 @@ impl Updates {
 
 pub struct Ready {
   pub updates: Updates,
-  pub package: VerifiedArtifact,
-  pub record: Record,
+  pub courier: Courier,
+  pub found: Found,
+  pub package: PathBuf,
 }
 
 impl Ready {
-  /// Blocks. The pipe of the runner is still held, so no other one can begin.
+  /// Blocks. The pipe of the runner is still held, so no other one can begin, and the courier installs only once this program has
+  /// ended.
   pub fn installs(self, data: &Path) {
     let Self {
-      updates: Updates { source, installer },
+      updates: Updates { installer, .. },
+      courier,
+      found: Found {
+        release, mut record, ..
+      },
       package,
-      mut record,
     } = self;
     let folder = data.join(FOLDER);
-    let begun = record
-      .keep(&folder)
-      .map_err(|error| told!("update.not_kept", why = &error));
-    let begun = begun.and_then(|()| {
-      let begun = source
-        .client(&folder)
-        .and_then(|client| Ok(client.begin_install(&package)?));
-      if let Err(error) = begun {
-        tracing::warn!(%error, "the SDK does not know that an update begins");
-      }
-      installer.installs(&package, &folder)
-    });
-    let Err(why) = begun else { return };
+    record.package = Some(package);
+    let kept = record.keep(&folder);
+    let handed_over = kept
+      .map_err(|error| told!("update.not_kept", why = &error))
+      .and_then(|()| installer.lets_go())
+      .and_then(|()| courier.installs(release, installer.window()));
+    let Err(why) = handed_over else { return };
     tracing::error!(error = %why, "an update is not installed");
     record.why = Some(why);
     if let Err(error) = record.keep(&folder) {
@@ -296,7 +302,37 @@ impl Ready {
 
 /// An installer that still runs keeps what it needs.
 pub fn sweep(data: &Path) {
-  let folder = data.join(FOLDER);
-  let _ = fs::remove_dir_all(folder.join(PACKAGES));
-  system::sweep(&folder);
+  let _ = fs::remove_dir_all(data.join(FOLDER).join(PACKAGES));
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn release(version: &str, notes: &str) -> Release {
+    Release {
+      version: version.into(),
+      published: None,
+      notes: notes.into(),
+    }
+  }
+
+  #[test]
+  fn update_tells_of_each_version_once_whatever_the_history_holds() {
+    let tells = |history: &[&str]| {
+      let history = history.iter().map(|version| release(version, "from the history"));
+      let (from, to) = (Version::new(1, 0, 0), Version::new(1, 0, 10));
+      let told = between(&from, &to, release("1.0.10", "from the offer"), history);
+      assert_eq!(told[0].notes, "from the offer");
+      let versions: Vec<_> = told.into_iter().map(|release| release.version).collect();
+      versions.join(" ")
+    };
+    assert_eq!(tells(&[]), "1.0.10");
+    assert_eq!(tells(&["1.0.2"]), "1.0.10 1.0.2");
+    assert_eq!(tells(&["1.0.2", "1.0.9", "1.0.10", "1.0.2"]), "1.0.10 1.0.9 1.0.2");
+    assert_eq!(
+      tells(&["1.0.0", "0.9.0", "1.0.11", "2.0.0", "nonsense", "1.0.1"]),
+      "1.0.10 1.0.1"
+    );
+  }
 }

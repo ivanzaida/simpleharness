@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::thread;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -10,11 +9,12 @@ use simpleharness_link::messages::Refusal;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::update::{Changed, Offer, Stands, Update};
-use tokio::sync::{Mutex as InTurn, oneshot, watch};
+use tokio::sync::{Mutex as InTurn, watch};
 use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 use tokio_util::task::AbortOnDropHandle;
 
+use super::gate::Shut;
 use super::refusal::refused;
 use super::remembered;
 use super::room::Parts;
@@ -24,7 +24,7 @@ use crate::clock::Clock;
 use crate::settings::SettingsStore;
 use crate::store::{Store, StoreError};
 use crate::update::record::{self, Became};
-use crate::update::{self, Fault, Found, Ready, Source, Updates, VerifiedArtifact};
+use crate::update::{self, Courier, Fault, Found, Program, Ready, Source, Stop, Updates, aside};
 
 const NAME: &str = "update";
 const LOOKS_AGAIN: Duration = Duration::from_millis(200);
@@ -48,11 +48,19 @@ pub struct Updating {
   now: watch::Sender<Update>,
   saves: InTurn<()>,
   /// The SDK keeps one file for all that it knows.
-  asks: Arc<InTurn<()>>,
-  downloads: AtomicU64,
+  asks: InTurn<()>,
+  couriers: Arc<Mutex<Couriers>>,
   stops_everything: AtomicBool,
   task: Mutex<Option<AbortOnDropHandle<()>>>,
-  ready: Mutex<Option<Ready>>,
+  ready: Mutex<Option<(Ready, Shut)>>,
+  /// Of the one that was handed over: nothing begins any more until the runner has ended.
+  shut: Mutex<Option<Shut>>,
+}
+
+#[derive(Default)]
+struct Couriers {
+  may_go: bool,
+  out: Vec<Stop>,
 }
 
 pub struct Around {
@@ -71,6 +79,19 @@ enum Why {
   /// Somebody has taken it back, or nobody is there any more.
   NotWanted,
   Failed(Told),
+  Withdrawn,
+  /// The person has only seen what is new in the other one.
+  IsAnother(Found),
+}
+
+impl From<Fault> for Why {
+  fn from(fault: Fault) -> Self {
+    match fault {
+      Fault::IsOff => Self::NotWanted,
+      Fault::Withdrawn => Self::Withdrawn,
+      fault => Self::Failed(fault.told()),
+    }
+  }
 }
 
 impl Updating {
@@ -117,14 +138,16 @@ impl Updating {
       clock,
       now: watch::Sender::new(now),
       saves: InTurn::default(),
-      asks: Arc::default(),
-      downloads: AtomicU64::new(0),
+      asks: InTurn::default(),
+      couriers: Arc::default(),
       stops_everything: AtomicBool::new(false),
       task: Mutex::default(),
       ready: Mutex::default(),
+      shut: Mutex::default(),
     });
-    if !updating.may_look() {
-      updating.is_off();
+    match updating.may_look() {
+      true => locked(&updating.couriers).may_go = true,
+      false => updating.is_off(),
     }
     if updating.save().await {
       record::forget(data);
@@ -150,163 +173,218 @@ impl Updating {
   }
 
   pub async fn looks_by_itself(&self) {
-    if let Err(error) = self.looks().await {
-      tracing::info!(%error, "nobody knows today whether there is a newer version");
+    if let Err(fault) = self.looks().await {
+      tracing::info!(%fault, "nobody knows today whether there is a newer version");
     }
   }
 
   pub async fn look(&self) -> Result<(), Refusal> {
+    self.looks().await.map_err(|fault| refused(fault.told()))
+  }
+
+  /// One that is under way looks for itself before it is installed.
+  async fn looks(&self) -> Result<(), Fault> {
     if self.now.borrow().stands.is_under_way() {
       return Ok(());
     }
-    let looked = self.looks().await;
-    looked.map(drop).map_err(|fault| refused(fault.told(None)))
-  }
-
-  async fn looks(&self) -> Result<Option<Found>, Fault> {
-    let turn = self.asks.clone().lock_owned().await;
-    let (source, data) = (self.source()?, self.data.clone());
-    let found = aside(move || {
-      let _turn = turn;
-      source.look(&data)
-    });
-    let found = found.await;
-    // What comes after it was switched off is not wanted any more.
-    self.source()?;
-    let found = found?;
-    let offer = found.as_ref().map(|found| Offer {
-      version: found.version(),
-      notes: found.notes(),
-    });
-    let looked = u64::try_from(self.clock.now().timestamp().as_millisecond()).ok();
-    self.now.send_modify(|now| {
-      let newest = offer.as_ref().map(|offer| &*offer.version);
+    let _turn = self.asks.lock().await;
+    let found = self.courier(Program::that_looks).await?.looks().await;
+    let found = found.map_err(|fault| self.or_is_off(fault))?;
+    let looked = self.looked_now();
+    let hears = self.now.send_if_modified(|now| {
+      // What it waits with was begun meanwhile, and stays what the person has said yes to.
+      if now.stands.is_under_way() {
+        return false;
+      }
+      let newest = found.as_ref().map(|found| &*found.version);
       if matches!(&now.stands, Stands::NotInstalled { version, .. } if newest != Some(version)) {
         now.stands = Stands::AtRest;
       }
-      (now.looked, now.offer) = (looked, offer);
+      (now.looked, now.offer) = (looked, found.as_ref().map(Found::offer));
+      true
     });
-    self.save().await;
-    Ok(found)
+    if hears {
+      self.save().await;
+    }
+    Ok(())
   }
 
-  fn source(&self) -> Result<Source, Fault> {
+  fn looked_now(&self) -> Option<u64> {
+    u64::try_from(self.clock.now().timestamp().as_millisecond()).ok()
+  }
+
+  fn updates(&self) -> Result<Updates, Fault> {
     let updates = self.updates.as_ref().ok_or(Fault::NotInstalled)?;
     match self.may_look() {
-      true => Ok(updates.source.clone()),
+      true => Ok(updates.clone()),
       false => Err(Fault::IsOff),
     }
   }
 
-  async fn fetches(&self, found: Arc<Found>) -> Result<VerifiedArtifact, Fault> {
-    let (source, data) = (self.source()?, self.data.clone());
-    // One that nobody wanted any more can still go on.
-    let number = self.downloads.fetch_add(1, Ordering::Relaxed);
-    aside(move || source.fetch(&data, &found, number)).await
+  fn or_is_off(&self, fault: Fault) -> Fault {
+    match locked(&self.couriers).may_go {
+      true => fault,
+      false => Fault::IsOff,
+    }
   }
 
-  pub fn update(self: &Arc<Self>, around: Around, stops_everything: bool) -> Result<(), Refusal> {
-    self.source().map_err(|fault| refused(fault.told(None)))?;
+  async fn courier(&self, of: fn(&Updates, &Path) -> Result<Program, Fault>) -> Result<Courier, Fault> {
+    let (updates, data, couriers) = (self.updates()?, self.data.clone(), self.couriers.clone());
+    aside(move || {
+      let program = of(&updates, &data)?;
+      // Held while it starts, so that whoever switches it off finds it.
+      let mut couriers = locked(&couriers);
+      if !couriers.may_go {
+        return Err(Fault::IsOff);
+      }
+      couriers.out.retain(|courier| !courier.has_ended());
+      let courier = program.starts()?;
+      couriers.out.push(courier.stop());
+      Ok(courier)
+    })
+    .await
+  }
+
+  /// Returns when no request can be sent any more. [`is_switched`](Self::is_switched) has to come after it.
+  pub async fn sends_nothing_more(&self) {
+    let couriers = self.couriers.clone();
+    let ended = spawn_blocking(move || {
+      let mut couriers = locked(&couriers);
+      couriers.may_go = false;
+      couriers.out.drain(..).for_each(|courier| courier.ends());
+    });
+    let _ = ended.await;
+  }
+
+  pub fn update(self: &Arc<Self>, around: Around, version: &str, stops_everything: bool) -> Result<(), Refusal> {
+    self.updates().map_err(|fault| refused(fault.told()))?;
     let mut task = locked(&self.task);
+    let mut newest = None;
     let begins = self.now.send_if_modified(|now| {
-      let begins = !now.stands.is_under_way() && wanted(now).is_some();
+      newest = wanted(now);
+      let begins = !now.stands.is_under_way() && newest.as_deref() == Some(version);
       if begins {
         now.stands = Stands::Downloading;
       }
       begins
     });
+    match newest {
+      None => return Err(refused(told!("update.nothing_newer"))),
+      Some(newest) if newest != version => return Err(refused(told!("update.other_version", newest))),
+      Some(_) => {}
+    }
     if !begins {
-      if !self.now.borrow().stands.is_under_way() {
-        return Err(refused(told!("update.nothing_newer")));
-      }
       self.stops_everything.fetch_or(stops_everything, Ordering::Relaxed);
       return Ok(());
     }
     self.stops_everything.store(stops_everything, Ordering::Relaxed);
-    let updating = self.clone();
-    let version = wanted(&self.now.borrow()).unwrap_or_default();
+    let (updating, version) = (self.clone(), version.to_owned());
     let goes = tokio::spawn(async move {
-      match updating.goes(&around, version).await {
-        Err((version, Why::Failed(why))) => {
-          tracing::warn!(error = %why, "an update is not installed");
-          let why = why.whole();
-          updating.stands(Stands::NotInstalled { version, why });
-        }
-        Err((_, Why::NotWanted)) => _ = updating.stands(Stands::AtRest),
-        Ok(()) => {}
+      if let Err(why) = updating.goes(&around, &version).await {
+        updating.is_not_installed(version, why).await;
       }
     });
     *task = Some(AbortOnDropHandle::new(goes));
     Ok(())
   }
 
-  async fn goes(&self, around: &Around, mut version: String) -> Result<(), (String, Why)> {
-    let failed = |version: &str, fault: Fault| (version.to_owned(), Why::Failed(fault.told(Some(version))));
-    let newest = async |version: &str| match self.looks().await {
-      Ok(found) => found.map(Arc::new).ok_or_else(|| failed(version, Fault::Withdrawn)),
-      Err(fault) => Err(failed(version, fault)),
+  async fn is_not_installed(&self, version: String, why: Why) {
+    let (offer, why) = match why {
+      Why::NotWanted => {
+        self.stands(Stands::AtRest);
+        return;
+      }
+      Why::Failed(why) => (None, why),
+      Why::Withdrawn => (Some(None), told!("update.withdrawn", version = &*version)),
+      Why::IsAnother(found) => {
+        let why = told!("update.newer_came", newer = &*found.version, version = &*version);
+        (Some(Some(found.offer())), why)
+      }
     };
-    let mut found = newest(&version).await?;
-    loop {
-      version = found.version();
-      let given_up = || (found.version(), Why::NotWanted);
-      if !self.stands(Stands::Downloading) {
-        return Err(given_up());
+    tracing::warn!(error = %why, "an update is not installed");
+    let why = why.whole();
+    self.now.send_if_modified(|now| {
+      let was_under_way = now.stands.is_under_way();
+      if was_under_way {
+        now.stands = Stands::NotInstalled { version, why };
+        now.offer = offer.unwrap_or(now.offer.take());
       }
-      let package = self.fetches(found.clone()).await;
-      let package = package.map_err(|fault| failed(&version, fault))?;
-      let again = loop {
-        if !self.waits(around).await {
-          return Err(given_up());
-        }
-        // It can have been withdrawn while it waited.
-        let again = newest(&version).await?;
-        if !again.is_same(&found) || !around.works() {
-          break again;
-        }
-      };
-      if !again.is_same(&found) {
-        found = again;
-        continue;
+      was_under_way
+    });
+    self.save().await;
+  }
+
+  async fn goes(&self, around: &Around, version: &str) -> Result<(), Why> {
+    let courier = self.courier(Program::that_installs).await?;
+    let found = self.still_newest(&courier, |found| found.version == version).await?;
+    let package = {
+      let _turn = self.asks.lock().await;
+      courier.fetches(&found).await.map_err(|fault| self.or_is_off(fault))?
+    };
+    let updates = self.updates()?;
+    let (installer, folder) = (updates.installer.clone(), self.data.join(update::FOLDER));
+    let prepares = spawn_blocking(move || installer.prepares(&folder)).await;
+    prepares
+      .unwrap_or_else(|_| Err(Fault::Ours.told()))
+      .map_err(Why::Failed)?;
+    let (found, shut) = loop {
+      self.waits(around).await?;
+      // It can have been withdrawn while it waited.
+      let found = self
+        .still_newest(&courier, |newest| newest.release == found.release)
+        .await?;
+      // The answer can take a while. From here on nothing is waited for.
+      if !around.windows.is_anybody_there() {
+        return Err(Why::NotWanted);
       }
-      let Some(updates) = self.updates.clone() else {
-        return Err(given_up());
-      };
-      let record = again.record(updates.source.version());
-      *locked(&self.ready) = Some(Ready {
-        updates,
-        package,
-        record,
-      });
-      if !self.stands(Stands::Installing) {
-        locked(&self.ready).take();
-        return Err(given_up());
+      if let Some(shut) = around.rooms.shuts_if_idle() {
+        break (found, shut);
       }
-      break;
+    };
+    let ready = Ready {
+      updates,
+      courier,
+      found,
+      package,
+    };
+    *locked(&self.ready) = Some((ready, shut));
+    if !self.stands(Stands::Installing) {
+      locked(&self.ready).take();
+      return Err(Why::NotWanted);
     }
     // The runner ends with its last window, and takes what is ready.
     loop {
       sleep(WINDOWS_HAVE).await;
       if around.windows.is_anybody_there() {
         locked(&self.ready).take();
-        return Err((version, Why::Failed(told!("update.window_stays"))));
+        return Err(Why::Failed(told!("update.window_stays")));
       }
     }
   }
 
-  /// `false` once nobody is there who would see the window go and come.
-  async fn waits(&self, around: &Around) -> bool {
+  async fn still_newest(&self, courier: &Courier, is_it: impl FnOnce(&Found) -> bool) -> Result<Found, Why> {
+    let _turn = self.asks.lock().await;
+    let found = courier.looks().await.map_err(|fault| self.or_is_off(fault))?;
+    let found = found.ok_or(Why::Withdrawn)?;
+    match is_it(&found) {
+      true => Ok(found),
+      false => Err(Why::IsAnother(found)),
+    }
+  }
+
+  /// Fails once nobody is there who would see the window go and come.
+  async fn waits(&self, around: &Around) -> Result<(), Why> {
     loop {
       if !around.windows.is_anybody_there() {
-        return false;
+        return Err(Why::NotWanted);
       }
       if !around.works() {
-        return true;
+        return Ok(());
       }
       if self.stops_everything.load(Ordering::Relaxed) {
         around.rooms.stop_all().await;
       } else if !self.stands(Stands::WhenDone) {
-        return false;
+        return Err(Why::NotWanted);
       }
       sleep(LOOKS_AGAIN).await;
     }
@@ -342,8 +420,10 @@ impl Updating {
 
   pub async fn is_switched(&self) {
     if self.may_look() {
+      locked(&self.couriers).may_go = true;
       return;
     }
+    self.sends_nothing_more().await;
     self.is_off();
     self.save().await;
   }
@@ -372,7 +452,9 @@ impl Updating {
 
   pub fn take_ready(&self) -> Option<Ready> {
     locked(&self.task).take();
-    locked(&self.ready).take()
+    let (ready, shut) = locked(&self.ready).take()?;
+    *locked(&self.shut) = Some(shut);
+    Some(ready)
   }
 
   async fn save(&self) -> bool {
@@ -400,13 +482,6 @@ fn wanted(now: &Update) -> Option<String> {
     (None, Stands::NotInstalled { version, .. }) => Some(version.clone()),
     (None, _) => None,
   }
-}
-
-/// A thread of the runtime would keep the runner from ending for as long as a server takes.
-async fn aside<T: Send + 'static>(work: impl FnOnce() -> Result<T, Fault> + Send + 'static) -> Result<T, Fault> {
-  let (tell, told) = oneshot::channel();
-  thread::spawn(move || drop(tell.send(work())));
-  told.await.unwrap_or(Err(Fault::Ours))
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

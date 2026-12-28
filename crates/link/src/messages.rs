@@ -420,8 +420,10 @@ pub enum Ask {
   /// Answered once the place where updates come from has said which version is the newest. What it says comes to all windows, as
   /// [`News::Update`].
   LookForUpdate,
-  /// Answered at once. It is installed as soon as nothing works any more, and asked again it can still stop everything.
+  /// Answered at once. It is installed as soon as nothing works any more, and asked again it can still stop everything. Refused for
+  /// any `version` but the one that is offered, and none but this one is installed.
   Update {
+    version: String,
     stops_everything: bool,
   },
   /// Without effect once the windows were told to close.

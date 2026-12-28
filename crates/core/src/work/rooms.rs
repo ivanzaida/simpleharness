@@ -18,6 +18,7 @@ use tokio::sync::{OnceCell, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard, watc
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
+use super::gate::{Gate, Pass, Shut};
 use super::refusal::refused;
 use super::room::{Parts, Room};
 use super::standstill::Standstill;
@@ -49,6 +50,7 @@ fn running(tasks: &[Task]) -> u32 {
 pub struct Rooms {
   parts: Arc<Parts>,
   still: Arc<Standstill>,
+  gate: Gate,
   all: Mutex<HashMap<ChatId, Arc<Place>>>,
   commands: watch::Sender<Commands>,
 }
@@ -109,6 +111,7 @@ pub struct AtDoor {
   /// For the worktree, if neither the chat nor what waits in it has a name for that.
   pub called: String,
   _begins: OwnedRwLockReadGuard<()>,
+  _pass: Option<Pass>,
 }
 
 impl Drop for AtDoor {
@@ -130,6 +133,7 @@ impl Rooms {
     Self {
       parts,
       still,
+      gate: Gate::default(),
       all: Mutex::default(),
       commands: watch::Sender::default(),
     }
@@ -148,7 +152,7 @@ impl Rooms {
     work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
   ) -> Result<(), Refusal> {
     let can = async |_: &Place| Ok(());
-    self.enter_at(&self.at_door(chat).await, false, can, work).await
+    self.enter_at(&self.at_door(chat, None).await, false, can, work).await
   }
 
   /// For what lets an agent work. It is refused where nobody would see what the agent does.
@@ -160,16 +164,41 @@ impl Rooms {
     self.begin_at(self.door_to_begin(chat).await?, work).await
   }
 
+  /// For what goes on by itself: while an update is about to be installed it waits, for that may still fail.
+  pub async fn begin_once_open(
+    self: &Arc<Self>,
+    chat: ChatId,
+    work: impl AsyncFnOnce(&Room, &CancellationToken) -> Result<(), Refusal>,
+  ) -> Result<(), Refusal> {
+    let pass = self.gate.enters_once_open().await;
+    self.begin_at(self.door_with(chat, pass).await?, work).await
+  }
+
   /// Before anything else is waited for: whoever stops everything after this knows of it, and stops what comes of it.
   pub async fn door_to_begin(self: &Arc<Self>, chat: ChatId) -> Result<AtDoor, Refusal> {
-    let door = self.at_door(chat).await;
+    let pass = self.gate.enters().ok_or_else(|| refused(told!("update.installs")))?;
+    self.door_with(chat, pass).await
+  }
+
+  async fn door_with(self: &Arc<Self>, chat: ChatId, pass: Pass) -> Result<AtDoor, Refusal> {
+    let door = self.at_door(chat, Some(pass)).await;
     match self.still.lasts() {
       true => Err(stopped()),
       false => Ok(door),
     }
   }
 
-  async fn at_door(self: &Arc<Self>, chat: ChatId) -> AtDoor {
+  pub fn gate(&self) -> &Gate {
+    &self.gate
+  }
+
+  /// `None` while something works, or is about to. Until it is dropped, nothing begins.
+  pub fn shuts_if_idle(&self) -> Option<Shut> {
+    let is_idle = || self.parts.chats.working().is_empty() && !self.works();
+    self.gate.shuts_if(is_idle)
+  }
+
+  async fn at_door(self: &Arc<Self>, chat: ChatId, pass: Option<Pass>) -> AtDoor {
     let place = self.place(chat);
     let given_up = place.given_up().clone();
     AtDoor {
@@ -179,6 +208,7 @@ impl Rooms {
       rooms: self.clone(),
       chat,
       place,
+      _pass: pass,
     }
   }
 
@@ -215,7 +245,10 @@ impl Rooms {
     };
     let inside = place.inside();
     let room = inside.room.get_or_try_init(make).await?;
-    let going_on = || go_on(room.chat().clone(), Arc::downgrade(place), self.still.clone());
+    let going_on = || {
+      let (chat, place) = (room.chat().clone(), Arc::downgrade(place));
+      go_on(chat, place, self.still.clone(), self.gate.clone())
+    };
     let going_on = || AbortOnDropHandle::new(tokio::spawn(going_on()));
     inside.going_on.get_or_init(going_on);
     work(room, given_up).await
@@ -395,7 +428,7 @@ impl Rooms {
       let rooms = self.clone();
       tokio::spawn(async move {
         // Its room has it go on.
-        if let Err(why) = rooms.begin(chat, async |_, _| Ok(())).await {
+        if let Err(why) = rooms.begin_once_open(chat, async |_, _| Ok(())).await {
           there.cannot_wake(&by, &why);
         }
       });
@@ -530,10 +563,10 @@ fn locked<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Whoever stops the chat stops this like all others who begin something in it.
-async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>) {
-  while chat.follows().await
-    && let Some(place) = place.upgrade()
-  {
+async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>, gate: Gate) {
+  while chat.follows().await {
+    let pass = gate.enters_once_open().await;
+    let Some(place) = place.upgrade() else { break };
     let given_up = place.given_up().clone();
     let begins = place.door.read().await;
     if still.while_it_lasts(|| chat.stands_still()) {
@@ -543,7 +576,7 @@ async fn go_on(chat: Arc<Chat>, place: Weak<Place>, still: Arc<Standstill>) {
       // Why one cannot go is told with it.
       let _ = room.go_on(&given_up).await;
       // The check can take an hour, and nobody else is to wait at the door for so long.
-      drop(begins);
+      drop((begins, pass));
       room.checks_goal(&given_up).await;
     }
   }

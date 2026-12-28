@@ -1,13 +1,13 @@
 use std::env;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command, ExitCode, Stdio};
-use std::sync::{Arc, mpsc};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,17 +27,15 @@ use windows::Win32::System::Threading::{
 use windows::core::{PWSTR, w};
 
 use super::Installer;
-use super::record::{LOG, Record};
+use super::record::Ended;
 use crate::process::let_children_outlive_this_program;
 
-pub const AFTER_UPDATE: &str = "--after-update";
+#[path = "windows/previous.rs"]
+mod previous;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// It stands in `installer/simpleharness.wxs` and never changes.
-const OF_ALL_VERSIONS: &str = "{3A8420CB-17A3-41CE-B0F2-24213AAB8A2E}";
 const WINDOW: &str = "simpleharness.exe";
-const WAITS: &str = "simpleharness-after-update.exe";
-const PREVIOUS: &str = "previous";
+const COURIER: &str = "simpleharness-courier.exe";
 const PATIENCE: Duration = Duration::from_secs(30);
 const PAUSE: Duration = Duration::from_millis(100);
 /// It is done, and Windows wants to be restarted or restarts itself.
@@ -50,142 +48,87 @@ pub fn installer() -> Option<Arc<dyn Installer>> {
   (folder == installed).then(|| Arc::new(Msi { folder }) as Arc<dyn Installer>)
 }
 
-pub fn sweep(folder: &Path) {
-  let _ = fs::remove_file(folder.join(WAITS));
-}
-
 struct Msi {
   folder: PathBuf,
 }
 
 impl Installer for Msi {
-  fn installs(&self, package: &VerifiedArtifact, folder: &Path) -> Result<(), Told> {
+  fn program(&self) -> io::Result<PathBuf> {
+    env::current_exe()
+  }
+
+  fn program_beside(&self, folder: &Path) -> io::Result<PathBuf> {
+    let program = folder.join(COURIER);
+    fs::copy(env::current_exe()?, &program)?;
+    Ok(program)
+  }
+
+  fn prepares(&self, folder: &Path) -> Result<(), Told> {
     // The SDK finds the installer of Windows by this variable.
     if !is_folder_of_windows(env::var_os("SystemRoot")) {
       return Err(told!("update.other_windows"));
     }
-    if let Err(error) = keep_previous(folder) {
-      tracing::warn!(%error, "the package of the version that is there now is not kept");
-    }
-    self.until_all_have_ended()?;
-    let failed = |error: io::Error| told!("update.not_started", why = &error);
-    let_children_outlive_this_program().map_err(failed)?;
-    // Before the installer, for without it nobody would open the window after one that fails.
-    let mut waits = Waits::start(folder, &self.window()).map_err(failed)?;
-    let installer = WindowsMsiAdapter {
-      ui: MsiUi::Passive,
-      log_path: folder.join(LOG),
-    };
-    let started = installer.install(package);
-    started.map_err(|error| told!("update.not_started", why = error.to_string()))?;
-    let ours = std::process::id();
-    let running = processes().map_err(failed)?;
-    let number = running
-      .iter()
-      .find(|process| process.parent == ours && process.name.eq_ignore_ascii_case("msiexec.exe"))
-      .map(|process| process.number);
-    // While this is open, Windows gives the number to nobody else.
-    let _open = number.and_then(|number| open(number).ok());
-    waits.for_program(number.unwrap_or(0));
-    Ok(())
+    previous::keeps(folder).map_err(|error| told!("update.no_way_back", why = &error))
   }
 
-  fn opens_window(&self) -> io::Result<()> {
-    let_children_outlive_this_program()?;
-    open_window(&self.window())
-  }
-}
-
-impl Msi {
-  fn window(&self) -> PathBuf {
-    self.folder.join(WINDOW)
-  }
-
-  fn until_all_have_ended(&self) -> Result<(), Told> {
+  fn lets_go(&self) -> Result<(), Told> {
     let begun = Instant::now();
     loop {
       let there = programs_in(&self.folder);
       if there.is_empty() {
-        return Ok(());
+        break;
       }
       if begun.elapsed() > PATIENCE {
         return Err(told!("update.still_runs", programs = there.join(", ")));
       }
       thread::sleep(PAUSE);
     }
+    let_children_outlive_this_program().map_err(|error| told!("update.not_started", why = &error))
+  }
+
+  fn window(&self) -> PathBuf {
+    self.folder.join(WINDOW)
+  }
+
+  fn opens_window(&self) -> io::Result<()> {
+    let_children_outlive_this_program()?;
+    opens(&self.window())
   }
 }
 
-struct Waits {
-  input: ChildStdin,
-  says: mpsc::Receiver<()>,
+pub fn shows_no_window(command: &mut Command) {
+  command.creation_flags(CREATE_NO_WINDOW);
 }
 
-impl Waits {
-  /// It is a copy, for the installer replaces the program that it is a copy of.
-  fn start(folder: &Path, window: &Path) -> io::Result<Self> {
-    let program = folder.join(WAITS);
-    fs::copy(env::current_exe()?, &program)?;
-    let mut child = Command::new(program)
-      .arg(AFTER_UPDATE)
-      .args([folder, window])
-      .current_dir(folder)
-      .stdin(Stdio::piped())
-      .stdout(Stdio::piped())
-      .stderr(Stdio::null())
-      .creation_flags(CREATE_NO_WINDOW)
-      .spawn()?;
-    let (input, output) = (child.stdin.take(), child.stdout.take());
-    let (Some(input), Some(output)) = (input, output) else {
-      return Err(io::ErrorKind::BrokenPipe.into());
-    };
-    let (tell, says) = mpsc::channel();
-    thread::spawn(move || {
-      for _ in BufReader::new(output).lines().map_while(Result::ok) {
-        let _ = tell.send(());
-      }
-    });
-    let waits = Self { input, says };
-    waits.hears()?;
-    Ok(waits)
-  }
+pub struct Running(OwnedHandle);
 
-  fn hears(&self) -> io::Result<()> {
-    let heard = self.says.recv_timeout(PATIENCE);
-    heard.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "nobody waits for its end"))
-  }
-
-  fn for_program(&mut self, number: u32) {
-    let told = writeln!(self.input, "{number}").and_then(|()| self.hears());
-    if let Err(error) = told {
-      tracing::error!(%error, "the window may not open again if the installer fails");
-    }
-  }
+pub fn running(number: u32) -> io::Result<Running> {
+  open(number).map(Running)
 }
 
-/// `given` is the folder of the updates and the window to open if nothing was installed. If all is well, the installer opens it.
-pub fn after_update(mut given: impl Iterator<Item = OsString>) -> ExitCode {
-  let (Some(folder), Some(window)) = (given.next(), given.next()) else {
-    return ExitCode::from(2);
+/// The installer changes nothing while one of our programs runs, so `runner` has to have ended first.
+pub fn installs(package: &VerifiedArtifact, runner: Running, log: &Path) -> Ended {
+  if ends(&runner.0, PATIENCE).is_none() {
+    return Ended::NotBegun(told!("update.still_runs", programs = "simpleharness-runner.exe"));
+  }
+  let installer = WindowsMsiAdapter {
+    ui: MsiUi::Passive,
+    log_path: log.to_owned(),
   };
-  println!("ready");
-  let mut number = String::new();
-  let _ = io::stdin().read_line(&mut number);
-  let installer = number.trim().parse().ok().and_then(|number| open(number).ok());
-  println!("waits");
-  let code = installer.and_then(|installer| ends(&installer)).unwrap_or(UNKNOWN);
-  if DONE.contains(&code) {
-    return ExitCode::SUCCESS;
+  if let Err(error) = installer.install(package) {
+    return Ended::NotBegun(told!("update.not_started", why = error.to_string()));
   }
-  // If it cannot be written, the window still says that nothing was installed.
-  let _ = Record::ended_with(Path::new(&folder), code);
-  match open_window(Path::new(&window)) {
-    Ok(()) => ExitCode::SUCCESS,
-    Err(_) => ExitCode::FAILURE,
+  let ours = std::process::id();
+  let is_it = |process: &Process| process.parent == ours && process.name.eq_ignore_ascii_case("msiexec.exe");
+  let number = processes().unwrap_or_default().into_iter().find(is_it);
+  let installer = number.and_then(|process| open(process.number).ok());
+  match installer.and_then(|installer| ends(&installer, Duration::MAX)) {
+    Some(code) if DONE.contains(&code) => Ended::Well,
+    code => Ended::With(code.unwrap_or(UNKNOWN)),
   }
 }
 
-fn open_window(window: &Path) -> io::Result<()> {
+pub fn opens(window: &Path) -> io::Result<()> {
   let mut command = Command::new(window);
   if let Some(folder) = window.parent() {
     command.current_dir(folder);
@@ -204,12 +147,14 @@ fn open(process: u32) -> io::Result<OwnedHandle> {
   }
 }
 
-fn ends(process: &OwnedHandle) -> Option<u32> {
+/// With which code, or `None` if it runs for longer.
+fn ends(process: &OwnedHandle, patience: Duration) -> Option<u32> {
+  let patience = u32::try_from(patience.as_millis()).unwrap_or(INFINITE);
   let process = HANDLE(process.as_raw_handle());
   let mut code = 0;
   // SAFETY: the handle is open for as long as `process` is there.
   unsafe {
-    let has_ended = WaitForSingleObject(process, INFINITE) == WAIT_OBJECT_0;
+    let has_ended = WaitForSingleObject(process, patience) == WAIT_OBJECT_0;
     (has_ended && GetExitCodeProcess(process, &mut code).is_ok()).then_some(code)
   }
 }
@@ -297,47 +242,6 @@ fn is_folder_of_windows(said: Option<OsString>) -> bool {
   units != 0 && said.is_some_and(is_same)
 }
 
-#[link(name = "msi", kind = "raw-dylib")]
-unsafe extern "system" {
-  fn MsiEnumRelatedProductsW(upgrade_code: *const u16, reserved: u32, index: u32, product: *mut u16) -> u32;
-  fn MsiGetProductInfoW(product: *const u16, what: *const u16, value: *mut u16, units: *mut u32) -> u32;
-}
-
-/// Windows has the package of what is installed under a name of its own, and removes it with the version.
-fn keep_previous(folder: &Path) -> io::Result<()> {
-  let not_there = || io::Error::from(io::ErrorKind::NotFound);
-  let product = installed_product(OF_ALL_VERSIONS).ok_or_else(not_there)?;
-  let package = product_info(&product, "LocalPackage").ok_or_else(not_there)?;
-  let folder = folder.join(PREVIOUS);
-  fs::create_dir_all(&folder)?;
-  let name = format!("simpleharness-{}-x64.msi", env!("CARGO_PKG_VERSION"));
-  let new = folder.join("new.msi");
-  fs::copy(package, &new)?;
-  for old in fs::read_dir(&folder)?.flatten() {
-    if old.path() != new {
-      fs::remove_file(old.path())?;
-    }
-  }
-  fs::rename(new, folder.join(name))
-}
-
-fn installed_product(upgrade_code: &str) -> Option<Vec<u16>> {
-  let code = wide(upgrade_code);
-  let mut product = vec![0_u16; 39];
-  // SAFETY: the code ends with a zero, and a product code has 38 letters and a zero.
-  let found = unsafe { MsiEnumRelatedProductsW(code.as_ptr(), 0, 0, product.as_mut_ptr()) };
-  (found == 0).then_some(product)
-}
-
-fn product_info(product: &[u16], what: &str) -> Option<OsString> {
-  let what = wide(what);
-  let mut value = vec![0_u16; 32_768];
-  let mut units = value.len() as u32;
-  // SAFETY: both texts end with a zero, and Windows writes no more than this many units.
-  let read = unsafe { MsiGetProductInfoW(product.as_ptr(), what.as_ptr(), value.as_mut_ptr(), &mut units) };
-  (read == 0).then(|| until_zero(&value))
-}
-
 fn until_zero(units: &[u16]) -> OsString {
   let end = units.iter().position(|unit| *unit == 0).unwrap_or(units.len());
   OsString::from_wide(&units[..end])
@@ -402,12 +306,7 @@ mod tests {
       .spawn()
       .unwrap();
     let installer = open(child.id()).unwrap();
-    assert_eq!(ends(&installer), Some(1603));
+    assert_eq!(ends(&installer, PATIENCE), Some(1603));
     child.wait().unwrap();
-  }
-
-  #[test]
-  fn update_finds_no_package_of_a_product_that_is_not_there() {
-    assert_eq!(installed_product("{00000000-0000-0000-0000-000000000001}"), None);
   }
 }

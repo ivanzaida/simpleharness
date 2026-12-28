@@ -56,7 +56,14 @@ fn busy() -> Stage {
 
 fn updates(stage: &Stage) -> Vec<bool> {
   stage.asked(|ask| match ask {
-    Ask::Update { stops_everything } => Some(*stops_everything),
+    Ask::Update {
+      version,
+      stops_everything,
+    } => {
+      let offered = stage.world(|world| world.update.offer.as_ref().map(|offer| offer.version.clone()));
+      assert_eq!(Some(version), offered.as_ref());
+      Some(*stops_everything)
+    }
     _ => None,
   })
 }
@@ -224,6 +231,48 @@ fn updates_that_fail_say_why_and_can_be_tried_again() {
     screen.text("sidebar-update").contains("Downloading")
   });
   assert_eq!(updates(&stage), [false, false]);
+}
+
+#[test]
+fn updates_that_give_way_to_a_newer_version_ask_about_that_one() {
+  let stage = idle();
+  let mut screen = Screen::on(&stage);
+  clicks(&mut screen, "sidebar-update");
+  update(&stage, |update| {
+    let why = [("newer", "1.2.0".into()), ("version", "1.1.0".into())];
+    update.stands = Stands::NotInstalled {
+      version: "1.1.0".to_owned(),
+      why: Told::new("update.newer_came", why),
+    };
+    update.offer = Some(Offer {
+      version: "1.2.0".to_owned(),
+      notes: "Chats have a memory.".to_owned(),
+    });
+  });
+  screen.awaits("Version 1.2.0 came out meanwhile, so 1.1.0 was not installed.");
+  assert!(screen.shows("Chats have a memory."));
+  screen.picture("update-gave-way");
+  clicks(&mut screen, "update-begin");
+  screen.until("it is asked for", |_| updates(&stage) == [false]);
+}
+
+#[test]
+fn updates_question_about_the_chats_holds_for_no_other_version() {
+  let stage = busy();
+  let mut screen = Screen::on(&stage);
+  clicks(&mut screen, "sidebar-update");
+  clicks(&mut screen, "update-begin");
+  assert!(is_open(&screen, &Dialog::UpdateWaits));
+  update(&stage, |update| {
+    update.offer = Some(Offer {
+      version: "1.2.0".to_owned(),
+      notes: String::new(),
+    });
+  });
+  screen.until("nobody has read what is new in that one", |screen| {
+    !is_open(screen, &Dialog::UpdateWaits)
+  });
+  assert!(updates(&stage).is_empty());
 }
 
 #[test]

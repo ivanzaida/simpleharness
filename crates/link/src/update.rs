@@ -4,7 +4,6 @@ use crate::told::Told;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Update {
-  /// Of the runner, and so of the window that it talks to.
   pub version: String,
   /// Only the installer can put another version in the place of this one.
   pub is_installed: bool,
