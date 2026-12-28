@@ -477,13 +477,14 @@ What the screens share:
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. No step opens by itself: one that failed says so in orange
   and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
-  - Three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
+  - The steps between two texts of an agent are one folded line from the first one on, so that nothing jumps when more come. A single
+    step says what it was, two or more what was done, with the lines changed and the time:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
     one line there, "3 times".
   - Never put together are a question, a plan, a helper, a workflow and a background task: each stands alone and divides the
-    steps around it. So does the step at work, below the line of those before it.
+    steps around it.
 - A background task that has woken its agent has a quiet line where a message would stand: its command, "has ended" with the tests, or
   with the exit code if that was not 0, and the time; or the line that it has printed. A click opens its output. The agent goes on below
   it under its name.
@@ -628,12 +629,17 @@ What the screens share:
     tells. The button then offers the next account or agent that is free: "Try again with Work". If there is none, or the limit is
     over, it says "Try again".
   - A turn that you stopped has a grey line with "Try again" instead.
-- An agent that works while nothing else says so has a line "Thinking": from the moment your message is sent, and again between its
-  steps. It does not stand beside a running step, a reply that is being written, a question, a plan, an approval or "No answer yet".
-  After three seconds it says for how long.
-  - If the agent tells its thoughts, all of them stand below in grey and grow downwards, without a scroll of their own. A press
+- **Nothing jumps while an agent works.** One line says what it does now, from the message you send to the end of the turn: "Thinking",
+  "Running cargo test", "Reading a.rs", "Writing". It is the last in the chat, right above the plan, which is always lowest. It never goes
+  or moves, only its words change, after three seconds with the time.
+  - Several steps at once are this one line as well, "Running cargo test, 2 more". A click shows them all, and what one of them prints.
+  - What takes less than half a second is not told in it, and only counts in the line of those that are done.
+  - At the end of the turn what stands under a reply takes its place, as high as it was. A question, an approval, "No answer yet" and the
+    reason why a turn has ended take its place as well.
+  - Only what an agent writes, and what needs you, moves the text up. What you have opened stays open.
+  - If the agent tells its thoughts, all of them stand above it in grey and grow downwards, without a scroll of their own. A press
     folds them for the rest of the turn.
-  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it,
+  - Then a line in their place says "Thought" with the time, and they fold into it gently and by themselves, but for one that you opened. A press opens all of it,
     which looks as it did while it came. After Stop it says "stopped" too. Without words nothing stays behind.
   - What Claude Code writes to you between two steps is no thought, though it comes as one: it stands in the chat as text. Claude Code
     marks it with `"thinking_display":"updates"`.
