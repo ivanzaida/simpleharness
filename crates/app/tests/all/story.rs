@@ -14,6 +14,7 @@ use simpleharness::story::{
 use simpleharness_link::approval::{Approval, Decision, Need, Offer};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::question::{Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
@@ -3676,4 +3677,52 @@ fn story_a_server_tool_allowed_for_the_chat_keeps_its_name_on_later_calls() {
     panic!()
   };
   assert_eq!(read(calls), ["Used `My Notes add.note` (1 s)"; 3]);
+}
+
+#[test]
+fn story_goes_on_after_a_check_of_the_goal_without_another_byline() {
+  let checked = |by, holds, said: &str| {
+    What::Checked(Checked {
+      condition: "All tests pass".into(),
+      by,
+      holds,
+      said: said.into(),
+      took: 14_000,
+    })
+  };
+  let mut chat = begun();
+  chat.text("I begin.");
+  chat.ends(Ended::Done);
+  let command = By::Command {
+    command: "cargo test".into(),
+    code: 101,
+  };
+  let printed = "test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out";
+  chat.add(checked(command, false, printed));
+  chat.begins(&codex());
+  chat.text("I go on.");
+  chat.ends(Ended::Done);
+  let model = |tokens| By::Model {
+    name: "Haiku 5.5".into(),
+    tokens,
+  };
+  chat.add(checked(model(3_100), false, "Two tests fail."));
+  chat.begins(&claude());
+  chat.text("I take over.");
+  chat.ends(Ended::Done);
+  chat.add(checked(model(0), true, "All pass."));
+  let shown = told(&chat);
+  let told = read(&shown.lines);
+  let bylines: Vec<_> = told.iter().filter(|line| line.starts_with('@')).collect();
+  assert_eq!(bylines, ["@Codex", "@Claude Code"], "{told:?}");
+  let checks: Vec<_> = told.iter().filter(|line| line.contains("Checked the goal")).collect();
+  assert_eq!(
+    checks,
+    [
+      "failed: Checked the goal `cargo test` (3 failed, 14 s)",
+      "failed: Checked the goal (it does not hold yet, as Haiku 5.5 judges with 3,100 tokens, which can be wrong, 14 s)",
+      "Checked the goal (it holds, as Haiku 5.5 judges, which can be wrong, 14 s)",
+    ]
+  );
+  assert!(matches!(&step_of(last(&shown)).opens, Opens::Reason(why) if &**why == "All pass."));
 }

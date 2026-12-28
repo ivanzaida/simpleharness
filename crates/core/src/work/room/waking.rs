@@ -56,7 +56,7 @@ use std::sync::Arc;
 impl Room {
   /// Before anything is locked, for the person can say something in the meantime, and then that goes first.
   pub(super) async fn gathers(&self, given_up: &CancellationToken) {
-    if self.chat.next_to_send().is_none() {
+    if self.chat.next_to_send().is_none() && self.chat.next_to_wake().is_some() {
       #[cfg(feature = "testing")]
       if let Some(gathering) = self.gathering.get().filter(|gathering| gathering.is_armed()) {
         let _ = given_up.run_until_cancelled(gathering.holds()).await;

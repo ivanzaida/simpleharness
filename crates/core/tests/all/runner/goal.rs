@@ -8,6 +8,7 @@ use simpleharness_link::chat::{ChatId, Message, Now};
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{Check, Goal, LONGEST, OfGoal, State, Why};
 use simpleharness_link::messages::Ask;
+use simpleharness_link::serve::Service;
 use simpleharness_link::turn::Ended;
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -70,9 +71,19 @@ fn runner_leads_a_goal_on_though_no_window_is_there() {
     assert_eq!(screen.open[&chat].ends(), [Ended::Done, Ended::Done]);
     assert_eq!(model.asked().len(), 4);
 
-    screen.done(Ask::Goal { chat, does: OfGoal::End }).await;
+    screen
+      .done(Ask::Goal {
+        chat,
+        does: OfGoal::End,
+      })
+      .await;
     screen.until(|screen| goal(screen, chat).is_none()).await;
-    let gone = screen.refused(Ask::Goal { chat, does: OfGoal::Pause }).await;
+    let gone = screen
+      .refused(Ask::Goal {
+        chat,
+        does: OfGoal::Pause,
+      })
+      .await;
     is_a_sentence(&gone);
   });
 }
@@ -159,9 +170,8 @@ fn goal_of_a_project_that_is_gone_says_why_it_cannot_go_on() {
     screen.done(sets_goal(chat, &account, "/goal All tests pass")).await;
     std::fs::remove_dir_all(project(&near.folder)).unwrap();
     go.cancel();
-    let has_stopped = |screen: &Screen| {
-      goal(screen, chat).is_some_and(|goal| matches!(goal.state, State::StandsStill(Why::Failed(_))))
-    };
+    let has_stopped =
+      |screen: &Screen| goal(screen, chat).is_some_and(|goal| matches!(goal.state, State::StandsStill(Why::Failed(_))));
     screen.until(has_stopped).await;
   });
 }

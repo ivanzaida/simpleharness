@@ -21,6 +21,7 @@ mod focus;
 mod forks;
 mod frame;
 mod general;
+mod goal;
 mod going_back;
 mod helpers;
 mod i18n;

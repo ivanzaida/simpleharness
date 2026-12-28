@@ -58,7 +58,11 @@ impl<'a> Told<'a> {
     };
     let (by_app, rest) = match rest.split_once(FROM_APP) {
       Some((ahead, app)) => {
-        let (app, behind) = app.split_once(APP_ENDS).unwrap_or((app, ""));
+        let (app, behind) = app.split_once(APP_ENDS).unwrap_or_else(|| {
+          // Of a check it says nothing at the end.
+          let new = NEW.iter().filter_map(|new| app.find(new)).min();
+          app.split_at(new.unwrap_or(app.len()))
+        });
         let rest = if ahead.is_empty() { behind } else { ahead };
         (Some(app.trim_end()), rest)
       }
@@ -104,7 +108,12 @@ pub fn keep(prompt: &str) -> Option<&str> {
 }
 
 pub fn in_short(by_app: &str) -> String {
-  let begins = ["Background task ", "Helper ", "The goal of the user ", "Checked with the command "];
+  let begins = [
+    "Background task ",
+    "Helper ",
+    "The goal of the user ",
+    "Checked with the command ",
+  ];
   let is_news = |line: &&str| begins.iter().any(|begins| line.starts_with(begins)) || line.contains(JUDGED);
   let lines = by_app.lines().filter(is_news);
   lines.map(|line| format!("> {line}\n")).collect()
@@ -209,6 +218,22 @@ mod tests {
       let short = "> Background task 1, `cargo test`, has ended with exit code 1 after 3.0 s.\n";
       assert_eq!(in_short(told.by_app.unwrap()), short);
     }
+  }
+
+  #[test]
+  fn practice_tells_a_check_of_the_goal_from_the_words_of_the_person() {
+    let check = "[This comes from the app that you are in, and not from the user.]\n\nThe goal of the user is not reached \
+                 yet:\n\nAll tests pass\n\nChecked with the command `cargo test`: exit code 1 after 3.0 s.";
+    let short =
+      "> The goal of the user is not reached yet:\n> Checked with the command `cargo test`: exit code 1 after 3.0 s.\n";
+    let alone = Told::of(check);
+    assert_eq!((alone.message, in_short(alone.by_app.unwrap()).as_str()), (None, short));
+    let with = format!("{check}\n\nThis is the user's new message to you:\n\nedit, please");
+    let with = Told::of(&with);
+    assert_eq!(
+      (with.message, in_short(with.by_app.unwrap()).as_str()),
+      (Some("edit, please"), short)
+    );
   }
 
   #[test]

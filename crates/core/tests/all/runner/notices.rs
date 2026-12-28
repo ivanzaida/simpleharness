@@ -15,8 +15,8 @@ use simpleharness_link::settings::{Change, Notify};
 use simpleharness_link::turn::Ended;
 use tokio::runtime::Runtime;
 
-use super::means;
 use super::goal::{judged, sets_goal};
+use super::means;
 use super::near::{Near, near_in, until};
 use super::screen::{Screen, say, soon, with as by};
 use crate::support::model::Say;
@@ -355,9 +355,9 @@ fn notice_of_a_goal_comes_when_it_is_reached_or_stands_still_and_not_after_each_
     one.done(Ask::LooksAt(None)).await;
 
     one.say(chat, &account, "Look again.").await;
-    let reached = "test-model judges that the goal is reached";
-    let [_, _, words] = windows.shows(chat, reached).await;
-    assert_eq!(words, "All tests pass");
+    let is_reached = |[what, ..]: &[String; 3]| what.ends_with(" judges that the goal is reached");
+    until(|| windows.of(chat).as_ref().is_some_and(is_reached)).await;
+    assert_eq!(windows.of(chat).unwrap()[2], "All tests pass");
     assert_eq!(windows.count(), 2);
   });
 }

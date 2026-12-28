@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::time::SystemTime;
 
+use simpleharness_core::agent::AgentError;
 use simpleharness_link::chat::Message;
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::{By, Check, Checked, Goal, OfGoal, State, Why};
@@ -36,8 +37,8 @@ fn picked(command: Command, text: &str) -> Message {
 }
 
 async fn sends(room: &Room, message: Message, account: &str) {
-  let sent = room.say(message, &with(account), None, &CancellationToken::new());
-  in_time(sent).await.unwrap();
+  let (with, given_up) = (with(account), CancellationToken::new());
+  in_time(room.say(message, &with, None, &given_up)).await.unwrap();
 }
 
 async fn sets_goal(room: &Room) {
@@ -87,7 +88,9 @@ fn works(office: &Office, account: &str, round: usize) {
 }
 
 fn idles(office: &Office, account: &str) {
-  office.cast.plays_for(account, "All tests pass", says("a", "Nothing new."));
+  office
+    .cast
+    .plays_for(account, "All tests pass", says("a", "Nothing new."));
 }
 
 fn is_there(file: &str) -> String {
@@ -180,10 +183,7 @@ async fn goal_is_judged_by_a_model_that_sees_the_chat_and_can_do_nothing() {
   assert_eq!(said, [STOOD, "All pass."]);
   is(&room, State::Reached).await;
   let given = office.cast.given();
-  let judged: Vec<_> = given
-    .iter()
-    .filter(|given| given.prompt.contains(ASKS_JUDGE))
-    .collect();
+  let judged: Vec<_> = given.iter().filter(|given| given.prompt.contains(ASKS_JUDGE)).collect();
   assert_eq!((given.len(), judged.len()), (4, 2));
   assert!(
     judged[0].prompt.contains("I begin with the import."),
@@ -339,6 +339,7 @@ async fn goal_pauses_with_stop_and_counts_only_the_time_that_it_was_at_work() {
   let _follows = follows(&room);
   let _go = waits(&office);
   sets_goal(&room).await;
+  until(|| office.cast.given().len() == 1).await;
   office.clock.passes(18);
   in_time(room.stop()).await;
   is(&room, State::Paused).await;
@@ -364,12 +365,19 @@ async fn goal_stops_at_the_limit_of_its_account() {
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Autopilot).await;
   let _follows = follows(&room);
-  let go = waits(&office);
-  sets_goal(&room).await;
-  judges(&office, false, STOOD);
+  office.cast.plays(CLAUDE, says("a", "I begin."));
   let until = SystemTime::now() + Duration::from_secs(3600);
-  office.reaches_limit(CLAUDE, None, until).await;
-  drop(go);
+  let meets_its_limit: Scene = Box::new(move |_| {
+    Box::pin(async move {
+      Err(AgentError::AtLimit {
+        agent: "Claude Code".into(),
+        model: None,
+        until: Some(until),
+      })
+    })
+  });
+  office.cast.plays(CLAUDE, meets_its_limit);
+  sets_goal(&room).await;
   super::until(|| matches!(goal(&room).state, State::StandsStill(_))).await;
   let State::StandsStill(Why::AtLimit { account, until }) = goal(&room).state else {
     panic!("{:?}", goal(&room))

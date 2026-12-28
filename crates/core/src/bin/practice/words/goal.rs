@@ -82,9 +82,21 @@ mod tests {
     for (chat, holds, why) in [
       ("Hello.", false, "No command in the chat shows it."),
       ("2 of 3 steps are done\n\nMore.", false, "2 of 3 steps are done."),
-      ("2 of 3 steps are done\n3 of 3 steps are done", true, "3 of 3 steps are done."),
-      ("test result: ok. 3 passed\ntest result: FAILED. 2", false, "One of three tests fails."),
-      ("test result: FAILED. 2\ntest result: ok. 3 passed", true, "All tests pass."),
+      (
+        "2 of 3 steps are done\n3 of 3 steps are done",
+        true,
+        "3 of 3 steps are done.",
+      ),
+      (
+        "test result: ok. 3 passed\ntest result: FAILED. 2",
+        false,
+        "One of three tests fails.",
+      ),
+      (
+        "test result: FAILED. 2\ntest result: ok. 3 passed",
+        true,
+        "All tests pass.",
+      ),
     ] {
       assert_eq!(verdict(chat), (json!(holds), why.to_owned()), "{chat}");
     }

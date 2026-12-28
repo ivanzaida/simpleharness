@@ -274,7 +274,7 @@ impl Room {
         Some(Command::Compact) => self.compact(&message, &begun, with).await?,
         command => {
           let by = self.answerer(with).await?;
-          self.wants_plan(command);
+          self.wants_plan_for(command).await.map_err(of_chat)?;
           self.chat.say_at(message.clone(), by, thinking_since).await
         }
       };
@@ -304,6 +304,15 @@ impl Room {
   /// Has to be told before each turn, for it holds until the yes, and after the turn too.
   fn wants_plan(&self, command: &Option<Command>) {
     self.kit.desk.approval().set_wants_plan(*command == Some(Command::Plan));
+  }
+
+  /// A goal allows nothing: a plan that is wanted before it is wanted still.
+  async fn wants_plan_for(&self, command: &Option<Command>) -> Result<(), ChatError> {
+    match command {
+      Some(Command::Goal) => self.wants_plan_as_before().await?,
+      command => self.wants_plan(command),
+    }
+    Ok(())
   }
 
   async fn wants_plan_as_before(&self) -> Result<(), ChatError> {
@@ -384,7 +393,7 @@ impl Room {
     }
     match message.command != Some(Command::Plan) && self.chat.is_no_word_of_the_person(waiting) {
       true => self.wants_plan_as_before().await?,
-      false => self.wants_plan(&message.command),
+      false => self.wants_plan_for(&message.command).await?,
     }
     self.chat.send(waiting, by).await
   }
@@ -424,11 +433,17 @@ impl Room {
     prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
-    self.wants_plan(&message.command);
+    self.wants_plan_for(&message.command).await.map_err(of_chat)?;
+    let is_goal = message.command == Some(Command::Goal);
     let said = self
       .chat
       .say_instead_at(of, message, by, thinking_since, self.kit.reach().await, self.forget());
-    said.await.map_err(of_chat)
+    said.await.map_err(of_chat)?;
+    if is_goal {
+      // What it was asked for before can have been behind the message that this one has replaced.
+      self.wants_plan_as_before().await.map_err(of_chat)?;
+    }
+    Ok(())
   }
 
   pub async fn go_back(&self, before: u64, files: HashSet<String>) -> Result<(Message, Vec<Returning>), Refusal> {

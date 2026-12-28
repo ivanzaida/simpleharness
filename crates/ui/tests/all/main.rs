@@ -16,6 +16,7 @@ mod details;
 mod dialogs;
 mod drawn;
 mod file_menu;
+mod goal;
 mod going_back;
 mod helper_task;
 mod i18n;
