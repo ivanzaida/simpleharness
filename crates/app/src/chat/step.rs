@@ -110,6 +110,7 @@ impl Component for StepLine {
           if let Some(reading) = &reading {
             match fold.get_untracked() {
               Fold::Open => reading.folds_thought(thought.first),
+              _ if nested => reading.opens(&element),
               _ => reading.opens_thought(&element, thought.first),
             }
           }

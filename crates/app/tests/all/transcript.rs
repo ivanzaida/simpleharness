@@ -2074,43 +2074,202 @@ fn transcript_has_room_for_what_is_long_and_strange() {
   }
 }
 
-#[test]
-fn thought_stream_renders_only_the_preview_and_keeps_the_full_text() {
+fn clues(from: usize, to: usize) -> String {
+  let clues = (from..to).map(|i| format!("Clue {i} says that the reader drops the last row of a file.\n"));
+  clues.collect()
+}
+
+fn thinks(words: String) -> Conversation {
   let mut chat = begun("Check.");
-  chat.step(Step::Thought(format!("Beginning{}\nlast line", "a".repeat(200_000))));
+  chat.step(Step::Thought(words));
   chat.wait(14);
+  chat.ends_at(scene::now());
+  chat
+}
+
+/// By their number, for they are not in the order of the screen.
+fn parts_built(screen: &Screen<'_>, thought: &str) -> Vec<usize> {
+  let begin = format!("{thought}-words-");
+  let mut parts: Vec<usize> = screen
+    .ids(&begin)
+    .iter()
+    .map(|id| id[begin.len()..].parse().unwrap())
+    .collect();
+  parts.sort_unstable();
+  parts
+}
+
+fn part_in_view(screen: &mut Screen<'_>, thought: &str) -> String {
+  let parts = parts_built(screen, thought);
+  let view = screen.bounds("lines");
+  let mut ids = parts.into_iter().map(|part| format!("{thought}-words-{part}"));
+  let in_view = ids.find(|id| {
+    let part = screen.bounds(id);
+    part.y < view.y + view.height && part.y + part.height > view.y
+  });
+  in_view.expect("a part is in view")
+}
+
+#[test]
+fn thought_of_two_hundred_thousand_letters_builds_only_what_is_in_view() {
+  let stage = with(thinks(clues(0, 3500)));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Clue 3499 ");
+  screen.settle();
+  let id = "step-3";
+  let built = parts_built(&screen, id);
+  assert!(built.len() <= 3 && built[0] > 40, "{built:?}");
+  let rendered = screen.renders(|screen| {
+    stage.chat(CSV, |chat| {
+      chat.step(Step::Thought(clues(3500, 3501)));
+    });
+    screen.awaits("Clue 3500 ");
+    screen.settle();
+  });
+  assert_eq!(rendered["ThoughtBody"], 1, "{rendered:?}");
+  assert_eq!(rendered["LineRow"], 1, "{rendered:?}");
+  screen.scroll("lines", -1_000_000.0);
+  screen.awaits("Clue 0 ");
+  screen.settle();
+  assert!(screen.shows("Thinking 14 s"), "{}", screen.texts());
+  assert_eq!(step(&mut screen, "Thinking"), id);
+  let built = parts_built(&screen, id);
+  assert!(built.len() <= 3 && built[0] == 0, "{built:?}");
+
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  screen.awaits("Thought 14 s, stopped");
+  screen.settle();
+  assert_eq!(parts_built(&screen, id), Vec::<usize>::new());
+  screen.click(id);
+  screen.awaits("Clue 0 ");
+  screen.settle();
+  assert!(parts_built(&screen, id).len() <= 3);
+}
+
+#[test]
+fn thought_that_grows_moves_nobody_who_has_scrolled_up() {
+  let stage = with(thinks(clues(0, 600)));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Clue 599 ");
+  screen.settle();
+  let more = |from: usize| {
+    stage.chat(CSV, |chat| {
+      chat.step(Step::Thought(clues(from, from + 100)));
+    });
+  };
+  more(600);
+  screen.awaits("Clue 699 ");
+  screen.settle();
+  let last = *parts_built(&screen, "step-3").last().unwrap();
+  let last = screen.bounds(&format!("step-3-words-{last}"));
+  assert_eq!(last.y + last.height, end(&mut screen) - ROW_AND_REST_BELOW);
+
+  screen.scroll("lines", -5000.0);
+  screen.awaits_id("lines-end");
+  screen.settle();
+  let seen = part_in_view(&mut screen, "step-3");
+  let stood = screen.bounds(&seen);
+  for from in [700, 800] {
+    more(from);
+    screen.settle();
+    assert_eq!(screen.bounds(&seen), stood);
+  }
+}
+
+#[test]
+fn thought_opened_while_it_came_stands_the_same_once_it_is_done() {
+  let stage = with(thinks(format!("{}\nLast clue. \n\n", clues(0, 600))));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Last clue.");
+  screen.scroll("lines", -1_000_000.0);
+  screen.settle();
+  let line = step(&mut screen, "Thinking");
+  screen.click(&line);
+  screen.until("folded", |screen| !screen.shows("Clue 0 "));
+  screen.click(&line);
+  screen.awaits("Last clue.");
+  screen.settle();
+  screen.scroll("lines", -5000.0);
+  screen.settle();
+  let seen = part_in_view(&mut screen, &line);
+  let (stood, built) = (screen.bounds(&seen), parts_built(&screen, &line));
+  stage.chat(CSV, |chat| {
+    chat.text("Here it is.");
+    chat.ends(Ended::Done);
+  });
+  screen.until("done", |screen| !screen.shows("Thinking"));
+  screen.settle();
+  assert_eq!(screen.bounds(&seen), stood);
+  assert_eq!(parts_built(&screen, &line), built);
+  screen.scroll("lines", 1_000_000.0);
+  screen.awaits("Here it is.");
+  screen.settle();
+  assert!(screen.shows("Last clue."));
+}
+
+#[test]
+fn thought_with_words_waits_for_the_gap_after_a_step() {
+  let mut chat = begun("Check.");
+  chat.calls("a", "read_file", json!({"path":"a.rs"}));
   chat.ends_at(scene::now());
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  screen.awaits("last line");
-  screen.settle();
-  assert!(!screen.shows("Beginning"));
-  assert!(screen.shows("Thinking 14 s"), "{}", screen.texts());
-  let rendered = screen.renders(|screen| {
-    stage.chat(CSV, |chat| {
-      chat.step(Step::Thought(" continued".into()));
-    });
-    screen.awaits("last line continued");
+  screen.awaits("Reading");
+  stage.chat(CSV, |chat| {
+    chat.gives("a", "1");
+    chat.step(Step::Thought("A clue.".into()));
   });
-  assert_eq!(rendered["ThoughtBody"], 1, "{rendered:?}");
-  assert!(
-    rendered
-      .keys()
-      .all(|name| matches!(*name, "LiveThought" | "ThoughtBody")),
-    "{rendered:?}"
-  );
-  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
-  screen.awaits("Thought 14 s, stopped");
-  assert!(!screen.shows("last line"));
-  let id = step(&mut screen, "Thought");
-  screen.click(&id);
-  screen.awaits("Beginning");
+  screen.awaits("Read a.rs");
+  screen.wait(Duration::from_millis(299));
+  assert!(!screen.shows("Thinking") && !screen.shows("A clue."));
+  screen.wait(Duration::from_millis(1));
+  screen.awaits("A clue.");
+  assert!(screen.shows("Thinking"));
+}
+
+#[test]
+fn thought_among_steps_opens_whole_in_its_place() {
+  let mut chat = begun("Check.");
+  for path in ["a.rs", "b.rs", "c.rs"] {
+    chat.step(Step::Thought(clues(0, 100)));
+    chat.uses(path, "read_file", json!({ "path": path }), "1");
+  }
+  chat.text("Done.");
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let group = step(&mut screen, "Explored 3 files");
+  screen.click(&group);
+  let line = step(&mut screen, "Thought");
+  assert!(!screen.shows("Clue 0 "));
+  screen.click(&line);
+  screen.awaits("Clue 0 ");
+  assert!(screen.shows("Clue 99 "));
+  screen.click(&line);
+  screen.until("folded", |screen| !screen.shows("Clue 0 "));
+}
+
+#[test]
+fn thought_opened_at_the_end_is_seen() {
+  let mut chat = thinks(clues(0, 600));
+  chat.text("Here it is.");
+  let stage = with(ended(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let line = step(&mut screen, "Thought");
+  screen.click(&line);
+  screen.awaits("Clue 0 ");
   screen.settle();
-  let body = format!("{id}-words");
-  assert_eq!(screen.bounds(&body).height, 320.0);
-  screen.scroll(&body, 1_000_000.0);
-  screen.awaits("last line continued");
+  let (top, view) = (screen.bounds(&line), screen.bounds("lines"));
+  assert!(top.y >= view.y && top.y < view.y + 40.0, "{top:?} {view:?}");
+  screen.click(&line);
+  screen.until("folded", |screen| !screen.shows("Clue 0 "));
+  screen.settle();
+  assert!(!screen.is_there("lines-end"));
 }
 
 #[test]
@@ -2241,7 +2400,7 @@ fn thought_is_plain_text_and_the_keyboard_opens_it_without_changing_copy() {
 }
 
 #[test]
-fn thought_wraps_upwards_in_a_narrow_light_window() {
+fn thought_wraps_downwards_and_whole_in_a_narrow_light_window() {
   let mut chat = begun("Check.");
   chat.step(Step::Thought(
     "These words should wrap into a lot of lines. ".repeat(48),
@@ -2253,12 +2412,22 @@ fn thought_wraps_upwards_in_a_narrow_light_window() {
   screen.resize(720, 480);
   let id = step(&mut screen, "Thinking");
   screen.settle();
-  let frame = screen.bounds(&format!("{id}-words"));
-  let tail = screen.bounds(&format!("{id}-words-tail"));
-  assert_eq!(frame.height, 5.0 * simpleharness_ui::theme::Type::Label.wrapped_line());
-  assert!(tail.y < frame.y, "{frame:?} {tail:?}");
-  assert_eq!(tail.y + tail.height, frame.y + frame.height);
+  let part = format!("{id}-words-0");
+  let came = screen.bounds(&part);
+  let line = simpleharness_ui::theme::Type::Label.wrapped_line();
+  assert!(came.height > 10.0 * line && came.height % line == 0.0, "{came:?}");
+  assert_eq!(came.y + came.height, end(&mut screen) - ROW_AND_REST_BELOW);
   screen.picture("thought-narrow");
+
+  stage.chat(CSV, |chat| chat.ends(Ended::Done));
+  screen.awaits("Thought");
+  screen.until("folded", |screen| !screen.is_there(&part));
+  screen.click(&id);
+  screen.awaits_id(&part);
+  screen.settle();
+  let done = screen.bounds(&part);
+  assert_eq!((done.x, done.width, done.height), (came.x, came.width, came.height));
+  assert_eq!(parts_built(&screen, &id), [0]);
 }
 
 #[test]

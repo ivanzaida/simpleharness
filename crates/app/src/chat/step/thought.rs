@@ -8,7 +8,7 @@ use lurq::components::Column;
 use lurq::node::Element;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::step::{Opens, State, Thought, parts_of_thought, step};
+use simpleharness_ui::step::{Opens, State, Thought, step};
 use simpleharness_ui::theme::Space;
 
 use super::ALL;
@@ -56,7 +56,6 @@ fn shown_at(thought: &Thinking) -> u64 {
   }
 }
 
-/// The thought that still comes, once it has words and so rows of its own.
 pub fn live(chat: &OpenChat, clock: &Clock) -> Option<Thinking> {
   hears_changes(chat);
   let thought = chat.thinking.get()?;
@@ -176,7 +175,7 @@ pub(super) fn draw(
     let is_open = is_open(chat, thought);
     line = line.opens(Opens::Below { is_open }, press);
     if is_open && with_words {
-      let parts = parts_of_thought(&thought.words).enumerate().map(|(part, words)| {
+      let parts = Thought::parts_of(&thought.words).enumerate().map(|(part, words)| {
         Element::from(Thought {
           id: id_of_part(thought.first, part),
           words: words.into(),

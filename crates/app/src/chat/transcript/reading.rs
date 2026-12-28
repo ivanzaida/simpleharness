@@ -233,10 +233,11 @@ impl Reading {
       return false;
     };
     let words = kept.heights.iter().filter_map(|(key, height)| match key {
-      Key::Thought(of, _) if Some(*of) == thought => Some(height),
+      Key::Thought(of, _) if Some(*of) == thought => Some(*height),
       _ => None,
     });
-    let height = step.height() + words.sum::<f32>();
+    let words = words.reduce(|all, height| all + height);
+    let height = step.height() + words.unwrap_or_default();
     let moved = |y: f32| (y - kept.y).abs() > NEAR / 2.0;
     let has_moved = moved(scroll.scroll_y()) || moved(scroll.scroll_target().1);
     if has_moved || height < was || !step.is_attached() {
@@ -250,13 +251,15 @@ impl Reading {
       thought,
       height,
     });
+    // The rows of a thought are measured only after this has run for the layout they came with.
+    let is_to_come = thought.is_some() && words.is_none();
     // A regrouped step already anchors the scroll. Revealing its taller parent would scroll twice.
     let has_grown = height > was && kept.moved.is_none();
     drop(kept);
     if has_grown {
       self.reveal(&step, height);
     }
-    has_grown
+    has_grown || is_to_come
   }
 
   fn reveal(&self, step: &ElementRef, height: f32) {

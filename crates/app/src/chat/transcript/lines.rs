@@ -11,7 +11,7 @@ use simpleharness_link::chat::{Goes, Waiting};
 use simpleharness_ui::chat::to_the_end;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Keys;
-use simpleharness_ui::step::parts_of_thought;
+use simpleharness_ui::step::Thought;
 use simpleharness_ui::theme::Space;
 
 use super::acts::Standing;
@@ -158,7 +158,7 @@ fn items_of_helper(lines: &[Arc<Line>]) -> Vec<Item> {
 fn items(lines: &[Arc<Line>], live: Option<&Thinking>, is_open: impl Fn(&Thinking) -> bool) -> Vec<Item> {
   let words = |thought: &Thinking, head| {
     let (first, is_open) = (thought.first, is_open(thought));
-    let parts = parts_of_thought(&thought.words).take_while(move |_| is_open);
+    let parts = Thought::parts_of(&thought.words).take_while(move |_| is_open);
     let parts = parts.enumerate().map(move |(part, words)| Item::Thought {
       first,
       part,

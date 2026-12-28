@@ -30,8 +30,7 @@ const HIGH: f32 = 20.0;
 const AROUND: f32 = 2.0;
 const SECOND: u64 = 1000;
 
-/// In bytes.
-const PART: usize = 4096;
+const PART_BYTES: usize = 4096;
 
 /// A word with more letters gives way to those with fewer, but never all of its room.
 const LONG: usize = 24;
@@ -593,34 +592,35 @@ impl Component for Counting {
   }
 }
 
-/// Where the first of them ends does not change while more is told, so that only the last one is laid out again.
-pub fn parts_of_thought(words: &str) -> impl Iterator<Item = &str> {
-  let mut rest = words.trim_end();
-  iter::from_fn(move || {
-    if rest.len() <= PART {
-      return Some(mem::take(&mut rest)).filter(|part| !part.is_empty());
-    }
-    let fits = &rest[..rest.floor_char_boundary(PART)];
-    let (end, next) = end_of_line(fits)
-      .or_else(|| fits.rfind(' ').filter(|at| *at > 0))
-      .map_or((fits.len(), fits.len()), |at| (at, at + 1));
-    let part = &rest[..end];
-    rest = &rest[next..];
-    Some(part)
-  })
-}
-
 /// An empty line would be lost at the end of a text, but not at the beginning of the next one.
 fn end_of_line(text: &str) -> Option<usize> {
   let mut ends = text.rmatch_indices('\n').map(|(at, _)| at);
   ends.find(|at| !text[..*at].trim_end_matches('\r').is_empty() && !text[..*at].trim_end_matches('\r').ends_with('\n'))
 }
 
-/// One of [`parts_of_thought`]. Below each other they look like one.
 #[derive(Clone, PartialEq)]
 pub struct Thought {
   pub id: Arc<str>,
   pub words: Arc<str>,
+}
+
+impl Thought {
+  /// Where the first of them ends does not change while more is told, so that only the last one is laid out again.
+  pub fn parts_of(words: &str) -> impl Iterator<Item = &str> {
+    let mut rest = words.trim_end();
+    iter::from_fn(move || {
+      if rest.len() <= PART_BYTES {
+        return Some(mem::take(&mut rest)).filter(|part| !part.is_empty());
+      }
+      let fits = &rest[..rest.floor_char_boundary(PART_BYTES)];
+      let (end, next) = end_of_line(fits)
+        .or_else(|| fits.rfind(' ').filter(|at| *at > 0))
+        .map_or((fits.len(), fits.len()), |at| (at, at + 1));
+      let part = &rest[..end];
+      rest = &rest[next..];
+      Some(part)
+    })
+  }
 }
 
 impl From<Thought> for Element {

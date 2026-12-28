@@ -14,7 +14,7 @@ use simpleharness_ui::i18n::Words;
 use simpleharness_ui::output;
 use simpleharness_ui::picture::Whose;
 use simpleharness_ui::reply::{Pressed, Reply};
-use simpleharness_ui::step::{Thought, parts_of_thought, sums_up};
+use simpleharness_ui::step::{Thought, sums_up};
 use simpleharness_ui::theme::{Space, height};
 use simpleharness_ui::under_message::LEFT_OF_WORDS;
 use simpleharness_ui::waiting::{OnPress as OnWaiting, UnreadLine};
@@ -222,7 +222,10 @@ impl Component for LineRow {
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let has_thought = (matches!(item, Item::Bottom(_)) && of.helper.is_none()).then(|| {
       let chat = of.chat.clone();
-      ctx.memo(move || chat.thinking.with(Option::is_some) && thought::live(&chat, &clock).is_none())
+      ctx.memo(move || {
+        let has_rows = thought::live(&chat, &clock).is_some();
+        chat.thinking.with(Option::is_some) && !has_rows
+      })
     });
     let words = match item {
       Item::Thought { first, part, .. } => {
@@ -234,7 +237,7 @@ impl Component for LineRow {
             _ => None,
           });
           let thought = done.or(live.as_ref().filter(|live| live.first == first))?;
-          parts_of_thought(&thought.words).nth(part).map(Arc::from)
+          Thought::parts_of(&thought.words).nth(part).map(Arc::from)
         }))
       }
       _ => None,
