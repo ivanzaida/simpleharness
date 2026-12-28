@@ -9,6 +9,7 @@ use simpleharness_link::told;
 use super::{NotGiven, Order, Seat};
 use crate::agent::{AgentError, ModelDefault};
 use crate::tools::log::hash;
+use crate::tools::path::shortened;
 
 impl Seat {
   pub(super) async fn choose(&mut self, order: &Order, label: &str) -> Result<(), NotGiven> {
@@ -251,12 +252,12 @@ impl Choices {
         let to_person = if models.is_empty() {
           told!("helper.no_models", agent)
         } else {
-          told!("helper.no_model", agent, model = id, models)
+          told!("helper.no_model", agent, model = shortened(id), models)
         };
         let missing = if private(id) {
           "such model".into()
         } else {
-          format!("model `{id}`")
+          format!("model `{}`", shortened(id))
         };
         return Err(NotGiven {
           to_agent: format!(
@@ -269,12 +270,12 @@ impl Choices {
       if let Some(effort) = effort {
         if !self.accepts(chosen, effort) {
           let why = if chosen.efforts.is_empty() {
-            told!("helper.no_efforts", model = id, effort)
+            told!("helper.no_efforts", model = id, effort = shortened(effort))
           } else {
             told!(
               "helper.no_effort",
               model = id,
-              effort,
+              effort = shortened(effort),
               efforts = chosen.efforts.join(", ")
             )
           };

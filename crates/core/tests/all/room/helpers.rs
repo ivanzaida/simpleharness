@@ -620,6 +620,33 @@ async fn delegate_is_stopped_by_what_no_turn_could_work_with() {
 }
 
 #[tokio::test]
+async fn delegate_refuses_without_repeating_a_long_account_model_or_effort() {
+  let office = Office::new(&[]).await;
+  second_codex(&office).await;
+  office
+    .cast
+    .lists(CODEX, vec![model("a", "A", &["low"]), model("b", "B", &[])]);
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let long = "n".repeat(10_000);
+      for more in [
+        json!({"account": long}),
+        json!({"model": long}),
+        json!({"model": "a", "effort": long}),
+        json!({"model": "b", "effort": long}),
+      ] {
+        let answer = stage.uses("delegate", gives("Codex", "docs", more)).await;
+        assert!(answer.failed && answer.text.len() < 1000, "{} bytes", answer.text.len());
+      }
+    }),
+  );
+  say(&room, "Go.", CLAUDE).await;
+  assert!(helped(&screen.done().await).is_empty());
+}
+
+#[tokio::test]
 async fn delegate_offers_and_takes_a_model_id_with_an_at_sign() {
   const MODEL: &str = "qwen3-8b@q4_k_m";
   let office = Office::new(&[("app/a.txt", "one")]).await;

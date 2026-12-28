@@ -539,9 +539,9 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("read_mcp_resource", json!({"server": "notes", "uri": "notes://a"})),
     (
       "delegate",
-      json!({"agent": "Codex", "name": "x", "task": "Look.", "helper": 9}),
+      json!({"agent": "Codex", "account": "Main", "model": "m", "effort": "high", "name": "x", "task": "Look.", "helper": 9}),
     ),
-    ("helpers", json!({"stop": 9})),
+    ("helpers", json!({"models": "Codex", "account": "Main"})),
     (
       "schedule",
       json!({"action": "plan", "message": "x", "at": "09:00", "every": "day", "until": "2026-12-16"}),
