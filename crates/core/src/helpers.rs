@@ -98,7 +98,6 @@ pub trait Staff: Send + Sync + 'static {
     programs: Option<Access>,
   ) -> BoxFuture<'a, Result<Equipment, Told>>;
 
-  /// For a turn that begins now, and by itself.
   fn programs(&self) -> Option<Access> {
     None
   }

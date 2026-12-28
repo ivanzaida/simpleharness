@@ -130,7 +130,13 @@ impl OfChat {
       Happened::Entry(entry) => entry,
     };
     Some(match &entry.what {
-      What::Asked { who, question } if who.script.is_none() => Self::Asked {
+      // A command that the person has started asks for itself, and no agent waits for that.
+      What::Asked { who, .. } if who.agent.starts_with('/') => return None,
+      What::Asked {
+        question: Question::GoesOn(asked),
+        ..
+      } if !asked.is_asked_here => return None,
+      What::Asked { who, question } => Self::Asked {
         question: entry.number,
         helper: who.helper,
         asks: match question {

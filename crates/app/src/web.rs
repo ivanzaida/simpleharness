@@ -23,7 +23,6 @@ pub trait Web: Send + Sync + 'static {
   /// Asked while a menu is drawn, and each time anew, for a person can install it meanwhile.
   fn is_installed(&self) -> bool;
 
-  /// Whether its engine offers what an agent needs to work in a page.
   fn lets_agents_in(&self) -> bool;
 
   /// `None` where nothing can be started that shows it.

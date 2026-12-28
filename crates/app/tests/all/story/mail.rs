@@ -340,6 +340,7 @@ fn story_two_chats_that_have_written_enough_ask_once() {
     with: 9,
     title: "Winter".into(),
     messages: 10,
+    is_asked_here: true,
   });
   let question = chat.asks(who("Codex"), asked);
   let expected = format!("{question}: go on with Winter?");

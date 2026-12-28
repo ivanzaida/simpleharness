@@ -3,17 +3,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use simpleharness_core::conversation::MOST_WITHOUT_A_WORD;
 use simpleharness_core::tools::computer::{self, Start};
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::Means;
 use simpleharness_link::approval::{Mode, Need};
-use simpleharness_link::chat::{ChatId, Question, What};
+use simpleharness_link::chat::{ChatId, Question, Reply, What};
 use simpleharness_link::messages::Ask;
-use simpleharness_link::on_screen::{Act, Order, Who};
+use simpleharness_link::on_screen::{Act, Asks, Order, Who};
+use simpleharness_link::scripts::Allows;
 use simpleharness_link::settings::Change;
 use simpleharness_link::turn::Ended;
+use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
+use super::between::open_question;
 use super::ends::ends_of_helpers;
 use super::hands::log;
 use super::near::{Near, near_in, until};
@@ -74,6 +78,59 @@ impl Set {
       .await;
     find(&self.drawn).unwrap()
   }
+
+  async fn asked(&mut self, chat: ChatId) -> (u64, Question) {
+    self.one.until(|one| open_question(one, chat).is_some()).await;
+    open_question(&self.one, chat).unwrap()
+  }
+
+  async fn answer(&mut self, chat: ChatId, question: u64, reply: Reply) {
+    self.one.done(Ask::Answer { chat, question, reply }).await;
+    let is_other = |(number, _)| number != question;
+    self
+      .one
+      .until(|one| open_question(one, chat).is_none_or(is_other))
+      .await;
+  }
+
+  async fn says_that_it_asks(&self, who: Who, times: usize) {
+    let says = |drawn: &Drawn| drawn.asks_of(who).len() == times;
+    self.drawn.until("the sign says what is asked", says).await;
+    let expected = [Some(Asks::Question), None].into_iter().cycle().take(times);
+    assert_eq!(self.drawn.asks_of(who), expected.collect::<Vec<_>>());
+  }
+
+  async fn is_asked_by_the_command(&mut self, chat: ChatId) {
+    let who = self.at_work(chat).await;
+    let (number, question) = self.asked(chat).await;
+    assert!(matches!(question, Question::ToRun(_)), "{question:?}");
+    self.says_that_it_asks(who, 1).await;
+    self.answer(chat, number, Reply::ToRun(Allows::Once)).await;
+    let (number, question) = self.asked(chat).await;
+    assert!(matches!(question, Question::OfScript(_)), "{question:?}");
+    self.says_that_it_asks(who, 3).await;
+    self.answer(chat, number, Reply::Dropped).await;
+    self.says_that_it_asks(who, 4).await;
+  }
+}
+
+fn has_a_command_that_asks(near: &Near) {
+  let folder = project(&near.folder).join(".simpleharness/commands");
+  std::fs::create_dir_all(&folder).unwrap();
+  let code = "import { you } from 'app';
+export const manifest = { api: 1, when: { agents: true }, description: 'Asks', input: 'nothing', uses: {} };
+export default async () => { await you.ask('Which harbour?'); };";
+  std::fs::write(folder.join("harbour.js"), code).unwrap();
+}
+
+/// It stays at work after that, for with its end nothing is on the sign any more.
+fn looks_and_calls_the_command() -> Scene {
+  scene(async |stage: Stage| {
+    succeeds(stage.uses("computer", script(NOTES)).await);
+    let command = json!({"name": "use_command", "arguments": {"name": "harbour", "text": ""}});
+    stage.uses("call_tool", command).await;
+    pending::<()>().await;
+  })
 }
 
 fn script(code: &str) -> Value {
@@ -459,5 +516,84 @@ fn runner_asks_and_shows_also_without_a_window() {
     other.allow(chat, question).await;
     succeeds(soon(told.recv()).await.unwrap());
     other.until_ended(chat, 1).await;
+  });
+}
+
+#[test]
+fn runner_says_on_the_screen_what_a_command_of_an_agent_asks() {
+  with_programs(made_up(SCRIPTS), async |near, mut set| {
+    has_a_command_that_asks(near);
+    let chat = set.begin(Mode::Autopilot).await;
+    set.cast.plays(CLAUDE, looks_and_calls_the_command());
+    set.one.say(chat, CLAUDE, "Go.").await;
+    set.is_asked_by_the_command(chat).await;
+    set.one.done(Ask::StopAll).await;
+  });
+}
+
+#[test]
+fn runner_says_on_the_screen_what_a_command_of_a_helper_asks() {
+  with_programs(made_up(SCRIPTS), async |near, mut set| {
+    has_a_command_that_asks(near);
+    let chat = set.begin(Mode::Autopilot).await;
+    set.cast.plays(CODEX, looks_and_calls_the_command());
+    let hands_out = scene(async |stage: Stage| {
+      let order = json!({"agent": "Codex", "name": "notes", "task": "Do it."});
+      stage.uses("delegate", order).await;
+    });
+    set.cast.plays(CLAUDE, hands_out);
+    set.one.say(chat, CLAUDE, "Go.").await;
+    set.is_asked_by_the_command(chat).await;
+    set.one.done(Ask::StopAll).await;
+  });
+}
+
+#[test]
+fn runner_says_on_the_screen_only_of_the_agent_that_wants_to_write_on_that_it_asks() {
+  with_programs(made_up(SCRIPTS), async |_, mut set| {
+    let (writes, is_written_to) = (set.begin(Mode::Autopilot).await, set.begin(Mode::Autopilot).await);
+    let (listens, may_look) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let (is_listening, looks) = (listens.clone(), may_look.clone());
+    let there = async move |stage: Stage| {
+      succeeds(stage.uses("computer", script(NOTES)).await);
+      is_listening.notify_one();
+      looks.notified().await;
+      succeeds(stage.uses("computer", script(NOTES)).await);
+    };
+    let here = async move |stage: Stage| {
+      succeeds(stage.uses("computer", script(NOTES)).await);
+      let send = async |text: String| {
+        let message = json!({"chat": is_written_to, "message": text});
+        stage.uses("send_message", message).await
+      };
+      for number in 0..MOST_WITHOUT_A_WORD {
+        succeeds(send(format!("Number {number}.")).await);
+      }
+      refused(send("One more.".into()).await, "who does not want that to go on now");
+      pending::<()>().await;
+    };
+    set.cast.plays(CODEX, scene(there));
+    set.one.say(is_written_to, CODEX, "Listen.").await;
+    listens.notified().await;
+    set.cast.plays(CLAUDE, scene(here));
+    set.one.say(writes, CLAUDE, "Write.").await;
+
+    let (_, question) = set.asked(is_written_to).await;
+    assert!(matches!(question, Question::GoesOn(_)), "{question:?}");
+    let (number, _) = set.asked(writes).await;
+    let (asks, silent) = (set.at_work(writes).await, set.at_work(is_written_to).await);
+    set.says_that_it_asks(asks, 1).await;
+    // What it does next comes after all that the sign could have heard of the question.
+    may_look.notify_one();
+    let rests = |drawn: &Drawn| {
+      let orders = drawn.orders().into_iter();
+      let rests = orders.filter(|order| matches!(order, Order::Does { who, act: Act::Rests } if *who == silent));
+      rests.count() == 2
+    };
+    set.drawn.until("it has looked once more", rests).await;
+    set.says_that_it_asks(silent, 0).await;
+    set.answer(writes, number, Reply::GoesOn(false)).await;
+    set.says_that_it_asks(asks, 2).await;
+    set.one.done(Ask::StopAll).await;
   });
 }

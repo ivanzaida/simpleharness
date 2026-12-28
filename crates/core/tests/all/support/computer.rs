@@ -17,7 +17,7 @@ use simpleharness_core::tools::approval::Mode;
 use simpleharness_core::tools::computer::{self, Computer, Means, Proof, Start};
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::work::on_screen::{Pace, Stopped};
-use simpleharness_link::on_screen::{Order, Said, Who};
+use simpleharness_link::on_screen::{Asks, Order, Said, Who};
 use tempfile::TempDir;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::time::{sleep, timeout};
@@ -138,6 +138,14 @@ impl Drawn {
   /// Of the last agent that has begun.
   pub fn who(&self) -> Who {
     self.begun().expect("somebody is at work")
+  }
+
+  pub fn asks_of(&self, who: Who) -> Vec<Option<Asks>> {
+    let asks = self.orders().into_iter().filter_map(|order| match order {
+      Order::Asks { who: of, what } if of == who => Some(what),
+      _ => None,
+    });
+    asks.collect()
   }
 
   /// It can still be on its way when the window knows of it.

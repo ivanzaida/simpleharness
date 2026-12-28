@@ -338,6 +338,7 @@ fn may_go_on(mut chat: Conversation) {
     with: PARSER,
     title: "An older name".into(),
     messages: 10,
+    is_asked_here: true,
   });
   let question = chat.asks(who("Claude Code"), asked);
   let stage = stage_with(chat);
