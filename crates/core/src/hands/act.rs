@@ -42,10 +42,9 @@ const BEAT: Duration = Duration::from_millis(50);
 const SHORT: Duration = Duration::from_millis(10);
 /// The new Notepad mixes up what is typed faster, as others have found.
 const KEY: Duration = Duration::from_millis(5);
-/// Of a window that takes no mark only this tells that nothing waits for it. An app that draws all the time never answers
-/// so quickly, and is believed after many answers.
-const QUICK_ANSWER: Duration = Duration::from_millis(5);
-const MOST_ANSWERS: usize = 20;
+const QUICK_ANSWER: Duration = Duration::from_millis(2);
+/// An app that works off what it was behind with can seem free between two pieces of it, but not twice within this time.
+const ONE_ROUND: Duration = Duration::from_millis(5);
 const QUIET: Duration = Duration::from_millis(200);
 /// Once a value was read back, there is nothing left to wait for but that the window has drawn it.
 const QUIET_ONCE_SET: Duration = Duration::from_millis(50);
@@ -90,8 +89,8 @@ const TAKEN: &str =
   "The user moved the mouse while something was dragged, so it was let go where it was taken. Look again.";
 const UNSEEN: &str = "What shows the user where you work was gone for a moment while something was dragged, so it was let go where it \
                       was taken. Look again.";
-const BEHIND: &str = "The app is so far behind that it has not read the last key for seconds, so no other was pressed. Wait \
-                      and look again.";
+const BEHIND: &str = "The app is so busy that it cannot be told whether it has read the last key, so no other was pressed. \
+                      Wait and look again.";
 const MOVED: &str = "The focus has gone to another place in the window meanwhile. Look again.";
 
 #[derive(Clone, Copy, Debug)]
@@ -876,15 +875,15 @@ impl Hand {
     self.call.input(&window.app)?;
     let mut place = self.place(look, window)?;
     while let Some(sign) = signs.get(*done) {
-      let mut field = self.wait_in_place(look, window, &mut place)?.window;
+      let focus = self.wait_in_place(look, window, &mut place)?;
       let last = match sign {
         Sign::Of(sign) => match *sign.encode_utf16(&mut [0; 2]) {
           [first, second] => {
             self.send(&[Event::Half(first)])?;
-            let began_in = (field, place.field);
-            self.wait_until_taken(look, window, &mut place, field)?;
-            field = self.wait_in_place(look, window, &mut place)?.window;
-            if (field, place.field) != began_in {
+            let field = place.field;
+            self.wait_until_taken(look, window, &mut place, focus.window)?;
+            let now = self.wait_in_place(look, window, &mut place)?;
+            if (now, place.field) != (focus, field) {
               return Err(refused(MOVED));
             }
             vec![Event::Half(second)]
@@ -896,7 +895,7 @@ impl Hand {
       };
       self.send(&last)?;
       *done += 1;
-      self.wait_until_taken(look, window, &mut place, field)?;
+      self.wait_until_taken(look, window, &mut place, focus.window)?;
       if !matches!(sign, Sign::Of(_)) && *done < signs.len() {
         // The next sign has to wait until the app has gone where this one leads, for that may be a password.
         let before = place.focus;
@@ -910,7 +909,7 @@ impl Hand {
   }
 
   /// An app gets the letter of a key only when it comes to that key, and then it is the last one that was sent. A key can
-  /// reach it a little after the first mark, or something in the app can draw at once, so it has to come to a second one.
+  /// reach it a little after the first round, and some draw at once in the middle of their work, so one round is not enough.
   fn wait_until_taken(
     &mut self,
     look: &mut dyn Look,
@@ -918,37 +917,30 @@ impl Hand {
     place: &mut Place,
     field: Handle,
   ) -> Result<(), Trouble> {
-    let mut waiting = Waiting::at(field, window.handle);
-    let (mut drained, mut answers) = (0, 0);
+    let waiting = Waiting::at(field, window.handle);
+    let mut free_rounds = 0;
     let (mut began, mut last_answer) = (Instant::now(), Instant::now());
-    while drained < 2 {
-      if !waiting.is_marked() {
-        waiting.mark();
-      }
+    while free_rounds < 2 {
+      let round = Instant::now();
+      waiting.mark();
       thread::sleep(KEY / 2);
       self.call.stop.check()?;
       if self.have_they_left(place.since) {
         self.wait_in_place(look, window, place)?;
         (began, last_answer) = (Instant::now(), Instant::now());
       }
-      if waiting.takes_marks() && !waiting.is_marked() {
-        drained += 1;
-        continue;
-      }
+      let is_drawn = !waiting.is_marked();
       let asked = Instant::now();
-      if waiting.is_answered(BEAT) {
-        answers += 1;
+      let is_answered = waiting.is_answered(BEAT);
+      let is_free = is_drawn && is_answered && asked.elapsed() < QUICK_ANSWER && round.elapsed() < ONE_ROUND;
+      free_rounds = if is_free { free_rounds + 1 } else { 0 };
+      if is_answered {
         last_answer = Instant::now();
-        if waiting.takes_marks() {
-          if began.elapsed() >= LONGEST_ANSWER {
-            return Err(refused(BEHIND));
-          }
-        } else {
-          let tells = asked.elapsed() < QUICK_ANSWER || answers >= MOST_ANSWERS;
-          drained = if tells { drained + 1 } else { 0 };
-        }
       } else if last_answer.elapsed() >= LONGEST_ANSWER {
         return Err(hangs(&window.app));
+      }
+      if free_rounds == 0 && is_answered && began.elapsed() >= LONGEST_ANSWER {
+        return Err(refused(BEHIND));
       }
     }
     Ok(())

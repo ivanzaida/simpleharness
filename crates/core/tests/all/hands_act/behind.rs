@@ -11,11 +11,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 use super::desk::MadeUpDesk;
-use super::own::{Own, post_with, when_told};
+use super::own::{Own, draws_at_once, has_to_draw, post_with, when_told};
 use super::{A_WHILE, Room, done, takes_only_real_input, why, write};
 
 const COMES_TO_A_KEY: u32 = WM_APP + 40;
 const DOES_A_JOB: u32 = WM_APP + 41;
+const DOES_A_JOB_AND_DRAWS: u32 = WM_APP + 42;
 const BLOCKED: Duration = Duration::from_secs(4);
 
 type Also = Box<dyn Fn(&MadeUpDesk, usize)>;
@@ -28,13 +29,14 @@ struct Behind {
   room: Room,
   read: Arc<Mutex<Vec<u16>>>,
   also: Rc<RefCell<Option<Also>>>,
-  jobs_before_the_first: Rc<Cell<u32>>,
+  jobs_before_the_first: Rc<Cell<(u32, u32)>>,
 }
 
 impl Behind {
   fn new(takes: impl Fn(usize) -> Duration + Send + Sync + 'static) -> Self {
     let (own, room) = takes_only_real_input();
     let (field, read) = (own.child("draws"), Arc::new(Mutex::new(Vec::new())));
+    let top = own.handle;
     let last_sent = Arc::new(AtomicU16::new(0));
     let (reads, last) = (read.clone(), last_sent.clone());
     when_told(field, move |message, key| {
@@ -47,17 +49,21 @@ impl Behind {
         };
         reads.lock().unwrap().push(unit);
       }
-      if message == DOES_A_JOB {
+      if message == DOES_A_JOB || message == DOES_A_JOB_AND_DRAWS {
         thread::sleep(Duration::from_millis(10));
+      }
+      if message == DOES_A_JOB_AND_DRAWS {
+        [field, top].into_iter().for_each(draws_at_once);
       }
     });
     let also: Rc<RefCell<Option<Also>>> = Rc::default();
     let happens = also.clone();
-    let jobs_before_the_first: Rc<Cell<u32>> = Rc::default();
+    let jobs_before_the_first: Rc<Cell<(u32, u32)>> = Rc::default();
     let jobs = jobs_before_the_first.clone();
     room.desk.when_sent(move |desk, count| {
-      for _ in 0..jobs.take() {
-        post_with(field, DOES_A_JOB, 0);
+      let (how_many, job) = jobs.take();
+      for _ in 0..how_many {
+        post_with(field, job, 0);
       }
       for event in desk.sent().pop().unwrap() {
         let units = match event {
@@ -125,10 +131,30 @@ fn hands_write_exactly_into_an_app_that_is_slow_at_each_key() {
 
 #[test]
 fn hands_wait_until_an_app_has_come_through_all_that_it_had_to_do_before_a_key() {
+  for (job, has_to_draw_already) in [(DOES_A_JOB, false), (DOES_A_JOB, true), (DOES_A_JOB_AND_DRAWS, false)] {
+    let behind = Behind::new(|_| Duration::ZERO);
+    behind.jobs_before_the_first.set((30, job));
+    let (field, top) = (behind.field, behind.room.window.handle);
+    behind.also_when_sent(move |_, count| {
+      if count == 1 && has_to_draw_already {
+        [field, top].into_iter().for_each(has_to_draw);
+      }
+    });
+    assert_eq!(behind.room.act(write("Größe 😀")), done(Way::Real, true));
+    assert_eq!(behind.read(), "Größe 😀", "{job} {has_to_draw_already}");
+  }
+}
+
+#[test]
+fn hands_press_no_other_key_if_an_app_does_not_come_to_the_last_one() {
   let behind = Behind::new(|_| Duration::ZERO);
-  behind.jobs_before_the_first.set(30);
-  assert_eq!(behind.room.act(write("Größe 😀")), done(Way::Real, true));
-  assert_eq!(behind.read(), "Größe 😀");
+  behind.jobs_before_the_first.set((700, DOES_A_JOB));
+  let refused = why(behind.room.act(write("ab")));
+  assert!(
+    refused.contains("so busy") && refused.contains("1 of the 2 signs"),
+    "{refused}"
+  );
+  assert_eq!(behind.room.desk.typed(), "a");
 }
 
 #[test]
@@ -154,6 +180,21 @@ fn hands_send_no_half_of_a_sign_into_a_field_that_has_come_meanwhile() {
   let refused = why(room.act(write("😀")));
   assert!(refused.contains("another place"), "{refused}");
   assert_eq!(room.desk.sent().len(), 1);
+}
+
+#[test]
+fn hands_send_no_half_of_a_sign_to_another_control_of_the_same_window() {
+  let behind = Behind::new(|_| Duration::ZERO);
+  let (desk, field) = (&behind.room.desk, behind.field);
+  desk.focuses_control(field, 1);
+  behind.also_when_sent(move |desk, count| {
+    if count == 1 {
+      desk.focuses_control(field, 2);
+    }
+  });
+  let refused = why(behind.room.act(write("😀")));
+  assert!(refused.contains("another place"), "{refused}");
+  assert_eq!(desk.sent().len(), 1);
 }
 
 #[test]

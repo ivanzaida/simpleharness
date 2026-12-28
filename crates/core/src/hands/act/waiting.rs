@@ -15,11 +15,11 @@ const PIXEL: RECT = RECT {
 };
 
 /// Whether a key still waits for its app. Windows answers for an app before its other messages, but lets it draw only once
-/// neither a message nor a key waits. So one pixel that still has to be drawn anew tells that a key may wait too.
+/// neither a message nor a key waits. So as long as one pixel still has to be drawn anew, a key can wait too. That it was
+/// drawn is no proof: a window can take no mark, and an app can draw at once with `UpdateWindow`.
 pub struct Waiting {
   asked: Vec<Handle>,
   marked: Vec<Handle>,
-  takes_marks: bool,
 }
 
 impl Waiting {
@@ -35,14 +35,10 @@ impl Waiting {
     if !marked.contains(&top) {
       marked.push(top);
     }
-    Self {
-      asked,
-      marked,
-      takes_marks: false,
-    }
+    Self { asked, marked }
   }
 
-  pub fn mark(&mut self) {
+  pub fn mark(&self) {
     for window in &self.marked {
       // SAFETY: the pixel outlives the call, and a window that is gone is refused.
       let _ = unsafe {
@@ -54,18 +50,12 @@ impl Waiting {
         )
       };
     }
-    self.takes_marks |= self.is_marked();
   }
 
   pub fn is_marked(&self) -> bool {
     // SAFETY: it only asks, and a window that is gone has nothing to draw.
     let has_to_draw = |window: &Handle| unsafe { GetUpdateRect((*window).into(), None, false) }.as_bool();
     self.marked.iter().any(has_to_draw)
-  }
-
-  /// `false` as well if an app was so quick each time that no mark was seen.
-  pub fn takes_marks(&self) -> bool {
-    self.takes_marks
   }
 
   pub fn is_answered(&self, limit: Duration) -> bool {
@@ -115,19 +105,19 @@ mod tests {
           })
       };
       while next().is_some() {}
-      let mut waiting = Waiting::at(window.into(), window.into());
-      assert!(!waiting.is_marked() && !waiting.takes_marks());
+      let waiting = Waiting::at(window.into(), window.into());
+      assert!(!waiting.is_marked());
       for _ in 0..2 {
         PostMessageW(Some(window), WM_KEYDOWN, WPARAM(0), LPARAM(0)).unwrap();
       }
       waiting.mark();
       for _ in 0..2 {
-        assert!(waiting.is_marked() && waiting.takes_marks());
+        assert!(waiting.is_marked());
         assert_eq!(next(), Some(WM_KEYDOWN));
       }
       assert!(waiting.is_marked());
       assert_eq!(next(), Some(WM_PAINT));
-      assert!(!waiting.is_marked() && waiting.takes_marks());
+      assert!(!waiting.is_marked());
       DestroyWindow(window).unwrap();
     }
   }

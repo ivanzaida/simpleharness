@@ -94,6 +94,14 @@ impl MadeUpDesk {
     });
   }
 
+  pub fn focuses_control(&self, window: Handle, control: u32) {
+    self.0.borrow_mut().focus = Some(Focus {
+      window,
+      control: Some(control),
+      is_password: false,
+    });
+  }
+
   /// Without it, whatever really stands there.
   pub fn covers(&self, window: Handle) {
     self.0.borrow_mut().at = Some(window);
