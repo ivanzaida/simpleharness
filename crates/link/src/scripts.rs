@@ -32,7 +32,6 @@ pub enum ScriptNews {
   Step(Step),
   /// One line or several, [written out](crate::visible::written_out).
   Shows(String),
-  /// A file of the project that was there when a line of what the command shows was nothing but its path.
   ShowsFile(String),
   /// As the command wrote it. Whoever draws it writes it out, as a reply.
   ShowsMarkdown {

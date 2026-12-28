@@ -40,8 +40,7 @@ pub struct Lane {
   last_end: Option<usize>,
   last_compacts: Option<usize>,
   was_checked: bool,
-  /// A command of the person has said something since the agent has: what comes next of the agent needs its name again.
-  is_parted: bool,
+  agent_needs_its_name_again: bool,
   touched: BTreeSet<usize>,
   before: HashMap<Key, Arc<Line>>,
   plan: Option<Arc<Line>>,
@@ -148,11 +147,10 @@ impl Lane {
     self.touched.insert(place);
   }
 
-  /// It is no turn, and has the last one stay as it is.
   pub fn started(&mut self, message: Says, run: Run) -> usize {
     let number = run.script.run;
     self.says(number, Key::Entry(number), message);
-    self.is_parted = true;
+    self.agent_needs_its_name_again = true;
     self.push(number, What::Says(Key::Run(number), Says::Script(Arc::new(run))))
   }
 
@@ -164,7 +162,7 @@ impl Lane {
       is_named: !is_below_its_line,
     };
     self.says(number, Key::Entry(number), says);
-    self.is_parted |= is_of_the_person;
+    self.agent_needs_its_name_again |= is_of_the_person;
   }
 
   fn ends_with(&self, run: u64) -> bool {
@@ -177,7 +175,7 @@ impl Lane {
   }
 
   fn agent_goes_on(&mut self, number: u64) {
-    if self.is_parted
+    if self.agent_needs_its_name_again
       && let Some(turn) = self.turns.last().filter(|turn| turn.over.is_none())
     {
       let by = turn.by.clone();
@@ -248,7 +246,7 @@ impl Lane {
   }
 
   pub fn answers(&mut self, number: u64, key: Key, by: &Begun) {
-    self.is_parted = false;
+    self.agent_needs_its_name_again = false;
     let (by, ended) = (by.clone(), None);
     let place = self.push(number, What::Says(key, Says::Agent { by, ended }));
     if let Some(turn) = self.turns.last_mut() {

@@ -98,7 +98,6 @@ pub enum Key {
   Several(u64),
   Repeated(u64),
   GoesOnAfter(u64),
-  /// The line of a command that the person has started. What they wrote is the `Entry` of the same number.
   Run(u64),
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
@@ -157,7 +156,6 @@ pub enum Says {
   FromScript {
     script: simpleharness_link::scripts::Script,
     showed: Showed,
-    /// Not where it stands right below the line of its own run.
     is_named: bool,
   },
   Agent {

@@ -68,7 +68,6 @@ pub(crate) struct Wrote {
 }
 
 impl Chat {
-  /// `None` if the entry is no Markdown of a command.
   pub(crate) async fn command_that_wrote(&self, entry: u64) -> Result<Option<Wrote>, ChatError> {
     self.shared.all_saved().await;
     let chat = self.shared.chat;
