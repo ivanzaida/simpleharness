@@ -21,11 +21,12 @@ def program(subsystem=release.WINDOWED, holds=b"", at_start=(), delayed=()):
     struct.pack_into("<4I", head, 0x80 + 24 + 240 + 8, 0x1000, 0x5000, 0x1000, len(head))
     section = bytearray(0x1000)
     names = 0x800
-    for (number, step, name), table, needed in ((release.IMPORTS, 0x100, at_start), (release.DELAYED_IMPORTS, 0x400, delayed)):
+    # As Windows lays them out, and not taken from `release`: a wrong number there has to fail here.
+    for directory, table, descriptor, needed in ((0x80 + 144, 0x100, "<12xI4x", at_start), (0x80 + 240, 0x400, "<4xI24x", delayed)):
         if needed:
-            struct.pack_into("<I", head, 0x80 + 24 + 112 + 8 * number, 0x5000 + table)
+            struct.pack_into("<I", head, directory, 0x5000 + table)
         for each, dll in enumerate(needed):
-            struct.pack_into("<I", section, table + step * each + name, 0x5000 + names)
+            struct.pack_into(descriptor, section, table + struct.calcsize(descriptor) * each, 0x5000 + names)
             section[names:names + len(dll)] = dll.encode()
             names += len(dll) + 1
     return bytes(head + section) + holds
@@ -57,9 +58,6 @@ class Release(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(release.faults(program(at_start=(*usual, name)), ROOT), [f"it needs {name}"])
                 self.assertEqual(release.faults(program(at_start=usual, delayed=("dxgi.dll", name)), ROOT), [f"it needs {name}"])
-
-    def test_runtime_that_python_itself_needs_is_found(self):
-        self.assertIn("vcruntime140.dll", [name.lower() for name in release.dlls(Path(sys.executable).read_bytes())])
 
     def test_wrong_properties_and_faults_end_the_build(self):
         shown = [{"FileDescription": text, "ProductName": "simpleharness", "FileVersion": release.version(ROOT), "ProductVersion": release.version(ROOT)}
