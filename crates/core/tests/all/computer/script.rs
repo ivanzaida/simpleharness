@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::mem;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use simpleharness_core::hands::{Action, Button, Mark, Offer, Point, Target, Window, Wish};
+use simpleharness_core::hands::{Action, Button, CameOut, Mark, Offer, Point, Target, Window, Wish};
 use simpleharness_link::on_screen::Act;
 
 use super::*;
@@ -1216,6 +1216,31 @@ fn computer_says_that_an_app_hangs_and_asks_it_no_more() {
      press 3."
   );
   assert_eq!(rest, NOTES);
+}
+
+#[test]
+fn computer_says_which_text_came_out_differently() {
+  let (world, _) = notes();
+  let mut hands = Hands::new(&world);
+  let one = |meant: &str, is: &str| CameOut {
+    meant: meant.into(),
+    is: is.into(),
+  };
+  assert!(!hands.says(&format!("{WINDOW} win.type('monday')")).contains("came out"));
+  world.types_otherwise([one("monday", "Monday"), one("(a", "(a)\n")]);
+  let said = hands.says(&format!("{WINDOW}\nwin.type('monday')"));
+  assert!(
+    said.contains(
+      r#"What was typed in line 2 came out differently. Typed: "monday". In the field: "Monday".
+What was typed in line 2 came out differently. Typed: "(a". In the field: "(a)\n".
+The app may have changed that by itself"#
+    ),
+    "{said}"
+  );
+  world.types_otherwise((0..7).map(|_| one("a", "b")));
+  let said = hands.says(&format!("{WINDOW} win.type('a')"));
+  assert!(said.contains("So did 2 more texts."), "{said}");
+  assert_eq!(said.matches("came out differently").count(), 5);
 }
 
 #[test]

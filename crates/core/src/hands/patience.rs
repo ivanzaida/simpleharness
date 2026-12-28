@@ -21,7 +21,16 @@ pub fn answers(window: Handle, stop: &Stop) -> Result<bool, Trouble> {
   let ends = Instant::now() + LONGEST_ANSWER;
   loop {
     stop.check()?;
-    if is_answered_within(AT_ONCE, window) {
+    // SAFETY: the message says nothing, and a window that is gone is an error like any other.
+    let is_answered = unsafe {
+      let (nothing, flags) = ((WPARAM(0), LPARAM(0)), SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT);
+      let limit = AT_ONCE.as_millis() as u32;
+      // For an app that hangs Windows can leave the error of an earlier call as it was.
+      SetLastError(ERROR_SUCCESS);
+      let answer = SendMessageTimeoutW(window.into(), WM_NULL, nothing.0, nothing.1, flags, limit, None);
+      answer.0 != 0 || GetLastError() == ERROR_ACCESS_DENIED
+    };
+    if is_answered {
       return Ok(true);
     }
     if !window::exists(window) {
@@ -32,19 +41,6 @@ pub fn answers(window: Handle, stop: &Stop) -> Result<bool, Trouble> {
       return Ok(false);
     }
     stop.wait(BEAT)?;
-  }
-}
-
-/// As with [`answers`], one that may not be asked passes.
-pub fn is_answered_within(limit: Duration, window: Handle) -> bool {
-  let (nothing, flags) = ((WPARAM(0), LPARAM(0)), SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT);
-  let limit = limit.as_millis() as u32;
-  // SAFETY: the message says nothing, and a window that is gone is an error like any other.
-  unsafe {
-    // For an app that hangs Windows can leave the error of an earlier call as it was.
-    SetLastError(ERROR_SUCCESS);
-    let answer = SendMessageTimeoutW(window.into(), WM_NULL, nothing.0, nothing.1, flags, limit, None);
-    answer.0 != 0 || GetLastError() == ERROR_ACCESS_DENIED
   }
 }
 

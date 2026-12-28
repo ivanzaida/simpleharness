@@ -1,9 +1,13 @@
+use std::mem;
+
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-  HKL, VIRTUAL_KEY, VK_ADD, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT,
-  VK_LEFT, VK_MENU, VK_NEXT, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA,
-  VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
-  VkKeyScanExW,
+  GetKeyState, GetKeyboardLayout, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW, ToUnicodeEx, VIRTUAL_KEY, VK_ADD, VK_BACK,
+  VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT,
+  VK_MENU, VK_NEXT, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS,
+  VK_OEM_PERIOD, VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RMENU, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanExW,
 };
+use windows::core::w;
 
 use crate::hands::Trouble;
 
@@ -66,6 +70,129 @@ const KNOWN: &str = "enter, tab, escape, space, backspace, delete, insert, home,
 pub struct Stroke {
   pub held: Vec<VIRTUAL_KEY>,
   pub key: VIRTUAL_KEY,
+}
+
+impl From<VIRTUAL_KEY> for Stroke {
+  fn from(key: VIRTUAL_KEY) -> Self {
+    Self { held: Vec::new(), key }
+  }
+}
+
+/// What has to be held with a key, as Windows counts it.
+pub const SHIFT: u8 = 1;
+/// The same as Ctrl and Alt.
+pub const ALT_GR: u8 = 6;
+
+/// What the keys of a window type just now, with Caps Lock as it is.
+pub trait Layout {
+  /// The key and what has to be held with it, while Caps Lock is off.
+  fn key_of(&self, sign: char) -> Option<(VIRTUAL_KEY, u8)>;
+
+  /// `None` as well for a key that waits for the next one, to put an accent on it.
+  fn typed_by(&self, key: VIRTUAL_KEY, held: u8) -> Option<char>;
+}
+
+/// `None` if no key types just this sign.
+pub fn to_type(sign: char, layout: &dyn Layout) -> Option<Stroke> {
+  let (key, held) = layout.key_of(sign)?;
+  // Caps Lock turns Shift round, for some keys only.
+  let mut ways = [held, held ^ SHIFT].into_iter();
+  let held = ways.find(|held| held & !(SHIFT | ALT_GR) == 0 && layout.typed_by(key, *held) == Some(sign))?;
+  let mut stroke = Stroke::from(key);
+  if held & SHIFT != 0 {
+    stroke.held.push(VK_SHIFT);
+  }
+  match held & ALT_GR {
+    0 => {}
+    ALT_GR => stroke.held.extend([VK_LCONTROL, VK_RMENU]),
+    _ => return None,
+  }
+  Some(stroke)
+}
+
+pub struct Installed {
+  layout: HKL,
+  is_caps_lock_on: bool,
+}
+
+impl Installed {
+  pub fn in_thread(thread: u32) -> Option<Self> {
+    // SAFETY: it only asks for the layout of a thread, and one that is gone has none.
+    let layout = unsafe { GetKeyboardLayout(thread) };
+    let types_by_itself = thread != 0 && !layout.is_invalid() && !has_a_method_of_input(layout);
+    types_by_itself.then(|| Self {
+      layout,
+      // SAFETY: it only asks for the state of a key.
+      is_caps_lock_on: unsafe { GetKeyState(VK_CAPITAL.0.into()) } & 1 != 0,
+    })
+  }
+}
+
+impl Layout for Installed {
+  fn key_of(&self, sign: char) -> Option<(VIRTUAL_KEY, u8)> {
+    key_in(sign, self.layout)
+  }
+
+  fn typed_by(&self, key: VIRTUAL_KEY, held: u8) -> Option<char> {
+    let mut keys = [0; 256];
+    let mut press = |keys_held: &[VIRTUAL_KEY]| keys_held.iter().for_each(|key| keys[usize::from(key.0)] = 0x80);
+    press(&[key]);
+    if held & SHIFT != 0 {
+      press(&[VK_SHIFT]);
+    }
+    if held & ALT_GR != 0 {
+      press(&[VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU]);
+    }
+    if self.is_caps_lock_on && (held & SHIFT == 0 || !does_shift_end_caps_lock()) {
+      keys[usize::from(VK_CAPITAL.0)] = 1;
+    }
+    let mut units = [0; 8];
+    // SAFETY: all that it reads and writes lives until it returns.
+    let count = unsafe {
+      let scan = MapVirtualKeyExW(key.0.into(), MAPVK_VK_TO_VSC, Some(self.layout));
+      ToUnicodeEx(
+        key.0.into(),
+        scan,
+        &keys,
+        &mut units,
+        LEAVES_THE_KEYBOARD_AS_IT_IS,
+        Some(self.layout),
+      )
+    };
+    match (count, char::from_u32(units[0].into())) {
+      (1, Some(sign)) => Some(sign),
+      _ => None,
+    }
+  }
+}
+
+const LEAVES_THE_KEYBOARD_AS_IT_IS: u32 = 1 << 2;
+
+/// It takes the keys for itself, to make signs of several. Those are Chinese, Japanese, Korean and Vietnamese.
+fn has_a_method_of_input(layout: HKL) -> bool {
+  let number = layout.0 as usize;
+  let language = number & 0x3ff;
+  [0x04, 0x11, 0x12, 0x2a].contains(&language) || number >> 28 & 0xf == 0xe
+}
+
+/// A setting of Windows, for people who know it from a typewriter.
+fn does_shift_end_caps_lock() -> bool {
+  const SHIFT_ENDS_IT: u32 = 1 << 16;
+  let mut how = 0_u32;
+  let mut size = mem::size_of::<u32>() as u32;
+  // SAFETY: Windows writes one number, and is told how large it is.
+  let asked = unsafe {
+    RegGetValueW(
+      HKEY_CURRENT_USER,
+      w!("Keyboard Layout"),
+      w!("Attributes"),
+      RRF_RT_REG_DWORD,
+      None,
+      Some((&raw mut how).cast()),
+      Some(&mut size),
+    )
+  };
+  asked.is_ok() && how & SHIFT_ENDS_IT != 0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,21 +302,22 @@ fn key(name: &str, held: &mut Vec<VIRTUAL_KEY>, layout: HKL) -> Option<VIRTUAL_K
 
 /// It may need shift or other keys, which then are held too.
 fn sign(sign: char, held: &mut Vec<VIRTUAL_KEY>, layout: HKL) -> Option<VIRTUAL_KEY> {
-  let mut units = [0; 2];
-  let [unit] = *sign.encode_utf16(&mut units) else {
-    return None;
-  };
-  // SAFETY: it only reads the table of a layout, and a layout that is gone gives nothing.
-  let [key, with] = unsafe { VkKeyScanExW(unit, layout) }.to_le_bytes();
-  if (key, with) == (0xff, 0xff) {
+  let Some((key, with)) = key_in(sign, layout) else {
     return SIGNS.iter().find(|(known, _)| *known == sign).map(|(_, key)| *key);
-  }
+  };
   for (bit, needs) in [(1, VK_SHIFT), (2, VK_CONTROL), (4, VK_MENU)] {
     if with & bit != 0 && !held.contains(&needs) {
       held.push(needs);
     }
   }
-  Some(VIRTUAL_KEY(key.into()))
+  Some(key)
+}
+
+fn key_in(sign: char, layout: HKL) -> Option<(VIRTUAL_KEY, u8)> {
+  let unit = u16::try_from(u32::from(sign)).ok()?;
+  // SAFETY: it only reads the table of a layout, and a layout that is gone gives nothing.
+  let [key, with] = unsafe { VkKeyScanExW(unit, layout) }.to_le_bytes();
+  ((key, with) != (0xff, 0xff)).then_some((VIRTUAL_KEY(key.into()), with))
 }
 
 fn of_windows(said: &str) -> Trouble {
@@ -203,4 +331,81 @@ fn unknown(name: &str) -> Trouble {
     return of_windows(name);
   }
   Trouble::Refused(format!("There is no key `{name}`. Known are {KNOWN}."))
+}
+
+#[cfg(test)]
+mod tests {
+  use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayoutList, VK_A};
+
+  use super::*;
+
+  const AMERICAN: usize = 0x0409_0409;
+
+  fn installed() -> Vec<HKL> {
+    let mut all = [HKL::default(); 32];
+    // SAFETY: Windows writes no more than there is room for.
+    let count = unsafe { GetKeyboardLayoutList(Some(&mut all)) };
+    all[..count as usize].to_vec()
+  }
+
+  #[test]
+  fn hands_type_with_each_layout_of_this_computer_only_what_its_keys_say() {
+    for layout in installed().into_iter().filter(|layout| !has_a_method_of_input(*layout)) {
+      for is_caps_lock_on in [false, true] {
+        let layout = Installed {
+          layout,
+          is_caps_lock_on,
+        };
+        for sign in (' '..='~').chain("äöüßéñ§°€“ї😀".chars()) {
+          let Some(stroke) = to_type(sign, &layout) else { continue };
+          let has = |key| stroke.held.contains(&key);
+          let held = if has(VK_SHIFT) { SHIFT } else { 0 } | if has(VK_RMENU) { ALT_GR } else { 0 };
+          assert_eq!(layout.typed_by(stroke.key, held), Some(sign), "{:?}", layout.layout);
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn hands_type_a_letter_as_it_is_meant_also_while_caps_lock_is_on() {
+    let Some(layout) = installed().into_iter().find(|layout| layout.0 as usize == AMERICAN) else {
+      return;
+    };
+    let with = |held: &[VIRTUAL_KEY]| {
+      let held = held.to_vec();
+      Some(Stroke { held, key: VK_A })
+    };
+    for (is_caps_lock_on, large, small) in [
+      (false, with(&[VK_SHIFT]), with(&[])),
+      // Where Shift ends Caps Lock, no key types a small letter.
+      (
+        true,
+        with(&[]),
+        with(&[VK_SHIFT]).filter(|_| !does_shift_end_caps_lock()),
+      ),
+    ] {
+      let layout = Installed {
+        layout,
+        is_caps_lock_on,
+      };
+      assert_eq!((to_type('A', &layout), to_type('a', &layout)), (large, small));
+      assert_eq!((to_type('ß', &layout), to_type('😀', &layout)), (None, None));
+    }
+  }
+
+  #[test]
+  fn hands_know_a_layout_that_takes_the_keys_for_itself() {
+    for (number, is_so) in [
+      (AMERICAN, false),
+      (0x0407_0407, false),
+      (0x0804_0804, true),
+      (0x0411_0411, true),
+      (0x0412_0412, true),
+      (0xe001_0409, true),
+      (0xf0a8_0422, false),
+    ] {
+      let layout = HKL(std::ptr::without_provenance_mut(number));
+      assert_eq!(has_a_method_of_input(layout), is_so, "{number:x}");
+    }
+  }
 }

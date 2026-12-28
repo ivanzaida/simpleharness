@@ -10,8 +10,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboar
 use super::patience::{Free, LONGEST_ANSWER, answers, aside};
 use super::timing;
 use super::{
-  Act, Action, Aim, Allowed, App, Area, Button, Call, Did, Done, Handle, Look, Mark, Point, Target, Trouble, Way,
-  Window, window,
+  Act, Action, Aim, Allowed, App, Area, Button, Call, CameOut, Did, Done, Handle, Look, Mark, Point, Target, Trouble,
+  Way, Window, window,
 };
 
 mod automation;
@@ -25,26 +25,27 @@ mod message;
 mod person;
 mod shown;
 mod start;
-mod waiting;
+mod typed;
 
 pub use desk::{Came, Desk, Event, Focus, Hit, Touches};
+pub use keys::{ALT_GR, Layout, SHIFT};
 
 use automation::Automation;
 use control::{Asked, Failed, GaveUp, Leave, NOT_BY_CONTROL};
 use desk::ThisDesk;
 use front::Front;
-use keys::Sign;
+use keys::{Sign, Stroke};
 use message::{Taker, Takes};
 use shown::{Shown, Spot};
-use waiting::Waiting;
+use typed::Typed;
 
 const BEAT: Duration = Duration::from_millis(50);
 const SHORT: Duration = Duration::from_millis(10);
 /// The new Notepad mixes up what is typed faster, as others have found.
 const KEY: Duration = Duration::from_millis(5);
-const QUICK_ANSWER: Duration = Duration::from_millis(2);
-/// An app that works off what it was behind with can seem free between two pieces of it, but not twice within this time.
-const ONE_ROUND: Duration = Duration::from_millis(5);
+/// Such a sign is not in the message of its key. The app asks Windows for it when it comes to that key, and gets the last
+/// one that was sent, so the next has to come later than that. Longer than an app takes to draw, at 60 pictures a second.
+const SIGN_WITHOUT_A_KEY: Duration = Duration::from_millis(20);
 const QUIET: Duration = Duration::from_millis(200);
 /// Once a value was read back, there is nothing left to wait for but that the window has drawn it.
 const QUIET_ONCE_SET: Duration = Duration::from_millis(50);
@@ -89,8 +90,6 @@ const TAKEN: &str =
   "The user moved the mouse while something was dragged, so it was let go where it was taken. Look again.";
 const UNSEEN: &str = "What shows the user where you work was gone for a moment while something was dragged, so it was let go where it \
                       was taken. Look again.";
-const BEHIND: &str = "The app is so busy that it cannot be told whether it has read the last key, so no other was pressed. \
-                      Wait and look again.";
 const MOVED: &str = "The focus has gone to another place in the window meanwhile. Look again.";
 
 #[derive(Clone, Copy, Debug)]
@@ -134,6 +133,8 @@ pub fn begin_on(call: &Call, desk: Box<dyn Desk>, pace: Pace) -> Result<Box<dyn 
     used: Vec::new(),
     moved: None,
     clicked: None,
+    typed: None,
+    came_out: Vec::new(),
     shown: Shown::new(call.clone()),
   }))
 }
@@ -209,6 +210,9 @@ struct Hand {
   used: Vec<u32>,
   moved: Option<Moved>,
   clicked: Option<(Point, Instant)>,
+  /// Only while text is typed.
+  typed: Option<Typed>,
+  came_out: Vec<CameOut>,
   shown: Shown,
 }
 
@@ -268,6 +272,10 @@ impl Act for Hand {
 
   fn settle(&mut self, look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
     self.wait_until_at_rest(look, window, SETTLES)
+  }
+
+  fn came_out_differently(&mut self) -> Vec<CameOut> {
+    mem::take(&mut self.came_out)
   }
 }
 
@@ -364,6 +372,7 @@ impl Hand {
     self.sets_out(look, window, action);
     self.before = None;
     self.looks_different = false;
+    self.typed = matches!(action, Action::Type(_)).then(Typed::default);
     let went = match action {
       Action::Press(target) => self.press(look, window, *target),
       Action::Set { target, value } => self.set(look, window, *target, value),
@@ -384,6 +393,9 @@ impl Hand {
     }
     let has_arrived = went.and_then(|went| self.has_arrived(look, window, went));
     self.shown.rests();
+    if let Some(typed) = self.typed.take().filter(|_| has_arrived.is_ok()) {
+      self.came_out.extend(typed.came_out(&self.automation, &self.call.stop)?);
+    }
     has_arrived
   }
 
@@ -439,6 +451,16 @@ impl Hand {
   fn types_there(&mut self, aim: &Aim) {
     let Spot { window, at } = seen_spot(aim);
     self.shown.types(window, aim.control.is_some().then_some(at));
+    if let Some(typed) = &mut self.typed {
+      typed.comes_to(aim, &self.automation);
+    }
+  }
+
+  fn has_typed(&mut self, sign: Sign, done: &mut usize) {
+    *done += 1;
+    if let Some(typed) = &mut self.typed {
+      typed.has(sign);
+    }
   }
 
   /// `false` as well if the sign has had its time and is still there.
@@ -846,7 +868,7 @@ impl Hand {
       if let Some(key) = key {
         field.key(key)?;
       }
-      *done += 1;
+      self.has_typed(*sign, done);
       if key.is_some() {
         break;
       }
@@ -876,26 +898,21 @@ impl Hand {
     let mut place = self.place(look, window)?;
     while let Some(sign) = signs.get(*done) {
       let focus = self.wait_in_place(look, window, &mut place)?;
-      let last = match sign {
-        Sign::Of(sign) => match *sign.encode_utf16(&mut [0; 2]) {
-          [first, second] => {
-            self.send(&[Event::Half(first)])?;
-            let field = place.field;
-            self.wait_until_taken(look, window, &mut place, focus.window)?;
-            let now = self.wait_in_place(look, window, &mut place)?;
-            if (now, place.field) != (focus, field) {
-              return Err(refused(MOVED));
-            }
-            vec![Event::Half(second)]
-          }
-          _ => vec![Event::Sign(*sign)],
-        },
-        Sign::Enter => vec![Event::Press(VK_RETURN), Event::Lift(VK_RETURN)],
-        Sign::Tab => vec![Event::Press(VK_TAB), Event::Lift(VK_TAB)],
+      let stroke = match sign {
+        Sign::Of(sign) => {
+          let layout = self.desk.layout(focus.window);
+          layout.and_then(|layout| keys::to_type(*sign, &*layout))
+        }
+        Sign::Enter => Some(VK_RETURN.into()),
+        Sign::Tab => Some(VK_TAB.into()),
       };
-      self.send(&last)?;
-      *done += 1;
-      self.wait_until_taken(look, window, &mut place, focus.window)?;
+      let (events, pause) = match (stroke, sign) {
+        (None, Sign::Of(sign)) => (vec![Event::Sign(*sign)], SIGN_WITHOUT_A_KEY),
+        (stroke, _) => (stroke.as_ref().map(events_of).unwrap_or_default(), KEY),
+      };
+      self.send(&events)?;
+      self.has_typed(*sign, done);
+      thread::sleep(pause);
       if !matches!(sign, Sign::Of(_)) && *done < signs.len() {
         // The next sign has to wait until the app has gone where this one leads, for that may be a password.
         let before = place.focus;
@@ -903,44 +920,6 @@ impl Hand {
         if self.until(BEAT, |desk| !desk.focus().is_some_and(|now| stays(&now)))? {
           place.focus = None;
         }
-      }
-    }
-    Ok(())
-  }
-
-  /// An app gets the letter of a key only when it comes to that key, and then it is the last one that was sent. A key can
-  /// reach it a little after the first round, and some draw at once in the middle of their work, so one round is not enough.
-  fn wait_until_taken(
-    &mut self,
-    look: &mut dyn Look,
-    window: &Window,
-    place: &mut Place,
-    field: Handle,
-  ) -> Result<(), Trouble> {
-    let waiting = Waiting::at(field, window.handle);
-    let mut free_rounds = 0;
-    let (mut began, mut last_answer) = (Instant::now(), Instant::now());
-    while free_rounds < 2 {
-      let round = Instant::now();
-      waiting.mark();
-      thread::sleep(KEY / 2);
-      self.call.stop.check()?;
-      if self.have_they_left(place.since) {
-        self.wait_in_place(look, window, place)?;
-        (began, last_answer) = (Instant::now(), Instant::now());
-      }
-      let is_drawn = !waiting.is_marked();
-      let asked = Instant::now();
-      let is_answered = waiting.is_answered(BEAT);
-      let is_free = is_drawn && is_answered && asked.elapsed() < QUICK_ANSWER && round.elapsed() < ONE_ROUND;
-      free_rounds = if is_free { free_rounds + 1 } else { 0 };
-      if is_answered {
-        last_answer = Instant::now();
-      } else if last_answer.elapsed() >= LONGEST_ANSWER {
-        return Err(hangs(&window.app));
-      }
-      if free_rounds == 0 && is_answered && began.elapsed() >= LONGEST_ANSWER {
-        return Err(refused(BEHIND));
       }
     }
     Ok(())
@@ -985,6 +964,11 @@ impl Hand {
     let mut was_led_on = false;
     loop {
       if came_between {
+        if self.have_they_left(place.since)
+          && let Some(typed) = &mut self.typed
+        {
+          typed.is_not_ours_alone();
+        }
         let now = self.place(look, window)?;
         // They may only have moved the mouse, while an Enter of ours led to the next field.
         if now.field != place.field && self.have_they_left(place.since) {
@@ -1035,10 +1019,7 @@ impl Hand {
     self.call.input(&window.app)?;
     let mut place = self.place(look, window)?;
     self.wait_in_place(look, window, &mut place)?;
-    let mut events: Vec<_> = stroke.held.iter().map(|key| Event::Press(*key)).collect();
-    events.extend([Event::Press(stroke.key), Event::Lift(stroke.key)]);
-    events.extend(stroke.held.iter().rev().map(|key| Event::Lift(*key)));
-    self.send(&events)?;
+    self.send(&events_of(&stroke))?;
     Ok(Went::NotTold)
   }
 
@@ -1704,6 +1685,13 @@ fn seen_spot(aim: &Aim) -> Spot {
       y: at.y.clamp(y, y + (height - 1).max(0)),
     },
   }
+}
+
+fn events_of(stroke: &Stroke) -> Vec<Event> {
+  let mut events: Vec<_> = stroke.held.iter().map(|key| Event::Press(*key)).collect();
+  events.extend([Event::Press(stroke.key), Event::Lift(stroke.key)]);
+  events.extend(stroke.held.iter().rev().map(|key| Event::Lift(*key)));
+  events
 }
 
 fn refused(why: &str) -> Trouble {

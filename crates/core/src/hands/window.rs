@@ -4,7 +4,7 @@ use simpleharness_link::on_screen::WINDOW_PROPERTY;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
-  GA_PARENT, GA_ROOT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
+  GA_ROOT, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW, GetForegroundWindow,
   GetGUIThreadInfo, GetPropW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
   IsWindow, IsWindowVisible, WINDOW_EX_STYLE,
 };
@@ -107,15 +107,6 @@ pub fn extended_style(window: Handle) -> WINDOW_EX_STYLE {
 pub fn root(window: Handle) -> Option<Handle> {
   // SAFETY: a window that is gone has none.
   known(unsafe { GetAncestor(window.into(), GA_ROOT) })
-}
-
-/// `None` for one that stands on the desktop by itself.
-pub fn parent(window: Handle) -> Option<Handle> {
-  if root(window)? == window {
-    return None;
-  }
-  // SAFETY: a window that is gone has none.
-  known(unsafe { GetAncestor(window.into(), GA_PARENT) })
 }
 
 pub fn shows_an_agent(window: Handle) -> bool {

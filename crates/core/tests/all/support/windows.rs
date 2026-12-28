@@ -3,13 +3,13 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use std::{iter, ptr};
+use std::{iter, mem, ptr};
 
 use simpleharness_core::hands::look::cards::Numbers;
 use simpleharness_core::hands::look::{Node, Tree, text};
 use simpleharness_core::hands::{
-  Act, Action, Aim, Allowed, App, Area, Call, Control, Did, Done, Handle, Largest, Look, Mark, Offer, Picture, Point,
-  Program, Runner, Seen, Since, Stands, Stop, Target, Tells, Trouble, Wanted, Way, Window, Wish, World,
+  Act, Action, Aim, Allowed, App, Area, Call, CameOut, Control, Did, Done, Handle, Largest, Look, Mark, Offer, Picture,
+  Point, Program, Runner, Seen, Since, Stands, Stop, Target, Tells, Trouble, Wanted, Way, Window, Wish, World,
 };
 use simpleharness_core::question::Who;
 use simpleharness_core::tools::Image;
@@ -44,6 +44,7 @@ struct Scene {
   who: Option<Who>,
   numbers: Numbers,
   aims: HashMap<u32, Aim>,
+  has_the_focus: Option<Aim>,
   hang: Vec<App>,
   need_input: Vec<App>,
   when_started: HashMap<String, Happens>,
@@ -53,6 +54,7 @@ struct Scene {
   when_given_back: Option<Happens>,
   fail_once_sent: HashMap<String, Trouble>,
   done: Vec<Action>,
+  came_out: Vec<CameOut>,
   hands_given_back: u32,
 }
 
@@ -187,6 +189,14 @@ impl MadeUp {
 
   pub fn aims(&self, number: u32, aim: Aim) {
     self.0.borrow_mut().aims.insert(number, aim);
+  }
+
+  pub fn focuses(&self, aim: Aim) {
+    self.0.borrow_mut().has_the_focus = Some(aim);
+  }
+
+  pub fn types_otherwise(&self, texts: impl IntoIterator<Item = CameOut>) {
+    self.0.borrow_mut().came_out.extend(texts);
   }
 
   pub fn number(&self, name: &str) -> u32 {
@@ -725,6 +735,9 @@ impl Look for MadeUp {
 
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     self.0.borrow_mut().last_aim = None;
+    if let (Target::Focus, Some(aim)) = (target, &self.0.borrow().has_the_focus) {
+      return Ok(aim.clone());
+    }
     let Target::Control(number) = target else {
       let (window, moment) = self.now(window)?;
       let aim = self.aim_in(&window, target, &moment);
@@ -950,6 +963,10 @@ impl Act for Hand {
   fn settle(&mut self, _look: &mut dyn Look, window: &Window) -> Result<(), Trouble> {
     self.call.stop.check()?;
     self.world.now(window).map(drop)
+  }
+
+  fn came_out_differently(&mut self) -> Vec<CameOut> {
+    mem::take(&mut self.world.0.borrow_mut().came_out)
   }
 }
 

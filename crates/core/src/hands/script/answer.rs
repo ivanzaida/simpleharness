@@ -14,6 +14,7 @@ const MOST_PAST: usize = 20;
 /// Of those that a script takes, also if it shows none of them.
 const MOST_TAKEN: usize = 20;
 const LONGEST_TITLE: usize = 200;
+const MOST_CAME_OUT: usize = 5;
 
 pub struct Failure {
   pub at: Option<u32>,
@@ -155,6 +156,7 @@ impl Session {
     }
     parts.extend(changes);
     parts.extend(self.ways());
+    parts.extend(self.typed_otherwise());
     parts.extend(picture);
     let memory = memory.unwrap_or_else(|why| {
       parts.push(why);
@@ -239,6 +241,22 @@ impl Session {
       0 => last,
       more => format!("{more} others and then {last}"),
     }
+  }
+
+  fn typed_otherwise(&self) -> Option<String> {
+    let told = self.came_out.iter().take(MOST_CAME_OUT).map(|(at, text)| {
+      let place = at.map(|at| format!(" in {} {at}", self.counts_in)).unwrap_or_default();
+      let [meant, is] = [&text.meant, &text.is].map(|text| Value::from(text.as_str()));
+      format!("What was typed{place} came out differently. Typed: {meant}. In the field: {is}.")
+    });
+    let mut told: Vec<_> = told.collect();
+    let more = self.came_out.len().saturating_sub(MOST_CAME_OUT);
+    if more > 0 {
+      told.push(format!("So did {more} more texts."));
+    }
+    let advice = "The app may have changed that by itself, or may have mixed up what was typed. Nothing was typed again: \
+                  look, and mend it if it is wrong.";
+    (!told.is_empty()).then(|| [&told[..], &[advice.into()]].concat().join("\n"))
   }
 
   fn ways(&self) -> Option<String> {

@@ -16,8 +16,8 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
   GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LAUNCH_APP2,
-  VK_LBUTTON, VK_LSHIFT, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB, VK_XBUTTON1,
-  VK_XBUTTON2,
+  VK_LBUTTON, VK_LCONTROL, VK_LSHIFT, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RETURN, VK_RWIN, VK_SHIFT, VK_TAB,
+  VK_XBUTTON1, VK_XBUTTON2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
   CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, KillTimer,
@@ -34,6 +34,8 @@ use crate::hands::{Handle, Stop, Trouble, Why, window};
 /// the keyboard on the screen.
 pub const OURS: usize = 0x5348_4E44;
 const LOOKS_EVERY: Duration = Duration::from_millis(50);
+/// Windows marks with it the left Ctrl that it presses and lifts by itself with each AltGr, also with ours.
+const MADE_UP: u32 = 0x200;
 const HOLDS: [VIRTUAL_KEY; 10] = [
   VK_LBUTTON,
   VK_RBUTTON,
@@ -302,10 +304,16 @@ unsafe extern "system" fn key(code: i32, what: WPARAM, about: LPARAM) -> LRESULT
       }
       false => Touch::Other,
     };
-    hears(key.dwExtraInfo, touch);
+    if !is_made_up(key) {
+      hears(key.dwExtraInfo, touch);
+    }
   }
   // SAFETY: it is called with what we got.
   unsafe { CallNextHookEx(None, code, what, about) }
+}
+
+fn is_made_up(key: &KBDLLHOOKSTRUCT) -> bool {
+  key.vkCode == u32::from(VK_LCONTROL.0) && key.scanCode & MADE_UP != 0
 }
 
 fn touch_of(key: VIRTUAL_KEY, is_ctrl_held: bool, is_alt_held: bool, front: Handle) -> Touch {
@@ -366,7 +374,7 @@ mod tests {
 
   use simpleharness_link::on_screen::WINDOW_PROPERTY;
   use windows::Win32::Foundation::HANDLE;
-  use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_LCONTROL, VK_VOLUME_UP};
+  use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_VOLUME_UP};
   use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, SetPropW, WINDOW_EX_STYLE, WS_POPUP};
   use windows::core::{HSTRING, w};
 
@@ -468,6 +476,18 @@ mod tests {
       let is = touch_of(key, is_ctrl_held, is_alt_held, front);
       assert_eq!(is, touch, "{key:?} {is_ctrl_held} {is_alt_held}");
     }
+  }
+
+  #[test]
+  fn hands_do_not_take_the_ctrl_that_windows_adds_to_alt_gr_for_the_person() {
+    let pressed = |key: VIRTUAL_KEY, scan| KBDLLHOOKSTRUCT {
+      vkCode: key.0.into(),
+      scanCode: scan,
+      ..Default::default()
+    };
+    assert!(is_made_up(&pressed(VK_LCONTROL, 0x21d)));
+    assert!(!is_made_up(&pressed(VK_LCONTROL, 0x1d)));
+    assert!(!is_made_up(&pressed(VK_A, 0x21e)));
   }
 
   #[test]

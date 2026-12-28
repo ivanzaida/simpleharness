@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use simpleharness_core::hands::act::{Came, Desk, Event, Focus, Hit, Touches};
+use simpleharness_core::hands::act::{Came, Desk, Event, Focus, Hit, Layout, Touches};
 use simpleharness_core::hands::{Handle, Point, Trouble};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -17,6 +17,7 @@ const LONG: Duration = Duration::from_secs(60 * 60);
 pub struct MadeUpDesk(Rc<RefCell<State>>);
 
 type Happens = Rc<dyn Fn(&MadeUpDesk, usize)>;
+type SaysLayout = Rc<dyn Fn() -> Option<Box<dyn Layout>>>;
 type Meanwhile = Box<dyn FnOnce()>;
 
 #[derive(Default)]
@@ -37,6 +38,7 @@ struct State {
   holds_ctrl_until: Option<Instant>,
   meanwhile: Option<Meanwhile>,
   sent: Vec<Vec<Event>>,
+  layout: Option<SaysLayout>,
   brought: Vec<Handle>,
   stays: bool,
   screen_begins: Option<Point>,
@@ -100,6 +102,10 @@ impl MadeUpDesk {
       control: Some(control),
       is_password: false,
     });
+  }
+
+  pub fn has_layout(&self, says: impl Fn() -> Option<Box<dyn Layout>> + 'static) {
+    self.0.borrow_mut().layout = Some(Rc::new(says));
   }
 
   /// Without it, whatever really stands there.
@@ -220,7 +226,6 @@ impl MadeUpDesk {
     let sent = self.sent().into_iter().flatten();
     let units = sent.flat_map(|event| match event {
       Event::Sign(sign) => sign.encode_utf16(&mut [0; 2]).to_vec(),
-      Event::Half(unit) => vec![unit],
       _ => Vec::new(),
     });
     String::from_utf16_lossy(&units.collect::<Vec<_>>())
@@ -320,6 +325,10 @@ impl Desk for MadeUpDesk {
 
   fn has_no_animations(&self) -> bool {
     self.0.borrow().has_no_animations
+  }
+
+  fn layout(&self, _window: Handle) -> Option<Box<dyn Layout>> {
+    self.0.borrow().layout.as_ref().and_then(|says| says())
   }
 
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {

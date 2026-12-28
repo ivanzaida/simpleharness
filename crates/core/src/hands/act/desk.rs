@@ -12,7 +12,9 @@ use windows::Win32::System::StationsAndDesktops::{
   CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_SWITCHDESKTOP, OpenInputDesktop,
 };
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+  GetAsyncKeyState, GetKeyboardLayout, VIRTUAL_KEY, VK_CONTROL, VK_MENU, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
   GetCursorPos, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow,
   SystemParametersInfoW, WindowFromPoint,
@@ -21,6 +23,7 @@ use windows::core::{BOOL, PWSTR};
 
 use super::automation::Automation;
 use super::input;
+use super::keys::{Installed, Layout};
 use super::person::Person;
 use crate::hands::{Button, Handle, Point, Stop, Trouble, window};
 
@@ -54,6 +57,9 @@ pub trait Desk {
   fn is_modifier_held(&self) -> bool;
 
   fn has_no_animations(&self) -> bool;
+
+  /// What the keys type in that window just now. `None` where something takes them to make other signs of several.
+  fn layout(&self, window: Handle) -> Option<Box<dyn Layout>>;
 
   /// In one piece: nothing of the person comes between.
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble>;
@@ -133,12 +139,7 @@ pub enum Event {
   Press(VIRTUAL_KEY),
   Lift(VIRTUAL_KEY),
   Sign(char),
-  /// Of a sign that Windows has only as two units. An app has to take the first before the second is sent.
-  Half(u16),
-  Wheel {
-    down: i32,
-    right: i32,
-  },
+  Wheel { down: i32, right: i32 },
 }
 
 pub struct ThisDesk {
@@ -257,8 +258,16 @@ impl Desk for ThisDesk {
     asked.is_ok() && !moves.as_bool()
   }
 
+  fn layout(&self, window: Handle) -> Option<Box<dyn Layout>> {
+    let layout = Installed::in_thread(window::thread_of(window))?;
+    Some(Box::new(layout))
+  }
+
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble> {
-    input::send(events)?;
+    let focus = window::keyboard_in(0).and_then(|keyboard| keyboard.focus);
+    // SAFETY: it only asks for the layout of a thread.
+    let layout = unsafe { GetKeyboardLayout(focus.map_or(0, window::thread_of)) };
+    input::send(events, layout)?;
     for event in events {
       match event {
         Event::Down(button) => self.holds = Some(*button),

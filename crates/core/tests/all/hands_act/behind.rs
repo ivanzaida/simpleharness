@@ -1,83 +1,101 @@
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use simpleharness_core::hands::act::Event;
-use simpleharness_core::hands::{Handle, Trouble, Way, Why};
-use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+use simpleharness_core::hands::act::{ALT_GR, Event, Layout, SHIFT};
+use simpleharness_core::hands::{Trouble, Way, Why};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+  VIRTUAL_KEY, VK_E, VK_LCONTROL, VK_OEM_7, VK_RETURN, VK_RMENU, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 use super::desk::MadeUpDesk;
-use super::own::{Own, draws_at_once, has_to_draw, post_with, when_told};
-use super::{A_WHILE, Room, done, takes_only_real_input, why, write};
+use super::layout::{GERMAN_LAYOUT, MadeUpLayout};
+use super::own::{Own, post_with, when_told};
+use super::{MINUTE, Room, done, takes_only_real_input, why, write};
 
 const COMES_TO_A_KEY: u32 = WM_APP + 40;
-const DOES_A_JOB: u32 = WM_APP + 41;
-const DOES_A_JOB_AND_DRAWS: u32 = WM_APP + 42;
-const BLOCKED: Duration = Duration::from_secs(4);
+const IS_PRESSED: usize = 1 << 16;
+const CAPS_LOCK: usize = 1 << 17;
+const HAS_GERMAN_SIGNS: usize = 1 << 18;
 
 type Also = Box<dyn Fn(&MadeUpDesk, usize)>;
 
-/// It gets keys as an app does from Windows: each message says only that there is a sign, and which one it is the app asks
-/// when it comes to it. By then that is the last one that was sent.
+/// It gets keys as an app does from Windows. The message of a key says which one it is, and what is held is known by the
+/// messages before it. One of a sign without a key says only that there is one, and which it is the app asks when it comes
+/// to it: by then that is the last one that was sent.
 struct Behind {
-  field: Handle,
   _own: Own,
   room: Room,
   read: Arc<Mutex<Vec<u16>>>,
   also: Rc<RefCell<Option<Also>>>,
-  jobs_before_the_first: Rc<Cell<(u32, u32)>>,
+  layout: Rc<Cell<Option<MadeUpLayout>>>,
 }
 
 impl Behind {
   fn new(takes: impl Fn(usize) -> Duration + Send + Sync + 'static) -> Self {
     let (own, room) = takes_only_real_input();
+    let layout = Rc::new(Cell::new(Some(GERMAN_LAYOUT)));
+    let now = layout.clone();
+    room
+      .desk
+      .has_layout(move || now.get().map(|layout| Box::new(layout) as _));
     let (field, read) = (own.child("draws"), Arc::new(Mutex::new(Vec::new())));
-    let top = own.handle;
     let last_sent = Arc::new(AtomicU16::new(0));
-    let (reads, last) = (read.clone(), last_sent.clone());
-    when_told(field, move |message, key| {
-      if message == COMES_TO_A_KEY {
-        let count = reads.lock().unwrap().len();
-        thread::sleep(takes(count));
-        let unit = match key {
-          0 => last.load(Ordering::SeqCst),
-          _ => u16::from(b'\n'),
+    let (reads, last, held) = (read.clone(), last_sent.clone(), Mutex::new(HashSet::new()));
+    when_told(field, move |message, what| {
+      if message != COMES_TO_A_KEY {
+        return;
+      }
+      let (key, is_pressed) = (VIRTUAL_KEY(what as u16), what & IS_PRESSED != 0);
+      if [VK_SHIFT, VK_LCONTROL, VK_RMENU].contains(&key) {
+        let mut held = held.lock().unwrap();
+        match is_pressed {
+          true => held.insert(key.0),
+          false => held.remove(&key.0),
         };
-        reads.lock().unwrap().push(unit);
+        return;
       }
-      if message == DOES_A_JOB || message == DOES_A_JOB_AND_DRAWS {
-        thread::sleep(Duration::from_millis(10));
+      if !is_pressed {
+        return;
       }
-      if message == DOES_A_JOB_AND_DRAWS {
-        [field, top].into_iter().for_each(draws_at_once);
-      }
+      let count = reads.lock().unwrap().len();
+      thread::sleep(takes(count));
+      let has = |key: VIRTUAL_KEY| held.lock().unwrap().contains(&key.0);
+      let holds = if has(VK_SHIFT) { SHIFT } else { 0 } | if has(VK_LCONTROL) && has(VK_RMENU) { ALT_GR } else { 0 };
+      let layout = MadeUpLayout {
+        has_german_signs: what & HAS_GERMAN_SIGNS != 0,
+        is_caps_lock_on: what & CAPS_LOCK != 0,
+      };
+      let sign = match key {
+        VIRTUAL_KEY(0) => return reads.lock().unwrap().push(last.load(Ordering::SeqCst)),
+        VK_RETURN => '\n',
+        key => layout.typed_by(key, holds).unwrap_or('?'),
+      };
+      reads.lock().unwrap().extend(sign.encode_utf16(&mut [0; 2]).iter());
     });
     let also: Rc<RefCell<Option<Also>>> = Rc::default();
-    let happens = also.clone();
-    let jobs_before_the_first: Rc<Cell<(u32, u32)>> = Rc::default();
-    let jobs = jobs_before_the_first.clone();
+    let (happens, now) = (also.clone(), layout.clone());
     room.desk.when_sent(move |desk, count| {
-      let (how_many, job) = jobs.take();
-      for _ in 0..how_many {
-        post_with(field, job, 0);
-      }
+      let how = now.get().map_or(0, |layout| {
+        let caps_lock = if layout.is_caps_lock_on { CAPS_LOCK } else { 0 };
+        caps_lock | if layout.has_german_signs { HAS_GERMAN_SIGNS } else { 0 }
+      });
       for event in desk.sent().pop().unwrap() {
-        let units = match event {
-          Event::Sign(sign) => sign.encode_utf16(&mut [0; 2]).to_vec(),
-          Event::Half(unit) => vec![unit],
-          Event::Press(VK_RETURN) => {
-            post_with(field, COMES_TO_A_KEY, 1);
-            continue;
+        match event {
+          Event::Sign(sign) => {
+            for unit in sign.encode_utf16(&mut [0; 2]) {
+              last_sent.store(*unit, Ordering::SeqCst);
+              post_with(field, COMES_TO_A_KEY, IS_PRESSED);
+            }
           }
-          _ => continue,
-        };
-        for unit in units {
-          last_sent.store(unit, Ordering::SeqCst);
-          post_with(field, COMES_TO_A_KEY, 0);
+          Event::Press(key) => post_with(field, COMES_TO_A_KEY, usize::from(key.0) | IS_PRESSED | how),
+          Event::Lift(key) => post_with(field, COMES_TO_A_KEY, key.0.into()),
+          _ => {}
         }
       }
       if let Some(also) = &*happens.borrow() {
@@ -85,12 +103,11 @@ impl Behind {
       }
     });
     Self {
-      field,
       _own: own,
       room,
       read,
       also,
-      jobs_before_the_first,
+      layout,
     }
   }
 
@@ -98,130 +115,135 @@ impl Behind {
     *self.also.borrow_mut() = Some(Box::new(happens));
   }
 
-  fn read(&self) -> String {
-    String::from_utf16_lossy(&self.read.lock().unwrap())
+  #[track_caller]
+  fn has_read(&self, text: &str) {
+    let ends = Instant::now() + MINUTE;
+    let read = || String::from_utf16_lossy(&self.read.lock().unwrap());
+    while read().chars().count() < text.chars().count() && Instant::now() < ends {
+      thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(read(), text);
+  }
+
+  fn signs_without_a_key(&self) -> String {
+    self.room.desk.typed()
   }
 }
 
-fn is_blocked_at_the_second(count: usize) -> Duration {
-  if count == 1 { BLOCKED } else { Duration::ZERO }
+fn at_once(_: usize) -> Duration {
+  Duration::ZERO
 }
 
 #[test]
 fn hands_write_exactly_into_an_app_that_is_behind() {
   let behind = Behind::new(|count| {
     Duration::from_millis(match count {
-      0..3 => 300,
+      0..3 => 400,
       _ if count % 40 == 0 => 120,
       _ => 0,
     })
   });
-  let line = "Ferries from Wyk (Föhr) – 12,50 € each way — “Größe”, ÄÖÜ äöü ß, a boat ⛴ and a wave 🌊😀!";
+  let line = "Fähre nach Föhr: 12,50 € (je Weg) & \"Größe\" {[ÄÖÜ äöü ß]} an a.b_c@example.org, 100% ~ §3 \\ 20°!";
   let text = [line; 3].join("\n");
   assert_eq!(behind.room.act(write(&text)), done(Way::Real, true));
-  assert_eq!(behind.read(), text);
+  behind.has_read(&text);
+  assert_eq!(behind.signs_without_a_key(), "");
 }
 
 #[test]
-fn hands_write_exactly_into_an_app_that_is_slow_at_each_key() {
-  let behind = Behind::new(|_| Duration::from_millis(40));
-  assert_eq!(behind.room.act(write("Größe 😀 in €")), done(Way::Real, true));
-  assert_eq!(behind.read(), "Größe 😀 in €");
+fn hands_hold_shift_and_alt_gr_only_for_the_sign_that_needs_them() {
+  let behind = Behind::new(at_once);
+  assert_eq!(behind.room.act(write("Ä€")), done(Way::Real, true));
+  let shifted = [
+    Event::Press(VK_SHIFT),
+    Event::Press(VK_OEM_7),
+    Event::Lift(VK_OEM_7),
+    Event::Lift(VK_SHIFT),
+  ];
+  let with_alt_gr = [
+    Event::Press(VK_LCONTROL),
+    Event::Press(VK_RMENU),
+    Event::Press(VK_E),
+    Event::Lift(VK_E),
+    Event::Lift(VK_RMENU),
+    Event::Lift(VK_LCONTROL),
+  ];
+  assert_eq!(behind.room.desk.sent(), [shifted.to_vec(), with_alt_gr.to_vec()]);
 }
 
 #[test]
-fn hands_wait_until_an_app_has_come_through_all_that_it_had_to_do_before_a_key() {
-  for (job, has_to_draw_already) in [(DOES_A_JOB, false), (DOES_A_JOB, true), (DOES_A_JOB_AND_DRAWS, false)] {
-    let behind = Behind::new(|_| Duration::ZERO);
-    behind.jobs_before_the_first.set((30, job));
-    let (field, top) = (behind.field, behind.room.window.handle);
-    behind.also_when_sent(move |_, count| {
-      if count == 1 && has_to_draw_already {
-        [field, top].into_iter().for_each(has_to_draw);
-      }
+fn hands_write_the_same_whatever_becomes_of_caps_lock_meanwhile() {
+  let behind = Behind::new(at_once);
+  let with_caps_lock = |is_caps_lock_on| {
+    Some(MadeUpLayout {
+      is_caps_lock_on,
+      ..GERMAN_LAYOUT
+    })
+  };
+  behind.layout.set(with_caps_lock(true));
+  let layout = behind.layout.clone();
+  behind.also_when_sent(move |_, count| layout.set(with_caps_lock(count % 7 < 4)));
+  let text = "Größe ÄÖÜ äöü 1! ß? a@b.de 5 € AbCdEfGhIj";
+  assert_eq!(behind.room.act(write(text)), done(Way::Real, true));
+  behind.has_read(text);
+  assert_eq!(behind.signs_without_a_key(), "");
+}
+
+#[test]
+fn hands_write_what_no_key_types_as_a_sign_of_its_own() {
+  let behind = Behind::new(at_once);
+  // The first waits for the next one, and the layout has none of the others.
+  assert_eq!(behind.room.act(write("a^b – Привет!")), done(Way::Real, true));
+  behind.has_read("a^b – Привет!");
+  assert_eq!(behind.signs_without_a_key(), "^–Привет");
+  assert_eq!(behind.room.act(write("😀")), done(Way::Real, true));
+  assert_eq!(behind.room.desk.sent().last(), Some(&vec![Event::Sign('😀')]));
+
+  // Something takes the keys there, to make other signs of them.
+  let behind = Behind::new(at_once);
+  behind.layout.set(None);
+  assert_eq!(behind.room.act(write("ni hao")), done(Way::Real, true));
+  behind.has_read("ni hao");
+  assert_eq!(behind.signs_without_a_key(), "ni hao");
+}
+
+#[test]
+fn hands_go_by_the_layout_that_is_there_when_they_come_to_a_sign() {
+  let behind = Behind::new(at_once);
+  let layout = behind.layout.clone();
+  behind.also_when_sent(move |_, count| {
+    layout.set(match count {
+      0..3 => Some(GERMAN_LAYOUT),
+      3..6 => Some(MadeUpLayout {
+        has_german_signs: false,
+        ..GERMAN_LAYOUT
+      }),
+      _ => None,
     });
-    assert_eq!(behind.room.act(write("Größe 😀")), done(Way::Real, true));
-    assert_eq!(behind.read(), "Größe 😀", "{job} {has_to_draw_already}");
-  }
+  });
+  assert_eq!(behind.room.act(write("äöüaöüaö")), done(Way::Real, true));
+  behind.has_read("äöüaöüaö");
+  assert_eq!(behind.signs_without_a_key(), "öüaö");
 }
 
 #[test]
-fn hands_press_no_other_key_if_an_app_does_not_come_to_the_last_one() {
-  let behind = Behind::new(|_| Duration::ZERO);
-  behind.jobs_before_the_first.set((700, DOES_A_JOB));
-  let refused = why(behind.room.act(write("ab")));
-  assert!(
-    refused.contains("so busy") && refused.contains("1 of the 2 signs"),
-    "{refused}"
-  );
-  assert_eq!(behind.room.desk.typed(), "a");
-}
-
-#[test]
-fn hands_send_no_half_of_a_sign_into_a_field_that_has_come_meanwhile() {
-  let behind = Behind::new(|_| Duration::ZERO);
-  let (room, field) = (&behind.room, behind.field);
-  behind.also_when_sent(move |desk, count| {
-    if count == 1 {
-      desk.focuses(field, true);
+fn hands_stop_while_an_app_is_behind() {
+  let behind = Behind::new(|_| Duration::from_millis(300));
+  let stop = behind.room.call.stop.clone();
+  behind.also_when_sent(move |_, count| {
+    if count == 2 {
+      stop.now(Why::Esc);
     }
   });
-  let refused = why(room.act(write("😀")));
-  assert!(refused.contains("password"), "{refused}");
-  assert!(matches!(room.desk.sent()[..], [ref first] if matches!(first[..], [Event::Half(_)])));
-
-  let behind = Behind::new(|_| Duration::ZERO);
-  let (room, window) = (&behind.room, behind.room.window.handle);
-  behind.also_when_sent(move |desk, count| {
-    if count == 1 {
-      desk.focuses(window, false);
-    }
-  });
-  let refused = why(room.act(write("😀")));
-  assert!(refused.contains("another place"), "{refused}");
-  assert_eq!(room.desk.sent().len(), 1);
-}
-
-#[test]
-fn hands_send_no_half_of_a_sign_to_another_control_of_the_same_window() {
-  let behind = Behind::new(|_| Duration::ZERO);
-  let (desk, field) = (&behind.room.desk, behind.field);
-  desk.focuses_control(field, 1);
-  behind.also_when_sent(move |desk, count| {
-    if count == 1 {
-      desk.focuses_control(field, 2);
-    }
-  });
-  let refused = why(behind.room.act(write("😀")));
-  assert!(refused.contains("another place"), "{refused}");
-  assert_eq!(desk.sent().len(), 1);
-}
-
-#[test]
-fn hands_stop_while_they_wait_for_an_app_that_is_behind() {
-  let (blocks, is_blocked) = mpsc::channel();
-  let behind = Behind::new(move |count| {
-    if count == 1 {
-      blocks.send(()).unwrap();
-    }
-    is_blocked_at_the_second(count)
-  });
-  let (room, stop) = (&behind.room, behind.room.call.stop.clone());
-  let presses_esc = thread::spawn(move || {
-    is_blocked.recv_timeout(A_WHILE * 5).unwrap();
-    stop.now(Why::Esc);
-    Instant::now()
-  });
-  assert_eq!(room.act(write("abcd")), Err(Trouble::Stopped(Why::Esc)));
-  let ended = Instant::now();
-  let pressed = presses_esc.join().unwrap();
-  assert!(ended - pressed < BLOCKED / 2, "{:?}", ended - pressed);
-  assert_eq!(room.desk.typed(), "ab");
+  let began = Instant::now();
+  assert_eq!(behind.room.act(write("abcd")), Err(Trouble::Stopped(Why::Esc)));
+  assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
+  assert_eq!(behind.room.desk.sent().len(), 2);
 }
 
 #[test]
 fn hands_leave_the_person_who_clicks_while_an_app_is_behind() {
-  let behind = Behind::new(is_blocked_at_the_second);
+  let behind = Behind::new(|_| Duration::from_millis(300));
   let (room, world, window) = (&behind.room, behind.room.world.clone(), behind.room.window.clone());
   behind.also_when_sent(move |desk, count| {
     if count == 2 {
@@ -229,26 +251,33 @@ fn hands_leave_the_person_who_clicks_while_an_app_is_behind() {
       world.removes(&window, "focus");
     }
   });
-  let began = Instant::now();
   let moved = why(room.act(write("abcd")));
   assert!(
     moved.contains("another place") && moved.contains("2 of the 4 signs"),
     "{moved}"
   );
-  assert!(began.elapsed() < BLOCKED, "{:?}", began.elapsed());
-  assert_eq!(room.desk.typed(), "ab");
+  assert_eq!(room.desk.sent().len(), 2);
 }
 
 #[test]
-fn hands_say_how_far_they_came_when_an_app_hangs() {
-  let behind = Behind::new(|count| if count == 1 { BLOCKED * 3 } else { Duration::ZERO });
-  let began = Instant::now();
-  let hangs = Trouble::HangsWhileTyping {
-    app: "Notes".into(),
-    done: 2,
-    all: 4,
-  };
-  assert_eq!(behind.room.act(write("abcd")), Err(hangs));
-  assert!(began.elapsed() < Duration::from_secs(9), "{:?}", began.elapsed());
-  assert_eq!(behind.room.desk.typed(), "ab");
+fn hands_send_nothing_more_once_another_control_with_a_password_has_the_focus() {
+  for text in ["ab", "😀b"] {
+    let behind = Behind::new(at_once);
+    let (desk, field) = (&behind.room.desk, behind.room.window.handle);
+    desk.focuses_control(field, 1);
+    behind.also_when_sent(move |desk, _| desk.focuses(field, true));
+    let refused = why(behind.room.act(write(text)));
+    assert!(
+      refused.contains("password") && refused.contains("1 of the 2 signs"),
+      "{refused}"
+    );
+    assert_eq!(desk.sent().len(), 1);
+  }
+}
+
+#[test]
+fn hands_say_so_when_an_app_hangs_after_what_was_typed() {
+  let behind = Behind::new(|_| Duration::from_secs(12));
+  let hangs = Trouble::Hangs { app: "Notes".into() };
+  assert_eq!(behind.room.act(write("ab")), Err(hangs));
 }

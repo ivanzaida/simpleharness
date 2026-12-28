@@ -329,18 +329,6 @@ pub fn place(window: Handle) -> Area {
   }
 }
 
-pub fn has_to_draw(window: Handle) {
-  use windows::Win32::Graphics::Gdi::InvalidateRect;
-  // SAFETY: the window is of this test.
-  unsafe { InvalidateRect(Some(window.into()), None, false) }.unwrap();
-}
-
-pub fn draws_at_once(window: Handle) {
-  use windows::Win32::Graphics::Gdi::UpdateWindow;
-  // SAFETY: the window is of this test.
-  let _ = unsafe { UpdateWindow(window.into()) };
-}
-
 pub fn moves(window: Handle) {
   use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos};
   let place = place(window);
