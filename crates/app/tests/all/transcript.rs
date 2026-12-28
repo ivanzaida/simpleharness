@@ -2574,7 +2574,9 @@ fn block_of_plan(screen: &Screen<'_>) -> String {
 
 #[test]
 fn transcript_frames_a_plan_apart_from_the_steps_and_the_message_box() {
-  let mut chat = begun("Fix that as well.");
+  let mut chat = long(12);
+  chat.said("Fix that as well.");
+  chat.begins(&scene::codex());
   chat.uses("r1", "read_file", json!({"path": "a.rs"}), "contents");
   plans(&mut chat, "p1", 1);
   let stage = with(chat);
@@ -2592,20 +2594,19 @@ fn transcript_frames_a_plan_apart_from_the_steps_and_the_message_box() {
     assert_eq!(framed.x, read.x);
     assert_eq!(screen.sticks_out_of(&block), Vec::<String>::new());
     assert!(screen.shows(LONG_STEP));
-    let below = match all(&screen, "step-")
-      .into_iter()
-      .find(|id| screen.text(id).contains("Thinking"))
-    {
-      Some(thinking) => {
-        let line = screen.bounds(&thinking);
-        assert_eq!(line.y, framed.y + framed.height + 8.0);
-        line.y + line.height
-      }
-      None => framed.y + framed.height,
-    };
-    assert_eq!(below, end(&mut screen) - ROW_AND_REST_BELOW);
+    assert_eq!(framed.y + framed.height, end(&mut screen) - ROW_AND_REST_BELOW);
     screen.picture(&format!("plan-in-a-frame-{}", size.0));
   }
+
+  stage.chat(CSV, |chat| chat.step(Step::Thought("Which file is it?".into())));
+  screen.wait(Duration::from_secs(1));
+  screen.awaits("Which file is it?");
+  screen.settle();
+  let block = block_of_plan(&screen);
+  let thinking = step(&mut screen, "Thinking");
+  let (framed, thinking) = (screen.bounds(&block), screen.bounds(&thinking));
+  assert_eq!((thinking.x, thinking.y), (framed.x, framed.y + framed.height + 8.0));
+  screen.picture("plan-above-thinking");
 }
 
 #[test]

@@ -34,7 +34,7 @@ pub struct Plan {
   pub id: Arc<str>,
   pub done: usize,
   pub all: usize,
-  /// Those that are shown, with what unfolds the others. Without them it is folded.
+  /// `None` while it is folded.
   pub steps: Option<Vec<Element>>,
   /// Is made once, in `create`, as that of a step.
   pub on_press: Arc<dyn Fn() + Send + Sync>,
