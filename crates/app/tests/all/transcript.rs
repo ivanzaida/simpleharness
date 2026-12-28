@@ -380,7 +380,11 @@ fn transcript_opens_no_step_that_has_failed() {
     ("edit", "edit_file", json!({"path": "src/a.rs"})),
     ("server", "github__create_issue", json!({"title": "A"})),
     ("own", "use_command", json!({"name": "image"})),
-    ("mail", "send_message", json!({"chat": ROUTES, "message": "the reason why I ask"})),
+    (
+      "mail",
+      "send_message",
+      json!({"chat": ROUTES, "message": "the reason why I ask"}),
+    ),
   ];
   for (call, tool, arguments) in calls {
     let mut chat = long(12);
@@ -403,7 +407,8 @@ fn transcript_opens_no_step_that_has_failed() {
     screen.awaits(result);
     all_are_folded(&mut screen, &[result]);
     let failed = step(&mut screen, result);
-    screen.click(&failed);
+    tabs_to(&mut screen, &failed);
+    screen.key("Enter");
     screen.awaits("the reason");
   }
 }
@@ -1465,11 +1470,17 @@ fn transcript_leaves_the_wheel_to_a_box_that_can_go_up_or_down() {
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let short = opened(&mut screen, "cargo fmt");
-  let output = opened(&mut screen, "cargo test");
+  let [short, output] = ["cargo fmt", "cargo test"].map(|command| {
+    let line = step(&mut screen, command);
+    tabs_to(&mut screen, &line);
+    screen.key("Enter");
+    format!("{line}-output")
+  });
   let file = format!("{}-file", step(&mut screen, "Writing rows.rs"));
   screen.awaits("line 200.");
   screen.awaits("row 1;");
+  screen.key("End");
+  screen.until("it is at the end", |screen| !screen.is_there("lines-end"));
   screen.settle();
   let stands = screen.bounds(&output);
   screen.drag_wheel(&output, (0.0, -200.0));
