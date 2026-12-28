@@ -2465,6 +2465,52 @@ fn hands_wait_until_a_window_has_settled_but_not_for_good() {
 }
 
 #[test]
+fn hands_see_a_window_quiet_for_long_enough_also_if_the_first_picture_was_slow() {
+  let (_own, room) = takes_only_real_input();
+  let mut look = room.world.look().unwrap();
+  let taken: Rc<RefCell<Vec<Instant>>> = Rc::default();
+  let takes = taken.clone();
+  room.world.watch(&room.window, move || {
+    if takes.borrow().is_empty() {
+      thread::sleep(Duration::from_millis(300));
+    }
+    takes.borrow_mut().push(Instant::now());
+    String::new()
+  });
+  room.hand().settle(&mut *look, &room.window).unwrap();
+  let taken = taken.borrow();
+  let quiet = *taken.last().unwrap() - taken[0];
+  assert!(quiet >= Duration::from_millis(200), "{quiet:?}");
+}
+
+#[test]
+fn hands_rest_after_a_choice_until_an_app_has_filled_in_what_belongs_to_it() {
+  let own = Own::new(vec![child("combo", w!("COMBOBOX"), 0x3, 0)]);
+  let combo = own.child("combo");
+  for item in ["Dahl", "Zeck"] {
+    ask_with(combo, CB_ADDSTRING, 0, item);
+  }
+  let room = Room::new(own.handle);
+  let since_chosen: Rc<RefCell<Vec<Instant>>> = Rc::default();
+  let seen = since_chosen.clone();
+  room.world.watch(&room.window, move || {
+    let chosen = ask(combo, CB_GETCURSEL, 0, 0);
+    if chosen == 1 {
+      seen.borrow_mut().push(Instant::now());
+    }
+    chosen.to_string()
+  });
+  let zeck = Action::Set {
+    target: room.control(combo),
+    value: "Zeck".into(),
+  };
+  assert_eq!(room.act(zeck), done(Way::Message, true));
+  let seen = since_chosen.borrow();
+  let quiet = *seen.last().unwrap() - seen[0];
+  assert!(quiet >= Duration::from_millis(200), "{quiet:?}");
+}
+
+#[test]
 fn hands_put_an_app_back_that_comes_to_the_front_by_itself() {
   let made = Rc::new(Made::forms());
   let room = Room::new(made.handles["form"]);

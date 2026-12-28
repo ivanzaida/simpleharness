@@ -96,14 +96,26 @@ fn has_text(folder: &Path, name: &str, expected: &str) -> Result<(), String> {
   ))
 }
 
-/// A look at an app that is slow, as on a busy computer, lacks a part of it. A line is `12 field "Name" = "old" (focused)`, and
-/// what has no name can have a value or an ID in quotes. A label can have the same name as what it stands beside, so the first
-/// control that takes it is meant.
+/// A line is `12 field "Name" = "old" (focused)`, and without a name the quotes can hold a value or an ID. A label can have the
+/// name of what it stands beside, and a sorted table has new numbers, which the refusal of an old one says.
 const FIND: &str = r#"
 const linesOf = (win) => {
   for (let tries = 1; ; tries++) {
     const text = String(win.look());
     if (tries === 20 || !text.includes("Some of it is missing")) return text.split("\n");
+  }
+};
+const followed = (number, isIt, act) => {
+  for (let again = 0; ; again++) {
+    try {
+      return act(number);
+    } catch (error) {
+      const said = String(error);
+      const now = said.match(/So \d+ is (\d+) now/)?.[1];
+      const line = said.split("\n").find((line) => line.trim().startsWith(`${now} `));
+      if (again === 3 || !line || !isIt(line, said)) throw error;
+      number = Number(now);
+    }
   }
 };
 const named = (win, name, act) => {
@@ -120,13 +132,10 @@ const named = (win, name, act) => {
 const tryNamed = (lines, name, act, why) => {
   for (const line of lines.filter((line) => line?.[2] === name)) {
     try {
-      return act(Number(line[1]));
+      return followed(Number(line[1]), (line) => line.includes(`"${name}"`), act);
     } catch (error) {
       why = error;
     }
-    const now = String(why).match(/So \d+ is (\d+) now/)?.[1];
-    const isIt = (line) => line.trim().startsWith(`${now} `) && line.includes(`"${name}"`);
-    if (String(why).split("\n").some(isIt)) return act(Number(now));
   }
   throw why;
 };
@@ -135,6 +144,8 @@ const tryNamed = (lines, name, act, why) => {
 #[cfg(test)]
 mod tests {
   use std::path::PathBuf;
+
+  use rquickjs::{Context, Runtime};
 
   use simpleharness_core::hands::{App as Used, Program};
   use simpleharness_core::tools::computer::always_refused;
@@ -181,6 +192,37 @@ mod tests {
     let has_one = |number: &usize| ALL[number - 1].script(Path::new(r"C:\trial")).is_some();
     let scripted: Vec<usize> = (1..=TASKS).filter(has_one).collect();
     assert_eq!(scripted, SCRIPTED);
+  }
+
+  #[test]
+  fn prove_computer_tries_again_three_times_with_the_number_that_a_refusal_names() {
+    let context = Context::full(&Runtime::new().unwrap()).unwrap();
+    let run = |refusals: usize, stands_there: &str| -> String {
+      let act = format!(
+        r#"{FIND}
+const tried = [];
+const act = (number) => {{
+  tried.push(number);
+  if (tried.length <= {refusals}) {{
+    throw new Error(`Something else stands near it. This stands there:\n90 row\n  ${{number + 1}} {stands_there}\nSo ${{number}} is ${{number + 1}} now.`);
+  }}
+}};
+let end = "done";
+try {{ followed(4, (line, said) => line.includes('"unpaid"') && said.includes("row"), act); }} catch {{ end = "refused"; }}
+tried.join(" ") + " " + end"#
+      );
+      context.with(|ctx| ctx.eval(format!("(() => {{ {} }})()", returned(&act))).unwrap())
+    };
+    let cell = r#"cell "State" = "unpaid""#;
+    assert_eq!(run(0, cell), "4 done");
+    assert_eq!(run(3, cell), "4 5 6 7 done");
+    assert_eq!(run(4, cell), "4 5 6 7 refused");
+    assert_eq!(run(1, r#"cell "State" = "paid""#), "4 refused");
+  }
+
+  fn returned(script: &str) -> String {
+    let (before, last) = script.rsplit_once('\n').unwrap();
+    format!("{before}\nreturn {last}")
   }
 
   #[test]

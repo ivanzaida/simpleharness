@@ -1,9 +1,10 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::ScrollEvent;
 use lurq::components::{Column, Stack};
-use lurq::core::Memo;
+use lurq::core::{Memo, Signal};
 use lurq::layout::StackAlignment;
 use lurq::node::Element;
 use lurq::node::padding::Padding;
@@ -19,6 +20,7 @@ use super::row::{LineRow, OnPress, RowProps, about, leads_there};
 use super::under::{BETWEEN_BLOCKS, Part, Pointed, ROW_BELOW, Under};
 use super::{ALL, TranscriptProps};
 use crate::desk::Desk;
+use crate::known::lock;
 use crate::story::{Key, Line, Says};
 
 #[derive(Clone)]
@@ -340,25 +342,51 @@ impl PartialEq for ToTheEndProps {
   }
 }
 
-struct ToTheEnd;
+struct ToTheEnd {
+  turned_to: Arc<Mutex<Option<f32>>>,
+  turns: Signal<u64>,
+}
 
 impl Component for ToTheEnd {
   type Props = ToTheEndProps;
 
-  fn create(_: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    Self {
+      turned_to: Arc::default(),
+      turns: ctx.signal(0),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let ToTheEndProps { id, reading, on_press } = ctx.props::<ToTheEndProps>().clone();
+    self.turns.get();
+    let turned_to = lock(&self.turned_to).take();
     if !reading.is_away().get() {
       return Column::new();
     }
     let goes = Keys::of(ctx).presses().once(&id, move || on_press());
     let button = to_the_end(&Words::of(ctx)).id(&*id).on_click(goes);
+    let scroll = reading.scrolled().scroll.clone();
+    if let Some(to) = turned_to {
+      ctx.scroll_state_to(&scroll, 0.0, to);
+    }
+    let (turned_to, turns) = (self.turned_to.clone(), self.turns.clone());
+    // It lies over the lines and not within them, so they would not hear a wheel that turns here.
+    let hands_on = move |event: ScrollEvent| {
+      if event.notched {
+        let mut to = lock(&turned_to);
+        *to = Some(to.unwrap_or(scroll.scroll_target().1) - event.delta_y);
+        drop(to);
+        turns.update(|turns| *turns += 1);
+      } else {
+        scroll.scroll_by(0.0, -event.delta_y);
+      }
+      event.prevent_default();
+    };
     // Its shadow reaches further than it does.
     Column::new()
       .overflow_visible()
+      .on_wheel(hands_on)
       .padding(Padding::new().bottom(Space::Md))
       .child(button.mount(ctx))
   }

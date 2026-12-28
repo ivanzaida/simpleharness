@@ -84,6 +84,12 @@ without the other.
   If the start takes longer than a second, the window says so above the message box and dims what needs the runner; you can go on
   writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. When the app opens
   there is no message box yet, so both stand alone in the middle of the window.
+- **A panic of either leaves a line in `faults.txt`** in the folder of the data: the time, the program, its version, the system and the
+  place in the code. Not what the panic says, for that can quote the person. The window says so where it says that the runner is gone, at each
+  start until the person closes it, and then only after a new one.
+  Memory that is refused is no panic: Windows ends the program at once. For the window the next start takes that from Windows' own
+  record and adds a line with its code. Windows needs some seconds to write that record; after a quicker start it is told of at the
+  one after. The runner leaves nothing in that case, for it asks Windows for no record, and on a Mac neither does.
 - **Closing on purpose:** with nothing running, the runner ends too. Otherwise the window lists the chats that wait for you, then
   those in which an agent works, then those with only a command, then those with planned messages, and asks: close and keep working, or
   stop everything and close. The cross leaves the window open. With no window, nothing left to do and no message planned for later, the
@@ -449,8 +455,13 @@ What the screens share:
   - While an agent works in the chat or waits for you, its arrows and pencils are dimmed: "Stop the agent first". The pencil of the
     message you are editing already is not, for it ends that. The fork works all the same. A second quick press on any of them means
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
-  - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
-    leads back to the end.
+  - While you are at its end it follows what comes, and 40 pixels stay free between its last block and the message box, whatever that
+    block is and whether an agent works or not. Scrolled up, it stays where you read and goes on behind the message box, right up to its
+    edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the box can scroll.
+  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else it
+    has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
+    How the dots move says who works: with Codex one after the other grows brighter, with Claude Code one after the other grows larger,
+    and with every other agent they hop one after the other. They stand still where Windows shows no animations.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
@@ -595,10 +606,11 @@ What the screens share:
   - The card takes at most half the window. Then the plan scrolls while its title, the line and the button stay in view.
   - Afterwards the chat has "Planned" with the title and "approved", "sent back" or "closed without an answer", and "stopped" if you
     pressed Stop. The approved plan is open while the turn goes on. Opened, one that was sent back has your words under it.
-- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Of more than eight
-  steps you see the last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number
-  hidden there. When the turn is over, the plan folds where it was last changed: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
-  turn broke off. Opened then, it shows all its steps, and the one at which the agent stopped has a dashed circle.
+- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Open, it stands in the thin
+  frame of the answers that you have given an agent, so that it is not taken for one more step. Of more than eight steps you see the
+  last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number hidden there. When the
+  turn is over, the plan folds where it was last changed, into a line without a frame: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
+  turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a dashed circle.
 - A turn that broke off says why at its end, in one orange row with "Try again". Before that button stands what mends the reason:
   "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons.
   - "Try again" goes with what the message box shows. If you choose another agent or account there, the button names it: "Try again
@@ -928,7 +940,7 @@ and its helpers is on the page `Worktrees and Helpers`.
   both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
   that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
 - After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
-  stopped; a message of yours lets that chat go on too.
+  stopped; a message of yours lets that chat go on too. Stop ends the turn of its chat, and the question in both.
 - A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
   the app does not try again by itself. An archived chat is not on the list.
 - You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
@@ -976,6 +988,25 @@ and its helpers is on the page `Worktrees and Helpers`.
   files nor the output of the check have changed. Each says why.
 - The person's own messages go first and do not end it. A goal allows nothing: modes, approvals and secrets are as they were. One chat has
   one goal.
+
+**The memory of a chat**, decided by the user on 2026-12-28, for the first version. Drawn as `Autocompacting` and `Chat Memory`. Where other
+parts of this plan say that an agent sums up a chat for itself, this takes their place once it is built.
+
+- The memory belongs to the chat and not to an agent. It says what was until a certain place in the chat, and what came after that place is
+  told word for word. Whoever has compacted, every agent of the chat goes on from it: the next time that Codex or DeepSeek is asked, it
+  begins a new conversation with this memory and not its own long one. An agent that joins is told the same.
+- **When:** as soon as an agent has used 90 % of its context. In the middle of a turn it ends its step, compacts, and goes on by itself. The
+  chat has a line "Autocompacting" with its time, and then "Autocompacted", which opens the memory. If Claude Code or Codex was quicker and
+  has compacted by itself, for one step can take more than what was left, the memory is made right after the turn.
+- **`/compact`** does the same at any time, with words on what to keep if you like. Its line says "Compacting" and "Compacted".
+- **What it holds.** The app itself writes down your messages word for word, the plan, the goal, the files that were changed and what works in
+  the background; no model writes them anew, so they stay as they were after many times. The agent that is at work writes what was decided
+  and why, what did not work, what was found out and is still needed, and where the work stands. If your messages alone are too long, the
+  oldest are left to be looked up, and the memory says so.
+- **Nothing is lost.** The whole chat stays, for you and for the agents: they can search it and read any place in it word for word, with what
+  the commands have printed.
+- A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.
+- Going back to before it undoes it for all agents, and a chat begun from this one takes it along.
 
 ## Not in the first version
 

@@ -3,6 +3,7 @@
 mod chat;
 mod commands;
 mod diff;
+mod fault;
 mod helper;
 mod mail;
 mod messages;

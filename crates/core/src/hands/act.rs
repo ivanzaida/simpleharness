@@ -41,6 +41,8 @@ const SHORT: Duration = Duration::from_millis(10);
 /// The new Notepad mixes up what is typed faster, as others have found.
 const KEY: Duration = Duration::from_millis(5);
 const QUIET: Duration = Duration::from_millis(200);
+/// Once a value was read back, there is nothing left to wait for but that the window has drawn it.
+const QUIET_ONCE_SET: Duration = Duration::from_millis(50);
 const SETTLES: Duration = Duration::from_secs(5);
 const LIGHTS_UP: Duration = Duration::from_secs(1);
 const PRESS_RETURNS: Duration = Duration::from_secs(1);
@@ -132,6 +134,8 @@ pub fn begin_on(call: &Call, desk: Box<dyn Desk>, pace: Pace) -> Result<Box<dyn 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Went {
   Arrived,
+  /// A field or a slider has the value. After a choice an app may still fill in what belongs to it.
+  ReadBack,
   NotTold,
   /// The app comes back from the press only when the dialog is closed, and tells nothing of its controls until then.
   OpenedDialog,
@@ -143,6 +147,20 @@ impl Went {
     match is_so {
       true => Self::Arrived,
       false => Self::NotTold,
+    }
+  }
+
+  fn read_back_if(is_so: bool) -> Self {
+    match is_so {
+      true => Self::ReadBack,
+      false => Self::NotTold,
+    }
+  }
+
+  fn long_enough(self) -> Duration {
+    match self {
+      Self::ReadBack => QUIET_ONCE_SET,
+      _ => QUIET,
     }
   }
 }
@@ -248,7 +266,7 @@ impl Act for Hand {
 
 impl Hand {
   fn wait_until_at_rest(&self, look: &mut dyn Look, window: &Window, limit: Duration) -> Result<(), Trouble> {
-    self.observe(look, window, limit, None, Duration::ZERO).map(drop)
+    self.observe(look, window, limit, None, Duration::ZERO, QUIET).map(drop)
   }
 
   fn observe(
@@ -258,24 +276,33 @@ impl Hand {
     limit: Duration,
     before: Option<Mark>,
     wait_for_change: Duration,
+    long_enough: Duration,
   ) -> Result<bool, Trouble> {
     let _part = timing::start("settle");
     self.call.stop.check()?;
     let began = Instant::now();
     let mut quiet_since = None;
     self.call.waits_to_be_seen()?;
+    let mut looked = Instant::now();
     look.watch_until(window, before, &mut |moved, changed| {
       if moved {
         quiet_since = None;
       }
-      let quiet = quiet_since.get_or_insert_with(Instant::now).elapsed() >= QUIET;
+      // A picture can show its window as it was at any time while it was taken, and the first can take long.
+      let quiet_for = looked.saturating_duration_since(*quiet_since.get_or_insert_with(Instant::now));
+      let quiet = quiet_for >= long_enough;
       if began.elapsed() >= limit
         || (quiet && (changed || began.elapsed() >= wait_for_change || !frame::is_enabled(window.handle)))
       {
         return Ok(true);
       }
-      self.call.stop.wait(BEAT)?;
+      let _part = timing::start("quiet");
+      let left = long_enough.saturating_sub(quiet_since.map_or(Duration::ZERO, |since| since.elapsed()));
+      // The picture that tells whether it was quiet for long enough begins as soon as that can be told.
+      let is_last = !quiet && left <= BEAT * 2;
+      self.call.stop.wait(if is_last { left } else { BEAT })?;
       self.call.waits_to_be_seen()?;
+      looked = Instant::now();
       Ok(false)
     })
   }
@@ -470,7 +497,7 @@ impl Hand {
     match went {
       Went::OpenedDialog => return Ok(true),
       Went::NotAnswered => return Ok(false),
-      Went::Arrived | Went::NotTold => {}
+      Went::Arrived | Went::ReadBack | Went::NotTold => {}
     }
     // What was posted waits until the app comes to it, and each answer says that it has come a step further.
     for _ in 0..3 {
@@ -479,15 +506,16 @@ impl Hand {
         answers => answers?,
       }
     }
-    let wait = if went == Went::Arrived {
+    let is_there = matches!(went, Went::Arrived | Went::ReadBack);
+    let wait = if is_there {
       Duration::ZERO
     } else {
       self.pace.window_shows_action
     };
-    match self.observe(look, window, SETTLES, Some(before), wait) {
+    match self.observe(look, window, SETTLES, Some(before), wait, went.long_enough()) {
       Err(Trouble::Closed) => Ok(true),
       Err(why) => Err(why),
-      Ok(changed) => Ok(went == Went::Arrived || changed || !frame::is_enabled(window.handle)),
+      Ok(changed) => Ok(is_there || changed || !frame::is_enabled(window.handle)),
     }
   }
 

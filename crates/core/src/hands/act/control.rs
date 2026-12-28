@@ -216,7 +216,7 @@ impl Asked {
     };
     match (range, field, value.trim().parse()) {
       (Some(range), _, Ok(number)) => self.set_number(&range, number),
-      (_, Some(field), _) => self.set_text(&field, value, others),
+      (_, Some(field), _) => self.set_text(&field, value, others, is_list),
       (Some(_), None, Err(_)) => Err(refused(ONLY_A_NUMBER)),
       (None, None, _) => Err(takes_none(&others, NO_VALUE)),
     }
@@ -236,11 +236,17 @@ impl Asked {
         return Err(Failed::NothingDone(out_of_range(least, most)));
       }
       self.does(|| range.SetValue(number))?;
-      Ok(Went::arrived_if(range.CurrentValue().is_ok_and(|now| now == number)))
+      Ok(Went::read_back_if(range.CurrentValue().is_ok_and(|now| now == number)))
     }
   }
 
-  fn set_text(&self, field: &IUIAutomationValuePattern, value: &str, others: Vec<String>) -> Result<Went, Failed> {
+  fn set_text(
+    &self,
+    field: &IUIAutomationValuePattern,
+    value: &str,
+    others: Vec<String>,
+    is_list: bool,
+  ) -> Result<Went, Failed> {
     // SAFETY: only calls of COM.
     unsafe {
       if self.before(field.CurrentIsReadOnly())?.as_bool() {
@@ -253,7 +259,8 @@ impl Asked {
       // A list that nobody can write into takes any text without a word, and stays as it was.
       match !others.is_empty() && now == before && now != text {
         true => Err(Failed::NothingDone(not_among(&others))),
-        false => Ok(Went::arrived_if(now == text)),
+        false if is_list => Ok(Went::arrived_if(now == text)),
+        false => Ok(Went::read_back_if(now == text)),
       }
     }
   }

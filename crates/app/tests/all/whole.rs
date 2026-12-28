@@ -7,6 +7,8 @@ mod computer;
 mod ends;
 mod hands;
 mod later;
+#[cfg(windows)]
+mod measures;
 mod pages;
 mod secrets;
 mod settings;

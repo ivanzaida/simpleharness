@@ -627,6 +627,8 @@ impl Shared {
       if begun.is_none() {
         state.hold_back();
       }
+      // The call that asks can be one of the other chat, which does not end with this turn.
+      state.withdraw_all_of(Asker::Chats);
       state.is_stopped();
       begun
     });

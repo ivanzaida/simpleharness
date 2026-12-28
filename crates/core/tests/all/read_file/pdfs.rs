@@ -140,7 +140,14 @@ async fn read_survives_a_pdf_that_ends_its_reader() {
   // The pages are above themselves, and none says how large it is.
   let mut above = pages(&[&text(&["one"])], &[]);
   above[1] = "<</Type /Pages /Count 1 /Kids [4 0 R] /Parent 2 0 R>>".into();
-  refused(read(&above).await, "cannot be read: it is broken");
+  let answer = read(&above).await;
+  // Optimized, its reader goes round for ever where it otherwise runs out of stack.
+  let ends = ["cannot be read: it is broken", "cannot be read: it took longer than"];
+  assert!(
+    answer.failed && ends.iter().any(|end| answer.text.contains(end)),
+    "{}",
+    answer.text
+  );
 }
 
 #[tokio::test]

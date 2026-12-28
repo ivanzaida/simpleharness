@@ -12,10 +12,13 @@ mod browser;
 mod busy;
 mod closing;
 mod command_line;
+mod crashed;
 mod details;
 mod drawn_chat;
 mod drawn_rest;
 mod editing;
+#[cfg(windows)]
+mod ended;
 mod ends;
 mod focus;
 mod forks;

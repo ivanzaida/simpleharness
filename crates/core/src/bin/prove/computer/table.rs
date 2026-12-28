@@ -50,8 +50,9 @@ const HEAD: [&str; 13] = [
   "why not",
 ];
 
-const PARTS: [&str; 11] = [
-  "act", "look", "since", "mark", "aim", "moved", "settle", "changed", "written", "desktop", "consent",
+const PARTS: [&str; 14] = [
+  "act", "look", "since", "mark", "aim", "moved", "settle", "quiet", "picture", "compare", "changed", "written",
+  "desktop", "consent",
 ];
 
 pub fn table(rows: &[Row], times: usize) -> String {

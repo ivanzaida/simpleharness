@@ -9,6 +9,17 @@ pub(super) const LOOK_LIKE_TEXTS: &[(&str, &[&str])] = &[
     "app/src/frame/shortcuts.rs",
     &["Ctrl+N", "Ctrl+K", "Ctrl+,", "BrowserBack", "BrowserForward", "F6"],
   ),
+  (
+    "app/src/ended.rs",
+    &[
+      r"Microsoft\Windows\WER\ReportArchive",
+      "ended by Windows with {code}, see {name}",
+      "AppPath",
+      "EventType",
+      "an unknown code",
+      "0x{code}",
+    ],
+  ),
   ("app/src/address/mac.rs", &["C"]),
   ("app/src/first_thread.rs", &["C"]),
   ("app/src/outside/mac.rs", &["C"]),

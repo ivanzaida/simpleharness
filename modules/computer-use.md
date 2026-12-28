@@ -393,6 +393,49 @@ The test window used to be covered before it painted. `made::colour` now request
 Both `look_does_not_take_an_old_picture_of_a_covered_window` and `hands_look::covered` saw the new colour
 after a covered test window changed. The menu case on the real screen still needs a live check.
 
+### SH-114: where the seconds of settling go
+
+Middle of five runs each, as a release, off the screen, with no other build on the PC:
+`$env:SIMPLEHARNESS_UNSEEN = "1"`, then `simpleharness-prove computer deepseek --fake 6 7 --yes --times 5`. `quiet` is the time spent
+waiting, `picture` capturing, `compare` comparing the pixels, and `changed` reading the controls once it is quiet. The four make up `settle`.
+
+| task | seconds | act | look | since | aim | settle | quiet | picture | compare | changed |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6. Form | 17 | 13.25 | 2.23 | 0.20 | 3.98 | 7.99 | 2.85 | 2.54 | 0.00 | 2.59 |
+| 7. Table | 37 | 23.00 | 11.03 | 1.76 | 8.73 | 12.82 | 1.49 | 3.32 | 0.00 | 8.11 |
+
+For each of the 17 inputs of the form that is 0.17 s of waiting, 0.15 s of capturing and 0.15 s of reading. For each of the 5 of the
+table it is 0.30, 0.66 and 1.62 s. So the table is slow because its controls are read, wherever that happens: `look`, `since`, `aim`
+and `changed` together are 30 of its 37 seconds.
+
+What each step made of it, again the middle of five runs. From the third line on other builds ran on the PC now and then, and the
+same program took up to 5 s more or less for the table. So less than a second is no result there.
+
+| after | form | table | what it saved |
+|---|---:|---:|---|
+| nothing | 17 | 37 | |
+| `4d0993b58`: few values are asked for one by one | 12 | 20 | `look`, `since`, `aim` and `changed` no longer search the window for values |
+| `86e7c27ce`: the quiet counts between the beginnings of two pictures | 12 | 24 | 0.4 s of `quiet` in the form; the table ran beside other builds |
+| `862c35bfe`: what was read once the window had settled is not read again | 11 | 16 | nearly all of `look` and `since`: 1.3 s and 6.4 s |
+| `f8e0ab688`: 50 ms of rest and not 200 once a set value was read back | 10 and 11 | 17 and 19 | 0.6 s of `quiet` in the form; the table sets one cell |
+| `975ca4ca9`: the quiet counts from the end of a picture, and a choice rests for 200 ms | 9 and 9 | 13 and 15 | nothing: these ran on a quieter PC, but for the 15 s |
+
+The step before the last had the quiet count from the beginning of the first picture. In a window that is on the screen that one opens
+the capture and can take long, so the quiet was over before any was seen. All of this was measured off the screen, where that does not
+show.
+
+Tried and taken out again: to read only the card of a control before an act that needs no place on the screen, if the pixels are the
+same. The table took 16 to 20 s with it and 16 to 21 s without.
+
+With no other build on the PC the table takes 13 s and not 12. Each of its 5 acts reads all 375 controls twice, just before it and once it is quiet. WPF takes 0.5
+to 1 s for that, and at least 0.2 s even if only one property is asked for. What would save more, and what it costs:
+
+- Before an act read only the control and what holds it, and trust the pixels for the rest: up to 4 s. Then nobody sees that the
+  number stands beside another name than before if that is not in sight.
+- After an act leave out the reading if the pixels changed: nothing here, for the next look needs it. An agent that does not look
+  would save 1 s for each act, but hear less of what changed.
+- 50 ms of rest after every act: about 0.1 s for each. A list that fills after a moment would be read half full.
+
 ## Left out
 
 For the third part, found while this one was built:
