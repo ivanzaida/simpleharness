@@ -9,7 +9,7 @@ use lurq::node::{CursorIcon, Element};
 use simpleharness_link::question::Picked;
 use simpleharness_link::visible::written_out;
 
-use crate::controls::focus;
+use crate::controls::{focus, framed};
 use crate::i18n::Words;
 use crate::question::Answer;
 use crate::signals::set;
@@ -55,13 +55,8 @@ impl From<Answers> for Element {
       };
       Element::component_keyed::<QuestionAndAnswer>(id, pair)
     });
-    Column::new()
-      .width(ALL)
+    framed(Column::new())
       .spacing(Space::Md)
-      .padding_horizontal(Space::Lg)
-      .padding_vertical(Space::Md)
-      .rounded(Radius::Xl)
-      .border_inside(1.0, Shade::Line)
       .with_children(pairs)
       .id(card.id)
       .into()

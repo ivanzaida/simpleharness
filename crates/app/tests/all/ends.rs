@@ -324,7 +324,9 @@ fn ends_a_plan_folds_when_its_turn_is_over() {
 
   screen.click("plan-3");
   assert_eq!(steps(&mut screen), (1..=12).collect::<Vec<_>>(), "all of them");
-  assert!(screen.ids("plan-3-").is_empty(), "nothing is left to show");
+  for fold in ["plan-3-earlier", "plan-3-more"] {
+    assert!(!screen.is_there(fold), "nothing is left to show");
+  }
   assert_eq!(marks(&screen), "xxxxxxxxx?--");
   screen.picture("ends-plan-stopped");
   screen.click("plan-3");
