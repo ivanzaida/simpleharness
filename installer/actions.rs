@@ -9,12 +9,18 @@ use std::thread::sleep;
 use std::time::Duration;
 
 type Session = u32;
+type Record = u32;
 
 const ERROR_SUCCESS: u32 = 0;
 const ERROR_MORE_DATA: u32 = 234;
 const ERROR_INSTALL_FAILURE: u32 = 1603;
 const ERROR_SHARING_VIOLATION: i32 = 32;
 const ERROR_LOCK_VIOLATION: i32 = 33;
+const ERROR_INSTALL_USEREXIT: u32 = 1602;
+const INSTALLMESSAGE_COMMONDATA: u32 = 0x0B00_0000;
+const CANCEL_BUTTON: i32 = 2;
+const HIDDEN: i32 = 0;
+const IDCANCEL: i32 = 2;
 const MSIRUNMODE_REBOOTATEND: i32 = 6;
 const MSIRUNMODE_REBOOTNOW: i32 = 7;
 
@@ -23,6 +29,10 @@ unsafe extern "system" {
   fn MsiGetPropertyW(session: Session, name: *const u16, value: *mut u16, units: *mut u32) -> u32;
   fn MsiSetPropertyW(session: Session, name: *const u16, value: *const u16) -> u32;
   fn MsiGetMode(session: Session, mode: i32) -> i32;
+  fn MsiCreateRecord(fields: u32) -> Record;
+  fn MsiRecordSetInteger(record: Record, field: u32, value: i32) -> u32;
+  fn MsiProcessMessage(session: Session, kind: u32, record: Record) -> i32;
+  fn MsiCloseHandle(record: Record) -> u32;
 }
 
 /// Windows Installer itself takes `GRÖSSE` for `Größe`, which are two folders.
@@ -58,6 +68,25 @@ pub extern "system" fn FindRestart(session: Session) -> u32 {
     .iter()
     .any(|mode| unsafe { MsiGetMode(session, *mode) } != 0);
   set(session, "WantsRestart", if wanted { "1" } else { "" })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn HideCancel(session: Session) -> u32 {
+  // SAFETY: all of them take numbers, and the record is closed once.
+  let answer = unsafe {
+    let record = MsiCreateRecord(2);
+    MsiRecordSetInteger(record, 1, CANCEL_BUTTON);
+    MsiRecordSetInteger(record, 2, HIDDEN);
+    let answer = MsiProcessMessage(session, INSTALLMESSAGE_COMMONDATA, record);
+    MsiCloseHandle(record);
+    answer
+  };
+  // It was pressed before, and until now all can be taken back.
+  if answer == IDCANCEL {
+    ERROR_INSTALL_USEREXIT
+  } else {
+    ERROR_SUCCESS
+  }
 }
 
 /// Windows lets nobody write into a program that runs, whoever has started it.

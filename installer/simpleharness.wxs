@@ -84,6 +84,8 @@
     <CustomAction Id="FindOtherFolder" BinaryRef="Actions" DllEntry="FindOtherFolder" />
     <CustomAction Id="FindInUse" BinaryRef="Actions" DllEntry="FindInUse" />
     <CustomAction Id="FindRestart" BinaryRef="Actions" DllEntry="FindRestart" />
+    <CustomAction Id="HideCancelOfUpdate" BinaryRef="Actions" DllEntry="HideCancel" />
+    <CustomAction Id="HideCancelOfRemoval" BinaryRef="Actions" DllEntry="HideCancel" />
     <CustomAction Id="RefuseOtherFolder" Error="simpleharness is already installed in [PREVIOUSFOLDER] and is updated there. To have it in another folder, remove it first: chats, keys and settings stay. Nothing was changed." />
     <CustomAction Id="RefuseInUse" Error="simpleharness is still running, or one of its files is in use: [InUse]. Close it with everything it does, then try again. Nothing was changed." />
     <CustomAction Id="RefuseRestart" Error="A file of simpleharness was in use, so everything was put back as it was. Close simpleharness with everything it does, then try again." />
@@ -95,12 +97,15 @@
       <!-- An update has the old version removed by its own package, when the new one is in place already. -->
       <Custom Action="FindInUse" After="RefuseOtherFolder" Condition="NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RefuseInUse" After="FindInUse" Condition="InUse" />
+      <!-- A removal that is cancelled puts the files back, but Windows has forgotten them: see RemoveExistingProducts. -->
+      <Custom Action="HideCancelOfRemoval" Before="InstallInitialize" Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE" />
       <!-- Nothing that can fail comes after RemoveExistingProducts, for Windows cannot take back what that does to its own lists without
            an administrator. PublishProduct comes last: what fails later stays known as installed. -->
       <InstallExecute After="PublishFeatures" Condition="NOT UPGRADINGPRODUCTCODE" />
       <!-- A program can start after the look above. -->
       <Custom Action="FindRestart" Before="RefuseRestart" Condition="NOT UPGRADINGPRODUCTCODE" />
-      <Custom Action="RefuseRestart" Before="RemoveExistingProducts" Condition="WantsRestart" />
+      <Custom Action="RefuseRestart" Before="HideCancelOfUpdate" Condition="WantsRestart" />
+      <Custom Action="HideCancelOfUpdate" Before="RemoveExistingProducts" Condition="WIX_UPGRADE_DETECTED" />
       <Custom Action="OpenApp" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED" />
     </InstallExecuteSequence>
   </Package>

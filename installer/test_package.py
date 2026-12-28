@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import winreg
@@ -32,6 +33,9 @@ INSTALLED = 5  # INSTALLSTATE_DEFAULT
 IN_SCRIPT, NO_WAIT, PROGRAM_IN_FOLDER, ERROR = 0x400, 0xC0, 34, 19
 FOLDER = Path()
 msi = ctypes.WinDLL("msi")
+user32 = ctypes.WinDLL("user32")
+CANCELLED = 1602
+WM_CLOSE, WM_COMMAND, BM_CLICK, IDCANCEL, IDYES = 0x10, 0x111, 0xF5, 2, 6
 
 
 def asked(done):
@@ -85,12 +89,10 @@ def real(folder):
 
 
 def known():
-    """The packages that Windows Installer has installed, or believes it has."""
     return [package.stem for package in sorted(FOLDER.glob("*.msi")) if msi.MsiQueryProductStateW(product(package)) == INSTALLED]
 
 
 def listed():
-    """Under the installed apps, for the person and for everybody."""
     found = []
     for root, view in ((winreg.HKEY_CURRENT_USER, 0), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_64KEY), (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_WOW64_32KEY)):
         try:
@@ -115,7 +117,6 @@ def listed():
 
 
 def for_next_start():
-    """What Windows would put in place, or take away, when it starts again."""
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager") as key:
             return [each for each in winreg.QueryValueEx(key, "PendingFileRenameOperations")[0] if "simpleharness" in each]
@@ -180,14 +181,13 @@ class Package(unittest.TestCase):
         self.order(f'/x {product(FOLDER / f"{build_name}.msi")} {ui}', wants)
 
     def variant(self, name, *steps, when="NOT REMOVE"):
-        """The same package with more steps in it: name, kind, folder it begins in, command or sentence, and place or the step it stands beside."""
         package = LOCAL / "variant" / f"{name}.msi"
         package.parent.mkdir(exist_ok=True)
         shutil.copyfile(FOLDER / f"{name}.msi", package)
-        for step, kind, source, target, place in steps:
+        for step, kind, folder, command_or_sentence, place in steps:
             if isinstance(place, str):
                 place = in_database(package, f"SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action` = '{place}'", read=True)
-            in_database(package, f"INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES ('{step}', {kind}, '{source}', '{target}')",
+            in_database(package, f"INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES ('{step}', {kind}, '{folder}', '{command_or_sentence}')",
                         f"INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES ('{step}', '{when}', {place})")
         return package
 
@@ -359,7 +359,76 @@ class WhileItRuns(Package):
                 self.assert_whole("new")
 
 
+class Cancelling(Package):
+    SLOW = 'cmd.exe /c type nul > "{}" & ping -n 6 127.0.0.1'
+
+    def slow(self, name, place, when):
+        command = self.SLOW.format(KEPT / "slow")
+        return self.variant(name, ("Slow", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", command, place), when=when)
+
+    def cancel_while_slow(self, words, wants):
+        over = threading.Event()
+        seen = {"windows": 0, "buttons": 0}
+        presses = threading.Thread(target=self.press_cancel, args=(over, seen))
+        presses.start()
+        try:
+            self.order(words, wants)
+        finally:
+            over.set()
+            presses.join()
+        self.assertGreater(seen["windows"], 0, "there was no window to press Cancel in")
+        return seen["buttons"]
+
+    def press_cancel(self, over, seen):
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def look(window, _):
+            title, kind = ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(200)
+            user32.GetWindowTextW(window, title, 200)
+            user32.GetClassNameW(window, kind, 200)
+            if kind.value != "#32770" or not user32.IsWindowVisible(window) or "simpleharness" not in title.value and "Installer" not in title.value:
+                return True
+            seen["windows"] += 1
+            if sure := user32.GetDlgItem(window, IDYES):
+                user32.PostMessageW(sure, BM_CLICK, 0, 0)
+                return True
+            button = user32.GetDlgItem(window, IDCANCEL)
+            seen["buttons"] += bool(button and user32.IsWindowVisible(button) and user32.IsWindowEnabled(button))
+            user32.PostMessageW(window, WM_COMMAND, IDCANCEL, button)
+            user32.PostMessageW(window, WM_CLOSE, 0, 0)
+            return True
+
+        while not over.wait(0.3):
+            if (KEPT / "slow").exists():
+                user32.EnumWindows(look, 0)
+
+    def test_cancel_before_the_old_version_goes_takes_all_back(self):
+        self.install("old")
+        package = self.slow("new", 4001, "NOT REMOVE")
+        self.assertGreater(self.cancel_while_slow(f'/i "{package}" /qb', CANCELLED), 0)
+        self.assert_whole("old")
+        self.assertIsNone(self.opened(3))
+
+    def test_cancel_is_away_while_the_old_version_goes(self):
+        self.install(self.slow("old", 3601, "UPGRADINGPRODUCTCODE"))
+        self.assertEqual(self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0), 0)
+        self.assert_whole("new")
+        self.remove("new")
+        self.assert_gone()
+
+    def test_cancel_is_away_in_a_removal(self):
+        self.install(self.slow("old", 3601, "REMOVE"))
+        self.assertEqual(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0), 0)
+        self.assert_gone()
+
+
 class Failing(Package):
+    def test_program_that_starts_in_a_removal(self):
+        self.install(self.variant("old", ("StartsLate", PROGRAM_IN_FOLDER | NO_WAIT, "INSTALLFOLDER", '"[INSTALLFOLDER]simpleharness-runner.exe" work', 1410),
+                                  ("Waits", PROGRAM_IN_FOLDER, "INSTALLFOLDER", "cmd.exe /c ping -n 4 127.0.0.1", 1411), when="REMOVE"))
+        code = self.windows_installer(f'/x {product(FOLDER / "old.msi")} /quiet', KEPT / "probe.log")
+        self.log = (KEPT / "probe.log").read_text(encoding="utf-16", errors="replace")
+        self.fail(f"PROBE {code} {list(content(USUAL))} {listed()} {known()} {leads_to()} {for_next_start()}\n{self.told()}")
+
     def test_failure_at_any_moment_keeps_the_old_version_whole(self):
         steps = {
             "among the files": ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 4001),
@@ -435,7 +504,7 @@ def run(folder, which):
         sys.exit("installer: this installs and removes simpleharness, so it runs only on GitHub")
     global FOLDER
     FOLDER = folder
-    cases = unittest.defaultTestLoader.loadTestsFromTestCase({"Installing": Installing, "WhileItRuns": WhileItRuns, "Failing": Failing, "Real": Real}[which])
+    cases = unittest.defaultTestLoader.loadTestsFromTestCase({"Installing": Installing, "WhileItRuns": WhileItRuns, "Cancelling": Cancelling, "Failing": Failing, "Real": Real}[which])
     result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)
     # The log of a run on GitHub needs a sign-in, and these lines do not.
     for case, text in [*result.failures, *result.errors]:

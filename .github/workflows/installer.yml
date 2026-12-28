@@ -1,6 +1,8 @@
 name: Installer
 
 on:
+  push:
+    branches: [agent/implementer-claude/sh-59]
   pull_request:
     branches: [master]
     paths:
@@ -22,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [Installing, WhileItRuns, Failing]
+        tests: [Installing, WhileItRuns, Cancelling, Failing]
     name: Stand-ins, ${{ matrix.tests }}
     runs-on: windows-latest
     timeout-minutes: 45

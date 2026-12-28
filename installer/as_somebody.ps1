@@ -1,4 +1,3 @@
-# Runs the tests of a folder with packages on GitHub's Windows as a new person, who is no administrator.
 param([Parameter(Mandatory)] [string] $Packages, [Parameter(Mandatory)] [string] $Tests)
 
 $ErrorActionPreference = 'Stop'
