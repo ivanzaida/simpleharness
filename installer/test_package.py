@@ -183,7 +183,11 @@ class Package(unittest.TestCase):
 
     def assert_gone(self, folder=USUAL):
         self.assertFalse(folder.exists(), content(folder).keys())
-        self.assertEqual(listed(), [], self.told())
+        if listed():
+            asks = r"reg query HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall /s & reg query HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall /s /f simpleharness"
+            left = subprocess.run(f"cmd /c {asks}", capture_output=True, text=True, errors="replace").stdout
+            lines = "\n".join(line[:260] for line in self.log.splitlines() if re.search("ForgetProduct|Uninstall|RegisterProduct|Executing op: ProductInfo|Executing op: End|Rollback", line))
+            self.fail(left[-2500:] + "\nLOG\n" + lines[-6000:])
         self.assertFalse(MENU.exists())
 
     def opened(self, wait):
