@@ -29,11 +29,13 @@ pub fn report(folder: &Path, archive: &Path, program: &Path) -> io::Result<()> {
   for record in fs::read_dir(archive)?.flatten() {
     let name = record.file_name().to_string_lossy().into_owned();
     if name.starts_with(BEGIN)
-      && is_later(&record.path(), since)
+      && let Some(made) = made(&record.path())
+      && made > since
       && let Some(code) = code(&record.path(), program)
     {
       write(
         folder,
+        made,
         Program::Window,
         &format!("ended by Windows with {code}, see {name}"),
       )?;
@@ -42,10 +44,8 @@ pub fn report(folder: &Path, archive: &Path, program: &Path) -> io::Result<()> {
   Ok(())
 }
 
-fn is_later(record: &Path, since: SystemTime) -> bool {
-  fs::metadata(record)
-    .and_then(|record| record.modified())
-    .is_ok_and(|made| made > since)
+fn made(record: &Path) -> Option<SystemTime> {
+  fs::metadata(record).and_then(|record| record.modified()).ok()
 }
 
 /// `None` for a program of the same name that lies elsewhere.

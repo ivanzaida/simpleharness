@@ -51,6 +51,8 @@ fn ended_by_windows_is_reported_once_and_only_of_this_program() {
   ] {
     assert!(text.contains(line), "{line} in {text}");
   }
+  let mut times = text.lines().map(|line| line.split_once("Z simpleharness ").unwrap().0);
+  assert!(times.all(|time| time.starts_with("20")), "{text}");
   assert_eq!(text.lines().count(), 3, "{text}");
   assert!(!text.contains("Jane"), "{text}");
   sleep(Duration::from_millis(50));

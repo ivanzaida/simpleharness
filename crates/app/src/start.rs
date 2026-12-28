@@ -315,7 +315,7 @@ mod tests {
       .unwrap();
     assert!(!broke.status.success());
     let report = fs::read_to_string(folder.path().join(fault::FILE)).unwrap();
-    assert!(report.starts_with("simpleharness "), "{report}");
+    assert!(report.contains("Z simpleharness "), "{report}");
     assert!(report.contains("src/start.rs:"), "{report}");
     assert_eq!(report.lines().count(), 1, "{report}");
     assert!(!report.contains("Jane"), "{report}");

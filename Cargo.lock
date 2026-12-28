@@ -4630,6 +4630,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "imara-diff",
+ "jiff",
  "libc",
  "serde",
  "serde_json",

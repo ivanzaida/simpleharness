@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use simpleharness_link::approval::Mode;
@@ -8,7 +8,7 @@ use simpleharness_link::later::{Every, First, When};
 use simpleharness_link::local::{Local, Pipe, PipeError};
 use simpleharness_link::messages::{Ask, Messages};
 use simpleharness_link::runner::RunnerError;
-use simpleharness_link::settings::{AgentKind, Change, NewAccount, Typed};
+use simpleharness_link::settings::{AgentKind, Change, NewAccount, Notify, Typed};
 use simpleharness_link::turn::Ended;
 use simpleharness_link::window::Link;
 use tokio::time::sleep;
@@ -373,6 +373,63 @@ async fn runner_program_begins_with_an_empty_folder_and_ends() {
   let without = run(Vec::new()).await;
   assert_eq!(without.status.code(), Some(2));
   assert!(!without.stderr.is_empty());
+}
+
+/// Only a release has none of its own that its commands could share, so only there a missing flag would show.
+#[cfg(windows)]
+#[tokio::test]
+async fn runner_program_opens_no_console_for_a_command() {
+  const LOOK: &str = r#"param($into)
+$kernel = Add-Type -PassThru -Namespace Look -Name Kernel -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();'
+Set-Content -Encoding ascii -NoNewline $into ([string]$kernel::GetConsoleWindow())"#;
+  let call = |shell: &str| {
+    let command = format!("powershell -NoProfile -ExecutionPolicy Bypass -File look.ps1 {shell}.txt");
+    Say::call("run_command", serde_json::json!({"command": command, "shell": shell}))
+  };
+  let shells = ["powershell", "bash"];
+  let model = Model::start(shells.map(call).into_iter().chain([Say::text("Done.")])).await;
+  let beside = tempfile::tempdir().unwrap();
+  let (folder, home) = (beside.path().join("data"), beside.path().join("home"));
+  std::fs::create_dir(&home).unwrap();
+  let project = project(beside.path());
+  std::fs::write(project.join("look.ps1"), LOOK).unwrap();
+
+  let mut runner = Command::new(RUNNER)
+    .arg(&folder)
+    // Not the instructions and sign-ins of the person.
+    .envs(["USERPROFILE", "APPDATA", "LOCALAPPDATA"].map(|name| (name, &home)))
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .spawn()
+    .unwrap();
+  // It has the pipe by then. A second one would have the folders of the person.
+  soon(async {
+    while !folder.join("runner.log").exists() {
+      sleep(Duration::from_millis(20)).await;
+    }
+  })
+  .await;
+  let mut screen = Screen::following(&Local::new("no-second-runner", &folder)).await;
+  screen.change(Change::Notify(Notify::Never)).await;
+  let account = screen.add_account("Main", &model.url).await;
+  let added = screen.add_project(&project).await;
+  let chat = screen.begin(&added, Some(Mode::Read)).await;
+  screen.open(chat).await;
+  screen.say(chat, &account, "go").await;
+  for _ in shells {
+    let question = screen.until_asked(chat).await;
+    screen.allow(chat, question).await;
+    screen.until(|screen| screen.open[&chat].asked().is_empty()).await;
+  }
+  screen.until_ended(chat, 1).await;
+  for shell in shells {
+    let window = std::fs::read_to_string(project.join(format!("{shell}.txt")));
+    assert_eq!(window.unwrap(), "0", "{shell}");
+  }
+  drop(screen);
+  let ended = tokio::task::spawn_blocking(move || runner.wait().unwrap());
+  assert!(soon(ended).await.unwrap().success());
 }
 
 #[tokio::test]

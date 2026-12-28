@@ -21,7 +21,7 @@ fn memory() -> usize {
 
 /// Without a graphics card: a frame is all that is done until it could be handed to one.
 #[test]
-#[ignore = "measures, and wants a computer that does nothing else"]
+#[ignore = "measures the window as the tests are built, also with `test --release`, and wants a computer that does nothing else"]
 fn measures_of_the_start_and_of_a_long_chat() {
   let computer = Computer::with_the_project();
   let began = Instant::now();

@@ -4,7 +4,7 @@
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
   python scripts/dev.py test --ci       run the ordinary tests and report what GitHub leaves out
   python scripts/dev.py test --agent claude|codex  run only that program's ignored tests with a local model
-  python scripts/dev.py test --release [filter]  build the release, and run the tests with its programs
+  python scripts/dev.py test --release [filter]  build the release, and give its programs to the tests that start them
   python scripts/dev.py release         build the programs as a person gets them into target/release, and look whether they are that
   python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them

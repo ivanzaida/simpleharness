@@ -3,6 +3,9 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::panic::Location;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use jiff::Timestamp;
 
 pub const FILE: &str = "faults.txt";
 const OLDER: &str = "faults.old.txt";
@@ -27,18 +30,19 @@ impl Program {
 /// Without what the panic says, for that can quote anything.
 pub fn report(folder: &Path, program: Program, location: Option<&Location>) -> io::Result<()> {
   let place = location.map_or_else(|| "a place that is not known".into(), place);
-  write(folder, program, &format!("a fault in {place}"))
+  write(folder, SystemTime::now(), program, &format!("a fault in {place}"))
 }
 
 /// `what` may have no words of the person.
-pub fn write(folder: &Path, program: Program, what: &str) -> io::Result<()> {
+pub fn write(folder: &Path, when: SystemTime, program: Program, what: &str) -> io::Result<()> {
   let file = folder.join(FILE);
-  if length(&file)? >= MOST {
+  if fs::metadata(&file).is_ok_and(|file| file.len() >= MOST) {
     fs::rename(&file, folder.join(OLDER))?;
   }
   let mut file = OpenOptions::new().append(true).create(true).open(file)?;
+  let when = Timestamp::try_from(when).map_err(io::Error::other)?;
   let (name, version) = (program.name(), env!("CARGO_PKG_VERSION"));
-  let line = format!("{name} {version}, {} {}: {what}\n", consts::OS, consts::ARCH);
+  let line = format!("{when:.3} {name} {version}, {} {}: {what}\n", consts::OS, consts::ARCH);
   // In one piece, for the other program may write as well.
   file.write_all(line.as_bytes())
 }
@@ -46,31 +50,28 @@ pub fn write(folder: &Path, program: Program, what: &str) -> io::Result<()> {
 #[derive(Clone, Debug)]
 pub struct Unseen {
   folder: PathBuf,
-  length: u64,
+  last: String,
 }
 
 impl Unseen {
   pub fn find(folder: &Path) -> io::Result<Option<Self>> {
-    let length = length(&folder.join(FILE))?;
+    let text = match fs::read(folder.join(FILE)) {
+      Ok(text) => text,
+      Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+      Err(error) => return Err(error),
+    };
+    let text = String::from_utf8_lossy(&text);
+    let last = text.lines().rfind(|line| !line.is_empty());
     let seen = fs::read_to_string(folder.join(SEEN)).ok();
-    let is_seen = seen.and_then(|seen| seen.trim().parse().ok()) == Some(length);
-    Ok((length > 0 && !is_seen).then(|| Self {
+    Ok(last.filter(|last| seen.as_deref() != Some(last)).map(|last| Self {
       folder: folder.into(),
-      length,
+      last: last.into(),
     }))
   }
 
   /// What was reported since it was found stays unseen.
   pub fn mark_seen(&self) -> io::Result<()> {
-    fs::write(self.folder.join(SEEN), self.length.to_string())
-  }
-}
-
-fn length(file: &Path) -> io::Result<u64> {
-  match fs::metadata(file) {
-    Ok(file) => Ok(file.len()),
-    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(0),
-    Err(error) => Err(error),
+    fs::write(self.folder.join(SEEN), &self.last)
   }
 }
 

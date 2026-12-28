@@ -64,7 +64,7 @@ Everything goes through one script, in a checkout or a worktree alike:
 |---|---|
 | `python scripts/dev.py check` | formats, then lints every crate |
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
-| `python scripts/dev.py test --release [filter]` | the same tests, with the programs of a release in place of our own; the next build puts ours back |
+| `python scripts/dev.py test --release [filter]` | the same tests, which meet a release only where they start `simpleharness-runner`, `-pdf` or `-hands` themselves, or look at the four files; the next build puts ours back |
 | `python scripts/dev.py release` | builds the four programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development or a path of this computer |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout |
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
@@ -94,7 +94,8 @@ checkout in which `warm` has built them, and then compiles only our own crates. 
 - A new dependency goes into `[workspace.dependencies]`, in an issue that the others are blocked by, followed by
   `warm`. If `check` says "built N dependencies" and you added none, find out why.
 - Never build the test crates as a release, not even one by hand: all of them at once took the memory of the whole PC and ended other
-  programs. `test --release` runs those of a debug build with the four programs of a release.
+  programs. `test --release` runs those of a debug build with the four programs of a release:
+  the window in them, `simpleharness-practice` and the runner of most tests of `core` stay debug, and `on_screen::whole` is left out.
 - Write the whole change, then check it. Do not build after every edit.
 - Three builds run at a time, over all worktrees. The others wait and say so. Give a build ten minutes before you worry.
 - `test` runs the programs of all crates side by side. One that has not said a word for two minutes is stopped, and `test`

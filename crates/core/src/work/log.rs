@@ -366,7 +366,7 @@ mod tests {
       .unwrap();
     assert!(!broke.status.success());
     let report = fs::read_to_string(folder.path().join(fault::FILE)).unwrap();
-    assert!(report.starts_with("simpleharness-runner "), "{report}");
+    assert!(report.contains("Z simpleharness-runner "), "{report}");
     assert!(report.contains("src/work/log.rs:"), "{report}");
     assert_eq!(report.lines().count(), 1, "{report}");
     let log = fs::read_to_string(folder.path().join(FILE)).unwrap();

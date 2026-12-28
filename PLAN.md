@@ -84,8 +84,8 @@ without the other.
   If the start takes longer than a second, the window says so above the message box and dims what needs the runner; you can go on
   writing. If the runner cannot be started, the reason stands there with "Try again", and what you wrote stays. When the app opens
   there is no message box yet, so both stand alone in the middle of the window.
-- **A panic of either leaves a line in `faults.txt`** in the folder of the data: the program, its version, the system and the place in
-  the code. Not what the panic says, for that can quote the person. The window says so where it says that the runner is gone, at each
+- **A panic of either leaves a line in `faults.txt`** in the folder of the data: the time, the program, its version, the system and the
+  place in the code. Not what the panic says, for that can quote the person. The window says so where it says that the runner is gone, at each
   start until the person closes it, and then only after a new one.
   Memory that is refused is no panic: Windows ends the program at once. For the window the next start takes that from Windows' own
   record and adds a line with its code. Windows needs some seconds to write that record; after a quicker start it is told of at the
