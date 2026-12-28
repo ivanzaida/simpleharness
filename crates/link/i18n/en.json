@@ -688,7 +688,7 @@
     "another_installs": "Windows is installing something else. Try again when that is done.",
     "installer_ended": "The installer ended with code {{code}}. What it did stands in {{log}}.",
     "broken_off": "The installation was broken off.",
-    "newer_came": "Version {{newer}} came out meanwhile, so {{version}} was not installed. Look at what is new in it and say it again.",
+    "newer_came": "Version {{newer}} came out meanwhile, so {{version}} was not installed. Read below what is new in {{newer}} before you update.",
     "other_version": "The newest version is {{newest}} now. Look at what is new in it and say it again.",
     "no_way_back": "Nothing was installed, because there would be no way back to the version you have: {{why}}. You can still install the new version yourself.",
     "fault": "A fault in simpleharness kept it from being updated."
