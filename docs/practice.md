@@ -109,6 +109,7 @@ There are commands in JavaScript as well, in the menu of `/` from task 110 on. E
 | `/changelog 0.5.0` | runs git, gives the agent something to do that begins with `read`, and writes `CHANGELOG.md`. Without a version it asks for one |
 | `/standup` | has no manifest, so it wants nothing: asks for words and for a choice, and fills the message box |
 | `/build` | shows a line, and fails because it wants `npm`, which it has not named |
+| `/poster` | shows the picture `harbour.png`, a line with its path that opens it, and a text in Markdown with a table. With the name of a picture that is not there, such as `/poster gone.png`, it fails and says why |
 | `/publish` | gives the secret `FERRY_API_KEY` to a program, and shows what that prints. If it is not there, "Add secret" opens |
 | `/endless` | shows a line and goes on until Stop |
 | `/tally` | one of the person's own: reads the code and says how many lines are new since the last time |

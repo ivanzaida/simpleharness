@@ -18,6 +18,7 @@ use simpleharness_link::turn::Image;
 use tokio::sync::mpsc;
 
 use super::near::{Near, near, near_in, until};
+use super::pictures::blank;
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Seats, Set, set};
 use super::{means, project};
@@ -690,4 +691,108 @@ fn runner_waits_with_a_command_for_a_secret_that_is_not_there() {
     }
   });
   assert!(desk.prompts().is_empty());
+}
+
+const POSTER: &str = "import { args, show } from 'app';
+export const manifest = { api: 1, uses: { project: { read: ['*.png'] } } };
+export default () => {
+  show('Before.');
+  show({ image: 'boat.png' });
+  for (const image of ['broken.png', 'gone.png', 'mine/boat.png'])
+    try { show({ image }); } catch (error) { show(`${error.code}: ${error.message}`); }
+  return { image: 'boat.png' };
+};";
+
+fn pictures(screen: &Screen, chat: ChatId) -> Vec<(u64, String)> {
+  let entries = screen.open[&chat].entries.iter();
+  let all = entries.flat_map(|entry| {
+    entry
+      .pictures
+      .iter()
+      .map(|picture| (entry.number, picture.name.clone()))
+  });
+  all.collect()
+}
+
+async fn picture(screen: &Screen, chat: ChatId, name: &str) -> Option<Image> {
+  match screen
+    .ask(Ask::Picture {
+      chat,
+      name: name.into(),
+    })
+    .await
+  {
+    Ok(Reply::Picture(image)) => image,
+    Err(_) => None,
+    other => panic!("{other:?}"),
+  }
+}
+
+#[test]
+fn runner_keeps_the_pictures_that_a_command_shows_as_long_as_the_chat() {
+  let folder = tempfile::tempdir().unwrap();
+  let desk = Desk::new();
+  let mut then = None;
+  let expected = blank(40, 20);
+  near_in(folder.path(), means(Arc::new(Seats(desk.clone()))), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let files = super::project(&near.folder);
+    write(&files, "poster", POSTER);
+    fs::create_dir(files.join("mine")).unwrap();
+    for file in ["boat.png", "mine/boat.png"] {
+      fs::write(files.join(file), &expected.bytes).unwrap();
+    }
+    fs::write(files.join("broken.png"), "no picture").unwrap();
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    let set = (chat, account.clone(), project);
+    starts(&one, &set, "/poster").await;
+    answers(&mut one, chat, Answer::ToRun(Allows::Once)).await;
+    until_ended(&mut one, chat, 1).await;
+    until_ended(&mut other, chat, 1).await;
+    assert_eq!(ends(&one, chat), [ScriptEnded::Done]);
+    let shown = shown(&one, chat);
+    assert_eq!(shown[0], "Before.");
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    assert!(shown[2].starts_with("not-found: "), "{shown:?}");
+    assert!(shown[3].starts_with("not-in-manifest: "), "{shown:?}");
+    assert!(shown[1..].iter().all(|text| !text.contains("\"image\"")), "{shown:?}");
+    let pictures_here = pictures(&one, chat);
+    assert_eq!(pictures_here.len(), 2, "{pictures_here:?}");
+    assert_eq!(pictures(&other, chat), pictures_here);
+    let name = pictures_here[0].1.clone();
+    assert_eq!(picture(&other, chat, &name).await, Some(expected.clone()));
+
+    desk.ends(1);
+    one.say(chat, &account, "Go on.").await;
+    one.until_ended(chat, 1).await;
+    let entries = one.open[&chat].entries.iter();
+    let mut said = entries
+      .filter(|entry| matches!(entry.what, What::Said(_)))
+      .map(|entry| entry.number);
+    let until = Until::BeforeMessage(said.next_back().unwrap());
+    let copy = match one.ask(Ask::BeginFrom { chat, until }).await {
+      Ok(Reply::BegunFrom { chat, .. }) => chat.id,
+      other => panic!("{other:?}"),
+    };
+    then = Some((chat, copy, name));
+  });
+  let (chat, copy, name) = then.unwrap();
+  near_in(folder.path(), means(Arc::new(Seats(desk))), async |near| {
+    let mut screen = Screen::following(near).await;
+    for chat in [chat, copy] {
+      screen.open(chat).await;
+      screen.until(|screen| pictures(screen, chat).len() == 2).await;
+      assert_eq!(picture(&screen, chat, &name).await, Some(expected.clone()));
+    }
+    screen.done(Ask::Delete(chat)).await;
+    assert_eq!(picture(&screen, chat, &name).await, None);
+    assert_eq!(picture(&screen, copy, &name).await, Some(expected.clone()));
+  });
 }

@@ -475,8 +475,8 @@ What the screens share:
   - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and
     after a click on it in its own size, to scroll in. The arrows lead through the others of that message or step. Esc, the cross and
     a click beside it close it.
-- Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
-  open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
+- Command output and tool calls open inside the chat, under their own line. No step opens by itself: one that failed says so in orange
+  and stays folded until you open it. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
   - Three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
@@ -623,9 +623,10 @@ What the screens share:
 - An agent that works while nothing else says so has a line "Thinking": from the moment your message is sent, and again between its
   steps. It does not stand beside a running step, a reply that is being written, a question, a plan, an approval or "No answer yet".
   After three seconds it says for how long.
-  - If the agent tells its thoughts, their last five lines stand below in grey and move on. A press folds them for the rest of the turn.
-  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it. After Stop it
-    says "stopped" too. Without words nothing stays behind.
+  - If the agent tells its thoughts, all of them stand below in grey and grow downwards, without a scroll of their own. A press
+    folds them for the rest of the turn.
+  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it,
+    which looks as it did while it came. After Stop it says "stopped" too. Without words nothing stays behind.
   - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
@@ -879,6 +880,10 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - Each says in a manifest what it reads, changes and runs, and can do nothing else.
 - Before the first run you see that in our words and allow it, also in Autopilot. One of a project asks again when its code has changed,
   one of your own when it wants more.
+- One that you start stands in the chat as your message, drawn as `Commands You Ran`, though it is no turn and no agent is told of it.
+  Below it is one folded line, "Ran /name 14 s", with its steps, and below that line what it shows: texts, pictures of the project, texts
+  in Markdown like a reply, and paths as links that open the file. If it fails, its reason stands there in its own words.
+- While it runs, the empty message box says "/name is running".
 
 **Worktrees, and helpers that work side by side**, so that simpleharness can be built in simpleharness.
 
@@ -952,7 +957,7 @@ and its helpers is on the page `Worktrees and Helpers`.
 **Agents call commands**, moved into the first version by the user on 2026-12-28.
 
 - A command that says so in its manifest, `when: { agents: true }`, can be called by agents as well as with `/name`. They see its name, its
-  description and what goes in, and get back what it shows or returns. One that says nothing of it is for the person alone.
+  description and what goes in, and get back what it shows or returns, Markdown as text. One that says nothing of it is for the person alone.
 - An agent gets nothing through a command that the person has not allowed it: the command has to be allowed as before, the question
   before its first run says that agents can call it, and what it does follows the mode of the chat.
 - In the chat it is a step of the agent, with the steps of the command below it. A command that an agent has called gives no orders to an

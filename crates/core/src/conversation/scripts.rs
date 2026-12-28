@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Message, What};
 use simpleharness_link::commands::Whose;
@@ -62,7 +62,38 @@ impl State {
   }
 }
 
+pub(crate) struct Wrote {
+  pub command: String,
+  pub reads: Vec<String>,
+}
+
 impl Chat {
+  pub(crate) async fn command_that_wrote(&self, entry: u64) -> Result<Option<Wrote>, ChatError> {
+    self.shared.all_saved().await;
+    let chat = self.shared.chat;
+    let read = self.shared.store.read(move |look| {
+      let mut find = look.prepare_cached("SELECT entry FROM chat_entries WHERE chat = ? AND number = ?")?;
+      let mut entry_of = |number: u64| {
+        let found = find.query_row([sql(chat), sql(number)], |row| {
+          Ok(serde_json::from_str::<Entry>(row.get_ref(0)?.as_str()?).ok())
+        });
+        Ok::<_, rusqlite::Error>(found.optional()?.flatten().map(|entry| entry.what))
+      };
+      let Some(What::OfScript {
+        run,
+        what: ScriptNews::ShowsMarkdown { reads, .. },
+      }) = entry_of(entry)?
+      else {
+        return Ok(None);
+      };
+      Ok(match entry_of(run)? {
+        Some(What::Runs { name, .. }) => Some(Wrote { command: name, reads }),
+        _ => None,
+      })
+    });
+    Ok(read.await?)
+  }
+
   pub fn begins_run(&self, name: String, whose: Whose, file: String, text: String) -> Result<Script, ChatError> {
     self.starts_script(name, whose, file, text, None)
   }

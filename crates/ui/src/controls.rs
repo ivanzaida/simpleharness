@@ -367,6 +367,15 @@ impl Component for RenameField {
   }
 }
 
+pub(crate) fn framed(column: Column) -> Column {
+  column
+    .width(ALL)
+    .padding_horizontal(Space::Lg)
+    .padding_vertical(Space::Md)
+    .rounded(Radius::Xl)
+    .border_inside(1.0, Shade::Line)
+}
+
 /// Not disabled: lurq takes the focus from such a button, and here it stays for when it can be pressed again.
 pub(crate) fn dimmed_if(is_dimmed: bool, row: Row) -> Row {
   match is_dimmed {

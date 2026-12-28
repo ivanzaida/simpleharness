@@ -119,12 +119,22 @@
     delete: (key) => ask("store.delete", text(key, "The key")),
   };
 
+  const isPicture = (value) => typeof value?.image === "string";
+  const isMarkdown = (value) => typeof value?.markdown === "string";
   const show = (value) => {
-    if (given.forAgent && typeof value?.image === "string") {
+    if (isPicture(value) && isMarkdown(value)) {
+      throw new TypeError("`show` takes either `image` or `markdown`, not both");
+    }
+    if (isPicture(value)) {
       now("picture", value.image);
+    } else if (isMarkdown(value)) {
+      now("markdown", value.markdown);
     } else {
       now("show", written(value));
     }
+  };
+  const returned = (value) => {
+    if (given.forAgent ? value !== undefined : isPicture(value) || isMarkdown(value)) show(value);
   };
   const exports = {
     args: freeze({ text: given.args.text, words: freeze(given.args.words) }),
@@ -136,5 +146,5 @@
     show,
     AppError,
   };
-  return { exports, settle, show };
+  return { exports, settle, returned };
 })

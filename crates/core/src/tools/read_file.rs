@@ -83,10 +83,11 @@ impl Tool for ReadFile {
       needs: vec![Need::Read(place.clone())],
       act: match call.script {
         Some(_) if picture => Act::look(move |stop| {
+          let not_shown = |why: &str| format!("`{}` cannot be shown: {why}.", shortened(&place.shown));
           let Some(Other::Picture(bytes)) = other(&place) else {
-            return Err("The file is not a readable picture.".into());
+            return Err(not_shown(&why_no_picture(&place)));
           };
-          let seen = picture::see(&bytes, stop).map_err(|problem| problem.to_string())?;
+          let seen = picture::see(&bytes, stop).map_err(|problem| not_shown(&problem.to_string()))?;
           Ok(Answer {
             images: vec![seen.image],
             ..Answer::from(seen.said)
@@ -159,6 +160,19 @@ fn read(place: Place, asked: &Arguments, stop: &CancellationToken) -> Result<Ans
         ..Answer::default()
       })
     }
+  }
+}
+
+fn why_no_picture(place: &Place) -> String {
+  match path::open(place).and_then(|file| file.metadata()) {
+    Err(error) if path::is_nothing_there(&error) => "there is no such file".into(),
+    Err(_) => "it cannot be opened".into(),
+    Ok(file) if file.len() > LARGEST_FILE => format!(
+      "it has {} MB, and {} MB is the most",
+      file.len().div_ceil(1 << 20),
+      LARGEST_FILE >> 20
+    ),
+    Ok(_) => "it is no picture, or none in PNG, JPEG, GIF or WebP".into(),
   }
 }
 

@@ -98,9 +98,11 @@ pub enum Key {
   Several(u64),
   Repeated(u64),
   GoesOnAfter(u64),
+  Run(u64),
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
   Unread(u64),
+  Thought(u64, usize),
 }
 
 impl fmt::Display for Key {
@@ -110,8 +112,10 @@ impl fmt::Display for Key {
       Self::Repeated(number) => write!(out, "{number}-times"),
       Self::Several(number) => write!(out, "{number}-more"),
       Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
+      Self::Run(number) => write!(out, "{number}-run"),
       Self::Untold(number) => write!(out, "{number}-untold"),
       Self::Unread(number) => write!(out, "{number}-unread"),
+      Self::Thought(number, part) => write!(out, "{number}-words-{part}"),
     }
   }
 }
@@ -153,9 +157,8 @@ pub enum Says {
   Script(Arc<Run>),
   FromScript {
     script: simpleharness_link::scripts::Script,
-    title: Option<String>,
-    text: String,
-    sent: bool,
+    showed: Showed,
+    is_named: bool,
   },
   Agent {
     by: Begun,
@@ -194,6 +197,16 @@ pub enum Says {
     with: ChatId,
     title: String,
   },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Showed {
+  Text(String),
+  File(String),
+  Markdown(Arc<str>),
+  Pictures(Arc<[Picture]>),
+  Notice { title: String, text: String },
+  Sent(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

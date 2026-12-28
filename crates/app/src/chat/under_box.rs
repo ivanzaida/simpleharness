@@ -304,6 +304,13 @@ fn wants_a_plan(lines: &[Arc<Line>]) -> bool {
       (Says::Compacts(compacts), _) if compacts.became.is_none() => return false,
       (
         Says::You {
+          command: Some(Command::Script { .. }),
+          ..
+        },
+        _,
+      ) => {}
+      (
+        Says::You {
           is_meanwhile: false,
           command,
           ..

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use lurq::app::theme::IconSize;
 use lurq::components::{self, Column, Row, Text};
 use lurq::layout::Alignment;
@@ -6,8 +8,9 @@ use lurq::node::dimension::Dimension;
 use lurq::node::{CursorIcon, Element};
 use simpleharness_link::visible::written_out;
 
-use crate::controls::focus;
+use crate::controls::{focus, framed};
 use crate::i18n::Words;
+use crate::step::{self, Opens, State};
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
@@ -25,6 +28,38 @@ pub enum PlanState {
   AtWork,
   ToCome,
   StoppedHere,
+}
+
+pub struct Plan {
+  pub id: Arc<str>,
+  pub done: usize,
+  pub all: usize,
+  /// `None` while it is folded.
+  pub steps: Option<Vec<Element>>,
+  /// Is made once, in `create`, as that of a step.
+  pub on_press: Arc<dyn Fn() + Send + Sync>,
+}
+
+pub fn plan(words: &Words, plan: Plan) -> Element {
+  let count = [("done", words.number(plan.done)), ("all", words.number(plan.all))];
+  let (block, is_open) = (format!("{}-block", plan.id), plan.steps.is_some());
+  let head = step::step(plan.id, State::Done { after: None }, &words.t("plan.plan"))
+    .result(Some(words.t_args("plan.count", count).to_string()))
+    .opens(Opens::Below { is_open }, plan.on_press);
+  // The head keeps its place in the tree, and so the focus, whether there is a frame or not.
+  let column = Column::new()
+    .width(ALL)
+    .overflow_visible()
+    .spacing(Space::Xs)
+    .child(head);
+  let Some(steps) = plan.steps else {
+    return column.id(block).into();
+  };
+  let steps = Column::new()
+    .width(ALL)
+    .describe("a11y_role", "list")
+    .with_children(steps);
+  framed(column).child(steps).id(block).into()
 }
 
 pub fn step(words: &Words, step: &PlanStep) -> Element {

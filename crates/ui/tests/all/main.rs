@@ -33,6 +33,7 @@ mod page;
 mod pane;
 mod parts;
 mod pictures;
+mod plan;
 mod presses;
 mod proposed_plan;
 mod replies;

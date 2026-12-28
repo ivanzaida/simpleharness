@@ -57,12 +57,17 @@ pub enum News {
   Holds(u64),
   Fits(u64),
   Quiet,
-  Runs(
-    simpleharness_link::scripts::Script,
-    String,
-    Option<simpleharness_link::scripts::Called>,
-  ),
-  OfScript(u64, Box<simpleharness_link::scripts::ScriptNews>),
+  Runs {
+    script: simpleharness_link::scripts::Script,
+    file: String,
+    text: String,
+    called: Option<simpleharness_link::scripts::Called>,
+  },
+  OfScript {
+    run: u64,
+    what: Box<simpleharness_link::scripts::ScriptNews>,
+    pictures: Arc<[Picture]>,
+  },
   SentBy(simpleharness_link::scripts::Script, String),
   Silent(Unanswered),
   SumsUp,
@@ -177,22 +182,31 @@ impl From<Entry> for Event {
       What::Runs {
         name,
         whose,
+        file,
         text,
         called,
-        ..
-      } => (
-        None,
-        News::Runs(
-          simpleharness_link::scripts::Script {
-            run: number,
-            name,
-            whose,
-          },
+      } => {
+        let script = simpleharness_link::scripts::Script {
+          run: number,
+          name,
+          whose,
+        };
+        let news = News::Runs {
+          script,
+          file,
           text,
           called,
-        ),
-      ),
-      What::OfScript { run, what } => (None, News::OfScript(run, Box::new(what))),
+        };
+        (None, news)
+      }
+      What::OfScript { run, what } => {
+        let news = News::OfScript {
+          run,
+          what: Box::new(what),
+          pictures: pictures.into(),
+        };
+        (None, news)
+      }
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {

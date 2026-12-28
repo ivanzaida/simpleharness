@@ -15,7 +15,7 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::keys::Stroke;
 use simpleharness_ui::notice::{failed, refused, stopped, working};
-use simpleharness_ui::plan::{self, Fold, PlanState, PlanStep, fold};
+use simpleharness_ui::plan::{self, Fold, Plan, PlanState, PlanStep, fold, plan};
 use simpleharness_ui::question::{Answer, Choice, Press, Question, Round, answers, choice};
 use simpleharness_ui::step::{sums_up, unanswered};
 
@@ -34,6 +34,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     choices(),
     answer_cards(),
     component("question::answers").within(COLUMN, "Earlier layout", answers(&words, &answered())),
+    plans(),
     plan_steps(&words),
     folds(&words),
     no_answers(ctx),
@@ -270,6 +271,128 @@ fn answered() -> [Answer; 3] {
     picks(&cases, 2, Some("And a line with only commas")),
     picks(&name, 0, None),
   ]
+}
+
+fn plans() -> Shown {
+  let of = |id, begins_open, hidden, steps| {
+    let drawn = DrawnPlan {
+      id,
+      begins_open,
+      hidden,
+      steps,
+    };
+    Element::component_keyed::<PlanToTry>(id, drawn)
+  };
+  component("plan::plan")
+    .within(
+      COLUMN,
+      "At work, with a step that needs several lines",
+      of("plan-at-work", true, (0, 0), &AT_WORK),
+    )
+    .within(
+      COLUMN,
+      "A long one, with what is near",
+      of("plan-long", true, (10, 9), &LONG_PLAN),
+    )
+    .within(
+      COLUMN,
+      "Folded after the turn",
+      of("plan-folded", false, (0, 0), &ALL_DONE),
+    )
+    .within(
+      COLUMN,
+      "Opened after the turn",
+      of("plan-opened", true, (0, 0), &ALL_DONE),
+    )
+    .within(COLUMN, "Broken off", of("plan-broken-off", true, (0, 0), &BROKEN_OFF))
+}
+
+const AT_WORK: [(&str, PlanState); 4] = [
+  ("Skip blank lines", PlanState::Done),
+  (
+    "Write each one to import.log with its file and line, and once at the end of a file how many of its lines were blank, \
+     so that whoever reads the log finds out at a glance",
+    PlanState::AtWork,
+  ),
+  ("Add tests for your three cases", PlanState::ToCome),
+  ("Say in the README where the log is", PlanState::ToCome),
+];
+const LONG_PLAN: [(&str, PlanState); 5] = [
+  ("Read the tables of one PDF page", PlanState::Done),
+  ("Join a table that goes on over two pages", PlanState::AtWork),
+  ("Tell weekdays, Sundays and holidays apart", PlanState::ToCome),
+  (
+    "Skip the rows that only say that a ferry is cancelled",
+    PlanState::ToCome,
+  ),
+  ("Take the footnotes in, such as “not on 24 December”", PlanState::ToCome),
+];
+const ALL_DONE: [(&str, PlanState); 3] = [
+  ("Skip blank lines", PlanState::Done),
+  ("Add tests for your three cases", PlanState::Done),
+  ("Say in the README where the log is", PlanState::Done),
+];
+const BROKEN_OFF: [(&str, PlanState); 4] = [
+  ("Skip blank lines", PlanState::Done),
+  ("Add tests for your three cases", PlanState::Done),
+  ("Run the tests for CSV files", PlanState::StoppedHere),
+  ("Say in the README where the log is", PlanState::ToCome),
+];
+
+#[derive(Clone, PartialEq)]
+struct DrawnPlan {
+  id: &'static str,
+  begins_open: bool,
+  hidden: (usize, usize),
+  steps: &'static [(&'static str, PlanState)],
+}
+
+struct PlanToTry {
+  is_open: Signal<bool>,
+  on_press: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Component for PlanToTry {
+  type Props = DrawnPlan;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let is_open = ctx.signal(ctx.props::<DrawnPlan>().begins_open);
+    let on_press = {
+      let is_open = is_open.clone();
+      Arc::new(move || is_open.update(|open| *open = !*open))
+    };
+    Self { is_open, on_press }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let DrawnPlan { id, hidden, steps, .. } = ctx.props::<DrawnPlan>().clone();
+    let words = Words::of(ctx);
+    let (before, after) = hidden;
+    let done = steps.iter().filter(|(_, state)| *state == PlanState::Done).count();
+    let shown = self.is_open.get().then(|| {
+      let earlier = (before > 0).then(|| {
+        let fold_id = format!("{id}-earlier");
+        fold(&words, &fold_id, Fold::Earlier { hidden: before }, || {})
+      });
+      let more = (after > 0).then(|| fold(&words, &format!("{id}-more"), Fold::More { hidden: after }, || {}));
+      let steps = steps.iter().map(|(says, state)| {
+        let step = PlanStep {
+          words: (*says).to_owned(),
+          state: *state,
+        };
+        plan::step(&words, &step)
+      });
+      earlier.into_iter().chain(steps).chain(more).collect()
+    });
+    let shown = Plan {
+      id: id.into(),
+      done: before + done,
+      all: before + steps.len() + after,
+      steps: shown,
+      on_press: self.on_press.clone(),
+    };
+    plan(&words, shown)
+  }
 }
 
 fn plan_steps(words: &Words) -> Shown {

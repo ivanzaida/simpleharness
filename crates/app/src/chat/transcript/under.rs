@@ -7,6 +7,7 @@ use lurq::app::ctx::{Ctx, Timeout};
 use lurq::components::Column;
 use lurq::core::{Memo, Signal};
 use lurq::node::Element;
+use simpleharness_link::commands::Command;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::signals::set;
@@ -128,14 +129,22 @@ impl Component for UnderRow {
         let goes_back = has_words.then(|| words.t_args("transcript.go_back_before", label()));
         let edits = has_words.then(|| words.t_args("transcript.edit_message", label()));
         let copies = copies(words.t_args("transcript.copy_message", label()));
+        // The runner lets nobody say another thing instead of a command that ran.
+        let is_a_command = matches!(
+          &of.head.says,
+          Says::You {
+            command: Some(Command::Script { .. }),
+            ..
+          }
+        );
         let row = [
-          self.acts.fork(&words, forks),
-          self.acts.go_back(&words, goes_back),
-          self.acts.edit(&words, edits),
+          Some(self.acts.fork(&words, forks)),
+          Some(self.acts.go_back(&words, goes_back)),
+          (!is_a_command).then(|| self.acts.edit(&words, edits)),
         ];
         (
           under_message::Under::YourMessage,
-          row.into_iter().chain(copies).collect(),
+          row.into_iter().flatten().chain(copies).collect(),
           self.acts.is_edited(),
         )
       }
