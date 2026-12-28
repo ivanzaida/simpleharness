@@ -285,9 +285,14 @@ fn quick_another_chat_renders_no_more_if_it_is_long() {
 
 #[test]
 fn quick_scrolling_renders_no_more_in_a_long_chat() {
-  let leaves_the_end = |_: &Stage, screen: &mut Screen| screen.scroll("lines", -900.0);
   let scrolls = |_: &Stage, screen: &mut Screen| (0..20).for_each(|_| screen.scroll("lines", -300.0));
-  let cost = the_same(costs([MORE_THAN_IN_VIEW, MANY], &leaves_the_end, &scrolls));
+  let [some, cost] = costs([MORE_THAN_IN_VIEW, MANY], &nothing, &scrolls);
+  assert_eq!(some.renders, cost.renders);
+  // The row more that can stand at the edge of what a list builds is in one of them laid out within the list.
+  assert!(
+    some.nodes_laid_out.abs_diff(cost.nodes_laid_out) <= 1,
+    "{some:?} and {cost:?}"
+  );
   at_most(&cost, 25, 2_950);
   assert!(cost.renders["LineRow"] <= 24, "{cost:?}");
   // Each time the pointer comes from one reply to another, and the rows under both of them come and go.

@@ -233,18 +233,17 @@ fn to_the_end_lays_nothing_out_while_its_dots_move() {
   let mut shown = Shown::of(Says::default());
   shown.screen.hold_still();
   assert_eq!(shown.screen.draws_in(TWO_SECONDS), 0, "an arrow costs nothing");
-  let pass_of_nothing = screen::cost(&mut shown.screen, |screen| screen.after(Duration::ZERO));
-  let at_least = f64::from(pass_of_nothing.nodes_laid_out) / pass_of_nothing.passes as f64;
 
   shown.tell(works("Claude Code"));
   shown.screen.rest();
   let mut drawn = 0;
   let cost = screen::cost(&mut shown.screen, |screen| drawn = screen.draws_in(TWO_SECONDS));
   assert!(drawn > 60, "they move in only {drawn} frames");
-  let of_each = f64::from(cost.nodes_laid_out) / cost.passes as f64;
+  // lurq looks at the root of the window alone in each frame in which something moves.
+  let of_the_root = cost.passes;
   assert!(
-    cost.renders.is_empty() && of_each <= at_least,
-    "{cost:?} and {pass_of_nothing:?}"
+    cost.renders.is_empty() && cost.nodes_laid_out as usize <= of_the_root,
+    "{cost:?}"
   );
 }
 
