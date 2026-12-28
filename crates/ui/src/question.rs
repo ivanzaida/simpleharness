@@ -21,6 +21,7 @@ use simpleharness_link::visible::written_out;
 
 pub use self::round::{End, Round};
 use crate::approval::more_wait;
+use crate::controls::scrolled::WheelWithin;
 use crate::controls::{focus, growing, icon_button, main, plain};
 use crate::i18n::Words;
 use crate::keys::Keys;
@@ -419,6 +420,7 @@ impl Card {
       .with_scroll_state(self.scrolled.clone())
       .scrollbars_clear_of_sticky(true)
       .middle_button_autoscroll(true)
+      .on_scroll(WheelWithin::takes(ctx))
       .ref_element(room)
       .width(ALL)
       .min_height(height::ROW)

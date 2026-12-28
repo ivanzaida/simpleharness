@@ -7,6 +7,7 @@ pub mod ask_user;
 pub mod browser;
 pub mod change;
 mod changing;
+pub(crate) mod chat_history;
 pub mod chats;
 pub mod commands;
 #[cfg(windows)]

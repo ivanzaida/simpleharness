@@ -53,7 +53,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 55] = [
+const WORDS: [&str; 57] = [
   "tally",
   "read",
   "edit",
@@ -91,6 +91,8 @@ const WORDS: [&str; 55] = [
   "astra",
   "review",
   "later",
+  "lookup",
+  "reread",
   "page",
   "browser",
   "link",
@@ -1181,6 +1183,32 @@ async fn practice_plans_messages_to_itself_and_does_what_they_say() {
     chatting.tools()
   );
   assert_eq!(chatting.open().planned.len(), 1);
+}
+
+#[tokio::test]
+async fn practice_looks_up_what_was_said_in_the_chat() {
+  let practice = Practice::new().await;
+  let mut chatting = practice.chat(None).await;
+  chatting.say("What about the csv?").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  chatting.say("lookup").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(chatting.tools(), ["find_tools", "chat_history"], "it has to be found");
+  let found = chatting.answer_of("chat_history").text;
+  assert!(found.contains("What about the csv?"), "{found}");
+  assert!(chatting.text().contains("found 1 place."), "{}", chatting.text());
+
+  chatting.say("full").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  chatting.say("reread").await;
+  assert_eq!(chatting.end().await, Ended::Done);
+  assert_eq!(
+    chatting.tools(),
+    ["chat_history"],
+    "it is offered once there is a summary"
+  );
+  let read = chatting.answer_of("chat_history").text;
+  assert!(read.starts_with("Messages 1 to 3 of "), "{read}");
 }
 
 #[tokio::test]

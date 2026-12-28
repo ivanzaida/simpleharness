@@ -70,6 +70,8 @@ The first word of a message says what the agent does, in every chat and with eve
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
 | `tally` | finds and calls `/tally` as the agent and reports the line count. Open the step to see which files it read |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
+| `lookup` | searches all that was said in the chat for `csv`, best after `read`. It finds the tool for that first, and has it at once after `full` or `/compact` |
+| `reread` | reads the first three messages of the chat word for word, and repeats them |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |
 | `link` | opens the same page in the browser, follows its link to http://island.example/map, looks there in a second call, and comes back in a third; asks for each way |

@@ -49,6 +49,7 @@ mod keeper;
 mod kind;
 mod later;
 mod list;
+mod look_back;
 mod pieces;
 mod plan_first;
 mod scripts;
@@ -76,6 +77,7 @@ pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
 pub use list::{Happened, ListNews, ListWatch, Listener};
+pub(crate) use look_back::{Cover, LookBack, Said as SaidBefore, Search as SearchBack, Words};
 pub(crate) use scripts::Wrote;
 pub use scripts::{NotAnswered, Sent, TurnReply};
 pub(crate) use suggestion::TABLES as SUGGESTIONS;
@@ -632,6 +634,10 @@ impl Chat {
 
   pub async fn plan(&self, to_plan: ToPlan, now: &ZonedDateTime) -> Result<Planned, ChatError> {
     self.shared.plan(to_plan, now).await
+  }
+
+  pub(crate) fn look_back(&self) -> LookBack {
+    LookBack::of(&self.shared)
   }
 
   pub fn plans(&self) -> Plans {

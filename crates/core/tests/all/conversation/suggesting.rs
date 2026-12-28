@@ -99,6 +99,9 @@ async fn suggestion_is_asked_of_the_session_with_all_that_the_chat_has() {
   let (last, request) = (&turns[1], &turns[2]);
   assert_eq!(request.session.as_deref(), Some("s"));
   assert!(request.leaves_no_trace && request.prompt.contains(ASKS));
+  let claims_nothing =
+    "Never let the user claim that they have done, run, seen or decided something outside of this chat";
+  assert!(request.prompt.contains(claims_nothing), "{}", request.prompt);
   assert_eq!(
     (&request.model, &request.effort, &request.instructions),
     (&last.model, &last.effort, &last.instructions)

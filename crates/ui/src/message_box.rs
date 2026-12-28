@@ -27,6 +27,7 @@ use self::naming::Naming;
 use self::slash::Counted;
 pub use self::slash::{Commands, Counts, Edit, How, Slash};
 use crate::clock::Clock;
+use crate::controls::scrolled::WheelWithin;
 use crate::controls::{edge, icon_button, plain, spinner, symbol, tip};
 use crate::file_menu::Names;
 use crate::i18n::Words;
@@ -279,7 +280,7 @@ impl Component for Whole {
       })
       .on_key_down(self.stops_editing(&message))
       .with_children(self.editing(ctx, &message))
-      .with_children(self.pictures(&message))
+      .with_children(self.pictures(ctx, &message))
       .child(self.words(ctx, &message, &name, goes))
       .child(self.controls(ctx, &message))
       .child(Element::component_keyed::<Asked>(message.focus.id().to_string(), asks))
@@ -356,7 +357,7 @@ impl Whole {
     Some(line)
   }
 
-  fn pictures(&self, message: &MessageBox) -> Option<Column> {
+  fn pictures(&self, ctx: &mut Ctx, message: &MessageBox) -> Option<Column> {
     if message.pictures.is_empty() {
       return None;
     }
@@ -372,6 +373,7 @@ impl Whole {
       .with_children(pictures);
     let scrolls = ScrollVertical::new(rows)
       .with_scroll_state(self.scrolled.clone())
+      .on_scroll(WheelWithin::takes(ctx))
       .middle_button_autoscroll(true)
       .width(ALL)
       .max_height(MOST_ROWS * PICTURE + (MOST_ROWS - 1.0) * Space::Sm.px());
@@ -389,12 +391,13 @@ impl Whole {
     Some(above)
   }
 
-  fn words(&self, ctx: &Ctx, message: &MessageBox, name: &Arc<str>, goes: Goes) -> Column {
+  fn words(&self, ctx: &mut Ctx, message: &MessageBox, name: &Arc<str>, goes: Goes) -> Column {
     let is_locked = message.is_locked();
     let above = match message.pictures.is_empty() {
       true => message.above_content(),
       false => Space::Md.px(),
     };
+    let takes_wheel = WheelWithin::takes(ctx);
     let look = ctx.theme();
     let ink = |shade: Shade| TextStyle {
       color: look.palette_color(shade),
@@ -413,6 +416,7 @@ impl Whole {
       .width(ALL)
       .padding_right(Space::Sm)
       .tab_index(0)
+      .on_scroll(takes_wheel)
       .describe("a11y_role", "textbox")
       .describe("a11y_name", name.clone())
       .describe("a11y_multiline", "true")

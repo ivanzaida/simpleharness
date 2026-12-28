@@ -24,7 +24,7 @@ use super::scripts::tool::Catalog;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
-use crate::conversation::{Chats, Reach};
+use crate::conversation::{Chats, LookBack, Reach};
 use crate::helpers::models::{Agents, Labels, Named};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
@@ -41,6 +41,7 @@ use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
 use crate::tools::browser::{Pane, UseBrowser};
 use crate::tools::change::Changes;
+use crate::tools::chat_history::ChatHistory;
 use crate::tools::commands::shell::Shells;
 use crate::tools::commands::{ListTasks, RunCheck, RunCommand, SendToTask, StopTask, TaskOutput};
 use crate::tools::find_tools::Finding;
@@ -63,7 +64,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const PAUSE: Duration = Duration::from_millis(20);
 const LONGEST_LOOK: Duration = Duration::from_secs(10);
 
-/// Without `delegate`, `helpers`, `present_plan` and `schedule`, for helpers have these too.
+/// Without `delegate`, `helpers`, `present_plan`, `schedule` and `chat_history`, for helpers have these too.
 fn tools(
   parts: &Parts,
   questions: Questions,
@@ -109,6 +110,8 @@ pub struct Kit {
   shells: Shells,
   questions: Questions,
   pub browser: Arc<UseBrowser>,
+  pub(super) chat_history: Arc<ChatHistory>,
+  history_of_helpers: Arc<ChatHistory>,
   skill: Arc<Skill>,
   pub(super) scripts: Arc<Catalog>,
   roles: RwLock<Roles>,
@@ -126,6 +129,7 @@ impl Kit {
     chat: Listed,
     questions: Questions,
     changes: Changes,
+    look_back: LookBack,
     works: impl Fn() -> bool + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
     let worktree = chat.worktree.as_deref().cloned();
@@ -174,6 +178,8 @@ impl Kit {
         worktree,
         desk,
         tasks,
+        chat_history: Arc::new(ChatHistory::new(look_back.clone(), secrets.clone(), false)),
+        history_of_helpers: Arc::new(ChatHistory::new(look_back, secrets.clone(), true)),
         secrets,
         shells,
         questions,
@@ -286,6 +292,8 @@ impl Kit {
     // They find and call only what is on the others, so the helper has them unless its role names them.
     let finding = Finding::new(shelves.clone());
     shelves.push(allowed(Arc::new(finding), rights.only_without()));
+    let own_work: Vec<Arc<dyn Tool>> = vec![self.history_of_helpers.clone()];
+    shelves.push(allowed(Arc::new(own_work), rights.only_without()));
     shelves
   }
 

@@ -19,6 +19,7 @@ use simpleharness_link::visible::written_out;
 
 use crate::chat::Page;
 use crate::clock::Clock;
+use crate::controls::scrolled::WheelWithin;
 use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
@@ -313,7 +314,12 @@ impl Component for Rows {
         leaving.is_pointed.store(false, Ordering::Relaxed);
         leaves();
       })
-      .child(scroll(rows).max_height(MOST).scroll_state(self.scrolled.clone()))
+      .child(
+        scroll(rows)
+          .max_height(MOST)
+          .scroll_state(self.scrolled.clone())
+          .on_scroll(WheelWithin::takes(ctx)),
+      )
   }
 
   fn after_layout(&self) {

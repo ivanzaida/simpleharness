@@ -544,6 +544,7 @@ async fn door_refuses_without_repeating_a_long_name() {
     ("helpers", json!({"models": "Codex", "account": "Main"})),
     ("send_message", json!({"helper": 9, "message": "x"})),
     ("list_chats", json!({})),
+    ("chat_history", json!({"search": "x", "picture": "1-1"})),
     ("start_chat", json!({"name": "", "brief": "x"})),
     ("hold_file", json!({"files": ["a.txt"], "reason": "x"})),
     (
@@ -567,9 +568,14 @@ async fn door_refuses_without_repeating_a_long_name() {
     let right_of = |tool: &str| &calls.iter().find(|(name, _)| *name == tool).unwrap().1;
     let offered = tools.definitions().into_iter().map(|tool| (tool.name, tool.parameters));
     let described = succeeds(uses("find_tools", json!({"query": "schedule"})).await);
+    let looks_back = succeeds(uses("find_tools", json!({"query": "chat_history"})).await);
     succeeds(uses("schedule", right_of("schedule").clone()).await);
     let mut refusals = 0;
-    for (tool, parameters) in offered.chain([("schedule".to_owned(), schema(&described))]) {
+    let found_only = [
+      ("schedule".to_owned(), schema(&described)),
+      ("chat_history".to_owned(), schema(&looks_back)),
+    ];
+    for (tool, parameters) in offered.chain(found_only) {
       let right = right_of(&tool);
       let mut found = Vec::new();
       texts(&parameters, "", &mut found);

@@ -9,7 +9,7 @@ use lurq::node::dimension::Dimension;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::chat::{
   WithCommand, begins, byline, changes_line, file_link, goes_on_from, not_summed_up, summed_up, summed_up_all,
-  sums_up_all, to_the_end, your_message, your_message_with_command,
+  sums_up_all, your_message, your_message_with_command,
 };
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
@@ -19,6 +19,7 @@ use simpleharness_ui::picture::{Picture, Whose};
 use simpleharness_ui::reply::Reply;
 use simpleharness_ui::step::{Opens, State, Step, Word, step};
 use simpleharness_ui::theme::{Space, Type};
+use simpleharness_ui::to_the_end::ToTheEnd;
 use simpleharness_ui::under_message::{Act, Runs, Shows, Under, UnderMessage};
 
 use crate::pages::Page;
@@ -108,11 +109,33 @@ fn draw(ctx: &mut Ctx) -> Element {
     not_done(ctx),
     goes_on(ctx),
     of_a_command(ctx),
-    component("chat::to_the_end").state(
-      "At rest",
-      to_the_end(&words).id("to-the-end").on_click(|_| {}).mount(ctx),
-    ),
+    way_to_the_end(),
   ])
+}
+
+fn way_to_the_end() -> Shown {
+  let button = |id: &str, works: Option<&str>, has_new_answer| ToTheEnd {
+    id: id.into(),
+    works: works.map(Arc::from),
+    has_new_answer,
+    on_press: Arc::new(|| {}),
+  };
+  component("to_the_end::ToTheEnd")
+    .state("The turn is over", button("to-the-end", None, false))
+    .state("An answer has come", button("to-the-end-answered", None, true))
+    .state("Codex works", button("to-the-end-codex", Some("Codex"), false))
+    .state(
+      "Claude Code works",
+      button("to-the-end-claude", Some("Claude Code"), false),
+    )
+    .state(
+      "Any other agent works",
+      button("to-the-end-deepseek", Some("DeepSeek"), false),
+    )
+    .state(
+      "An answer has come, and Codex works on",
+      button("to-the-end-both", Some("Codex"), true),
+    )
 }
 
 fn with_command() -> Shown {
@@ -504,6 +527,18 @@ fn more(shown: Shown) -> Shown {
       below(step("step-stopped", State::Stopped { after: None }, "Ran"), false)
         .about([code("cargo test --test csv_rows")])
         .result(Some("broke off".to_owned())),
+    )
+    .within(
+      COLUMN,
+      "Looked up in its own chat",
+      below(step("step-chat-searched", DONE, "Searched this chat"), false)
+        .about([plain("“column list”")])
+        .result(Some("3 places".to_owned())),
+    )
+    .within(
+      COLUMN,
+      "Read in its own chat",
+      below(step("step-chat-read", DONE, "Read this chat"), false).about([plain("messages 14 to 16")]),
     )
     .within(
       COLUMN,

@@ -34,6 +34,21 @@ texts! {
   ASK_AGENT: "steps.ask_agent.wants", "steps.ask_agent.does", "steps.ask_agent.did", "steps.ask_agent.helper";
   HOLD: "steps.hold.wants", "steps.hold.does", "steps.hold.did", "steps.hold.helper";
   LIST_CHATS: "steps.list_chats.wants", "steps.list_chats.does", "steps.list_chats.did", "steps.list_chats.helper";
+  LOOK_AT_PICTURE_OF_CHAT:
+    "steps.look_at_picture_of_chat.wants", "steps.look_at_picture_of_chat.does",
+    "steps.look_at_picture_of_chat.did", "steps.look_at_picture_of_chat.helper";
+  READ_MESSAGE_OF_CHAT:
+    "steps.read_message_of_chat.wants", "steps.read_message_of_chat.does",
+    "steps.read_message_of_chat.did", "steps.read_message_of_chat.helper";
+  READ_MESSAGES_OF_CHAT:
+    "steps.read_messages_of_chat.wants", "steps.read_messages_of_chat.does",
+    "steps.read_messages_of_chat.did", "steps.read_messages_of_chat.helper";
+  READ_ON_IN_CHAT:
+    "steps.read_on_in_chat.wants", "steps.read_on_in_chat.does",
+    "steps.read_on_in_chat.did", "steps.read_on_in_chat.helper";
+  SEARCH_CHAT:
+    "steps.search_chat.wants", "steps.search_chat.does",
+    "steps.search_chat.did", "steps.search_chat.helper";
   RELEASE: "steps.release.wants", "steps.release.does", "steps.release.did", "steps.release.helper";
   START_CHAT: "steps.start_chat.wants", "steps.start_chat.does", "steps.start_chat.did", "steps.start_chat.helper";
   SUGGEST_CHAT:
@@ -251,6 +266,7 @@ fn says(call: &Call, is_done: bool) -> Says {
       )]),
     },
     "hold_file" => holds(call),
+    "chat_history" => looks_back(call),
     "find_tools" => SEARCH_TOOLS.with([("query", code_or_nothing(given("query")))]),
     "web_search" => {
       let query = ("query", code_or_nothing(given("query")));
@@ -289,6 +305,28 @@ fn says(call: &Call, is_done: bool) -> Says {
       _ => USE.with([("tool", code("schedule"))]),
     },
     _ => used(call),
+  }
+}
+
+fn looks_back(call: &Call) -> Says {
+  if let Some(words) = text(&call.arguments, "search") {
+    return SEARCH_CHAT.with([("words", one_word(words))]);
+  }
+  if text(&call.arguments, "picture").is_some() {
+    return LOOK_AT_PICTURE_OF_CHAT.with([]);
+  }
+  let number = |number: u64| Word::Plain(number.to_string());
+  let given = |name: &str| call.arguments.get(name).and_then(Value::as_u64);
+  // It reads only as much as fits into one answer, and that can be less than was asked for.
+  let (from, to) = match call.messages_read() {
+    Some((from, to)) => (Some(from), Some(to)),
+    None => (given("from"), given("to")),
+  };
+  match (from, to) {
+    (Some(from), Some(to)) if from == to => READ_MESSAGE_OF_CHAT.with([("from", number(from))]),
+    (Some(from), Some(to)) => READ_MESSAGES_OF_CHAT.with([("from", number(from)), ("to", number(to))]),
+    (Some(from), None) => READ_ON_IN_CHAT.with([("from", number(from))]),
+    (None, _) => USE.with([("tool", code("chat_history"))]),
   }
 }
 
