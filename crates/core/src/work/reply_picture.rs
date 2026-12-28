@@ -248,6 +248,7 @@ impl Work {
       time: now(),
       agent,
       helper_of,
+      through_command: None,
       tool: "reply_picture".into(),
       through_call_tool: false,
       arguments: json!({"url": from}),

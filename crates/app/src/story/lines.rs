@@ -37,7 +37,7 @@ struct Chat {
   lane: Lane,
   helpers: BTreeMap<u32, Helping>,
   scripts: BTreeMap<u64, Running>,
-  finished_commands: HashMap<u64, usize>,
+  finished_commands: HashMap<u64, ScriptPlace>,
   asked: BTreeMap<u64, Arc<Asked>>,
   contexts: Contexts,
   commands: HashMap<u32, Word>,
@@ -150,13 +150,24 @@ impl SoFar {
     chat.scripts.retain(|run, running| {
       running.steps.settle();
       running.run.steps = running.steps.lines().clone();
-      chat.lane.update_script(running.place, &running.run);
+      match &running.place {
+        ScriptPlace::InCall(called) => {
+          let lane = match called.helper {
+            Some(helper) => chat.helpers.get_mut(&helper).map(|h| &mut h.lane),
+            None => Some(&mut chat.lane),
+          };
+          if let Some(lane) = lane {
+            lane.update_called(&called.id, &running.run);
+          }
+        }
+        ScriptPlace::InChat(place) => chat.lane.update_script(*place, &running.run),
+      }
       if running.run.end.is_none() || running.steps.has_tasks() {
         return true;
       }
       // A late task can recover its steps from the events we already keep for undo.
       if running.has_command {
-        chat.finished_commands.insert(*run, running.place);
+        chat.finished_commands.insert(*run, running.place.clone());
       }
       false
     });
@@ -255,7 +266,7 @@ impl Chat {
       return;
     };
     match &event.news {
-      News::Runs(script, text) => {
+      News::Runs(script, text, called) => {
         let run = crate::story::Run {
           script: script.clone(),
           text: text.clone(),
@@ -263,7 +274,10 @@ impl Chat {
           end: None,
           steps: Arc::default(),
         };
-        let place = lane.script(run.clone());
+        let place = match called {
+          Some(called) => ScriptPlace::InCall(called.clone()),
+          None => ScriptPlace::InChat(lane.script(run.clone())),
+        };
         self.scripts.insert(
           number,
           Running {
@@ -468,8 +482,14 @@ fn task_named(arguments: &Value) -> Option<u32> {
   arguments.get("task")?.as_u64()?.try_into().ok()
 }
 
+#[derive(Clone)]
+enum ScriptPlace {
+  InChat(usize),
+  InCall(simpleharness_link::scripts::Called),
+}
+
 struct Running {
-  place: usize,
+  place: ScriptPlace,
   run: crate::story::Run,
   steps: Lane,
   has_command: bool,
@@ -481,7 +501,7 @@ impl Running {
     let first = events.partition_point(|event| event.number < run);
     for event in &events[first..] {
       let belongs = match &event.news {
-        News::Runs(script, _) => script.run == run,
+        News::Runs(script, ..) => script.run == run,
         News::OfScript(id, what) => *id == run && !matches!(&**what, ScriptNews::Shows(_) | ScriptNews::Notice { .. }),
         News::Asked(asked) => asked.who.script.as_ref().is_some_and(|s| s.run == run),
         News::Answered { question, .. } | News::Withdrawn(question) => chat.asked.contains_key(question),

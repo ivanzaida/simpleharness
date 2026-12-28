@@ -27,6 +27,9 @@ pub struct Record {
   pub agent: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
+  /// As in `/image`, if the agent has called it and it made this call. For one that the person has started, `agent` is its name.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub through_command: Option<String>,
   pub tool: String,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub through_call_tool: bool,
@@ -81,6 +84,11 @@ impl Record {
       time: now.unwrap_or_default().as_millis() as u64,
       agent: who.agent.clone(),
       helper_of: who.helper_of.clone(),
+      through_command: who
+        .script
+        .as_ref()
+        .map(|script| format!("/{}", script.name))
+        .filter(|command| *command != who.agent),
       tool: about.call.tool.clone(),
       through_call_tool: about.through_call_tool,
       arguments,

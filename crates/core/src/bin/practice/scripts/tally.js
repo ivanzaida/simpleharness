@@ -2,6 +2,7 @@ import { project, show, store } from "app";
 
 export const manifest = {
   api: 1,
+  when: { agents: true },
   description: "Counts the lines of code, and how many are new",
   uses: { project: { read: ["src/**", "tests/**"] } },
 };

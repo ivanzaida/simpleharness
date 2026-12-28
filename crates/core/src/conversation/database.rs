@@ -270,7 +270,7 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   for entry in &batch.entries {
     insert(change, batch.chat, entry)?;
     // The person finds a chat by their own words.
-    if let What::Said(text) | What::Runs { text, .. } = &entry.what
+    if let What::Said(text) | What::Runs { text, called: None, .. } = &entry.what
       && entry.planned_by.is_none()
     {
       let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";

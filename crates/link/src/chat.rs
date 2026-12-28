@@ -327,9 +327,9 @@ pub enum What {
     keep: String,
   },
   Compacted(Compacted),
-  /// The person has started a command in JavaScript with these words, which begin with `/` and its name. The number of this
-  /// entry is that of the run. It is no turn: an agent can work meanwhile, but no other run.
   Runs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    called: Option<crate::scripts::Called>,
     name: String,
     whose: Whose,
     file: String,

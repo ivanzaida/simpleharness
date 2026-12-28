@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use serde_json::json;
 use simpleharness_core::work::Means;
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::commands::{Command, Whose};
@@ -14,12 +15,15 @@ use simpleharness_link::scripts::{
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::{Change, NewSecret, Typed};
 use simpleharness_link::turn::Image;
+use tokio::sync::mpsc;
 
 use super::near::{Near, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Seats, Set, set};
 use super::{means, project};
+use crate::room::office::{CODEX, Cast, Stage, in_time, scene};
 use crate::support::files::{junction, native};
+use crate::support::project::succeeds;
 
 const COMMANDS: &str = ".simpleharness/commands";
 
@@ -257,6 +261,49 @@ fn runner_brings_a_command_and_the_person_together_in_a_window() {
     assert!(elsewhere.from_scripts.is_empty());
   });
   assert!(desk.prompts().is_empty(), "nothing of it goes to an agent");
+}
+
+#[test]
+fn runner_brings_what_a_command_asks_and_tells_to_the_person_also_if_an_agent_has_called_it() {
+  let cast = Cast::default();
+  near(Arc::new(cast.clone()), async |near| {
+    let mut one = Screen::following(near).await;
+    let folder = super::project(&near.folder);
+    let project = one.add_project(&folder).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    let text = "import { show, you } from 'app';
+      export const manifest = { api: 1, when: { agents: true }, uses: {} };
+      export default async () => {
+        show('first');
+        you.tell('Only for you');
+        show(await you.ask('Name?'));
+        show(await you.choose('Which one?', ['a', 'b']));
+        return await you.confirm('Sure?');
+      };";
+    write(&folder, "ask", text);
+    let (tell, mut heard) = mpsc::unbounded_channel();
+    cast.plays(
+      CODEX,
+      scene(async move |stage: Stage| {
+        let call = json!({"name": "use_command", "arguments": {"name": "ask"}});
+        tell.send(succeeds(stage.uses("call_tool", call).await)).unwrap();
+      }),
+    );
+    one.say(chat, CODEX, "Go.").await;
+    for reply in [
+      Answer::ToRun(Allows::Once),
+      Answer::OfScript(ScriptAnswer::Words("Grace".into())),
+      Answer::OfScript(ScriptAnswer::Chosen(1)),
+      Answer::OfScript(ScriptAnswer::Confirmed(true)),
+    ] {
+      let (who, _) = answers(&mut one, chat, reply).await;
+      assert_eq!((&*who.agent, &*who.script.unwrap().name), ("Codex", "ask"));
+    }
+    until_ended(&mut one, chat, 1).await;
+    assert_eq!(in_time(heard.recv()).await.unwrap(), "first\nGrace\nb\ntrue");
+    assert_eq!(shown(&one, chat), ["Only for you"]);
+  });
 }
 
 #[test]

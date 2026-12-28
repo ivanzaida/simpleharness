@@ -6,7 +6,7 @@ use rusqlite::Transaction;
 use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{
-  Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Reply, Waiting as Waits, What,
+  Begun, Changed, ChatId, Compacted, Entry, Message, Now, Outcome, Picture, Question, Reply, Waiting as Waits, What,
 };
 use simpleharness_link::commands::Command;
 use simpleharness_link::goal::Goal;
@@ -214,6 +214,8 @@ pub(super) enum Waiting {
 
 struct OpenQuestion {
   asker: Asker,
+  /// Also if a command that it has called asks.
+  helper: Option<u32>,
   waiting: Waiting,
 }
 
@@ -1152,10 +1154,7 @@ impl State {
   }
 
   pub fn is_asking(&self, helper: u32) -> bool {
-    self
-      .questions
-      .values()
-      .any(|question| question.asker == Asker::Helper(helper))
+    self.questions.values().any(|question| question.helper == Some(helper))
   }
 
   pub fn is_answering(&self) -> bool {
@@ -1265,9 +1264,14 @@ impl State {
     self.session = Some(session);
   }
 
-  pub fn ask(&mut self, asker: Asker, new: New, waiting: Waiting) -> u64 {
-    let question = self.append(new);
-    self.questions.insert(question, OpenQuestion { asker, waiting });
+  pub fn ask(&mut self, who: Who, question: Question, waiting: Waiting) -> u64 {
+    let open = OpenQuestion {
+      asker: Asker::of(&who),
+      helper: who.helper,
+      waiting,
+    };
+    let question = self.append(What::Asked { who, question }.into());
+    self.questions.insert(question, open);
     question
   }
 
