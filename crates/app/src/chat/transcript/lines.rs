@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
+use lurq::app::events::ScrollEvent;
 use lurq::components::{Column, Stack};
 use lurq::core::Memo;
 use lurq::layout::StackAlignment;
@@ -356,9 +357,15 @@ impl Component for ToTheEnd {
     }
     let goes = Keys::of(ctx).presses().once(&id, move || on_press());
     let button = to_the_end(&Words::of(ctx)).id(&*id).on_click(goes);
+    // It lies over the lines and not within them, so they would not hear a wheel that turns here.
+    let hands_on = move |event: ScrollEvent| {
+      reading.scrolled().scroll.scroll_by(0.0, -event.delta_y);
+      event.prevent_default();
+    };
     // Its shadow reaches further than it does.
     Column::new()
       .overflow_visible()
+      .on_wheel(hands_on)
       .padding(Padding::new().bottom(Space::Md))
       .child(button.mount(ctx))
   }
