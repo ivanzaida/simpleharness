@@ -180,6 +180,7 @@ impl Room {
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
     let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    kit.tasks.notify_on_end(chat.changes().refresh);
     kit.tasks.tell(chat.bell());
     tokio::spawn(goal::hears_of_commands(Arc::downgrade(&chat), kit.tasks.watch()));
     chat.when_told(kit.tasks.when_told());

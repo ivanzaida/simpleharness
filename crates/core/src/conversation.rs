@@ -270,6 +270,13 @@ impl Chats {
     self.list.watch().await
   }
 
+  pub(crate) fn refresh_open_changes(&self, ids: &[ChatId]) {
+    let open = self.chats();
+    for chat in ids.iter().filter_map(|id| open.get(id)) {
+      chat.refresh_changes();
+    }
+  }
+
   pub async fn chat(&self, id: ChatId) -> Result<Arc<Chat>, ChatError> {
     let open = self.chats().get(&id).cloned();
     let chat = match open {
@@ -370,7 +377,7 @@ impl Chat {
     let (questions, asked) = Questions::new();
     let (changes, made) = Changes::new();
     let (helped, news) = mpsc::channel(64);
-    let keeper = Keeper::new(shared.clone(), given, news, asked, made);
+    let keeper = Keeper::new(shared.clone(), given, news, asked, made, changes.refresh.clone());
     let saver = shared.clone();
     let tasks = [
       tokio::spawn(keeper.run()),
@@ -421,6 +428,10 @@ impl Chat {
 
   pub fn changes(&self) -> Changes {
     self.changes.clone()
+  }
+
+  pub fn refresh_changes(&self) {
+    self.changes.refresh.notify_one();
   }
 
   pub fn changed_files(&self) -> latest::Receiver<Arc<Vec<Edited>>> {

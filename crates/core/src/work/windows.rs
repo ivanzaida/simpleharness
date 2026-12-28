@@ -316,6 +316,7 @@ async fn tell_chat(
   look: u64,
   mut commands: watch::Receiver<Commands>,
 ) -> Result<(), Untold> {
+  chat.refresh_changes();
   let mut changed = chat.changed_files();
   let chat = chat.id();
   let (mut told, mut told_files) = (None, None);

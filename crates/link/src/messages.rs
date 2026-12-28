@@ -327,6 +327,7 @@ pub enum Ask {
     chat: ChatId,
     name: String,
   },
+  RefreshChanges(ChatId),
   FileChange {
     chat: ChatId,
     path: String,

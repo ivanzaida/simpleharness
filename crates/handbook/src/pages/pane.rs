@@ -13,7 +13,7 @@ use simpleharness_ui::pane::{File, GoesOn, Heading, Helper, Item, List, Pin, Sta
 use simpleharness_ui::step::State;
 use simpleharness_ui::theme::{Shade, Space};
 
-use self::texts::{fourteen, with_strange_names};
+use self::texts::{changed_by_somebody_else, fourteen, with_strange_names};
 use self::to_try::{ChangesPane, FilePane, HelpersPane, ProposedPane, TasksPane};
 use crate::pages::Page;
 use crate::show::{Shown, all, component};
@@ -250,6 +250,11 @@ fn lists(now: u64) -> Shown {
       list("away", "Helpers", two, 0).stops(false, Arc::default()),
     )
     .within(PANE, "Commands", list("a-task", "Commands", tasks, 0))
+    .within(
+      PANE,
+      "Deleted, and changed, by somebody outside of the chat",
+      list("on-disk", "Changed files", changed_by_somebody_else(), 0),
+    )
     .within(
       PANE,
       "Names of every kind",
