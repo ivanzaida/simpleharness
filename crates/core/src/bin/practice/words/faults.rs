@@ -66,6 +66,17 @@ pub async fn full(scene: &mut Scene<'_>) {
     .await;
 }
 
+pub async fn fill(scene: &mut Scene<'_>, goes_on: bool) {
+  if !goes_on {
+    begin(scene).await;
+    scene.is_nearly_full();
+    glance(scene, 1).await;
+  }
+  scene.say("Now I do the rest of it.").await;
+  glance(scene, 1).await;
+  scene.say("That was all of it.").await;
+}
+
 pub async fn much(scene: &mut Scene<'_>) {
   scene.say(&format!("I look at the project {ROUNDS} times.")).await;
   for round in 1..=ROUNDS {

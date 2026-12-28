@@ -19,8 +19,10 @@ const NO_MESSAGE: [&str; 3] = [
 const FROM_APP: &str = "[This comes from the app that you are in, and not from the user.]\n\n";
 const APP_ENDS: &str = "If nothing is left to do, say so in a few words.";
 const JUDGED: &str = " has judged that from what stands in the chat, ";
-const SUMMARY: (&str, &str) = ("<summary>\n", "\n</summary>");
-const WANTS_SUMMARY: &str = "[This comes from the app that you are in: the user wants this chat summed up for you.]";
+const MEMORY: (&str, &str) = ("<memory>\n", "\n</memory>");
+const LAST_SAID: (&str, &str) = ("<said>\n", "\n</said>");
+const WANTS_MEMORY: &str = "You write a part of it, for yourself and for every other agent of this chat.";
+const TURN_GOES_ON: &str = "The user sees one turn that goes on, so go on with the work where it stands";
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
 const PICKED: [&str; 5] = [
   "The skill `",
@@ -48,14 +50,14 @@ pub struct Told<'a> {
   pub message: Option<&'a str>,
   /// Also if it was another agent that began.
   pub is_begun: bool,
-  pub own_summary: Option<&'a str>,
+  pub memory: Option<&'a str>,
 }
 
 impl<'a> Told<'a> {
   pub fn of(prompt: &'a str) -> Self {
-    let summary = prompt.split_once(SUMMARY.0);
-    let summary = summary.and_then(|(_, rest)| rest.split_once(SUMMARY.1));
-    let (summary, prompt) = summary.map_or((None, prompt), |(summary, rest)| (Some(summary), rest));
+    let memory = prompt.split_once(MEMORY.0);
+    let memory = memory.and_then(|(_, rest)| rest.split_once(MEMORY.1));
+    let (memory, prompt) = memory.map_or((None, prompt), |(memory, rest)| (Some(memory), rest));
     let chat = prompt.split_once(CHAT.0);
     let chat = chat.and_then(|(_, chat)| chat.split_once(CHAT.1));
     let (before, rest) = match (chat, prompt.split_once(BEHIND_CUT_OFF)) {
@@ -75,6 +77,8 @@ impl<'a> Told<'a> {
       }
       None => (None, rest),
     };
+    let is_same_turn = by_app.is_some_and(|by_app| by_app.contains(TURN_GOES_ON));
+    let by_app = by_app.filter(|_| !is_same_turn);
     let (rest, begun) = rest.split_once(BEGUN).map_or((rest, false), |(rest, _)| (rest, true));
     let rest = rest.trim_start_matches('\n');
     let message = NEW.iter().find_map(|new| rest.strip_prefix(new)).unwrap_or(rest);
@@ -82,13 +86,13 @@ impl<'a> Told<'a> {
     let behind = |(begins, ends): (&str, &str)| Some(message.strip_prefix(begins)?.split_once(ends)?.1);
     let message = behind(PLANNED).or_else(|| behind(BY_SCRIPT)).unwrap_or(message);
     let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
-    let is_message = !is_again && (by_app.is_none() || !message.is_empty());
+    let is_message = !is_again && (by_app.is_none() && !is_same_turn || !message.is_empty());
     Self {
       before,
       by_app,
       message: is_message.then_some(message),
-      is_begun: is_again || begun,
-      own_summary: summary,
+      is_begun: is_again || begun || is_same_turn,
+      memory,
     }
   }
 }
@@ -105,9 +109,15 @@ pub fn wants_plan(message: &str) -> bool {
   picked(message).is_some_and(|picked| picked.starts_with(PICKED[2]))
 }
 
-/// `None` if it is not asked for a summary.
+/// The last message of the person that a memory has.
+pub fn last_said(memory: &str) -> Option<&str> {
+  let (_, last) = memory.rsplit_once(LAST_SAID.0)?;
+  Some(last.split_once(LAST_SAID.1)?.0)
+}
+
+/// `None` if it is not asked for a memory.
 pub fn keep(prompt: &str) -> Option<&str> {
-  let (_, request) = prompt.split_once(WANTS_SUMMARY)?;
+  let (_, request) = prompt.split_once(WANTS_MEMORY)?;
   let keep = request
     .split_once(KEEP.0)
     .and_then(|(_, keep)| keep.rsplit_once(KEEP.1));
@@ -231,7 +241,7 @@ mod tests {
       by_app: None,
       message: Some("limit"),
       is_begun: true,
-      own_summary: None,
+      memory: None,
     };
     assert_eq!(Told::of(whole), expected);
     let with_role = Told::of("You review.\n\nThis is your task:\n\nedit: look at it.");
@@ -333,22 +343,26 @@ mod tests {
   }
 
   #[test]
-  fn practice_finds_its_summary_and_what_was_picked() {
-    let summary = "You have worked in this chat before.\n\n<summary>\n1. All is well.\n</summary>";
+  fn practice_finds_the_memory_and_what_was_picked() {
+    let memory = "This chat has gone on.\n\n<memory>\n<said>\nedit\n</said>\n<said>\nlong, please\n</said>\n\nAll is well.\n</memory>";
+    let same_turn = format!("\n\n{FROM_APP}Your context was nearly full. {TURN_GOES_ON}, without a greeting.");
     let since = "\n\nHere is what was said since then.\n\n<chat>\n[User]\nedit\n</chat>";
     let new = "\n\nThis is the user's new message to you:\n\nread";
     for (prompt, before, message, is_begun) in [
-      (format!("{summary}{new}"), None, Some("read"), false),
+      (format!("{memory}{new}"), None, Some("read"), false),
       (
-        format!("{summary}{since}{new}"),
+        format!("{memory}{since}{new}"),
         Some("[User]\nedit"),
         Some("read"),
         false,
       ),
-      (format!("{summary}\n\nGo on where you stopped."), None, None, true),
+      (format!("{memory}\n\nGo on where you stopped."), None, None, true),
+      (format!("{memory}{same_turn}"), None, None, true),
     ] {
       let told = Told::of(&prompt);
-      assert_eq!(told.own_summary, Some("1. All is well."));
+      let memory = told.memory.unwrap();
+      assert!(memory.ends_with("All is well."));
+      assert_eq!((last_said(memory), told.by_app), (Some("long, please"), None));
       assert_eq!(
         (told.before, told.message, told.is_begun),
         (before, message, is_begun),
@@ -364,7 +378,7 @@ mod tests {
     assert!(picked(approved).is_some() && !wants_plan(approved));
     assert_eq!(picked("The skill `release`"), None);
 
-    let request = |keep: &str| format!("{WANTS_SUMMARY}\n\nWrite it.\n\n{keep}Use 3000 words at most.");
+    let request = |keep: &str| format!("{WANTS_MEMORY}\n\nWrite it.\n\n{keep}Use 3000 words at most.");
     assert_eq!(keep(&request("")), Some(""));
     let with = format!("{}the numbers\n\nand Use them\n\n", KEEP.0);
     assert_eq!(keep(&request(&with)), Some("the numbers\n\nand Use them"));

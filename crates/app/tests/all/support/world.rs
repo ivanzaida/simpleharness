@@ -241,7 +241,7 @@ impl World {
           self.is_making_worktree(id);
         } else if !chat.is_working() {
           if message.command == Some(Command::Compact) && chat.listed.ended.is_none() {
-            return refused("Nothing has been said in this chat yet, so there is nothing to sum up.");
+            return refused("Nothing has been said in this chat yet, so there is nothing to compact.");
           }
           chat.begins_with(message, &by, *thinking_since);
         } else if chat.is_full() {
@@ -297,7 +297,7 @@ impl World {
       } => {
         self.is_free(*chat)?;
         if message.command == Some(Command::Compact) {
-          return refused("A summary cannot take the place of a message. Send the message first.");
+          return refused("The memory cannot take the place of a message. Send the message first.");
         }
         self.can_be_picked(message)?;
         can_be_sent(&message.images)?;
@@ -530,7 +530,7 @@ impl World {
         refused("Write behind `/plan` what the plan is for.")
       }
       (Command::Compact, _) if !message.images.is_empty() => {
-        refused("A picture cannot say what a summary has to keep. Take it out, or send it with a message of its own.")
+        refused("A picture cannot say what the memory has to keep. Take it out, or send it with a message of its own.")
       }
       (Command::Skill { file, .. }, _) if !self.offered.iter().any(|offered| offered.file == *file) => {
         refused(&format!("`/{name}` is no longer there: `{file}`"))

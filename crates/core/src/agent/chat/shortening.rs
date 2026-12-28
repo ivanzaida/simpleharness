@@ -6,10 +6,10 @@ use tokio::time::timeout;
 use super::message::Message;
 use super::session::Session;
 use super::{Cause, ChatApi, Talk, add_up};
-use crate::agent::{Agent, AgentError};
+use crate::agent::{Agent, AgentError, Fullness};
 use crate::event::{Step, SumsUp};
 use crate::keys::unique;
-pub use older::{HEADINGS, cut};
+pub use older::cut;
 use older::{begin_of_newest, last_said, question, weight};
 pub use room::Weight;
 use room::{Room, TokensPerByte};
@@ -28,6 +28,7 @@ pub struct Context {
   refused: Option<u64>,
   has_tried: bool,
   has_failed: bool,
+  pub is_last_resort: bool,
 }
 
 impl Context {
@@ -49,8 +50,19 @@ impl Context {
 
 struct Holds {
   tokens: u64,
+  is_counted: bool,
   instructions_and_tools: u64,
   scale: TokensPerByte,
+}
+
+impl Talk<'_> {
+  pub fn fullness(&self) -> Fullness {
+    let holds = Holds::of(self);
+    Fullness {
+      holds: holds.is_counted.then_some(holds.tokens),
+      fits: self.context.most(),
+    }
+  }
 }
 
 impl Holds {
@@ -79,9 +91,11 @@ impl Holds {
         TokensPerByte::GUESS,
       )
     };
+    let is_counted = known.is_some();
     let (tokens, scale) = known.unwrap_or_else(guess);
     Self {
       tokens,
+      is_counted,
       instructions_and_tools: scale.tokens(talk.instructions_and_tools),
       scale,
     }
@@ -103,7 +117,11 @@ impl ChatApi {
       talk.context.window = self.window_of(&talk.model).await;
     }
     let room = talk.context.most().map(|window| holds.room(window));
-    if let Some(room) = room.filter(|room| room.is_short(holds.tokens))
+    let is_short = |room: &Room| match talk.context.is_last_resort {
+      true => room.is_nearly_gone(holds.tokens),
+      false => room.is_short(holds.tokens),
+    };
+    if let Some(room) = room.filter(is_short)
       && !talk.context.has_failed
     {
       self.sum_up(talk, room, &holds).await?;

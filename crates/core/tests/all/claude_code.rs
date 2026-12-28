@@ -2551,6 +2551,7 @@ async fn live_claude_code_knows_the_words_in_which_it_was_stopped() {
       workspace: turn.workspace,
       tools: turn.tools,
       commands: Arc::new(NoCommands),
+      around: Arc::new(()),
     }
   };
   let claude = || by("Claude Code", Arc::new(live.agent(live.server.access.clone())));

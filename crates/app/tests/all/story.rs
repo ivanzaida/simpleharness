@@ -106,17 +106,17 @@ fn says(line: &Line) -> String {
     Says::SumsUp { .. } => "sums up".into(),
     Says::SummedUp { agent } => format!("{agent} has summed up"),
     Says::Compacts(compacts) => {
-      let became = match &compacts.became {
-        None => "works",
-        Some(Compacted::Done { .. }) => "done",
-        Some(Compacted::Failed(_)) => "failed",
-        Some(Compacted::Stopped) => "stopped",
-        Some(Compacted::Interrupted) => "interrupted",
+      let end = match &compacts.end {
+        None => "works".into(),
+        Some(CompactsEnd::Memory { memory, after }) => format!("done after {after}, {}", memory.written.stands),
+        Some(CompactsEnd::ForItself { .. }) => "done for itself".into(),
+        Some(CompactsEnd::Failed(_)) => "failed".into(),
+        Some(CompactsEnd::Stopped) => "stopped".into(),
+        Some(CompactsEnd::Interrupted) => "interrupted".into(),
       };
-      format!(
-        "{} sums up all: {became}, last: {}",
-        compacts.by.agent, compacts.is_last
-      )
+      let does = if compacts.alone { "autocompacts" } else { "compacts" };
+      let place = if compacts.in_turn { " in its turn" } else { "" };
+      format!("{} {does}{place}: {end}, last: {}", compacts.by.agent, compacts.is_last)
     }
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
@@ -2342,10 +2342,10 @@ fn story_says_on_one_line_how_the_whole_chat_was_summed_up() {
   chat.text("One.");
   chat.ends(failed(FailureKind::Other));
   let end = after_the_byline(&chat).remove(1);
-  chat.sums_up(&by, "the numbers");
+  chat.compacts(&by, "the numbers");
   let line = |chat: &Conversation| last(&told(chat)).clone();
   let works = line(&chat);
-  assert_eq!(says(&works), "Claude Code sums up all: works, last: true");
+  assert_eq!(says(&works), "Claude Code compacts: works, last: true");
   assert_eq!(
     after_the_byline(&chat)[1],
     end,
@@ -2362,31 +2362,31 @@ fn story_says_on_one_line_how_the_whole_chat_was_summed_up() {
   story.breaks_off(Some(chat.at));
   assert_eq!(
     says(last(&story.told())),
-    "Claude Code sums up all: interrupted, last: true"
+    "Claude Code compacts: interrupted, last: true"
   );
   story.breaks_off(None);
   assert_eq!(last(&story.told()), &works);
 
-  chat.has_summed_up(Compacted::Stopped);
+  chat.has_compacted(Compacted::Stopped);
   let stopped = line(&chat);
   assert_eq!(
     (stopped.key, &*says(&stopped)),
-    (works.key, "Claude Code sums up all: stopped, last: true")
+    (works.key, "Claude Code compacts: stopped, last: true")
   );
-  chat.sums_up(&by, "");
+  chat.compacts(&by, "");
   let summary = "All is well.".to_owned();
-  chat.has_summed_up(Compacted::Done { summary });
+  chat.has_compacted(Compacted::Done { summary });
   let lines = after_the_byline(&chat);
   let expected = [
     "One.",
     &*end,
-    "Claude Code sums up all: stopped, last: false",
-    "Claude Code sums up all: done, last: true",
+    "Claude Code compacts: stopped, last: false",
+    "Claude Code compacts: done for itself, last: true",
   ];
   assert_eq!(lines, expected);
   chat.said("Go on.");
   let lines = after_the_byline(&chat);
-  assert_eq!(lines[3], "Claude Code sums up all: done, last: false");
+  assert_eq!(lines[3], "Claude Code compacts: done for itself, last: false");
   assert!(lines[1].ends_with("last: false"), "{}", lines[1]);
 }
 

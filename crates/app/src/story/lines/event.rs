@@ -11,7 +11,7 @@ use simpleharness_link::mail::Mail;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::Became;
 
-use crate::story::{Asked, Unanswered, Woken, woken};
+use crate::story::{Asked, CompactsEnd, Unanswered, Woken, woken};
 
 #[derive(Clone)]
 pub struct Event {
@@ -75,8 +75,9 @@ pub enum News {
   Compacts {
     by: Begun,
     keep: String,
+    alone: bool,
   },
-  Compacted(Compacted),
+  Compacted(CompactsEnd),
   Checked(Arc<Checked>),
   Ended(Ended),
   Changed {
@@ -175,8 +176,8 @@ impl From<Entry> for Event {
       }
       What::Withdrawn { question } => (None, News::Withdrawn(question)),
       What::Ended(how) => (None, News::Ended(how)),
-      What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
-      What::Compacted(became) => (None, News::Compacted(became)),
+      What::Compacts { by, keep, alone } => (None, News::Compacts { by, keep, alone }),
+      What::Compacted(became) => (None, News::Compacted(ended(became))),
       What::Checked(checked) => (None, News::Checked(Arc::new(checked))),
       What::SentBy { script, text } => (None, News::SentBy(script, text)),
       What::Runs {
@@ -215,6 +216,20 @@ impl From<Entry> for Event {
       helper,
       news,
     }
+  }
+}
+
+/// How long it took is known only together with its beginning.
+fn ended(became: Compacted) -> CompactsEnd {
+  match became {
+    Compacted::Memory(memory) => CompactsEnd::Memory {
+      memory: Arc::from(memory),
+      after: 0,
+    },
+    Compacted::Done { .. } => CompactsEnd::ForItself { after: 0 },
+    Compacted::Failed(failure) => CompactsEnd::Failed(failure),
+    Compacted::Stopped => CompactsEnd::Stopped,
+    Compacted::Interrupted => CompactsEnd::Interrupted,
   }
 }
 

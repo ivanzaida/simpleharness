@@ -1,6 +1,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
   Said,
+  SaidMeanwhile,
   SentBy,
   Woken,
   WokenMeanwhile,
@@ -37,6 +38,7 @@ impl Kind {
     let (_, what) = entry.split_once(r#""what":"#).unwrap_or_default();
     match name_and_rest(what) {
       ("said", _) => Self::Said,
+      ("said_meanwhile", _) => Self::SaidMeanwhile,
       ("sent_by", _) => Self::SentBy,
       ("woken", _) => Self::Woken,
       ("woken_meanwhile", _) => Self::WokenMeanwhile,
@@ -196,6 +198,7 @@ mod tests {
         What::Compacts {
           by: by(),
           keep: "a".into(),
+          alone: false,
         },
         Kind::Compacts,
       ),

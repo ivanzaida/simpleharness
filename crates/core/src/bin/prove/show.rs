@@ -81,9 +81,11 @@ impl Printer {
         self.line("", &format!("{}{}", over(ended), holds.unwrap_or_default()));
       }
       What::GoesOnFrom { title, .. } => self.line("", &format!("(goes on from {title})")),
-      What::Compacts { by, .. } => self.line("", &format!("({} sums up the chat for itself)", by.agent)),
-      What::Compacted(Compacted::Done { summary }) => self.line("", &format!("(summed up: {})", short(summary))),
-      What::Compacted(_) => self.line("", "(not summed up)"),
+      What::Compacts { by, .. } => self.line("", &format!("({} writes the memory of the chat)", by.agent)),
+      What::Compacted(Compacted::Memory(memory)) => {
+        self.line("", &format!("(compacted: {})", short(&memory.written.stands)));
+      }
+      What::Compacted(_) => self.line("", "(not compacted)"),
       What::Checked(checked) => {
         let holds = if checked.holds { "holds" } else { "does not hold yet" };
         self.line("", &format!("(the goal {holds}: {})", short(&checked.said)));

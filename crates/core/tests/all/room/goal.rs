@@ -713,7 +713,7 @@ async fn goal_is_kept_when_the_chat_is_summed_up() {
   let seen = screen
     .until(|what| matches!(what, What::Checked(checked) if checked.holds))
     .await;
-  let summed_up = |what: &What| matches!(what, What::Compacted(Compacted::Done { .. }));
+  let summed_up = |what: &What| matches!(what, What::Compacted(Compacted::Memory(_)));
   assert!(seen.iter().any(|(_, what)| summed_up(what)));
   is(&room, State::Reached).await;
 }

@@ -5,6 +5,7 @@ use simpleharness_link::chat::Picture;
 
 use super::ChatError;
 use super::database::{self, sql};
+use super::memory::Cover;
 use super::shared::Shared;
 use crate::tools::Image;
 use places::places;
@@ -13,8 +14,6 @@ mod places;
 mod told;
 
 pub(crate) use told::Said;
-
-pub(crate) type Cover = Arc<dyn Fn(String) -> String + Send + Sync>;
 
 /// Whoever keeps it does not keep the chat.
 #[derive(Clone)]
@@ -189,15 +188,18 @@ impl LookBack {
 
   /// The whole chat, or by its agent the older part of its own conversation.
   pub async fn was_summed_up(&self) -> Result<bool, ChatError> {
-    const OF_CHAT: &str = r#""what":{"compacted":{"done":"#;
+    const OF_CHAT: &str = r#""what":{"compacted":{"memory":"#;
+    const OF_CHAT_BEFORE: &str = r#""what":{"compacted":{"done":"#;
     const OF_AGENT: &str = r#""what":{"step":{"sums_up":"done""#;
     // Only the first `what` is that of the entry. In it there can be one of a helper.
     let find = r#"SELECT EXISTS (
       SELECT 1 FROM (SELECT substr(entry, instr(entry, '"what":'), 40) AS what FROM chat_entries WHERE chat = ?1)
-      WHERE substr(what, 1, length(?2)) = ?2 OR substr(what, 1, length(?3)) = ?3
+      WHERE substr(what, 1, length(?2)) = ?2 OR substr(what, 1, length(?3)) = ?3 OR substr(what, 1, length(?4)) = ?4
     )"#;
-    let was_summed_up =
-      move |look: &Connection, chat| look.query_row(find, params![sql(chat), OF_CHAT, OF_AGENT], |row| row.get(0));
+    let was_summed_up = move |look: &Connection, chat| {
+      let all = params![sql(chat), OF_CHAT, OF_CHAT_BEFORE, OF_AGENT];
+      look.query_row(find, all, |row| row.get(0))
+    };
     self.read(was_summed_up).await
   }
 }

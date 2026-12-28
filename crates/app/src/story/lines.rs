@@ -21,7 +21,7 @@ use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
 use crate::story::steps::mail::Reader;
-use crate::story::{Asked, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
+use crate::story::{Asked, CompactsEnd, Key, Line, OwnMessage, Says, Showed, Told, Word, woken};
 
 #[derive(Default)]
 pub struct SoFar {
@@ -431,8 +431,13 @@ impl Chat {
         lane.goes_on();
         lane.has_summed_up(number);
       }
-      News::Compacts { by, keep } => lane.compacts(number, by, keep),
-      News::Compacted(became) => lane.compacted(became),
+      News::Compacts { by, keep, alone } => lane.compacts(number, at, by, keep, *alone),
+      News::Compacted(end) => {
+        lane.compacted(at, end);
+        if let CompactsEnd::Memory { memory, .. } = end {
+          self.contexts.begin_anew(memory);
+        }
+      }
       News::Checked(checked) => lane.checked(number, checked),
       News::Ended(how) => match helper.and_then(|helper| self.helpers.get_mut(&helper)) {
         Some(helping) => {

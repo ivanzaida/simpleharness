@@ -38,6 +38,7 @@ mod instead;
 mod later;
 mod long;
 mod meanwhile;
+mod memory;
 mod picked;
 mod shortened;
 mod told;
@@ -173,6 +174,7 @@ fn by(name: &str, agent: &Arc<Script>) -> Answerer {
     workspace: PathBuf::new(),
     tools: Arc::new(NoTools),
     commands: Arc::new(NoCommands),
+    around: Arc::new(()),
   }
 }
 

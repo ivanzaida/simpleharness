@@ -455,7 +455,7 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
     .filter_map(|(_, what)| match what {
       What::Said(text) | What::SaidMeanwhile(text) => Some(text.clone()),
       What::Compacts { keep, .. } => Some(format!("keep {keep}")),
-      What::Compacted(Compacted::Done { summary }) => Some(summary.clone()),
+      What::Compacted(Compacted::Memory(memory)) => Some(memory.written.stands.clone()),
       _ => None,
     })
     .collect();
@@ -576,7 +576,7 @@ async fn slash_review_names_what_was_changed_here() {
 }
 
 #[tokio::test]
-async fn slash_compact_has_the_agent_read_again_before_it_edits() {
+async fn slash_compact_has_every_agent_read_again_before_it_edits() {
   let office = Office::new(&[("app/a.txt", "one\n")]).await;
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
@@ -595,28 +595,18 @@ async fn slash_compact_has_the_agent_read_again_before_it_edits() {
     .await
     .unwrap();
   screen
-    .until(|what| matches!(what, What::Compacted(Compacted::Done { .. })))
+    .until(|what| matches!(what, What::Compacted(Compacted::Memory(_))))
     .await;
 
-  let edits = |old: &'static str, because: Option<&'static str>| {
-    scene(async move |stage: Stage| {
-      let answer = stage.uses("edit_file", edit("a.txt", old, "two")).await;
-      match because {
-        Some(why) => refused(answer, why),
-        None => drop(succeeds(answer)),
-      }
+  let edits = || {
+    scene(async |stage: Stage| {
+      refused(stage.uses("edit_file", edit("a.txt", "one", "two")).await, "read");
     })
   };
-  office.cast.plays(CLAUDE, edits("one", Some("read")));
+  office.cast.plays(CLAUDE, edits());
   screen.say(&room, "Change it.", CLAUDE).await;
-  assert!(
-    office
-      .cast
-      .last()
-      .prompt
-      .contains("<summary>\nAll is well.\n</summary>")
-  );
-  office.cast.plays(CODEX, edits("one", None));
+  assert!(office.cast.last().prompt.contains("\nAll is well.\n</memory>"));
+  office.cast.plays(CODEX, edits());
   screen.say(&room, "Then you.", CODEX).await;
 }
 
@@ -655,7 +645,7 @@ async fn slash_compact_is_refused_where_there_is_nothing_to_sum_up() {
   screen.until(|what| matches!(what, What::Compacted(_))).await;
   let refusal = sends(&room, compact(), CLAUDE).await.unwrap_err().told;
   assert!(
-    refusal.sentence.contains("has summed up this chat already"),
+    refusal.sentence.contains("has compacted this chat already"),
     "{refusal}"
   );
 }
@@ -677,7 +667,7 @@ async fn slash_compact_waits_for_the_answer_to_a_plan_and_leaves_it_to_be_wanted
   assert_eq!(office.cast.given().len(), 1);
   office.cast.plays(CLAUDE, says("aside", "All is well."));
   room.answer(number, yes(false)).await.unwrap();
-  let is_compacted = |what: &What| matches!(what, What::Compacted(Compacted::Done { .. }));
+  let is_compacted = |what: &What| matches!(what, What::Compacted(Compacted::Memory(_)));
   screen.until(is_compacted).await;
   assert!(office.path("app/b.txt").exists());
 

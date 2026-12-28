@@ -19,7 +19,7 @@ use super::models;
 use super::place::{Memory, Place};
 use super::scene::{Scene, unique};
 use super::site::{self, Site};
-use super::told::{Told, first_word, in_short, keep, picked, repeated, wants_plan};
+use super::told::{Told, first_word, in_short, keep, last_said, picked, repeated, wants_plan};
 use super::{usage, words};
 
 const WRONG: &str = "wrong";
@@ -114,8 +114,11 @@ impl Actor {
       None => (unique(), Memory::default()),
     };
     if let Some(keep) = keep(&turn.prompt).filter(|_| turn.leaves_no_trace) {
-      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
-      return words::sum_up(&mut scene, keep, &before.word).await;
+      let window = models::window(&self.account.agent, turn.model.as_deref());
+      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, window);
+      words::write_memory(&mut scene, keep, &before.word).await?;
+      scene.end().await;
+      return Ok(());
     }
     if turn.leaves_no_trace {
       let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
@@ -126,7 +129,10 @@ impl Actor {
       }
     }
     let told = Told::of(&turn.prompt);
-    let word = told.message.map_or_else(|| before.word.clone(), first_word);
+    let word = match told.message.or(told.memory.and_then(last_said)) {
+      Some(message) => first_word(message),
+      None => before.word.clone(),
+    };
     let window = models::window(&self.account.agent, turn.model.as_deref());
     let mut memory = Memory {
       word: word.clone(),
@@ -137,8 +143,11 @@ impl Actor {
     steps.send(Step::Session(session.clone())).await;
 
     let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &memory, window);
-    if let Some(summary) = told.own_summary {
-      let known = format!("Of what was before I have only my summary:\n\n{}", repeated(summary));
+    if let Some(memory) = told.memory {
+      let known = format!(
+        "Of what was before I have only the memory of this chat:\n\n{}",
+        repeated(memory)
+      );
       scene.say(&known).await;
     }
     if let Some(said) = told.before {

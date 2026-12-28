@@ -19,7 +19,7 @@ use simpleharness_link::changes::Lines;
 use simpleharness_link::visible::written_out;
 use url::Url;
 
-use crate::controls::{focus, icon_button, spinner, tip};
+use crate::controls::{focus, icon_button, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::notice::object_among;
@@ -560,22 +560,8 @@ pub fn summed_up(words: &Words, agent: &str) -> Element {
   quiet_line(icon("fold-vertical"), &says, Shade::Soft).into()
 }
 
-pub fn sums_up_all(words: &Words, agent: &str) -> Element {
-  let says = words.t_args("chat.sums_up_all", [("agent", &*written_out(agent))]);
-  quiet_line(spinner(), &says, Shade::Soft)
-    .describe("a11y_role", "status")
-    .into()
-}
-
-pub fn summed_up_all(words: &Words, agent: &str) -> Element {
-  let says = words.t_args("chat.summed_up_all", [("agent", &*written_out(agent))]);
-  quiet_line(icon("fold-vertical"), &says, Shade::Soft)
-    .describe("a11y_role", "status")
-    .into()
-}
-
 /// Everything is as before, so it is no card as a turn that has failed. Of the button it decides only how it looks.
-pub fn not_summed_up(ctx: &mut Ctx, why: &str, help: Option<Button>) -> Element {
+pub fn not_compacted(ctx: &mut Ctx, why: &str, help: Option<Button>) -> Element {
   let help = help.map(|help| help.variant(ButtonVariant::Ghost).size(ButtonSize::Sm).mount(ctx));
   let help = help.map(|help| Row::new().flex_shrink(0.0).child(help));
   let says = quiet_line(icon("circle-alert"), &written_out(why), Shade::Attention);

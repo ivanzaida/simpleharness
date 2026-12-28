@@ -51,7 +51,7 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 56] = [
+const WORDS: [&str; 57] = [
   "tally",
   "read",
   "edit",
@@ -104,6 +104,7 @@ const WORDS: [&str; 56] = [
   "ponder",
   "slow",
   "full",
+  "fill",
   "much",
   "reach",
   "onward",
@@ -2058,15 +2059,15 @@ async fn practice_commits_in_a_worktree_and_asks_for_the_project() {
 }
 
 #[tokio::test]
-async fn practice_sums_up_a_chat_and_goes_on_with_that() {
+async fn practice_compacts_a_chat_and_goes_on_with_the_memory() {
   let practice = Practice::new().await;
   let mut chatting = practice.chat(None).await;
   chatting.say_and_allow("edit, and mind the HARBOUR-WORDS").await;
   let failed = [
     ("/compact limit", "is at its limit"),
     ("/compact broken", "gave up"),
-    ("/compact nothing", "has written none"),
-    ("/compact tools", "has written none"),
+    ("/compact nothing", "has written none that can be used"),
+    ("/compact tools", "has written none that can be used"),
   ];
   for (text, why) in failed {
     match chatting.compact(text).await {
@@ -2075,19 +2076,22 @@ async fn practice_sums_up_a_chat_and_goes_on_with_that() {
     }
   }
   chatting.say_and_allow("Hello?").await;
-  assert!(!chatting.text().contains("my summary"), "it still has all of it");
+  assert!(!chatting.text().contains("only the memory"), "it still has all of it");
 
-  let Compacted::Done { summary } = chatting.compact("/compact the LANTERN-WORDS").await else {
-    panic!("not summed up")
+  let Compacted::Memory(memory) = chatting.compact("/compact the LANTERN-WORDS").await else {
+    panic!("not compacted")
   };
-  assert!(summary.contains("To be kept: the LANTERN-WORDS"), "{summary}");
+  let decided = &memory.written.decided;
+  assert!(decided.contains("To be kept: the LANTERN-WORDS"), "{decided}");
+  let said: Vec<_> = memory.said.iter().map(|said| &*said.text).collect();
+  assert_eq!(said, ["edit, and mind the HARBOUR-WORDS", "Hello?"]);
+  assert!(memory.usage.is_some_and(|usage| usage.output > 0));
   chatting.say_and_allow("Hello again?").await;
   let said = chatting.text();
   assert!(
-    said.contains("I have only my summary") && said.contains("LANTERN-WORDS"),
+    said.contains("I have only the memory of this chat") && said.contains("LANTERN-WORDS"),
     "{said}"
   );
-  assert!(!said.contains("HARBOUR-WORDS"), "{said}");
   let has_all = chatting
     .open()
     .entries

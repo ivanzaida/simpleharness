@@ -6,6 +6,7 @@ use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::goal::Checked;
+use simpleharness_link::memory::Memory;
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
@@ -13,8 +14,8 @@ use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, Too
 use simpleharness_link::woken::Became;
 
 use super::goal::words as goal;
-use super::later;
 use super::woken::words;
+use super::{later, memory};
 use crate::agent::{CHAT_BEGINS, Part};
 use crate::tools::present_plan::{self, told::retold};
 
@@ -25,6 +26,7 @@ const MOST_TOLD: usize = 200_000;
 const MOST_REFUSED: u32 = 2;
 const MOST_TOLD_SHORTENED: usize = 20_000;
 const LONGEST_SHORTENED: usize = 2_000;
+const LONGEST_RESULT: usize = 10_000;
 /// The APIs have a limit for all pictures of a request together.
 const MOST_PICTURES: usize = 20;
 const LONGEST_TARGET: usize = 200;
@@ -35,6 +37,14 @@ const BACK_AGAIN: &str = "Since you were last asked, others have worked in this 
                           oldest first, and which tools were used on what.";
 const SUMMED_UP: &str = "You have worked in this chat before. Your conversation has begun anew, because the user wanted the chat \
                          summed up for you. This is the summary that you wrote of all that was before:";
+const MEMORY: &str = "This chat has gone on for so long that its memory takes the place of all that was said and done before. All agents \
+                      of the chat go on from the same one. The app has written it from what it has itself, and an agent of this \
+                      chat the last parts, from \"Decided\" on. What is not in it, `chat_history` can look up word for word:";
+const PICTURES_OF_LAST: &str = "This belongs to the last message that the memory has of the user.";
+const TURN_GOES_ON: &str = "This comes from the app that you are in: your context was nearly full, so the memory of the chat was \
+                            written in the middle of your turn. The user sees one turn that goes on, so go on with the work where \
+                            it stands, without a greeting and without a word about this. What the memory says is done is done: do \
+                            none of it a second time.";
 const SINCE_THEN: &str =
   "Here is what was said in this chat since then, the oldest first, and which tools were used on what.";
 const AGAIN: &str = "Your last turn ended before you had said or done anything, and nobody has worked in this chat since. \
@@ -60,8 +70,11 @@ pub(super) struct History {
   /// These are still the entries of a turn of its own. Its helpers can go on for a moment after the end of it.
   own: bool,
   silent: bool,
-  own_summary: Option<String>,
+  begins: Option<Begins>,
   is_summing_up: bool,
+  /// Where in `since` what came while the memory was written begins.
+  while_written: usize,
+  tells_results: bool,
   keeps_what_was_cut_off: bool,
   cut_off: CutOff,
   before: Vec<Item>,
@@ -81,6 +94,12 @@ pub(super) struct History {
   helpers: HashMap<u32, Option<String>>,
   questions: HashMap<u64, Question>,
   most_pictures: usize,
+}
+
+#[derive(Clone)]
+enum Begins {
+  FromMemory(Box<Memory>),
+  FromOwnSummary(String),
 }
 
 #[derive(Clone)]
@@ -227,8 +246,10 @@ impl History {
       others: false,
       own: last.is_some(),
       silent: last.is_some(),
-      own_summary: None,
+      begins: None,
       is_summing_up: false,
+      while_written: 0,
+      tells_results: false,
       keeps_what_was_cut_off,
       cut_off: CutOff::default(),
       before: Vec::new(),
@@ -269,7 +290,12 @@ impl History {
       match entry.what {
         What::Helped(helped) => _ = self.helpers.insert(helped.helper, None),
         What::Step(step) => match (keeps, shows_that_it_was_told(&step)) {
-          (false, _) => self.cut_off.hear(&self.name, &step),
+          (false, _) => {
+            self.cut_off.hear(&self.name, &step);
+            if self.tells_results {
+              self.cut_off.hear_result(&step);
+            }
+          }
           (true, true) => self.cut_off = CutOff::default(),
           (true, false) => {}
         },
@@ -361,8 +387,14 @@ impl History {
         };
         self.push(PERSON.into(), words, Kind::Words);
       }
-      What::Compacts { by, .. } => self.is_summing_up = by.agent == self.name && by.account == self.account,
-      What::Compacted(Compacted::Done { summary }) if self.is_summing_up => self.begins_with(summary),
+      What::Compacts { by, .. } => {
+        self.is_summing_up = by.agent == self.name && by.account == self.account;
+        self.while_written = self.since.len();
+      }
+      What::Compacted(Compacted::Memory(memory)) => self.begins_with(Begins::FromMemory(memory)),
+      What::Compacted(Compacted::Done { summary }) if self.is_summing_up => {
+        self.begins_with(Begins::FromOwnSummary(summary));
+      }
       What::Compacted(_) | What::Changed(_) | What::Withdrawn { .. } | What::GoesOnFrom { .. } => {}
       // What a command shows and asks is for the person. If an agent were told, one that may not tell it anything could.
       What::Runs { .. } | What::OfScript { .. } => {}
@@ -376,13 +408,47 @@ impl History {
     }
   }
 
-  fn begins_with(&mut self, summary: String) {
+  fn begins_with(&mut self, begins: Begins) {
     let anew = Self::of(&self.name, &self.account, None, self.lost, self.keeps_what_was_cut_off);
+    let while_written = self.while_written.min(self.since.len());
+    let last_said = match &begins {
+      Begins::FromMemory(memory) => memory.said.last().filter(|said| !said.pictures.is_empty()),
+      Begins::FromOwnSummary(_) => None,
+    };
+    let pictures = last_said.map(|said| Item {
+      pictures: said.pictures.clone(),
+      ..Item::new(APP.into(), PICTURES_OF_LAST.into(), Kind::Words)
+    });
     *self = Self {
-      own_summary: Some(summary),
+      since: pictures
+        .into_iter()
+        .chain(self.since.split_off(while_written))
+        .collect(),
+      begins: Some(begins),
       helpers: mem::take(&mut self.helpers),
+      questions: mem::take(&mut self.questions),
+      agent: mem::take(&mut self.agent),
+      is_own_turn: self.is_own_turn,
+      anew: true,
       ..anew
     };
+  }
+
+  /// Claude Code has the results of a step only when that is over. Has to be called before anything is added.
+  pub fn tells_results(&mut self) {
+    self.tells_results = true;
+  }
+
+  /// The memory was made in the middle of this turn.
+  pub fn turn_goes_on(&mut self) {
+    let is_said = |item: &mut Item| item.who == PERSON;
+    let said = self.since.extract_if(.., is_said).reduce(|one, other| Item {
+      pictures: [one.pictures.clone(), other.pictures.clone()].concat(),
+      ..one.and(other)
+    });
+    self.is_all_over();
+    self.message = said;
+    self.app_said = Some(Item::new(APP.into(), TURN_GOES_ON.into(), Kind::Words));
   }
 
   /// What it was asked for came from an agent. It has to be known by then.
@@ -498,8 +564,9 @@ impl History {
     let order = [&self.before, &cut_off, &self.since].map(|items| order_with(items));
     let begun = written(&self.since, cut[0]);
     let [pictures_before, pictures_since] = [&cut_off, &self.since].map(|items| pictures(items));
-    let cut_off = match &self.own_summary {
-      Some(summary) => format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>"),
+    let cut_off = match &self.begins {
+      Some(Begins::FromMemory(memory)) => format!("{MEMORY}\n\n<memory>\n{}\n</memory>", memory::told(memory)),
+      Some(Begins::FromOwnSummary(summary)) => format!("{SUMMED_UP}\n\n<summary>\n{summary}\n</summary>"),
       None => last_of_it(&cut_off, cut[1], order[1]),
     };
     let also = also.map(|item| from_app(item.text));
@@ -524,7 +591,7 @@ impl History {
     let mut parts = blocks(&self.before);
     if let [first, ..] = &mut parts[..] {
       let intro = match (self.is_back, self.others) {
-        _ if self.own_summary.is_some() => format!("{SINCE_THEN} {LOOK_AGAIN}"),
+        _ if self.begins.is_some() => format!("{SINCE_THEN} {LOOK_AGAIN}"),
         (false, _) => format!("{NEW_HERE} {LOOK_AGAIN}"),
         (true, true) => format!("{BACK_AGAIN} {LOOK_AGAIN}"),
         (true, false) => AGAIN.into(),
@@ -625,6 +692,20 @@ impl CutOff {
       // A message begins, so the one before is over and saved.
       Step::Context(_) => self.0.clear(),
       step => say(&mut self.0, who, step),
+    }
+  }
+
+  fn hear_result(&mut self, step: &Step) {
+    if let Step::ToolResult { id, answer } = step
+      && let Some(call) = self
+        .0
+        .iter_mut()
+        .rev()
+        .find(|item| matches!(&item.kind, Kind::Call(call) if call == id))
+    {
+      let mut text = answer.text.clone();
+      shortened_to(&mut text, LONGEST_RESULT);
+      call.text.push_str(&format!("\n<result>\n{text}\n</result>"));
     }
   }
 
@@ -736,13 +817,21 @@ pub(super) fn has_arrived(named: bool, ended: &Ended) -> bool {
 }
 
 fn shorten(text: &mut String) {
-  if text.len() <= LONGEST_SHORTENED {
+  cut_middle(text, LONGEST_SHORTENED, "this could not be sent whole");
+}
+
+pub(super) fn shortened_to(text: &mut String, most: usize) {
+  cut_middle(text, most, "this is too long");
+}
+
+fn cut_middle(text: &mut String, most: usize, why: &str) {
+  if text.len() <= most {
     return;
   }
-  let begin = text.floor_char_boundary(LONGEST_SHORTENED * 3 / 4);
-  let end = text.ceil_char_boundary(text.len() - LONGEST_SHORTENED / 4);
+  let begin = text.floor_char_boundary(most * 3 / 4);
+  let end = text.ceil_char_boundary(text.len() - most / 4);
   let count = text[begin..end].chars().count();
-  let note = format!("\n(... {count} characters are left out here, because this could not be sent whole ...)\n");
+  let note = format!("\n(... {count} characters are left out here, because {why} ...)\n");
   text.replace_range(begin..end, &note);
 }
 

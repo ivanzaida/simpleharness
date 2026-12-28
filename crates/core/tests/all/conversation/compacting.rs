@@ -1,5 +1,5 @@
 use futures_util::FutureExt;
-use simpleharness_core::conversation::ChatError;
+use simpleharness_core::conversation::{Around, ChatError};
 use simpleharness_core::tools::{ToolDefinition, Toolbox};
 use simpleharness_link::chat::{Compacted, Goes};
 use simpleharness_link::messages::Until;
@@ -19,15 +19,16 @@ fn by_codex() -> Begun {
   }
 }
 
-fn done() -> Compacted {
-  Compacted::Done {
-    summary: SUMMARY.into(),
+fn stands(compacted: &Compacted) -> &str {
+  match compacted {
+    Compacted::Memory(memory) => &memory.written.stands,
+    other => panic!("{other:?}"),
   }
 }
 
 impl Window {
   async fn compact(&mut self, keep: &str, by: Answerer) -> Compacted {
-    self.chat.compact(keep.into(), by, || ()).await.unwrap();
+    self.chat.compact(keep.into(), by).await.unwrap();
     self.compacted().await
   }
 
@@ -63,7 +64,7 @@ async fn compact_has_the_agent_begin_anew_with_its_summary() {
   ]);
   window.ask("Fix the login.", by("Codex", &agent)).await;
   let compacted = window.compact("the numbers", by("Codex", &agent)).await;
-  assert_eq!(compacted, done());
+  assert_eq!(stands(&compacted), SUMMARY);
   window.ask("And now?", by("Codex", &agent)).await;
   window.ask("Sure?", by("Codex", &agent)).await;
 
@@ -77,18 +78,18 @@ async fn compact_has_the_agent_begin_anew_with_its_summary() {
     "{request}"
   );
   assert!(
-    request.contains("6. Where the work stands") && !request.contains("Fix the login"),
+    request.contains("## Where the work stands") && !request.contains("Fix the login"),
     "{request}"
   );
   let anew = &turns[2].prompt;
   assert!(
     anew.contains(&format!(
-      "<summary>\n{SUMMARY}\n</summary>\n\nThis is the user's new message to you:\n\nAnd now?"
+      "\n{SUMMARY}\n</memory>\n\nThis is the user's new message to you:\n\nAnd now?"
     )),
     "{anew}"
   );
   assert!(
-    !anew.contains("I have fixed it") && !anew.contains("Fix the login"),
+    !anew.contains("I have fixed it") && anew.contains("<said>\nFix the login.\n</said>"),
     "{anew}"
   );
   assert_eq!(turns[3].prompt, "Sure?");
@@ -102,14 +103,14 @@ async fn compact_has_the_agent_begin_anew_with_its_summary() {
   let compacts = What::Compacts {
     by: by_codex(),
     keep: "the numbers".into(),
+    alone: false,
   };
   assert!(
     at(&What::Said("Fix the login.".into())) < at(&compacts),
     "the chat keeps all of it"
   );
-  assert_eq!(
-    story[at(&compacts) + 1],
-    What::Compacted(done()),
+  assert!(
+    matches!(story[at(&compacts) + 1], What::Compacted(Compacted::Memory(_))),
     "nothing of the turn is shown: {story:?}"
   );
   let listed = runner.chats.listed(window.chat.id()).await.unwrap();
@@ -131,7 +132,7 @@ async fn compact_that_fails_changes_nothing() {
     assert_eq!(kind, FailureKind::Other);
     assert_eq!(
       told.sentence,
-      "Codex was asked for a summary and has written none that can be used."
+      "Codex was asked for the memory of this chat and has written none that can be used."
     );
   };
   let at_limit = |compacted: Compacted| {
@@ -199,7 +200,7 @@ async fn compact_runs_no_tool_and_takes_what_is_written_after_that() {
     tools: tools.clone(),
     ..by("Codex", &agent)
   };
-  assert_eq!(window.compact("", answerer).await, done());
+  assert_eq!(stands(&window.compact("", answerer).await), SUMMARY);
   let given = agent.turns()[1].tools.clone();
   assert_eq!(
     given.definitions()[0].name,
@@ -229,14 +230,11 @@ async fn compact_can_be_stopped_and_nothing_else_begins_meanwhile() {
   window.ask("Fix the login.", by("Codex", &agent)).await;
   let chat = window.chat.clone();
   let before = window.last;
-  chat
-    .compact(String::new(), by("Codex", &agent), || panic!("it is not done"))
-    .await
-    .unwrap();
+  chat.compact(String::new(), by("Codex", &agent)).await.unwrap();
   assert_eq!(runner.chats.listed(chat.id()).await.unwrap().now, Now::Working);
   for refused in [
     chat.say(message("Now?"), by("Codex", &agent)).await,
-    chat.compact(String::new(), by("Codex", &agent), || ()).await,
+    chat.compact(String::new(), by("Codex", &agent)).await,
     chat.go_back(before, Default::default(), None, |_| ()).await.map(drop),
   ] {
     assert!(matches!(refused, Err(ChatError::Working)), "{refused:?}");
@@ -248,6 +246,14 @@ async fn compact_can_be_stopped_and_nothing_else_begins_meanwhile() {
   assert_eq!(agent.prompts()[2], "And now?");
 }
 
+struct Stops(Arc<Chat>);
+
+impl Around for Stops {
+  fn forget_what_was_read(&self) {
+    assert_eq!(self.0.stop().now_or_never(), None, "it waits for the end");
+  }
+}
+
 #[tokio::test]
 async fn compact_that_is_done_just_when_it_is_stopped_holds_back_what_waits() {
   let runner = Runner::new().await;
@@ -256,12 +262,14 @@ async fn compact_that_is_done_just_when_it_is_stopped_holds_back_what_waits() {
   let agent = Script::new([answers("s1", "Fixed."), until(&go, vec![text(SUMMARY)])]);
   window.ask("Fix the login.", by("Codex", &agent)).await;
   let chat = window.chat.clone();
-  let is_stopped = chat.clone();
-  let stops = move || assert_eq!(is_stopped.stop().now_or_never(), None, "it waits for the end");
-  chat.compact(String::new(), by("Codex", &agent), stops).await.unwrap();
+  let answerer = Answerer {
+    around: Arc::new(Stops(chat.clone())),
+    ..by("Codex", &agent)
+  };
+  chat.compact(String::new(), answerer).await.unwrap();
   waits(&chat, "Then this.", "Codex").await;
   go.cancel();
-  assert_eq!(window.compacted().await, done());
+  assert_eq!(stands(&window.compacted().await), SUMMARY);
   let mut shown = Shown::of(&chat);
   shown.until_waiting(&[("Then this.", Goes::NotSent(None))]).await;
 }
@@ -277,11 +285,7 @@ async fn compact_that_the_runner_has_not_survived_changes_nothing() {
   ]);
   window.ask("Fix the login.", by("Codex", &agent)).await;
   let id = window.chat.id();
-  window
-    .chat
-    .compact("a".into(), by("Codex", &agent), || ())
-    .await
-    .unwrap();
+  window.chat.compact("a".into(), by("Codex", &agent)).await.unwrap();
   let has_begun = async {
     while agent.turns().len() < 2 {
       tokio::task::yield_now().await;
@@ -302,25 +306,30 @@ async fn compact_that_the_runner_has_not_survived_changes_nothing() {
 }
 
 #[tokio::test]
-async fn compact_is_only_for_the_agent_that_was_chosen() {
+async fn compact_has_all_agents_go_on_from_the_same_memory() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
   let codex = Script::new([answers("s1", "Codex has fixed it."), answers("s1", "Still.")]);
   let deep_seek = Script::new([answers("d", SUMMARY), answers("d1", "I know."), answers("d1", "Yes.")]);
   window.ask("Fix the login.", by("Codex", &codex)).await;
   // It has never been here, so it is told the chat first.
-  assert_eq!(window.compact("", by("DeepSeek", &deep_seek)).await, done());
+  assert_eq!(stands(&window.compact("", by("DeepSeek", &deep_seek)).await), SUMMARY);
   let request = &deep_seek.prompts()[0];
   assert!(
     request.contains("[User]\nFix the login.\n\n[Codex]\nCodex has fixed it.\n</chat>\n\n[This comes from the app"),
     "{request}"
   );
   window.ask("And now?", by("DeepSeek", &deep_seek)).await;
-  assert!(!deep_seek.prompts()[1].contains("Codex has fixed it"));
   window.ask("Codex?", by("Codex", &codex)).await;
-  assert_eq!(codex.sessions(), [None, Some("s1".into())]);
-  let told = &codex.prompts()[1];
-  assert!(told.contains("I know.") && !told.contains(SUMMARY), "{told}");
+  assert_eq!(codex.sessions(), [None, None], "it begins anew as well");
+  let memory = |told: &str| {
+    let (_, memory) = told.split_once("<memory>").unwrap();
+    memory.split_once("</memory>").unwrap().0.to_owned()
+  };
+  let told = codex.prompts()[1].clone();
+  assert_eq!(memory(&told), memory(&deep_seek.prompts()[1]));
+  assert!(memory(&told).contains(SUMMARY) && told.contains("I know."), "{told}");
+  assert!(!told.contains("Codex has fixed it"), "{told}");
 }
 
 #[tokio::test]
@@ -353,12 +362,7 @@ async fn compact_tells_what_was_said_since_when_the_agent_has_lost_its_conversat
   assert!(!told.contains("Fixed."), "{told}");
 
   let compacted = window.compact("", by("Codex", &agent)).await;
-  assert_eq!(
-    compacted,
-    Compacted::Done {
-      summary: "All is well.".into()
-    }
-  );
+  assert_eq!(stands(&compacted), "All is well.");
   let asked = &agent.prompts()[6];
   assert!(asked.contains(SUMMARY) && asked.contains("The third answer.") && asked.contains("[This comes from the app"));
 }
@@ -440,7 +444,7 @@ async fn compact_leaves_what_has_failed_to_be_tried_again() {
   window.again(by("Codex", &agent)).await;
   let told = &agent.prompts()[3];
   assert!(
-    told.ends_with(&format!("<summary>\n{SUMMARY}\n</summary>\n\nGo on where you stopped.")),
+    told.ends_with(&format!("\n{SUMMARY}\n</memory>\n\nGo on where you stopped.")),
     "{told}"
   );
 }
@@ -449,8 +453,7 @@ async fn compact_leaves_what_has_failed_to_be_tried_again() {
 async fn compact_needs_something_to_sum_up() {
   let runner = Runner::new().await;
   let mut window = Window::new(runner.chat().await, 0);
-  let can = async |chat: &Chat, by: &Begun| chat.can_compact(by).await;
-  let nothing = can(&window.chat, &by_codex()).await;
+  let nothing = window.chat.can_compact().await;
   assert!(matches!(nothing, Err(ChatError::NothingToCompact)), "{nothing:?}");
   let agent = Script::new([
     answers("s1", "Fixed."),
@@ -458,20 +461,15 @@ async fn compact_needs_something_to_sum_up() {
     answers("s2", "Yes."),
   ]);
   window.ask("Fix the login.", by("Codex", &agent)).await;
-  can(&window.chat, &by_codex()).await.unwrap();
+  window.chat.can_compact().await.unwrap();
   window.compact("", by("Codex", &agent)).await;
-  let again = can(&window.chat, &by_codex()).await.unwrap_err();
+  let again = window.chat.can_compact().await.unwrap_err();
   assert_eq!(
     again.to_string(),
-    "Codex has summed up this chat already, and nothing was said since"
+    "Codex has compacted this chat already, and nothing was said since"
   );
-  let another = Begun {
-    agent: "DeepSeek".into(),
-    ..by_codex()
-  };
-  can(&window.chat, &another).await.unwrap();
   window.ask("And now?", by("Codex", &agent)).await;
-  can(&window.chat, &by_codex()).await.unwrap();
+  window.chat.can_compact().await.unwrap();
 }
 
 #[tokio::test]
@@ -508,12 +506,12 @@ async fn compact_forgets_the_conversation_that_nobody_goes_on_with() {
   window.ask("Fix the login.", deep_seek()).await;
   in_time(window.chat.all_saved()).await;
   assert_eq!(kept().len(), 2);
-  assert_eq!(window.compact("", deep_seek()).await, done());
+  assert_eq!(stands(&window.compact("", deep_seek()).await), SUMMARY);
   in_time(window.chat.all_saved()).await;
   assert_eq!(kept(), Vec::<String>::new());
   let request = model.asked()[1].body["messages"].to_string();
   assert!(
-    request.contains("Fix the login.") && request.contains("Write a summary"),
+    request.contains("Fix the login.") && request.contains("You write a part of it"),
     "{request}"
   );
   let failed = window.compact("", deep_seek()).await;
@@ -522,11 +520,11 @@ async fn compact_forgets_the_conversation_that_nobody_goes_on_with() {
   in_time(window.chat.all_saved()).await;
   let anew = model.asked()[3].body["messages"].to_string();
   assert!(
-    anew.contains("The user wants the login fixed.") && !anew.contains("Fix the login."),
+    anew.contains("The user wants the login fixed.") && !anew.contains("Fixed."),
     "{anew}"
   );
   assert!(
-    !kept().iter().any(|message| message.contains("Write a summary")),
+    !kept().iter().any(|message| message.contains("You write a part of it")),
     "{:?}",
     kept()
   );

@@ -99,7 +99,7 @@ impl Places<'_> {
         let ("by", by) = name_and_rest(rest) else { return };
         self.sums_up = agent(by);
       }
-      "compacted" if name_and_rest(rest).0 == "done" => {
+      "compacted" if ["done", "memory"].contains(&name_and_rest(rest).0) => {
         self.add_whole(number, None, rest);
         let sums_up = self.sums_up.clone();
         self.all.last_mut().expect("just added").agent = sums_up;

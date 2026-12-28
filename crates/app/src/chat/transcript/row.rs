@@ -517,8 +517,13 @@ impl LineRow {
       Says::SumsUp { since } => sums_up(&Words::of(ctx), *since),
       Says::SummedUp { agent } => summed_up(&Words::of(ctx), agent),
       Says::Compacts(compacts) => {
-        let compacts = compacts.clone();
-        ctx.mount_keyed::<CompactsLine>("compacts", CompactsLineProps { chat, key, compacts })
+        let line = CompactsLineProps {
+          chat,
+          key,
+          compacts: compacts.clone(),
+          on_link: props.on_press.clone(),
+        };
+        ctx.mount_keyed::<CompactsLine>("compacts", line)
       }
       Says::End(end) => {
         let end = end.clone();

@@ -19,8 +19,8 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::search::{Found, Query, SearchError};
 use super::{
-  Agent, AgentError, Browser, Endpoint, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess, Turn,
-  Turns, Unsettled, served,
+  Agent, AgentError, Browser, Endpoint, Fullness, LastLook, Meanwhile, Model, Ran, Source, Standing, Steps, ToolAccess,
+  Turn, Turns, Unsettled, served,
 };
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
@@ -124,6 +124,10 @@ const CUT_OFF_CALLS: &str = "# Calls that were cut off\n\nIf the only answer of 
 
 /// Codex does not begin without a word.
 const ONLY_PICTURES: &str = "See the attached.";
+
+const GOES_ON_AS_IT_WAS: &str = "[This comes from the app that you are in: it has held your turn for a moment, and the turn goes on \
+                                 now. The call that you made last did not run, so make it again. Do nothing else a second \
+                                 time.]";
 
 const WHILE_SHORTENING: &str = "Error running remote compact task: ";
 
@@ -299,15 +303,42 @@ impl Codex {
         if matches!(step, Step::ToolCall(_))
           && written.model_has_all_answers(reader.calls_done)
           && reader.open.len() == 1
-          && let Some((held, messages)) = meanwhile(&calls, written, &steps).await
+          && let Some((held, room)) = between_steps(&calls, written, &steps, entry.model.context_window).await
         {
-          let (prompt, images) = together(&messages);
-          // First, for Codex takes not every kind of picture. These messages then begin a turn that can say so.
-          if let Ok(more) = self.files(&begins_with, images).await {
+          let mut is_cut_off = false;
+          if room == Room::IsWanted {
+            // First, for only one program at a time may have the conversation.
             running.cut_off().await;
             held.forget_all();
             written.look().await;
             send(written.news(), &steps).await;
+            steps.mail().make_room().await;
+            is_cut_off = true;
+          }
+          let messages = steps.mail().waiting().await;
+          let (mut prompt, images) = together(&messages);
+          if is_cut_off {
+            prompt = match messages.is_empty() {
+              true => GOES_ON_AS_IT_WAS.into(),
+              false => format!("{GOES_ON_AS_IT_WAS}\n\n{prompt}"),
+            };
+          }
+          // First, for Codex takes not every kind of picture. These messages then begin a turn that can say so.
+          let (more, messages) = match self.files(&begins_with, images).await {
+            Ok(more) if is_cut_off || !messages.is_empty() => (Some(more), messages),
+            Err(_) if is_cut_off => {
+              prompt = GOES_ON_AS_IT_WAS.into();
+              (Some(self.files(&begins_with, Vec::new()).await?), Vec::new())
+            }
+            Ok(_) | Err(_) => (None, messages),
+          };
+          if let Some(more) = more {
+            if !is_cut_off {
+              running.cut_off().await;
+              held.forget_all();
+              written.look().await;
+              send(written.news(), &steps).await;
+            }
             reader = reader.of_the_next_program(written.session.clone(), written.not_in_spent());
             written.awaits(&prompt);
             (turn.prompt, turn.session, files) = (prompt, written.session.clone(), more);
@@ -660,22 +691,32 @@ struct Ready {
   is_decided_afar: bool,
 }
 
-/// A script that has made calls already is not cut off, for its model would never hear what came of them.
-async fn meanwhile<'a>(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Room {
+  IsWanted,
+  IsThere,
+}
+
+/// `None` if there is no reason to cut it off here, or if it cannot be. A script that has made calls already is not cut off,
+/// for its model would never hear what came of them.
+async fn between_steps<'a>(
   calls: &'a Calls,
   written: &mut Written,
   steps: &Steps,
-) -> Option<(calls::Held<'a>, Vec<Meanwhile>)> {
-  if steps.mail().is_empty() {
-    return None;
-  }
+  fits: Option<u64>,
+) -> Option<(calls::Held<'a>, Room)> {
+  let mail = steps.mail();
   let held = calls.hold()?;
+  let room = match mail.wants_room(Fullness { holds: None, fits }).await {
+    true => Room::IsWanted,
+    false if mail.is_empty() => return None,
+    false => Room::IsThere,
+  };
   if !written.counts_the_call().await {
-    tracing::warn!("Codex has not written down what a request has cost, so a message waits for the end of the turn");
+    tracing::warn!("Codex has not written down what a request has cost, so it is not cut off here");
     return None;
   }
-  let messages = steps.mail().waiting().await;
-  (!messages.is_empty()).then_some((held, messages))
+  Some((held, room))
 }
 
 fn together(messages: &[Meanwhile]) -> (String, Vec<Image>) {

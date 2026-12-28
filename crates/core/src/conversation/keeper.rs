@@ -7,20 +7,23 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use simpleharness_link::changes::Returning;
-use simpleharness_link::chat::{self as shown, Compacted, Message, Picture, What};
+use simpleharness_link::chat::{self as shown, Begun, Compacted, Message, Picture, What};
+use simpleharness_link::memory::Written;
 use simpleharness_link::told;
-use simpleharness_link::turn::{Helped, HelperNews};
+use simpleharness_link::told::Told;
+use simpleharness_link::turn::{Helped, HelperNews, Usage};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::back::Forgotten;
 use super::changes::{self, COUNTING};
-use super::compacting::{Compacts, NoneRuns, Summary};
+use super::compacting::{Compacts, NoneRuns, Summary, failed};
 use super::database::{self, Session};
+use super::fill::{Fill, keep_window};
 use super::history::{self, History};
-use super::shared::{Asker, Instead, New, Shared, Waiting, WithFiles};
-use super::{Answerer, ChatError, Reason, plan_first};
-use crate::agent::{self, AgentError, EarlierPicturesInWords, Letters, Mail, Meanwhile, Part};
+use super::shared::{Asker, Instead, New, Shared, State, Waiting, WithFiles};
+use super::{Answerer, ChatError, Reason, memory, plan_first};
+use crate::agent::{self, AgentError, EarlierPicturesInWords, Fullness, Letters, Mail, Meanwhile, Part};
 use crate::commands::SoFar;
 use crate::event::{End, Ended, Event, Failure, FailureKind, Step};
 use crate::question::{Asked, Question};
@@ -32,11 +35,13 @@ pub(super) struct Begin {
   pub by: Answerer,
   pub reason: Reason,
   pub stop: CancellationToken,
-  pub compacts: Option<Compacts>,
+  /// The entry from which on its conversation has everything: the beginning of the turn, or a memory in the middle of it.
+  pub since: u64,
 }
 
 pub(super) enum Order {
   Begin(Box<Begin>),
+  Compact(Box<Compacts>),
   GoBack(Box<GoBack>),
 }
 
@@ -54,39 +59,76 @@ impl Begin {
       agent: self.by.name.clone(),
       account: self.by.account.clone(),
       name,
-      turn: self.begun,
+      turn: self.since,
     }
   }
+}
 
-  /// With `anew` the agent has no conversation of its own any more.
-  async fn look_up(&self, shared: &Shared, anew: bool) -> Result<Known, ChatError> {
-    // The database then has all that the agent has to know.
-    shared.saved(self.begun).await?;
-    let (chat, begun) = (shared.chat, self.begun);
-    let (agent, account) = (self.by.name.clone(), self.by.account.clone());
-    let keeps = self.by.agent.keeps_what_was_cut_off();
-    let tries_again = self.reason == Reason::TryAgain;
-    let request = self.compacts.as_ref().map(Compacts::request);
-    let (commands, changed_files) = (self.by.commands.clone(), shared.state().files.shown());
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+  First,
+  /// The agent has no conversation of its own any more.
+  Anew,
+  /// In the middle of the turn, after a memory.
+  GoesOn,
+}
+
+enum Wanted {
+  Turn { reason: Reason, goes_on: bool },
+  Memory { request: String },
+}
+
+struct ToldBefore<'a> {
+  by: &'a Answerer,
+  /// It is told what stands before this entry.
+  until: u64,
+  anew: bool,
+  wanted: Wanted,
+}
+
+impl ToldBefore<'_> {
+  async fn look_up(self, shared: &Shared) -> Result<Known, ChatError> {
+    let Self {
+      by,
+      until,
+      anew,
+      wanted,
+    } = self;
+    let (chat, begun) = (shared.chat, by.begun());
+    let keeps = by.agent.keeps_what_was_cut_off();
+    let (commands, changed_files) = (by.commands.clone(), shared.state().files.shown());
     let known = shared.store.read(move |look| {
-      let (session, last, lost) = match database::session(look, chat, &agent, &account)? {
-        _ if anew => (None, None, begun),
+      let Begun { agent, account, .. } = &begun;
+      let memory = memory::last(look, chat)?;
+      let (session, last, lost) = match database::session(look, chat, agent, account)? {
+        _ if anew => (None, None, until),
+        // Its own conversation goes back to before the memory.
+        Some(Session { turn, .. }) if turn < memory => (None, None, memory),
         Some(Session { name: None, turn, .. }) => (None, None, turn),
         Some(Session { name, turn, .. }) => (name, Some(turn), 0),
         None => (None, None, 0),
       };
-      let mut history = History::of(&agent, &account, last, lost, keeps);
-      database::between(look, chat, last.unwrap_or(0), begun, |entry| history.add(entry))?;
-      if let Some(request) = request {
-        history.asks_for_summary(request);
+      let mut history = History::of(agent, account, last, lost, keeps);
+      if let Wanted::Memory { .. } = wanted {
+        history.tells_results();
       }
-      if !tries_again {
-        history.is_about_what_the_app_said();
-      }
-      let plan = plan_first::look_up(look, chat)?;
-      let so_far = SoFar { changed_files, plan };
-      if let Err(why) = history.spell_out(|command, message| commands.told(command, message, &so_far)) {
-        return Ok(Err(why));
+      database::between(look, chat, last.unwrap_or(0), until, |entry| history.add(entry))?;
+      let mut fill = None;
+      match wanted {
+        Wanted::Memory { request } => history.asks_for_summary(request),
+        Wanted::Turn { reason, goes_on } => {
+          match goes_on {
+            true => history.turn_goes_on(),
+            false if reason != Reason::TryAgain => history.is_about_what_the_app_said(),
+            false => {}
+          }
+          fill = Some(Fill::look_up(look, chat, &begun)?);
+          let plan = plan_first::look_up(look, chat)?;
+          let so_far = SoFar { changed_files, plan };
+          if let Err(why) = history.spell_out(|command, message| commands.told(command, message, &so_far)) {
+            return Ok(Err(why));
+          }
+        }
       }
       let load = |pictures: Vec<Picture>| {
         let images = pictures
@@ -113,6 +155,7 @@ impl Begin {
           let (prompt, images) = in_one(&parts);
           EarlierPicturesInWords { prompt, images }
         }),
+        fill: fill.unwrap_or_default(),
       }))
     });
     known.await?.map_err(ChatError::CannotBeUsed)
@@ -128,19 +171,48 @@ pub(super) struct Keeper {
   changes: mpsc::Receiver<News>,
   refresh: Arc<Notify>,
   turn: Option<Running>,
+  compacting: Option<Compacting>,
+  /// Whose context is full, and who can write the memory only once the person has answered.
+  compacts_later: Option<Answerer>,
+  room: (mpsc::UnboundedSender<Room>, mpsc::UnboundedReceiver<Room>),
   waiting: FuturesUnordered<BoxFuture<'static, ()>>,
 }
 
 struct Running {
   given: Begin,
   events: mpsc::Receiver<Event>,
+  run: CancellationToken,
   session: Option<String>,
   goes_on: bool,
   handed_on: HashSet<String>,
   heard: bool,
   named: bool,
   remembered: Option<String>,
-  summary: Option<Summary>,
+  fill: Fill,
+  /// The memory is there, and what runs is only waited for: then the turn goes on from the memory.
+  is_replaced: bool,
+}
+
+struct Compacting {
+  compacts: Compacts,
+  events: mpsc::Receiver<Event>,
+  goes_on: bool,
+  heard: bool,
+  summary: Summary,
+  held: Option<oneshot::Sender<()>>,
+}
+
+enum Room {
+  Wanted {
+    turn: u64,
+    full: Fullness,
+    wants: oneshot::Sender<bool>,
+  },
+  Made {
+    turn: u64,
+    /// Dropped if the agent is not to go on.
+    goes_on: oneshot::Sender<()>,
+  },
 }
 
 impl Running {
@@ -157,6 +229,7 @@ impl Running {
 struct OfTurn {
   chat: Weak<Shared>,
   begun: u64,
+  room: mpsc::UnboundedSender<Room>,
 }
 
 impl Letters for OfTurn {
@@ -173,12 +246,38 @@ impl Letters for OfTurn {
       }
     })
   }
+
+  fn can_make_room(&self) -> bool {
+    true
+  }
+
+  fn wants_room(&self, full: Fullness) -> BoxFuture<'_, bool> {
+    Box::pin(async move {
+      let (wants, answer) = oneshot::channel();
+      let turn = self.begun;
+      let _ = self.room.send(Room::Wanted { turn, full, wants });
+      answer.await.unwrap_or(false)
+    })
+  }
+
+  fn make_room(&self) -> BoxFuture<'_, ()> {
+    Box::pin(async move {
+      let (goes_on, answer) = oneshot::channel();
+      let turn = self.begun;
+      let _ = self.room.send(Room::Made { turn, goes_on });
+      if answer.await.is_err() {
+        // It is about to be dropped, and must not ask its model meanwhile.
+        pending::<()>().await;
+      }
+    })
+  }
 }
 
 struct Known {
   session: Option<String>,
   parts: Vec<Part>,
   in_words: Option<EarlierPicturesInWords>,
+  fill: Fill,
 }
 
 fn in_one(parts: &[Part]) -> (String, Vec<Image>) {
@@ -211,6 +310,9 @@ impl Keeper {
       changes,
       refresh,
       turn: None,
+      compacting: None,
+      compacts_later: None,
+      room: mpsc::unbounded_channel(),
       waiting: FuturesUnordered::new(),
     }
   }
@@ -231,7 +333,11 @@ impl Keeper {
             self.refresh.notify_one();
           }
         }
-        event = next(&mut self.turn) => self.hear(event).await,
+        event = next(self.turn.as_mut().map(|turn| &mut turn.events)) => self.hear(event).await,
+        event = next(self.compacting.as_mut().map(|compacting| &mut compacting.events)) => {
+          self.hear_summary(event).await;
+        }
+        Some(room) = self.room.1.recv() => self.hear_of_room(room).await,
         Some(helped) = self.helped.recv() => {
           self.next_news = Some(helped);
           self.catch_up().await;
@@ -244,9 +350,10 @@ impl Keeper {
           self.catch_up().await;
           self.tell_change(news).await;
         }
-        Some(()) = self.waiting.next(), if !self.waiting.is_empty() => {}
+        Some(()) = self.waiting.next(), if !self.waiting.is_empty() => self.compact_after_answer().await,
         Some(order) = self.orders.recv() => match order {
-          Order::Begin(turn) => self.begin(*turn, false).await,
+          Order::Begin(turn) => self.begin(*turn, How::First).await,
+          Order::Compact(compacts) => self.compact(*compacts, None, false).await,
           Order::GoBack(back) => self.go_back(*back).await,
         }
       }
@@ -354,66 +461,56 @@ impl Keeper {
             by,
             reason,
             stop,
-            compacts: None,
+            since: begun,
           };
-          self.begin(given, false).await;
+          self.begin(given, How::First).await;
         }
       }
     }
   }
 
-  async fn begin(&mut self, given: Begin, anew: bool) {
-    // Not of a summing up: what the turn before has come to is still to be told.
-    if given.compacts.is_none() {
+  async fn begin(&mut self, given: Begin, how: How) {
+    if how != How::GoesOn {
       self.shared.begins(&given.by.name, &given.by.account);
     }
+    self.compacts_later = None;
+    let last = match how {
+      How::GoesOn => self.shared.state().newest,
+      How::First | How::Anew => given.begun,
+    };
+    let told = ToldBefore {
+      by: &given.by,
+      until: if how == How::GoesOn { last + 1 } else { last },
+      anew: how == How::Anew,
+      wanted: Wanted::Turn {
+        reason: given.reason,
+        goes_on: how == How::GoesOn,
+      },
+    };
+    let known = async {
+      // The database then has all that the agent has to know.
+      self.shared.saved(last).await?;
+      told.look_up(&self.shared).await
+    };
     let Known {
       session,
       parts,
       in_words,
-    } = match given.look_up(&self.shared, anew).await {
+      fill,
+    } = match known.await {
       Ok(known) => known,
-      Err(error) => {
-        let failure = Failure {
-          kind: FailureKind::Other,
-          told: told!("chat.not_begun", why = error.told()),
-        };
-        return match given.compacts {
-          Some(_) => self.end_compacting(given, Compacted::Failed(failure)),
-          None => self.end(Ended::Failed(failure), None).await,
-        };
-      }
+      Err(error) => return self.end(Ended::Failed(not_begun(&error)), None).await,
     };
-    let by = given.by.clone();
-    let compacts = given.compacts.is_some();
-    let (prompt, images) = in_one(&parts);
-    let turn = agent::Turn {
-      prompt,
-      images,
-      instructions: by.instructions,
-      workspace: by.workspace,
-      tools: if compacts {
-        Arc::new(NoneRuns(by.tools))
-      } else {
-        by.tools
-      },
-      model: by.model,
-      effort: by.effort,
-      session: session.clone(),
-      leaves_no_trace: compacts,
-      in_words,
-      parts,
-    };
-    let mail = match compacts {
-      true => Mail::default(),
-      false => Mail::new(OfTurn {
-        chat: Arc::downgrade(&self.shared),
-        begun: given.begun,
-      }),
-    };
-    let stop = given.stop.child_token();
+    let turn = turn_of(&given.by, session.clone(), parts, in_words);
+    let mail = Mail::new(OfTurn {
+      chat: Arc::downgrade(&self.shared),
+      begun: given.begun,
+      room: self.room.0.clone(),
+    });
+    let run = given.stop.child_token();
     self.turn = Some(Running {
-      events: agent::start_with_mail(by.agent, turn, mail, stop.clone()),
+      events: agent::start_with_mail(given.by.agent.clone(), turn, mail, run.clone()),
+      run,
       given,
       goes_on: session.is_some(),
       session,
@@ -421,72 +518,201 @@ impl Keeper {
       heard: false,
       named: false,
       remembered: None,
-      summary: compacts.then(|| Summary::new(stop)),
+      fill,
+      is_replaced: false,
+    });
+  }
+
+  async fn compact(&mut self, compacts: Compacts, held: Option<oneshot::Sender<()>>, anew: bool) {
+    let told = ToldBefore {
+      by: &compacts.by,
+      until: compacts.begun,
+      anew,
+      wanted: Wanted::Memory {
+        request: compacts.request(),
+      },
+    };
+    let known = async {
+      self.shared.saved(compacts.begun).await?;
+      told.look_up(&self.shared).await
+    };
+    let Known {
+      session,
+      parts,
+      in_words,
+      ..
+    } = match known.await {
+      Ok(known) => known,
+      Err(error) => {
+        let failed = Compacted::Failed(not_begun(&error));
+        return self.end_compacting(compacts, held, Err(failed)).await;
+      }
+    };
+    let goes_on = session.is_some();
+    let turn = turn_of(&compacts.by, session, parts, in_words);
+    let turn = agent::Turn {
+      tools: Arc::new(NoneRuns(turn.tools)),
+      leaves_no_trace: true,
+      ..turn
+    };
+    let stop = compacts.stop.child_token();
+    self.compacting = Some(Compacting {
+      events: agent::start(compacts.by.agent.clone(), turn, stop.clone()),
+      compacts,
+      goes_on,
+      heard: false,
+      summary: Summary::new(stop),
+      held,
     });
   }
 
   async fn hear_summary(&mut self, event: Option<Event>) {
-    let Some(Running {
-      goes_on,
-      heard,
-      summary: Some(summary),
-      ..
-    }) = &mut self.turn
-    else {
-      return;
-    };
+    let Some(compacting) = &mut self.compacting else { return };
     let end = match event {
       Some(Event::Step(step)) => {
-        *heard |= history::shows_that_it_was_told(&step);
-        summary.hear(&step);
+        compacting.heard |= history::shows_that_it_was_told(&step);
+        compacting.summary.hear(&step);
         return;
       }
       Some(Event::Took(_)) => return,
-      Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if *goes_on && !*heard => {
-        if let Some(turn) = self.turn.take() {
-          let lost = turn.given.session(None);
-          self.shared.change(|state| state.remember(lost));
-          self.begin(turn.given, true).await;
-        }
-        return;
-      }
       Some(Event::End(end)) => Some(end),
       None => None,
     };
-    let Some(Running {
-      given,
-      summary: Some(summary),
+    let Some(Compacting {
+      compacts,
+      goes_on,
+      heard,
+      summary,
+      held,
       ..
-    }) = self.turn.take()
+    }) = self.compacting.take()
     else {
       return;
     };
-    let compacted = match end {
-      Some(End::Stopped) if given.stop.is_cancelled() => Compacted::Stopped,
-      Some(End::Failed(error)) => Compacted::Failed((&error).into()),
-      Some(End::Done | End::Stopped) => summary.done(&given.by.name),
-      None => Compacted::Interrupted,
+    let made = match end {
+      Some(End::Failed(AgentError::SessionLost { .. })) if goes_on && !heard => {
+        // The turn that waits still has it, and says itself if it is gone.
+        if !compacts.in_turn {
+          let lost = compacts.session(compacts.begun);
+          self.shared.change(|state| state.remember(lost));
+        }
+        return self.compact(compacts, held, true).await;
+      }
+      Some(End::Stopped) if compacts.stop.is_cancelled() => Err(Compacted::Stopped),
+      Some(End::Failed(error)) => Err(Compacted::Failed((&error).into())),
+      Some(End::Done | End::Stopped) => summary.done(&compacts.by.name),
+      None => Err(Compacted::Interrupted),
     };
-    self.end_compacting(given, compacted);
+    self.end_compacting(compacts, held, made).await;
   }
 
-  fn end_compacting(&mut self, given: Begin, compacted: Compacted) {
-    if let (Compacted::Done { .. }, Some(compacts)) = (&compacted, given.compacts) {
-      (compacts.forget_what_was_read)();
-    }
-    let session = Session {
-      agent: given.by.name,
-      account: given.by.account,
-      name: None,
-      turn: given.begun,
+  async fn end_compacting(
+    &mut self,
+    compacts: Compacts,
+    held: Option<oneshot::Sender<()>>,
+    written: Result<(Written, Option<Usage>), Compacted>,
+  ) {
+    let made = match written {
+      Ok(written) => match compacts.by.around.cover().await {
+        Ok(cover) => {
+          let made = self.shared.made_memory(&compacts, written, cover).await;
+          made.map_err(|error| failed(error.told()))
+        }
+        Err(why) => Err(failed(Told::said(why))),
+      },
+      Err(compacted) => Err(compacted),
     };
-    self.shared.end_compacting(compacted, session);
+    let is_done = made.is_ok();
+    if is_done {
+      compacts.by.around.forget_what_was_read();
+    }
+    let compacted = made.map_or_else(|compacted| compacted, |memory| Compacted::Memory(memory.into()));
+    let entry = self.shared.end_compacting(&compacts, compacted);
     self.refresh.notify_one();
+    let Some(turn) = self.turn.as_mut().filter(|_| compacts.in_turn) else {
+      return;
+    };
+    if is_done {
+      (turn.given.since, turn.is_replaced) = (entry, true);
+      turn.run.cancel();
+    } else {
+      turn.fill.came_to_nothing();
+      if let Some(held) = held {
+        let _ = held.send(());
+      }
+    }
+  }
+
+  async fn hear_of_room(&mut self, room: Room) {
+    // The steps before it can still be on their way.
+    self.catch_up().await;
+    let of = |turn: u64| move |running: &&mut Running| running.given.begun == turn && !running.is_replaced;
+    match room {
+      Room::Wanted { turn, full, wants } => {
+        let running = self.turn.as_mut().filter(of(turn));
+        let is_full = running.is_some_and(|running| {
+          if let Some(fits) = full.fits {
+            running.fill.hears_of_window(fits);
+          }
+          running.fill.is_full(full.holds)
+        });
+        let _ = wants.send(is_full && !self.shared.state().asks_the_person());
+      }
+      Room::Made { turn, goes_on } => {
+        let running = self.turn.as_mut().filter(of(turn)).filter(|_| !goes_on.is_closed());
+        let by = running.map(|running| running.given.by.clone());
+        let compacts = by.and_then(|by| self.shared.change(|state| state.compacts_in_turn(turn, by)));
+        match compacts {
+          Some(compacts) => self.compact(compacts, Some(goes_on), false).await,
+          None => _ = goes_on.send(()),
+        }
+      }
+    }
+  }
+
+  async fn compact_after_answer(&mut self) {
+    if self.compacts_later.is_none() || self.shared.state().asks_the_person() {
+      return;
+    }
+    let by = self.compacts_later.take();
+    let compacts = self.shared.change(|state| {
+      let by = by.filter(|_| !state.is_answering())?;
+      state.compacts_after_turn(by)
+    });
+    if let Some(compacts) = compacts {
+      self.compact(compacts, None, false).await;
+    }
+  }
+
+  /// What was said meanwhile goes with the memory.
+  async fn go_on_from_memory(&mut self) {
+    let Some(Running { given, handed_on, .. }) = self.turn.take() else {
+      return;
+    };
+    self.shared.change(State::nobody_has);
+    if given.stop.is_cancelled() {
+      return self.end(Ended::Stopped, None).await;
+    }
+    if given.by.agent.takes_messages() {
+      let meanwhile = self.shared.give(given.begun).await;
+      self.shared.change(|state| {
+        let numbers = meanwhile.iter().map(|message| message.number);
+        numbers.for_each(|number| state.enter_meanwhile(number));
+      });
+    }
+    self.begin(given, How::GoesOn).await;
+    if let Some(turn) = &mut self.turn {
+      turn.handed_on = handed_on;
+    }
   }
 
   async fn hear(&mut self, event: Option<Event>) {
-    if self.turn.as_ref().is_some_and(|turn| turn.summary.is_some()) {
-      return self.hear_summary(event).await;
+    if self.turn.as_ref().is_some_and(|turn| turn.is_replaced) {
+      return match event {
+        Some(Event::Step(_)) => {}
+        Some(Event::Took(waiting)) => self.shared.change(|state| state.enter_meanwhile(waiting)),
+        Some(Event::End(_)) | None => self.go_on_from_memory().await,
+      };
     }
     if let (Some(Event::Step(Step::ToolResult { id, .. })), Some(turn)) = (&event, &self.turn)
       && turn.handed_on.contains(id)
@@ -509,6 +735,14 @@ impl Keeper {
           _ => {}
         }
         turn.heard |= history::shows_that_it_was_told(&step);
+        turn.fill.hear(&step);
+        let window = match &step {
+          Step::Usage(Usage {
+            context_window: Some(tokens),
+            ..
+          }) if turn.fill.hears_of_window(*tokens) => Some((turn.given.by.begun(), *tokens)),
+          _ => None,
+        };
         let session = turn.news();
         let new = What::Step(step).into();
         self.shared.change(|state| {
@@ -516,6 +750,12 @@ impl Keeper {
           session.into_iter().for_each(|session| state.remember(session));
           state.append(new);
         });
+        if let Some((by, tokens)) = window {
+          let keep = self.shared.store.write(move |change| keep_window(change, &by, tokens));
+          if let Err(error) = keep.await {
+            tracing::warn!(%error, "it cannot be saved how much a model holds");
+          }
+        }
       }
       Some(Event::Took(waiting)) => self.shared.change(|state| state.enter_meanwhile(waiting)),
       Some(Event::End(End::Failed(AgentError::SessionLost { .. }))) if turn.goes_on && !turn.heard => {
@@ -525,7 +765,7 @@ impl Keeper {
             state.remember(lost);
             state.nobody_has();
           });
-          self.begin(turn.given, true).await;
+          self.begin(turn.given, How::Anew).await;
         }
       }
       Some(Event::End(end)) => {
@@ -540,7 +780,13 @@ impl Keeper {
   }
 
   async fn end(&mut self, ended: Ended, session: Option<Session>) {
-    self.turn = None;
+    // Both are stopped at the same time, and what stands in the turn has to be over first.
+    if let Some(Compacting { compacts, .. }) = self.compacting.take() {
+      self.shared.end_compacting(&compacts, Compacted::Stopped);
+    }
+    let turn = self.turn.take();
+    let full = turn.filter(|turn| turn.fill.wants_memory() && !turn.given.stop.is_cancelled());
+    let full = full.map(|turn| turn.given.by).filter(|_| ended == Ended::Done);
     self.tell_news();
     // Of a call that was stopped while it changed files. If it is still about it, that comes after the end.
     while let Ok(news) = self.changes.try_recv() {
@@ -548,12 +794,21 @@ impl Keeper {
     }
     // Whoever asked in this turn no longer has to know, but a helper can go on. A question that is dropped means no.
     let asked: Vec<_> = iter::from_fn(|| self.questions.try_recv().ok()).collect();
-    self.shared.change(|state| {
+    let compacts = self.shared.change(|state| {
       session.into_iter().for_each(|session| state.remember(session));
       state.end(ended);
+      let by = full?;
+      if state.asks_the_person() {
+        self.compacts_later = Some(by);
+        return None;
+      }
+      state.compacts_after_turn(by)
     });
     self.refresh.notify_one();
     asked.into_iter().for_each(|question| self.ask(question));
+    if let Some(compacts) = compacts {
+      self.compact(compacts, None, false).await;
+    }
   }
 
   fn ask(&mut self, question: Question) {
@@ -628,9 +883,39 @@ impl Keeper {
   }
 }
 
-async fn next(turn: &mut Option<Running>) -> Option<Event> {
-  match turn {
-    Some(turn) => turn.events.recv().await,
+async fn next(events: Option<&mut mpsc::Receiver<Event>>) -> Option<Event> {
+  match events {
+    Some(events) => events.recv().await,
     None => pending().await,
+  }
+}
+
+fn not_begun(error: &ChatError) -> Failure {
+  Failure {
+    kind: FailureKind::Other,
+    told: told!("chat.not_begun", why = error.told()),
+  }
+}
+
+fn turn_of(
+  by: &Answerer,
+  session: Option<String>,
+  parts: Vec<Part>,
+  in_words: Option<EarlierPicturesInWords>,
+) -> agent::Turn {
+  let (prompt, images) = in_one(&parts);
+  let by = by.clone();
+  agent::Turn {
+    prompt,
+    images,
+    instructions: by.instructions,
+    workspace: by.workspace,
+    tools: by.tools,
+    model: by.model,
+    effort: by.effort,
+    session,
+    leaves_no_trace: false,
+    in_words,
+    parts,
   }
 }

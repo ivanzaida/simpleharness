@@ -183,8 +183,8 @@ fn items(lines: &[Arc<Line>], live: Option<&Thinking>, is_open: impl Fn(&Thinkin
           showed: Showed::Sent(_),
           ..
         } | Says::GoesOnFrom { .. }
-          | Says::Compacts(_)
-      );
+      )
+      || matches!(&line.says, Says::Compacts(compacts) if !compacts.in_turn);
     if is_block {
       items.extend(reply.take().and_then(|reply| reply.under()));
     }

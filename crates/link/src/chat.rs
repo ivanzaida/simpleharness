@@ -6,6 +6,7 @@ use crate::commands::{Command, Whose};
 use crate::goal::{Checked, Goal};
 use crate::later::{Planned, PlannedBy};
 use crate::mail::{AskedToGoOn, SuggestedChat};
+use crate::memory::Memory;
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
@@ -322,10 +323,14 @@ pub enum What {
     question: u64,
   },
   Ended(Ended),
-  /// It is no turn, but nothing else begins before its [`What::Compacted`].
+  /// The agent writes the memory of the chat. Between two turns nothing else begins before its [`What::Compacted`], and in the
+  /// middle of one the turn waits for that and goes on.
   Compacts {
     by: Begun,
     keep: String,
+    /// Because the context was nearly full, and not because somebody wanted it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    alone: bool,
   },
   Compacted(Compacted),
   Runs {
@@ -348,11 +353,16 @@ pub enum What {
   },
 }
 
-/// After all but the first one everything is as it was before, also for the agent.
+/// After all but the first two everything is as it was before, also for the agents.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Compacted {
-  Done { summary: String },
+  /// All agents of the chat go on from it.
+  Memory(Box<Memory>),
+  /// Of a chat from before there was one memory for all: only the agent that has written it goes on from it.
+  Done {
+    summary: String,
+  },
   Failed(Failure),
   Stopped,
   Interrupted,

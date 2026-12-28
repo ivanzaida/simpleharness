@@ -129,6 +129,14 @@ fn without_own_tools(said: &str) -> Result<Catalogue, Told> {
   Ok(Catalogue { list, entries })
 }
 
+/// What Codex itself says a model holds. At nine tenths of the whole it sums up by itself, so nine tenths of this come first.
+fn usable(window: u64, said: &Value) -> u64 {
+  const UNLESS_SAID: u64 = 95;
+  let percent = said["effective_context_window_percent"].as_u64();
+  let percent = percent.filter(|percent| *percent <= 100).unwrap_or(UNLESS_SAID);
+  window / 100 * percent + window % 100 * percent / 100
+}
+
 fn entry(name: &str, said: &Value) -> Entry {
   let word = |of: &Value| of.as_str().map(str::to_owned);
   let levels = said["supported_reasoning_levels"].as_array().into_iter().flatten();
@@ -139,7 +147,7 @@ fn entry(name: &str, said: &Value) -> Entry {
       id: name.into(),
       name: word(&said["display_name"]).unwrap_or_else(|| name.into()),
       efforts: efforts.filter(|effort| effort != WITH_HELPERS).collect(),
-      context_window: said["context_window"].as_u64(),
+      context_window: said["context_window"].as_u64().map(|window| usable(window, said)),
       limited_as: None,
       sees_pictures: kinds.map(|kinds| kinds.iter().any(|kind| kind == "image")),
     },

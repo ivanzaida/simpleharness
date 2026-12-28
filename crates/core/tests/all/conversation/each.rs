@@ -80,6 +80,7 @@ impl Set {
       workspace: PathBuf::from("."),
       tools: hold.clone(),
       commands: Arc::new(NoCommands),
+      around: Arc::new(()),
     };
     let begun = Begun {
       agent: by.name.clone(),

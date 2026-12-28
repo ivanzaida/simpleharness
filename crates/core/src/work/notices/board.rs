@@ -84,6 +84,7 @@ struct Own {
   unseen: BTreeMap<u64, Subject>,
   /// Until it is sure that nothing follows at once.
   over: Option<Subject>,
+  compacts_alone: bool,
   shown: Shown,
   scripts: HashMap<u64, Script>,
   works_for_goal: bool,
@@ -240,11 +241,13 @@ impl Own {
         };
       }
       // It can take minutes. Whoever looks at the chat as it begins has seen what the turn before has come to.
-      What::Compacts { by, .. } => {
+      What::Compacts { by, alone, .. } => {
+        self.compacts_alone = *alone;
         self.over = self.over.take().filter(|over| is_told(over.about()));
         (self.agent, self.account) = (by.agent.clone(), by.account.clone());
       }
-      What::Compacted(Compacted::Failed(why)) => {
+      // Nobody has asked for the other one, and what the turn has come to counts more.
+      What::Compacted(Compacted::Failed(why)) if !self.compacts_alone => {
         self.over = Some(Subject::NotSummedUp {
           agent: self.agent.clone(),
           account: self.account.clone(),
@@ -488,7 +491,7 @@ mod tests {
     assert_eq!(told.happens(Happened::Now(Now::Idle)), None);
   }
 
-  fn compacts() -> What {
+  fn compacts(alone: bool) -> What {
     What::Compacts {
       by: Begun {
         agent: "Claude Code".into(),
@@ -497,19 +500,19 @@ mod tests {
         effort: None,
       },
       keep: String::new(),
+      alone,
     }
   }
 
   #[test]
   fn notice_of_a_turn_comes_after_the_chat_is_summed_up() {
-    let summary = "All is well.".to_owned();
     let not_summed_up = Subject::NotSummedUp {
       agent: "Claude Code".into(),
       account: "b".into(),
       why: failure(),
     };
     for (compacted, shown) in [
-      (Compacted::Done { summary }, shows_done("One.")),
+      (Compacted::Memory(Box::default()), shows_done("One.")),
       (Compacted::Stopped, shows_done("One.")),
       (Compacted::Interrupted, shows_done("One.")),
       (
@@ -520,7 +523,7 @@ mod tests {
       let mut told = Chat::new();
       told.begins();
       told.enters(text("One."));
-      for what in [What::Ended(Ended::Done), compacts(), What::Compacted(compacted)] {
+      for what in [What::Ended(Ended::Done), compacts(false), What::Compacted(compacted)] {
         assert_eq!(told.enters(what), None);
         assert_eq!(told.happens(Happened::Now(Now::Working)), None);
       }
@@ -529,22 +532,40 @@ mod tests {
   }
 
   #[test]
+  fn notice_of_a_turn_stays_that_of_the_turn_if_the_app_could_not_compact_by_itself() {
+    let mut told = Chat::new();
+    told.begins();
+    let failed = || What::Compacted(Compacted::Failed(failure()));
+    for what in [
+      compacts(true),
+      failed(),
+      text("One."),
+      What::Ended(Ended::Done),
+      compacts(true),
+      failed(),
+    ] {
+      assert_eq!(told.enters(what), None);
+      assert_eq!(told.happens(Happened::Now(Now::Working)), None);
+    }
+    assert_eq!(told.happens(Happened::Now(Now::Idle)), shows_done("One."));
+  }
+
+  #[test]
   fn notice_of_a_turn_that_somebody_saw_end_does_not_come_after_the_chat_is_summed_up() {
-    let summary = || "All is well.".to_owned();
     let mut told = Chat::new();
     told.looks(1, Some(CHAT));
     told.begins();
     told.enters(What::Ended(Ended::Done));
-    told.enters(compacts());
+    told.enters(compacts(false));
     told.looks(1, None);
-    told.enters(What::Compacted(Compacted::Done { summary: summary() }));
+    told.enters(What::Compacted(Compacted::Memory(Box::default())));
     assert_eq!(told.happens(Happened::Now(Now::Idle)), None);
 
     // One that is there goes only once it is seen.
     told.begins();
     assert_eq!(told.ends(Ended::Done), shows_done(""));
-    assert_eq!(told.enters(compacts()), None);
-    told.enters(What::Compacted(Compacted::Done { summary: summary() }));
+    assert_eq!(told.enters(compacts(false)), None);
+    told.enters(What::Compacted(Compacted::Memory(Box::default())));
     assert_eq!(told.happens(Happened::Now(Now::Idle)), None);
     assert_eq!(told.looks(1, Some(CHAT)), TAKES_AWAY);
   }

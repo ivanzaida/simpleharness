@@ -37,7 +37,6 @@ mod stream;
 mod usage;
 
 pub(crate) use session::TABLES;
-pub(crate) use shortening::HEADINGS;
 
 const MOST_REQUESTS: usize = 200;
 const MOST_REPEATS: u32 = 3;
@@ -193,6 +192,9 @@ impl ChatApi {
       },
       SessionError::Store(error) => self.not_saved(&error),
     })?;
+    let mut context = Context::of(known.map(|known| known.context_window));
+    // Of its own accord only if the memory of the chat comes too late, or if that is too long for this model.
+    context.is_last_resort = no_trace || steps.mail().can_make_room();
     let mut talk = Talk {
       client,
       model,
@@ -202,7 +204,7 @@ impl ChatApi {
       tools,
       sees: known.map_or(self.sees, |known| known.sees),
       session,
-      context: Context::of(known.map(|known| known.context_window)),
+      context,
       used,
       steps,
     };
@@ -223,6 +225,9 @@ impl ChatApi {
       // Nobody would read the answers to the last calls, so they are not run.
       if request < MOST_REQUESTS {
         self.run_calls(&mut talk.session, &*turn.tools, steps).await?;
+        if steps.mail().wants_room(talk.fullness()).await {
+          steps.mail().make_room().await;
+        }
         for message in steps.mail().waiting().await {
           talk.session.untaken_mail.push(message.number);
           talk.session.messages.push(message.into());

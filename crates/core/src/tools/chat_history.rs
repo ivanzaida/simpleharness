@@ -62,6 +62,10 @@ impl ChatHistory {
     }
   }
 
+  pub async fn cover(&self) -> Result<Cover, String> {
+    self.covers.clone().cover().await
+  }
+
   /// Only between two turns, for an agent is told of its tools when a turn begins.
   pub async fn renew(&self) {
     match self.chat.was_summed_up().await {
