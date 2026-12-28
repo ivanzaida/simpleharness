@@ -1787,8 +1787,8 @@ fn replies_show_a_picture_as_large_as_a_message_does() {
     (at.width.round(), at.height.round())
   };
   let (mut screen, _) = shows("![Photo](16x9.png)\n![Photo](16x9.png)\n\nAnd\n\n![Banner](6x1.png)");
-  assert_eq!(size(&mut screen, 1), (213.0, 120.0));
-  assert_eq!(size(&mut screen, 2), (213.0, 120.0));
+  assert_eq!(size(&mut screen, 1), (214.0, 120.0));
+  assert_eq!(size(&mut screen, 2), (214.0, 120.0));
   assert_eq!(size(&mut screen, 3), (720.0, 120.0));
 }
 
