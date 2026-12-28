@@ -174,7 +174,13 @@ fn manifest(reader: &mut Reader) -> Result<Manifest, Unusable> {
     let mut when = Fields::of(when, "when", &["agents"])?;
     if let Some(Placed { line, value }) = when.take("agents") {
       let Literal::Bool(agents) = value else {
-        return Err(Wrong { line, why: told!("script.no_boolean", name = "agents") }.into());
+        return Err(
+          Wrong {
+            line,
+            why: told!("script.no_boolean", name = "agents"),
+          }
+          .into(),
+        );
       };
       uses.agents = agents;
     }

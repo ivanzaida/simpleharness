@@ -45,6 +45,10 @@ pub fn notice(chat: &Listed, about: &Subject, settings: &Settings, now: &ZonedDa
       question,
     } => {
       let agent = &match (&who.script, helper_name) {
+        (Some(script), _) if !who.agent.starts_with('/') => {
+          let name = command(script, project).sentence;
+          told!("notice.called_by", command = name, agent = &who.agent).sentence
+        }
         (Some(script), _) => command(script, project).sentence,
         (None, Some(name)) => format!("{name} \u{b7} {}", who.agent),
         (None, None) => who.agent.clone(),

@@ -169,12 +169,13 @@ impl Tool for WatchedTool {
     }
     drop(did);
     let Plan { needs, act } = plan?;
-    let unseen = self.tool.definition().name == "use_command" || needs.iter().any(|need| {
-      matches!(
-        need,
-        Need::Command { .. } | Need::Input { .. } | Need::ServerTool { .. }
-      )
-    });
+    let unseen = self.tool.definition().name == "use_command"
+      || needs.iter().any(|need| {
+        matches!(
+          need,
+          Need::Command { .. } | Need::Input { .. } | Need::ServerTool { .. }
+        )
+      });
     let act = match act {
       // Only once it begins: the person may still say no.
       Act::Run(work) if unseen => {

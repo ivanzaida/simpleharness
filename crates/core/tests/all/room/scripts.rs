@@ -302,6 +302,10 @@ async fn script_of_the_person_asks_again_only_when_it_wants_more() {
   starts().await;
   let to_run = allows(&room, &mut screen, Allows::No).await;
   assert_eq!(to_run.since.unwrap().new, [Want::TellAgent]);
+  write(&for_agent("chat: 'read'", "return 4;"));
+  starts().await;
+  let to_run = allows(&room, &mut screen, Allows::No).await;
+  assert_eq!(to_run.since.unwrap().new, [Want::Agents]);
 }
 
 #[tokio::test]
@@ -1340,12 +1344,13 @@ async fn script_that_ran_before_a_message_that_is_taken_back_has_an_end_all_the_
 }
 
 #[tokio::test]
-async fn script_is_started_by_no_agent_and_no_helper() {
+async fn script_without_agent_access_is_started_by_no_agent_and_no_helper() {
   let office = Office::new(&[]).await;
   write(&office, "tidy", &script("chat: 'send'", "await chat.send('Go.');"));
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
   let play = async |stage: Stage| {
+    assert!(stage.uses("use_command", json!({"name":"tidy"})).await.failed);
     let task = json!({"agent": "Claude Code", "task": "/tidy"});
     succeeds(stage.uses("delegate", task).await);
     stage.step(Step::Text("/tidy".into())).await;
@@ -1651,4 +1656,256 @@ async fn script_of_the_person_asks_in_each_project_before_it_uses_a_secret_there
   shows(&mut screen).await;
   starts(&there).await;
   allows(&there, &mut elsewhere, Allows::No).await;
+}
+
+fn for_agent(uses: &str, body: &str) -> String {
+  script(uses, body)
+    .replace(
+      "api: 1,",
+      "api: 1, when: { agents: true }, description: 'Counts boats', input: 'a harbour',",
+    )
+    .replace("if (value !== undefined) show(value);", "return value;")
+}
+
+async fn use_command(stage: &Stage, name: &str) -> simpleharness_core::tools::ToolAnswer {
+  stage
+    .uses(
+      "call_tool",
+      json!({"name":"use_command","arguments":{"name":name,"text":"East Bay"}}),
+    )
+    .await
+}
+
+async fn begin_agent(office: &Office, room: &Room, play: Scene) {
+  office.cast.plays(CODEX, play);
+  room
+    .say(message("Go."), &with(CODEX), None, &CancellationToken::new())
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn script_an_agent_finds_returns_text_and_a_picture_through_the_tools() {
+  let office = Office::new(&[("app/a.txt", "four")]).await;
+  image::RgbImage::new(8, 8).save(office.path("app/boat.png")).unwrap();
+  write(&office, "private", &script("", "return 'no';"));
+  let body = "show(args.text); show(await project.read('a.txt')); show({image:'boat.png'}); return args.words.length;";
+  write(
+    &office,
+    "boats",
+    &for_agent("project: { read: ['a.txt','boat.png'] }", body),
+  );
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  let play = async |stage: Stage| {
+    assert!(!stage.offered().contains(&"use_command".to_string()));
+    let list = succeeds(stage.uses("find_tools", json!({"query":"boats"})).await);
+    assert!(
+      list.contains("/boats")
+        && list.contains("Counts boats")
+        && list.contains("a harbour")
+        && !list.contains("/private"),
+      "{list}"
+    );
+    assert!(use_command(&stage, "private").await.failed);
+    let answer = use_command(&stage, "boats").await;
+    assert_eq!(answer.images.len(), 1, "{}", answer.text);
+    assert_eq!(succeeds(answer), "East Bay\nfour\n2");
+  };
+  begin_agent(&office, &room, scene(play)).await;
+  let wants = allows(&room, &mut screen, Allows::Once).await.wants;
+  assert!(wants.contains(&Want::Agents));
+  screen.done().await;
+  let log = office.log(room.chat().id());
+  assert!(log.iter().any(|record| record.tool == "use_command"));
+  assert!(log.iter().any(|record| record.tool == "read_file"));
+}
+
+#[tokio::test]
+async fn script_agent_can_answer_a_command_but_cannot_send_fill_or_open_a_chat() {
+  let office = Office::new(&[]).await;
+  write(
+    &office,
+    "outer",
+    &script("chat:'send'", "return (await chat.send('Check')).text;"),
+  );
+  let body = "for (const f of [()=>chat.send('a'),()=>chat.fill('b'),()=>chats.open('c')]) {
+    try { await f(); } catch(e) { show(e.code); }
+  }
+  await project.read('private.txt');";
+  write(
+    &office,
+    "inner",
+    &for_agent("chat:'send', chats:'open', project:{read:['a.txt']}", body),
+  );
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  office.cast.plays(
+    CODEX,
+    scene(async |stage: Stage| {
+      let answer = use_command(&stage, "inner").await;
+      assert!(
+        answer.failed && answer.text.matches("not-in-manifest").count() == 4 && answer.text.contains("private.txt"),
+        "{}",
+        answer.text
+      );
+      stage.step(Step::Text("Checked.".into())).await;
+    }),
+  );
+  starts(&office, &room, "/outer").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  allows(&room, &mut screen, Allows::UntilItChanges).await;
+  assert!(matches!(fails(&mut screen).await.kind, FaultKind::NotNamed(_)));
+  assert_eq!(shows(&mut screen).await, ["Checked."]);
+}
+
+#[tokio::test]
+async fn script_helper_can_only_find_and_use_what_it_can_read() {
+  let office = Office::new(&[("app/a.txt", "four")]).await;
+  write(
+    &office,
+    "boats",
+    &for_agent("project:{read:['a.txt']}", "return await project.read('a.txt');"),
+  );
+  write(
+    &office,
+    "change",
+    &for_agent("project:{write:['a.txt']}", "await project.write('a.txt','no');"),
+  );
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let list = succeeds(stage.uses("find_tools", json!({"query":"use_command"})).await);
+      assert!(list.contains("/boats") && !list.contains("/change"), "{list}");
+      assert!(use_command(&stage, "change").await.failed);
+      assert_eq!(succeeds(use_command(&stage, "boats").await), "four");
+    }),
+  );
+  begin_agent(
+    &office,
+    &room,
+    scene(async |stage: Stage| {
+      succeeds(
+        stage
+          .uses(
+            "delegate",
+            json!({"agent":"Claude Code","task":"Count","read_only":true}),
+          )
+          .await,
+      );
+    }),
+  )
+  .await;
+  let asked = screen.until(|what| matches!(what, What::Asked { .. })).await;
+  let (number, What::Asked { who, .. }) = asked.last().unwrap() else {
+    panic!()
+  };
+  assert!(
+    who.helper.is_some() && who.script.as_ref().unwrap().name == "boats" && who.agent == "Claude Code",
+    "{who:?}"
+  );
+  room.answer(*number, Reply::ToRun(Allows::Once)).await.unwrap();
+  screen.done().await;
+  assert_eq!(fs::read_to_string(office.path("app/a.txt")).unwrap(), "four");
+}
+
+#[tokio::test]
+async fn script_agent_needs_the_secret_in_this_chat_even_after_the_manifest_was_allowed() {
+  let office = Office::new(&[]).await;
+  add_secret(&office, "GITHUB_TOKEN").await;
+  let body = format!("return ({}).output.trim();", prints("GITHUB_TOKEN"));
+  write(&office, "release", &for_agent(USES, &body));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  begin_agent(
+    &office,
+    &room,
+    scene(async |stage: Stage| {
+      for _ in 0..2 {
+        assert_eq!(succeeds(use_command(&stage, "release").await), "[hidden]");
+      }
+    }),
+  )
+  .await;
+  allows(&room, &mut screen, Allows::UntilItChanges).await;
+  let (question, approval) = screen.approval().await;
+  assert_eq!(approval.offers, [Offer::Secrets(vec!["GITHUB_TOKEN".into()])]);
+  room
+    .answer(question, Reply::Decision(Decision::Allow { offer: Some(0) }))
+    .await
+    .unwrap();
+  screen.done().await;
+  assert!(!format!("{:?}", office.log(room.chat().id())).contains(VALUE));
+}
+
+#[tokio::test]
+async fn script_agent_stop_ends_the_run_and_withdraws_the_question() {
+  let office = Office::new(&[]).await;
+  write(&office, "boats", &for_agent("", "while(true) {}"));
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  begin_agent(
+    &office,
+    &room,
+    scene(async |stage: Stage| {
+      use_command(&stage, "boats").await;
+    }),
+  )
+  .await;
+  asks_to_run(&mut screen).await;
+  room.stop().await;
+  assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn script_background_helper_uses_its_worktrees_version_and_only_changes_that_copy() {
+  use crate::support::repository::{git, commit};
+
+  let office = Office::new(&[]).await;
+  let project = office.path("app");
+  git(&project, &["init", "--quiet", "--initial-branch=main"]);
+  let copy = for_agent("project:{write:['a.txt']}", "await project.write('a.txt','changed'); return project.folder;");
+  commit(&project, &[(".simpleharness/commands/boats.js",&copy), ("a.txt","original")]);
+  write(&office,"boats",&script("", "return 'private';"));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let (tell, heard) = oneshot::channel();
+  office.cast.plays(CLAUDE,scene(async move |stage:Stage| {
+    let answer = use_command(&stage,"boats").await;
+    let _ = tell.send(succeeds(answer));
+    stage.step(Step::Text("Changed.".into())).await;
+  }));
+  begin_agent(&office,&room,scene(async |stage:Stage| {
+    let order = json!({"agent":"Claude Code","name":"winter","task":"Count","background":true,"worktree":true});
+    succeeds(stage.uses("delegate",order).await);
+    stage.step(Step::Text("Counting.".into())).await;
+  })).await;
+  allows(&room,&mut screen,Allows::Once).await;
+  let folder = in_time(heard).await.unwrap();
+  let folder = std::path::Path::new(&folder);
+  assert!(folder.ends_with("winter"),"{folder:?}");
+  assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(),"changed");
+  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(),"original");
+  room.stop_all().await;
+}
+
+#[tokio::test]
+async fn script_agent_in_workspace_read_still_asks_for_a_named_write() {
+  let office = Office::new(&[]).await;
+  write(&office,"change",&for_agent("project:{write:['a.txt']}","await project.write('a.txt','no');"));
+  let room = office.room(Mode::Read).await;
+  let mut screen = Screen::of(&room);
+  begin_agent(&office,&room,scene(async |stage:Stage| {
+    let answer = use_command(&stage,"change").await;
+    assert!(answer.failed && answer.text.starts_with("denied:"),"{}",answer.text);
+    stage.step(Step::Text("Left it alone.".into())).await;
+  })).await;
+  allows(&room,&mut screen,Allows::UntilItChanges).await;
+  let (number,approval) = screen.approval().await;
+  assert_eq!(approval.call.tool,"write_file");
+  room.answer(number, Reply::Decision(Decision::Deny { why: None })).await.unwrap();
+  screen.done().await;
+  assert!(!office.path("app/a.txt").exists());
 }

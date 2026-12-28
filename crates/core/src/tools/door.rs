@@ -339,7 +339,7 @@ impl Toolbox for Door {
   }
 
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
-    Box::pin(self.visit(agent, call, Arc::default()))
+    Box::pin(self.visit(agent, call, Arc::default(), None))
   }
 }
 
@@ -363,9 +363,15 @@ impl Door {
   }
 
   pub(crate) async fn call_for(&self, call: ToolCall, caller: Option<&Who>) -> (ToolAnswer, Aside) {
-    let name = self.inner.script.as_ref().map(|(script, _)| format!("/{}", script.name));
+    let name = self
+      .inner
+      .script
+      .as_ref()
+      .map(|(script, _)| format!("/{}", script.name));
     let aside = Arc::<Mutex<Aside>>::default();
-    let answer = self.visit_as(&name.unwrap_or_default(), call, aside.clone(), caller).await;
+    let answer = self
+      .visit(&name.unwrap_or_default(), call, aside.clone(), caller)
+      .await;
     let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
     (answer, aside)
   }
@@ -375,11 +381,8 @@ impl Door {
     agent: &str,
     call: ToolCall,
     aside: Arc<Mutex<Aside>>,
+    caller: Option<&Who>,
   ) -> impl Future<Output = ToolAnswer> + Send + 'static {
-    self.visit_as(agent, call, aside, None)
-  }
-
-  fn visit_as(&self, agent: &str, call: ToolCall, aside: Arc<Mutex<Aside>>, caller: Option<&Who>) -> impl Future<Output = ToolAnswer> + Send + 'static {
     let given_up = CancellationToken::new();
     let helper = self.inner.helper.as_ref();
     let visit = Arc::new(Visit {
@@ -387,8 +390,12 @@ impl Door {
       account: self.account.clone(),
       who: Who {
         agent: caller.map_or_else(|| agent.into(), |who| who.agent.clone()),
-        helper_of: caller.and_then(|who| who.helper_of.clone()).or_else(|| helper.map(|helper| helper.of.clone())),
-        helper: caller.and_then(|who| who.helper).or_else(|| helper.map(|helper| helper.number)),
+        helper_of: caller
+          .and_then(|who| who.helper_of.clone())
+          .or_else(|| helper.map(|helper| helper.of.clone())),
+        helper: caller
+          .and_then(|who| who.helper)
+          .or_else(|| helper.map(|helper| helper.number)),
         script: self.inner.script.as_ref().map(|(script, _)| script.clone()),
       },
       aside,

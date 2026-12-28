@@ -3677,3 +3677,45 @@ fn story_a_server_tool_allowed_for_the_chat_keeps_its_name_on_later_calls() {
   };
   assert_eq!(read(calls), ["Used `My Notes add.note` (1 s)"; 3]);
 }
+
+#[test]
+fn story_script_called_by_an_agent_opens_as_one_step_with_its_own_steps() {
+  use simpleharness_link::commands::Whose;
+  use simpleharness_link::scripts::{Called, ScriptEnded, ScriptNews};
+  let mut chat = begun();
+  chat.calls("c", "use_command", json!({"name":"image"}));
+  let run = chat.add(What::Runs {
+    called: Some(Called {
+      id: "c".into(),
+      helper: None,
+    }),
+    name: "image".into(),
+    whose: Whose::Person,
+    file: "image.js".into(),
+    text: "/image".into(),
+  });
+  for what in [
+    ScriptNews::Starts,
+    ScriptNews::Step(Step::ToolCall(ToolCall {
+      id: "r".into(),
+      tool: "read_file".into(),
+      arguments: json!({"path":"boat.png"}),
+    })),
+    ScriptNews::Step(Step::ToolResult {
+      id: "r".into(),
+      answer: ToolAnswer::ok("read"),
+    }),
+    ScriptNews::Ended(ScriptEnded::Done),
+  ] {
+    chat.add(What::OfScript { run, what });
+  }
+  chat.gives("c", "done");
+  let step = told_step(&chat, 1);
+  assert!(step_says(&step).contains("Used `/image`"), "{:?}", lines(&chat));
+  let Opens::Command { steps, .. } = step.opens else {
+    panic!()
+  };
+  assert_eq!(steps.len(), 1);
+  assert!(says(&steps[0]).contains("boat.png"));
+  assert!(!lines(&chat).contains(&"/image".to_owned()));
+}

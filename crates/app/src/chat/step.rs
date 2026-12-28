@@ -303,7 +303,9 @@ fn below(
       let lines = match &step.opens {
         Opens::Command { sent: of, pictures, .. } => {
           let images = (!pictures.is_empty()).then(|| small(chat, id, pictures, Whose::Tool));
-          lines.child(sent(&format!("{id}-sent"), of.clone())).with_children(images)
+          lines
+            .child(sent(&format!("{id}-sent"), of.clone()))
+            .with_children(images)
         }
         _ => lines,
       };

@@ -216,7 +216,13 @@ fn says(call: &Call, is_done: bool) -> Says {
     }
     "present_plan" => PRESENT_PLAN.with([]),
     "update_plan" => UPDATE_PLAN.with([]),
-    "use_command" => USE.with([("tool", code(&format!("/{}", given("name").unwrap_or_default().trim_start_matches('/'))))]),
+    "use_command" => USE.with([(
+      "tool",
+      code(&format!(
+        "/{}",
+        given("name").unwrap_or_default().trim_start_matches('/')
+      )),
+    )]),
     "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
     "delegate" => handed(call),
     "find_tools" => SEARCH_TOOLS.with([("query", code_or_nothing(given("query")))]),

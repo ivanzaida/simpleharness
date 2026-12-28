@@ -37,7 +37,6 @@ use super::{Room, begun, fault};
 use crate::conversation::{Chat, NotAnswered, Sent, TurnReply};
 use crate::helpers::rights::Rights;
 use crate::hidden::Hidden;
-use crate::tools::{Desk, tool::Answer as Output, picture};
 use crate::process;
 use crate::scripts::app::{self, Answer, AppError, Asked, Code, Running};
 use crate::scripts::count::count;
@@ -53,6 +52,7 @@ use crate::tools::list_files::ListFiles;
 use crate::tools::search::Search;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::write_file::WriteFile;
+use crate::tools::{Desk, picture, tool::Answer as Output};
 use crate::tools::{Door, EditFile, ReadFile, WhyNot};
 
 const MOST_AT_ONCE: usize = 8;
@@ -277,12 +277,18 @@ impl Begins {
       Ok(()) => ScriptEnded::Done,
       Err(broke) => {
         let code = match broke.code.as_deref() {
-          Some(code @ ("denied" | "stopped" | "not-in-manifest" | "not-found" | "limit" | "offline")) => code.to_owned(),
+          Some(code @ ("denied" | "stopped" | "not-in-manifest" | "not-found" | "limit" | "offline")) => {
+            code.to_owned()
+          }
           _ => "failed".into(),
         };
         let fault = host.fault(broke);
         output.failed = true;
-        output.text = format!("{code}: {}", fault.words);
+        let reason = format!("{code}: {}", fault.words);
+        if !output.text.is_empty() {
+          output.text.insert(0, '\n');
+        }
+        output.text.insert_str(0, &reason);
         ScriptEnded::Failed(fault)
       }
     }
@@ -296,7 +302,10 @@ impl Begins {
 
   fn who(&self) -> Who {
     match &self.caller {
-      Some((caller, _)) => Who { script: Some(self.script.clone()), ..caller.clone() },
+      Some((caller, _)) => Who {
+        script: Some(self.script.clone()),
+        ..caller.clone()
+      },
       None => who(&self.script),
     }
   }
@@ -530,11 +539,12 @@ impl Host {
     let values = &asked.values;
     let answer = match &*asked.what {
       "chat.send" | "chat.fill" | "chats.open" if self.begins.caller.is_some() => Err(AppError::new(
-        Code::NotInManifest, "A command called by an agent cannot send or prepare another message (depth limit: two commands)."
+        Code::NotInManifest,
+        "A command called by an agent cannot send or prepare another message (depth limit: two commands).",
       )),
-      "store.set" | "store.delete" | "you.notify" if self.only_reads() => Err(AppError::new(
-        Code::Denied, "This caller may only read."
-      )),
+      "store.set" | "store.delete" | "you.notify" if self.only_reads() => {
+        Err(AppError::new(Code::Denied, "This caller may only read."))
+      }
       "picture" if self.begins.caller.is_some() => self.uses_tool("picture", values).await,
       "show" => self.show(values),
       "you.tell" => match self.has_window() {
@@ -566,7 +576,11 @@ impl Host {
   }
 
   fn only_reads(&self) -> bool {
-    self.begins.caller.as_ref().is_some_and(|(_, rights)| rights.read_only || self.begins.desk.approval().wants_plan())
+    self
+      .begins
+      .caller
+      .as_ref()
+      .is_some_and(|(_, rights)| rights.read_only || self.begins.desk.approval().wants_plan())
   }
 
   fn not_named(&self, what: NotNamed) -> AppError {
@@ -599,7 +613,7 @@ impl Host {
   }
 
   fn show(&self, values: &[Json]) -> Answer {
-    let text: String = at(values, 0)?;
+    let text = self.covered(&at::<String>(values, 0)?);
     {
       let mut shown = self.shown();
       (shown.lines, shown.bytes) = (shown.lines + 1, shown.bytes + text.len());
@@ -610,15 +624,14 @@ impl Host {
         )));
       }
     }
-    let text = written_out(&self.covered(&text)).into_owned();
     if self.begins.caller.is_some() {
       let mut shown = self.shown();
-      if !shown.output.text.is_empty() {
+      if shown.lines > 1 {
         shown.output.text.push('\n');
       }
       shown.output.text.push_str(&text);
     } else {
-      self.of_run(ScriptNews::Shows(text));
+      self.of_run(ScriptNews::Shows(written_out(&text).into_owned()));
     }
     Ok(Json::Null)
   }
@@ -915,7 +928,8 @@ impl Host {
     let hidden = self.begins.desk.hidden();
     let (tool, arguments) = tool(does, values, hidden)?;
     if let Some((_, rights)) = &self.begins.caller
-      && (!rights.allow(&[tool.into()]) || self.only_reads() && !RUN_DURING_A_PLAN.contains(&tool)) {
+      && (!rights.allow(&[tool.into()]) || self.only_reads() && !RUN_DURING_A_PLAN.contains(&tool))
+    {
       return Err(AppError::new(Code::Denied, "The caller may not use this tool."));
     }
     self.has_its_secrets(&arguments).await?;

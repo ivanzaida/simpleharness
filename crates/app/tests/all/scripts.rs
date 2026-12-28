@@ -35,7 +35,7 @@ fn script() -> Script {
   }
 }
 fn ask(screen: &mut Screen, question: Question) -> u64 {
-  let mut by = who("/tidy");
+  let mut by = who(if matches!(&question, Question::OfScript(_)) { "Codex" } else { "/tidy" });
   by.script = Some(script());
   let changed = matches!(&question, Question::ToRun(run) if run.since.is_some());
   let n = screen.stage.chat(CSV, |chat| chat.asks(by, question));
@@ -229,7 +229,7 @@ fn script_approval_during_compaction_allows_queueing_and_keeps_ctrl_enter() {
 
 fn check_queueing_with_script_approval(mut chat: crate::support::conversation::Conversation) {
   let run = chat.add(What::Runs {
-      called: None,
+    called: None,
     name: "tidy".into(),
     whose: Whose::Project,
     file: "tidy.js".into(),
@@ -369,6 +369,7 @@ fn script_questions_have_a_source_and_return_the_right_kind_of_answer() {
     }),
   );
   assert!(screen.text("question").contains("/tidy"));
+  assert!(screen.text("question").contains("via Codex"));
   assert!(!screen.is_there("question-words"));
   screen.click("question-choice-1");
   screen.key("Ctrl+Enter");
@@ -806,7 +807,10 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
     let number = ask(&mut screen, Question::ToRun(run));
     let warning = screen.text("approval-warning");
     assert!(
-      warning.contains("Agents can call this command.") && warning.contains("New, run") && warning.contains("Autopilot") && warning.contains("trusted folders"),
+      warning.contains("Agents can call this command.")
+        && warning.contains("New, run")
+        && warning.contains("Autopilot")
+        && warning.contains("trusted folders"),
       "{warning}"
     );
     let before = screen.bounds("approval-warning");

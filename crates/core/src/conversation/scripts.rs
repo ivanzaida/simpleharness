@@ -67,7 +67,14 @@ impl Chat {
     self.starts_script(name, whose, file, text, None)
   }
 
-  pub(crate) fn starts_script(&self, name: String, whose: Whose, file: String, text: String, called: Option<simpleharness_link::scripts::Called>) -> Result<Script, ChatError> {
+  pub(crate) fn starts_script(
+    &self,
+    name: String,
+    whose: Whose,
+    file: String,
+    text: String,
+    called: Option<simpleharness_link::scripts::Called>,
+  ) -> Result<Script, ChatError> {
     let run = self.shared.change(|state| {
       state.can_be_saved()?;
       if state.goes_back {

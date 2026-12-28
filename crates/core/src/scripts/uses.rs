@@ -911,7 +911,10 @@ mod tests {
     assert!(more.wants_more_than(&before) && !before.wants_more_than(&more));
     assert!(before.wants()[0].can_do_harm(Default::default()));
     assert!(before.may_use("TOKEN") && !before.may_use("OTHER"));
-    let agents = Uses { agents: true, ..Uses::default() };
+    let agents = Uses {
+      agents: true,
+      ..Uses::default()
+    };
     assert!(agents.wants_more_than(&Uses::default()));
     assert_eq!(agents.wants(), [Want::Agents]);
     assert!(!agents.wants_more_than(&agents));

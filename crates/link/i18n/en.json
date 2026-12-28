@@ -364,6 +364,7 @@
     "stopped": "{{agent}} stopped",
     "not_summed_up": "{{agent}} could not sum up the chat",
     "command_of_project": "/{{name}} from {{project}}",
+    "called_by": "{{command}} via {{agent}}",
     "command_of_person": "Your own /{{name}}",
     "command_needs_secret": "It needs the secret {{name}}, which is not there.",
     "command_first_run": "It wants to run for the first time.",

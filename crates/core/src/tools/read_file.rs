@@ -87,7 +87,10 @@ impl Tool for ReadFile {
             return Err("The file is not a readable picture.".into());
           };
           let seen = picture::see(&bytes, stop).map_err(|problem| problem.to_string())?;
-          Ok(Answer { images: vec![seen.image], ..Answer::from(seen.said) })
+          Ok(Answer {
+            images: vec![seen.image],
+            ..Answer::from(seen.said)
+          })
         }),
         Some(_) => Act::look(move |_| read_whole(&place)),
         None => Act::look(move |stop| read(place, &asked, stop)),

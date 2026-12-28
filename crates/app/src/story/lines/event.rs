@@ -53,7 +53,11 @@ pub enum News {
   Holds(u64),
   Fits(u64),
   Quiet,
-  Runs(simpleharness_link::scripts::Script, String, Option<simpleharness_link::scripts::Called>),
+  Runs(
+    simpleharness_link::scripts::Script,
+    String,
+    Option<simpleharness_link::scripts::Called>,
+  ),
   OfScript(u64, Box<simpleharness_link::scripts::ScriptNews>),
   SentBy(simpleharness_link::scripts::Script, String),
   Silent(Unanswered),
@@ -163,7 +167,13 @@ impl From<Entry> for Event {
       What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
       What::Compacted(became) => (None, News::Compacted(became)),
       What::SentBy { script, text } => (None, News::SentBy(script, text)),
-      What::Runs { name, whose, text, called, .. } => (
+      What::Runs {
+        name,
+        whose,
+        text,
+        called,
+        ..
+      } => (
         None,
         News::Runs(
           simpleharness_link::scripts::Script {

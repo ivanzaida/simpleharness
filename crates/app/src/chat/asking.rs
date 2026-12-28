@@ -102,7 +102,11 @@ pub fn asked_by(words: &Words, chat: &OpenChat, who: &Who) -> Option<String> {
     if who.agent.starts_with('/') {
       return Some(name.to_string());
     }
-    return Some(words.t_args("scripts.called_by", [("command", &*name), ("agent", &who.agent)]).to_string());
+    return Some(
+      words
+        .t_args("scripts.called_by", [("command", &*name), ("agent", &who.agent)])
+        .to_string(),
+    );
   }
   let name = name_of(chat, who).map(|name| words.helper(&in_one_line(&name), &who.agent));
   let asked_by = name.or_else(|| words.asked_by(who))?;

@@ -19,8 +19,8 @@ use tokio::sync::{Mutex, watch};
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
 
-use super::scripts::tool::Catalog;
 use super::refusal::{fault, of_settings, refused};
+use super::scripts::tool::Catalog;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
@@ -225,7 +225,12 @@ impl Kit {
   }
 
   pub fn shelves(&self, not_for_helpers: Arc<dyn Shelf>) -> Vec<Arc<dyn Shelf>> {
-    with_finding(vec![self.tools.clone(), self.scripts.clone(), not_for_helpers, self.parts.servers.clone()])
+    with_finding(vec![
+      self.tools.clone(),
+      self.scripts.clone(),
+      not_for_helpers,
+      self.parts.servers.clone(),
+    ])
   }
 
   fn shelves_of_helper(&self, tools: Arc<dyn Shelf>, scripts: Arc<Catalog>, rights: &Rights) -> Vec<Arc<dyn Shelf>> {
@@ -399,7 +404,11 @@ impl Staff for Kit {
 
   fn role(&self, name: &str) -> Result<RoleFile, String> {
     let roles = self.roles.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let shelves = with_finding(vec![self.tools.clone(), self.scripts.clone(), self.parts.servers.clone()]);
+    let shelves = with_finding(vec![
+      self.tools.clone(),
+      self.scripts.clone(),
+      self.parts.servers.clone(),
+    ]);
     let known = shelves.iter().flat_map(|shelf| shelf.tools());
     let known = known.flat_map(|tool| tool.names_in_roles());
     roles.read(name, &known.collect::<Vec<_>>())
@@ -455,7 +464,9 @@ impl Staff for Kit {
       let scripts = blocking(move || {
         scripts.offer(commands, desk, &for_helper);
         Ok(scripts)
-      }).await.map_err(told)?;
+      })
+      .await
+      .map_err(told)?;
       let shelves = self.shelves_of_helper(tools, scripts, &rights);
       let offered = shelves.iter().flat_map(|shelf| shelf.tools());
       let offered = offered.filter(|tool| !tool.on_demand());
