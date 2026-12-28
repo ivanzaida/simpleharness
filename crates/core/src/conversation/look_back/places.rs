@@ -2,21 +2,23 @@ use std::collections::HashMap;
 
 use rusqlite::Connection;
 use simpleharness_link::chat::{Begun, ChatId, Entry, Question, What};
+use simpleharness_link::turn::take_back;
 
-use super::Words;
+use super::{Words, in_json};
 use crate::conversation::database::raw;
 use crate::conversation::history::answered;
 use crate::conversation::kind::name_and_rest;
 use crate::helpers::models::agent_name;
 use crate::tools::chat_history::NAME;
 
-/// What somebody has said without doing anything between, or a call with its answer. They are counted from 1, and as entries
-/// only come behind the others, each keeps its number.
+/// As entries only come behind the others, each keeps its number.
 pub(super) struct Place {
   pub kind: Kind,
   pub helper: Option<u32>,
   pub agent: String,
   pub rows: Vec<u64>,
+  /// By the row that took it back, how many bytes of it were of this text: the rest was of those before.
+  pub taken_back: HashMap<u64, u64>,
   /// By a cheap look, so what is told of it need not have the words.
   pub may_have_all: bool,
 }
@@ -31,7 +33,9 @@ pub(super) enum Kind {
 #[derive(Default)]
 struct Speaker {
   agent: String,
-  text: Option<(usize, String)>,
+  /// Since its last call, as they stand in the JSON. What is taken back can be of several, for others can speak between them.
+  texts: Vec<(usize, String)>,
+  is_writing: bool,
   /// By the id as it stands in the JSON. A later turn can have the same one again.
   calls: HashMap<String, Call>,
 }
@@ -87,7 +91,7 @@ impl Places<'_> {
         self.add_whole(number, None, rest)
       }
       "begun" => {
-        self.has_said_all(None);
+        self.goes_on(None);
         self.speaker(None).agent = agent(rest);
       }
       "ended" => self.add_end(number, None, rest),
@@ -163,15 +167,9 @@ impl Places<'_> {
     let (name, rest) = name_and_rest(step);
     match name {
       "text" => self.add_text(number, speaker, rest),
-      "taken_back" => {
-        if let Some((place, _)) = self.speaker(speaker).text {
-          self.all[place].rows.push(number);
-          // What the words were found in can be gone, and what is left can have come together to other words.
-          self.all[place].may_have_all = true;
-        }
-      }
+      "taken_back" => self.take_back(number, speaker, rest),
       "tool_call" => {
-        self.has_said_all(speaker);
+        self.goes_on(speaker);
         let Some((id, call)) = parted(rest, r#"{"id":"#, r#","tool":"#) else {
           return;
         };
@@ -217,25 +215,50 @@ impl Places<'_> {
   fn add_text(&mut self, number: u64, speaker: Option<u32>, text: &str) {
     let text = text.strip_prefix('"').unwrap_or(text);
     let text = &text[..text.rfind('"').unwrap_or(text.len())];
-    let is_searched = self.words.are_there();
-    if let Some((place, said)) = &mut self.speaker(speaker).text {
-      if is_searched {
-        said.push_str(text);
-      }
+    let writer = self.speaker(speaker);
+    if writer.is_writing
+      && let Some((place, said)) = writer.texts.last_mut()
+    {
+      said.push_str(text);
       let place = *place;
       self.all[place].rows.push(number);
       return;
     }
     let place = self.put(Kind::Text, number, speaker, false);
-    let said = if is_searched { text.into() } else { String::new() };
-    self.speaker(speaker).text = Some((place, said));
+    let writer = self.speaker(speaker);
+    writer.texts.push((place, text.into()));
+    writer.is_writing = true;
+  }
+
+  fn take_back(&mut self, number: u64, speaker: Option<u32>, bytes: &str) {
+    let Some(Ok(mut bytes)) = serde_json::Deserializer::from_str(bytes).into_iter::<u64>().next() else {
+      return;
+    };
+    let words = self.words;
+    let texts = &mut self.speakers.entry(speaker).or_default().texts;
+    for (place, said) in texts.iter_mut().rev() {
+      if bytes == 0 {
+        break;
+      }
+      let Ok(mut text) = serde_json::from_str::<String>(&format!("\"{said}\"")) else {
+        return;
+      };
+      let before = bytes;
+      take_back(&mut text, &mut bytes);
+      *said = in_json(&text);
+      let place = &mut self.all[*place];
+      place.rows.push(number);
+      place.taken_back.insert(number, before - bytes);
+      place.may_have_all = words.are_all(words.found_in(said));
+    }
   }
 
   fn add_end(&mut self, number: u64, speaker: Option<u32>, ended: &str) {
     match ended.starts_with(r#""done""#) {
-      true => self.has_said_all(speaker),
+      true => {}
       false => self.add_whole(number, speaker, ended),
     }
+    self.goes_on(speaker);
   }
 
   fn add_whole(&mut self, number: u64, speaker: Option<u32>, what: &str) {
@@ -255,6 +278,7 @@ impl Places<'_> {
       helper,
       agent,
       rows: vec![number],
+      taken_back: HashMap::new(),
       may_have_all,
     });
     self.all.len() - 1
@@ -265,9 +289,18 @@ impl Places<'_> {
   }
 
   fn has_said_all(&mut self, speaker: Option<u32>) {
-    if let Some((place, said)) = self.speaker(speaker).text.take() {
-      self.all[place].may_have_all |= self.words.are_all(self.words.found_in(&said));
+    let words = self.words;
+    let speaker = self.speakers.entry(speaker).or_default();
+    if std::mem::take(&mut speaker.is_writing)
+      && let Some((place, said)) = speaker.texts.last()
+    {
+      self.all[*place].may_have_all = words.are_all(words.found_in(said));
     }
+  }
+
+  fn goes_on(&mut self, speaker: Option<u32>) {
+    self.has_said_all(speaker);
+    self.speaker(speaker).texts.clear();
   }
 }
 

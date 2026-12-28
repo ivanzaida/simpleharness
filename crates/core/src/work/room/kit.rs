@@ -111,7 +111,6 @@ pub struct Kit {
   questions: Questions,
   pub browser: Arc<UseBrowser>,
   pub(super) chat_history: Arc<ChatHistory>,
-  /// Of its own conversation the chat knows only what the helper does, and not when it is summed up.
   history_of_helpers: Arc<ChatHistory>,
   skill: Arc<Skill>,
   pub(super) scripts: Arc<Catalog>,

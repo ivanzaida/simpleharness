@@ -26,6 +26,8 @@ agent, your answers to its questions, the work of helpers and a summary count to
 What an agent only thought is not among them, and neither is what a [command](../scripts.md) has shown or asked you, for that was for you.
 
 **Searching** gives the newest first, 20 at a time: the number, who has said it, when, and the words around. It counts up to 100 places.
+A call is found by the name of its tool too, so `run_command cargo` finds the commands with `cargo`. The same goes for the name of a helper and
+the task it was given, and for that of a command and the message it has sent.
 
 ```
 3 places in this chat with all of these words, the newest first. The words below stand in this chat already. [...]

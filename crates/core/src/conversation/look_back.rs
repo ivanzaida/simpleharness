@@ -20,7 +20,6 @@ pub(crate) type Cover = Arc<dyn Fn(String) -> String + Send + Sync>;
 #[derive(Clone)]
 pub(crate) struct LookBack(Weak<Shared>);
 
-/// All of them have to be in what is found.
 #[derive(Clone, Default)]
 pub(crate) struct Words(Vec<Word>);
 
@@ -32,16 +31,13 @@ struct Word {
 
 pub(crate) struct Search {
   pub words: Words,
-  /// Only what was said before the one with this number.
   pub before: Option<usize>,
   pub most_told: usize,
   pub most_counted: usize,
 }
 
 pub(crate) struct Found {
-  /// The newest first.
   pub said: Vec<Said>,
-  /// No more than were to be counted.
   pub count: usize,
 }
 
@@ -56,8 +52,7 @@ impl Words {
   pub fn of(text: &str) -> Self {
     let words = text.split_whitespace().map(|word| {
       let plain = word.to_lowercase();
-      let in_json = serde_json::Value::from(plain.as_str()).to_string();
-      let in_json = in_json[1..in_json.len() - 1].to_owned();
+      let in_json = in_json(&plain);
       Word { plain, in_json }
     });
     Self(words.collect())
@@ -75,7 +70,6 @@ impl Words {
     !self.0.is_empty()
   }
 
-  /// One bit for each.
   fn found_in(&self, json: &str) -> u32 {
     if self.0.is_empty() {
       return 0;
@@ -95,6 +89,11 @@ impl Words {
     let is_in = |word: &Word| text.contains(&word.plain) || text.contains(&word.in_json);
     self.are_there() && self.0.iter().all(is_in)
   }
+}
+
+fn in_json(text: &str) -> String {
+  let quoted = serde_json::Value::from(text).to_string();
+  quoted[1..quoted.len() - 1].to_owned()
 }
 
 impl LookBack {
@@ -190,10 +189,15 @@ impl LookBack {
 
   /// The whole chat, or by its agent the older part of its own conversation.
   pub async fn was_summed_up(&self) -> Result<bool, ChatError> {
-    let find = r#"SELECT EXISTS (SELECT 1 FROM chat_entries WHERE chat = ? AND (
-      instr(substr(entry, 1, 160), '"what":{"compacted":{"done":') OR instr(substr(entry, 1, 160), '"what":{"step":{"sums_up":"done"')
-    ))"#;
-    let was_summed_up = move |look: &Connection, chat| look.query_row(find, params![sql(chat)], |row| row.get(0));
+    const OF_CHAT: &str = r#""what":{"compacted":{"done":"#;
+    const OF_AGENT: &str = r#""what":{"step":{"sums_up":"done""#;
+    // Only the first `what` is that of the entry. In it there can be one of a helper.
+    let find = r#"SELECT EXISTS (
+      SELECT 1 FROM (SELECT substr(entry, instr(entry, '"what":'), 40) AS what FROM chat_entries WHERE chat = ?1)
+      WHERE substr(what, 1, length(?2)) = ?2 OR substr(what, 1, length(?3)) = ?3
+    )"#;
+    let was_summed_up =
+      move |look: &Connection, chat| look.query_row(find, params![sql(chat), OF_CHAT, OF_AGENT], |row| row.get(0));
     self.read(was_summed_up).await
   }
 }

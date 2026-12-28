@@ -236,6 +236,86 @@ async fn chat_history_finds_words_and_reads_messages_word_for_word() {
 }
 
 #[tokio::test]
+async fn chat_history_finds_a_call_by_the_name_of_its_tool() {
+  let office = Office::new(&[]).await;
+  let all = [
+    What::Said("Test it.".into()),
+    begun("Codex"),
+    helper_begins(1, "Look around."),
+    What::Step(call("a", "run_command", json!({"command": "cargo test"}))),
+    What::Step(result("a", "All passed.")),
+    What::Step(call("b", "run_command", json!({"command": "git status"}))),
+    What::Step(result("b", "Nothing.")),
+  ];
+  let room = room_with(&office, Mode::Write, all).await;
+  let calls = [
+    json!({"search": "run_command"}),
+    json!({"search": "RUN_command cargo"}),
+    json!({"search": "run_command quagga"}),
+    json!({"search": "part 1"}),
+  ];
+  let answers = asks(&office, &room, calls).await;
+  let found = |nth: usize| headings(&answers[nth].text);
+  let begins = |heading: &str, with: &str| assert!(heading.starts_with(with), "{heading}");
+  let [second, first] = &found(0)[..] else {
+    panic!("{answers:?}")
+  };
+  begins(second, "4, Codex called `run_command`, ");
+  begins(first, "3, Codex called `run_command`, ");
+  assert!(answers[0].text.contains("\ncommand: git status\n"), "{answers:?}");
+  let [only] = &found(1)[..] else { panic!("{answers:?}") };
+  begins(only, "3, Codex called `run_command`, ");
+  assert!(answers[2].text.starts_with("0 places "), "{answers:?}");
+  let [task] = &found(3)[..] else { panic!("{answers:?}") };
+  begins(task, "2, the task that helper 1, `part 1`, was given, ");
+}
+
+#[tokio::test]
+async fn chat_history_does_not_know_what_was_taken_back_across_an_answer() {
+  let office = Office::new(&[]).await;
+  let no = |why: &str| What::Answered {
+    question: 1,
+    reply: Reply::Decision(Decision::Deny { why: Some(why.into()) }),
+  };
+  let withdrawn = "The \"striped\" quagga.";
+  let more = "And \u{e4} zebra.";
+  let all = [
+    begun("Codex"),
+    text("Before the call."),
+    What::Step(call("a", "read_file", json!({"path": "a.txt"}))),
+    What::Step(result("a", "Read.")),
+    text("It stays. "),
+    text(withdrawn),
+    no("Not here."),
+    What::Step(Step::TakenBack(withdrawn.len() as u64)),
+    text("Said anew."),
+    text(withdrawn),
+    no("Nor there."),
+    text(more),
+    What::Step(Step::TakenBack((withdrawn.len() + more.len()) as u64)),
+    text("The end."),
+  ];
+  let room = room_with(&office, Mode::Write, all).await;
+  let calls = [
+    json!({"search": "quagga"}),
+    json!({"search": "striped"}),
+    json!({"search": "zebra"}),
+    json!({"search": "stays"}),
+    json!({"search": "anew"}),
+    json!({"from": 1, "to": 7}),
+  ];
+  let answers = asks(&office, &room, calls).await;
+  for (answer, count) in answers.iter().zip([0, 0, 0, 1, 1]) {
+    assert!(answer.text.starts_with(&format!("{count} place")), "{answer:?}");
+  }
+  let read = &answers[5].text;
+  for part in ["Before the call.", "It stays. ", "Said anew.", "The end."] {
+    assert!(read.contains(&format!("\n{part}")), "{part}\n\n{read}");
+  }
+  assert!(!read.contains("quagga") && !read.contains("zebra"), "{read}");
+}
+
+#[tokio::test]
 async fn chat_history_gives_a_part_at_a_time_and_says_how_to_go_on() {
   let office = Office::new(&[]).await;
   let long = (0..12_000)
@@ -532,7 +612,12 @@ async fn chat_history_finds_what_the_user_has_answered() {
     answered(1, Reply::Decision(no)),
     answered(1, Reply::Dropped),
   ];
-  let room = room_with(&office, Mode::Write, all).await;
+  const HOUR: u64 = 3_600_000;
+  let entries = (0..).zip(all).map(|(hours, what)| Entry {
+    at: 1_700_000_000_000 + hours * HOUR,
+    ..entry(what)
+  });
+  let room = room_after(&office, Mode::Write, entries).await;
   let calls = [
     json!({"search": "striped quagga"}),
     json!({"search": "twice"}),
@@ -549,6 +634,15 @@ async fn chat_history_finds_what_the_user_has_answered() {
     );
   }
   assert!(answers[3].text.contains("\nLook it up."), "{:?}", answers[3]);
+  let time = |answer: &ToolAnswer| {
+    let heading = headings(&answer.text).remove(0);
+    let (_, time) = heading.rsplit_once(", ").unwrap();
+    let (hour, minute) = time.split(' ').next().unwrap().split_once(':').unwrap();
+    hour.parse::<u64>().unwrap() * 60 + minute.parse::<u64>().unwrap()
+  };
+  let times: Vec<_> = answers[..3].iter().map(time).collect();
+  let later = |hours: u64| (times[0] + hours * 60) % (24 * 60);
+  assert_eq!(times[1..], [later(2), later(3)], "each has the time of the answer");
 }
 
 #[tokio::test]
@@ -663,6 +757,7 @@ async fn chat_history_is_found_at_first_and_offered_once_the_chat_was_summed_up(
     let no_summary = [
       What::Said(r#"{"what":{"compacted":{"done":"#.into()),
       What::Step(Step::SumsUp(SumsUp::CameToNothing)),
+      helped(1, HelperNews::Step(Step::SumsUp(SumsUp::Done))),
     ];
     let (first, second) = (no_summary.clone(), no_summary.into_iter().chain([summed_up]));
     let room = room_with(&office, Mode::Read, first).await;
@@ -736,6 +831,8 @@ async fn chat_history_searches_twenty_thousand_entries_within_half_a_second() {
       ("about 19960?", "1 place "),
       ("TRIM row", "100 places or more "),
       ("quagga", "0 places "),
+      ("read_file", "100 places or more "),
+      ("read_file 19960?", "0 places "),
     ] {
       let mut best = Duration::MAX;
       // Other tests run beside this one, and take their time from it.

@@ -16,17 +16,16 @@ const APP: &str = "the app, and not the user";
 const NOT_REPEATED: &str = "(What it answered is not repeated here, because it was from this chat itself.)";
 
 pub(crate) struct Said {
-  /// Counted from 1.
   pub number: usize,
   pub who: String,
-  /// In milliseconds since 1970.
+  /// The tool, command or helper that `who` names, for a search finds it by that too.
+  pub named: Option<String>,
   pub at: u64,
   pub parts: Vec<Part>,
   pub pictures: Vec<Picture>,
 }
 
 pub(crate) struct Part {
-  /// Whose words these are, if not those of `who`.
   pub from: Option<String>,
   pub text: String,
 }
@@ -34,14 +33,21 @@ pub(crate) struct Part {
 impl Said {
   pub fn cover(&mut self, cover: &Cover) {
     self.who = cover(std::mem::take(&mut self.who));
+    self.named = self.named.take().map(|named| cover(named));
     for part in &mut self.parts {
       part.text = cover(std::mem::take(&mut part.text));
     }
   }
 
   pub fn words(&self) -> String {
-    let parts: Vec<_> = self.parts.iter().map(|part| part.text.as_str()).collect();
-    parts.join("\n")
+    let parts = self.parts.iter().map(|part| part.text.as_str());
+    self
+      .named
+      .as_deref()
+      .into_iter()
+      .chain(parts)
+      .collect::<Vec<_>>()
+      .join("\n")
   }
 }
 
@@ -59,12 +65,13 @@ pub(super) fn said(
   let mut said = Said {
     number,
     who: name(place, to_helper),
+    named: None,
     at: entries.first().map_or(0, |entry| entry.at),
     parts: Vec::new(),
     pictures: entries.iter().flat_map(|entry| entry.pictures.clone()).collect(),
   };
   match place.kind {
-    Kind::Text => said.parts.push(own(text(entries))),
+    Kind::Text => said.parts.push(own(text(entries, place))),
     Kind::Call => call(&mut said, entries),
     Kind::Whole => whole(&mut said, entries, place, to_helper),
   }
@@ -93,13 +100,13 @@ fn step(what: What) -> Option<Step> {
   }
 }
 
-fn text(entries: Vec<Entry>) -> String {
+fn text(entries: Vec<Entry>, place: &Place) -> String {
   let mut text = String::new();
-  for step in entries.into_iter().filter_map(|entry| step(entry.what)) {
-    match step {
-      Step::Text(more) => text.push_str(&more),
-      Step::TakenBack(mut bytes) => take_back(&mut text, &mut bytes),
-      _ => {}
+  for entry in entries {
+    if let Some(bytes) = place.taken_back.get(&entry.number) {
+      take_back(&mut text, &mut { *bytes });
+    } else if let Some(Step::Text(more)) = step(entry.what) {
+      text.push_str(&more);
     }
   }
   text
@@ -113,6 +120,7 @@ fn call(said: &mut Said, entries: Vec<Entry>) {
       Step::ToolCall(call) => {
         said.who = format!("{} called `{}`", said.who, call.tool);
         said.parts.push(own(arguments(&call)));
+        said.named = Some(call.tool.clone());
         tool = call.tool;
       }
       Step::ToolResult { answer, .. } => {
@@ -170,7 +178,7 @@ fn arguments(call: &ToolCall) -> String {
 fn whole(said: &mut Said, entries: Vec<Entry>, place: &Place, to_helper: bool) {
   let mut question = None;
   for entry in entries {
-    let planned_by = entry.planned_by;
+    let (at, planned_by) = (entry.at, entry.planned_by);
     let (who, text) = match entry.what {
       What::Said(text) | What::SaidMeanwhile(text) => match planned_by {
         Some(by) => (
@@ -179,7 +187,11 @@ fn whole(said: &mut Said, entries: Vec<Entry>, place: &Place, to_helper: bool) {
         ),
         None => ("the user".into(), text),
       },
-      What::SentBy { script, text } => (format!("the command `/{}`, and not the user", script.name), text),
+      What::SentBy { script, text } => {
+        let who = format!("the command `/{}`, and not the user", script.name);
+        said.named = Some(script.name);
+        (who, text)
+      }
       What::Woken(all) | What::WokenMeanwhile(all) => (APP.into(), app_said(all, false)),
       What::Checked(checked) => (APP.into(), goal::told(&checked)),
       What::Asked { question: asked, .. } => {
@@ -201,6 +213,7 @@ fn whole(said: &mut Said, entries: Vec<Entry>, place: &Place, to_helper: bool) {
             true => "your task, from the agent that has given it".into(),
             false => format!("the task that helper {helper}, `{name}`, was given"),
           };
+          said.named = (!to_helper).then_some(name);
           (who, task)
         }
         HelperNews::Woken(all) => (APP.into(), app_said(all.into_iter().map(Became::from).collect(), true)),
@@ -217,7 +230,7 @@ fn whole(said: &mut Said, entries: Vec<Entry>, place: &Place, to_helper: bool) {
       },
       _ => continue,
     };
-    said.who = who;
+    (said.who, said.at) = (who, at);
     said.parts.push(own(text));
   }
 }
