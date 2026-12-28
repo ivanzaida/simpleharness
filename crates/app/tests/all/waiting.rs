@@ -8,7 +8,7 @@ use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::chat::message_box::changing;
 use simpleharness::known::{OpenChat, Said};
-use simpleharness_link::chat::{Begun, Entry, Goes, Message, Question, What};
+use simpleharness_link::chat::{Begun, Entry, Message, Question, What};
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
@@ -1575,110 +1575,60 @@ fn waiting_ctrl_enter_belongs_to_the_card_even_with_a_draft() {
   }
 }
 
-fn sent_now(stage: &Stage) -> Vec<u64> {
-  stage.asked(|ask| match ask {
-    Ask::SendNow { waiting, .. } => Some(*waiting),
-    _ => None,
-  })
-}
-
-fn numbers(stage: &Stage) -> Vec<u64> {
-  let waiting = stage.world(|world| world.chat(CSV).unwrap().waiting());
-  waiting.iter().map(|row| row.number).collect()
-}
-
 const PUSH: &str = "Then push it.";
 
 #[test]
-fn waiting_ctrl_enter_in_the_empty_box_steers_with_one_row_after_the_other() {
+fn waiting_ctrl_enter_asks_for_the_first_message_only_in_the_empty_box() {
   let stage = working();
   let mut screen = opened(&stage);
+  let presses = || {
+    let first = |ask: &Ask| matches!(ask, Ask::SendFirst { chat } if *chat == CSV).then_some(());
+    stage.asked(first).len()
+  };
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.until("the runner is asked, whatever the window knows", |_| presses() == 1);
   sends(&mut screen, REVIEW, with(CODEX));
-  sends(&mut screen, KEEP, with_the_same());
-  sends(&mut screen, PUSH, with_the_same());
-  let rows = numbers(&stage);
+  for words in [KEEP, PUSH] {
+    sends(&mut screen, words, with_the_same());
+  }
   screen.write("  ");
   screen.settle();
   // The second press comes before the runner has answered the first one.
-  let held = stage.holds(|ask| matches!(ask, Ask::SendNow { .. }));
-  let arrows = [1, 2].map(|at| format!("waiting-{}-send", rows[at]));
-  let named = |screen: &mut Screen<'_>| {
-    screen.settle();
-    arrows
-      .each_ref()
-      .map(|arrow| screen.label(arrow).starts_with("Steer with the message, "))
-  };
-  assert_eq!(named(&mut screen), [true, false]);
-  screen.key("Ctrl+Enter");
-  assert_eq!(named(&mut screen), [false, true]);
-  screen.wait(SECOND * 3);
-  shown(&screen)
-    .refused
-    .set(Some(refusal("Something else was refused.").into()));
-  assert_eq!(named(&mut screen), [false, true]);
-  screen.key("Ctrl+Enter");
-  screen.wait(SECOND * 3);
-  assert_eq!(named(&mut screen), [false, false]);
-  screen.key("Ctrl+Enter");
+  let held = stage.holds(|ask| matches!(ask, Ask::SendFirst { .. }));
+  for asked in [2, 3] {
+    screen.wait(SECOND);
+    screen.key("Ctrl+Enter");
+    screen.until("the runner is asked", |_| presses() == asked);
+  }
   held.go();
   waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
-  assert_eq!(sent_now(&stage), rows[1..]);
-  screen.until("both are unread in the chat", |screen| {
-    let lines = screen.text("lines");
-    lines.contains(KEEP) && lines.contains(PUSH)
-  });
-  screen.wait(SECOND);
-  screen.key("Ctrl+Enter");
-  screen.settle();
-  assert_eq!(sent_now(&stage).len(), 2, "one for another agent has no arrow");
   assert_eq!(screen.value(TEXT), "  ");
   assert_eq!(screen.focus().as_deref(), Some(TEXT));
+
+  screen.write(DRAFT);
+  screen.key("Ctrl+Enter");
+  screen.until("the draft steers", |screen| screen.text("lines").contains(DRAFT));
+  changes(&mut screen, REVIEW);
+  shown(&screen).in_box_untracked().text.set(String::new());
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(presses(), 3);
 }
 
 #[test]
-fn waiting_ctrl_enter_in_the_empty_box_sends_what_was_not_sent() {
+fn waiting_ctrl_enter_says_why_the_first_message_could_not_go() {
   let stage = working();
   let mut screen = opened(&stage);
   two_wait(&mut screen);
   stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
   waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
-  let first = row(&mut screen, KEEP);
-  stage.refuses(|ask| matches!(ask, Ask::SendNow { .. }), "The disk is full.");
+  stage.refuses(|ask| matches!(ask, Ask::SendFirst { .. }), "The disk is full.");
   screen.click(TEXT);
   screen.key("Ctrl+Enter");
   screen.awaits("The disk is full.");
   waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
-  stage.obeys();
-  assert!(
-    screen
-      .label(&format!("{first}-send"))
-      .starts_with("Send the message now, ")
-  );
-  screen.key("Ctrl+Enter");
-  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
-  assert_eq!(got(&stage), [KEEP]);
-  let sent = sent_now(&stage);
-  assert_eq!((sent.len(), sent[0]), (2, sent[1]), "a refused one is still the first");
-}
-
-#[test]
-fn waiting_ctrl_enter_belongs_to_what_is_changed_in_the_box_and_not_to_the_rows() {
-  let stage = working();
-  let mut screen = opened(&stage);
-  sends(&mut screen, KEEP, with_the_same());
-  sends(&mut screen, PUSH, with_the_same());
-  changes(&mut screen, PUSH);
-  shown(&screen).in_box_untracked().text.set(String::new());
-  screen.settle();
-  screen.key("Ctrl+Enter");
-  screen.settle();
-  assert!(sent_now(&stage).is_empty());
-  screen.write("Then push it, please.");
-  screen.key("Ctrl+Enter");
-  screen.awaits(UNREAD);
-  assert!(screen.text("lines").contains("Then push it, please."));
-  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
-  assert!(sent_now(&stage).is_empty());
 }
 
 #[test]
@@ -1700,7 +1650,11 @@ fn waiting_ctrl_enter_belongs_to_the_card_also_while_the_box_is_empty() {
   screen.click(TEXT);
   screen.key("Ctrl+Enter");
   screen.until("it is answered", |screen| !screen.is_there("proposed-plan"));
-  assert!(sent_now(&stage).is_empty());
+  assert!(
+    stage
+      .asked(|ask| matches!(ask, Ask::SendFirst { .. }).then_some(()))
+      .is_empty()
+  );
   waits(&mut screen, &[(KEEP, "")]);
 }
 
@@ -1733,74 +1687,4 @@ fn waiting_arrow_names_ctrl_enter_only_at_the_first_row_and_while_the_box_is_emp
   };
   assert!(screen.shows(&format!("Steer, {keys}")));
   screen.picture("steer-with-the-key");
-}
-
-fn first_is_sent_and_the_next_on_its_way(stage: &Stage) -> (Screen<'_>, Held) {
-  let mut screen = opened(stage);
-  two_wait(&mut screen);
-  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
-  waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
-  screen.click(TEXT);
-  screen.key("Ctrl+Enter");
-  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
-  let held = stage.holds(|ask| matches!(ask, Ask::SendNow { .. }));
-  screen.key("Ctrl+Enter");
-  screen.until("the second one is asked for", |_| sent_now(stage).len() == 2);
-  (screen, held)
-}
-
-#[test]
-fn waiting_message_that_came_back_as_it_was_while_another_chat_was_open_is_sent_again() {
-  let stage = working();
-  let (mut screen, held) = first_is_sent_and_the_next_on_its_way(&stage);
-  let arrow = format!("{}-send", row(&mut screen, REVIEW));
-  let has_key = |screen: &mut Screen<'_>| screen.label(&arrow).starts_with("Send the message now, ");
-  assert!(!has_key(&mut screen));
-  screen.open(ROUTES);
-  held.go();
-  let goes = |stage: &Stage| stage.world(|world| world.chat(CSV).unwrap().waiting()[0].goes.clone());
-  screen.until("it waits for the first one", |_| {
-    matches!(goes(&stage), Goes::AfterTurn(_))
-  });
-  stage.chat(CSV, |chat| {
-    chat.ends(Ended::Failed(Failure {
-      kind: FailureKind::Other,
-      told: refusal("The limit of this account is used up.").told,
-    }));
-  });
-  assert_eq!(goes(&stage), Goes::NotSent(None));
-  screen.open(CSV);
-  screen.until("the key is for it again", has_key);
-  screen.click(TEXT);
-  screen.key("Ctrl+Enter");
-  waits(&mut screen, &[]);
-  assert_eq!(sent_now(&stage).len(), 3);
-  assert_eq!(got(&stage), [KEEP, REVIEW]);
-}
-
-#[test]
-fn waiting_message_on_its_way_stays_passed_over_while_its_chat_is_opened_again() {
-  let stage = working();
-  let (mut screen, held) = first_is_sent_and_the_next_on_its_way(&stage);
-  screen.open(ROUTES);
-  screen.open(CSV);
-  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
-  screen.click(TEXT);
-  screen.key("Ctrl+Enter");
-  screen.settle();
-  assert_eq!(sent_now(&stage).len(), 2);
-  held.go();
-  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
-}
-
-#[test]
-fn waiting_message_sent_from_a_chat_that_was_left_does_not_hold_up_the_window_as_it_closes() {
-  let stage = working();
-  let (mut screen, held) = first_is_sent_and_the_next_on_its_way(&stage);
-  screen.open(ROUTES);
-  held.go();
-  screen.settle();
-  let known = screen.desk.known.clone();
-  let left = stage.block_on(async { tokio::time::timeout(SECOND * 10, known.leave()).await });
-  assert!(left.is_ok());
 }

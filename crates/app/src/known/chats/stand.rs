@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
@@ -33,20 +33,11 @@ pub struct Stand {
   goal: Option<Arc<Goal>>,
   /// The window alone has these, until there is a runner again.
   go_back_later: Vec<Arc<Waiting>>,
-  sent_now: BTreeMap<u64, SentNow>,
   look: Option<Look>,
   works: Works,
   told_end: u64,
   asked_around: AskedAround,
   view: View,
-}
-
-struct SentNow {
-  row: Arc<Waiting>,
-  look: Option<u64>,
-  is_done: bool,
-  /// By news that can have come after it: a row that went and came back can look as it did before.
-  is_told: bool,
 }
 
 struct Look {
@@ -103,7 +94,6 @@ pub struct View {
   files: Arc<[Arc<Edited>]>,
   takes_messages: bool,
   waiting: Arc<[Arc<Waiting>]>,
-  sent_now: Arc<BTreeSet<u64>>,
   planned: Arc<[Arc<Planned>]>,
   goal: Option<Arc<Goal>>,
   around: Option<Arc<Surroundings>>,
@@ -118,7 +108,6 @@ impl View {
       files: Arc::default(),
       takes_messages: false,
       waiting: Arc::default(),
-      sent_now: Arc::default(),
       planned: Arc::default(),
       goal: None,
       around: None,
@@ -138,7 +127,6 @@ impl View {
     set(&chat.takes_messages, self.takes_messages);
     // Right after the lines, for one that an agent has got goes over to those.
     set(&chat.waiting, self.waiting);
-    set(&chat.sent_now, self.sent_now);
     set(&chat.mail, told.mail);
     set(&chat.planned, self.planned);
     set(&chat.goal, self.goal);
@@ -171,7 +159,6 @@ impl Stand {
       planned: Arc::default(),
       goal: None,
       go_back_later: Vec::new(),
-      sent_now: BTreeMap::new(),
       look: None,
       works: Works::default(),
       told_end: 0,
@@ -243,44 +230,6 @@ impl Stand {
     }
   }
 
-  pub fn sends_now(&mut self, number: u64) {
-    let look = self.look.as_ref().map(|look| look.number);
-    if let Some(row) = self.view.waiting.iter().find(|row| row.number == number) {
-      let sent = SentNow {
-        row: row.clone(),
-        look,
-        is_done: false,
-        is_told: false,
-      };
-      self.sent_now.insert(number, sent);
-      self.shows_what_is_sent_now();
-    }
-  }
-
-  pub fn sent_now(&mut self, number: u64, is_done: bool) {
-    match self.sent_now.get_mut(&number) {
-      Some(sent) if is_done => sent.is_done = true,
-      _ => _ = self.sent_now.remove(&number),
-    }
-    let last = self.story.last();
-    if self.look.as_ref().is_some_and(|look| look.caught_up_to(last).is_some()) {
-      self.forgets_what_was_sent_now();
-    }
-    self.shows_what_is_sent_now();
-  }
-
-  fn forgets_what_was_sent_now(&mut self) {
-    let waiting = &self.waiting;
-    self.sent_now.retain(|_, sent| {
-      let is_as_before = waiting.iter().any(|row| Arc::ptr_eq(row, &sent.row));
-      is_as_before && !(sent.is_done && sent.is_told)
-    });
-  }
-
-  fn shows_what_is_sent_now(&mut self) {
-    self.view.sent_now = Arc::new(self.sent_now.keys().copied().collect());
-  }
-
   pub fn leave(&mut self) -> Option<u64> {
     self.look.take().map(|look| look.number)
   }
@@ -336,9 +285,6 @@ impl Stand {
             self.goal = goal.take().map(|goal| Arc::new(*goal));
             self.planned = as_before(&self.planned, std::mem::take(planned));
             self.waiting = as_before(&self.waiting, std::mem::take(waiting));
-            for sent in self.sent_now.values_mut() {
-              sent.is_told |= sent.is_done || sent.look != Some(number);
-            }
             let is_told = |row: &Arc<Waiting>| self.waiting.iter().any(|told| told.number == row.number);
             self.go_back_later.retain(|row| !is_told(row));
           }
@@ -373,8 +319,6 @@ impl Stand {
     self.view.tasks = self.tasks.clone();
     self.view.files = self.files.clone();
     self.view.waiting = with(&self.waiting, &self.go_back_later);
-    self.forgets_what_was_sent_now();
-    self.shows_what_is_sent_now();
     self.view.takes_messages = self.takes_messages;
     self.view.planned = self.planned.clone();
     self.view.goal = self.goal.clone();

@@ -12,7 +12,6 @@ use simpleharness_ui::signals::until;
 use super::just_put::{is_just_put, is_put};
 use super::sent::is_taken;
 use crate::chat::refused::forget_all_refused;
-use crate::chat::waiting::first_for_ctrl_enter;
 use crate::desk::Desk;
 use crate::known::{Attached, Draft, Editing, Edits, Held, OpenChat};
 use crate::story::Key;
@@ -230,16 +229,6 @@ pub fn removes(desk: &Desk, chat: &OpenChat, waiting: u64) {
 pub fn sends_now(desk: &Desk, chat: &OpenChat, waiting: u64) {
   chat.send_now(waiting);
   goes_to_the_box(desk, chat);
-}
-
-/// The focus is in the box already, and a second press is meant for the next one.
-pub fn sends_the_first(chat: &OpenChat) {
-  let (rows, works) = (chat.waiting.get_untracked(), chat.answers.get_untracked());
-  let works = works.as_deref().filter(|_| chat.takes_messages.get_untracked());
-  let (asked_back, sent_now) = (chat.asked_back.get_untracked(), chat.sent_now.get_untracked());
-  if let Some(row) = first_for_ctrl_enter(&rows, &asked_back, &sent_now, works) {
-    chat.send_now(row.number);
-  }
 }
 
 /// A second Enter that was meant for the row sends nothing there, and a second Up brings no other message.

@@ -614,6 +614,16 @@ impl Conversation {
     }
   }
 
+  pub(super) fn send_first(&mut self) {
+    let first = self.letters.iter().find(|letter| {
+      let can_steer = self.works() == Some(&letter.by) && letter.taken.message.command.is_none() && !letter.steers;
+      !letter.is_taken_out && letter.was_for.is_none() && (!letter.is_sent || can_steer)
+    });
+    if let Some(number) = first.map(|letter| letter.number) {
+      self.send_now(number);
+    }
+  }
+
   pub(super) fn send_now(&mut self, number: u64) {
     let is_it = |letter: &Letter| letter.number == number && !letter.is_taken_out;
     let Some(at) = self.letters.iter().position(is_it) else {

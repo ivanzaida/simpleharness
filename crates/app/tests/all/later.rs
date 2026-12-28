@@ -1970,26 +1970,6 @@ fn later_series_says_what_repeats_where_there_is_no_room_for_more() {
 }
 
 #[test]
-fn later_ctrl_enter_in_the_empty_box_passes_over_what_is_planned() {
-  let stage = stage_of(Far::Delegated);
-  let number = stage.chat(CSV, |chat| {
-    let number = in_the_evening(chat);
-    chat.ends(Ended::Done);
-    number
-  });
-  let mut screen = opened(&stage);
-  let arrow = format!("{}-send", row(number));
-  screen.awaits_id(&arrow);
-  assert_eq!(screen.label(&arrow), format!("Send the message now: {REVIEW}"));
-  screen.click(TEXT);
-  screen.key("Ctrl+Enter");
-  screen.settle();
-  let sent = stage.asked(|ask| matches!(ask, Ask::SendNow { .. }).then_some(()));
-  assert!(sent.is_empty());
-  assert!(screen.is_there(&arrow));
-}
-
-#[test]
 fn later_ctrl_enter_in_the_empty_box_passes_over_what_was_missed() {
   let mut chat = scene::csv(Far::Delegated);
   let missed = plan(&mut chat, REVIEW, &codex(), times("2026-03-06 18:30", None));
@@ -2014,8 +1994,10 @@ fn later_ctrl_enter_in_the_empty_box_passes_over_what_was_missed() {
   assert!(labels[1].starts_with("Send the message now, "));
   screen.key("Ctrl+Enter");
   has_rows(&mut screen, &[&says_missed]);
+  screen.wait(Duration::from_secs(1));
   screen.key("Ctrl+Enter");
   screen.settle();
-  let sent = stage.asked(|ask| matches!(ask, Ask::SendNow { .. }).then_some(()));
-  assert_eq!(sent.len(), 1);
+  has_rows(&mut screen, &[&says_missed]);
+  let sent = stage.asked(|ask| matches!(ask, Ask::SendFirst { .. }).then_some(()));
+  assert_eq!(sent.len(), 2);
 }

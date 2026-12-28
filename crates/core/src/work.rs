@@ -44,7 +44,7 @@ use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, NewTool, OfSettings, Parts, Room, begun, can_be_used, prepare_message};
+use room::{Agents, NewTool, OfSettings, Parts, Room, Which, begun, can_be_used, prepare_message};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -259,6 +259,21 @@ impl Work {
     stand_still();
   }
 
+  async fn send_now(&self, chat: ChatId, which: Which) -> Result<(), Refusal> {
+    let chats = &self.parts.chats;
+    let door = self.rooms.door_to_begin(chat).await?;
+    if !is_to_be_made(&chats.listed(chat).await?) {
+      let send = async |room: &Room, given_up: &CancellationToken| room.send_now(which, given_up).await;
+      return self.rooms.begin_at(door, send).await;
+    }
+    self.has_project(chat).await?;
+    let chat = chats.chat(chat).await?;
+    if which.send(&chat)? {
+      Rooms::begin_beside(door, chat);
+    }
+    Ok(())
+  }
+
   async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
     if self.still.lasts() && is_of_somebody_there(&ask) {
       let window = self.windows.number(window);
@@ -452,17 +467,13 @@ impl Work {
         };
         chat.put_back(waiting, message, by).await?;
       }
-      Ask::SendNow { chat, waiting } => {
-        let door = self.rooms.door_to_begin(chat).await?;
-        if is_to_be_made(&chats.listed(chat).await?) {
-          self.has_project(chat).await?;
-          let chat = chats.chat(chat).await?;
-          if chat.send_now(waiting)? {
-            Rooms::begin_beside(door, chat);
+      Ask::SendNow { chat, waiting } => self.send_now(chat, Which::Waiting(waiting)).await?,
+      Ask::SendFirst { chat } => {
+        if chats.chat(chat).await?.has_first_to_send() {
+          if chats.listed(chat).await?.put_away {
+            chats.put_away(chat, false).await?;
           }
-        } else {
-          let send = async |room: &Room, given_up: &CancellationToken| room.send_now(waiting, given_up).await;
-          self.rooms.begin_at(door, send).await?;
+          self.send_now(chat, Which::First).await?;
         }
       }
       Ask::TellNow { chat, untold, with } => {
@@ -913,6 +924,7 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
       | Ask::Say { .. }
       | Ask::SayInstead { .. }
       | Ask::SendNow { .. }
+      | Ask::SendFirst { .. }
       | Ask::TellNow { .. }
       | Ask::TryAgain { .. }
       | Ask::GoOnHelper { .. }

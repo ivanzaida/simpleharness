@@ -129,6 +129,22 @@ impl Parts {
   }
 }
 
+#[derive(Clone, Copy)]
+pub enum Which {
+  Waiting(u64),
+  First,
+}
+
+impl Which {
+  /// Whether a turn has to begin for it.
+  pub fn send(self, chat: &Chat) -> Result<bool, ChatError> {
+    match self {
+      Self::Waiting(number) => chat.send_now(number),
+      Self::First => chat.send_first(),
+    }
+  }
+}
+
 /// Dropping it ends everything that runs, the commands in the background as well. With it goes what the person has
 /// allowed for the rest of the chat, and which files its agents have read.
 pub struct Room {
@@ -361,9 +377,9 @@ impl Room {
   }
 
   /// It is refused only if its turn has to begin now and cannot.
-  pub async fn send_now(&self, waiting: u64, given_up: &CancellationToken) -> Result<(), Refusal> {
+  pub async fn send_now(&self, which: Which, given_up: &CancellationToken) -> Result<(), Refusal> {
     let one_at_a_time = self.beginning.lock().await;
-    match self.chat.send_now(waiting).map_err(of_chat)? {
+    match which.send(&self.chat).map_err(of_chat)? {
       true => self.begin_next(&one_at_a_time, given_up).await,
       false => Ok(()),
     }

@@ -77,7 +77,7 @@ impl Component for WaitingRows {
     let (waiting, works) = (chat.waiting.get(), chat.answers.get());
     let (asked_back, makes_worktree) = (chat.asked_back.get(), self.makes_worktree.get());
     let works = works.as_deref().filter(|_| chat.takes_messages.get());
-    let first = first_for_ctrl_enter(&waiting, &asked_back, &chat.sent_now.get(), works).map(|row| row.number);
+    let first = first_for_ctrl_enter(&waiting, &asked_back, works).map(|row| row.number);
     // Not in the memo: a picture that is read comes into its draft while the queue is being changed, and the memo would wait for both.
     let awaits_pictures = Queue::of(&chat).with(|queue| queue.awaited(&chat.draft)) > 0;
     let ctrl_enter_sends = first.filter(|_| self.has_ctrl_enter.get() && !awaits_pictures);
@@ -117,16 +117,14 @@ fn leaves_ctrl_enter_to_the_rows(chat: &OpenChat) -> bool {
   !(has_card || edits || has_words || has_pictures)
 }
 
-pub fn first_for_ctrl_enter<'r>(
+fn first_for_ctrl_enter<'r>(
   rows: &'r [Arc<Waiting>],
   asked_back: &BTreeSet<u64>,
-  sent_now: &BTreeSet<u64>,
   works: Option<&Begun>,
 ) -> Option<&'r Arc<Waiting>> {
   rows.iter().find(|row| {
-    let is_on_its_way = asked_back.contains(&row.number) || sent_now.contains(&row.number);
     // One that was missed was planned as well.
-    !is_on_its_way && row.was_for.is_none() && has_arrow(row, works)
+    !asked_back.contains(&row.number) && row.was_for.is_none() && has_arrow(row, works)
   })
 }
 

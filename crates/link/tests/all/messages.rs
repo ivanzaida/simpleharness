@@ -196,7 +196,7 @@ fn message_of_going_back_is_not_taken_for_something_else_by_an_older_version() {
   assert!(read(serde_json::to_value(meanwhile).unwrap()).is_err());
 }
 
-fn of_waiting() -> [Ask; 8] {
+fn of_waiting() -> [Ask; 9] {
   let when = |first, every| When { first, every };
   [
     Ask::Plan {
@@ -229,6 +229,7 @@ fn of_waiting() -> [Ask; 8] {
       with: with(),
     },
     Ask::SendNow { chat: 3, waiting: 8 },
+    Ask::SendFirst { chat: 3 },
   ]
 }
 

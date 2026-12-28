@@ -153,18 +153,31 @@ pub fn put_back_all(known: &Known) {
 }
 
 pub fn send_now(chat: &OpenChat, waiting: u64) {
-  stand(chat).change(|stand| stand.sends_now(waiting));
-  let own = chat.clone();
-  let then = move |is_done| stand(&own).change(|stand| stand.sent_now(waiting, is_done));
-  goes_on(chat, |chat| Ask::SendNow { chat, waiting }, then);
+  goes_on(chat, |chat| Ask::SendNow { chat, waiting }, || {});
+}
+
+/// Which one it is and whether there is any, the runner alone knows. So the chat comes out of the archive there as well.
+pub fn send_first(chat: &OpenChat) {
+  let Some((known, id)) = of(chat) else {
+    return;
+  };
+  if chat.waiting.with_untracked(|rows| !rows.is_empty()) {
+    set(&chat.refused, None);
+  }
+  let (chat, sent) = (chat.clone(), asking(&known, Ask::SendFirst { chat: id }));
+  known.spawn(async move {
+    if let Err(no) = sent.await {
+      chat.refused.set(Some(no.refusal().into()));
+    }
+  });
 }
 
 pub fn tell_now(chat: &OpenChat, untold: u64, with: Option<With>, then: impl FnOnce() + Send + 'static) {
-  goes_on(chat, move |chat| Ask::TellNow { chat, untold, with }, |_| then());
+  goes_on(chat, move |chat| Ask::TellNow { chat, untold, with }, then);
 }
 
 pub fn change_goal(chat: &OpenChat, does: OfGoal) {
-  goes_on(chat, |chat| Ask::Goal { chat, does }, |_| {});
+  goes_on(chat, |chat| Ask::Goal { chat, does }, || {});
 }
 
 pub fn compact(chat: &OpenChat, keep: &str, with: With) {
@@ -181,12 +194,12 @@ pub fn compact(chat: &OpenChat, keep: &str, with: With) {
     with: with.fixed(),
     place: None,
   };
-  goes_on(chat, ask, |_| {});
+  goes_on(chat, ask, || {});
 }
 
-fn goes_on(chat: &OpenChat, ask: impl FnOnce(ChatId) -> Ask, then: impl FnOnce(bool) + Send + 'static) {
+fn goes_on(chat: &OpenChat, ask: impl FnOnce(ChatId) -> Ask, then: impl FnOnce() + Send + 'static) {
   let Some((known, id)) = of(chat) else {
-    return then(false);
+    return then();
   };
   set(&chat.refused, None);
   let (window, chat, ask) = (Arc::downgrade(&known.0), chat.clone(), ask(id));
@@ -199,7 +212,7 @@ fn goes_on(chat: &OpenChat, ask: impl FnOnce(ChatId) -> Ask, then: impl FnOnce(b
       done.await.map_err(Some)
     };
     let done = done.await;
-    then(done.is_ok());
+    then();
     if let Err(Some(no)) = done {
       chat.refused.set(Some(no.refusal().into()));
     }

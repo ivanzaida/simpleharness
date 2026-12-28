@@ -263,6 +263,11 @@ pub enum Ask {
     chat: ChatId,
     waiting: u64,
   },
+  /// As [`Ask::SendNow`], of the first one that can go now by the queue of the runner: one that was not sent, or that the agent at
+  /// work can take. What was planned is passed over. Two of these send two, in their order. Nothing happens if there is none.
+  SendFirst {
+    chat: ChatId,
+  },
   /// The agent hears of all else as well that it has not been told, and it counts as a word from the person. `with` has to be
   /// another account of the same agent. Refused like [`Ask::Say`]. Nothing happens if the agent has been told.
   TellNow {
