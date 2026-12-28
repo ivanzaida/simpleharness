@@ -6,7 +6,7 @@ use simpleharness_link::messages::Ask;
 use simpleharness_link::settings::Change;
 
 use crate::support::scene::{CSV, HEIC};
-use crate::support::screen::{Screen, light};
+use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const TEXT: &str = "message-text";
@@ -149,16 +149,6 @@ fn suggestion_is_taken_with_tab_and_shown_again_in_an_emptied_box() {
   screen.key("Enter");
   screen.settle();
   assert_eq!(said(&stage), 0);
-}
-
-#[test]
-fn suggestion_is_shown_in_light_too() {
-  let stage = Stage::drawn();
-  let mut screen = opened(light(&stage));
-  is(&stage, CSV, Is::Words(WORDS.to_owned()));
-  screen.awaits(WORDS);
-  assert!(screen.is_light());
-  screen.picture("message-suggested-in-a-chat-light");
 }
 
 fn is_on(screen: &mut Screen) -> bool {

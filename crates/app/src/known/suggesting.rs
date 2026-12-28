@@ -50,7 +50,6 @@ struct Changed {
   heard: Notify,
 }
 
-/// Each change begins the time anew, and is asked for once.
 struct Rests {
   since_change: u64,
   from: Duration,

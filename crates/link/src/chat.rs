@@ -253,7 +253,6 @@ pub enum Next {
   },
 }
 
-/// Of what the person may want to write after the reply with this number.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Suggestion {
   pub reply: u64,

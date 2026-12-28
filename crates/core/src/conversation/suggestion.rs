@@ -61,7 +61,6 @@ pub(super) struct ToSave {
 pub(super) struct Own {
   kept: Kept,
   on_its_way: Option<CancellationToken>,
-  /// Of the turn that works.
   from_cache: bool,
   version: u64,
   saved: u64,

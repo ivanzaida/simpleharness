@@ -91,6 +91,7 @@ async fn suggestion_is_asked_of_the_session_with_all_that_the_chat_has() {
   let mut asking = Asking::new(&runner, parts).await;
   asking.say("Fix it.").await;
   asking.say("And now?").await;
+  asking.chat.all_saved().await;
   let before = runner.last_saved(&asking.chat);
   assert_eq!(asking.gets().await, words(WORDS));
 

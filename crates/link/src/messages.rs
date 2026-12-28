@@ -155,13 +155,11 @@ pub enum Ask {
   /// `None` also while the window is minimized or another program is in front. Holds until the window says something else or
   /// goes.
   LooksAt(Option<ChatId>),
-  /// Of the next message, behind this reply. What comes of it stands in [`Next::Waiting`](crate::chat::Next::Waiting), and
-  /// nothing comes if the runner sees a reason against it.
+  /// Nothing comes of it if the runner sees a reason against it.
   Suggest {
     chat: ChatId,
     reply: u64,
   },
-  /// Ends the request that is on its way, for the person writes by themselves.
   StopSuggesting(ChatId),
 
   Begin {
