@@ -180,11 +180,13 @@ class Package(unittest.TestCase):
         self.order(f'/x {product(FOLDER / f"{build_name}.msi")} {ui}', wants)
 
     def variant(self, name, *steps, when="NOT REMOVE"):
-        """The same package with more steps in it: name, kind, folder it begins in, command or sentence, and place."""
+        """The same package with more steps in it: name, kind, folder it begins in, command or sentence, and place or the step it stands beside."""
         package = LOCAL / "variant" / f"{name}.msi"
         package.parent.mkdir(exist_ok=True)
         shutil.copyfile(FOLDER / f"{name}.msi", package)
         for step, kind, source, target, place in steps:
+            if isinstance(place, str):
+                place = in_database(package, f"SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action` = '{place}'", read=True)
             in_database(package, f"INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES ('{step}', {kind}, '{source}', '{target}')",
                         f"INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES ('{step}', '{when}', {place})")
         return package
@@ -349,7 +351,7 @@ class WhileItRuns(Package):
                                     ("Waits", PROGRAM_IN_FOLDER, "INSTALLFOLDER", "cmd.exe /c ping -n 4 127.0.0.1", 1411))
                 self.install(late, wants=FAILED)
                 self.until_it_works()
-                self.assertRegex(self.told(), "is being held in use|so everything was put back as it was")
+                self.assert_told("so everything was put back as it was" if ctypes.windll.shell32.IsUserAnAdmin() else "is being held in use")
                 self.assert_whole("old")
                 self.let_it_end()
                 self.assertIsNone(self.opened(3))
@@ -361,8 +363,8 @@ class Failing(Package):
     def test_failure_at_any_moment_keeps_the_old_version_whole(self):
         steps = {
             "among the files": ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 4001),
-            "when all is written": ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 6399),
-            "when the old one is removed": ("Fails", ERROR, "", "made to fail", 6599),
+            "when all is written": ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 6299),
+            "before the old one goes": ("Fails", ERROR, "", "made to fail", "RefuseRestart"),
         }
         for when, step in steps.items():
             with self.subTest(when=when):
@@ -384,6 +386,17 @@ class Failing(Package):
                 self.install(new, wants=FAILED, more=" FAILS=1")
                 self.remove("old")
                 self.assert_gone()
+
+    def test_old_version_that_cannot_be_removed_stays_whole(self):
+        step = ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 3601)
+        self.install(self.variant("old", step, when="UPGRADINGPRODUCTCODE"))
+        self.install("new", wants=FAILED)
+        self.assert_whole("old")
+        self.assertIsNone(self.opened(3))
+        self.remove("old")
+        self.assert_gone()
+        self.install("new")
+        self.assert_whole("new")
 
     def test_full_disk_keeps_the_old_version_whole(self):
         disk = Path(os.environ["SMALL_DISK"])
