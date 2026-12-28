@@ -343,10 +343,8 @@ fn run<'js>(ctx: &Ctx<'js>, command: &Command, line: &Rc<Line>) -> Result<(), Ha
     Some(promise) => waits.for_promise(promise)?,
     None => value,
   };
-  if command.given["forAgent"] == true && !value.is_undefined() {
-    let show: Function = made.get("show")?;
-    show.call::<_, ()>((value,))?;
-  }
+  let returned: Function = made.get("returned")?;
+  returned.call::<_, ()>((value,))?;
   waits.for_all_that_is_open()
 }
 

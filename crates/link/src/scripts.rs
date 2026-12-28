@@ -27,10 +27,13 @@ pub struct Script {
 pub enum ScriptNews {
   /// Its code begins now: the one before it in this chat is over, and the person has allowed it. So its time counts from here.
   Starts,
-  /// Only a call and its result, as of an agent, and a long result is cut.
+  /// Only a call and its result, as of an agent, and a long result is cut. Pictures with a result are what a command of the
+  /// person shows. Those for an agent go with the result of its own call.
   Step(Step),
   /// One line or several, [written out](crate::visible::written_out).
   Shows(String),
+  /// A file of the project that was there when a line of what the command shows was nothing but its path.
+  ShowsFile(String),
   /// Windows shows it as well, unless somebody looks at the chat.
   Notice {
     title: String,

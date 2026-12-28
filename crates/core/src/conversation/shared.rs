@@ -357,6 +357,10 @@ impl From<What> for New {
   fn from(mut what: What) -> Self {
     let images = match &mut what {
       What::Step(Step::ToolResult { answer, .. })
+      | What::OfScript {
+        what: ScriptNews::Step(Step::ToolResult { answer, .. }),
+        ..
+      }
       | What::Helped(Helped {
         what: HelperNews::Step(Step::ToolResult { answer, .. }),
         ..

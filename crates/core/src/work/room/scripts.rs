@@ -1,6 +1,7 @@
 pub(super) mod tool;
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
@@ -50,6 +51,7 @@ use crate::skills::apart;
 use crate::tools::Image;
 use crate::tools::commands::{RunProgram, shown_line};
 use crate::tools::list_files::ListFiles;
+use crate::tools::path::Workspace;
 use crate::tools::search::Search;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::write_file::WriteFile;
@@ -65,6 +67,8 @@ const MOST_CHOICES: usize = 100;
 const LONGEST_QUESTION: usize = 2000;
 const LONGEST_LABEL: usize = 200;
 const MOST_SAID: usize = 256 * 1024;
+const LONGEST_PATH: usize = 1024;
+const MOST_PATHS_LOOKED_AT: usize = 100;
 const RUN_DURING_A_PLAN: [&str; 3] = ["read_file", "list_files", "search"];
 /// The command has all of it.
 const MOST_BYTES_OF_A_STEP_IN_THE_CHAT: usize = 4 * 1024;
@@ -551,9 +555,9 @@ impl Host {
       "store.set" | "store.delete" | "you.notify" if self.only_reads() => {
         Err(AppError::new(Code::Denied, "This caller may only read."))
       }
-      "picture" if self.begins.caller.is_some() => self.uses_tool("picture", values).await,
-      "show" => self.show(values),
-      "you.tell" => self.tell(values),
+      "picture" => self.uses_tool("picture", values).await,
+      "show" => self.show(values).await,
+      "you.tell" => self.tell(values).await,
       "you.notify" => self.notify(values),
       "you.ask" => self.ask(values).await,
       "you.choose" => self.choose(values).await,
@@ -615,20 +619,33 @@ impl Host {
     self.begins.chat.of_run(self.begins.script.run, news);
   }
 
-  fn show(&self, values: &[Json]) -> Answer {
+  async fn show(&self, values: &[Json]) -> Answer {
     let text = self.line(values)?;
     match self.begins.caller {
       Some(_) => self.shown().for_agent.push(text),
-      None => self.of_run(ScriptNews::Shows(written_out(&text).into_owned())),
+      None => self.shows_the_person(text).await,
     }
     Ok(Json::Null)
   }
 
-  fn tell(&self, values: &[Json]) -> Answer {
+  async fn tell(&self, values: &[Json]) -> Answer {
     self.has_window()?;
     let text = self.line(values)?;
-    self.of_run(ScriptNews::Shows(written_out(&text).into_owned()));
+    match self.begins.caller {
+      Some(_) => self.of_run(ScriptNews::Shows(written_out(&text).into_owned())),
+      None => self.shows_the_person(text).await,
+    }
     Ok(Json::Null)
+  }
+
+  async fn shows_the_person(&self, text: String) {
+    let (desk, whole) = (self.begins.desk.clone(), text.clone());
+    let parts = spawn_blocking(move || with_files_apart(desk.workspace(), &whole)).await;
+    let parts = parts.unwrap_or_else(|error| {
+      tracing::error!(%error, "looking for the files that a command shows broke");
+      vec![ScriptNews::Shows(written_out(&text).into_owned())]
+    });
+    parts.into_iter().for_each(|part| self.of_run(part));
   }
 
   fn line(&self, values: &[Json]) -> Result<String, AppError> {
@@ -959,6 +976,22 @@ impl Host {
     let caller = self.begins.caller.as_ref().map(|(who, _)| who);
     let (mut answer, aside) = self.door.call_for(call.clone(), caller).await;
     let pictures = std::mem::take(&mut answer.images);
+    let fits = answer.failed || self.takes_in(&pictures);
+    if does == "picture" && self.begins.caller.is_none() {
+      if fits {
+        answer.images = pictures;
+      } else {
+        let too_many = format!(
+          "A command can show {} pictures and {} MB of them in one run.",
+          picture::MOST_IMAGES,
+          picture::MOST_IMAGE_BYTES >> 20
+        );
+        answer = Output {
+          failed: true,
+          ..Output::from(too_many.as_str())
+        };
+      }
+    }
     let words = answer.text.clone();
     if answer.text.len() > MOST_BYTES_OF_A_STEP_IN_THE_CHAT {
       let end = answer.text.floor_char_boundary(MOST_BYTES_OF_A_STEP_IN_THE_CHAT);
@@ -973,12 +1006,11 @@ impl Host {
       id: call.id.clone(),
       answer,
     }));
-    if !pictures.is_empty() && !is_failed {
-      let mut shown = self.shown();
-      if !picture::fit_together(shown.pictures.iter().chain(&pictures)) {
-        return Err(too_much("The pictures do not fit in one tool result.".into()));
-      }
-      shown.pictures.extend(pictures);
+    if !fits {
+      return Err(too_much(match self.begins.caller {
+        Some(_) => "The pictures do not fit in one tool result.".into(),
+        None => words,
+      }));
     }
     match (aside.why_not, aside.value) {
       (Some(WhyNot::NotNamed(not_named)), _) => Err(self.not_named(not_named)),
@@ -994,6 +1026,15 @@ impl Host {
       }
       (None, None) => Ok(Json::Null),
     }
+  }
+
+  fn takes_in(&self, pictures: &[Image]) -> bool {
+    let mut shown = self.shown();
+    let fits = picture::fit_together(shown.pictures.iter().chain(pictures));
+    if fits {
+      shown.pictures.extend_from_slice(pictures);
+    }
+    fits
   }
 
   /// One that the manifest does not name is left to the door, which refuses it.
@@ -1047,6 +1088,42 @@ impl Host {
     );
     looks.await.unwrap_or(false)
   }
+}
+
+fn with_files_apart(workspace: &Workspace, text: &str) -> Vec<ScriptNews> {
+  let mut looked_at = 0;
+  let mut file = |line: &str| {
+    let path = line.trim();
+    if path.is_empty() || path.len() > LONGEST_PATH || looked_at == MOST_PATHS_LOOKED_AT {
+      return None;
+    }
+    looked_at += 1;
+    let place = workspace.picture(path)?;
+    let is_of_the_project = !Path::new(&place.shown).is_absolute() && place.full.is_file();
+    (is_of_the_project && written_out(&place.shown) == place.shown).then_some(place.shown)
+  };
+  let mut parts = Vec::new();
+  let mut lines = Vec::new();
+  let words = |lines: &mut Vec<&str>, parts: &mut Vec<ScriptNews>| {
+    let text = std::mem::take(lines).join("\n");
+    if !text.trim().is_empty() {
+      parts.push(ScriptNews::Shows(written_out(&text).into_owned()));
+    }
+  };
+  for line in text.split('\n') {
+    match file(line) {
+      Some(path) => {
+        words(&mut lines, &mut parts);
+        parts.push(ScriptNews::ShowsFile(path));
+      }
+      None => lines.push(line),
+    }
+  }
+  if parts.is_empty() {
+    return vec![ScriptNews::Shows(written_out(text).into_owned())];
+  }
+  words(&mut lines, &mut parts);
+  parts
 }
 
 fn tool(does: &str, values: &[Json], hidden: &Hidden) -> Result<(&'static str, Json), AppError> {

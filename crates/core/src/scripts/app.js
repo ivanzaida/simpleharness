@@ -119,12 +119,16 @@
     delete: (key) => ask("store.delete", text(key, "The key")),
   };
 
+  const isPicture = (value) => typeof value?.image === "string";
   const show = (value) => {
-    if (given.forAgent && typeof value?.image === "string") {
+    if (isPicture(value)) {
       now("picture", value.image);
     } else {
       now("show", written(value));
     }
+  };
+  const returned = (value) => {
+    if (given.forAgent ? value !== undefined : isPicture(value)) show(value);
   };
   const exports = {
     args: freeze({ text: given.args.text, words: freeze(given.args.words) }),
@@ -136,5 +140,5 @@
     show,
     AppError,
   };
-  return { exports, settle, show };
+  return { exports, settle, returned };
 })
