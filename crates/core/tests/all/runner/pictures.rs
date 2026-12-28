@@ -431,7 +431,6 @@ fn runner_loads_pictures_by_itself_only_from_a_site_that_was_allowed_in_the_chat
     let entry = question;
     let waits = ReplyPicture::Ask(at(&site, "a.test", ""));
     assert_eq!(asks_for(&screen, chat, entry, &one, false).await, waits);
-    // It allows this one and nothing else.
     let loaded = ReplyPicture::Loaded(blank(40, 20));
     assert_eq!(asks_for(&screen, chat, entry, &one, true).await, loaded);
     let two = at(&site, "a.test", "/two.png");

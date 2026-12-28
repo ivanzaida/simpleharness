@@ -459,7 +459,6 @@ fn sensitive(address: &str, url: &Url) -> bool {
     || path.is_none_or(|path| path::holds_keys(Path::new(&path)))
 }
 
-/// `show` is a press of the person, and `goes_anywhere` says whether a redirect may lead to another host.
 async fn fetch(mut url: Url, goes_anywhere: bool, show: bool, net: Option<&dyn Net>) -> Result<Vec<u8>, ResultOf> {
   for hop in 0..=10 {
     let host = url.host_str().ok_or(ResultOf::Failed)?;

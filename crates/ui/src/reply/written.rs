@@ -486,7 +486,6 @@ pub(super) enum Section {
   Pictures(Vec<Illustration>),
 }
 
-/// Empty if there is no picture in it.
 pub(super) fn illustrated(source: &str, defined: &AddressesByName, codes: usize, unnamed: &str) -> Vec<Section> {
   let resolve = |link: BrokenLink<'_>| Some((defined.0.get(&key(&link.reference))?.clone().into(), "".into()));
   let parser = Parser::new_with_broken_link_callback(source, options(), Some(resolve));
@@ -683,7 +682,6 @@ fn alone_in_their_lines(source: &str, block: &Block) -> Vec<bool> {
   alone
 }
 
-/// The last line without its marks, to tell whether it says the same as another one.
 pub(super) fn plain_end(text: &str) -> String {
   let line = text
     .lines()

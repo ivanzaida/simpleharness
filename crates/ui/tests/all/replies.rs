@@ -1695,7 +1695,7 @@ fn reply_picture_only_asks_for_those_in_view() {
 }
 
 /// Those whose address begins with `web/` wait for a press, and one that is named for a state gets that.
-fn with_pictures(size: (u32, u32), text: Signal<(String, bool)>) -> (Screen, Arc<Mutex<Vec<String>>>) {
+fn with_pictures(theme: Theme, size: (u32, u32), text: Signal<(String, bool)>) -> (Screen, Arc<Mutex<Vec<String>>>) {
   let loaded: Arc<Mutex<Vec<String>>> = Arc::default();
   let seen = loaded.clone();
   let got = |address: &str, show: bool| match address {
@@ -1710,7 +1710,7 @@ fn with_pictures(size: (u32, u32), text: Signal<(String, bool)>) -> (Screen, Arc
         .into(),
     }),
   };
-  let screen = Screen::of(size, move |ctx| {
+  let screen = Screen::in_theme(theme, size, move |ctx| {
     let seen = seen.clone();
     ctx.provide(ReplyPictures {
       known: Arc::new(|_| None),
@@ -1735,7 +1735,7 @@ fn with_pictures(size: (u32, u32), text: Signal<(String, bool)>) -> (Screen, Arc
 }
 
 fn shows(text: &str) -> (Screen, String) {
-  let (mut screen, _) = with_pictures(SIZE, Signal::new((text.to_owned(), false)));
+  let (mut screen, _) = with_pictures(Theme::Dark, SIZE, Signal::new((text.to_owned(), false)));
   screen.settle();
   let texts = screen.text("reply").split_whitespace().collect::<Vec<_>>().join(" ");
   (screen, texts)
@@ -1767,8 +1767,9 @@ fn replies_show_a_picture_in_its_place_and_name_it_once() {
     let shown: Vec<_> = shown.split(' ').filter(|word| !is_mark(word)).collect();
     assert_eq!(shown.join(" "), texts, "of {text:?}");
   }
-  let (mut screen, _) =
-    shows("One\n![Desert](a.png)\nTwo\n\n![Ocean](b.png)\n![Hill](c.png)\n\n![Lake](d.png) ![Moor](e.png) ![Fen](f.png)");
+  let (mut screen, _) = shows(
+    "One\n![Desert](a.png)\nTwo\n\n![Ocean](b.png)\n![Hill](c.png)\n\n![Lake](d.png) ![Moor](e.png) ![Fen](f.png)",
+  );
   let mut at = |number: usize| screen.bounds(&format!("reply-picture-{number}"));
   let [desert, ocean, hill, lake, fen] = [1, 2, 3, 4, 6].map(&mut at);
   assert!(desert.y < ocean.y);
@@ -1804,7 +1805,7 @@ fn replies_do_not_move_a_picture_or_load_it_again_while_more_comes() {
   let whole =
     "Desert\n![Desert](a.png)\n![Ocean](b.png)\n\nThat is all, and it is **far** from here.\n\n![Hill](c.png)";
   let text = Signal::new((String::new(), true));
-  let (mut screen, loaded) = with_pictures((370, 900), text.clone());
+  let (mut screen, loaded) = with_pictures(Theme::Dark, (370, 900), text.clone());
   let mut first = None;
   for end in 1..=whole.len() {
     text.set((whole[..end].to_owned(), end < whole.len()));
@@ -1818,4 +1819,21 @@ fn replies_do_not_move_a_picture_or_load_it_again_while_more_comes() {
     }
   }
   assert_eq!(*loaded.lock().unwrap(), ["a.png", "b.png", "c.png"]);
+}
+
+#[test]
+fn replies_with_pictures_fit_into_a_narrow_window() {
+  let text = "I have drawn these:\n\n**Desert**\n![Desert](a.png)\n\n![A timetable of all the ferries that go to the \
+              island in winter](b.png)\n![Missing](missing.png)\n![Chart](web/charts/ferries-by-month-and-harbour.png)\n\
+              ![Far](../far.png)\n\nWhich one do you like?";
+  for (theme, width, name) in [
+    (Theme::Dark, 760, "reply-pictures-dark"),
+    (Theme::Light, 760, "reply-pictures-light"),
+    (Theme::Dark, 300, "reply-pictures-narrow"),
+  ] {
+    let (mut screen, _) = with_pictures(theme, (width, 1100), Signal::new((text.to_owned(), false)));
+    screen.settle();
+    assert_eq!(screen.sticks_out_of("reply"), Vec::<String>::new(), "{name}");
+    screen.picture(name);
+  }
 }

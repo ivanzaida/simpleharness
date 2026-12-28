@@ -1,14 +1,15 @@
 use super::{OnPress, leads_to, lock, written::Illustration};
-use crate::controls::{plain, quiet, scroll};
+use crate::controls::{focus, quiet, scroll};
 use crate::i18n::Words;
+use crate::keys::Keys;
 use crate::picture::{Got, Picture, Whose};
-use crate::theme::{Shade, Space, Type};
+use crate::theme::{Radius, Shade, Space, Type};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
-use lurq::components::{Column, Row, Text};
+use lurq::components::{Button, Column, Row, Text};
 use lurq::core::{ElementRef, Signal, VisibilityObserver, VisibilityOptions};
 use lurq::layout::Alignment;
-use lurq::node::{Element, dimension::Dimension};
+use lurq::node::{CursorIcon, Element, dimension::Dimension};
 use lurq::ui::Recipe;
 use simpleharness_link::messages::ReplyPicture;
 use simpleharness_link::turn::Image;
@@ -165,7 +166,7 @@ impl Component for Tile {
           .mount(ctx);
         return column
           .child(caption)
-          .child(scroll(site).id(format!("{id}-address")).height(76.))
+          .child(scroll(site).id(format!("{id}-address")).max_height(76.))
           .child(button);
       }
       Some(ReplyPicture::Link) => None,
@@ -179,10 +180,17 @@ impl Component for Tile {
     if let Some(press) = leads_to(address)
       && let Some(service) = ctx.use_context::<ReplyPictures>()
     {
-      let link = plain(&name)
-        .id(id.clone())
-        .on_click(move |_| (service.link)(press.clone()))
-        .mount(ctx);
+      let link = Button::empty()
+        .max_width(Dimension::Pct(100.))
+        .rounded(Radius::Sm)
+        .focus_visible(|style| style.outline(focus()))
+        .cursor(CursorIcon::Pointer)
+        .tab_index(0)
+        .describe("a11y_role", "link")
+        .describe("a11y_name", &*name)
+        .on_click(Keys::of(ctx).presses().once(&id, move || (service.link)(press.clone())))
+        .child(caption.color(Shade::Link));
+      let link = Element::from(link).id(id.clone());
       column = column.child(link);
     } else {
       column = column.child(caption)
@@ -192,7 +200,7 @@ impl Component for Tile {
       None => address.clone(),
     };
     let path = Text::new(&written_out(&shown)).variant(Type::Caption).selectable(true);
-    column = column.child(scroll(path).height(64.).id(format!("{id}-path")));
+    column = column.child(scroll(path).max_height(64.).id(format!("{id}-path")));
     if let Some(key) = reason {
       column = column.child(Text::new(&words.t(key)).variant(Type::Caption).color(Shade::Soft))
     }

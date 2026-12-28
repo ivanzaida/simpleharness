@@ -18,7 +18,6 @@ const TRIES: usize = 3;
 #[derive(Clone, Default)]
 pub struct Bytes(Arc<Mutex<VecDeque<Kept>>>);
 
-/// Its name, and the folder of a file.
 type Kept = (String, Image, Option<String>);
 
 impl Bytes {

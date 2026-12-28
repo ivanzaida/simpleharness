@@ -145,7 +145,7 @@ impl SettingsStore {
     self.now.borrow().clone()
   }
 
-  /// Whether a key of an account or of a server is in there. It blocks.
+  /// It blocks.
   pub(crate) fn has_key_in(&self, text: &str) -> bool {
     let hidden = Hidden::default();
     for loose in Loose::all_of(&self.now()) {
