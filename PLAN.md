@@ -445,8 +445,9 @@ What the screens share:
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
-    `![Desert](design/desert.png)`: small, in its place, its name below it. Several stand in a row. It is the file as it is when
-    the reply comes into view, and is read anew when the chat is opened again. One that cannot be shown says why.
+    `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
+    at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
+    The paths of a helper begin in its own folder. One that cannot be shown says why.
   - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
     with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
     chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.

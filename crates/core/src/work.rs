@@ -589,10 +589,12 @@ impl Work {
       Ask::ReplyPicture {
         chat,
         entry,
+        helper,
         address,
         show,
       } => {
-        let picture = self.reply_picture(chat, entry, address, show).await;
+        let by = reply_picture::Writer { chat, entry, helper };
+        let picture = self.reply_picture(by, address, show).await;
         return Ok(Reply::ReplyPicture(picture));
       }
       Ask::Picture { chat, name } => {

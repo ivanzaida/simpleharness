@@ -32,8 +32,7 @@ use crate::theme::{Shade, Space, text};
 enum Part {
   Text {
     document: Box<MarkdownProps>,
-    /// As [`plain_end`] gives it.
-    ends: String,
+    plain_end: String,
   },
   Pictures(Vec<Illustration>),
 }
@@ -132,7 +131,7 @@ impl Component for ReplyText {
     pieces.follow(&text, grows, &names.unnamed_picture, |written, source, defined| {
       let document = |part: &Written| Part::Text {
         document: Box::new(self.document(&id, part, &names).state(text::SMALL, is_small)),
-        ends: plain_end(&part.source),
+        plain_end: plain_end(&part.source),
       };
       if pictures && source.contains("![") {
         let parts = written::illustrated(source, defined, written.codes_before, &names.unnamed_picture);
@@ -155,8 +154,8 @@ impl Component for ReplyText {
     for (number, parts) in pieces.iter() {
       for (at, part) in parts.iter().enumerate() {
         match part {
-          Part::Text { document, ends } => {
-            above = ends;
+          Part::Text { document, plain_end } => {
+            above = plain_end;
             if !group.is_empty() {
               documents.push(pictures::row(mem::take(&mut group)));
             }
@@ -170,7 +169,7 @@ impl Component for ReplyText {
               next += 1;
               let is_named_above = group.is_empty() && plain_end(&picture.name) == above;
               let id = format!("{id}-picture-{next}");
-              group.push(pictures::tile(id, picture.clone(), is_named_above));
+              group.push((id, picture.clone(), is_named_above));
             }
           }
         }

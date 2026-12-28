@@ -26,8 +26,8 @@ Three kinds of address always wait for it, and are seen whole before, because an
 - It is kept with the chat, up to 64 MB for all of them, and copied with it. An address that has failed waits for Show from then on.
 - What came before the runner was started asks no site by itself, whether it is kept or not.
 
-The log of the chat has a record `reply_picture` for each, with the address, the agent or `user` for Show, and what became of it. Of
-an address that may hold a key only the site is written.
+The log of the chat has a record `reply_picture` for each, with the address, the agent or helper that wrote it or `user` for Show,
+and what became of it. Of an address that may hold a key only the site is written.
 
 ## `web_fetch`
 

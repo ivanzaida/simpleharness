@@ -25,6 +25,7 @@ use simpleharness_ui::step::{State, Word, step};
 use simpleharness_ui::theme::{self, Radius, Shade, Type};
 
 use crate::drawn::symbols;
+use crate::parts::{drawn, image};
 use crate::support::Screen;
 
 const SIZE: (u32, u32) = (800, 1200);
@@ -1703,6 +1704,8 @@ fn with_pictures(theme: Theme, size: (u32, u32), text: Signal<(String, bool)>) -
     "large.png" => ReplyPicture::Large,
     "../far.png" => ReplyPicture::Link,
     address if address.starts_with("web/") && !show => ReplyPicture::Ask(address.into()),
+    "16x9.png" => ReplyPicture::Loaded(image(&drawn(1280, 720, 0xFF))),
+    "6x1.png" => ReplyPicture::Loaded(image(&drawn(1800, 300, 0xFF))),
     _ => ReplyPicture::Loaded(Image {
       media_type: "image/png".into(),
       bytes: include_bytes!("../../../../designs/pictures/timetable-page-after.png")
@@ -1771,10 +1774,22 @@ fn replies_show_a_picture_in_its_place_and_name_it_once() {
     "One\n![Desert](a.png)\nTwo\n\n![Ocean](b.png)\n![Hill](c.png)\n\n![Lake](d.png) ![Moor](e.png) ![Fen](f.png)",
   );
   let mut at = |number: usize| screen.bounds(&format!("reply-picture-{number}"));
-  let [desert, ocean, hill, lake, fen] = [1, 2, 3, 4, 6].map(&mut at);
+  let [desert, ocean, hill, lake, moor] = [1, 2, 3, 4, 5].map(&mut at);
   assert!(desert.y < ocean.y);
   assert_eq!((hill.y, lake.y), (ocean.y, ocean.y));
-  assert!(fen.y > lake.y && fen.x == ocean.x);
+  assert!(moor.y > lake.y && moor.x == ocean.x);
+}
+
+#[test]
+fn replies_show_a_picture_as_large_as_a_message_does() {
+  let size = |screen: &mut Screen, number: usize| {
+    let at = screen.bounds(&format!("reply-picture-{number}"));
+    (at.width.round(), at.height.round())
+  };
+  let (mut screen, _) = shows("![Photo](16x9.png)\n![Photo](16x9.png)\n\nAnd\n\n![Banner](6x1.png)");
+  assert_eq!(size(&mut screen, 1), (213.0, 120.0));
+  assert_eq!(size(&mut screen, 2), (213.0, 120.0));
+  assert_eq!(size(&mut screen, 3), (720.0, 120.0));
 }
 
 #[test]

@@ -50,7 +50,7 @@ const ROW: f32 = 20.0;
 const ACROSS: usize = 90;
 const PICTURES: f32 = 120.0;
 const REPLY_PICTURE: f32 = 166.0 + Space::Sm.px();
-const REPLY_PICTURES_IN_A_ROW: usize = 4;
+const REPLY_PICTURES_IN_A_ROW: usize = 3;
 
 pub type OnPress = Arc<dyn Fn(Pressed) + Send + Sync>;
 
@@ -180,7 +180,13 @@ impl Component for LineRow {
     if let Some(Key::Entry(entry)) = key {
       let desk = Desk::of(ctx);
       let link = ctx.props::<RowProps>().on_press.clone();
-      ctx.provide(crate::chat::picture::replies(desk, of.chat.clone(), entry, link));
+      ctx.provide(crate::chat::picture::replies(
+        desk,
+        of.chat.clone(),
+        of.helper,
+        entry,
+        link,
+      ));
     }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,

@@ -18,13 +18,16 @@ use simpleharness_link::chat::{ChatId, Message, Reply as Answer, What};
 use simpleharness_link::messages::{Ask, Reply, ReplyPicture, Until};
 use simpleharness_link::serve::Service;
 use simpleharness_link::settings::{AgentKind, Change, NewAccount, Typed};
-use simpleharness_link::turn::{Ended, Image};
+use simpleharness_link::turn::{Ended, Helped, HelperNews, Image, Step};
 use tokio_util::sync::CancellationToken;
 
-use super::means;
 use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon, with};
+use super::{means, project};
+use crate::room::office::{CLAUDE, CODEX, Cast, Stage, says, scene};
 use crate::support::model::Say;
+use crate::support::project::succeeds;
+use crate::support::repository::{commit, git};
 use crate::web::{Site, answered, to};
 
 fn blank(width: u32, height: u32) -> Image {
@@ -259,9 +262,21 @@ async fn site() -> Site {
 }
 
 async fn asks_for(screen: &Screen, chat: ChatId, entry: u64, address: &str, show: bool) -> ReplyPicture {
+  asks_for_one_of(screen, chat, None, entry, address, show).await
+}
+
+async fn asks_for_one_of(
+  screen: &Screen,
+  chat: ChatId,
+  helper: Option<u32>,
+  entry: u64,
+  address: &str,
+  show: bool,
+) -> ReplyPicture {
   let ask = Ask::ReplyPicture {
     chat,
     entry,
+    helper,
     address: address.into(),
     show,
   };
@@ -531,5 +546,115 @@ fn runner_shows_only_the_files_of_the_workspace_in_a_reply() {
     std::fs::write(Path::new(&project).join("later.png"), &blank(40, 20).bytes).unwrap();
     let later = asks_for(&screen, chat, 1, "later.png", false).await;
     assert!(matches!(later, ReplyPicture::Local { .. }));
+  });
+}
+
+#[test]
+fn runner_shows_the_pictures_of_a_helper_from_its_own_folder_and_logs_who_wrote_them() {
+  let cast = Cast::default();
+  let mut means = on_the_web();
+  means.agents = Arc::new(cast.clone());
+  near_in(tempfile::tempdir().unwrap().path(), means, async |near| {
+    let site = site().await;
+    let folder = project(&near.folder);
+    git(&folder, &["init", "--quiet", "--initial-branch=main"]);
+    commit(&folder, &[("a.txt", "one\n")]);
+    std::fs::write(folder.join("a.png"), &blank(40, 20).bytes).unwrap();
+    let mut screen = Screen::following(near).await;
+    let project = screen.add_project(&folder).await;
+    let chat = screen.begin(&project, Some(Mode::Autopilot)).await;
+    screen.open(chat).await;
+    cast.plays_for(CODEX, "own", says("h1", "![A](a.png)"));
+    cast.plays_for(CODEX, "same", says("h2", "![A](a.png)"));
+    let hands_out = scene(async move |stage: Stage| {
+      for (name, worktree) in [("own", true), ("same", false)] {
+        let order = json!({"agent": "Codex", "name": name, "task": name, "worktree": worktree});
+        succeeds(stage.uses("delegate", order).await);
+      }
+      stage.step(Step::Text("![A](a.png)".into())).await;
+    });
+    cast.plays(CLAUDE, hands_out);
+    screen.say(chat, CLAUDE, "Go.").await;
+    screen.until_ended(chat, 1).await;
+
+    let wrote = |of: Option<u32>| {
+      let entries = screen.open[&chat].entries.iter();
+      let mut wrote = entries.filter(|entry| match (&entry.what, of) {
+        (What::Step(Step::Text(_)), None) => true,
+        (
+          What::Helped(Helped {
+            helper,
+            what: HelperNews::Step(Step::Text(_)),
+          }),
+          Some(of),
+        ) => *helper == of,
+        _ => false,
+      });
+      wrote.next().unwrap().number
+    };
+    let (own, same, main) = (wrote(Some(1)), wrote(Some(2)), wrote(None));
+    let Ok(Reply::WorktreesOfChat(all)) = screen.ask(Ask::WorktreesOfChat(chat)).await else {
+      panic!("they are not told")
+    };
+    let worktree = Path::new(&all[0].look.worktree.folder);
+    let of = |image: Image, folder: &Path| ReplyPicture::Local {
+      image,
+      folder: folder.display().to_string(),
+    };
+    let in_project = of(blank(40, 20), Path::new(&project));
+    let gone = asks_for_one_of(&screen, chat, Some(1), own, "a.png", false).await;
+    assert_eq!(gone, ReplyPicture::Missing, "it is only in the project");
+    std::fs::write(worktree.join("a.png"), &blank(30, 30).bytes).unwrap();
+    let shown = asks_for_one_of(&screen, chat, Some(1), own, "a.png", false).await;
+    assert_eq!(shown, of(blank(30, 30), worktree));
+    let shown = asks_for_one_of(&screen, chat, Some(2), same, "a.png", false).await;
+    assert_eq!(shown, in_project);
+    assert_eq!(asks_for(&screen, chat, main, "a.png", false).await, in_project);
+
+    for (helper, entry, path) in [(Some(1), own, "/own.png"), (None, main, "/main.png")] {
+      let address = at(&site, "a.test", path);
+      let loaded = asks_for_one_of(&screen, chat, helper, entry, &address, false).await;
+      assert_eq!(loaded, ReplyPicture::Loaded(blank(40, 20)));
+    }
+    let records = log(near, chat);
+    let who = |record: &Value| (record["agent"].clone(), record["helper_of"].clone());
+    let helped = (json!("Codex"), json!("Claude Code"));
+    let alone = (json!("Claude Code"), Value::Null);
+    let logged: Vec<_> = records.iter().map(who).collect();
+    assert_eq!(logged, [helped.clone(), helped, alone.clone(), alone]);
+
+    std::fs::remove_file(worktree.join(".git")).unwrap();
+    let lost = asks_for_one_of(&screen, chat, Some(1), own, "a.png", false).await;
+    assert_eq!(lost, ReplyPicture::Missing, "another one may lie there now");
+  });
+}
+
+#[test]
+fn runner_shows_no_picture_from_the_folder_of_a_chat_that_has_lost_its_worktree() {
+  near(Arc::new(OfSettings), async |near| {
+    let folder = project(&near.folder);
+    git(&folder, &["init", "--quiet", "--initial-branch=main"]);
+    commit(&folder, &[("a.txt", "one\n")]);
+    let (mut screen, _model, account, project) = near.set_up([Say::text("Look.")]).await;
+    let ask = Ask::BeginInWorktree {
+      project,
+      mode: Some(Mode::Autopilot),
+      from: None,
+    };
+    let Ok(Reply::Begun(chat)) = screen.ask(ask).await else {
+      panic!("it does not begin")
+    };
+    screen.open(chat).await;
+    screen.say(chat, &account, "Show me.").await;
+    screen.until_ended(chat, 1).await;
+    let entry = screen.open[&chat].last();
+    let folder = screen.shown(chat).chat.worktree.clone().unwrap().folder;
+    let folder = Path::new(&folder);
+    std::fs::write(folder.join("a.png"), &blank(40, 20).bytes).unwrap();
+    let shown = asks_for(&screen, chat, entry, "a.png", false).await;
+    assert!(matches!(shown, ReplyPicture::Local { .. }), "{shown:?}");
+    std::fs::remove_file(folder.join(".git")).unwrap();
+    let lost = asks_for(&screen, chat, entry, "a.png", false).await;
+    assert_eq!(lost, ReplyPicture::Missing);
   });
 }

@@ -10,7 +10,7 @@ use lurq::core::Signal;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use simpleharness_link::chat::Picture;
-use simpleharness_link::messages::ReplyPicture;
+use simpleharness_link::messages::{Ask, ReplyPicture};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::{self as drawn, Got, Large, Whose, over};
 use simpleharness_ui::reply::{OnPress, ReplyPictures};
@@ -23,7 +23,7 @@ use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Opened, Seen};
 use crate::story::Key;
 
-pub fn replies(desk: Desk, chat: OpenChat, entry: u64, link: OnPress) -> ReplyPictures {
+pub fn replies(desk: Desk, chat: OpenChat, helper: Option<u32>, entry: u64, link: OnPress) -> ReplyPictures {
   let viewing = desk.clone();
   let bytes = chat.own::<Bytes>(Key::Entry(0)).get_untracked();
   let kept_as = move |address: &str| format!("{entry} {address}");
@@ -45,7 +45,14 @@ pub fn replies(desk: Desk, chat: OpenChat, entry: u64, link: OnPress) -> ReplyPi
       Box::new(AbortOnDropHandle::new(desk.clone().runtime().spawn(async move {
         let Some(chat) = number else { return };
         let name = kept_as(&address);
-        let got = look_up_for_reply(&desk, chat, entry, address, show).await;
+        let ask = Ask::ReplyPicture {
+          chat,
+          entry,
+          helper,
+          address,
+          show,
+        };
+        let got = look_up_for_reply(&desk, &ask).await;
         match &got {
           ReplyPicture::Loaded(image) => bytes.keep(&name, image, None),
           ReplyPicture::Local { image, folder } => bytes.keep(&name, image, Some(folder.clone())),
@@ -70,6 +77,11 @@ pub fn replies(desk: Desk, chat: OpenChat, entry: u64, link: OnPress) -> ReplyPi
     }),
     link,
   }
+}
+
+pub fn looks_at_files_again(chat: &OpenChat) {
+  let bytes = chat.own::<Bytes>(Key::Entry(0)).get_untracked();
+  bytes.forget_files();
 }
 
 fn label(words: &Words, at: usize, of: usize) -> Arc<str> {

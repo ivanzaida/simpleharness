@@ -18,6 +18,9 @@ use std::sync::{Arc, Mutex};
 
 /// An address can be a whole file, as `data:` has it.
 const LONGEST_SHOWN: usize = 500;
+const ALL: Dimension = Dimension::Pct(100.0);
+/// A picture of 16 to 9 is as large in it as in a message.
+const OF_SEVERAL: f32 = 214.0;
 
 pub type KnownPicture = Arc<dyn Fn(&str) -> Option<ReplyPicture> + Send + Sync>;
 /// It ends when what it gives back is dropped.
@@ -26,23 +29,28 @@ type Open = Arc<dyn Fn(Image, String, Option<String>) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct ReplyPictures {
-  /// What was loaded before, so that nothing flickers when it comes back into view.
   pub known: KnownPicture,
   pub load: LoadPicture,
   pub open: Open,
   pub link: OnPress,
 }
 
-pub(super) fn row(group: Vec<Element>) -> Element {
+/// A picture is as wide as in a message if it is alone. Of several each has the same place, or those that come in would move
+/// the others.
+pub(super) fn row(group: Vec<(String, Illustration, bool)>) -> Element {
+  let is_alone = group.len() == 1;
+  let tiles = group
+    .into_iter()
+    .map(|(id, picture, is_named_above)| tile(id, picture, is_named_above, is_alone));
   Row::new()
     .wrap()
-    .width(Dimension::Pct(100.))
+    .width(ALL)
     .spacing(Space::Sm)
-    .with_children(group)
+    .with_children(tiles)
     .into()
 }
 
-pub(super) fn tile(id: String, picture: Illustration, is_named_above: bool) -> Element {
+fn tile(id: String, picture: Illustration, is_named_above: bool, is_alone: bool) -> Element {
   let key = format!("{id}:{}:{}", picture.address.len(), picture.address);
   Element::component_keyed::<Tile>(
     key,
@@ -50,6 +58,7 @@ pub(super) fn tile(id: String, picture: Illustration, is_named_above: bool) -> E
       id,
       picture,
       is_named_above,
+      is_alone,
     },
   )
 }
@@ -59,6 +68,7 @@ struct TileProps {
   id: String,
   picture: Illustration,
   is_named_above: bool,
+  is_alone: bool,
 }
 
 struct Tile {
@@ -125,14 +135,15 @@ impl Component for Tile {
       id,
       picture,
       is_named_above,
+      is_alone,
     } = ctx.props::<TileProps>().clone();
     let words = Words::of(ctx);
     let state = self.response.get();
     let name = written_out(&picture.name);
     let mut column = Column::new()
       .ref_element(self.element.clone())
-      .width(160.)
-      .max_width(Dimension::Pct(100.))
+      .width(if is_alone { ALL } else { OF_SEVERAL.into() })
+      .max_width(ALL)
       .height(166.)
       .spacing(Space::Xs);
     let caption = Text::new(&name).variant(Type::Label).max_lines(2);
@@ -150,7 +161,7 @@ impl Component for Tile {
           on_open: self.open.clone(),
         };
         return column
-          .child(Column::new().height(120.).align_items(Alignment::Center).child(small))
+          .child(Column::new().height(120.).align_items(Alignment::Start).child(small))
           .with_children((!is_named_above).then_some(caption));
       }
       Some(ReplyPicture::Ask(address)) => {
@@ -181,7 +192,7 @@ impl Component for Tile {
       && let Some(service) = ctx.use_context::<ReplyPictures>()
     {
       let link = Button::empty()
-        .max_width(Dimension::Pct(100.))
+        .max_width(ALL)
         .rounded(Radius::Sm)
         .focus_visible(|style| style.outline(focus()))
         .cursor(CursorIcon::Pointer)

@@ -47,6 +47,10 @@ impl Bytes {
     }
   }
 
+  pub fn forget_files(&self) {
+    self.lock().retain(|(_, _, folder)| folder.is_none());
+  }
+
   fn lock(&self) -> MutexGuard<'_, VecDeque<Kept>> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
@@ -83,15 +87,9 @@ pub async fn look_up(desk: &Desk, bytes: &Bytes, chat: ChatId, name: &str) -> Go
   }
 }
 
-pub async fn look_up_for_reply(desk: &Desk, chat: ChatId, entry: u64, address: String, show: bool) -> ReplyPicture {
+pub async fn look_up_for_reply(desk: &Desk, ask: &Ask) -> ReplyPicture {
   loop {
-    let ask = Ask::ReplyPicture {
-      chat,
-      entry,
-      address: address.clone(),
-      show,
-    };
-    match desk.known.ask(ask).await {
+    match desk.known.ask(ask.clone()).await {
       Ok(Reply::ReplyPicture(got)) => return got,
       Err(_) if !desk.known.is_there() => desk.clock.after(PAUSE).await,
       _ => return ReplyPicture::Failed,

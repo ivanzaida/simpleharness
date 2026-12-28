@@ -8,11 +8,12 @@ use std::time::{Duration, SystemTime};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{Client, header, redirect};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde_json::json;
-use simpleharness_link::chat::{ChatId, Entry, What};
+use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::messages::{ReplyPicture as ResultOf, picture_path, without_percents};
 use simpleharness_link::turn::{Image, ToolCall};
+use simpleharness_link::worktree::WorktreeId;
 use tokio::runtime::Builder;
 use tokio::sync::{Mutex as Queue, Semaphore};
 use tokio::task::spawn_blocking;
@@ -33,6 +34,7 @@ use crate::tools::{
   path::{self, Workspace},
   picture,
 };
+use crate::worktrees::WorktreeError;
 
 const MAX: u64 = 20 << 20;
 const MOST_OF_A_CHAT: i64 = 64 << 20;
@@ -42,10 +44,17 @@ const AT_ONCE: usize = 4;
 static FILES: Semaphore = Semaphore::const_new(4);
 static DECODING: Semaphore = Semaphore::const_new(1);
 
+#[derive(Clone, Copy)]
+pub(super) struct Writer {
+  pub chat: ChatId,
+  pub entry: u64,
+  pub helper: Option<u32>,
+}
+
 #[derive(Default)]
 pub(super) struct Pictures {
   loading: Mutex<HashMap<ChatId, Weak<Loading>>>,
-  /// By chat and name. Such a site is not asked again before somebody presses Show.
+  /// Such a site is not asked again before somebody presses Show.
   failed: Mutex<HashSet<(ChatId, String)>>,
 }
 
@@ -93,29 +102,39 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Work {
-  pub(super) async fn reply_picture(&self, chat: ChatId, entry: u64, address: String, show: bool) -> ResultOf {
+  pub(super) async fn reply_picture(&self, by: Writer, address: String, show: bool) -> ResultOf {
     if let Some(path) = picture_path(&address) {
-      return self.picture_of_a_file(chat, path).await;
+      return self.picture_of_a_file(by, path).await;
     }
     match Url::parse(&address) {
-      Ok(url) if web(&url) && !is_svg(url.path()) => self.picture_of_the_web(chat, entry, address, url, show).await,
+      Ok(url) if web(&url) && !is_svg(url.path()) => self.picture_of_the_web(by, address, url, show).await,
       _ => ResultOf::Link,
     }
   }
 
-  async fn picture_of_a_file(&self, chat: ChatId, path: String) -> ResultOf {
+  async fn picture_of_a_file(&self, by: Writer, path: String) -> ResultOf {
     if is_svg(&path) {
       return ResultOf::Link;
     }
-    let Ok(listed) = self.parts.chats.listed(chat).await else {
+    let Ok(listed) = self.parts.chats.listed(by.chat).await else {
       return ResultOf::Link;
     };
     let settings = self.parts.settings.now();
     if settings.project(&listed.project).is_none() {
       return ResultOf::Link;
     }
-    let folder = kit::folder_of(&listed).to_owned();
     let trusted = kit::trusted(&settings, &listed.project);
+    let Some(worktree) = self.worktree_of(by, &listed).await else {
+      return ResultOf::Failed;
+    };
+    let folder = match worktree {
+      Some(worktree) => match self.parts.worktrees.still_there(worktree).await {
+        Ok(row) => row.shown().folder,
+        Err(WorktreeError::NotThere { .. }) => return ResultOf::Missing,
+        Err(_) => return ResultOf::Failed,
+      },
+      None => listed.project,
+    };
     let data = self.parts.data.clone();
     let Ok(_place) = FILES.acquire().await else {
       return ResultOf::Failed;
@@ -127,7 +146,20 @@ impl Work {
     spawn_blocking(look).await.unwrap_or(ResultOf::Broken)
   }
 
-  async fn picture_of_the_web(&self, chat: ChatId, entry: u64, address: String, url: Url, show: bool) -> ResultOf {
+  /// `None` if nobody knows it, `Some(None)` for the folder of the project.
+  async fn worktree_of(&self, by: Writer, listed: &Listed) -> Option<Option<WorktreeId>> {
+    if by.helper.is_some() {
+      let chat = self.parts.chats.chat(by.chat).await.ok()?;
+      let (_, terms) = chat.who_wrote(by.entry, by.helper).await.ok()??;
+      if let Some(own) = terms?.worktree {
+        return Some(Some(own));
+      }
+    }
+    Some(listed.worktree.as_ref().map(|worktree| worktree.id))
+  }
+
+  async fn picture_of_the_web(&self, by: Writer, address: String, url: Url, show: bool) -> ResultOf {
+    let Writer { chat, entry, .. } = by;
     let Ok(open) = self.parts.chats.chat(chat).await else {
       return ResultOf::Failed;
     };
@@ -161,8 +193,7 @@ impl Work {
       return ResultOf::Failed;
     };
     let wanted = Wanted {
-      chat,
-      entry,
+      by,
       name,
       is_sensitive,
       show,
@@ -179,12 +210,12 @@ impl Work {
 
   async fn load(&self, desk: &Arc<Desk>, wanted: Wanted, mut url: Url, stop: &CancellationToken) -> ResultOf {
     let Wanted {
-      chat,
-      entry,
+      by,
       name,
       is_sensitive,
       show,
     } = wanted;
+    let chat = by.chat;
     let _ = url.set_password(None);
     let _ = url.set_username("");
     url.set_fragment(None);
@@ -209,13 +240,14 @@ impl Work {
       ),
       false => url.to_string(),
     };
+    let (agent, helper_of) = match show {
+      true => ("user".into(), None),
+      false => self.who_wrote(by).await,
+    };
     let mut record = Record {
       time: now(),
-      agent: match show {
-        true => "user".into(),
-        false => self.who_wrote(chat, entry).await,
-      },
-      helper_of: None,
+      agent,
+      helper_of,
       tool: "reply_picture".into(),
       through_call_tool: false,
       arguments: json!({"url": from}),
@@ -279,28 +311,27 @@ impl Work {
     }
   }
 
-  async fn who_wrote(&self, chat: ChatId, entry: u64) -> String {
-    let (chat, entry) = (chat as i64, entry as i64);
-    let find = self.store.read(move |db| {
-      let begun =
-        "SELECT entry FROM chat_entries WHERE chat = ? AND number <= ? AND entry LIKE '%\"what\":{\"begun\":%'
-                   ORDER BY number DESC LIMIT 1";
-      db.query_row(begun, [chat, entry], |row| row.get::<_, String>(0))
-        .optional()
-    });
-    let begun = find.await.ok().flatten();
-    match begun.and_then(|entry| serde_json::from_str::<Entry>(&entry).ok()) {
-      Some(Entry {
-        what: What::Begun(by), ..
-      }) => by.agent,
-      _ => "assistant".into(),
-    }
+  async fn who_wrote(&self, by: Writer) -> (String, Option<String>) {
+    let begun = async |helper| {
+      let chat = self.parts.chats.chat(by.chat).await.ok()?;
+      chat.who_wrote(by.entry, helper).await.ok().flatten()
+    };
+    let agent = |begun: Option<(Begun, _)>| begun.map_or_else(|| "assistant".into(), |(by, _)| by.agent);
+    let Some(helper) = by.helper else {
+      return (agent(begun(None).await), None);
+    };
+    let found = begun(Some(helper)).await;
+    let works_for = found.as_ref().and_then(|(_, terms)| terms.as_ref()?.works_for.clone());
+    let helper_of = match works_for {
+      Some(works_for) => works_for.agent,
+      None => agent(begun(None).await),
+    };
+    (agent(found), Some(helper_of))
   }
 }
 
 struct Wanted {
-  chat: ChatId,
-  entry: u64,
+  by: Writer,
   name: String,
   is_sensitive: bool,
   show: bool,

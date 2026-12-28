@@ -650,7 +650,6 @@ impl Sections<'_> {
   }
 }
 
-/// Nothing but other pictures stands beside them. There a paragraph is cut.
 fn alone_in_their_lines(source: &str, block: &Block) -> Vec<bool> {
   let pictures = &block.pictures;
   let mut alone: Vec<bool> = pictures

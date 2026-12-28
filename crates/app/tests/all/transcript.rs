@@ -1779,6 +1779,44 @@ fn transcript_reply_picture_shows_only_on_request_and_opens_the_local_folder_con
 }
 
 #[test]
+fn transcript_looks_at_the_files_of_a_reply_again_when_the_chat_is_opened_again() {
+  use simpleharness_link::messages::ReplyPicture;
+  let mut chat = begun("Show me.");
+  chat.text("Mine\n![Mine](mine.png)\n![Web](https://example.org/web.png)");
+  let stage = with(ended(chat));
+  stage.answers(|ask| {
+    let Ask::ReplyPicture { address, .. } = ask else {
+      return None;
+    };
+    let image = scene::photo();
+    Some(Ok(Reply::ReplyPicture(match &**address {
+      "mine.png" => ReplyPicture::Local {
+        image,
+        folder: "design".into(),
+      },
+      _ => ReplyPicture::Loaded(image),
+    })))
+  });
+  let mut screen = Screen::on(&stage);
+  for _ in 0..2 {
+    screen.open(CSV);
+    let line = reply(&mut screen, "Mine");
+    screen.until("both are there", |screen| {
+      let mut is_there =
+        |number| screen.said(&format!("{line}-picture-{number}"), "a11y_role").as_deref() == Some("button");
+      is_there(1) && is_there(2)
+    });
+    screen.open(ROUTES);
+    screen.settle();
+  }
+  let asked = stage.asked(|ask| match ask {
+    Ask::ReplyPicture { address, .. } => Some(address.clone()),
+    _ => None,
+  });
+  assert_eq!(asked, ["mine.png", "https://example.org/web.png", "mine.png"]);
+}
+
+#[test]
 fn transcript_shows_the_pictures_of_a_message_and_of_a_step() {
   let mut chat = empty();
   chat.said_with(

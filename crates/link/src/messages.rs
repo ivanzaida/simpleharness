@@ -366,9 +366,11 @@ pub enum Ask {
     task: u32,
     from: u64,
   },
+  /// `helper` is the one that wrote the entry: its paths begin in its own folder.
   ReplyPicture {
     chat: ChatId,
     entry: u64,
+    helper: Option<u32>,
     address: String,
     show: bool,
   },

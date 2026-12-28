@@ -29,8 +29,9 @@ A single line over 256 KB is shown only as far as that. Text in UTF-16, which Wi
 with a byte order mark. The answer then says that the tools cannot change such a file.
 
 In a reply, `![Desert](design/desert.png)` shows a small picture. A press opens it with a button for its folder.
-The runner reads the file when it comes into view, up to 20 MB, and again when the chat is opened again: a file that has changed is
-then shown as it is, and one that is gone as its name and path. It must be in the workspace or a trusted folder and not be
+The runner reads the file when it comes into view, up to 20 MB, and again when the person comes back to the chat: a file that has
+changed is then shown as it is, and one that is gone as its name and path. The path of a helper with a worktree of its own begins
+there. It must be in the workspace or a trusted folder and not be
 [likely to hold keys](approval.md#files-that-are-likely-to-hold-keys). Any other path, a share (`\\server\...`), an SVG and
 another scheme are a link, and nobody looks at what is there. For addresses on the web see [there](web.md#pictures-in-replies).
 
