@@ -1003,6 +1003,19 @@ parts of this plan say that an agent sums up a chat for itself, this takes their
 - A model whose context is too small for the memory of the chat makes a shorter one for itself alone, and leaves that of the chat as it is.
 - Going back to before it undoes it for all agents, and a chat begun from this one takes it along.
 
+**The next message is suggested**, moved into the first version by the user on 2026-12-28, and drawn as `Next Message Suggested` and in
+`Settings General`.
+
+- After a reply the empty message box shows in grey what you may want to write next. Tab takes it as your text, and nothing is sent by
+  itself. It goes as soon as you write something else. It is the same for every agent.
+- It is asked for with a request of its own that stands in no chat, to the model of the chat, once you have written nothing for five
+  seconds after the reply, and only while you have that chat before you. Whoever comes back to a chat within ten minutes after its reply
+  gets it then, after five seconds as well; later nothing is asked, for by then the model would read the whole chat anew.
+- It is kept with the chat, also when the app is closed, until you write or the next turn begins.
+- There is none while an agent works, asks or waits for a yes, while a goal is at work, at a limit, and in a chat that has only begun. Where
+  such a request turns out not to come from the cache, the chat asks for no more.
+- "Suggest my next message" under General turns it off, and then nothing is asked.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
