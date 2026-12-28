@@ -455,8 +455,11 @@ What the screens share:
   - While an agent works in the chat or waits for you, its arrows and pencils are dimmed: "Stop the agent first". The pencil of the
     message you are editing already is not, for it ends that. The fork works all the same. A second quick press on any of them means
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
-  - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
-    leads back to the end.
+  - While you are at its end it follows what comes, and 40 pixels stay free between its last block and the message box, whatever that
+    block is and whether an agent works or not. Scrolled up, it stays where you read and goes on behind the message box, right up to its
+    edge. Its scroll bar goes down past the box, and the wheel scrolls it over the box as well, unless the text in the box can scroll.
+  - Scrolled up, a round button above the message box leads back to the end. While an agent works three dots move in it, and else it
+    has an arrow. A blue mark on it says that an answer has come since, until you are at the end.
   - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
     `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
     at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
@@ -601,10 +604,11 @@ What the screens share:
   - The card takes at most half the window. Then the plan scrolls while its title, the line and the button stay in view.
   - Afterwards the chat has "Planned" with the title and "approved", "sent back" or "closed without an answer", and "stopped" if you
     pressed Stop. The approved plan is open while the turn goes on. Opened, one that was sent back has your words under it.
-- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Of more than eight
-  steps you see the last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number
-  hidden there. When the turn is over, the plan folds where it was last changed: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
-  turn broke off. Opened then, it shows all its steps, and the one at which the agent stopped has a dashed circle.
+- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Open, it stands in the thin
+  frame of the answers that you have given an agent, so that it is not taken for one more step. Of more than eight steps you see the
+  last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number hidden there. When the
+  turn is over, the plan folds where it was last changed, into a line without a frame: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
+  turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a dashed circle.
 - A turn that broke off says why at its end, in one orange row with "Try again". Before that button stands what mends the reason:
   "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons.
   - "Try again" goes with what the message box shows. If you choose another agent or account there, the button names it: "Try again
