@@ -33,9 +33,11 @@ Both tools accept the names they show. A name already used in a chat stays with 
 If a new settings name would take that name, the chat keeps the previous name or gives the newcomer an alias. Removing the original account leaves its name reserved.
 An API named by its address has a stable alias beginning with `API`. The same agent and account names work in discovery, replies, background notices and replay. Use them again to continue a helper.
 The helper uses the actual model and effort ids even when replies and logs hide addresses in them.
-An unavailable account is refused before work starts. The agent hears why, when a known limit resets and which accounts it can choose instead. Connection details stay in the local diagnostic.
+An account that is signed out, whose key is refused, that has no money left or whose program is missing is refused before work starts, and so is one at its limit while the time at which that ends is known and still ahead. The agent hears why, when the limit resets and which accounts it can choose instead. Connection details stay in the local diagnostic.
+With a limit without a known end the helper is tried, for only that shows whether it is over. If you let a helper go on yourself, no limit keeps it from trying.
 A helper that goes on keeps its account, model and effort, even after the chat is reopened. On an account switch it is told its history.
 If the new account lacks the previous model, name a model that it has. A different model keeps the old effort if it takes it. Give an effort explicitly to change it. An unknown id or unsupported effort is refused before the helper or its worktree starts.
+If Claude Code does not list its models, those from its documentation count, and a helper that goes on keeps the one it had. If another list cannot be read, the model and the effort are taken as they are, and the helper's own turn says if they are wrong.
 An API with no model list takes an exact name. Where the model menu lets you type an effort, the helper takes it as typed too.
 
 The description gives a short list for each agent, with account names where there are several. For a longer list or one the account has yet to give, call

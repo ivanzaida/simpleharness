@@ -139,6 +139,7 @@ struct Script {
   signed_out: Option<String>,
   refused: HashMap<String, AgentError>,
   unreachable: Option<String>,
+  unread: HashMap<String, fn() -> AgentError>,
   models: HashMap<String, Vec<agent::Model>>,
   held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
@@ -158,6 +159,11 @@ impl Cast {
 
   pub fn refuse_once(&self, account: &str, error: AgentError) {
     self.0.lock().unwrap().refused.insert(account.into(), error);
+  }
+
+  /// As at an API, whose list of models is also what tells how the account stands.
+  pub fn cannot_read_models(&self, account: &str, why: fn() -> AgentError) {
+    self.0.lock().unwrap().unread.insert(account.into(), why);
   }
 
   pub fn sign_out(&self, account: &str) {
@@ -212,6 +218,10 @@ impl Agents for Cast {
 }
 
 impl Player {
+  fn unread(&self) -> Option<AgentError> {
+    self.cast.0.lock().unwrap().unread.get(&self.account).map(|why| why())
+  }
+
   fn connected(&self) -> Result<(), AgentError> {
     if self.cast.0.lock().unwrap().unreachable.as_ref() == Some(&self.account) {
       return Err(AgentError::Failed(simpleharness_link::told!(
@@ -238,13 +248,19 @@ impl Agent for Player {
         });
       }
       self.connected()?;
-      Ok(Standing::default())
+      match self.unread() {
+        Some(AgentError::ModelsUnsaid { .. }) | None => Ok(Standing::default()),
+        Some(why) => Err(why),
+      }
     })
   }
 
   fn models(&self) -> BoxFuture<'_, Result<Vec<agent::Model>, AgentError>> {
     Box::pin(async {
       self.connected()?;
+      if let Some(why) = self.unread() {
+        return Err(why);
+      }
       let held = self.cast.0.lock().unwrap().held.remove(&self.account);
       if let Some((asks, released)) = held {
         asks.send(()).unwrap();
@@ -265,6 +281,9 @@ impl Agent for Player {
   }
 
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
+    if let Err(why) = self.connected() {
+      return Box::pin(async { Err(why) });
+    }
     let mut script = self.cast.0.lock().unwrap();
     script.given.push(Given {
       account: self.account.clone(),
@@ -312,7 +331,7 @@ impl Agent for Player {
   }
 }
 
-struct AtLimit(SystemTime, Option<&'static str>);
+struct AtLimit(Option<SystemTime>, Option<&'static str>);
 
 impl Agent for AtLimit {
   fn run(&self, _: Turn, _: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
@@ -326,7 +345,7 @@ impl Agent for AtLimit {
         name: name.into(),
         ran_as: None,
       }),
-      until: Some(self.0),
+      until: self.0,
     };
     Box::pin(async { Err(error) })
   }
@@ -433,8 +452,8 @@ impl Office {
     in_time(Room::open(self.parts.clone(), chat, &given_up)).await.unwrap()
   }
 
-  pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: SystemTime) {
-    let agent = self.parts.limits.watched(account, Arc::new(AtLimit(until, model)));
+  pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: impl Into<Option<SystemTime>>) {
+    let agent = self.parts.limits.watched(account, Arc::new(AtLimit(until.into(), model)));
     agent.standing().await.unwrap_err();
   }
 

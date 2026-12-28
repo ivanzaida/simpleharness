@@ -19,9 +19,10 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{self, Agent, Part, Turn};
+use crate::agent::{self, Agent, AgentError, Part, Turn};
 use crate::conversation::{Again, CutOff, Forgotten, MailOfHelpers, Retold, beginning};
 use crate::event::{Ended, Event, Failure, FailureKind, Step};
+use crate::process::ProcessError;
 use crate::skills::roles::RoleFile;
 use crate::tasks::now;
 use crate::tools::delegate::NAME;
@@ -63,6 +64,7 @@ pub trait Staff: Send + Sync + 'static {
     Vec::new()
   }
 
+  /// Only one whose end is known and still ahead.
   fn at_limit(&self, _seat: &Seat) -> Option<simpleharness_link::agent::Limit> {
     None
   }
@@ -220,6 +222,20 @@ pub(crate) enum GivenBy {
   },
 }
 
+impl Order {
+  /// After any other error of a look at the account a turn can still work. A person may know that a limit is over, and one without a
+  /// known end is over only once a turn has shown it.
+  fn is_stopped_by(&self, why: &AgentError) -> bool {
+    match why {
+      AgentError::SignedOut { .. } | AgentError::KeyRefused { .. } => true,
+      AgentError::Process(ProcessError::NotFound { .. }) => true,
+      AgentError::AtLimit { until, .. } => until.is_some() && matches!(self.from, GivenBy::Agent),
+      AgentError::OutOfMoney { .. } => matches!(self.from, GivenBy::Agent),
+      _ => false,
+    }
+  }
+}
+
 /// An agent wants to hear what it can do instead, and a person only why.
 pub(crate) struct NotGiven {
   to_agent: String,
@@ -236,8 +252,8 @@ impl From<Told> for NotGiven {
   }
 }
 
-impl From<agent::AgentError> for NotGiven {
-  fn from(error: agent::AgentError) -> Self {
+impl From<AgentError> for NotGiven {
+  fn from(error: AgentError) -> Self {
     let failure = Failure::from(&error);
     let mut why = Self::from(failure.told);
     if let FailureKind::AtLimit { until } = failure.kind {
@@ -460,7 +476,7 @@ impl Helpers {
       .seat(agent, account, None)
       .await
       .map_err(|why| failed(why.into()))?;
-    let list = seat.models().await.map_err(failed)?;
+    let list = seat.models().await.map_err(|why| failed(why.into()))?.choices();
     let page = list.page(&label, seat.account_name.as_deref(), offset);
     Ok(format!("{page}{names}"))
   }
@@ -734,10 +750,19 @@ impl Helpers {
         }
       })?;
     let checked = async {
-      seat.agent.standing().await?;
+      if let Err(why) = seat.agent.standing().await
+        && order.is_stopped_by(&why)
+      {
+        return Err(why.into());
+      }
       seat.choose(order, label).await?;
-      if let Some(limit) = self.staff.at_limit(&seat) {
-        let mut why = NotGiven::from(told!("agent.at_limit", agent));
+      if matches!(order.from, GivenBy::Agent)
+        && let Some(limit) = self.staff.at_limit(&seat)
+      {
+        let mut why = NotGiven::from(match limit.model {
+          Some(model) => told!("agent.model_at_limit", agent, model),
+          None => told!("agent.at_limit", agent),
+        });
         why.to_agent += &words::reset_time(limit.until);
         return Err(why);
       }

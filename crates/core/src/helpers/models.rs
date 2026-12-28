@@ -7,7 +7,7 @@ use simpleharness_link::settings::{Account, AgentKind, deepseek};
 use simpleharness_link::told;
 
 use super::{NotGiven, Order, Seat};
-use crate::agent::ModelDefault;
+use crate::agent::{AgentError, ModelDefault};
 use crate::tools::log::hash;
 
 impl Seat {
@@ -34,35 +34,56 @@ impl Seat {
     if !validate && from_list.is_none() {
       return Ok(());
     }
-    let choices = match self.models().await {
-      Ok(choices) => choices,
-      Err(_) if !validate => return Ok(()),
-      Err(why) => return Err(why),
+    let changes = !same
+      || order
+        .effort
+        .as_ref()
+        .is_some_and(|wanted| Some(wanted) != self.effort.as_ref());
+    let (choices, is_certain) = match self.models().await {
+      Ok(Known::Listed(choices)) => (choices, true),
+      Ok(Known::Documented(choices)) => (choices, false),
+      Err(why) if order.is_stopped_by(&why) => return Err(why.into()),
+      Err(_) => (Choices::unread(), false),
     };
     if let Some(find) = from_list {
       self.model = find(&choices.models).map(|own| own.id.clone());
     }
+    let validate = validate && (is_certain || changes);
+    let is_known = |id: &String| choices.models.iter().any(|own| own.id == *id);
+    let choices = match !is_certain && same && !self.model.as_ref().is_some_and(is_known) {
+      true => Choices::unread(),
+      false => choices,
+    };
     if validate && (model.is_some() || self.model.is_some() || effort.is_some()) {
       choices.select(self, label, model, effort.as_deref())?;
     }
     Ok(())
   }
 
-  pub(super) async fn models(&self) -> Result<Choices, NotGiven> {
+  pub(super) async fn models(&self) -> Result<Known, AgentError> {
     let result = self.agent.models().await;
-    let Some(list) = &self.listing else {
-      return result.map(Choices::listed).map_err(Into::into);
-    };
+    let listed = self
+      .listing
+      .as_ref()
+      .and_then(|list| list.update(result.as_ref().ok().cloned()));
     match result {
-      Ok(models) => Ok(
-        list
-          .update(Some(models))
-          .expect("a successful query has a list, even if empty"),
-      ),
-      Err(error) => {
-        list.update(None);
-        Err(error.into())
-      }
+      Ok(models) => Ok(Known::Listed(listed.unwrap_or_else(|| Choices::listed(models)))),
+      Err(AgentError::ModelsUnsaid { documented, .. }) => Ok(Known::Documented(Choices::listed(documented))),
+      Err(error) => Err(error),
+    }
+  }
+}
+
+pub(super) enum Known {
+  Listed(Choices),
+  /// The account may have others.
+  Documented(Choices),
+}
+
+impl Known {
+  pub(super) fn choices(self) -> Choices {
+    match self {
+      Self::Listed(choices) | Self::Documented(choices) => choices,
     }
   }
 }
@@ -142,6 +163,14 @@ impl Choices {
   pub(super) fn listed(models: Vec<Model>) -> Self {
     Self {
       models: models.into(),
+      ..Self::default()
+    }
+  }
+
+  fn unread() -> Self {
+    Self {
+      api: true,
+      typed_effort: true,
       ..Self::default()
     }
   }
@@ -261,7 +290,9 @@ impl Choices {
         seat.effort = seat.effort.take().filter(|old| self.accepts(chosen, old));
       }
     }
-    seat.model = Some(id.to_owned());
+    if let Some(model) = model {
+      seat.model = Some(model.into());
+    }
     if let Some(effort) = effort {
       seat.effort = Some(effort.into());
     }
@@ -275,7 +306,7 @@ pub struct Named {
 }
 
 pub(crate) fn private(text: &str) -> bool {
-  if text.contains(['@', '\n', '\r']) || text.contains("://") || text.contains("[private]") {
+  if text.contains(['\n', '\r']) || text.contains("://") || text.contains("[private]") || has_mail_address(text) {
     return true;
   }
   if !text.contains(['.', ':']) {
@@ -287,6 +318,25 @@ pub(crate) fn private(text: &str) -> bool {
       let word = word.trim_matches('.');
       word.parse::<SocketAddr>().is_ok() || word.trim_matches(['[', ']']).parse::<IpAddr>().is_ok()
     })
+}
+
+fn has_mail_address(text: &str) -> bool {
+  let is_domain = |text: &str| {
+    let Some((name, end)) = text.trim_end_matches(['.', '-']).rsplit_once('.') else {
+      return false;
+    };
+    let is_end = end.chars().count() > 1 && end.chars().all(char::is_alphabetic) || end.starts_with("xn--");
+    is_end && name.split('.').all(|part| !part.is_empty())
+  };
+  text.match_indices('@').any(|(at, _)| {
+    let before = text[..at].chars().next_back();
+    let after = &text[at + 1..];
+    let end = after
+      .find(|c: char| !c.is_alphanumeric() && !matches!(c, '.' | '-' | '_'))
+      .unwrap_or(after.len());
+    let domain = &after[..end];
+    before.is_some_and(|c| !c.is_whitespace() && !matches!(c, '/' | '(' | '`' | ',')) && !domain.contains('_') && is_domain(domain)
+  })
 }
 
 pub(super) fn choice(field: &str, id: &str) -> String {
@@ -582,7 +632,19 @@ mod tests {
     assert!(private("Review (127.0.0.1:8080)"));
     assert!(private("192.0.2.80"));
     assert!(private("2001:db8::1"));
-    assert!(!private("GPT-6.3-Astra"));
+    for shown in ["GPT-6.3-Astra", "qwen3-8b@q4_k_m", "qwen3@v1.5", "Team@A", "@cf/meta/llama-3.1-8b"] {
+      assert!(!private(shown), "{shown}");
+    }
+    for hidden in [
+      "person@example.org",
+      "Work (first.last+tag@mail.example.org).",
+      "a@b@example.org",
+      "user:word@example.org:8080/v1",
+      "person@xn--e1afmkfd.xn--p1ai",
+      "person@192.0.2.80",
+    ] {
+      assert!(private(hidden), "{hidden}");
+    }
   }
 
   #[test]

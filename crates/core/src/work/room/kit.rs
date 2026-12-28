@@ -407,7 +407,7 @@ impl Staff for Kit {
   }
 
   fn at_limit(&self, seat: &Seat) -> Option<simpleharness_link::agent::Limit> {
-    self.parts.limits.met_by(&seat.account, seat.model.as_deref())
+    self.parts.limits.with_known_end(&seat.account, seat.model.as_deref())
   }
 
   fn roles(&self) -> Vec<(String, String)> {
