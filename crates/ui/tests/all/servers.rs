@@ -571,7 +571,7 @@ fn servers_built_in_tools_stand_by_when_they_ask() {
     Column::new().id("all").child(tools).into()
   });
   let shown = screen.text("all");
-  assert!(shown.contains("26 tools, always on"));
+  assert!(shown.contains("30 tools, always on"));
   assert!(shown.contains("computer"));
 }
 
