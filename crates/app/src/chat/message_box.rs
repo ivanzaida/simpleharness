@@ -22,7 +22,7 @@ use simpleharness_ui::signals::set;
 
 use self::changes::{ChangesLine, ChangesLineProps};
 use crate::chat::agent_menu::{AgentMenu, AgentMenuProps};
-use crate::chat::asking::{first, name_of};
+use crate::chat::asking::{asked_by, first, name_of};
 use crate::chat::attached::queue::{Message, Queue};
 use crate::chat::attached::{Attaching, Pictures};
 use crate::chat::going_back::brings_back_the_words;
@@ -252,7 +252,8 @@ impl MessageBox {
     let asked = first(&chat.asked.get());
     let waits = match &asked {
       Some(asked) if asked.who.script.is_some() => {
-        if let Question::ToRun(_) = asked.question {
+        let is_of_the_person = asked.who.agent.starts_with('/');
+        if let (Question::ToRun(_), true) = (&asked.question, is_of_the_person) {
           let run = asked.who.script.as_ref().map(|s| s.run);
           let text = chat.lines.with_untracked(|lines| {
             lines.iter().rev().find_map(|line| match &line.says {
@@ -262,7 +263,9 @@ impl MessageBox {
           });
           return text.unwrap_or_else(|| asked.who.agent.as_str().into());
         }
-        return words.t_args("message_box.waits", [("agent", &asked.who.agent)]);
+        let called = asked_by(words, chat, &asked.who).filter(|_| !is_of_the_person);
+        let waits = called.unwrap_or_else(|| asked.who.agent.clone());
+        return words.t_args("message_box.waits", [("agent", waits)]);
       }
       Some(asked) => match (&asked.question, name_of(chat, &asked.who)) {
         (_, Some(helper)) => return words.t_args("message_box.waits", [("agent", written_out(&helper))]),

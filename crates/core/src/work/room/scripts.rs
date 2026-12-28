@@ -53,6 +53,7 @@ use crate::tools::search::Search;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::write_file::WriteFile;
 use crate::tools::{Desk, picture, tool::Answer as Output};
+use crate::tools::Image;
 use crate::tools::{Door, EditFile, ReadFile, WhyNot};
 
 const MOST_AT_ONCE: usize = 8;
@@ -272,7 +273,11 @@ impl Begins {
     };
     let host = Arc::new(Host::new(self, loaded.uses()));
     let ended = host.serve(running).await;
-    *output = std::mem::take(&mut host.shown().output);
+    {
+      let mut shown = host.shown();
+      output.text = shown.for_agent.join("\n");
+      output.images = std::mem::take(&mut shown.pictures);
+    }
     match ended {
       Ok(()) => ScriptEnded::Done,
       Err(broke) => {
@@ -462,7 +467,8 @@ struct Host {
 
 #[derive(Default)]
 struct Shown {
-  output: Output,
+  for_agent: Vec<String>,
+  pictures: Vec<Image>,
   lines: usize,
   bytes: usize,
   notices: usize,
@@ -547,10 +553,7 @@ impl Host {
       }
       "picture" if self.begins.caller.is_some() => self.uses_tool("picture", values).await,
       "show" => self.show(values),
-      "you.tell" => match self.has_window() {
-        Ok(()) => self.show(values),
-        Err(error) => Err(error),
-      },
+      "you.tell" => self.tell(values),
       "you.notify" => self.notify(values),
       "you.ask" => self.ask(values).await,
       "you.choose" => self.choose(values).await,
@@ -613,27 +616,32 @@ impl Host {
   }
 
   fn show(&self, values: &[Json]) -> Answer {
-    let text = self.covered(&at::<String>(values, 0)?);
-    {
-      let mut shown = self.shown();
-      (shown.lines, shown.bytes) = (shown.lines + 1, shown.bytes + text.len());
-      if shown.lines > MOST_SHOWN || shown.bytes > MOST_BYTES_SHOWN {
-        return Err(too_much(format!(
-          "A command can show {MOST_SHOWN} lines and {} KB in one run.",
-          MOST_BYTES_SHOWN / 1024
-        )));
-      }
-    }
-    if self.begins.caller.is_some() {
-      let mut shown = self.shown();
-      if shown.lines > 1 {
-        shown.output.text.push('\n');
-      }
-      shown.output.text.push_str(&text);
-    } else {
-      self.of_run(ScriptNews::Shows(written_out(&text).into_owned()));
+    let text = self.line(values)?;
+    match self.begins.caller {
+      Some(_) => self.shown().for_agent.push(text),
+      None => self.of_run(ScriptNews::Shows(written_out(&text).into_owned())),
     }
     Ok(Json::Null)
+  }
+
+  fn tell(&self, values: &[Json]) -> Answer {
+    self.has_window()?;
+    let text = self.line(values)?;
+    self.of_run(ScriptNews::Shows(written_out(&text).into_owned()));
+    Ok(Json::Null)
+  }
+
+  fn line(&self, values: &[Json]) -> Result<String, AppError> {
+    let text = self.covered(&at::<String>(values, 0)?);
+    let mut shown = self.shown();
+    (shown.lines, shown.bytes) = (shown.lines + 1, shown.bytes + text.len());
+    match shown.lines > MOST_SHOWN || shown.bytes > MOST_BYTES_SHOWN {
+      true => Err(too_much(format!(
+        "A command can show {MOST_SHOWN} lines and {} KB in one run.",
+        MOST_BYTES_SHOWN / 1024
+      ))),
+      false => Ok(text),
+    }
   }
 
   fn notify(&self, values: &[Json]) -> Answer {
@@ -967,10 +975,10 @@ impl Host {
     }));
     if !pictures.is_empty() && !is_failed {
       let mut shown = self.shown();
-      if !picture::fit_together(shown.output.images.iter().chain(&pictures)) {
+      if !picture::fit_together(shown.pictures.iter().chain(&pictures)) {
         return Err(too_much("The pictures do not fit in one tool result.".into()));
       }
-      shown.output.images.extend(pictures);
+      shown.pictures.extend(pictures);
     }
     match (aside.why_not, aside.value) {
       (Some(WhyNot::NotNamed(not_named)), _) => Err(self.not_named(not_named)),

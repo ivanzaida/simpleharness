@@ -1806,6 +1806,7 @@ async fn script_helper_can_only_find_and_use_what_it_can_read() {
     who.helper.is_some() && who.script.as_ref().unwrap().name == "boats" && who.agent == "Claude Code",
     "{who:?}"
   );
+  assert!(room.chat().is_asking(who.helper.unwrap()));
   room.answer(*number, Reply::ToRun(Allows::Once)).await.unwrap();
   screen.done().await;
   assert_eq!(fs::read_to_string(office.path("app/a.txt")).unwrap(), "four");
@@ -1841,22 +1842,99 @@ async fn script_agent_needs_the_secret_in_this_chat_even_after_the_manifest_was_
 }
 
 #[tokio::test]
-async fn script_agent_stop_ends_the_run_and_withdraws_the_question() {
+async fn script_agent_stop_ends_the_run_at_its_question_in_its_code_and_in_its_program() {
   let office = Office::new(&[]).await;
-  write(&office, "boats", &for_agent("", "while(true) {}"));
+  let is_step = |what: &What| {
+    matches!(
+      what,
+      What::OfScript {
+        what: ScriptNews::Step(_),
+        ..
+      }
+    )
+  };
+  let is_start = |what: &What| {
+    matches!(
+      what,
+      What::OfScript {
+        what: ScriptNews::Starts,
+        ..
+      }
+    )
+  };
+  let program = "await project.run('ping', ['-n', '60', '127.0.0.1']);";
+  let until: [(&str, &str, Option<&dyn Fn(&What) -> bool>); 3] = [
+    ("", "while (true) {}", None),
+    ("", "while (true) {}", Some(&is_start)),
+    ("project: { run: ['ping'] }", program, Some(&is_step)),
+  ];
+  for (uses, body, until) in until {
+    write(&office, "boats", &for_agent(uses, body));
+    let room = office.room(Mode::Write).await;
+    let mut screen = Screen::of(&room);
+    begin_agent(
+      &office,
+      &room,
+      scene(async |stage: Stage| {
+        use_command(&stage, "boats").await;
+      }),
+    )
+    .await;
+    match until {
+      Some(until) => {
+        allows(&room, &mut screen, Allows::Once).await;
+        screen.until(until).await;
+      }
+      None => drop(asks_to_run(&mut screen).await),
+    }
+    let begun = Instant::now();
+    in_time(room.stop()).await;
+    assert!(
+      begun.elapsed() < Duration::from_secs(10),
+      "{body}: {:?}",
+      begun.elapsed()
+    );
+    assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped, "{body}");
+    in_time(room.chat().all_saved()).await;
+    super::until(|| !room.works()).await;
+  }
+}
+
+#[tokio::test]
+async fn script_agent_runs_the_programs_it_names_without_a_question_in_workspace_write() {
+  let office = Office::new(&[]).await;
+  let body = "return (await project.run('git', ['--version'])).output;";
+  write(&office, "version", &for_agent("project: { run: ['git'] }", body));
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
   begin_agent(
     &office,
     &room,
     scene(async |stage: Stage| {
-      use_command(&stage, "boats").await;
+      for _ in 0..2 {
+        let printed = succeeds(use_command(&stage, "version").await);
+        assert!(printed.starts_with("git version"), "{printed}");
+      }
     }),
   )
   .await;
-  asks_to_run(&mut screen).await;
-  room.stop().await;
-  assert_eq!(ends(&mut screen).await.1, ScriptEnded::Stopped);
+  allows(&room, &mut screen, Allows::UntilItChanges).await;
+  let seen = screen.done().await;
+  assert!(!seen.iter().any(|what| matches!(what, What::Asked { .. })), "{seen:?}");
+
+  starts(&office, &room, "/version").await.unwrap();
+  shows(&mut screen).await;
+  let log = office.log(room.chat().id());
+  let ran = log
+    .iter()
+    .filter(|record| record.tool == "run_command" && !record.begun);
+  let ran: Vec<_> = ran
+    .map(|record| (record.agent.as_str(), record.through_command.as_deref()))
+    .collect();
+  let called = ("Codex", Some("/version"));
+  assert_eq!(ran, [called, called, ("/version", None)]);
+  let own = log.iter().filter(|record| record.tool == "use_command");
+  assert!(own.clone().count() > 0 && own.clone().all(|record| record.through_command.is_none()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

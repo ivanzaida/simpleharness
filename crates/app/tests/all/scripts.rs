@@ -5,7 +5,7 @@ use simpleharness_link::approval::{FileChange, Mode, Part};
 use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Ask, Reply as Answer};
-use simpleharness_link::question::ChoiceOption;
+use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::*;
 
 use crate::support::conversation::who;
@@ -409,6 +409,33 @@ fn script_questions_have_a_source_and_return_the_right_kind_of_answer() {
     ]
     .map(Reply::OfScript)
   );
+}
+
+#[test]
+fn script_called_by_an_agent_has_the_message_box_say_who_waits() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let by = Who {
+    script: Some(script()),
+    ..who("Codex")
+  };
+  let words = Question::OfScript(ScriptAsks::Words {
+    question: "Who?".into(),
+    placeholder: String::new(),
+  });
+  for (question, answer) in [
+    (Question::ToRun(request(None)), Reply::ToRun(Allows::Once)),
+    (words, Reply::Dropped),
+  ] {
+    let number = stage.chat(CSV, |chat| chat.asks(by.clone(), question));
+    screen.until("the box says who", |screen| {
+      let box_says = screen.text("message");
+      box_says.contains("/tidy") && box_says.contains("via Codex waits for your answer")
+    });
+    stage.chat(CSV, |chat| chat.answered(number, answer));
+    screen.settle();
+  }
 }
 
 #[test]

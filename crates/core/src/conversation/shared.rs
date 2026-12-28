@@ -210,6 +210,8 @@ pub(super) enum Waiting {
 
 struct OpenQuestion {
   asker: Asker,
+  /// Also if a command that it has called asks.
+  helper: Option<u32>,
   waiting: Waiting,
 }
 
@@ -1108,7 +1110,7 @@ impl State {
     self
       .questions
       .values()
-      .any(|question| question.asker == Asker::Helper(helper))
+      .any(|question| question.helper == Some(helper))
   }
 
   pub fn is_answering(&self) -> bool {
@@ -1218,9 +1220,14 @@ impl State {
     self.session = Some(session);
   }
 
-  pub fn ask(&mut self, asker: Asker, new: New, waiting: Waiting) -> u64 {
-    let question = self.append(new);
-    self.questions.insert(question, OpenQuestion { asker, waiting });
+  pub fn ask(&mut self, who: Who, question: simpleharness_link::chat::Question, waiting: Waiting) -> u64 {
+    let open = OpenQuestion {
+      asker: Asker::of(&who),
+      helper: who.helper,
+      waiting,
+    };
+    let question = self.append(What::Asked { who, question }.into());
+    self.questions.insert(question, open);
     question
   }
 

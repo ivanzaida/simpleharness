@@ -214,11 +214,13 @@ Adding it later asks again, even for a command in your own folder. You can still
 
 An agent or helper finds [use_command](tools/skills.md#use_command) through `find_tools`. Its step says **Used /image**.
 Open it to see the steps of the command, what went in and what came back. Stop ends the call.
-The agent gets the lines of `show` and the return value, in order. A returned promise is awaited. For a picture, use
+The agent gets the lines of `show` and the return value, in order. A line of `you.tell` is for you: it stands in the chat, and the agent
+is not told of it. A returned promise is awaited. For a picture, use
 `show({ image: "out/boat.png" })` or return that object. The path must be in `uses.project.read`. The same checks and
 picture limits apply as for `read_file`. A failure gives the agent the error code and the reason.
 
-The command can use only what its manifest names and the caller may do in this chat. The first use of a secret asks even
+The command can use only what its manifest names and the caller may do in this chat. In "Workspace write" the programs that it names run
+without another question, as when you start it. The first use of a secret asks even
 in Autopilot. A helper that only reads cannot call a command that names writes or programs, change the store or send a notice.
 Questions from `you.ask`, `you.choose` and `you.confirm` go to you with the command and agent names.
 `chat.send`, `chat.fill` and `chats.open` fail with `not-in-manifest`, even when named. That limits a chain to two commands.

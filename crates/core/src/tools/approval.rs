@@ -728,23 +728,15 @@ impl Approval {
       return verdict;
     }
     let grants = self.grants.borrow();
-    let mut secrets = Vec::new();
-    let mut asks = matches!(verdict, Verdict::Asks(_));
-    for looked in look_at(needs) {
-      if let Need::Secret(secret) = looked.need {
-        if !grants.iter().any(|kept| kept.grant.covers(&call.tool, &looked)) {
-          secrets.push(secret.clone());
-        }
-      } else {
-        asks |= looked.asks(self.mode());
-      }
-    }
-    if !secrets.is_empty() {
-      Verdict::Asks(vec![Grant::Secrets(secrets)])
-    } else if asks {
-      Verdict::Asks(Vec::new())
-    } else {
-      verdict
+    let looked = look_at(needs);
+    let secrets = looked.iter().filter_map(|looked| match looked.need {
+      Need::Secret(secret) if !grants.iter().any(|kept| kept.grant.covers(&call.tool, looked)) => Some(secret.clone()),
+      _ => None,
+    });
+    let secrets: Vec<_> = secrets.collect();
+    match secrets.is_empty() {
+      true => verdict,
+      false => Verdict::Asks(vec![Grant::Secrets(secrets)]),
     }
   }
 

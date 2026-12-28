@@ -67,7 +67,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
 - **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
   KB of the answer. One that is stopped before it has begun, such as a call that still waits for your approval, is not in
   there, for it did nothing.
-  A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
+  A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it. A step of a command that an
+  agent has called is logged as one of that agent, with the command in `through_command`, as in `/image`.
   An edit is logged with the file's hash (SHA-256) before and after.
 - **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
   to an agent of that chat, and so in the log.
