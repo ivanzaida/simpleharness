@@ -136,7 +136,12 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
   let is = |state: &str| line.recipe.has(told(state));
   let (is_choice, has_switch, is_more, opens) = (is(CHOICE), is(SWITCH), is(MORE), is(OPENS));
   let (is_still, is_typed, begins, starts) = (is(STILL), is(TYPED), is(BEGINS), is(STARTS));
-  let typed = if is_typed { line.detail.take() } else { None };
+  // Its content shows it already.
+  let described = if is_typed || is_choice {
+    line.detail.take()
+  } else {
+    None
+  };
   let helps = (is(HELPS) && !line.disabled).then(Given::default);
   if let Some(helps) = &helps {
     let gives = line.content.take().into_iter().collect();
@@ -269,8 +274,8 @@ pub(crate) fn draw_line(mut line: MenuItemView) -> Element {
     root = root.ref_element(own.clone());
     parts.push(Element::component_keyed::<Begins>("begins", BeginsAt(own)));
   }
-  if let Some(typed) = typed {
-    root = root.describe("a11y_description", typed);
+  if let Some(described) = described {
+    root = root.describe("a11y_description", described);
   }
   if let Some(detail) = &line.detail {
     root = root.describe("a11y_description", detail.clone());

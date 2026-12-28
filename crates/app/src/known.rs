@@ -459,10 +459,21 @@ impl Known {
   }
 
   fn default_model(&self, account: &Account) -> Option<String> {
-    account.model.clone().or_else(|| match self.models(&account.id).get() {
+    account.model.clone().or_else(|| self.agent_default(&account.id))
+  }
+
+  fn with_default(&self, with: With) -> With {
+    With {
+      model: with.model.or_else(|| self.agent_default(&with.account)),
+      ..with
+    }
+  }
+
+  fn agent_default(&self, account: &str) -> Option<String> {
+    match self.models(account).get() {
       Said::Is(models) => models.first().map(|model| model.id.clone()),
       _ => None,
-    })
+    }
   }
 
   /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_new`.
@@ -481,6 +492,14 @@ impl Known {
   #[must_use]
   pub fn keeps_new(&self, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
     accounts::keeps_new(self, shown)
+  }
+}
+
+fn as_begun(by: &Begun) -> With {
+  With {
+    account: by.account.clone(),
+    model: by.model.clone(),
+    effort: by.effort.clone(),
   }
 }
 
@@ -1014,19 +1033,55 @@ impl OpenChat {
       .with_untracked(|lines| lines.iter().find(|line| line.key == key).cloned())
   }
 
+  fn goes_on_with(&self) -> Option<With> {
+    let first = || {
+      self.waiting.with(|waiting| {
+        let mut rows = waiting.iter();
+        let row = rows.find(|row| row.was_for.is_none() && row.script.is_none())?;
+        Some(as_begun(&row.by))
+      })
+    };
+    self.answers.get().as_deref().map(as_begun).or_else(first)
+  }
+
+  /// A message steers only a turn that began with the very same. So where that turn has named no model, this names none either,
+  /// though `goes_with` shows the agent's default by its name. A choice without a model means the one that is set for the account.
+  pub fn sends_with(&self) -> Option<With> {
+    let known = Known(self.known.upgrade()?);
+    let settings = known.0.settings.get();
+    let with = self.goes_with()?;
+    let begins = settings.beginning(&self.project.get().unwrap_or_default());
+    // Whoever was sent to last without a model had the agent's default, whatever has been set for the account since.
+    let had_the_default = self.chosen.get().as_ref() != Some(&with) && begins.last == Some(&with);
+    let whole = known.with_default(match had_the_default {
+      true => with.clone(),
+      false => as_begun(&with.begun(&settings)?),
+    });
+    let is_same = |last: &With| *last == with || known.with_default(last.clone()) == whole;
+    Some(self.goes_on_with().filter(is_same).unwrap_or(whole))
+  }
+
   pub fn goes_with(&self) -> Option<With> {
     let known = Known(self.known.upgrade()?);
     let settings = known.0.settings.get();
     let is_there = |with: &With| settings.account(&with.account).is_some();
-    let last = self.answers.get().map(|last| With {
-      account: last.account.clone(),
-      model: last.model.clone(),
-      effort: last.effort.clone(),
-    });
+    let last = self.goes_on_with().map(|last| known.with_default(last));
     let chosen = self.chosen.get().filter(is_there).or(last.filter(is_there));
     chosen.or_else(|| {
       let project = self.project.get().unwrap_or_default();
-      settings.beginning(&project).account.map(begins_with)
+      let beginning = settings.beginning(&project);
+      let account = beginning.account?;
+      if let Some(last) = beginning.last {
+        let mut last = last.clone();
+        if let Said::Is(models) = known.models(&account.id).get() {
+          if lacks(&models, &last) {
+            return Some(begins_with(account));
+          }
+          last.model = last.model.or_else(|| models.first().map(|model| model.id.clone()));
+        }
+        return Some(last);
+      }
+      Some(begins_with(account))
     })
   }
 
@@ -1070,10 +1125,8 @@ impl OpenChat {
     chats::send(self);
   }
 
-  /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
-  /// is by the time it goes.
-  pub fn waits(&self, when: Option<When>, steer: bool) {
-    chats::waits(self, when, steer);
+  pub fn waits(&self, when: Option<When>, steer: bool) -> bool {
+    chats::waits(self, when, steer)
   }
 
   pub fn goes_later(&self) -> bool {

@@ -11,6 +11,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, What};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::serve::Service;
+use simpleharness_link::settings::{Change, Theme};
 use simpleharness_link::turn::{Ended, FailureKind};
 use simpleharness_link::woken::Held;
 use tokio::sync::watch;
@@ -240,6 +241,13 @@ fn runner_says_why_nobody_is_woken_and_tells_with_another_account() {
     one.done(tell_now(chat, untold, Some(&other))).await;
     one.until_ended(chat, 2).await;
     assert_eq!(desk.accounts()[1..], [other]);
+    // It comes behind all that was to be saved before it.
+    one.change(Change::Theme(Theme::Light)).await;
+    let fresh = Screen::following(near).await;
+    assert_eq!(
+      fresh.settings.unwrap().general.last.unwrap().account,
+      desk.accounts()[0]
+    );
     assert!(one.open[&chat].untold.is_empty());
   });
   let prompts = desk.prompts.lock().unwrap();

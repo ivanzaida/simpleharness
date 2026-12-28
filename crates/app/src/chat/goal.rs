@@ -58,8 +58,8 @@ impl Component for GoalOfChat {
           Press::LooksForCommands => return looks_for_commands(&desk, &chat, &looks, &commands),
           Press::Change => return changes(&desk, &chat),
           Press::Pause => OfGoal::Pause,
-          Press::GoOn => match chat.goes_with() {
-            Some(with) => OfGoal::GoOn(with),
+          Press::GoOn => match chat.sends_with() {
+            Some(with) => OfGoal::GoOn(with.fixed()),
             None => return,
           },
           Press::CheckWith(check) => OfGoal::CheckWith(check),

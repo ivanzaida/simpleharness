@@ -135,6 +135,7 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
 
 It begins with these accounts and servers:
 
+- New chats here start in Workspace write so you can try approvals. The regular app defaults to Autopilot.
 - Claude Code "Personal" and "Work", which new chats start with; "Northwind client" is signed out. DeepSeek "Main".
   OpenRouter "Main" with more than three hundred models.
 - Codex "Work" is not installed. With an empty file `target/practice/data/practice/codex` it is, from the next look at it.

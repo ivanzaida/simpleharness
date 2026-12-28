@@ -188,8 +188,8 @@ impl MessageBox {
       && chat.takes_messages.get()
       && active.is_some_and(|by| {
         chat
-          .goes_with()
-          .and_then(|with| with.begun(&self.desk.known.settings().get()))
+          .sends_with()
+          .and_then(|with| with.fixed().begun(&self.desk.known.settings().get()))
           .as_ref()
           == Some(by.as_ref())
       });

@@ -451,6 +451,7 @@ async fn practice_begins_with_the_accounts_and_servers_of_the_drawings() {
   assert_eq!(accounts, expected);
   let id = |agent, name| account(&settings, agent, name);
   assert_eq!(settings.general.start_with, Some(id("Claude Code", "Work")));
+  assert_eq!(settings.general.mode, Mode::Write);
   assert_eq!(
     plan_of(&screen, &id("Claude Code", "Personal")).await.as_deref(),
     Some("Max")

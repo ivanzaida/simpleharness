@@ -226,7 +226,7 @@ async fn runner_goes_on_while_nobody_looks() {
     Say::text("It is written."),
   ];
   let mut set = Set::up(script).await;
-  let chat = set.screen.begin(&set.project, None).await;
+  let chat = set.screen.begin(&set.project, Some(Mode::Write)).await;
   set.screen.open(chat).await;
   set.screen.say(chat, &set.account, "go").await;
   let command = set.screen.until_asked(chat).await;

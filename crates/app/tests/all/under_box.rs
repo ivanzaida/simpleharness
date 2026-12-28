@@ -217,6 +217,23 @@ fn under_box_says_before_anything_is_sent_that_an_account_cannot_work() {
 }
 
 #[test]
+fn under_box_keeps_the_last_account_even_when_signed_out() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    let general = &mut world.settings.general;
+    general.start_with_last = true;
+    general.last = Some(With {
+      account: NORTHWIND.to_owned(),
+      model: Some("gpt-6.3-astra".into()),
+      effort: Some("medium".into()),
+    });
+  });
+  let mut screen = Screen::on(&stage);
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-account"), "Northwind client · Signed out");
+}
+
+#[test]
 fn under_box_has_no_account_where_there_is_none() {
   let stage = Stage::drawn();
   stage.change(|world| world.settings.accounts.clear());
