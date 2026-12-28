@@ -75,7 +75,6 @@ pub struct Between {
   store: Arc<Store>,
   state: Mutex<State>,
   held: watch::Sender<Vec<HeldFile>>,
-  /// Told whenever two chats may write to each other again.
   words: watch::Sender<()>,
   /// So that two chats never hold the same file.
   holding: tokio::sync::Mutex<()>,
@@ -250,7 +249,7 @@ impl Between {
     self.held.subscribe()
   }
 
-  /// All of them or none. An error is the file that another chat holds already.
+  /// All of them or none.
   pub async fn hold(
     &self,
     chat: ChatId,
@@ -304,7 +303,7 @@ impl Between {
     Ok(Ok(()))
   }
 
-  /// Who holds it, if that is another chat. From then on this one is told when it is free.
+  /// From then on this chat is told when the file is free.
   pub fn refuses(&self, chat: ChatId, place: &Path) -> Option<HeldFile> {
     if self.state().held.is_empty() {
       return None;
@@ -335,7 +334,6 @@ impl Between {
     Some(file)
   }
 
-  /// Only the ones that were still held come back.
   pub async fn release(&self, which: impl Fn(&Path, &HeldFile) -> bool) -> Result<Vec<HeldFile>, ChatError> {
     let _one_at_a_time = self.holding.lock().await;
     let released: Vec<_> = {

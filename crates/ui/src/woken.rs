@@ -51,7 +51,6 @@ pub enum Happened {
     not_committed: usize,
   },
   Wrote(Arc<str>),
-  /// What this chat was refused can be changed now.
   IsFree,
   Released,
 }

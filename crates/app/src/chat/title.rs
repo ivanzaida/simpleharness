@@ -7,7 +7,7 @@ use crate::known::Known;
 
 type Title = Memo<Option<String>>;
 
-/// What another chat is called now, if it is still there. A memo sees no props, so for another chat it is another one.
+/// A memo sees no props, so for another chat it is another one.
 #[derive(Default)]
 pub struct TitleNow(Mutex<Option<(ChatId, Title)>>);
 

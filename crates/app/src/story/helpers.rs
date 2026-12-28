@@ -28,7 +28,6 @@ pub struct Order<'a> {
   pub task: &'a str,
   pub call: &'a str,
   pub terms: &'a Terms,
-  /// It was done, and begins again with what its agent has written to it.
   pub is_message: bool,
 }
 

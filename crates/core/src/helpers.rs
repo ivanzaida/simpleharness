@@ -186,7 +186,7 @@ struct Works {
   since: u64,
   stage: Stage,
   stopped_by: Option<StoppedBy>,
-  /// Only as long as a call of its agent waits for it. That one ends with the question.
+  /// Only as long as a call of its agent waits for it.
   awaited: Option<oneshot::Sender<Mail>>,
   /// Of the call that has ended with a question, for the one that answers it.
   left_waiting: Option<Waited>,
@@ -606,7 +606,7 @@ impl Helpers {
     self.waits_for(Waited { work, nobody_waits }, asked).await
   }
 
-  /// Until the helper is done or asks something. If this is dropped, the helper is stopped.
+  /// If this is dropped, the helper is stopped.
   async fn waits_for(&self, waited: Waited, asked: oneshot::Receiver<Mail>) -> Result<Answer, NotGiven> {
     let Waited { mut work, nobody_waits } = waited;
     let waits = nobody_waits.clone().drop_guard();
@@ -653,7 +653,7 @@ impl Helpers {
     })
   }
 
-  /// What its agent wrote while it said its last words. It begins again with that, in the background.
+  /// Its agent can write while it says its last words.
   async fn reads_what_is_left(self: Arc<Self>, number: u32) {
     let Some(mail) = &self.mail else { return };
     mail.has_heard_the_end(number).await;

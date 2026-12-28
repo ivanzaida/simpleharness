@@ -74,7 +74,7 @@ pub struct Desk {
   is_of_a_helper: bool,
 }
 
-/// Asked before anything is changed. The text says who holds the file, and is the refusal.
+/// The text is the refusal.
 pub(crate) type Holds = dyn Fn(&Path) -> Option<String> + Send + Sync;
 
 enum Allowed {
@@ -975,7 +975,6 @@ impl Visit {
 }
 
 pub(crate) enum Yes {
-  /// Nobody had to be asked.
   NotAsked,
   OfThePerson(Option<Grant>),
 }
@@ -1006,7 +1005,6 @@ impl Asks {
     self.allow_and_more(need).await.map(drop)
   }
 
-  /// What the person has allowed with it comes along.
   pub(crate) async fn allow_and_more(&self, need: Need) -> Result<Yes, String> {
     let asks = self.clone();
     let looked = tokio::task::spawn_blocking(move || {

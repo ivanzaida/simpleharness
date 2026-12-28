@@ -452,7 +452,6 @@ impl State {
     }
   }
 
-  /// It begins again with what was written to it by this call.
   pub fn helper_begins_with(&mut self, helper: u32, call: &str) {
     let is_it =
       |slot: &Slot| is_to_helper(slot, helper) && slot.note.of.mail().is_some_and(|mail| mail.written_by == call);
@@ -461,8 +460,7 @@ impl State {
     }
   }
 
-  /// From now on it is for the agent that the helper has worked for. What that has written to it stays only for one that is done, for
-  /// it begins again with that.
+  /// What is written to a helper stays only for one that is done, for it begins again with that.
   pub fn helper_is_done(&mut self, helper: u32, ended: &Ended) {
     self.news.nobody_has(Some(helper));
     self.asks_no_more(helper);

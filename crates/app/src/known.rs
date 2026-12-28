@@ -234,7 +234,6 @@ impl Known {
     &self.0.servers
   }
 
-  /// Of all projects.
   pub fn held(&self) -> &Signal<Arc<[HeldFile]>> {
     &self.0.held
   }

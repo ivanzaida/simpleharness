@@ -196,7 +196,6 @@ pub(super) enum Asker {
   Agent,
   Helper(u32),
   Run(u64),
-  /// Two chats of the project ask together, whoever works in them.
   Chats,
 }
 

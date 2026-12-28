@@ -273,7 +273,6 @@ async fn helper_mail_ends_with_a_stop_and_nobody_waits_any_more() {
     let seen = screen.until(|what| matches!(what, What::Ended(_))).await;
     assert_eq!(seen.last().unwrap().1, What::Ended(Ended::Stopped));
     assert_eq!(given_to(&office, CLAUDE).len(), 1);
-    // What it asked is gone with it.
     office.cast.plays(CLAUDE, says("c", "Good."));
     let seen = screen.say(&room, "And now?", CLAUDE).await;
     assert!(mail_in(&seen).is_empty(), "{seen:?}");

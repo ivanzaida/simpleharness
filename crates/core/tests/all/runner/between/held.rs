@@ -113,7 +113,6 @@ fn held_file_is_refused_to_others_by_every_tool_that_changes_one() {
         .all(|file| file.chat == winter && file.project == two.project)
     );
 
-    // The one that holds it changes it as before.
     let writes = async |stage: Stage| {
       succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
       let edit = json!({"path": "a.txt", "old_string": "one", "new_string": "two"});

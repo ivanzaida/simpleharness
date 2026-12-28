@@ -47,7 +47,6 @@ pub struct Mail {
   /// Whoever has written it does nothing else until the answer is there.
   #[serde(default)]
   pub waits: bool,
-  /// The person has begun this chat for it, and it is what is to be done there.
   #[serde(default)]
   pub is_task: bool,
   /// Then it is back with whoever has written it, and nobody has read it.

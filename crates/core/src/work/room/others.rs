@@ -249,7 +249,6 @@ impl OfRoom {
     Ok(format!("Sent to chat {to}, {:?}. {then} {answer}", there.title).into())
   }
 
-  /// `true` if the other chat may answer without being asked about it.
   async fn is_allowed(&self, counted: &mut Counted, text: &str, asks: &Asks) -> Result<bool, String> {
     let (between, to) = (self.between(), counted.to);
     let more = async || {

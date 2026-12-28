@@ -53,7 +53,6 @@ fn mail(from: Party, text: &str) -> Mail {
   }
 }
 
-/// With a title that it had once.
 fn of_the_parser(text: &str) -> Mail {
   let title = "An older name".into();
   mail(Party::Chat { chat: PARSER, title }, text)

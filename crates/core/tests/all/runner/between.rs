@@ -165,7 +165,6 @@ impl Two {
       .await;
   }
 
-  /// From then on it waits for a word of the person.
   async fn is_stopped_at_work(&mut self, at: usize) {
     let turns = self.cast.given().len();
     self.play(at, scene(async |_: Stage| pending::<()>().await));
@@ -577,7 +576,6 @@ fn between_chats_ten_messages_without_the_person_are_the_most() {
           "without the user, who does not want that to go on now",
         );
         others.add_permits(1);
-        // Not asked again.
         let no = stage.uses("send_message", to(to_whom, "Please.")).await;
         refused(no, "Once they write to you, you can write there again.");
         pending::<()>().await;

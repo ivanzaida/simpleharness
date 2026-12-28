@@ -86,7 +86,6 @@ pub enum About {
     words: String,
     end: Option<String>,
   },
-  /// The name is a link, and what is written to it stands below that.
   MessageTo {
     to: String,
     words: String,

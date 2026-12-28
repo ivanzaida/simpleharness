@@ -17,7 +17,6 @@ const MOST_LOOKED_AT: usize = 2000;
 pub(crate) enum Taken {
   AfterStep,
   Begins,
-  /// The person has stopped the chat, or enough turns have begun there without them.
   UntilAWord,
 }
 
@@ -41,7 +40,6 @@ fn is_it<'a>(mail: &'a Mail) -> impl Fn(&Slot) -> bool + 'a {
 }
 
 impl Chat {
-  /// `None` if nobody has worked here yet.
   pub(crate) async fn last_agent(&self) -> Result<Option<Begun>, ChatError> {
     if let Some(by) = self.at_work() {
       return Ok(Some(by));
@@ -53,7 +51,6 @@ impl Chat {
     self.shared.state().turn.as_ref().map(|turn| turn.by.clone())
   }
 
-  /// Comes back when it is saved.
   pub(crate) async fn hears_of(&self, by: Begun, of: Became) {
     self.shared.change(|state| {
       let by = state.turn.as_ref().map(|turn| turn.by.clone()).unwrap_or(by);
@@ -71,7 +68,6 @@ impl Chat {
     mail.filter(|mail| !mail.is_task).cloned().collect()
   }
 
-  /// It is with the chat again that has written it.
   pub(crate) fn is_back(&self, mail: &Mail) {
     self.shared.change(|state| {
       if !state.news.take(is_it(mail)).is_empty() {

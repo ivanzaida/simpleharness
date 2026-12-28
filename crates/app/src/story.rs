@@ -71,7 +71,6 @@ pub struct Told {
   /// The agent that worked last comes first.
   pub context: Arc<[Context]>,
   pub answers: Option<Arc<Begun>>,
-  /// What others have written to the agent of the chat, and it has not got yet.
   pub mail: Arc<[Arc<Queued>]>,
 }
 
@@ -185,7 +184,6 @@ pub enum Says {
     chat: ChatId,
     title: String,
   },
-  /// To a helper, from the agent that it works for.
   Written(Arc<[Arc<str>]>),
   NewChat {
     question: u64,
@@ -229,7 +227,6 @@ pub struct Did {
   pub key: &'static str,
   pub key_of_helper: &'static str,
   pub places: Vec<(&'static str, Word)>,
-  /// Whether a chat in it is still there, so that its title leads to it.
   pub has_chat: bool,
 }
 
@@ -239,21 +236,10 @@ pub enum Word {
   Plain(String),
   Code(String),
   Command(Explained),
-  Link {
-    name: String,
-    opens: Pane,
-  },
-  /// The title that it had then, if that is known.
-  Chat {
-    chat: ChatId,
-    title: Option<String>,
-  },
-  Task {
-    number: String,
-  },
-  Text {
-    key: &'static str,
-  },
+  Link { name: String, opens: Pane },
+  Chat { chat: ChatId, title: Option<String> },
+  Task { number: String },
+  Text { key: &'static str },
   Servers(Vec<String>),
   Counts(Vec<(&'static str, usize)>),
   Goes(Goes),
@@ -493,12 +479,10 @@ impl Asked {
     !matches!(self.question, Question::InPage(_))
   }
 
-  /// The others stand among the lines, and the message box stays as it is.
   pub(crate) fn is_above_the_box(&self) -> bool {
     self.in_chat() && !matches!(self.question, Question::GoesOn(_) | Question::NewChat(_))
   }
 
-  /// Both chats have stopped, and nobody works there until there is an answer.
   pub(crate) fn asks_to_go_on(&self) -> bool {
     matches!(self.question, Question::GoesOn(_))
   }

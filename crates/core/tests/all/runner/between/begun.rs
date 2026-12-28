@@ -42,7 +42,6 @@ fn begun_chat_has_the_brief_and_works_beside_the_one_that_has_suggested_it() {
     let new = is_new(&two.screen).unwrap();
     two.screen.open(new).await;
     two.screen.until(|screen| open_question(screen, new).is_some()).await;
-    // Beside the other, which still works.
     assert_eq!(two.screen.now(winter), Some(Now::Working));
     let shown = &two.screen.shown(new).chat;
     assert_eq!((&*shown.title, shown.mode), ("Speed up route search", Mode::Write));

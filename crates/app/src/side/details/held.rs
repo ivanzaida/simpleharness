@@ -22,7 +22,6 @@ pub struct HeldOfChat {
 struct Held {
   id: u64,
   name: Arc<str>,
-  /// `None` if it is this one.
   holder: Option<String>,
 }
 

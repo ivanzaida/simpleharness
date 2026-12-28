@@ -21,7 +21,6 @@ use crate::theme::{Radius, Shade, Space, Type, icon};
 
 const ALL: Dimension = Dimension::Pct(100.0);
 const WIDEST: f32 = 525.0;
-/// With less room beside them the buttons go below the words.
 const LEAST: f32 = 240.0;
 
 fn text(id: &str, label: &str, says: &str) -> Element {
@@ -86,12 +85,12 @@ impl Received<'_> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asks {
-  /// The two chats have written ten messages without the person.
-  GoesOn { with: Arc<str> },
+  GoesOn {
+    with: Arc<str>,
+  },
   NewChat {
     name: Arc<str>,
     brief: Arc<str>,
-    /// What it works with, each a note of its own.
     with: Vec<Arc<str>>,
   },
 }

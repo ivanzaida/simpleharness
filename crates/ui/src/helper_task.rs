@@ -17,7 +17,6 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub struct HelperTask {
   pub from: Arc<str>,
   pub text: Arc<str>,
-  /// Written while the helper was at work already.
   pub is_later: bool,
 }
 

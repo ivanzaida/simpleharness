@@ -369,7 +369,7 @@ impl Rooms {
     self.clear(chat, &place);
   }
 
-  /// Kept with the chat before this comes back. An agent that is not at work begins a turn with it, if it is of that kind.
+  /// Kept with the chat before this comes back.
   pub async fn tells(self: &Arc<Self>, chat: ChatId, of: Became) -> Result<(), Refusal> {
     self.tells_by(chat, None, of).await
   }
@@ -407,7 +407,7 @@ impl Rooms {
     self.gives_one_back(chat, None, why).await
   }
 
-  /// First with the chats that have written it, and only then gone here. Without `untold` it is all that nobody has read.
+  /// First with the chats that have written it, and only then gone here.
   pub async fn gives_one_back(self: &Arc<Self>, chat: ChatId, untold: Option<u64>, why: &Told) -> Result<(), Refusal> {
     let there = self.parts.chats.chat(chat).await?;
     for mail in there.unread_from_others(untold) {

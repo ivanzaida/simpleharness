@@ -20,7 +20,7 @@ use crate::story::Queued;
 
 const ID: &str = "waiting";
 
-/// What another chat has written is counted by itself, and one row must not be taken for another.
+/// Untold messages are counted apart from those that wait, and one row must not be taken for another.
 const OF_MAIL: u64 = 1 << 63;
 
 #[derive(Clone, PartialEq)]

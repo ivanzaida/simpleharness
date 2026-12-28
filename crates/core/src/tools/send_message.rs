@@ -108,7 +108,6 @@ struct Asked {
   message: String,
 }
 
-/// The one of a helper, which can write to nobody but the agent that it works for.
 pub struct AskAgent {
   pub helpers: Weak<Helpers>,
   pub number: u32,

@@ -34,7 +34,6 @@ impl Did {
     })
   }
 
-  /// `title` is what it is called now, if it is still there.
   pub fn with_chat(&self, title: Option<String>) -> Self {
     let mut did = self.clone();
     for (_, word) in &mut did.places {

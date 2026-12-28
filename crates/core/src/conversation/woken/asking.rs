@@ -48,7 +48,6 @@ impl State {
     }
   }
 
-  /// Those whose question nobody will be told in the time to come.
   pub(in crate::conversation) fn let_go_on_alone(&mut self) {
     let nobody_hears = |slot: &&Slot| {
       let is_untold = slot.given.is_none() && is_question(&slot.note.of);

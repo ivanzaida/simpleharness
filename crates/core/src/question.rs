@@ -34,7 +34,6 @@ pub enum Question {
   ToRun(Asked<ToRun, Allows>),
   OfScript(Asked<ScriptAsks, ScriptAnswer>),
   GoesOn(Asked<AskedToGoOn, bool>),
-  /// The answer is the chat that was begun for it.
   NewChat(Asked<SuggestedChat, ChatId>),
 }
 

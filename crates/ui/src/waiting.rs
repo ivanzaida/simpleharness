@@ -42,7 +42,6 @@ const RESTS: Duration = Duration::from_secs(2);
 pub struct Message {
   pub number: u64,
   pub agent: String,
-  /// `None` for a message of the person.
   pub from: Option<Sender>,
   /// Empty if there are only pictures.
   pub words: String,
