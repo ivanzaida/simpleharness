@@ -38657,9 +38657,10 @@
                               "padding": [
                                 "$space-xl",
                                 0,
-                                0,
+                                40,
                                 0
                               ],
+                              "justifyContent": "end",
                               "alignItems": "center",
                               "clip": true,
                               "children": [

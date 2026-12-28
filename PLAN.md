@@ -595,10 +595,11 @@ What the screens share:
   - The card takes at most half the window. Then the plan scrolls while its title, the line and the button stay in view.
   - Afterwards the chat has "Planned" with the title and "approved", "sent back" or "closed without an answer", and "stopped" if you
     pressed Stop. The approved plan is open while the turn goes on. Opened, one that was sent back has your words under it.
-- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Of more than eight
-  steps you see the last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number
-  hidden there. When the turn is over, the plan folds where it was last changed: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
-  turn broke off. Opened then, it shows all its steps, and the one at which the agent stopped has a dashed circle.
+- Plan of an agent: the last thing in its turn while it works, open, the step at work brighter than the others. Open, it stands in the thin
+  frame of the answers that you have given an agent, so that it is not taken for one more step. Of more than eight steps you see the
+  last one done, the one at work and the next three, between "Show earlier" and "Show more", each with the number hidden there. When the
+  turn is over, the plan folds where it was last changed, into a line without a frame: "Plan 5 of 5 done", or "Plan 2 of 4 done" if the
+  turn broke off. Opened then, it has its frame again and shows all its steps, and the one at which the agent stopped has a dashed circle.
 - A turn that broke off says why at its end, in one orange row with "Try again". Before that button stands what mends the reason:
   "Sign in", "Replace key", "Add key" or "How to install". Only the last turn of a chat has the buttons.
   - "Try again" goes with what the message box shows. If you choose another agent or account there, the button names it: "Try again
