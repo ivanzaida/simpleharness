@@ -623,7 +623,7 @@ impl Chat {
         self.focus.focus(&self.add);
       }
       Press::StopsEditing | Press::SendLater(_) => self.is_emptied(),
-      Press::ChangesLast => {}
+      Press::ChangesLast | Press::SendWaiting => {}
       Press::LooksFor(letters) => set(&self.names, letters.map(|letters| file_menu::found(&letters))),
     }
   }

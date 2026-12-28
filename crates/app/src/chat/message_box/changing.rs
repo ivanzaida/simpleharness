@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,9 +12,12 @@ use simpleharness_ui::signals::until;
 use super::just_put::{is_just_put, is_put};
 use super::sent::is_taken;
 use crate::chat::refused::forget_all_refused;
+use crate::chat::waiting::first_with_an_arrow;
 use crate::desk::Desk;
 use crate::known::{Attached, Draft, Editing, Edits, Held, OpenChat};
 use crate::story::Key;
+
+const AT_MOST: Duration = Duration::from_secs(1);
 
 /// The runner answers each time with the whole message, and may need longer than a double click.
 #[derive(Default)]
@@ -25,6 +28,10 @@ struct AskedFor {
 /// What was pressed while a message was on its way, the last one last.
 #[derive(Default)]
 struct PressedTooEarly(Vec<(u64, Duration)>);
+
+/// Until the runner has told of it, each still stands in its row with the arrow.
+#[derive(Default)]
+struct SentByKey(BTreeSet<u64>);
 
 struct Press {
   at: Duration,
@@ -229,6 +236,32 @@ pub fn removes(desk: &Desk, chat: &OpenChat, waiting: u64) {
 pub fn sends_now(desk: &Desk, chat: &OpenChat, waiting: u64) {
   chat.send_now(waiting);
   goes_to_the_box(desk, chat);
+}
+
+/// The focus is in the box already, and a second press is meant for the next one.
+pub fn sends_the_first(desk: &Desk, chat: &OpenChat) {
+  let by_key = chat.own::<SentByKey>(Key::Entry(0));
+  let passed_over = by_key.with_untracked(|SentByKey(sent)| &*chat.asked_back.get_untracked() | sent);
+  let (rows, works) = (chat.waiting.get_untracked(), chat.answers.get_untracked());
+  let works = works.as_deref().filter(|_| chat.takes_messages.get_untracked());
+  let Some(row) = first_with_an_arrow(&rows, &passed_over, works).cloned() else {
+    return;
+  };
+  by_key.update(|SentByKey(sent)| _ = sent.insert(row.number));
+  chat.send_now(row.number);
+  let (chat, clock) = (chat.clone(), desk.clock.clone());
+  desk.spawn(async move {
+    let (number, goes) = (row.number, row.goes.clone());
+    let has_gone = until(&chat.waiting, move |rows| {
+      !rows.iter().any(|row| row.number == number && row.goes == goes)
+    });
+    tokio::select! {
+      () = has_gone => {}
+      () = until(&chat.refused, Option::is_some) => {}
+      () = clock.after(AT_MOST) => {}
+    }
+    by_key.update(|SentByKey(sent)| _ = sent.remove(&number));
+  });
 }
 
 /// A second Enter that was meant for the row sends nothing there, and a second Up brings no other message.

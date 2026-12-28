@@ -1457,3 +1457,42 @@ fn message_box_ctrl_enter_steers_only_when_available_and_the_hint_needs_room() {
   screen.key("Enter");
   assert_eq!(draft.taken(), [Press::Send]);
 }
+
+#[test]
+fn message_box_leaves_ctrl_enter_to_the_messages_that_wait_while_nothing_is_in_it() {
+  for blank in ["", " \n  "] {
+    for (can_steer, state) in [(true, State::Ready), (false, State::Ready), (false, State::CannotSend)] {
+      let mut draft = Draft::new(blank, 0);
+      draft.delivery.can_steer = can_steer;
+      draft.state.set(state);
+      let mut screen = draft.screen();
+      screen.click("message-text");
+      screen.hold("Ctrl+Enter", 3);
+      assert_eq!(draft.taken(), [Press::SendWaiting]);
+      screen.key("Ctrl+Enter");
+      assert_eq!(draft.taken(), [Press::SendWaiting]);
+      screen.key("Enter");
+      assert_eq!(draft.taken(), []);
+      assert_eq!(draft.written(), blank);
+      assert_eq!(screen.focus().as_deref(), Some("message-text"));
+    }
+  }
+}
+
+#[test]
+fn message_box_keeps_ctrl_enter_from_the_messages_that_wait_while_it_belongs_elsewhere() {
+  let with_a_picture = Draft::new("", 1);
+  let mut with_a_card = Draft::new("", 0);
+  with_a_card.delivery.card_has_enter = true;
+  let edited = [Edits::Earlier, Edits::Waiting].map(|edits| {
+    let draft = Draft::new("", 0);
+    draft.edits.set(Some(edits));
+    draft
+  });
+  for draft in [with_a_picture, with_a_card].into_iter().chain(edited) {
+    let mut screen = draft.screen();
+    screen.click("message-text");
+    screen.key("Ctrl+Enter");
+    assert!(!draft.taken().contains(&Press::SendWaiting));
+  }
+}

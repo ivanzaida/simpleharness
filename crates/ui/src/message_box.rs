@@ -92,6 +92,7 @@ pub enum Press {
   ChangesLast,
   LooksFor(Option<Arc<str>>),
   SendLater(When),
+  SendWaiting,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -504,6 +505,8 @@ impl Whole {
       true => self.goes(message, Press::Steer),
       false => goes.clone(),
     };
+    let (text, waiting) = (message.text.clone(), message.on(Press::SendWaiting));
+    let can_be_for_the_rows = message.edits.is_none() && message.pictures.is_empty();
     move |event: KeyboardEvent| {
       let (has_ctrl, has_other) = match IS_A_MAC {
         true => (event.meta, event.ctrl),
@@ -522,7 +525,9 @@ impl Whole {
       event.stop_propagation();
       event.prevent_default();
       if !keys.is_held() {
-        if has_ctrl {
+        if has_ctrl && can_be_for_the_rows && !text.with_untracked(|text| says_something(text)) {
+          waiting();
+        } else if has_ctrl {
           ctrl();
         } else {
           goes();

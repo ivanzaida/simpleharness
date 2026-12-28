@@ -47,7 +47,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       vec![message(CODEX, "Check https://ferries.example/routes", turn(CLAUDE))],
     ),
     (
-      "One, for the agent at work",
+      "One, for the agent at work. Ctrl+Enter in the empty message box presses its arrow",
       "one",
       vec![sent_at_will(crlf(turn(CLAUDE)))],
     ),
@@ -233,6 +233,13 @@ fn sent_at_will(message: Message) -> Message {
   }
 }
 
+fn first_with_an_arrow(messages: &[Message]) -> Option<u64> {
+  let mut waiting = messages
+    .iter()
+    .filter(|message| !matches!(message.goes, Goes::Planned { .. }));
+  Some(waiting.find(|message| message.can_go_now)?.number)
+}
+
 fn tried(begins: Begins) -> Element {
   Element::component_keyed::<Tried>(begins.id, begins)
 }
@@ -277,6 +284,7 @@ impl Component for Tried {
     let next = messages.iter().map(|message| message.number).max().unwrap_or_default() + 1;
     let waiting = (!messages.is_empty()).then(|| Waiting {
       id: format!("waiting-{id}").into(),
+      ctrl_enter: first_with_an_arrow(&messages),
       messages: messages.into(),
       on_press: self.on_press.clone(),
       on_link: self.on_link.clone(),

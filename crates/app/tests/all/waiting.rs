@@ -1574,3 +1574,147 @@ fn waiting_ctrl_enter_belongs_to_the_card_even_with_a_draft() {
     assert!(!screen.shows(UNREAD));
   }
 }
+
+fn sent_now(stage: &Stage) -> Vec<u64> {
+  stage.asked(|ask| match ask {
+    Ask::SendNow { waiting, .. } => Some(*waiting),
+    _ => None,
+  })
+}
+
+fn numbers(stage: &Stage) -> Vec<u64> {
+  let waiting = stage.world(|world| world.chat(CSV).unwrap().waiting());
+  waiting.iter().map(|row| row.number).collect()
+}
+
+const PUSH: &str = "Then push it.";
+
+#[test]
+fn waiting_ctrl_enter_in_the_empty_box_steers_with_one_row_after_the_other() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, REVIEW, with(CODEX));
+  sends(&mut screen, KEEP, with_the_same());
+  sends(&mut screen, PUSH, with_the_same());
+  let rows = numbers(&stage);
+  screen.write("  ");
+  screen.settle();
+  // The second press comes before the runner has answered the first one.
+  let held = stage.holds(|ask| matches!(ask, Ask::SendNow { .. }));
+  screen.key("Ctrl+Enter");
+  screen.key("Ctrl+Enter");
+  screen.key("Ctrl+Enter");
+  held.go();
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+  assert_eq!(sent_now(&stage), rows[1..]);
+  screen.until("both are unread in the chat", |screen| {
+    let lines = screen.text("lines");
+    lines.contains(KEEP) && lines.contains(PUSH)
+  });
+  screen.wait(SECOND);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(sent_now(&stage).len(), 2, "one for another agent has no arrow");
+  assert_eq!(screen.value(TEXT), "  ");
+  assert_eq!(screen.focus().as_deref(), Some(TEXT));
+}
+
+#[test]
+fn waiting_ctrl_enter_in_the_empty_box_sends_what_was_not_sent() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  two_wait(&mut screen);
+  stage.chat(CSV, |chat| chat.ends(Ended::Stopped));
+  waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
+  let first = row(&mut screen, KEEP);
+  stage.refuses(|ask| matches!(ask, Ask::SendNow { .. }), "The disk is full.");
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.awaits("The disk is full.");
+  waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
+  stage.obeys();
+  assert!(
+    screen
+      .label(&format!("{first}-send"))
+      .starts_with("Send the message now, ")
+  );
+  screen.key("Ctrl+Enter");
+  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
+  assert_eq!(got(&stage), [KEEP]);
+  let sent = sent_now(&stage);
+  assert_eq!((sent.len(), sent[0]), (2, sent[1]), "a refused one is still the first");
+}
+
+#[test]
+fn waiting_ctrl_enter_belongs_to_what_is_changed_in_the_box_and_not_to_the_rows() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  sends(&mut screen, PUSH, with_the_same());
+  changes(&mut screen, PUSH);
+  shown(&screen).in_box_untracked().text.set(String::new());
+  screen.settle();
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert!(sent_now(&stage).is_empty());
+  screen.write("Then push it, please.");
+  screen.key("Ctrl+Enter");
+  screen.awaits(UNREAD);
+  assert!(screen.text("lines").contains("Then push it, please."));
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
+  assert!(sent_now(&stage).is_empty());
+}
+
+#[test]
+fn waiting_ctrl_enter_belongs_to_the_card_also_while_the_box_is_empty() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, KEEP, with_the_same());
+  let arrow = format!("{}-send", row(&mut screen, KEEP));
+  assert!(screen.label(&arrow).starts_with("Steer with the message, "));
+  let plan = ProposedPlan {
+    title: "Skip blank lines".into(),
+    plan: "Move the reader first.".into(),
+  };
+  stage.chat(CSV, |chat| _ = chat.asks(who("Claude Code"), Question::Plan(plan)));
+  screen.awaits_id("proposed-plan");
+  screen.settle();
+  screen.wait(Duration::from_millis(500));
+  assert!(!screen.label(&arrow).contains(", "), "the key is not for the arrow now");
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.until("it is answered", |screen| !screen.is_there("proposed-plan"));
+  assert!(sent_now(&stage).is_empty());
+  waits(&mut screen, &[(KEEP, "")]);
+}
+
+#[test]
+fn waiting_arrow_names_ctrl_enter_only_at_the_first_row_and_while_the_box_is_empty() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, REVIEW, with(CODEX));
+  sends(&mut screen, KEEP, with_the_same());
+  sends(&mut screen, PUSH, with_the_same());
+  let arrows = [KEEP, PUSH].map(|words| format!("{}-send", row(&mut screen, words)));
+  let named = |screen: &mut Screen<'_>| {
+    screen.settle();
+    arrows
+      .each_ref()
+      .map(|arrow| screen.label(arrow).starts_with("Steer with the message, "))
+  };
+  assert_eq!(named(&mut screen), [true, false]);
+  screen.write(DRAFT);
+  assert_eq!(named(&mut screen), [false, false]);
+  screen.wait(DOUBLE);
+  shown(&screen).draft.text.set(String::new());
+  screen.settle();
+  screen.hover(&arrows[0]);
+  screen.wait(SECOND);
+  let keys = if cfg!(target_os = "macos") {
+    "⌘↩"
+  } else {
+    "Ctrl+Enter"
+  };
+  assert!(screen.shows(&format!("Steer, {keys}")));
+  screen.picture("steer-with-the-key");
+}

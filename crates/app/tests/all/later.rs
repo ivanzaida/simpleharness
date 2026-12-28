@@ -1968,3 +1968,23 @@ fn later_series_says_what_repeats_where_there_is_no_room_for_more() {
   screen.settle();
   has_rows(&mut screen, &[&format!("{LOG} {whole}")]);
 }
+
+#[test]
+fn later_ctrl_enter_in_the_empty_box_passes_over_what_is_planned() {
+  let stage = stage_of(Far::Delegated);
+  let number = stage.chat(CSV, |chat| {
+    let number = in_the_evening(chat);
+    chat.ends(Ended::Done);
+    number
+  });
+  let mut screen = opened(&stage);
+  let arrow = format!("{}-send", row(number));
+  screen.awaits_id(&arrow);
+  assert_eq!(screen.label(&arrow), format!("Send the message now: {REVIEW}"));
+  screen.click(TEXT);
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  let sent = stage.asked(|ask| matches!(ask, Ask::SendNow { .. }).then_some(()));
+  assert!(sent.is_empty());
+  assert!(screen.is_there(&arrow));
+}
