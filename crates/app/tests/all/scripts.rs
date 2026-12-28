@@ -528,6 +528,28 @@ fn script_settings_create_open_and_take_back_in_the_right_folder() {
 }
 
 #[test]
+fn script_settings_stand_still_while_the_list_is_read_again() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  let in_front = screen.desk.places.in_front().clone();
+  screen
+    .desk
+    .places
+    .go(Place::Settings(Page::Project(FERRY_TIMES.into())));
+  let hint = "Put JavaScript commands in";
+  screen.until("the hint", |screen| screen.text("commands").contains(hint));
+  let before = screen.bounds("commands");
+  let held = stage.holds(|ask| matches!(ask, Ask::Scripts(_)));
+  for is_in_front in [false, true] {
+    in_front.set(is_in_front);
+    screen.settle();
+    assert!(screen.text("commands").contains(hint), "in front: {is_in_front}");
+    assert_eq!(screen.bounds("commands"), before);
+  }
+  held.go();
+}
+
+#[test]
 fn script_can_be_denied_even_without_permissions_and_marks_the_chat() {
   let stage = stage();
   let mut screen = Screen::on(&stage);
@@ -644,7 +666,7 @@ fn script_open_chat_waits_for_begin_and_uses_the_next_box() {
   screen.open(CSV);
   open_from_script(&stage, scene::NOTES_SITE);
   screen.settle();
-  drop(held);
+  held.go();
   screen.until("new draft", |s| s.value("message-text") == "another");
   let new = screen.desk.known.shown().get_untracked();
   assert!(first.number.get_untracked().is_some() && first.draft.is_empty());
