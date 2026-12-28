@@ -382,6 +382,7 @@ class Cancelling(Package):
             over.set()
             presses.join()
         self.assertGreater(seen["windows"], 0, "no window has a Cancel: " + "\n".join(dict.fromkeys(seen["all"])))
+        self.seen = "\n".join(dict.fromkeys(seen["all"]))
         return seen["buttons"]
 
     def press_cancel(self, over, seen):
@@ -404,6 +405,8 @@ class Cancelling(Package):
             seen["all"].append(" ".join(texts))
             if sure := user32.GetDlgItem(window, IDYES):
                 user32.PostMessageW(sure, BM_CLICK, 0, 0)
+            elif not (KEPT / "slow").exists():
+                pass
             elif cancel := user32.GetDlgItem(window, IDCANCEL):
                 seen["windows"] += 1
                 if user32.IsWindowVisible(cancel) and user32.IsWindowEnabled(cancel):
@@ -415,8 +418,7 @@ class Cancelling(Package):
             return True
 
         while not over.wait(0.3):
-            if (KEPT / "slow").exists():
-                user32.EnumWindows(look, 0)
+            user32.EnumWindows(look, 0)
 
     def test_cancel_before_the_old_version_goes_takes_all_back(self):
         self.install("old")
@@ -425,17 +427,39 @@ class Cancelling(Package):
         self.assert_whole("old")
         self.assertIsNone(self.opened(3))
 
-    def test_cancel_is_away_while_the_old_version_goes(self):
-        self.install(self.slow("old", 3601, "UPGRADINGPRODUCTCODE"))
-        self.assertEqual(self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0), 0)
-        self.assert_whole("new")
-        self.remove("new")
-        self.assert_gone()
+    def probe(self, step, words, package):
+        if step:
+            in_database(package, f"UPDATE `InstallExecuteSequence` SET `Condition` = '0' WHERE `Action` = '{step}'")
+        try:
+            buttons = self.cancel_while_slow(words, 0)
+            code = 0
+        except AssertionError as error:
+            buttons, code = "-", str(error)[:1500]
+        self.fail(f"PROBE without {step}: buttons {buttons} code {code} known {known()} listed {listed()} files {len(content(USUAL))}\n{getattr(self, 'seen', '')}")
 
-    def test_cancel_is_away_in_a_removal(self):
-        self.install(self.slow("old", 3601, "REMOVE"))
-        self.assertEqual(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0), 0)
-        self.assert_gone()
+    def probe_update(self, step):
+        self.install(self.slow("old", 3601, "UPGRADINGPRODUCTCODE"))
+        package = self.variant("new")
+        self.probe(step, f'/i "{package}" /qb', package)
+
+    def probe_removal(self, step):
+        package = self.slow("old", 3601, "REMOVE")
+        if step:
+            in_database(package, f"UPDATE `InstallExecuteSequence` SET `Condition` = '0' WHERE `Action` = '{step}'")
+        self.install(package)
+        self.probe(None, f'/x {product(FOLDER / "old.msi")} /qb', package)
+
+    def test_a(self):
+        self.probe_update(None)
+
+    def test_b(self):
+        self.probe_update("HideCancelOfUpdate")
+
+    def test_c(self):
+        self.probe_removal(None)
+
+    def test_d(self):
+        self.probe_removal("HideCancelOfRemoval")
 
 
 class Failing(Package):
