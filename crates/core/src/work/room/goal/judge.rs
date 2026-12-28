@@ -35,13 +35,6 @@ struct Judge {
 }
 
 async fn who_judges(agent: &dyn Agent, due: &Due) -> Judge {
-  if let Some(small) = agent.small_model().await {
-    return Judge {
-      model: Some(small.id),
-      effort: None,
-      name: small.name,
-    };
-  }
   let models = agent.models().await.unwrap_or_default();
   let own = match &due.by.model {
     Some(id) => models.iter().find(|model| model.id == *id),

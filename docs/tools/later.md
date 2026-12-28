@@ -105,9 +105,8 @@ reached, nor change it or how it is checked.
 **After each turn it is checked**, in one of two ways, which you choose in the line at any time:
 
 - **A model judges**, unless you choose otherwise. It gets the goal and what was said and done in the chat since, and can do nothing but
-  answer. It is the small model of the agent, on the account of the chat, or the model of the chat where the app knows no small one. It
-  costs what it reads after each turn, about 30,000 tokens at the most, and the check in the chat says how many it was. It can be wrong,
-  so what it has judged always says who has judged it.
+  answer. It is the model that works in the chat, on the same account. It costs what it reads after each turn, about 30,000 tokens at
+  the most, and the check in the chat says how many it was. It can be wrong, so what it has judged always says who has judged it.
 - **A command**, such as `cargo test`: if it ends with 0, the goal is reached. The menu has the commands that ran in this chat, and
   "Another command…". It runs under the mode of the chat and with its questions, like any other command. One from the menu runs in the
   folder in which it ran before, and the menu, the line and the chat name that where it is not the folder of the chat. One that you

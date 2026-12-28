@@ -234,10 +234,6 @@ impl Agent for Actor {
     Box::pin(async { self.check().map(|()| models::of(&self.account.agent)) })
   }
 
-  fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
-    Box::pin(async { models::small(&self.account.agent) })
-  }
-
   fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
     Box::pin(async {
       self.check()?;

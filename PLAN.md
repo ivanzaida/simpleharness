@@ -949,8 +949,8 @@ and its helpers is on the page `Worktrees and Helpers`.
 
 - `/goal All tests pass`, typed in the message box, has an agent work on by itself until that holds. Enter starts it and nothing asks. The
   runner leads the loop, so it is the same for every agent, and goes on with the window closed. A line above the box shows it.
-- Whether it holds is told by a command, such as `cargo test`, by its exit code, or judged by a model from what stands in the chat. Which of
-  the two is chosen in the line, at any time. What was only judged says so.
+- Whether it holds is told by a command, such as `cargo test`, by its exit code, or judged from what stands in the chat, by the model that
+  works in it. Which of the two is chosen in the line, at any time. What was only judged says so.
 - It has no limit, and no turns are counted for the person, only the time. It stops when it is reached, when the person pauses or ends it,
   when the agent needs the person, when an account is at its limit, and when it makes no progress any more: three times in a row neither the
   files nor the output of the check have changed. Each says why.
