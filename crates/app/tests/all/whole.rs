@@ -9,6 +9,7 @@ mod hands;
 mod later;
 #[cfg(windows)]
 mod measures;
+mod pages;
 mod secrets;
 mod settings;
 mod slash;
@@ -58,12 +59,10 @@ fn whole_uses_everything_that_a_runner_does_and_says() {
   for (file, name, count) in [
     ("messages.rs", "Ask", 74),
     ("messages.rs", "News", 16),
-    ("settings.rs", "Change", 28),
+    ("settings.rs", "Change", 29),
   ] {
     let mut all = variants(file, name);
     assert_eq!(all.len(), count, "{all:?}");
-    // The page in which an agent waits for the person is task 101, which takes this line out.
-    all.retain(|variant| variant != "PageWaits");
     // The runner remembers it by itself with each chat that begins.
     all.retain(|variant| variant != "ProjectInWorktree");
     all.retain(|variant| !is_used(&format!("{name}::{variant}")));

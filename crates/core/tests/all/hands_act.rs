@@ -13,6 +13,7 @@ use simpleharness_core::hands::{
   Stop, Target, Trouble, Wanted, Way, Why, Window, Wish, World,
 };
 use simpleharness_core::question::Who;
+use simpleharness_link::on_screen::Act as Told;
 use windows::Win32::UI::Accessibility::{
   IUIAutomationElement, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_NamePropertyId,
 };
@@ -37,6 +38,8 @@ mod desk;
 mod live;
 mod made;
 mod own;
+mod reads;
+mod told;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const A_WHILE: Duration = Duration::from_secs(3);
@@ -1417,6 +1420,16 @@ impl Runner for Thinks {
   fn did(&self, did: &Did) {
     panic!("{did:?}");
   }
+
+  fn does(&self, _: &Told) {}
+
+  fn is_watched(&self) -> bool {
+    false
+  }
+
+  fn has_lost_sight(&self) -> bool {
+    false
+  }
 }
 
 #[test]
@@ -2452,6 +2465,52 @@ fn hands_wait_until_a_window_has_settled_but_not_for_good() {
 }
 
 #[test]
+fn hands_see_a_window_quiet_for_long_enough_also_if_the_first_picture_was_slow() {
+  let (_own, room) = takes_only_real_input();
+  let mut look = room.world.look().unwrap();
+  let taken: Rc<RefCell<Vec<Instant>>> = Rc::default();
+  let takes = taken.clone();
+  room.world.watch(&room.window, move || {
+    if takes.borrow().is_empty() {
+      thread::sleep(Duration::from_millis(300));
+    }
+    takes.borrow_mut().push(Instant::now());
+    String::new()
+  });
+  room.hand().settle(&mut *look, &room.window).unwrap();
+  let taken = taken.borrow();
+  let quiet = *taken.last().unwrap() - taken[0];
+  assert!(quiet >= Duration::from_millis(200), "{quiet:?}");
+}
+
+#[test]
+fn hands_rest_after_a_choice_until_an_app_has_filled_in_what_belongs_to_it() {
+  let own = Own::new(vec![child("combo", w!("COMBOBOX"), 0x3, 0)]);
+  let combo = own.child("combo");
+  for item in ["Dahl", "Zeck"] {
+    ask_with(combo, CB_ADDSTRING, 0, item);
+  }
+  let room = Room::new(own.handle);
+  let since_chosen: Rc<RefCell<Vec<Instant>>> = Rc::default();
+  let seen = since_chosen.clone();
+  room.world.watch(&room.window, move || {
+    let chosen = ask(combo, CB_GETCURSEL, 0, 0);
+    if chosen == 1 {
+      seen.borrow_mut().push(Instant::now());
+    }
+    chosen.to_string()
+  });
+  let zeck = Action::Set {
+    target: room.control(combo),
+    value: "Zeck".into(),
+  };
+  assert_eq!(room.act(zeck), done(Way::Message, true));
+  let seen = since_chosen.borrow();
+  let quiet = *seen.last().unwrap() - seen[0];
+  assert!(quiet >= Duration::from_millis(200), "{quiet:?}");
+}
+
+#[test]
 fn hands_put_an_app_back_that_comes_to_the_front_by_itself() {
   let made = Rc::new(Made::forms());
   let room = Room::new(made.handles["form"]);
@@ -2550,6 +2609,10 @@ impl Look for Finds {
     self.world.has_written(window, field, text, replaces_all)
   }
 
+  fn last_place(&self, window: &Window, target: Target) -> Option<(Handle, Point)> {
+    self.world.last_place(window, target)
+  }
+
   fn aim(&mut self, window: &Window, target: Target) -> Result<Aim, Trouble> {
     self.world.aim(window, target)
   }
@@ -2581,6 +2644,8 @@ fn hands_start_an_app_that_does_not_end_with_them() {
   let gone = room.hand().start(&mut look, &app(Path::new(r"C:\gone\gone.exe")));
   assert!(matches!(gone, Err(Trouble::Refused(why)) if why.contains("not installed any more")));
   assert!(room.did().is_empty());
+  let starts = Told::Starts { app: "Starts".into() };
+  assert_eq!(room.listening.told.take(), [starts.clone(), Told::Rests]);
 
   let shows = app(&compile(folder.path(), "shows", &shows, &[]));
   // It comes to the front only some time after its window is there.
@@ -2595,6 +2660,11 @@ fn hands_start_an_app_that_does_not_end_with_them() {
   assert_eq!(room.desk.brought(), [persons()]);
   let window = look.windows(&shows).unwrap().remove(0);
   let ends = own::Ends(window.handle);
+  let uses = Told::Uses {
+    window: window.handle.0 as i64,
+    app: "Starts".into(),
+  };
+  assert_eq!(room.listening.told.take(), [starts.clone(), uses]);
   assert_eq!(own::program_of_the_parent(window.handle), "explorer.exe");
   let start = Did {
     app: "Starts".into(),
@@ -2613,4 +2683,5 @@ fn hands_start_an_app_that_does_not_end_with_them() {
   look.world = MadeUp::new();
   let none = hand.start(&mut look, &nothing);
   assert!(matches!(none, Err(Trouble::Refused(why)) if why.contains("no window for 2 seconds")));
+  assert_eq!(room.listening.told.take(), [starts, Told::Rests]);
 }

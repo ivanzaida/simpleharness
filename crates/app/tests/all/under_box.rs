@@ -597,6 +597,22 @@ fn under_box_has_its_own_tools_without_any_server() {
 }
 
 #[test]
+fn under_box_counts_programs_only_while_they_are_on() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    world.settings.servers.clear();
+    world.servers.clear();
+  });
+  let mut screen = begun(&stage);
+  assert_eq!(says(&screen, "under-box-tools"), "29 tools on");
+  stage.change(|world| world.settings.general.programs = true);
+  screen.settle();
+  assert_eq!(says(&screen, "under-box-tools"), "30 tools on");
+  screen.click("under-box-tools");
+  assert!(screen.shows("Built-in tools") && screen.shows("30 always on") && screen.shows("Manage servers"));
+}
+
+#[test]
 fn under_box_switches_servers_on_and_off() {
   let stage = Stage::drawn();
   let mut screen = begun(&stage);

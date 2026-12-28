@@ -276,6 +276,10 @@ pub enum Outcome {
   Offline,
   Unreachable,
   Denied,
+  NotAllowed,
+  DeniedProgram(String),
+  DeniedInput,
+  ForbiddenProgram(String),
   Failed,
   Stopped,
   BrokeOff,
@@ -326,6 +330,8 @@ pub enum Opens {
     /// `None` while it is awaited.
     back: Option<Arc<ToolAnswer>>,
     pictures: Arc<[Picture]>,
+    asks: Option<InBrowser>,
+    is_computer: bool,
   },
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),
@@ -354,6 +360,12 @@ pub struct Waits {
   /// In milliseconds since 1970.
   pub since: u64,
   pub opens: Option<Pane>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InBrowser {
+  pub call: u64,
+  pub words: Arc<str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

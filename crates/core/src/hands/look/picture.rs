@@ -1,5 +1,6 @@
 use std::ffi::c_void;
-use std::sync::mpsc;
+use std::rc::Rc;
+use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
 use image::imageops::{self, FilterType};
@@ -7,10 +8,11 @@ use image::{DynamicImage, ImageFormat, RgbImage, RgbaImage};
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
   Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureAccess, GraphicsCaptureAccessKind,
-  GraphicsCaptureItem,
+  GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
 use windows::Win32::Foundation::{E_FAIL, HMODULE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
@@ -26,7 +28,7 @@ use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetWindowDisplayAffinity, PW_RENDERFULLCONTENT};
-use windows::core::{Error, Interface, Result, factory};
+use windows::core::{Error, IInspectable, Interface, Result, factory};
 
 use super::super::patience::{Free, within};
 use super::super::window::{place_in_sight, place_with_edges};
@@ -51,9 +53,38 @@ const WHITE: u32 = 0xffff_ffff;
 
 #[derive(Default)]
 pub struct Camera {
-  gpu: Option<Gpu>,
+  #[cfg(test)]
+  pub(super) pictures: usize,
+  #[cfg(test)]
+  pub(super) fail_at: Option<usize>,
+  #[cfg(test)]
+  pub(super) during_capture: Option<Box<dyn FnOnce()>>,
+  gpu: Option<Rc<Gpu>>,
   has_asked: bool,
   rests_until: Option<Instant>,
+}
+
+pub(super) struct Watching {
+  gpu: Rc<Gpu>,
+  capture: Capture,
+  last: Rc<Tiles>,
+}
+
+struct Capture {
+  window: Handle,
+  item: GraphicsCaptureItem,
+  size: SizeInt32,
+  pool: Direct3D11CaptureFramePool,
+  session: GraphicsCaptureSession,
+  _handler: TypedEventHandler<Direct3D11CaptureFramePool, IInspectable>,
+  arrived: mpsc::Receiver<()>,
+}
+
+impl Drop for Capture {
+  fn drop(&mut self) {
+    let _ = self.session.Close();
+    let _ = self.pool.Close();
+  }
 }
 
 struct Gpu {
@@ -102,25 +133,54 @@ pub enum NoPicture {
 }
 
 impl Camera {
+  pub(super) fn watch(&mut self, window: Handle, stop: &Stop) -> std::result::Result<Option<Watching>, Trouble> {
+    let rests = self.rests_until.is_some_and(|until| Instant::now() < until);
+    if rests || is_kept(window) || !is_on_the_usual_desktop() || !is_all_on_the_screen(window) {
+      return Ok(None);
+    }
+    if self.gpu.is_none() {
+      self.gpu = Gpu::new().ok().map(Rc::new);
+    }
+    let Some(gpu) = &self.gpu else { return Ok(None) };
+    let Ok(capture) = gpu.open(window) else { return Ok(None) };
+    let first = first_frame(&capture.arrived, stop, || capture.tiles(gpu))?;
+    Ok(first.map(|last| Watching {
+      gpu: gpu.clone(),
+      capture,
+      last,
+    }))
+  }
+
   pub fn take(
     &mut self,
-    window: Handle,
+    window: &super::Window,
     popups_front_first: &[Handle],
     stop: &Stop,
   ) -> std::result::Result<Scene, NoPicture> {
-    let at = place_in_sight(window);
-    let own = self.shoot(window, stop)?;
+    #[cfg(test)]
+    {
+      self.pictures += 1;
+      if self.fail_at == Some(self.pictures) {
+        self.fail_at = None;
+        return Err(NoPicture::Failed);
+      }
+      if let Some(change) = self.during_capture.take() {
+        change();
+      }
+    }
+    let at = place_in_sight(window.handle);
+    let own = self.shoot(window.handle, stop)?;
     let mut shots = vec![(at, own)];
     let near = popups_front_first
       .iter()
       .rev()
       .filter(|popup| is_near(at, place_in_sight(**popup)));
     let began = Instant::now();
-    for popup in near.take_while(|_| began.elapsed() < PRINT) {
-      // A menu that has just closed is not worth a picture without the rest.
-      if let Ok(shot) = self.shoot(*popup, stop) {
-        shots.push((place_in_sight(*popup), shot));
+    for popup in near {
+      if began.elapsed() >= PRINT || !super::whose::is_of(&window.app, *popup) {
+        return Err(NoPicture::Failed);
       }
+      shots.push((place_in_sight(*popup), self.shoot(*popup, stop)?));
     }
     Ok(put_together(at, &shots))
   }
@@ -155,7 +215,7 @@ impl Camera {
         let _ = asked.and_then(|asked| asked.join());
       }
       // After an error the graphics card may have been reset, and then this one is of no use any more.
-      let gpu = gpu.take().map_or_else(Gpu::new, Ok);
+      let gpu = gpu.take().map_or_else(|| Gpu::new().map(Rc::new), Ok);
       Free::new(gpu.and_then(|gpu| Ok((gpu.frame(window)?, gpu))))
     });
     let Some(taken) = taken else {
@@ -204,30 +264,40 @@ impl Gpu {
     })
   }
 
-  fn frame(&self, window: Handle) -> Result<Shot> {
+  fn open(&self, window: Handle) -> Result<Capture> {
     let makes: IGraphicsCaptureItemInterop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     // SAFETY: a window that is gone is an error like any other.
     let item: GraphicsCaptureItem = unsafe { makes.CreateForWindow(window.into()) }?;
     let format = DirectXPixelFormat::B8G8R8A8UIntNormalized;
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&self.shared, format, 1, item.Size()?)?;
+    let size = item.Size()?;
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&self.shared, format, 1, size)?;
     let session = pool.CreateCaptureSession(&item)?;
     // Windows 10 has no such setting, and there the border shows for a moment.
     let _ = session.SetIsBorderRequired(false);
     let _ = session.SetIsCursorCaptureEnabled(false);
     let (tell, arrived) = mpsc::channel();
-    pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
+    let handler = TypedEventHandler::new(move |_, _| {
       let _ = tell.send(());
       Ok(())
-    }))?;
-    session.StartCapture()?;
-    let is_there = arrived.recv_timeout(FRAME).is_ok();
-    let shot = match is_there {
-      true => pool.TryGetNextFrame().and_then(|frame| self.read(&frame)),
-      false => Err(E_FAIL.into()),
+    });
+    pool.FrameArrived(&handler)?;
+    let capture = Capture {
+      window,
+      item,
+      size,
+      pool,
+      session,
+      _handler: handler,
+      arrived,
     };
-    let _ = session.Close();
-    let _ = pool.Close();
-    shot
+    capture.session.StartCapture()?;
+    Ok(capture)
+  }
+
+  fn frame(&self, window: Handle) -> Result<Shot> {
+    let capture = self.open(window)?;
+    capture.arrived.recv_timeout(FRAME).map_err(|_| Error::from(E_FAIL))?;
+    self.read(&capture.pool.TryGetNextFrame()?)
   }
 
   fn read(&self, frame: &Direct3D11CaptureFrame) -> Result<Shot> {
@@ -238,6 +308,7 @@ impl Gpu {
       let drawn: ID3D11Texture2D = access.GetInterface()?;
       let mut about = D3D11_TEXTURE2D_DESC::default();
       drawn.GetDesc(&mut about);
+      let (width, height) = frame_dimensions(size, &about)?;
       let copy = D3D11_TEXTURE2D_DESC {
         Usage: D3D11_USAGE_STAGING,
         BindFlags: 0,
@@ -251,8 +322,6 @@ impl Gpu {
       self.context.CopyResource(&to, &drawn);
       let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
       self.context.Map(&to, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-      let width = about.Width.min(size.Width.max(0) as u32) as usize;
-      let height = about.Height.min(size.Height.max(0) as u32) as usize;
       let mut pixels = Vec::with_capacity(width * height);
       for row in 0..height {
         let start = mapped.pData.cast::<u8>().add(row * mapped.RowPitch as usize);
@@ -264,8 +333,73 @@ impl Gpu {
   }
 }
 
+fn frame_dimensions(size: SizeInt32, texture: &D3D11_TEXTURE2D_DESC) -> Result<(usize, usize)> {
+  if size.Width <= 0 || size.Height <= 0 || size.Width as u32 > texture.Width || size.Height as u32 > texture.Height {
+    return Err(E_FAIL.into());
+  }
+  Ok((size.Width as usize, size.Height as usize))
+}
+
+fn first_frame<T>(
+  arrived: &mpsc::Receiver<()>,
+  stop: &Stop,
+  mut read: impl FnMut() -> Option<T>,
+) -> std::result::Result<Option<T>, Trouble> {
+  let deadline = Instant::now() + FRAME;
+  while Instant::now() < deadline {
+    stop.check()?;
+    match arrived.recv_timeout(Duration::from_millis(50)) {
+      Ok(()) => {
+        stop.check()?;
+        if let Some(frame) = read() {
+          return Ok(Some(frame));
+        }
+      }
+      Err(mpsc::RecvTimeoutError::Timeout) => {}
+      Err(mpsc::RecvTimeoutError::Disconnected) => break,
+    }
+  }
+  Ok(None)
+}
+
+impl Capture {
+  fn tiles(&self, gpu: &Gpu) -> Option<Rc<Tiles>> {
+    let frame = self.pool.TryGetNextFrame().ok()?;
+    let shot = gpu.read(&frame).ok()?;
+    let at = place_in_sight(self.window);
+    Some(Rc::new(put_together(at, &[(at, shot)]).tiles()))
+  }
+}
+
+impl Watching {
+  pub(super) fn current(&mut self, stop: &Stop) -> std::result::Result<Option<Rc<Tiles>>, Trouble> {
+    if self.capture.item.Size().ok() != Some(self.capture.size)
+      || is_kept(self.capture.window)
+      || !is_all_on_the_screen(self.capture.window)
+    {
+      return Ok(None);
+    }
+    let mut any = false;
+    loop {
+      stop.check()?;
+      match self.capture.arrived.try_recv() {
+        Ok(()) => any = true,
+        Err(TryRecvError::Empty) => break,
+        Err(TryRecvError::Disconnected) => return Ok(None),
+      }
+    }
+    if any {
+      let Some(next) = self.capture.tiles(&self.gpu) else {
+        return Ok(None);
+      };
+      self.last = next;
+    }
+    Ok(Some(self.last.clone()))
+  }
+}
+
 /// What is far away would make a picture of mostly nothing. Its controls are listed all the same.
-fn is_near(window: Area, popup: Area) -> bool {
+pub(super) fn is_near(window: Area, popup: Area) -> bool {
   let around = Area {
     x: window.x - FARTHEST_MENU,
     y: window.y - FARTHEST_MENU,
@@ -626,6 +760,45 @@ mod tests {
   const RED: u32 = 0xffff_0000;
   const BLACK: u32 = 0xff00_0000;
 
+  #[test]
+  fn look_rejects_a_frame_clipped_by_the_old_pool_when_the_window_grows() {
+    let old = D3D11_TEXTURE2D_DESC {
+      Width: 300,
+      Height: 200,
+      ..Default::default()
+    };
+    let wider = SizeInt32 {
+      Width: 500,
+      Height: 200,
+    };
+    assert!(frame_dimensions(wider, &old).is_err());
+    assert!(
+      frame_dimensions(
+        SizeInt32 {
+          Width: 300,
+          Height: 201
+        },
+        &old
+      )
+      .is_err()
+    );
+    let new = D3D11_TEXTURE2D_DESC { Width: 500, ..old };
+    assert_eq!(frame_dimensions(wider, &new).unwrap(), (500, 200));
+    let before = plain(RED, 500, 200);
+    let mut after = before.clone();
+    after.pixels[300..500].fill(BLACK);
+    assert!(scene(before).tiles().differ(&scene(after).tiles()));
+  }
+
+  #[test]
+  fn look_reads_a_single_frame_that_arrives_during_the_wait() {
+    let (send, arrived) = mpsc::sync_channel(0);
+    let sender = std::thread::spawn(move || send.send(()));
+    let frame = first_frame(&arrived, &Stop::never(), || Some(42)).unwrap();
+    sender.join().unwrap().unwrap();
+    assert_eq!(frame, Some(42));
+  }
+
   fn area(x: i32, y: i32, width: i32, height: i32) -> Area {
     Area { x, y, width, height }
   }
@@ -645,6 +818,10 @@ mod tests {
 
   /// Left of all screens, and nothing of it can take the focus.
   fn hidden_window() -> HWND {
+    hidden_window_of(RED)
+  }
+
+  fn hidden_window_of(colour: u32) -> HWND {
     let more = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
     let title = w!("simpleharness test");
     let (at, size) = (POINT { x: -9000, y: -9000 }, SIZE { cx: 40, cy: 20 });
@@ -686,7 +863,7 @@ mod tests {
       let canvas = CreateCompatibleDC(None);
       let bitmap = CreateDIBSection(Some(canvas), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
       let before = SelectObject(canvas, bitmap.into());
-      std::slice::from_raw_parts_mut(bits.cast::<u32>(), (size.cx * size.cy) as usize).fill(RED);
+      std::slice::from_raw_parts_mut(bits.cast::<u32>(), (size.cx * size.cy) as usize).fill(colour);
       let from = POINT::default();
       let (at, size, from) = (Some(&raw const at), Some(&raw const size), Some(&raw const from));
       let blend = Some(&raw const blend);
@@ -708,6 +885,73 @@ mod tests {
       let _ = ShowWindow(window, SW_SHOWNOACTIVATE);
       window
     }
+  }
+
+  fn repaint_hidden(window: HWND, colour: u32) {
+    let (at, size) = (POINT { x: -9000, y: -9000 }, SIZE { cx: 40, cy: 20 });
+    let info = BITMAPINFO {
+      bmiHeader: BITMAPINFOHEADER {
+        biSize: size_of::<BITMAPINFOHEADER>() as u32,
+        biWidth: size.cx,
+        biHeight: -size.cy,
+        biPlanes: 1,
+        biBitCount: 32,
+        ..Default::default()
+      },
+      ..Default::default()
+    };
+    let blend = BLENDFUNCTION {
+      BlendOp: AC_SRC_OVER as u8,
+      SourceConstantAlpha: 255,
+      AlphaFormat: AC_SRC_ALPHA as u8,
+      ..Default::default()
+    };
+    let mut bits = std::ptr::null_mut();
+    // SAFETY: all that is pointed to outlives the calls, and the bitmap is as large as is written.
+    unsafe {
+      let canvas = CreateCompatibleDC(None);
+      let bitmap = CreateDIBSection(Some(canvas), &info, DIB_RGB_COLORS, &mut bits, None, 0).unwrap();
+      let before = SelectObject(canvas, bitmap.into());
+      std::slice::from_raw_parts_mut(bits.cast::<u32>(), (size.cx * size.cy) as usize).fill(colour);
+      let from = POINT::default();
+      let (at, size, from) = (Some(&raw const at), Some(&raw const size), Some(&raw const from));
+      let blend = Some(&raw const blend);
+      UpdateLayeredWindow(
+        window,
+        None,
+        at,
+        size,
+        Some(canvas),
+        from,
+        COLORREF(0),
+        blend,
+        ULW_ALPHA,
+      )
+      .unwrap();
+      SelectObject(canvas, before);
+      let _ = DeleteObject(bitmap.into());
+      let _ = DeleteDC(canvas);
+    }
+  }
+
+  #[test]
+  fn look_does_not_take_an_old_picture_of_a_covered_window() {
+    // SAFETY: it lasts as long as the program.
+    unsafe { CoIncrementMTAUsage() }.unwrap();
+    let below = hidden_window();
+    let over = hidden_window_of(0xffff_0000 | 0x0000_00ff);
+    let shot = Camera::default().frame(below.into(), &Stop::never()).unwrap();
+    let middle = shot.pixels[shot.pixels.len() / 2];
+    assert_eq!(middle, RED);
+    repaint_hidden(below, 0xff00_ff00);
+    let shot = Camera::default().frame(below.into(), &Stop::never()).unwrap();
+    let middle = shot.pixels[shot.pixels.len() / 2];
+    // SAFETY: both belong to this thread.
+    unsafe {
+      let _ = DestroyWindow(over);
+      let _ = DestroyWindow(below);
+    }
+    assert_eq!(middle, 0xff00_ff00);
   }
 
   #[test]
@@ -781,6 +1025,7 @@ mod tests {
     assert_eq!(fit(800, 600, largest(1000, 1_000_000)), (800, 600));
     assert_eq!(fit(4000, 2000, largest(1000, 10_000_000)), (1000, 500));
     assert_eq!(fit(582, 388, largest(300, 1_000_000)), (300, 200));
+    assert_eq!(fit(582, 400, largest(300, 1_000_000)), (300, 206));
     let (width, height) = fit(4000, 2000, largest(4000, 80_000));
     assert!(width * height <= 80_000 && width == 400, "{width} x {height}");
     assert_eq!(fit(4000, 1, largest(100, 100)), (100, 1));

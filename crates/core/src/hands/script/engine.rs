@@ -7,7 +7,7 @@ use rquickjs::context::EvalOptions;
 use rquickjs::context::intrinsic::{
   Date, Eval, Json, MapSet, Promise as Promises, Proxy, RegExp, RegExpCompiler, TypedArrays, WeakRef,
 };
-use rquickjs::function::{Constructor, Rest};
+use rquickjs::function::{Constructor, Rest, This};
 use rquickjs::{
   Array, CatchResultExt, CaughtError, Context, Ctx, Error, Exception, Function, IntoJs, Object, Promise, Runtime, Value,
 };
@@ -64,6 +64,7 @@ pub fn run(session: &Shared, code: &str, memory: &Given) -> (Option<Failure>, Me
   play(session, code, memory).unwrap_or_else(|error| {
     let failure = Failure {
       at: None,
+      refusal: None,
       why: format!("The engine for scripts did not start: {error}."),
     };
     (Some(failure), Ok(None))
@@ -85,6 +86,13 @@ fn play(session: &Shared, code: &str, memory: &Given) -> rquickjs::Result<(Optio
   })));
   context.with(|ctx| {
     offer(&ctx, session, memory)?;
+    // Keep the original methods private even if a script replaces WeakMap.prototype.get or set.
+    let new: Constructor = ctx.globals().get("WeakMap")?;
+    let ids: Object = new.construct(())?;
+    for method in ["get", "set"] {
+      ids.set(method, ids.get::<_, Function>(method)?)?;
+    }
+    ctx.store_userdata(ids).expect("no script is running yet");
     let ended = eval(&ctx, code).and_then(|value| {
       if !value.is_undefined() && !value.is_null() {
         show(&ctx, session, value).map_err(|halt| match halt {
@@ -98,6 +106,7 @@ fn play(session: &Shared, code: &str, memory: &Given) -> rquickjs::Result<(Optio
       Err(error) => Some(failure(&ctx, error)),
       Ok(()) => unhandled.0.borrow_mut().drain(..).next().map(|(_, failure)| failure),
     };
+    ctx.remove_userdata::<Object>().expect("the script has ended");
     Ok((failure, kept(&ctx)))
   })
 }
@@ -151,8 +160,15 @@ impl Unhandled {
 
 fn failure<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>) -> Failure {
   let megabytes = MOST_MEMORY >> 20;
+  let mut refusal = None;
   let (at, why) = match error {
     CaughtError::Exception(error) => {
+      // A fresh error with the same message has no entry here.
+      if let Some(ids) = ctx.userdata::<Object>()
+        && let Ok(get) = ids.get::<_, Function>("get")
+      {
+        refusal = get.call((This(ids.clone()), error.clone())).unwrap_or_default();
+      }
       let at = error.stack().as_deref().and_then(line_in);
       let name: Option<String> = error.get("name").ok();
       let message = error.message().unwrap_or_default();
@@ -193,7 +209,7 @@ fn failure<'js>(ctx: &Ctx<'js>, error: CaughtError<'js>) -> Failure {
       left_out.div_ceil(1024)
     ),
   };
-  Failure { at, why }
+  Failure { at, why, refusal }
 }
 
 /// A look at the stack is the only way to learn it.
@@ -388,7 +404,14 @@ fn put<'js>(
       }
     };
     session.borrow_mut().heed(&halt);
-    Err(Exception::throw_message(&ctx, &halt.to_string()))
+    let error = Exception::from_message(ctx.clone(), &halt.to_string())?;
+    if let Some(decision) = halt.refusal()
+      && let Some(ids) = ctx.userdata::<Object>()
+    {
+      let set: Function = ids.get("set")?;
+      set.call::<_, ()>((This(ids.clone()), error.clone(), decision))?;
+    }
+    Err(error.throw())
   };
   on.set(name, Function::new(on.ctx().clone(), function)?.with_name(name)?)
 }

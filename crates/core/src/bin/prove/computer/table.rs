@@ -50,17 +50,33 @@ const HEAD: [&str; 13] = [
   "why not",
 ];
 
+const PARTS: [&str; 14] = [
+  "act", "look", "since", "mark", "aim", "moved", "settle", "quiet", "picture", "compare", "changed", "written",
+  "desktop", "consent",
+];
+
 pub fn table(rows: &[Row], times: usize) -> String {
-  let lines: Vec<[String; HEAD.len()]> = rows.iter().map(|row| cells(row, times)).collect();
-  let head = HEAD.map(str::to_owned);
-  let widths: Vec<usize> = (0..HEAD.len())
+  let has_part = |name: &str| {
+    let runs = rows.iter().flat_map(|row| &row.runs);
+    runs
+      .filter_map(|ran| ran.counts.as_ref())
+      .any(|counts| counts.parts_us.contains_key(name))
+  };
+  let parts: Vec<&str> = PARTS.into_iter().filter(|name| has_part(name)).collect();
+  let lines: Vec<Vec<String>> = rows.iter().map(|row| cells(row, times, &parts)).collect();
+  let mut head: Vec<String> = HEAD.iter().map(|head| (*head).to_owned()).collect();
+  head.extend(parts.iter().map(|name| format!("{name} s")));
+  let widths: Vec<usize> = (0..head.len())
     .map(|column| {
       let cells = lines.iter().chain([&head]).map(|line| line[column].chars().count());
       cells.max().unwrap_or(0).max(3)
     })
     .collect();
-  let is_text = |column: usize| [1, HEAD.len() - 1].contains(&column);
-  let line = |cells: &[String; HEAD.len()]| {
+  let is_text = |column: usize| {
+    let name = &head[column];
+    name == "task" || name == "why not"
+  };
+  let line = |cells: &[String]| {
     let cells = cells.iter().zip(&widths).enumerate();
     let cells = cells.map(|(column, (cell, &width))| match is_text(column) {
       true => format!("{cell:width$}"),
@@ -73,18 +89,18 @@ pub fn table(rows: &[Row], times: usize) -> String {
     false => "-".repeat(width - 1) + ":",
   });
   let rule = format!("| {} |\n", rule.collect::<Vec<_>>().join(" | "));
-  let lines: String = lines.iter().map(line).collect();
+  let lines: String = lines.iter().map(|cells| line(cells)).collect();
   line(&head) + &rule + &lines
 }
 
-fn cells(row: &Row, times: usize) -> [String; HEAD.len()] {
-  let middle = |of: &dyn Fn(&Ran) -> Option<f64>| match middle(row.runs.iter().filter_map(of).collect()) {
+fn cells(row: &Row, times: usize, parts: &[&str]) -> Vec<String> {
+  let shown = |of: &dyn Fn(&Ran) -> Option<f64>| match middle(row.runs.iter().filter_map(of).collect()) {
     Some(value) if value.fract() == 0.0 => format!("{value}"),
     Some(value) => format!("{value:.1}"),
     None => "-".into(),
   };
-  let count = |of: fn(&Counts) -> usize| middle(&|ran: &Ran| ran.counts.as_ref().map(|counts| of(counts) as f64));
-  let tokens = |of: fn(&Tokens) -> u64| middle(&|ran: &Ran| ran.tokens.as_ref().map(|tokens| of(tokens) as f64));
+  let count = |of: fn(&Counts) -> usize| shown(&|ran: &Ran| ran.counts.as_ref().map(|counts| of(counts) as f64));
+  let tokens = |of: fn(&Tokens) -> u64| shown(&|ran: &Ran| ran.tokens.as_ref().map(|tokens| of(tokens) as f64));
   let done = row.runs.iter().filter(|ran| ran.is_done()).count();
   let mut why: Vec<String> = Vec::new();
   for ran in &row.runs {
@@ -100,7 +116,7 @@ fn cells(row: &Row, times: usize) -> [String; HEAD.len()] {
       runs => format!("It was over after {runs} of {times} times."),
     });
   }
-  [
+  let mut cells = vec![
     row.number.to_string(),
     row.name.into(),
     match (row.runs.len(), times) {
@@ -108,7 +124,7 @@ fn cells(row: &Row, times: usize) -> [String; HEAD.len()] {
       (_, 1) => if done == 1 { "yes" } else { "no" }.into(),
       _ => format!("{done} of {times}"),
     },
-    middle(&|ran| ran.seconds.map(f64::round)),
+    shown(&|ran| ran.seconds.map(f64::round)),
     count(|counts| counts.calls),
     count(|counts| counts.failed),
     tokens(|tokens| tokens.all_input),
@@ -118,7 +134,21 @@ fn cells(row: &Row, times: usize) -> [String; HEAD.len()] {
     count(|counts| counts.message),
     count(|counts| counts.real),
     why.join(" ").replace('|', "\\|").replace('\n', " "),
-  ]
+  ];
+  for name in parts {
+    let took = middle(
+      row
+        .runs
+        .iter()
+        .filter_map(|ran| Some(*ran.counts.as_ref()?.parts_us.get(*name)? as f64 / 1_000_000.0))
+        .collect(),
+    );
+    cells.push(match took {
+      Some(seconds) => format!("{seconds:.2}"),
+      None => "-".into(),
+    });
+  }
+  cells
 }
 
 fn middle(mut values: Vec<f64>) -> Option<f64> {

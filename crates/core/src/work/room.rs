@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use futures_util::FutureExt;
@@ -12,7 +11,7 @@ use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Reply};
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
-use simpleharness_link::question::PlanReply;
+use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
 use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Mutex, MutexGuard};
@@ -32,6 +31,7 @@ use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
 use crate::tools::chats::{HoldFile, ListChats, Others, StartChat};
+use crate::tools::computer::Computer;
 use crate::tools::delegate::Delegate;
 use crate::tools::helpers::ListHelpers;
 use crate::tools::present_plan::PresentPlan;
@@ -94,9 +94,6 @@ impl Agents for OfSettings {
   }
 }
 
-/// Called anew for each chat that is opened.
-pub type NewTool = Box<dyn Fn() -> Arc<dyn Tool> + Send + Sync>;
-
 pub struct Parts {
   pub chats: Arc<Chats>,
   pub settings: Arc<SettingsStore>,
@@ -108,7 +105,6 @@ pub struct Parts {
   pub pages: Arc<Pages>,
   /// One for all rooms, for its searches wait for each other.
   pub search: Arc<WebSearch>,
-  pub more_tools: Vec<NewTool>,
   pub data: PathBuf,
   pub logs: PathBuf,
   pub worktrees: Arc<Worktrees>,
@@ -120,6 +116,7 @@ pub struct Parts {
   pub clock: Arc<dyn Clock>,
   /// Set once they are there, for they need these.
   pub rooms: std::sync::OnceLock<Weak<super::rooms::Rooms>>,
+  pub computer: Arc<Computer>,
 }
 
 impl Parts {
@@ -152,25 +149,28 @@ struct NotForHelpers {
   chat_history: Arc<dyn Tool>,
   present_plan: Arc<dyn Tool>,
   schedule: Arc<dyn Tool>,
-  delegate: Arc<dyn Tool>,
-  list_helpers: Arc<dyn Tool>,
-  send_message: Arc<dyn Tool>,
+  others: Arc<dyn Others>,
   with_others: Vec<Arc<dyn Tool>>,
-  delegates: AtomicBool,
+  for_turn: RwLock<ForTurn>,
+}
+
+#[derive(Default)]
+struct ForTurn {
+  send_message: Option<Arc<dyn Tool>>,
+  others: Vec<Arc<dyn Tool>>,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
+    let for_turn = self.for_turn.read().unwrap_or_else(PoisonError::into_inner);
     let mut tools = vec![
       self.present_plan.clone(),
       self.schedule.clone(),
       self.chat_history.clone(),
-      self.send_message.clone(),
     ];
+    tools.extend(for_turn.send_message.clone());
     tools.extend(self.with_others.iter().cloned());
-    if self.delegates.load(Ordering::Relaxed) {
-      tools.extend([self.delegate.clone(), self.list_helpers.clone()]);
-    }
+    tools.extend(for_turn.others.iter().cloned());
     tools
   }
 }
@@ -181,13 +181,14 @@ impl Room {
     let listed = parts.chats.listed(chat).await.map_err(of_chat)?;
     let chat = parts.chats.chat(chat).await.map_err(of_chat)?;
     let clock = parts.clock.clone();
-    let answering = Arc::downgrade(&chat);
+    let (answering, in_turn) = (Arc::downgrade(&chat), Arc::downgrade(&chat));
     let works = move || {
       answering
         .upgrade()
         .is_some_and(|chat| chat.is_answering() || chat.has_helpers_at_work())
     };
-    let kit = Kit::open(parts, listed, chat.questions(), chat.changes(), chat.look_back(), works).await?;
+    let turn_of = move |who: &Who| in_turn.upgrade()?.turn_of(who);
+    let kit = Kit::open(parts, listed, &chat, works, turn_of).await?;
     kit.keep_folders();
     // A turn that the room before this one has left may still be writing down its end, and so may its helper.
     chat.stop_turn().await;
@@ -213,18 +214,13 @@ impl Room {
       chat_history: kit.chat_history.clone(),
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
-      delegate: Arc::new(Delegate(Arc::downgrade(&helpers))),
-      list_helpers: Arc::new(ListHelpers(Arc::downgrade(&helpers))),
-      send_message: Arc::new(SendMessage {
-        helpers: Arc::downgrade(&helpers),
-        others: others.clone(),
-      }),
       with_others: vec![
         Arc::new(ListChats(others.clone())),
         Arc::new(StartChat(others.clone())),
-        Arc::new(HoldFile(others)),
+        Arc::new(HoldFile(others.clone())),
       ],
-      delegates: AtomicBool::new(false),
+      others,
+      for_turn: RwLock::default(),
     });
     let room = Arc::new_cyclic(|me| Self {
       chat,
@@ -510,11 +506,13 @@ impl Room {
   }
 
   fn forget(&self) -> impl FnOnce(&Forgotten) + Send + 'static {
-    let (helpers, door, browser) = (self.helpers.clone(), self.door.clone(), self.kit.browser.clone());
+    let (helpers, door, kit) = (self.helpers.clone(), self.door.clone(), self.kit.clone());
     move |forgotten| {
       helpers.forget(forgotten);
       door.forget_what_was_read();
-      browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
+      kit.desk.approval().forget_programs_allowed_since(forgotten.since);
+      kit.computer.forget();
+      kit.browser.forget(&[&*forgotten.gone, &forgotten.still_there].concat());
     }
   }
 
@@ -547,8 +545,26 @@ impl Room {
 
     self.kit.renew().await?;
     self.kit.chat_history.renew().await;
-    let delegates = &self.not_for_helpers.delegates;
-    delegates.store(settings.general.delegation, Ordering::Relaxed);
+    let access = self.kit.computer.access();
+    let send_message = SendMessage {
+      helpers: Arc::downgrade(&self.helpers),
+      others: self.not_for_helpers.others.clone(),
+      programs: access.clone(),
+    };
+    let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
+    if settings.general.delegation {
+      tools.push(Arc::new(Delegate(Arc::downgrade(&self.helpers), access.clone())));
+      tools.push(Arc::new(ListHelpers(Arc::downgrade(&self.helpers))));
+    }
+    tools.extend(self.kit.computer.tool(agent.sight(model.as_deref()), access));
+    *self
+      .not_for_helpers
+      .for_turn
+      .write()
+      .unwrap_or_else(PoisonError::into_inner) = ForTurn {
+      send_message: Some(Arc::new(send_message)),
+      others: tools,
+    };
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
     let instructions = self.kit.instructions(agent.clone(), offered).await?;
     Ok(Answerer {
@@ -647,7 +663,12 @@ impl Room {
     if !self.chat.is_answering() {
       self.kit.renew().await?;
     }
-    self.helpers.clone().give_again(helper, with.cloned(), given_up).await?;
+    let programs = self.kit.computer.access();
+    let again = self
+      .helpers
+      .clone()
+      .give_again(helper, with.cloned(), programs, given_up);
+    again.await?;
     self.chat.hears_the_person();
     Ok(())
   }

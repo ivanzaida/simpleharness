@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read};
 use std::net::SocketAddr;
 use std::path::Path;
@@ -278,6 +278,7 @@ impl Work {
       failed: false,
       changes: vec![],
       actions: vec![],
+      parts_us: BTreeMap::new(),
       begun: true,
       needed: None,
       decided: Some(decided),

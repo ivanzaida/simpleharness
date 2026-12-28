@@ -184,7 +184,7 @@ impl Two {
   }
 }
 
-fn open_question(screen: &Screen, chat: ChatId) -> Option<(u64, Question)> {
+pub fn open_question(screen: &Screen, chat: ChatId) -> Option<(u64, Question)> {
   let mut asked = Vec::new();
   for entry in &screen.open[&chat].entries {
     match &entry.what {

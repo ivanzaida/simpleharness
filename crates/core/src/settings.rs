@@ -17,6 +17,7 @@ pub use simpleharness_link::settings::{
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::accounts;
@@ -101,6 +102,7 @@ pub(crate) fn refused<T>(why: Told) -> Result<T, SettingsError> {
 pub struct SettingsStore {
   orders: mpsc::UnboundedSender<Order>,
   now: watch::Receiver<Arc<Settings>>,
+  programs: watch::Receiver<Option<CancellationToken>>,
   outside: Outside,
 }
 
@@ -135,7 +137,9 @@ impl SettingsStore {
       sessions: store.clone(),
     };
     let (said, now) = watch::channel(Arc::new(rows.settings()));
+    let (switch, programs) = watch::channel(now.borrow().general.programs.then(CancellationToken::new));
     let keeper = Keeper {
+      switch,
       store: store.clone(),
       outside: outside.clone(),
       rows,
@@ -151,7 +155,16 @@ impl SettingsStore {
     let (orders, received) = mpsc::unbounded_channel();
     // Nobody waits for this task. If it ever fell over, each change would come back as `Broken`.
     tokio::spawn(keeper.work(received));
-    Ok(Self { orders, now, outside })
+    Ok(Self {
+      orders,
+      now,
+      programs,
+      outside,
+    })
+  }
+
+  pub(crate) fn programs(&self) -> Option<CancellationToken> {
+    self.programs.borrow().clone()
   }
 
   pub fn now(&self) -> Arc<Settings> {
@@ -283,6 +296,7 @@ struct Keeper {
   outside: Outside,
   rows: Rows,
   said: watch::Sender<Arc<Settings>>,
+  switch: watch::Sender<Option<CancellationToken>>,
 }
 
 impl Keeper {
@@ -412,6 +426,14 @@ impl Keeper {
       rows.settings()
     };
     self.rows = rows;
+    // A slow watcher can miss Off altogether when the person switches back on.
+    if old.general.programs != new.general.programs
+      && let Some(previous) = self
+        .switch
+        .send_replace(new.general.programs.then(CancellationToken::new))
+    {
+      previous.cancel();
+    }
     self.said.send_replace(Arc::new(new));
     self.clear().await;
     Ok(())

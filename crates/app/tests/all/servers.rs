@@ -655,6 +655,20 @@ fn servers_none_leave_what_is_built_in() {
 }
 
 #[test]
+fn servers_built_in_tools_go_by_the_programs_switch() {
+  let stage = Stage::drawn();
+  stage.change(|world| {
+    world.settings.servers.clear();
+    world.servers.clear();
+  });
+  let mut screen = on(&stage);
+  assert!(screen.shows("29 tools, always on") && !screen.shows("computer"));
+  stage.change(|world| world.settings.general.programs = true);
+  screen.settle();
+  assert!(screen.shows("30 tools, always on") && screen.shows("computer"));
+}
+
+#[test]
 fn servers_that_change_render_only_their_row() {
   let stage = Stage::drawn();
   let mut screen = on(&stage);

@@ -1,4 +1,6 @@
-use simpleharness_core::hands::{Way, Why};
+use std::collections::BTreeMap;
+
+use simpleharness_core::hands::Way;
 use simpleharness_core::tools::log::Record;
 use simpleharness_link::chat::{Entry, What};
 use simpleharness_link::turn::{HelperNews, Step, take_back};
@@ -12,6 +14,7 @@ pub struct Counts {
   pub control: usize,
   pub message: usize,
   pub real: usize,
+  pub parts_us: BTreeMap<String, u64>,
 }
 
 impl Counts {
@@ -61,6 +64,9 @@ pub fn counts(log: &[Record]) -> Counts {
         Way::Real => &mut counts.real,
       } += 1;
     }
+    for (name, took) in &record.parts_us {
+      *counts.parts_us.entry(name.clone()).or_default() += took;
+    }
   }
   counts
 }
@@ -87,11 +93,6 @@ pub fn tokens(entries: &[Entry]) -> Option<Tokens> {
       output: all.output + used.output,
     })
   })
-}
-
-pub fn was_ended_by_esc(entries: &[Entry]) -> bool {
-  let why = Why::Esc.to_string();
-  steps(entries).any(|step| matches!(step, Step::ToolResult { answer, .. } if answer.text.contains(&why)))
 }
 
 pub fn last_answer(entries: &[Entry]) -> String {
@@ -179,6 +180,7 @@ mod tests {
       control: 2,
       message: 1,
       real: 1,
+      ..Counts::default()
     };
     assert_eq!(counts(&log), expected);
     assert!(unfinished(&log).is_empty());
@@ -217,7 +219,6 @@ mod tests {
       text("19:05."),
     ]);
     assert_eq!(last_answer(&said), "It is 19:05.");
-    assert!(!was_ended_by_esc(&said));
 
     let helped = |step| {
       What::Helped(Helped {
@@ -225,9 +226,6 @@ mod tests {
         what: HelperNews::Step(step),
       })
     };
-    let esc = format!("press 3 was done.\n{}", Why::Esc);
-    assert!(was_ended_by_esc(&chat([call(), helped(result(&esc))])));
-
     let used = |input| {
       Step::Usage(Usage {
         input,

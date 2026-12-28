@@ -12,6 +12,7 @@ use simpleharness_link::agent::Limit;
 use simpleharness_link::chat::{Begun, ChatId, Listed};
 use simpleharness_link::helper::{Left, OfHelper, Terms};
 use simpleharness_link::messages::{Refusal, With};
+use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
@@ -24,7 +25,7 @@ use super::scripts::tool::Catalog;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
-use crate::conversation::{Chats, LookBack, Reach};
+use crate::conversation::{Chat, Chats, Reach};
 use crate::helpers::models::{Agents, Labels, Named};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
@@ -40,10 +41,10 @@ use crate::tasks::Tasks;
 use crate::tools::apply_patch::ApplyPatch;
 use crate::tools::ask_user::AskUser;
 use crate::tools::browser::{Pane, UseBrowser};
-use crate::tools::change::Changes;
 use crate::tools::chat_history::ChatHistory;
 use crate::tools::commands::shell::Shells;
 use crate::tools::commands::{ListTasks, RunCheck, RunCommand, SendToTask, StopTask, TaskOutput};
+use crate::tools::computer;
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
@@ -117,8 +118,8 @@ pub struct Kit {
   roles: RwLock<Roles>,
   labels: RwLock<(Weak<Settings>, Arc<Labels>)>,
   tools: Arc<dyn Shelf>,
-  /// The same ones for a helper with a folder of its own: what they keep is kept for the chat.
-  more_tools: Vec<Arc<dyn Tool>>,
+  /// Not among the tools, for it depends on the model, and on the settings at the beginning of a turn.
+  pub computer: Arc<computer::Chat>,
   /// Of the folders trusted in this chat, those that the settings have. Held while they are saved.
   saved: Mutex<Vec<PathBuf>>,
 }
@@ -127,11 +128,12 @@ impl Kit {
   pub async fn open(
     parts: Arc<Parts>,
     chat: Listed,
-    questions: Questions,
-    changes: Changes,
-    look_back: LookBack,
+    live: &Chat,
     works: impl Fn() -> bool + Send + Sync + 'static,
+    turn_of: impl Fn(&Who) -> Option<u64> + Send + Sync + 'static,
   ) -> Result<Arc<Self>, Refusal> {
+    let (questions, changes) = (live.questions(), live.changes());
+    let (look_back, programs) = (live.look_back(), live.programs());
     let worktree = chat.worktree.as_deref().cloned();
     let folder = folder_of(&chat).to_owned();
     let made = match &worktree {
@@ -158,10 +160,9 @@ impl Kit {
       let secrets = Secrets::new(parts.settings.clone(), &chat.project, desk.hidden().clone());
       let shells = Shells::find();
       let skill = Arc::new(Skill::new(skills::Found::default()));
-      let pane = Pane::new(parts.pages.clone(), chat.id, questions.clone());
+      let pane = Pane::new(parts.pages.clone(), chat.id, turn_of, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
-      let more_tools: Vec<_> = parts.more_tools.iter().map(|new| new()).collect();
-      let mut tools = tools(
+      let tools = tools(
         &parts,
         questions.clone(),
         &tasks,
@@ -170,7 +171,7 @@ impl Kit {
         &browser,
         &skill,
       );
-      tools.extend(more_tools.iter().cloned());
+      let computer = Arc::new(computer::Chat::new(parts.computer.clone(), chat.id, programs));
       Ok(Arc::new(Self {
         chat: chat.id,
         project: chat.project,
@@ -189,7 +190,7 @@ impl Kit {
         roles: RwLock::default(),
         labels: RwLock::default(),
         tools: Arc::new(tools),
-        more_tools,
+        computer,
         saved: Mutex::default(),
         parts,
       }))
@@ -282,11 +283,18 @@ impl Kit {
     ])
   }
 
-  fn shelves_of_helper(&self, tools: Arc<dyn Shelf>, scripts: Arc<Catalog>, rights: &Rights) -> Vec<Arc<dyn Shelf>> {
+  fn shelves_of_helper(
+    &self,
+    tools: Arc<dyn Shelf>,
+    scripts: Arc<Catalog>,
+    computer: Option<Arc<dyn Tool>>,
+    rights: &Rights,
+  ) -> Vec<Arc<dyn Shelf>> {
     let allowed = |shelf: Arc<dyn Shelf>, rights: Rights| -> Arc<dyn Shelf> { Arc::new(Allowed { shelf, rights }) };
     let mut shelves = vec![
       allowed(tools, rights.clone()),
       allowed(scripts, rights.clone()),
+      allowed(Arc::new(Vec::from_iter(computer)), rights.clone()),
       allowed(self.parts.servers.clone(), rights.clone()),
     ];
     // They find and call only what is on the others, so the helper has them unless its role names them.
@@ -440,6 +448,10 @@ impl Kit {
 }
 
 impl Staff for Kit {
+  fn programs(&self) -> Option<computer::Access> {
+    self.computer.access()
+  }
+
   fn agents(&self) -> Agents {
     self.labels().agents(&self.settings().accounts)
   }
@@ -473,6 +485,8 @@ impl Staff for Kit {
     ]);
     let known = shelves.iter().flat_map(|shelf| shelf.tools());
     let known = known.flat_map(|tool| tool.names_in_roles());
+    let computer = self.parts.computer.is_on().then(|| computer::NAME.to_owned());
+    let known = known.chain(computer);
     roles.read(name, &known.collect::<Vec<_>>())
   }
 
@@ -527,6 +541,7 @@ impl Staff for Kit {
     seat: &'a Seat,
     terms: &'a Terms,
     last_desk: Option<Arc<Desk>>,
+    programs: Option<computer::Access>,
   ) -> BoxFuture<'a, Result<Equipment, Told>> {
     Box::pin(async move {
       let rights = Rights::of(terms);
@@ -550,7 +565,8 @@ impl Staff for Kit {
       })
       .await
       .map_err(told)?;
-      let shelves = self.shelves_of_helper(tools, scripts, &rights);
+      let computer = self.computer.tool(seat.agent.sight(seat.model.as_deref()), programs);
+      let shelves = self.shelves_of_helper(tools, scripts, computer, &rights);
       let offered = shelves.iter().flat_map(|shelf| shelf.tools());
       let offered = offered.filter(|tool| !tool.on_demand());
       let names = offered.map(|tool| tool.definition().name).collect();
@@ -620,7 +636,7 @@ impl Kit {
     });
     let (desk, skill) = made.await?;
     let (questions, shells) = (self.questions.clone(), self.shells.clone());
-    let mut tools = tools(
+    let tools = tools(
       &self.parts,
       questions,
       &self.tasks,
@@ -629,7 +645,6 @@ impl Kit {
       &self.browser,
       &skill,
     );
-    tools.extend(self.more_tools.iter().cloned());
     Ok(Workplace {
       desk,
       worktree,

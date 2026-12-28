@@ -5,7 +5,8 @@ use std::time::Duration;
 use lurq::app::events::MouseButton;
 use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
-use simpleharness_link::tools::BUILT_IN;
+use simpleharness_link::settings::General;
+use simpleharness_link::tools::on;
 use simpleharness_ui::accounts::Said;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::presses::DOUBLE;
@@ -534,9 +535,13 @@ fn servers_write_out_what_a_stranger_hides() {
 
 #[test]
 fn servers_built_in_tools_stand_by_when_they_ask() {
-  let screen = Screen::of(SETTINGS, |ctx| {
-    let tools = built_in_tools(&Words::of(ctx));
-    Column::new().id("all").child(tools).into()
+  let tools: Vec<_> = on(&General::default()).collect();
+  let screen = Screen::of(SETTINGS, {
+    let tools = tools.clone();
+    move |ctx| {
+      let tools = built_in_tools(&Words::of(ctx), &tools);
+      Column::new().id("all").child(tools).into()
+    }
   });
   let shown = screen.text("all");
   assert!(shown.contains("30 tools, always on"));
@@ -553,7 +558,21 @@ fn servers_built_in_tools_stand_by_when_they_ask() {
     let at = shown.find(tool).unwrap();
     assert_eq!(begins.iter().rposition(|begin| *begin < at), Some(group), "{tool}");
   }
-  assert!(BUILT_IN.iter().all(|tool| shown.contains(tool.name)));
+  assert!(tools.iter().all(|tool| shown.contains(tool.name)));
+  assert!(!shown.contains("computer"));
+
+  let tools: Vec<_> = on(&General {
+    programs: true,
+    ..General::default()
+  })
+  .collect();
+  let screen = Screen::of(SETTINGS, move |ctx| {
+    let tools = built_in_tools(&Words::of(ctx), &tools);
+    Column::new().id("all").child(tools).into()
+  });
+  let shown = screen.text("all");
+  assert!(shown.contains("30 tools, always on"));
+  assert!(shown.contains("computer"));
 }
 
 #[test]
