@@ -38,7 +38,7 @@ user32.GetDlgItem.restype = wintypes.HWND
 user32.GetDlgItem.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 CANCELLED = 1602
-WM_CLOSE, WM_COMMAND, BM_CLICK, IDCANCEL, IDYES = 0x10, 0x111, 0xF5, 2, 6
+WM_CLOSE, WM_COMMAND, BM_CLICK, IDCANCEL, IDYES, SW_SHOW = 0x10, 0x111, 0xF5, 2, 6, 5
 
 
 def asked(done):
@@ -388,7 +388,7 @@ class Cancelling(Package):
             over.set()
             presses.join()
         self.assertGreater(seen["windows"], 0, "no window has a Cancel: " + "\n".join(dict.fromkeys(seen["all"])))
-        print(f"::notice title=presses::{self.id()} looked {seen['windows']} pressed while shown {seen['buttons']}")
+        print(f"\n::notice title=presses::{self.id()} looked {seen['windows']} pressed while shown {seen['buttons']}")
         return seen["buttons"]
 
     def press_cancel(self, over, seen):
@@ -423,6 +423,9 @@ class Cancelling(Package):
                     seen["buttons"] += 1
                     user32.PostMessageW(cancel, BM_CLICK, 0, 0)
                 else:
+                    # Windows shows it again by itself now and then, with the time that remains.
+                    user32.ShowWindow(cancel, SW_SHOW)
+                    user32.PostMessageW(cancel, BM_CLICK, 0, 0)
                     user32.PostMessageW(window, WM_COMMAND, IDCANCEL, cancel)
                     user32.PostMessageW(window, WM_CLOSE, 0, 0)
             return True
@@ -437,7 +440,7 @@ class Cancelling(Package):
         self.assert_whole("old")
         self.assertIsNone(self.opened(3))
 
-    def test_cancel_is_away_while_the_old_version_goes(self):
+    def test_cancel_does_nothing_while_the_old_version_goes(self):
         self.install(self.slow("old", 3400, "UPGRADINGPRODUCTCODE"))
         self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0)
         self.assert_whole("new")
@@ -445,27 +448,27 @@ class Cancelling(Package):
         self.assert_gone()
 
     def test_cancel_is_away_while_the_old_version_goes_2(self):
-        self.test_cancel_is_away_while_the_old_version_goes()
+        self.test_cancel_does_nothing_while_the_old_version_goes()
 
     def test_cancel_is_away_while_the_old_version_goes_3(self):
-        self.test_cancel_is_away_while_the_old_version_goes()
+        self.test_cancel_does_nothing_while_the_old_version_goes()
 
     def test_cancel_is_away_while_the_old_version_goes_4(self):
-        self.test_cancel_is_away_while_the_old_version_goes()
+        self.test_cancel_does_nothing_while_the_old_version_goes()
 
-    def test_cancel_is_away_in_a_removal(self):
+    def test_cancel_does_nothing_in_a_removal(self):
         self.install(self.slow("old", 3400, "REMOVE"))
         self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0)
         self.assert_gone()
 
     def test_cancel_is_away_in_a_removal_2(self):
-        self.test_cancel_is_away_in_a_removal()
+        self.test_cancel_does_nothing_in_a_removal()
 
     def test_cancel_is_away_in_a_removal_3(self):
-        self.test_cancel_is_away_in_a_removal()
+        self.test_cancel_does_nothing_in_a_removal()
 
     def test_cancel_is_away_in_a_removal_4(self):
-        self.test_cancel_is_away_in_a_removal()
+        self.test_cancel_does_nothing_in_a_removal()
 
 
 class Failing(Package):
