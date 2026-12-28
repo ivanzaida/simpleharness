@@ -481,10 +481,13 @@ fn runner_takes_out_of_the_list_what_a_person_has_undone_whichever_way_one_goes_
   undoes("three.txt");
   near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
     let mut one = late(near, chat).await;
-    one.until(|one| files_of(one, chat) == ["three.txt +1 -0"]).await;
+    // It is in the list that was saved, and leaves it as soon as somebody has looked at the disk.
+    let has_none = |one: &Screen| one.open[&chat].files.as_ref().is_some_and(Vec::is_empty);
+    one.until(has_none).await;
     let before = said(&one.open[&chat])[1];
     assert_eq!(one.ask(Ask::GoBack { chat, before }).await, went_back("Write three."));
-    one.until(|one| files_of(one, chat).is_empty()).await;
+    one.until(|one| said(&one.open[&chat]).len() == 1).await;
+    assert!(has_none(&one));
   });
 }
 
