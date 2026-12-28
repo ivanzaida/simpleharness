@@ -14,7 +14,7 @@ use simpleharness_link::visible::written_out;
 
 use super::changes::Files;
 use super::database::{between, raw, sql};
-use super::history::{History, shortened_to};
+use super::history::{History, StillToTell, shortened_to};
 use super::kind::{self, Kind};
 use crate::commands::{Commands, SoFar};
 
@@ -138,8 +138,16 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   between(look, chat, last(look, chat)?.saturating_sub(1), u64::MAX, |entry| {
     history.add(entry);
   })?;
-  let (about, still_to_tell) = history.what_is_still_to_tell();
-  let about = about.map(|about| covered(spelled_out(about, &parts), cover));
+  let StillToTell {
+    about,
+    is_from_memory,
+    in_next_turn,
+  } = history.what_is_still_to_tell();
+  let about = about.map(|about| match is_from_memory {
+    // It is spelled out and shortened already. To do so again would cut into what a skill says.
+    true => covered(about, cover),
+    false => spelled_out(about, &parts, cover),
+  });
   let tasks = parts.tasks.into_iter().map(|(id, command)| Background::Task {
     id,
     command: cover(command),
@@ -163,7 +171,7 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
     said,
     left_out,
     about,
-    still_to_tell: cover(still_to_tell),
+    still_to_tell: cover(in_next_turn),
     plan: of_chat.plan.map(|ProposedPlan { title, plan }| ProposedPlan {
       title: cover(title),
       plan: cover(plan),
@@ -186,12 +194,16 @@ pub(super) fn make(look: &Connection, chat: ChatId, parts: Parts, cover: &Cover)
   })
 }
 
-struct SpelledOutAbout {
-  about: About,
-  text: Option<String>,
+fn covered(about: About, cover: &Cover) -> About {
+  About {
+    text: cover(about.text),
+    app_said: cover(about.app_said),
+    said_first: cover(about.said_first),
+    ..about
+  }
 }
 
-fn spelled_out(mut about: About, parts: &Parts) -> SpelledOutAbout {
+fn spelled_out(mut about: About, parts: &Parts, cover: &Cover) -> About {
   let command = about.command.take_if(|command| *command != Command::Plan);
   let text = command.map(|command| {
     let as_told = parts.spelled_out.as_ref().filter(|told| told.number == about.number);
@@ -208,27 +220,18 @@ fn spelled_out(mut about: About, parts: &Parts) -> SpelledOutAbout {
       .or_else(|| with_skill(&about.text, Some(&command)))
       .unwrap_or_else(|| about.text.clone())
   });
-  SpelledOutAbout { about, text }
-}
-
-/// Covered before it is shortened, for a secret that was cut in two is not found.
-fn covered(SpelledOutAbout { about, text }: SpelledOutAbout, cover: &Cover) -> About {
-  let said = cover(about.text);
-  let mut short = said.clone();
+  // First, for a secret that was cut in two is not found.
+  let about = covered(about, cover);
+  let mut short = about.text.clone();
   shortened_to(&mut short, MOST_SAID);
   let text = match text.map(|text| cover(text)) {
-    Some(text) => match text.strip_prefix(&said) {
+    Some(text) => match text.strip_prefix(&about.text) {
       Some(rest) => short + rest,
       None => text,
     },
     None => short,
   };
-  About {
-    text,
-    app_said: cover(about.app_said),
-    said_first: cover(about.said_first),
-    ..about
-  }
+  About { text, ..about }
 }
 
 fn newest(mut said: Vec<SaidBefore>) -> (Vec<SaidBefore>, usize) {

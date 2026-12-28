@@ -133,6 +133,12 @@ struct Item {
   is_check: bool,
 }
 
+pub(super) struct StillToTell {
+  pub about: Option<link::About>,
+  pub is_from_memory: bool,
+  pub in_next_turn: String,
+}
+
 impl About {
   fn of(memory: &Memory) -> Option<Self> {
     let about = memory.about.clone()?;
@@ -481,10 +487,10 @@ impl History {
     };
   }
 
-  /// The other one is for the turn that comes next.
-  pub fn what_is_still_to_tell(self) -> (Option<link::About>, String) {
+  pub fn what_is_still_to_tell(self) -> StillToTell {
     let words = |item: Option<Item>| item.map(|item| item.text).unwrap_or_default();
-    let still_to_tell = words(self.app_said_last);
+    let in_next_turn = words(self.app_said_last);
+    let is_from_memory = self.app_said.is_none() && self.message.is_none();
     let (app_said, message) = match (self.app_said, self.message, self.about) {
       _ if self.is_done => (None, None),
       // It is the second memory in the same turn.
@@ -492,7 +498,11 @@ impl History {
       (app_said, message, _) => (app_said, message),
     };
     if app_said.is_none() && message.is_none() {
-      return (None, still_to_tell);
+      return StillToTell {
+        about: None,
+        is_from_memory,
+        in_next_turn,
+      };
     }
     let mut about = link::About {
       app_said: words(app_said),
@@ -508,7 +518,11 @@ impl History {
         ..about
       };
     }
-    (Some(about), still_to_tell)
+    StillToTell {
+      about: Some(about),
+      is_from_memory,
+      in_next_turn,
+    }
   }
 
   /// Claude Code has the results of a step only when that is over. Has to be called before anything is added.
@@ -639,9 +653,6 @@ impl History {
       };
       if !pictures.pictures.is_empty() {
         self.cut_off.0.push(pictures);
-      }
-      if message.is_shortened() {
-        shorten(&mut message.text);
       }
     }
     let message = message.map(|message| {
@@ -1407,12 +1418,14 @@ mod tests {
       ..link::About::default()
     };
     let stopped = still_to_tell(entries(Ended::Stopped)).what_is_still_to_tell();
-    assert_eq!(stopped, (Some(about), String::new()));
+    assert_eq!((stopped.about, stopped.is_from_memory), (Some(about), false));
+    assert_eq!(stopped.in_next_turn, "");
 
     let mut entries = entries(Ended::Done);
     entries.push(What::Checked(checked));
-    let (about, words) = still_to_tell(entries.clone()).what_is_still_to_tell();
-    assert_eq!(about, None);
+    let done = still_to_tell(entries.clone()).what_is_still_to_tell();
+    assert_eq!(done.about, None);
+    let words = done.in_next_turn;
     assert!(words.contains("1 failed"), "{words}");
     let memory = Memory {
       still_to_tell: "COVERED".into(),
@@ -1429,8 +1442,9 @@ mod tests {
     );
 
     entries.push(What::Ended(Ended::Stopped));
-    let (about, words) = still_to_tell(entries).what_is_still_to_tell();
-    assert_eq!((about.unwrap().app_said, words), ("COVERED".to_owned(), String::new()));
+    let stopped = still_to_tell(entries).what_is_still_to_tell();
+    assert_eq!(stopped.about.unwrap().app_said, "COVERED");
+    assert_eq!(stopped.in_next_turn, "");
   }
 
   #[test]

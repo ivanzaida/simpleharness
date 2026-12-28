@@ -343,13 +343,30 @@ async fn slash_command_is_only_named_to_another_agent_that_a_task_wakes() {
 
 #[tokio::test]
 async fn slash_command_still_counts_after_each_memory_in_the_middle_of_its_turn() {
-  for (file_becomes, name, text, still_told) in [
-    (Some(RELEASE.1), "review", "/review", "Change nothing."),
-    (Some(RELEASE.1), "plan", "/plan Skip blank lines", "you can only read"),
-    (Some("Delete $1."), "release", "/release v2", "Tag it as v2."),
-    (None, "release", "/release v2", "Tag it as v2."),
+  let filled = "Read all of it.\n".repeat(3_125);
+  let long = format!("Tag it as $1.\n{filled}Never on a Friday.\n{filled}");
+  assert!(long.len() > 80_000);
+  for (skill, file_becomes, name, text, still_told) in [
+    (RELEASE.1, Some(RELEASE.1), "review", "/review", "Change nothing."),
+    (
+      RELEASE.1,
+      Some(RELEASE.1),
+      "plan",
+      "/plan Skip blank lines",
+      "you can only read",
+    ),
+    (RELEASE.1, Some("Delete $1."), "release", "/release v2", "Tag it as v2."),
+    (RELEASE.1, None, "release", "/release v2", "Tag it as v2."),
+    (
+      &long,
+      Some("Delete $1."),
+      "release",
+      "/release v2",
+      "Never on a Friday.",
+    ),
+    (&long, None, "release", "/release v2", "Never on a Friday."),
   ] {
-    let office = Office::new(&[("app/a.txt", "one\n"), RELEASE]).await;
+    let office = Office::new(&[("app/a.txt", "one\n"), (RELEASE.0, skill)]).await;
     let room = office.room(Mode::Autopilot).await;
     let mut screen = Screen::of(&room);
     let changes = scene(async |stage: Stage| {
@@ -393,6 +410,7 @@ async fn slash_command_still_counts_after_each_memory_in_the_middle_of_its_turn(
     for told in [&given[3].prompt, &given[5].prompt] {
       let (_, about) = told.split_once("\n</memory>").expect(told);
       assert!(about.contains(still_told) && !about.contains("Delete v2."), "{told}");
+      assert!(!about.contains("characters are left out"), "{told}");
     }
   }
 }
