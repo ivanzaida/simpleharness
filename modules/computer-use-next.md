@@ -1,7 +1,8 @@
 # Computer use: the rest, handed over
 
-Written on 2026-12-27; on 2026-12-28 `master` with lurq 0.90.0 was taken in as well. Whoever goes on with computer use begins here. The branch `task-104-computer-use` has everything that is built, joined with
-all that `master` and the module of the window had that night. Delete this file, and `designs/pictures/computer-use/`, once all of it is taken care of.
+Written on 2026-12-27. Whoever goes on with computer use begins here. The branch `task-104-computer-use` has everything that is built, joined with
+all that `master` and the module of the window had that night. On 2026-12-28 `master` with lurq 0.90.0 was taken in as well (SH-108). Delete this file,
+and `designs/pictures/computer-use/`, once all of it is taken care of.
 
 ## Where it stands
 
