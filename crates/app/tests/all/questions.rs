@@ -194,6 +194,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
       id: "message".into(),
       text: text.clone(),
       hint: "Answer the question above".to_owned(),
+      suggestion: None,
       edits: None,
       pictures: Arc::default(),
       sees_no_pictures: false,

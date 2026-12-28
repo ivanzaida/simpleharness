@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::back::Forgotten;
 use super::changes::{self, COUNTING};
-use super::compacting::{Compacts, NoneRuns, Summary};
+use super::compacting::{Compacts, NOTHING_RUNS, NoneRuns, Summary};
 use super::database::{self, Session};
 use super::history::{self, History};
 use super::shared::{Asker, Instead, New, Shared, Waiting, WithFiles};
@@ -393,7 +393,10 @@ impl Keeper {
       instructions: by.instructions,
       workspace: by.workspace,
       tools: if compacts {
-        Arc::new(NoneRuns(by.tools))
+        Arc::new(NoneRuns {
+          tools: by.tools,
+          told: NOTHING_RUNS,
+        })
       } else {
         by.tools
       },

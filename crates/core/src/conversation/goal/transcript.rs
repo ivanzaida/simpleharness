@@ -33,6 +33,14 @@ struct Part {
 }
 
 impl Transcript {
+  /// For one that does not begin where a turn does.
+  pub fn with(agent: &str) -> Self {
+    Self {
+      agent: agent.to_owned(),
+      ..Self::default()
+    }
+  }
+
   pub fn add(&mut self, entry: Entry) {
     let agent = self.agent.clone();
     match entry.what {
@@ -95,11 +103,15 @@ impl Transcript {
   }
 
   pub fn told(self) -> String {
+    self.told_within(MOST)
+  }
+
+  pub fn told_within(self, most: usize) -> String {
     let parts = self.parts.into_iter().filter(|part| !part.text.trim().is_empty());
     let written: Vec<_> = parts
       .map(|part| format!("[{}]\n{}", part.who, part.text.trim()))
       .collect();
-    let mut room = MOST;
+    let mut room = most;
     let fit = written.iter().rev().take_while(|part| {
       let fits = part.len() <= room;
       room = room.saturating_sub(part.len());
@@ -109,7 +121,7 @@ impl Transcript {
     let newest = written[written.len() - count..].join("\n\n");
     match (count, written.last()) {
       (all, _) if all == written.len() => newest,
-      (0, Some(last)) => format!("{LEFT_OUT}\n\n{}", &last[last.ceil_char_boundary(last.len() - MOST)..]),
+      (0, Some(last)) => format!("{LEFT_OUT}\n\n{}", &last[last.ceil_char_boundary(last.len() - most)..]),
       _ => format!("{LEFT_OUT}\n\n{newest}"),
     }
   }

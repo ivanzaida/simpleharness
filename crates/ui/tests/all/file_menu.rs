@@ -123,6 +123,7 @@ impl Writes {
         id: "message".into(),
         text: own.text.clone(),
         hint: "Ask for a follow-up".to_owned(),
+        suggestion: None,
         edits: own.edits.get(),
         pictures: Arc::default(),
         sees_no_pictures: false,

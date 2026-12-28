@@ -59,6 +59,7 @@ fn page(stage: &Stage, size: (u32, u32)) -> Screen<'_> {
         "Ask for a follow-up"
       }
       .to_owned(),
+      suggestion: None,
       edits: None,
       pictures: Arc::default(),
       sees_no_pictures: false,
