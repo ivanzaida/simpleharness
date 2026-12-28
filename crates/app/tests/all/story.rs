@@ -822,6 +822,24 @@ fn story_says_what_an_agent_has_found_in_its_chat() {
 }
 
 #[test]
+fn story_has_what_an_agent_looks_through_stand_out_with_what_it_does() {
+  for (arguments, does, did) in [
+    (json!({"search": "csv"}), "Searching this chat", "Searched this chat"),
+    (json!({"from": 14}), "Reading this chat", "Read this chat"),
+    (json!({"from": 14, "to": 14}), "Reading this chat", "Read this chat"),
+    (json!({"from": 14, "to": 16}), "Reading this chat", "Read this chat"),
+    (json!({"picture": "14-1"}), "Looking at", "Looked at"),
+  ] {
+    let mut chat = begun();
+    chat.calls("a", "chat_history", arguments);
+    let stands_out = |chat: &Conversation| told_step(chat, 1).did.says(words(), clock()).0;
+    assert_eq!(stands_out(&chat), does);
+    chat.gives("a", "Fine.");
+    assert_eq!(stands_out(&chat), did);
+  }
+}
+
+#[test]
 fn story_says_for_when_an_agent_has_planned_a_message() {
   let arguments = json!({"action": "plan", "message": "Look at the log.", "at": "09:00"});
   for (goes, when) in [
