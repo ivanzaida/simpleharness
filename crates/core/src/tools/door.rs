@@ -21,6 +21,7 @@ use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, plain, shortened};
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
+use super::written::{Writer, Written};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
@@ -57,6 +58,7 @@ pub struct Desk {
   working: TaskTracker,
   log: Arc<Mutex<ToolLog>>,
   changes: Changes,
+  writer: Writer,
   is_of_a_helper: bool,
 }
 
@@ -80,6 +82,7 @@ impl Desk {
       working,
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
+      writer: Writer::default(),
       is_of_a_helper: false,
     }))
   }
@@ -97,8 +100,13 @@ impl Desk {
       working: self.working.clone(),
       log: self.log.clone(),
       changes: self.changes.clone(),
+      writer: self.writer.clone(),
       is_of_a_helper: true,
     }))
+  }
+
+  pub(crate) fn watches_what_is_written(&self) -> Arc<Written> {
+    self.writer.watches()
   }
 
   pub(crate) fn folder(&self) -> PathBuf {
@@ -727,7 +735,11 @@ impl Visit {
     let done = ready.and_then(|ready| {
       let records = changes.iter().map(FileChange::record).collect();
       let record = Record::new(&self.who, about, &told, records);
-      self.door.desk.log().append(&record, || ready.put())
+      let writes = || self.door.desk.writer.writes(changes);
+      writes();
+      let done = self.door.desk.log().append(&record, || ready.put());
+      writes();
+      done
     });
     match done {
       Ok(()) => {

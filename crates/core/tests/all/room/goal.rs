@@ -221,6 +221,60 @@ async fn goal_has_no_limit_of_turns_as_long_as_files_change() {
 }
 
 #[tokio::test]
+async fn goal_counts_no_file_as_progress_that_only_another_chat_in_its_folder_has_written() {
+  let office = Office::new(&[]).await;
+  let [room, other] = [office.room(Mode::Autopilot).await, office.room(Mode::Autopilot).await];
+  let _follows = follows(&room);
+  let (asks, mut asked) = tokio::sync::mpsc::channel::<oneshot::Sender<()>>(1);
+  let writes = scene(async move |stage: Stage| {
+    let mut nth = 0;
+    while let Some(done) = asked.recv().await {
+      nth += 1;
+      let _ = stage.uses("read_file", json!({"path": "theirs.txt"})).await;
+      let write = json!({"path": "theirs.txt", "content": format!("Theirs {nth}")});
+      succeeds(stage.uses("write_file", write).await);
+      let write = json!({"path": format!("theirs-{nth}.txt"), "content": "New"});
+      succeeds(stage.uses("write_file", write).await);
+      let _ = done.send(());
+    }
+  });
+  office.cast.plays_for(CODEX, "Write.", writes);
+  sends(&other, message("Write."), CODEX).await;
+
+  let by_command = json!({"command": "echo a >> ours.txt"});
+  let in_the_same = json!({"path": "theirs.txt", "old_string": "Theirs", "new_string": "Ours"});
+  let works = [
+    None,
+    Some(("run_command", by_command.clone())),
+    Some(("edit_file", in_the_same)),
+    Some(("run_command", by_command)),
+    None,
+    None,
+    None,
+  ];
+  let turns = works.len();
+  for work in works {
+    let asks = asks.clone();
+    let turn = scene(async move |stage: Stage| {
+      let (done, is_done) = oneshot::channel();
+      asks.send(done).await.unwrap();
+      is_done.await.unwrap();
+      if let Some((tool, arguments)) = work {
+        if tool == "edit_file" {
+          succeeds(stage.uses("read_file", json!({"path": "theirs.txt"})).await);
+        }
+        succeeds(stage.uses(tool, arguments).await);
+      }
+    });
+    office.cast.plays_for(CLAUDE, "All tests pass", turn);
+    judges(&office, false, STOOD);
+  }
+  sets_goal(&room).await;
+  is(&room, State::StandsStill(Why::NoProgress)).await;
+  assert_eq!(office.cast.given().len(), 1 + 2 * turns);
+}
+
+#[tokio::test]
 async fn goal_sees_progress_in_what_the_check_prints() {
   let office = Office::new(&[]).await;
   let room = office.room(Mode::Autopilot).await;

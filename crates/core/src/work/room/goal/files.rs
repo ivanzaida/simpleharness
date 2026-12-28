@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs::{self, Metadata};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -20,27 +20,33 @@ const MOST_READ: u64 = 512 * 1024 * 1024;
 #[derive(Clone, Default)]
 pub struct Files(HashMap<PathBuf, File>);
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct File {
   size: u64,
   changed: Option<SystemTime>,
   text: Option<String>,
 }
 
-impl PartialEq for Files {
-  /// One that was written again with the same text has not changed.
-  fn eq(&self, other: &Self) -> bool {
-    let is_same = |(path, file): (&PathBuf, &File)| {
-      other.0.get(path).is_some_and(|other| match (&file.text, &other.text) {
-        (Some(one), Some(other)) => one == other,
-        _ => (file.size, file.changed) == (other.size, other.changed),
-      })
-    };
-    self.0.len() == other.0.len() && self.0.iter().all(is_same)
+impl Files {
+  pub fn changed_since<'a>(&'a self, before: &'a Self) -> impl Iterator<Item = &'a Path> {
+    let changed = self.0.iter().filter(|(path, file)| {
+      let before = before.0.get(*path);
+      before.is_none_or(|before| !file.is_same(before))
+    });
+    let gone = before.0.keys().filter(|path| !self.0.contains_key(*path));
+    changed.map(|(path, _)| path).chain(gone).map(PathBuf::as_path)
   }
 }
 
 impl File {
+  /// One that was written again with the same text has not changed.
+  fn is_same(&self, other: &Self) -> bool {
+    match (&self.text, &other.text) {
+      (Some(one), Some(other)) => one == other,
+      _ => (self.size, self.changed) == (other.size, other.changed),
+    }
+  }
+
   fn of(path: &PathBuf, metadata: &Metadata, known: &Files, read: &AtomicU64) -> Self {
     let (size, changed) = (metadata.len(), metadata.modified().ok());
     let before = known.0.get(path);

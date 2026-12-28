@@ -135,7 +135,7 @@ pub struct Room {
   beginning: Mutex<()>,
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
-  files_at_check: Mutex<Option<goal::Files>>,
+  at_check: Mutex<Option<goal::AtCheck>>,
   me: Weak<Self>,
   #[cfg(feature = "testing")]
   gathering: std::sync::OnceLock<Arc<Gathering>>,
@@ -204,7 +204,7 @@ impl Room {
       beginning: Mutex::default(),
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
-      files_at_check: Mutex::default(),
+      at_check: Mutex::default(),
       me: me.clone(),
       #[cfg(feature = "testing")]
       gathering: std::sync::OnceLock::new(),

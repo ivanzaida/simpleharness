@@ -122,7 +122,8 @@ the reason in the line and a notice of Windows,
 
 - when it is reached;
 - when nothing moves any more: three times in a row neither the files of the project, without those that git ignores, nor what the check
-  says have changed. Times and the order of lines do not count;
+  says have changed. Times and the order of lines do not count, nor does a file that only another chat has written with its tools for
+  files. What a command of another chat writes while this one works, nobody can tell from its own, so that counts;
 - when the account is at its limit, or the agent fails;
 - when the check cannot run, or you have not allowed it;
 - when you wanted a plan first, with `/plan`, and have not said yes to one: until then an agent can only read, also for a goal.

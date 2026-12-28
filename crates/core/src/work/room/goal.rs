@@ -1,4 +1,4 @@
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use serde_json::json;
@@ -14,12 +14,18 @@ use super::refusal::{of_chat, of_settings};
 use super::waking::with;
 use crate::conversation::{Chat, ChatError, Due, why_of};
 use crate::event::Failure;
+use crate::tools::written::Written;
 use crate::tools::{ToolCall, WhyNot};
 
 mod files;
 mod judge;
 
 pub use files::Files;
+
+pub struct AtCheck {
+  files: Files,
+  written: Arc<Written>,
+}
 
 fn work(tasks: &[Task]) -> bool {
   tasks.iter().any(|task| task.background && !task.state.is_over())
@@ -94,23 +100,23 @@ impl Room {
   }
 
   async fn check(&self, due: &Due) -> Result<(Checked, bool), Why> {
-    let mut at_check = self.files_at_check.lock().await;
+    let mut at_check = self.at_check.lock().await;
     let before = at_check.take();
-    let now = self.files(before.as_ref()).await;
-    let is_same = before
-      .as_ref()
-      .zip(now.as_ref())
-      .is_some_and(|(before, now)| before == now);
-    let files_changed = !is_same;
+    let now = self.files(before.as_ref().map(|before| &before.files)).await;
+    let files_changed = match (&before, &now) {
+      (Some(AtCheck { files, written }), Some(now)) => {
+        now.changed_since(files).any(|path| !written.is_only_by_others(path))
+      }
+      _ => true,
+    };
     let checked = match &due.check {
       Check::Command(run) => self.runs_check(due, run).await?,
       Check::ByModel => self.asks_judge(due).await?,
     };
-    // What the check itself has written is no work on the goal.
-    *at_check = match &due.check {
-      Check::Command(_) => self.files(now.as_ref()).await,
-      Check::ByModel => now,
-    };
+    // What was written during the check is no work on the goal. Whoever writes while the files are looked at has to be known too.
+    let written = self.kit.desk.watches_what_is_written();
+    let files = self.files(now.as_ref()).await;
+    *at_check = files.map(|files| AtCheck { files, written });
     Ok((checked, files_changed))
   }
 
