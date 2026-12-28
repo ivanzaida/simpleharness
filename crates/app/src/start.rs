@@ -1,4 +1,4 @@
-use std::env;
+use std::{env, fs, panic};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -7,6 +7,7 @@ use std::time::Duration;
 use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;
 use lurq::app::{App, Tree, Window};
+use simpleharness_link::fault;
 use simpleharness_link::local::Local;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{self, Texts, Words};
@@ -54,6 +55,7 @@ pub fn window() -> ExitCode {
     .build()
     .expect("a program can have threads");
   let data = data(is_driven);
+  reports_faults_in(data.clone());
   let started = runtime.block_on(started(&data, env::args_os().nth(1)));
   let Started::AsWindow { door, chat } = started else {
     return ExitCode::SUCCESS;
@@ -124,6 +126,16 @@ pub fn window() -> ExitCode {
   drop(desk);
   runtime.shutdown_background();
   ExitCode::SUCCESS
+}
+
+fn reports_faults_in(data: PathBuf) {
+  let before = panic::take_hook();
+  panic::set_hook(Box::new(move |panic| {
+    before(panic);
+    // The first start of all may break before the runner has made the folder.
+    let _ = fs::create_dir_all(&data);
+    let _ = fault::report(&data, fault::Program::Window, panic.location());
+  }));
 }
 
 async fn show(desk: Desk, window: Window, is_made: Arc<Notify>) {
@@ -269,5 +281,38 @@ mod driven {
     fn open_folder(&self, folder: &str) {
       self.shows(folder);
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use std::process::Command;
+
+  use super::*;
+
+  const FOLDER: &str = "WHERE_THE_WINDOW_BREAKS";
+
+  #[test]
+  #[ignore = "started by another test"]
+  fn start_helper_that_breaks() {
+    let Some(folder) = env::var_os(FOLDER) else { return };
+    reports_faults_in(PathBuf::from(folder));
+    panic!("the words of Jane");
+  }
+
+  #[test]
+  fn start_has_a_fault_of_the_window_reported() {
+    let folder = tempfile::tempdir().unwrap();
+    let broke = Command::new(env::current_exe().unwrap())
+      .args(["--exact", "start::tests::start_helper_that_breaks", "--ignored"])
+      .env(FOLDER, folder.path())
+      .output()
+      .unwrap();
+    assert!(!broke.status.success());
+    let report = fs::read_to_string(folder.path().join(fault::FILE)).unwrap();
+    assert!(report.starts_with("simpleharness "), "{report}");
+    assert!(report.contains("src/start.rs:"), "{report}");
+    assert_eq!(report.lines().count(), 1, "{report}");
+    assert!(!report.contains("Jane"), "{report}");
   }
 }

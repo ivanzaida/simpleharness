@@ -66,6 +66,18 @@ class Github(unittest.TestCase):
                 self.assertEqual(output.count(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop"), 1)
         self.assertEqual(sum("test: skipped" in line for line in output), 4)
 
+    @unittest.skipIf(sys.platform == "darwin", "a release for a Mac is an app of its own")
+    def test_release_runs_no_test_that_needs_to_drive_the_window(self):
+        sources = ("crates/app/tests/all/main.rs", dev.CORE_TESTS)
+        with mock.patch.object(dev, "build_release_tests", side_effect=lambda *_: dev.build("test")) as built:
+            programs, output = self.run_suite("--release", "whole::", sources=sources)
+        built.assert_called_once()
+        app = next(program for program in programs if program.name == dev.APP_TESTS)
+        core = next(program for program in programs if program.name == dev.CORE_TESTS)
+        self.assertEqual(app.filters, ["whole::", "--skip", "on_screen::whole::"])
+        self.assertEqual(core.filters, ("whole::",))
+        self.assertTrue(any(line.startswith("test: skipped on_screen::whole::") for line in output))
+
     def test_ci_can_show_a_panic_after_many_slow_test_notices(self):
         lines = ["a test is still running"] * dev.MOST_LINES + ["the assertion failed"]
         with contextlib.redirect_stdout(io.StringIO()) as output:

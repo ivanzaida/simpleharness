@@ -57,15 +57,23 @@ fn rgba_shown_by_windows(program: &Path, size: u32) -> Option<Vec<u8>> {
 }
 
 #[test]
-fn icon_of_the_program_is_what_is_drawn_at_every_size() {
-  let program = Path::new(env!("CARGO_BIN_EXE_simpleharness"));
-  for size in SIZES {
-    let shown = rgba_shown_by_windows(program, size).expect("the program has an icon");
-    let drawn = drawn(size);
-    assert_eq!((drawn.width(), drawn.height()), (size, size));
-    assert_eq!(drawn.data()[3], 0, "the corner at {size} is transparent");
-    let differ = iter::zip(shown.chunks(4), drawn.data().chunks(4)).filter(|(shown, drawn)| shown != drawn);
-    assert_eq!(differ.count(), 0, "pixels at {size} are not those of the drawing");
+fn icon_of_each_program_is_what_is_drawn_at_every_size() {
+  let window = Path::new(env!("CARGO_BIN_EXE_simpleharness"));
+  for name in [
+    "simpleharness",
+    "simpleharness-runner",
+    "simpleharness-pdf",
+    "simpleharness-hands",
+  ] {
+    let program = window.with_file_name(format!("{name}.exe"));
+    for size in SIZES {
+      let shown = rgba_shown_by_windows(&program, size).unwrap_or_else(|| panic!("{name} has no icon"));
+      let drawn = drawn(size);
+      assert_eq!((drawn.width(), drawn.height()), (size, size));
+      assert_eq!(drawn.data()[3], 0, "the corner at {size} is transparent");
+      let differ = iter::zip(shown.chunks(4), drawn.data().chunks(4)).filter(|(shown, drawn)| shown != drawn);
+      assert_eq!(differ.count(), 0, "pixels of {name} at {size} are not those of the drawing");
+    }
   }
 }
 
