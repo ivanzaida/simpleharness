@@ -37,6 +37,7 @@ use crate::claude_code::{Held, tools_of};
 use crate::server::Client;
 use crate::support::model::{Model, Say};
 use crate::support::project::{edit, refused, succeeds};
+use crate::web::Site;
 use notes::Notes;
 use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, until, with};
 
@@ -116,7 +117,7 @@ async fn changes_refresh_during_a_turn_after_commands_server_tools_and_backgroun
   assert!(room.chat().changed_files().borrow().is_empty());
 }
 
-/// Of a browser there is none here, and that is what the two tools say that need one.
+/// Of a browser there is none here: `web_fetch` then reads the page without one, and only `browser` cannot do its work.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
@@ -125,6 +126,8 @@ async fn room_has_every_tool() {
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
 
+  let site = Site::of(&[("/page", "<h1>Ferry timetable</h1>")]).await;
+  let page = site.url("/page");
   office.cast.plays(CODEX, says("helper", "It is a list."));
   let (tell, told) = oneshot::channel();
   let play = async move |stage: Stage| {
@@ -180,16 +183,13 @@ async fn room_has_every_tool() {
       ("find_tools", json!({"query": "note 7"}), "notes__note_7"),
       ("call_tool", json!({"name": "notes__note_7", "arguments": {}}), "note_7"),
       ("web_search", json!({"query": "ferries"}), "ferries for claude-code"),
+      ("web_fetch", json!({"url": page}), "Ferry timetable"),
     ] {
       let said = succeeds(stage.uses(tool, arguments).await);
       assert!(said.contains(answer), "{tool}: {said}");
     }
-    for (tool, arguments) in [
-      ("web_fetch", json!({"url": "https://example.com/"})),
-      ("browser", json!({"code": "show(1);"})),
-    ] {
-      refused(stage.uses(tool, arguments).await, "There is no browser");
-    }
+    let script = json!({"code": "show(1);"});
+    refused(stage.uses("browser", script).await, "There is no browser");
   };
   office.cast.plays(CLAUDE, scene(play));
 
@@ -376,7 +376,10 @@ fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
     assert!(all.contains(part), "{part} is missing: {all}");
   };
   says("run_command", "`mcp__harness__task_output` reads what they print.");
-  says("run_command", "Rename, move or delete with `mcp__harness__apply_patch`");
+  says(
+    "run_command",
+    "Rename, move or delete text files with `mcp__harness__apply_patch`",
+  );
   says(
     "apply_patch",
     "rename or move (`*** Move to`) and delete (`*** Delete File`)",

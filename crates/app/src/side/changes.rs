@@ -13,7 +13,7 @@ use simpleharness_link::messages::{Ask, Reply};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::diff::{Diff, Shown};
 use simpleharness_ui::i18n::Words;
-use simpleharness_ui::pane::{File, Item, List, Picked, Room, Says, nothing, pane};
+use simpleharness_ui::pane::{File, List, OnDisk, Picked, nothing, pane};
 use simpleharness_ui::words::split_path;
 
 pub use self::proposed::Proposed;
@@ -101,7 +101,7 @@ impl Component for Changes {
       None => (Arc::from(path), None),
     });
 
-    let rows: Vec<_> = files.iter().map(|file| Listed(row(&words, chat, file))).collect();
+    let rows: Vec<_> = files.iter().map(|file| OnDisk(row(&words, chat, file))).collect();
     let note = (!rows.is_empty()).then(|| words.t_count("panes.files", rows.len()).to_string());
     let lines = all_lines(files.iter().filter_map(|file| file.lines));
     let mut pane = pane(self.top.heading(&props, &words.t("panes.changes"), note, Some(lines)));
@@ -124,21 +124,6 @@ impl Component for Changes {
       None if is_read => pane.empty(&words.t("panes.no_changes")),
       None => pane,
     }
-  }
-}
-
-#[derive(Clone, PartialEq)]
-struct Listed(File);
-
-impl Item for Listed {
-  type Key = Arc<str>;
-
-  fn key(&self) -> Self::Key {
-    self.0.key()
-  }
-
-  fn says(&self, room: Room, words: &Words) -> Says {
-    self.0.on_disk(room, words)
   }
 }
 
