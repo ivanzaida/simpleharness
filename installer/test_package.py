@@ -28,6 +28,7 @@ MENU = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/simp
 BUILDS = {"old": "1.0.0", "new": "2.0.0", "again": "2.0.0"}
 PROGRAMS = [name for name in build.NAMES if name.endswith(".exe")]
 FAILED = 1603
+INSTALLED = 5  # INSTALLSTATE_DEFAULT
 IN_SCRIPT, NO_WAIT, PROGRAM_IN_FOLDER, ERROR = 0x400, 0xC0, 34, 19
 FOLDER = Path()
 msi = ctypes.WinDLL("msi")
@@ -81,6 +82,11 @@ def real(folder):
     shutil.copytree(made / "files", folder / "real")
     (package,) = made.glob("*.msi")
     shutil.copy2(package, folder / "real.msi")
+
+
+def known():
+    """The packages that Windows Installer has installed, or believes it has."""
+    return [package.stem for package in sorted(FOLDER.glob("*.msi")) if msi.MsiQueryProductStateW(product(package)) == INSTALLED]
 
 
 def listed():
@@ -166,21 +172,21 @@ class Package(unittest.TestCase):
     def assert_told(self, sentence):
         self.assertTrue(sentence in self.log, f"it does not say {sentence!r}:\n{self.told()}")
 
-    def install(self, package, folder=None, ui="/quiet", wants=0):
+    def install(self, package, folder=None, ui="/quiet", wants=0, more=""):
         package = package if isinstance(package, Path) else FOLDER / f"{package}.msi"
-        self.order(f'/i "{package}" {ui}' + (f' INSTALLFOLDER="{folder}"' if folder else ""), wants)
+        self.order(f'/i "{package}" {ui}' + (f' INSTALLFOLDER="{folder}"' if folder else "") + more, wants)
 
     def remove(self, build_name, ui="/quiet", wants=0):
         self.order(f'/x {product(FOLDER / f"{build_name}.msi")} {ui}', wants)
 
-    def variant(self, name, *steps):
+    def variant(self, name, *steps, when="NOT REMOVE"):
         """The same package with more steps in it: name, kind, folder it begins in, command or sentence, and place."""
         package = LOCAL / "variant" / f"{name}.msi"
         package.parent.mkdir(exist_ok=True)
         shutil.copyfile(FOLDER / f"{name}.msi", package)
         for step, kind, source, target, place in steps:
             in_database(package, f"INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES ('{step}', {kind}, '{source}', '{target}')",
-                        f"INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES ('{step}', 'NOT REMOVE', {place})")
+                        f"INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES ('{step}', '{when}', {place})")
         return package
 
     def assert_whole(self, name, folder=USUAL):
@@ -188,6 +194,7 @@ class Package(unittest.TestCase):
         self.assertEqual(sorted(there), sorted(build.NAMES))
         self.assertEqual([file for file in wanted if there[file] != wanted[file]], [], f"these are not of {name}")
         self.assertEqual(listed(), [BUILDS.get(name) or build.release.version(FOLDER)])
+        self.assertEqual(known(), [name], self.told())
         self.assertEqual(leads_to(), folder / "simpleharness.exe")
         self.assertEqual([each for each in for_next_start() if each.lower().endswith((".exe", ".png", ".txt", "license"))], [])
 
@@ -195,6 +202,7 @@ class Package(unittest.TestCase):
         self.assertFalse(folder.exists(), content(folder).keys())
         self.assertEqual(listed(), [], self.told())
         self.assertFalse(MENU.exists())
+        self.assertEqual(known(), [], self.told())
 
     def opened(self, wait):
         for _ in range(wait * 10):
@@ -359,19 +367,22 @@ class Failing(Package):
         for when, step in steps.items():
             with self.subTest(when=when):
                 self.begin()
-                self.install(self.variant("old", step), wants=FAILED)
+                old, new = self.variant("old", step, when="FAILS"), self.variant("new", step, when="FAILS")
+                self.install(old, wants=FAILED, more=" FAILS=1")
                 self.assert_gone()
-                self.install("old")
-                self.install(self.variant("new", step), wants=FAILED)
+                self.install(old)
+                self.assert_whole("old")
+                self.install(new, wants=FAILED, more=" FAILS=1")
                 self.assert_whole("old")
                 self.assertIsNone(self.opened(3))
-                self.remove("old")
-                self.assert_gone()
-                self.install("old")
-                self.install(self.variant("new", step), wants=FAILED)
-                self.install("new")
+                self.install(new)
                 self.assert_whole("new")
                 self.remove("new")
+                self.assert_gone()
+
+                self.install(old)
+                self.install(new, wants=FAILED, more=" FAILS=1")
+                self.remove("old")
                 self.assert_gone()
 
     def test_full_disk_keeps_the_old_version_whole(self):
