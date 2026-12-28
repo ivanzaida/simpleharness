@@ -81480,6 +81480,361 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "CX6pD",
+          "x": 9680,
+          "y": 18040,
+          "name": "Commands You Ran",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "h6GXta",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "MXn9R",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "lYniN",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "bvgRM",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "XkgaD",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "QikOO",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "ve0Td",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "tgp8S",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 28,
+                                  "children": [
+                                    {
+                                      "id": "pTVby",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "/generate-image a printed winter timetable on a board --ratio 3:4"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "RSxee",
+                                      "name": "Command Done",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "N6D8rZ",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Command",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "/generate-image",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "content": "14 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "u8nZg",
+                                          "type": "ref",
+                                          "ref": "RQbZS",
+                                          "name": "Picture",
+                                          "width": 180,
+                                          "height": 240,
+                                          "fill": {
+                                            "type": "image",
+                                            "enabled": true,
+                                            "url": "pictures/timetable-printed.jpg",
+                                            "mode": "cover"
+                                          }
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "gve5w",
+                                          "name": "File Link",
+                                          "width": "fill_container",
+                                          "fill": "$link",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "generated-images/a-printed-winter-timetable.jpg",
+                                          "textGrowth": "fixed-width"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "oTILU",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "/generate-image the same in blue --from timetable.png"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "ISmb9",
+                                      "name": "Command Failed",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "fvSm5",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Command",
+                                          "variant": {
+                                            "state": "failed"
+                                          },
+                                          "descendants": {
+                                            "wdAR6": {
+                                              "content": "Ran"
+                                            },
+                                            "j8qbpk": {
+                                              "content": "/generate-image",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "VWrdF": {
+                                              "content": "failed, 1 s"
+                                            },
+                                            "rNMrO": {
+                                              "icon": "chevron-right"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "text",
+                                          "id": "Yx2V9",
+                                          "name": "Reason",
+                                          "width": "fill_container",
+                                          "fill": "$text",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular",
+                                          "lineHeight": "$leading",
+                                          "content": "timetable.png cannot be read.",
+                                          "textGrowth": "fixed-width"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "VgVln",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "short"
+                                      },
+                                      "descendants": {
+                                        "Z600g": {
+                                          "content": "/generate-image a ferry at sunset"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "id": "WEMBr",
+                                      "type": "ref",
+                                      "ref": "egk6Z",
+                                      "name": "Running Command",
+                                      "variant": {
+                                        "state": "running"
+                                      },
+                                      "descendants": {
+                                        "Ygmdx": {
+                                          "content": "Running"
+                                        },
+                                        "PX022": {
+                                          "content": "/generate-image",
+                                          "fontFamily": "$font-ui",
+                                          "fontSize": "$size-label",
+                                          "fontWeight": "$weight-regular"
+                                        },
+                                        "r2zwMN": {
+                                          "content": "10 s"
+                                        }
+                                      }
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "f85KG",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "N2Qfn",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "/generate-image is running"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "gAPlf",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "yyAG5",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "viUpp",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },

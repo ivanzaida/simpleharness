@@ -97,6 +97,8 @@ fn script_menu_picks_the_script_by_file_and_leaves_its_hint_out_of_the_message()
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.text("message-command-hint"), "a version");
+  let (written, hint) = (screen.bounds("message-text"), screen.bounds("message-command-hint"));
+  assert_eq!((hint.y, hint.height), (written.y, written.height));
   screen.write("patch");
   screen.key("Enter");
   screen.settle();
