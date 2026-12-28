@@ -196,6 +196,26 @@ impl Item for File {
   }
 }
 
+/// If nobody is named, somebody outside of the chat has changed or deleted it. It is not waiting to be applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnDisk(pub File);
+
+impl Item for OnDisk {
+  type Key = Arc<str>;
+
+  fn key(&self) -> Arc<str> {
+    self.0.key()
+  }
+
+  fn says(&self, room: Room, words: &Words) -> Says {
+    let Self(file) = self;
+    match file.applied_by {
+      Some(_) => file.says(room, words),
+      None => file.describe(words, (file.how == How::Deleted).then(|| words.t("pane.file.gone"))),
+    }
+  }
+}
+
 impl File {
   pub fn without_status(&self, words: &Words) -> Says {
     self.describe(words, None)

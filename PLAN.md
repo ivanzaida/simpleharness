@@ -671,7 +671,7 @@ as something is known of the account, so not for an API that does not say it.
 
 | Pane | Opened from | Shows |
 |---|---|---|
-| Changes | an edit, the changes card or line, or the title bar | the changed files and which agent changed each, then the chosen file's changes |
+| Changes | an edit, the changes card or line, or the title bar | the files that still differ, who changed them if known, then the chosen file’s changes |
 | File | a file an agent read | the file, read-only |
 | Helpers | the helpers card, or the step that handed work over | the helpers, Stop, then the chosen one's task, steps and answer |
 | Background tasks | its card, or the step that started a task | the commands, Stop, then the chosen one's output |

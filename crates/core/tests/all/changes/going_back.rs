@@ -124,6 +124,29 @@ impl Room {
 }
 
 #[tokio::test]
+async fn going_back_keeps_the_original_after_a_disk_refresh() {
+  let runner = Runner::new().await;
+  runner.has(&[("old", "one\n")]);
+  let room = runner.chat().await;
+  let first = room.message().await;
+  room.reads("old").await;
+  room.writes("old", "two\n").await;
+  room.writes("temporary", "created").await;
+  fs::remove_file(runner.path("temporary")).unwrap();
+  fs::remove_file(runner.path("old")).unwrap();
+  room.message().await;
+  in_time(until(|| room.in_short() == ["-old"])).await;
+  assert_eq!(
+    told(&room.would(first, runner.reach()).await),
+    ["old stays: ChangedSince"]
+  );
+  runner.has(&[("old", "two\n")]);
+  assert_eq!(room.goes_back(&runner, first).await, ["old +1 -1"]);
+  assert_eq!(fs::read_to_string(runner.path("old")).unwrap(), "one\n");
+  assert!(room.files().is_empty());
+}
+
+#[tokio::test]
 async fn going_back_puts_files_back_as_they_were() {
   let runner = Runner::new().await;
   let first = [
@@ -552,7 +575,16 @@ async fn going_back_takes_out_of_the_list_what_a_person_has_undone_whatever_else
     fs::remove_file(runner.path("new.rs")).unwrap();
     let left = runner.disk();
 
-    let stay = [("~b.rs +1 -1", "b.rs stays: ChangedSince")];
+    room.chat.refresh_changes();
+    in_time(until(|| {
+      room
+        .files()
+        .iter()
+        .all(|file| file.path != "new.rs" && file.lines.is_none())
+    }))
+    .await;
+
+    let stay = [("~b.rs", "b.rs stays: ChangedSince")];
     let (listed, stays): (Vec<_>, Vec<_>) = stay.into_iter().filter(|_| another_stays).unzip();
     let goes = async |before: u64| {
       assert_eq!(told(&room.would(before, runner.reach()).await), stays);

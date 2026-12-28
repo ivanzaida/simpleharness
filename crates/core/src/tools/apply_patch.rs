@@ -16,8 +16,8 @@ use super::tool::{Act, Call, Plan, Tool};
 use super::write_file::written;
 
 const DESCRIPTION: &str = "\
-Changes, adds, deletes and moves text files with one patch: all that it says is done, or nothing. Read every file first \
-that you change, move or delete. The patch looks like this:
+Use this to add, change, rename or move (`*** Move to`) and delete (`*** Delete File`) text files instead of commands \
+like Remove-Item, del, rm or mv. All or nothing. Read existing files first.
 
 *** Begin Patch
 *** Update File: src/a.rs

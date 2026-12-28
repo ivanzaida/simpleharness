@@ -71,6 +71,38 @@ fn whole_names_a_file_in_a_message() {
 }
 
 #[test]
+fn whole_changes_drop_the_file_removed_by_the_cleanup_command() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("cleanup");
+    window.awaits_id("approval");
+    window.awaits_in("changes", "+1");
+    let file = computer.project().join("practice-cleanup.txt");
+    assert!(file.exists());
+    window.desk.side.details().set(false);
+    window.awaits_in("changes-line", "+1");
+    window.allows();
+    window.awaits("The temporary file is gone.");
+    window.awaits_that_it_is_gone("changes-line");
+    assert!(!file.exists());
+    window.desk.side.details().set(true);
+    window.awaits_id("project-folder");
+    assert!(!window.is_there("changes"));
+    assert!(
+      window
+        .desk
+        .known
+        .shown()
+        .get_untracked()
+        .files
+        .get_untracked()
+        .is_empty()
+    );
+  });
+}
+
+#[test]
 fn whole_asks_before_a_command_runs() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
