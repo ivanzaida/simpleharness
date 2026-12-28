@@ -355,7 +355,11 @@ mod tests {
   fn runner_log_has_a_report_beside_it_after_a_fault() {
     let folder = tempfile::tempdir().unwrap();
     let broke = Command::new(env::current_exe().unwrap())
-      .args(["--exact", "work::log::tests::runner_log_helper_that_breaks", "--ignored"])
+      .args([
+        "--exact",
+        "work::log::tests::runner_log_helper_that_breaks",
+        "--ignored",
+      ])
       .env(FOLDER, folder.path())
       .output()
       .unwrap();

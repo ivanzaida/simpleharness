@@ -27,7 +27,10 @@ fn measures_of_the_start_and_of_a_long_chat() {
   let began = Instant::now();
   let mut window = Window::open(&computer, Hands::Mouse);
   window.awaits_id("message-text");
-  println!("until a message can be written, with the start of the runner: {:?}", began.elapsed());
+  println!(
+    "until a message can be written, with the start of the runner: {:?}",
+    began.elapsed()
+  );
   let before = memory();
   window.says("much");
   window.awaits_the_end();
@@ -44,5 +47,10 @@ fn measures_of_the_start_and_of_a_long_chat() {
     .collect();
   frames.sort_unstable();
   let at = |share: usize| frames[(FRAMES - 1) * share / 100];
-  println!("a frame while one scrolls: half take {:?}, 95 of 100 take {:?}, the longest {:?}", at(50), at(95), at(100));
+  println!(
+    "a frame while one scrolls: half take {:?}, 95 of 100 take {:?}, the longest {:?}",
+    at(50),
+    at(95),
+    at(100)
+  );
 }

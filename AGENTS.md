@@ -64,6 +64,8 @@ Everything goes through one script, in a checkout or a worktree alike:
 |---|---|
 | `python scripts/dev.py check` | formats, then lints every crate |
 | `python scripts/dev.py test [filter]` | runs all tests, or those whose name holds the filter |
+| `python scripts/dev.py test --release [filter]` | the same tests, with the programs of a release in place of our own; the next build puts ours back |
+| `python scripts/dev.py release` | builds the four programs as a person gets them into `target/release`, and fails if one has a console, wrong properties, a part that only serves development or a path of this computer |
 | `python scripts/dev.py warm` | builds all dependencies, in the main checkout |
 | `python scripts/dev.py picture <filter>` | the same as `test`, and writes what these tests show of the window into `target/pictures` |
 | `python scripts/dev.py run`, `ui`, `stop` | opens the app's window with agents that only practise and a small project, drives it, closes it; `run fresh` begins without all that was kept, with the project on the disk but not in the list; `run again` opens a window onto the runner that still works after the last one was closed; `run handbook` opens the handbook instead |

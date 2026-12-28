@@ -72,7 +72,11 @@ fn icon_of_each_program_is_what_is_drawn_at_every_size() {
       assert_eq!((drawn.width(), drawn.height()), (size, size));
       assert_eq!(drawn.data()[3], 0, "the corner at {size} is transparent");
       let differ = iter::zip(shown.chunks(4), drawn.data().chunks(4)).filter(|(shown, drawn)| shown != drawn);
-      assert_eq!(differ.count(), 0, "pixels of {name} at {size} are not those of the drawing");
+      assert_eq!(
+        differ.count(),
+        0,
+        "pixels of {name} at {size} are not those of the drawing"
+      );
     }
   }
 }

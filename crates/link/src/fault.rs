@@ -32,7 +32,11 @@ pub fn report(folder: &Path, program: Program, location: Option<&Location>) -> i
   }
   let place = location.map_or_else(|| "a place that is not known".into(), place);
   let (name, version) = (program.name(), env!("CARGO_PKG_VERSION"));
-  let line = format!("{name} {version}, {} {}: a fault in {place}\n", consts::OS, consts::ARCH);
+  let line = format!(
+    "{name} {version}, {} {}: a fault in {place}\n",
+    consts::OS,
+    consts::ARCH
+  );
   // In one piece, for the other program may write as well.
   file.write_all(line.as_bytes())
 }

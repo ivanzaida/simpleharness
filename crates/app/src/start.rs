@@ -1,8 +1,8 @@
-use std::{env, fs, panic};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
+use std::{env, fs, panic};
 
 use lurq::app::wgpu_render::WgpuRenderEngine;
 use lurq::app::winit_shell::WinitWindow;

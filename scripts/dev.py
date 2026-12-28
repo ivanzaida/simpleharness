@@ -79,7 +79,6 @@ NEED_CAPTURE = {
     ],
 }
 NEEDS_DRIVING = "on_screen::whole::"
-TO_BE_RUN = ["--no-run", "--message-format=json-render-diagnostics"]
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
@@ -508,15 +507,15 @@ def annotate(program):
         print(f"::error title={name.replace(':', '%3A')}::{text}")
 
 
-def build_release_tests(parts, began, waited):
+def put_release_beside_the_tests():
+    """The next command of cargo puts its own there again, for it links whatever it finds changed."""
     import release as made
 
-    env = made.environment(ROOT)
-    built = build("test", "test", "--release", *parts, *TO_BE_RUN, began=began, waited=waited, env=env)
-    # Second, for a test starts the programs in target/release, and those of the build before can be driven.
-    build("release", *made.COMMAND, began=began, waited=waited, env=env)
-    made.look(ROOT, TARGET / "release")
-    return built
+    for program in made.PROGRAMS:
+        place = DEBUG / f"{program}{system.EXE}"
+        # Never written into: cargo has the same file in `deps`.
+        place.unlink(missing_ok=True)
+        shutil.copy2(TARGET / f"release/{program}{system.EXE}", place)
 
 
 def without_driving(programs):
@@ -543,21 +542,20 @@ def test(*filters, variables=None):
             sys.exit("test: --release is there only on Windows")
         filters = filters[1:]
     of_scripts = test_scripts(filters)
-    if not of_release:
-        seed()
+    if of_release:
+        release()
+    seed()
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
     parts = ["--workspace", "--lib", "--bins", "--tests"]
     with temporary_folder() as folders, turn() as waited:
         began = time.time()
-        if of_release:
-            said, built = build_release_tests(parts, began, waited)
-        else:
-            said, built = build("test", "test", *parts, *TO_BE_RUN, began=began, waited=waited)
+        said, built = build("test", "test", *parts, "--no-run", "--message-format=json-render-diagnostics", began=began, waited=waited)
         # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
         programs = [each for one in made for each in tests_of(one, filters, env, agent, ci) if each.may_have_one()]
         if of_release:
+            put_release_beside_the_tests()
             without_driving(programs)
         if ci:
             for_github(programs)

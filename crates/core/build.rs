@@ -12,6 +12,9 @@ fn main() -> Result<(), Box<dyn Error>> {
   properties::give_to(&[
     ("simpleharness-runner", "Runs the agents of simpleharness"),
     ("simpleharness-pdf", "Reads PDF files for simpleharness"),
-    ("simpleharness-hands", "Uses other programs for the agents of simpleharness"),
+    (
+      "simpleharness-hands",
+      "Uses other programs for the agents of simpleharness",
+    ),
   ])
 }

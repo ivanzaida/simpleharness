@@ -16,7 +16,10 @@ fn fault_report_says_which_program_broke_and_where() {
   assert!(window.starts_with(&format!("simpleharness {version}, ")), "{window}");
   let place = format!(": a fault in tests/all/fault.rs:{}", here.line());
   assert!(window.ends_with(&place), "{window}");
-  assert!(runner.starts_with(&format!("simpleharness-runner {version}, ")), "{runner}");
+  assert!(
+    runner.starts_with(&format!("simpleharness-runner {version}, ")),
+    "{runner}"
+  );
   assert!(runner.ends_with(": a fault in a place that is not known"), "{runner}");
 }
 

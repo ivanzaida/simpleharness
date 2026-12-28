@@ -69,14 +69,32 @@ class Github(unittest.TestCase):
     @unittest.skipIf(sys.platform == "darwin", "a release for a Mac is an app of its own")
     def test_release_runs_no_test_that_needs_to_drive_the_window(self):
         sources = ("crates/app/tests/all/main.rs", dev.CORE_TESTS)
-        with mock.patch.object(dev, "build_release_tests", side_effect=lambda *_: dev.build("test")) as built:
+        with mock.patch.object(dev, "release") as built, mock.patch.object(dev, "put_release_beside_the_tests") as put:
             programs, output = self.run_suite("--release", "whole::", sources=sources)
         built.assert_called_once()
+        put.assert_called_once()
         app = next(program for program in programs if program.name == dev.APP_TESTS)
         core = next(program for program in programs if program.name == dev.CORE_TESTS)
         self.assertEqual(app.filters, ["whole::", "--skip", "on_screen::whole::"])
         self.assertEqual(core.filters, ("whole::",))
         self.assertTrue(any(line.startswith("test: skipped on_screen::whole::") for line in output))
+
+    @unittest.skipIf(sys.platform == "darwin", "a release for a Mac is an app of its own")
+    def test_release_beside_the_tests_leaves_the_file_that_cargo_keeps(self):
+        import release
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "DEBUG", Path(folder) / "debug"):
+            for part in ("debug/deps", "release"):
+                (Path(folder) / part).mkdir(parents=True)
+            for program in release.PROGRAMS:
+                kept = Path(folder) / f"debug/deps/{program}.exe"
+                kept.write_text("debug")
+                dev.system.share(kept, Path(folder) / f"debug/{program}.exe")
+                (Path(folder) / f"release/{program}.exe").write_text("release")
+            dev.put_release_beside_the_tests()
+            for program in release.PROGRAMS:
+                self.assertEqual((Path(folder) / f"debug/{program}.exe").read_text(), "release")
+                self.assertEqual((Path(folder) / f"debug/deps/{program}.exe").read_text(), "debug")
 
     def test_ci_can_show_a_panic_after_many_slow_test_notices(self):
         lines = ["a test is still running"] * dev.MOST_LINES + ["the assertion failed"]
