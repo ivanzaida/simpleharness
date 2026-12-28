@@ -24,6 +24,7 @@ pub const WORDS: [(&str, &str); 37] = [
     "looks through the project and reads some files, a picture too if there is one",
   ),
   ("edit", "changes a file and writes another one"),
+  ("cleanup", "writes a temporary file and deletes it with a command"),
   ("commit", "writes into a file and commits all that is changed, with git"),
   (
     "project",
@@ -113,6 +114,7 @@ pub const WORDS: [(&str, &str); 37] = [
 pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {
   match word {
     "read" => files::read(scene).await,
+    "cleanup" => files::cleanup(scene).await,
     "edit" => files::edit(scene).await,
     "commit" => commands::commit(scene).await,
     "project" => files::of_project(scene).await,

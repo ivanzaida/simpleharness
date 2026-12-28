@@ -3,10 +3,10 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tempfile::TempPath;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use super::log::{Change, hash};
 use super::path::{Place, shortened};
@@ -128,6 +128,7 @@ pub enum News {
   Made {
     note: u64,
     what: Arc<Meant>,
+    modified: Vec<Option<SystemTime>>,
     written_down: oneshot::Sender<()>,
   },
   Refused {
@@ -137,12 +138,21 @@ pub enum News {
 }
 
 #[derive(Clone, Debug)]
-pub struct Changes(mpsc::Sender<News>);
+pub struct Changes {
+  news: mpsc::Sender<News>,
+  pub(crate) refresh: Arc<Notify>,
+}
 
 impl Changes {
   pub fn new() -> (Self, mpsc::Receiver<News>) {
     let (sender, receiver) = mpsc::channel(16);
-    (Self(sender), receiver)
+    (
+      Self {
+        news: sender,
+        refresh: Arc::default(),
+      },
+      receiver,
+    )
   }
 
   /// Blocks until the chat has a note of it. Only then may it be done: after a crash nobody would find it otherwise.
@@ -158,10 +168,11 @@ impl Changes {
       noted,
     };
     let gone = || format!("The chat of this call is closed.{NOTHING}");
-    self.0.blocking_send(begins).map_err(|_| gone())?;
+    self.news.blocking_send(begins).map_err(|_| gone())?;
     let note = wait.blocking_recv().map_err(|_| gone())??;
     Ok(Noted {
-      chat: &self.0,
+      modified: Vec::new(),
+      chat: &self.news,
       note,
       what,
     })
@@ -171,6 +182,7 @@ impl Changes {
 /// If nobody says how it ended, the next runner looks for itself.
 #[must_use]
 pub struct Noted<'a> {
+  modified: Vec<Option<SystemTime>>,
   chat: &'a mpsc::Sender<News>,
   note: u64,
   what: Arc<Meant>,
@@ -179,10 +191,16 @@ pub struct Noted<'a> {
 impl Noted<'_> {
   /// Blocks until the chat has written it down, so that whatever the call answers comes after it.
   pub fn made(self) {
-    let Self { chat, note, what } = self;
+    let Self {
+      chat,
+      note,
+      what,
+      modified,
+    } = self;
     tell(chat, |written_down| News::Made {
       note,
       what,
+      modified,
       written_down,
     });
   }
@@ -209,8 +227,12 @@ pub struct Ready {
 }
 
 impl Ready {
-  pub fn make(noted: &Noted) -> Result<Self, String> {
-    Self::of(&noted.what)
+  pub fn make(noted: &mut Noted) -> Result<Self, String> {
+    let ready = Self::of(&noted.what)?;
+    // After the rename the path might already hold somebody else's version.
+    let modified = |file: &ReadyFile| file.new.as_ref()?.metadata().ok()?.modified().ok();
+    noted.modified = ready.files.iter().map(modified).collect();
+    Ok(ready)
   }
 
   pub fn of(what: &Meant) -> Result<Self, String> {

@@ -53,6 +53,7 @@ const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
 const WORDS: [&str; 37] = [
   "read",
   "edit",
+  "cleanup",
   "commit",
   "project",
   "command",

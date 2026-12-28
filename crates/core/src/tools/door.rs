@@ -677,6 +677,12 @@ impl Visit {
               Act::Look(_) | Act::Change { .. } => unreachable!("taken apart above"),
             };
             let open = Open {
+              check_files: needs.iter().any(|need| {
+                matches!(
+                  need,
+                  Need::Command { .. } | Need::Program { .. } | Need::ServerTool { .. }
+                )
+              }),
               visit: self.clone(),
               about,
               files_with_keys,
@@ -749,7 +755,7 @@ impl Visit {
     }
     let changes = &self.door.desk.named_for_the_chat(changes);
     // Before anything is on the disk: by the note the next runner finds what a crash has left.
-    let noted = match self.door.desk.changes.note(&self.who, &about.call.id, changes) {
+    let mut noted = match self.door.desk.changes.note(&self.who, &about.call.id, changes) {
       Ok(noted) => noted,
       Err(refusal) => return self.refuse(about, refusal),
     };
@@ -760,7 +766,7 @@ impl Visit {
     }
     let told = ToolAnswer::ok(self.door.desk.hidden.text(answer.text.clone()));
     // Before the record is written, so that after it only the last step can still fail.
-    let ready = Ready::make(&noted).map_err(NotDone::Act);
+    let ready = Ready::make(&mut noted).map_err(NotDone::Act);
     let done = ready.and_then(|ready| {
       let records = changes.iter().map(FileChange::record).collect();
       let record = Record::new(&self.who, about, &told, records);
@@ -950,6 +956,7 @@ fn broke(error: &tokio::task::JoinError) -> String {
 }
 
 struct Open {
+  check_files: bool,
   visit: Arc<Visit>,
   about: About,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
@@ -984,6 +991,9 @@ impl Open {
 
 impl Drop for Open {
   fn drop(&mut self) {
+    if self.check_files {
+      self.visit.door.desk.changes.refresh.notify_one();
+    }
     let Some(answer) = self.answer.take() else { return };
     let files = std::mem::take(&mut *self.files_with_keys.lock().unwrap_or_else(PoisonError::into_inner));
     self.about.keys.extend(files);

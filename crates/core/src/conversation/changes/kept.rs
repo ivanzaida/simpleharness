@@ -229,6 +229,7 @@ impl Kept {
       keys: file.keys,
       who: who.get(place).unwrap_or(&file.who).clone(),
       lines: Count::Open,
+      disk: None,
     };
     let files = || self.by_small_place.iter().filter(|(place, _)| places.contains(*place));
     let leave = files().filter_map(|(place, file)| {

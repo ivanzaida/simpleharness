@@ -8,7 +8,7 @@ pub use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::woken::OfTask;
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -77,6 +77,7 @@ struct Inner {
   outputs: Outputs,
   hidden: Hidden,
   listener: OnceLock<Arc<dyn Listener>>,
+  on_end: OnceLock<Arc<Notify>>,
 }
 
 impl Inner {
@@ -176,6 +177,10 @@ impl Tasks {
       hidden,
       ..Inner::default()
     }))
+  }
+
+  pub(crate) fn notify_on_end(&self, notify: Arc<Notify>) {
+    let _ = self.0.on_end.set(notify);
   }
 
   pub fn watch(&self) -> watch::Receiver<Vec<Task>> {
@@ -481,6 +486,11 @@ impl Keeper {
     }
     // Before anybody hears that it is over.
     self.outputs.keep(&self.chat, self.id);
+    if let Some(chat) = self.chat.upgrade()
+      && let Some(notify) = chat.on_end.get()
+    {
+      notify.notify_one();
+    }
     let at = now();
     change(&self.list, self.id, |task| {
       task.state = match code {

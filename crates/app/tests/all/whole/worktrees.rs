@@ -43,9 +43,14 @@ fn whole_chat_works_in_a_worktree_of_its_own() {
     window.awaits_that_it_is_gone("remove-worktree");
     window.awaits_in("branch", "removed");
     window.until("its folder is gone", |_| worktrees(&computer) == 0);
+    window.awaits_that_it_is_gone("changes");
     window.reads("branch");
     window.picks("branch", "branch-restore");
     window.awaits_in("branch", "1 commit");
+    window.awaits_id("changes");
+    window.press("title-bar-changes");
+    window.awaits_id("changed-file-practice.md");
+    window.press("close-changes");
     assert_eq!(worktrees(&computer), 1);
 
     window.press("sidebar-new-chat");
