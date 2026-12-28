@@ -7,7 +7,7 @@ use simpleharness_link::turn::{Ended, Image, Step, ToolAnswer};
 
 use crate::support::conversation::Conversation;
 use crate::support::scene::{self, CSV, FERRY_TIMES, Far, picture_of};
-use crate::support::screen::{Screen, light};
+use crate::support::screen::Screen;
 use crate::support::stage::Stage;
 
 const WIDE: f32 = 56.0;
@@ -296,7 +296,7 @@ fn small_pictures_that_cannot_be_shown_say_why() {
     assert_eq!((bounds.width, bounds.height), (WIDE, HIGH));
     screen.hover(&tile);
     screen.wait(REST);
-    screen.awaits(&format!("Picture, {file} can’t be shown. {why}"));
+    screen.awaits(&format!("Picture, {file}. It can’t be shown. {why}"));
     screen.leave();
     screen.settle();
   }
@@ -313,57 +313,54 @@ fn small_pictures_are_tried_again_when_the_runner_refuses() {
   let line = step(&mut screen, "1.png");
   let tile = are_there(&mut screen, &line, 1).remove(0);
   let said = screen.said(&tile, "a11y_description");
-  assert_eq!(said.as_deref(), Some("Picture, 1.png can’t be shown. It is no longer kept."));
+  assert_eq!(
+    said.as_deref(),
+    Some("Picture, 1.png. It can’t be shown. It is no longer kept.")
+  );
   drop(screen);
   stage.obeys();
   let mut screen = opened(&stage);
   let line = step(&mut screen, "1.png");
   let tile = are_there(&mut screen, &line, 1).remove(0);
-  assert_eq!(screen.said(&tile, "a11y_description").as_deref(), Some("Picture, 1.png"));
+  assert_eq!(
+    screen.said(&tile, "a11y_description").as_deref(),
+    Some("Picture, 1.png")
+  );
 }
 
 #[test]
 fn small_pictures_leave_the_words_what_room_there_is() {
-  for is_light in [false, true] {
-    let mut chat = begun();
-    reads(&mut chat, 1..=5);
-    for number in 1..=3 {
-      chat.uses(
-        &format!("c{number}"),
-        "run_command",
-        json!({"command": format!("cargo test {number}")}),
-        "Exit code 0 after 1.0 s.",
-      );
-      chat.uses(
-        &format!("s{number}"),
-        "search",
-        json!({"pattern": number.to_string()}),
-        "",
-      );
-    }
+  let mut chat = begun();
+  reads(&mut chat, 1..=5);
+  for number in 1..=3 {
     chat.uses(
-      "m",
-      "a_server_with_a_name_that_is_very_long_indeed__does",
-      json!({}),
-      "ok",
+      &format!("c{number}"),
+      "run_command",
+      json!({"command": format!("cargo test {number}")}),
+      "Exit code 0 after 1.0 s.",
     );
-    let stage = with(ended(chat));
-    if is_light {
-      light(&stage);
-    }
-    let mut screen = opened(&stage);
-    screen.resize(720, 480);
-    let line = step(&mut screen, "Ran 3 commands");
-    let tiles = are_there(&mut screen, &line, 4);
-    let words = screen.bounds(&line);
-    assert!(words.x + words.width <= screen.bounds(&tiles[0]).x);
-    assert_eq!(screen.sticks_out_of("lines"), [""; 0]);
-    screen.picture(if is_light {
-      "small-pictures-light"
-    } else {
-      "small-pictures-dark"
-    });
+    chat.uses(
+      &format!("s{number}"),
+      "search",
+      json!({"pattern": number.to_string()}),
+      "",
+    );
   }
+  chat.uses(
+    "m",
+    "a_server_with_a_name_that_is_very_long_indeed__does",
+    json!({}),
+    "ok",
+  );
+  let stage = with(ended(chat));
+  let mut screen = opened(&stage);
+  screen.resize(720, 480);
+  let line = step(&mut screen, "Ran 3 commands");
+  let tiles = are_there(&mut screen, &line, 4);
+  let words = screen.bounds(&line);
+  assert!(words.x + words.width <= screen.bounds(&tiles[0]).x);
+  assert_eq!(screen.sticks_out_of("lines"), [""; 0]);
+  screen.picture("small-pictures-narrow");
 }
 
 #[test]

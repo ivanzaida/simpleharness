@@ -76,7 +76,7 @@ pub struct AtEndProps {
 }
 
 pub struct AtEnd {
-  /// What a press leads to, for a line can get more of them.
+  /// A line can get more of them after the presses were made.
   pictures: Arc<Mutex<Arc<[Brought]>>>,
   on_open: [Arc<dyn Fn() + Send + Sync>; MOST + 1],
 }

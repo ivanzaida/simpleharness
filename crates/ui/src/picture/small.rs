@@ -17,7 +17,7 @@ use super::SHARP;
 use crate::controls::{focus, symbol, tip};
 use crate::i18n::Words;
 use crate::keys::Keys;
-use crate::theme::{Radius, Shade, Type};
+use crate::theme::{Radius, Shade, Space, Type};
 
 const WIDE: f32 = 56.0;
 pub const SMALL_HIGH: f32 = 32.0;
@@ -163,7 +163,6 @@ impl Component for InLine {
   }
 }
 
-/// For those of a line that are not shown.
 #[derive(Clone)]
 pub struct MorePictures {
   pub id: Arc<str>,
@@ -202,6 +201,7 @@ impl Component for More {
       .color(Shade::Soft)
       .nowrap();
     let place = tile(ctx, &id, &label, SMALL_HIGH, on_open)
+      .padding_horizontal(Space::Xs)
       .hovered(|style| style.background(Shade::Raised))
       .child(count);
     tip(&label).mount(ctx, Element::from(place).id(id))

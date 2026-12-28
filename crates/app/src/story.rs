@@ -240,7 +240,6 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Brought {
   pub picture: Picture,
-  /// The file, page or server that it is from.
   pub from: Option<Arc<str>>,
 }
 

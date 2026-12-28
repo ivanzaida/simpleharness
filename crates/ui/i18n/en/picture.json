@@ -15,5 +15,5 @@
   "remove": "Remove {{picture}}",
   "too_large": "It is too large to be shown.",
   "whole": "Shows all of it",
-  "why_not": "{{picture}} can’t be shown. {{why}}"
+  "why_not": "{{picture}}. It can’t be shown. {{why}}"
 }
