@@ -312,6 +312,7 @@ impl Component for Lines {
       })
     };
     if of.helper.is_none() {
+      thought::waits_for_gaps(ctx, &desk, &of.chat);
       let reading = reading.clone();
       ctx.watch(&of.chat.sending, move |is_sending| {
         if *is_sending {

@@ -35,7 +35,7 @@ use crate::chat::own_message::{OwnMessageLine, OwnMessageLineProps};
 use crate::chat::picture::small;
 use crate::chat::plan::{PlanLine, PlanLineProps};
 use crate::chat::planned::{PlannedLine, PlannedLineProps};
-use crate::chat::step::thought::{self, LiveThought, LiveThoughtProps};
+use crate::chat::step::thought::{self, LiveThought, LiveThoughtProps, ThoughtPart};
 use crate::chat::step::{StepLine, StepLineProps};
 use crate::chat::unanswered::{UnansweredLine, UnansweredLineProps};
 use crate::chat::woken::{WokenLines, WokenLinesProps};
@@ -280,8 +280,12 @@ impl Component for LineRow {
         let Some(words) = self.words.as_ref().and_then(Memo::get) else {
           return Column::new();
         };
-        let id = thought::id_of_part(*first, *part);
-        let row = column(props.of.helper, above_part(*part)).child(Thought { id, words });
+        let row = column(props.of.helper, above_part(*part)).child(ThoughtPart {
+          thought: *first,
+          part: *part,
+          words,
+          nested: false,
+        });
         return dims(around(props.of.helper, self.watched(row))).ref_element(self.element.clone());
       }
       Item::Under(under) => {

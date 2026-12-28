@@ -2190,9 +2190,9 @@ fn thought_opened_while_it_came_stands_the_same_once_it_is_done() {
   screen.click(&line);
   screen.until("folded", |screen| !screen.shows("Clue 0 "));
   screen.click(&line);
-  screen.awaits("Last clue.");
+  screen.awaits("Clue 0 ");
   screen.settle();
-  screen.scroll("lines", -5000.0);
+  screen.scroll("lines", 5000.0);
   screen.settle();
   let seen = part_in_view(&mut screen, &line);
   let (stood, built) = (screen.bounds(&seen), parts_built(&screen, &line));
@@ -2229,6 +2229,127 @@ fn thought_with_words_waits_for_the_gap_after_a_step() {
   screen.wait(Duration::from_millis(1));
   screen.awaits("A clue.");
   assert!(screen.shows("Thinking"));
+}
+
+#[test]
+fn thought_after_a_gap_is_there_for_who_had_scrolled_up() {
+  let mut chat = long(30);
+  chat.said("Check.");
+  chat.begins(&scene::codex());
+  chat.calls("a", "read_file", json!({"path":"a.rs"}));
+  chat.ends_at(scene::now());
+  let stage = with(chat);
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits("Reading");
+  screen.settle();
+  screen.scroll("lines", -1_000_000.0);
+  screen.awaits("Question 1");
+  screen.settle();
+  stage.chat(CSV, |chat| {
+    chat.gives("a", "1");
+    chat.step(Step::Thought("A clue.".into()));
+  });
+  screen.settle();
+  screen.wait(Duration::from_millis(400));
+  screen.settle();
+  screen.scroll("lines", 1_000_000.0);
+  screen.awaits("Read a.rs");
+  screen.settle();
+  assert!(
+    screen.shows("Thinking") && screen.shows("A clue."),
+    "{}",
+    screen.texts()
+  );
+}
+
+#[test]
+fn thought_opened_while_it_comes_stays_under_the_pointer_and_a_short_one_is_followed() {
+  for (first, is_long) in [(600, true), (3, false)] {
+    let stage = with(thinks(clues(0, first)));
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.awaits(&format!("Clue {} ", first - 1));
+    screen.settle();
+    if is_long {
+      screen.scroll("lines", -1_000_000.0);
+      screen.settle();
+    }
+    let line = step(&mut screen, "Thinking");
+    screen.click(&line);
+    screen.until("folded", |screen| !screen.shows("Clue 0 "));
+    screen.settle();
+    screen.click(&line);
+    screen.awaits("Clue 0 ");
+    screen.settle();
+    assert!(screen.in_view(&line));
+    let stood = screen.bounds(&line);
+    stage.chat(CSV, |chat| {
+      chat.step(Step::Thought(clues(first, first + 60)));
+    });
+    screen.settle();
+    if is_long {
+      assert_eq!(screen.bounds(&line), stood);
+    } else {
+      assert!(screen.shows("Clue 62 ") && !screen.is_there("lines-end"));
+      let part = screen.bounds(&format!("{line}-words-0"));
+      assert_eq!(part.y + part.height, end(&mut screen) - ROW_AND_REST_BELOW);
+    }
+  }
+}
+
+#[test]
+fn thought_being_read_stays_in_view_when_it_joins_a_group() {
+  for is_live in [false, true] {
+    let mut chat = begun("Check.");
+    let calls = |chat: &mut Conversation, all: std::ops::Range<usize>| {
+      for i in all {
+        let path = format!("{i}.rs");
+        chat.uses(&path.clone(), "read_file", json!({ "path": path }), "1");
+      }
+    };
+    if is_live {
+      calls(&mut chat, 0..3);
+    }
+    chat.step(Step::Thought(clues(0, 600)));
+    if !is_live {
+      calls(&mut chat, 0..2);
+    }
+    chat.ends_at(scene::now() - 4000);
+    let stage = with(chat);
+    let mut screen = Screen::on(&stage);
+    screen.open(CSV);
+    screen.settle();
+    if is_live {
+      screen.awaits("Clue 599 ");
+      screen.scroll("lines", -1_000_000.0);
+      screen.settle();
+    }
+    let line = step(&mut screen, if is_live { "Thinking" } else { "Thought" });
+    if is_live {
+      screen.click(&line);
+      screen.until("folded", |screen| !screen.shows("Clue 0 "));
+      screen.settle();
+    }
+    screen.click(&line);
+    screen.awaits("Clue 0 ");
+    screen.settle();
+    screen.scroll("lines", 5000.0);
+    screen.settle();
+    let seen = part_in_view(&mut screen, &line);
+    let view = screen.bounds("lines");
+    let read = |screen: &mut Screen<'_>| {
+      let part = screen.bounds(&seen);
+      (view.y - part.y) / part.height
+    };
+    let before = read(&mut screen);
+    stage.chat(CSV, |chat| calls(chat, 3..4));
+    step(&mut screen, "Explored");
+    screen.settle();
+    assert!(screen.is_there(&seen), "live: {is_live}, {}", screen.texts());
+    let after = read(&mut screen);
+    assert!((after - before).abs() < 0.02, "live: {is_live}, {before} {after}");
+  }
 }
 
 #[test]

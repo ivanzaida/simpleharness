@@ -101,7 +101,6 @@ pub enum Key {
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
   Unread(u64),
-  /// A part of the thought that begins with this entry, and which one.
   Thought(u64, usize),
 }
 
