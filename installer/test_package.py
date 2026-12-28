@@ -160,7 +160,13 @@ class Package(unittest.TestCase):
 
     def windows_installer(self, words, log=None):
         more = f' /norestart /l*v "{log}"' if log else ""
-        return subprocess.run(f'"{MSIEXEC}" {words}{more}', timeout=60).returncode
+        with subprocess.Popen(f'"{MSIEXEC}" {words}{more}') as running:
+            self.running = running
+            try:
+                return running.wait(60)
+            except subprocess.TimeoutExpired:
+                running.kill()
+                raise
 
     def order(self, words, wants=0):
         self.logs += 1
@@ -382,6 +388,8 @@ class Cancelling(Package):
             over.set()
             presses.join()
         self.assertGreater(seen["windows"], 0, "no window has a Cancel: " + "\n".join(dict.fromkeys(seen["all"])))
+        print("PROBE", self.id(), seen["windows"], seen["buttons"], *dict.fromkeys(seen["all"]), sep="\n    ")
+        self.seen = "\n".join(dict.fromkeys(seen["all"]))
         return seen["buttons"]
 
     def press_cancel(self, over, seen):
@@ -399,6 +407,10 @@ class Cancelling(Package):
                 texts.append(f"{user32.GetDlgCtrlID(child)}={text.value!r}{'' if user32.IsWindowVisible(child) else ' hidden'}")
                 return True
 
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            is_ours = owner.value == self.running.pid
+            texts.append(f"{'ours' if is_ours else 'other'} process {owner.value} window {window}:")
             part(window, 0)
             user32.EnumChildWindows(window, part, 0)
             seen["all"].append(" ".join(texts))
@@ -428,15 +440,33 @@ class Cancelling(Package):
 
     def test_cancel_is_away_while_the_old_version_goes(self):
         self.install(self.slow("old", 3400, "UPGRADINGPRODUCTCODE"))
-        self.assertEqual(self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0), 0)
+        self.assertEqual(self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0), 0, self.seen)
         self.assert_whole("new")
         self.remove("new")
         self.assert_gone()
 
+    def test_cancel_is_away_while_the_old_version_goes_2(self):
+        self.test_cancel_is_away_while_the_old_version_goes()
+
+    def test_cancel_is_away_while_the_old_version_goes_3(self):
+        self.test_cancel_is_away_while_the_old_version_goes()
+
+    def test_cancel_is_away_while_the_old_version_goes_4(self):
+        self.test_cancel_is_away_while_the_old_version_goes()
+
     def test_cancel_is_away_in_a_removal(self):
         self.install(self.slow("old", 3400, "REMOVE"))
-        self.assertEqual(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0), 0)
+        self.assertEqual(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0), 0, self.seen)
         self.assert_gone()
+
+    def test_cancel_is_away_in_a_removal_2(self):
+        self.test_cancel_is_away_in_a_removal()
+
+    def test_cancel_is_away_in_a_removal_3(self):
+        self.test_cancel_is_away_in_a_removal()
+
+    def test_cancel_is_away_in_a_removal_4(self):
+        self.test_cancel_is_away_in_a_removal()
 
 
 class Failing(Package):
