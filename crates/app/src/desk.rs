@@ -14,6 +14,7 @@ use tokio_util::task::AbortOnDropHandle;
 use url::Url;
 
 use crate::chat::asking;
+use crate::crashed::Faults;
 use crate::known::{Connection, Known, Mend, SignInTo};
 use crate::outside::Outside;
 use crate::place::{Dialog, Dialogs, Pane, Place, Places, Side};
@@ -31,6 +32,7 @@ pub struct Inner {
   pub side: Side,
   pub dialogs: Dialogs,
   pub choices: Choices,
+  pub faults: Faults,
   pub clock: Clock,
   pub keys: Keys,
   pub outside: Arc<dyn Outside>,
@@ -98,6 +100,7 @@ impl Desk {
       side,
       dialogs,
       choices: Choices::default(),
+      faults: Faults::default(),
       clock,
       outside,
       pages,

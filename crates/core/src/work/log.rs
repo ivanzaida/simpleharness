@@ -5,11 +5,12 @@
 use std::fmt::{Debug, Write as _};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
-use std::panic::{self, Location};
+use std::panic;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use jiff::Timestamp;
+use simpleharness_link::fault;
 use tracing::field::{Field, Visit};
 use tracing::level_filters::LevelFilter;
 use tracing::span::{Attributes, Id, Record};
@@ -28,18 +29,15 @@ pub fn keep_in(folder: &Path) {
     Ok(log) => _ = tracing::subscriber::set_global_default(log),
     Err(error) => eprintln!("There is no log of the runner: {error}"),
   }
-  panic::set_hook(Box::new(|panic| {
+  let folder = folder.to_owned();
+  panic::set_hook(Box::new(move |panic| {
     // Without what it says, for that can quote anything.
-    let place = panic.location().map(place).unwrap_or_default();
+    let place = panic.location().map(fault::place).unwrap_or_default();
     tracing::error!(place, "a fault");
+    if let Err(error) = fault::report(&folder, fault::Program::Runner, panic.location()) {
+      tracing::error!(%error, "a fault cannot be reported");
+    }
   }));
-}
-
-/// `core/src/work.rs:12`. What comes before that is a folder of whoever has built it.
-fn place(location: &Location) -> String {
-  let parts: Vec<_> = location.file().split(['\\', '/']).collect();
-  let last = parts.len().saturating_sub(3);
-  format!("{}:{}", parts[last..].join("/"), location.line())
 }
 
 struct Log {
@@ -231,6 +229,9 @@ fn system_error(text: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+  use std::env;
+  use std::process::Command;
+
   use tracing::subscriber::with_default;
 
   use super::*;
@@ -341,9 +342,36 @@ mod tests {
     assert_eq!(numbers, (first..100).collect::<Vec<_>>());
   }
 
+  const FOLDER: &str = "WHERE_THE_RUNNER_BREAKS";
+
   #[test]
-  fn runner_log_names_the_place_of_a_fault() {
-    let here = place(Location::caller());
-    assert!(here.starts_with("src/work/log.rs:"), "{here}");
+  #[ignore = "started by another test"]
+  fn runner_log_helper_that_breaks() {
+    let Some(folder) = env::var_os(FOLDER) else { return };
+    keep_in(Path::new(&folder));
+    panic!("the words of Jane");
+  }
+
+  #[test]
+  fn runner_log_has_a_report_beside_it_after_a_fault() {
+    let folder = tempfile::tempdir().unwrap();
+    let broke = Command::new(env::current_exe().unwrap())
+      .args([
+        "--exact",
+        "work::log::tests::runner_log_helper_that_breaks",
+        "--ignored",
+      ])
+      .env(FOLDER, folder.path())
+      .output()
+      .unwrap();
+    assert!(!broke.status.success());
+    let report = fs::read_to_string(folder.path().join(fault::FILE)).unwrap();
+    assert!(report.contains("Z simpleharness-runner "), "{report}");
+    assert!(report.contains("src/work/log.rs:"), "{report}");
+    assert_eq!(report.lines().count(), 1, "{report}");
+    let log = fs::read_to_string(folder.path().join(FILE)).unwrap();
+    assert!(log.contains("a fault place="), "{log}");
+    assert!(!log.contains("Jane"), "{log}");
+    assert!(!report.contains("Jane"), "{report}");
   }
 }

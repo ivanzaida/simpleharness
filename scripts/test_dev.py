@@ -43,7 +43,7 @@ class Github(unittest.TestCase):
             mock.patch.object(dev, "seed"),
             mock.patch.object(dev, "temporary_folder", return_value=contextlib.nullcontext({})),
             mock.patch.object(dev, "turn", return_value=contextlib.nullcontext(0)),
-            mock.patch.object(dev, "build", return_value=(artifacts, "")),
+            mock.patch.object(dev, "build", return_value=(artifacts, "")) as self.built,
             mock.patch.object(dev.Tests, "may_have_one", return_value=True),
             mock.patch.object(dev, "run_tests", side_effect=run) as runner,
             contextlib.redirect_stdout(io.StringIO()) as output,
@@ -65,6 +65,37 @@ class Github(unittest.TestCase):
             for name in skipped:
                 self.assertEqual(output.count(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop"), 1)
         self.assertEqual(sum("test: skipped" in line for line in output), 4)
+
+    @unittest.skipIf(sys.platform == "darwin", "a release for a Mac is an app of its own")
+    def test_release_runs_no_test_that_needs_to_drive_the_window(self):
+        sources = ("crates/app/tests/all/main.rs", dev.CORE_TESTS)
+        with mock.patch.object(dev, "release") as built, mock.patch.object(dev, "put_release_beside_the_tests") as put:
+            programs, output = self.run_suite("--release", "whole::", sources=sources)
+        built.assert_called_once()
+        put.assert_called_once()
+        self.assertNotIn("--release", self.built.call_args.args, "that takes all the memory of a PC")
+        app = next(program for program in programs if program.name == dev.APP_TESTS)
+        core = next(program for program in programs if program.name == dev.CORE_TESTS)
+        self.assertEqual(app.filters, ["whole::", "--skip", "on_screen::whole::"])
+        self.assertEqual(core.filters, ("whole::",))
+        self.assertTrue(any(line.startswith("test: skipped on_screen::whole::") for line in output))
+
+    @unittest.skipIf(sys.platform == "darwin", "a release for a Mac is an app of its own")
+    def test_release_beside_the_tests_leaves_the_file_that_cargo_keeps(self):
+        import release
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(dev, "TARGET", Path(folder)), mock.patch.object(dev, "DEBUG", Path(folder) / "debug"):
+            for part in ("debug/deps", "release"):
+                (Path(folder) / part).mkdir(parents=True)
+            for program in release.PROGRAMS:
+                kept = Path(folder) / f"debug/deps/{program}.exe"
+                kept.write_text("debug")
+                dev.system.share(kept, Path(folder) / f"debug/{program}.exe")
+                (Path(folder) / f"release/{program}.exe").write_text("release")
+            dev.put_release_beside_the_tests()
+            for program in release.PROGRAMS:
+                self.assertEqual((Path(folder) / f"debug/{program}.exe").read_text(), "release")
+                self.assertEqual((Path(folder) / f"debug/deps/{program}.exe").read_text(), "debug")
 
     def test_ci_can_show_a_panic_after_many_slow_test_notices(self):
         lines = ["a test is still running"] * dev.MOST_LINES + ["the assertion failed"]

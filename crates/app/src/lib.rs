@@ -4,8 +4,11 @@ pub mod chat;
 pub mod chats;
 pub mod closing;
 pub mod command_line;
+pub mod crashed;
 pub mod desk;
 pub mod dialogs;
+#[cfg(windows)]
+pub mod ended;
 pub mod errand;
 pub mod first_start;
 #[cfg(target_os = "macos")]

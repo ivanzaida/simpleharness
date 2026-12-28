@@ -4,6 +4,8 @@
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
   python scripts/dev.py test --ci       run the ordinary tests and report what GitHub leaves out
   python scripts/dev.py test --agent claude|codex  run only that program's ignored tests with a local model
+  python scripts/dev.py test --release [filter]  build the release, and give its programs to the tests that start them
+  python scripts/dev.py release         build the programs as a person gets them into target/release, and look whether they are that
   python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
@@ -76,6 +78,7 @@ NEED_CAPTURE = {
         "on_screen::whole::on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it",
     ],
 }
+NEEDS_DRIVING = "on_screen::whole::"
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
@@ -427,8 +430,8 @@ def took(began, waited):
     return f"{time.time() - began:.1f} s" + (f" after waiting {waited:.0f} s for other builds" if waited > 2 else "")
 
 
-def build(name, *args, began, waited):
-    done = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace")
+def build(name, *args, began, waited, env=None):
+    done = subprocess.run(["cargo", *args], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     said = done.stderr.splitlines()
     if done.returncode:
         show(said, MOST_LINES, r"\s*(Compiling|Checking|Finished|Running|Locking|Blocking) ")
@@ -506,6 +509,24 @@ def annotate(program):
         print(f"::error title={name.replace(':', '%3A')}::{text}")
 
 
+def put_release_beside_the_tests():
+    """The next command of cargo puts its own there again, for it links whatever it finds changed."""
+    import release as made
+
+    for program in made.PROGRAMS:
+        place = DEBUG / f"{program}{system.EXE}"
+        # Never written into: cargo has the same file in `deps`.
+        place.unlink(missing_ok=True)
+        shutil.copy2(TARGET / f"release/{program}{system.EXE}", place)
+
+
+def without_driving(programs):
+    for program in programs:
+        if program.name == APP_TESTS:
+            print(f"test: skipped {NEEDS_DRIVING}: only a program that can be driven stays off the monitors of the person")
+            program.filters = [*program.filters, "--skip", NEEDS_DRIVING]
+
+
 def test(*filters, variables=None):
     agent = None
     if filters[:1] == ("--agent",):
@@ -517,7 +538,14 @@ def test(*filters, variables=None):
     ci = filters == ("--ci",)
     if ci:
         filters = ()
+    of_release = filters[:1] == ("--release",)
+    if of_release:
+        if sys.platform == "darwin":
+            sys.exit("test: --release is there only on Windows")
+        filters = filters[1:]
     of_scripts = test_scripts(filters)
+    if of_release:
+        release()
     seed()
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
     parts = ["--workspace", "--lib", "--bins", "--tests"]
@@ -528,6 +556,9 @@ def test(*filters, variables=None):
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
         programs = [each for one in made for each in tests_of(one, filters, env, agent, ci) if each.may_have_one()]
+        if of_release:
+            put_release_beside_the_tests()
+            without_driving(programs)
         if ci:
             for_github(programs)
             for each in programs:
@@ -552,6 +583,18 @@ def test(*filters, variables=None):
         print(f"test: ok, {took(began, waited)}, {passed} passed{built}")
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
+
+
+def release():
+    import release as made
+
+    if sys.platform == "darwin":
+        sys.exit("release: on a Mac it is `python3 scripts/mac_app.py`")
+    with turn() as waited:
+        began = time.time()
+        build("release", *made.COMMAND, began=began, waited=waited, env=made.environment(ROOT))
+        made.look(ROOT, TARGET / "release")
+        print(f"release: ok, {took(began, waited)}")
 
 
 def picture(*filters):
@@ -783,7 +826,7 @@ def notice(chat, *away):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app, "handbook": open_handbook, "notice": notice}
+    commands = {"check": check, "test": test, "picture": picture, "warm": warm, "release": release, "prove": prove, "seed": seed, "hook": seed, "run": run, "ui": ui, "stop": stop, "open": open_app, "handbook": open_handbook, "notice": notice}
     if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]](*sys.argv[2:])
