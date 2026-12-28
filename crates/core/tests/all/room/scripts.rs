@@ -1561,6 +1561,35 @@ async fn script_that_has_read_a_secret_gives_it_on_and_shows_it_nowhere() {
   }
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn script_shows_nothing_of_a_secret_that_powershell_writes_in_the_code_page_of_the_console() {
+  let office = Office::new(&[]).await;
+  add_secret_with(&office, "TOKEN", "Z\u{fc} \u{20ac}rich+100%/key==").await;
+  let runs = |command: &str| {
+    let command = format!("'-NoProfile', '-Command', '{command}'");
+    format!("show((await project.run('powershell', [{command}], {{ secrets: ['TOKEN'] }})).output.trim());")
+  };
+  let cut = |at: u32| {
+    runs(&format!(
+      "$out = [Console]::Out; $out.Write($env:TOKEN.Substring(0, {at})); $out.Flush(); Start-Sleep -Milliseconds 300; \
+       $out.Write($env:TOKEN.Substring({at}))"
+    ))
+  };
+  let body = [runs("$env:TOKEN"), cut(1), cut(2), cut(4), cut(9)].join("\n");
+  let uses = "secrets: { TOKEN: 'a' }, project: { run: ['powershell'] }";
+  write(&office, "release", &script(uses, &body));
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  starts(&office, &room, "/release").await.unwrap();
+  allows(&room, &mut screen, Allows::Once).await;
+  assert_eq!(shows(&mut screen).await, ["[hidden]"; 5]);
+  room.chat().all_saved().await;
+  let log = format!("{:?}", office.log(room.chat().id()));
+  assert!(!log.contains("rich"), "{log}");
+  is_kept_only_in(&office, "rich+100", &[]);
+}
+
 #[tokio::test]
 async fn script_of_the_person_asks_in_each_project_before_it_uses_a_secret_there() {
   let office = Office::new(&[("clone/a.txt", "")]).await;

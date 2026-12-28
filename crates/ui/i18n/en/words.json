@@ -131,7 +131,7 @@
   "mode_says": {
     "read": "Reads in the workspace. Asks before anything else.",
     "write": "Edits there too. Asks before anything else.",
-    "autopilot": "Never asks, not even outside the workspace. Commands aren’t sandboxed."
+    "autopilot": "Asks only before it uses a secret, even outside the workspace. Commands aren’t sandboxed."
   },
   "months": {
     "january": "January",

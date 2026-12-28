@@ -18,7 +18,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 37] = [
+pub const WORDS: [(&str, &str); 38] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
