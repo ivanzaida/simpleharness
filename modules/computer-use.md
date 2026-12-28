@@ -414,11 +414,11 @@ same program took up to 5 s more or less for the table. So less than a second is
 | after | form | table | what it saved |
 |---|---:|---:|---|
 | nothing | 17 | 37 | |
-| few values are asked for one by one | 12 | 20 | `look`, `since`, `aim` and `changed` no longer search the window for values |
-| the quiet counts between the beginnings of two pictures | 12 | 24 | 0.4 s of `quiet` in the form; the table ran beside other builds |
-| what was read once the window had settled is not read again | 11 | 16 | nearly all of `look` and `since`: 1.3 s and 6.4 s |
-| 50 ms of rest and not 200 once a set value was read back | 10 and 11 | 17 and 19 | 0.6 s of `quiet` in the form; the table sets one cell |
-| the quiet counts from the end of a picture, and a choice rests for 200 ms | 9 and 9 | 13 and 15 | nothing: these ran on a quieter PC, but for the 15 s |
+| `4d0993b58`: few values are asked for one by one | 12 | 20 | `look`, `since`, `aim` and `changed` no longer search the window for values |
+| `86e7c27ce`: the quiet counts between the beginnings of two pictures | 12 | 24 | 0.4 s of `quiet` in the form; the table ran beside other builds |
+| `862c35bfe`: what was read once the window had settled is not read again | 11 | 16 | nearly all of `look` and `since`: 1.3 s and 6.4 s |
+| `f8e0ab688`: 50 ms of rest and not 200 once a set value was read back | 10 and 11 | 17 and 19 | 0.6 s of `quiet` in the form; the table sets one cell |
+| `975ca4ca9`: the quiet counts from the end of a picture, and a choice rests for 200 ms | 9 and 9 | 13 and 15 | nothing: these ran on a quieter PC, but for the 15 s |
 
 The step before the last had the quiet count from the beginning of the first picture. In a window that is on the screen that one opens
 the capture and can take long, so the quiet was over before any was seen. All of this was measured off the screen, where that does not
