@@ -34,6 +34,7 @@ struct State {
   pointer: Point,
   touched: Option<Instant>,
   touches: Touches,
+  hits: Vec<Hit>,
   holds_ctrl_for: Option<Duration>,
   holds_ctrl_until: Option<Instant>,
   meanwhile: Option<Meanwhile>,
@@ -134,6 +135,8 @@ impl MadeUpDesk {
     self.person_touches();
     let mut state = self.0.borrow_mut();
     state.touches.key = state.touched;
+    let hit = state.front.map(|front| Hit::on(front, state.now()));
+    state.hits.extend(hit);
   }
 
   pub fn person_presses_ctrl_n(&self) {
@@ -172,6 +175,7 @@ impl MadeUpDesk {
     let mut state = self.0.borrow_mut();
     let click = Hit::on(window, state.now());
     state.touches.click = Some(click);
+    state.hits.push(click);
     click.window
   }
 
@@ -327,7 +331,13 @@ impl Desk for MadeUpDesk {
     self.0.borrow().has_no_animations
   }
 
-  fn layout(&self, _window: Handle) -> Option<Box<dyn Layout>> {
+  fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool {
+    let state = self.0.borrow();
+    let is_so = |hit: &Hit| hit.when >= since && hit.is_in_the_app_of(window);
+    state.hits.iter().any(is_so)
+  }
+
+  fn layout(&mut self, _window: Handle) -> Option<Box<dyn Layout>> {
     self.0.borrow().layout.as_ref().and_then(|says| says())
   }
 

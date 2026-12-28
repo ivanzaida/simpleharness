@@ -28,6 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core;
 
 use super::desk::{Came, Hit, Touches};
+use super::keys::CapsLock;
 use crate::hands::{Handle, Stop, Trouble, Why, window};
 
 /// What we send carries it. All else is the person's, also what other programs send, for that may be a remote control or
@@ -66,6 +67,8 @@ struct Heard {
 struct Since {
   last: Instant,
   touches: Touches,
+  hits: Vec<Hit>,
+  caps_lock: CapsLock,
   front: Option<Handle>,
   fronts: Vec<Came>,
 }
@@ -75,9 +78,18 @@ impl Since {
     Self {
       last,
       touches: Touches::default(),
+      hits: Vec::new(),
+      caps_lock: CapsLock::default(),
       front: None,
       fronts: Vec::new(),
     }
+  }
+
+  fn is_hit(&mut self, window: Handle, when: Instant) -> Hit {
+    let hit = Hit::on(window, when);
+    self.hits.retain(|other| other.window != hit.window);
+    self.hits.push(hit);
+    hit
   }
 
   fn comes_to_the_front(&mut self, window: Handle) {
@@ -91,10 +103,10 @@ impl Since {
 enum Touch {
   Mouse,
   Click(Handle),
-  Key,
+  Key(Handle),
   Command(Handle),
   Switch,
-  Esc,
+  Esc(Handle),
   Other,
 }
 
@@ -106,21 +118,27 @@ impl Heard {
     let mut since = self.since();
     let now = Instant::now();
     since.last = now;
+    let hit = match touch {
+      Touch::Click(window) | Touch::Key(window) | Touch::Command(window) | Touch::Esc(window) => {
+        Some(since.is_hit(window, now))
+      }
+      Touch::Mouse | Touch::Switch | Touch::Other => None,
+    };
     let touches = &mut since.touches;
     match touch {
       Touch::Mouse => touches.mouse = Some(now),
-      Touch::Click(window) => {
+      Touch::Click(_) => {
         touches.mouse = Some(now);
-        touches.click = Some(Hit::on(window, now));
+        touches.click = hit;
       }
-      Touch::Key => touches.key = Some(now),
-      Touch::Command(window) => {
+      Touch::Key(_) => touches.key = Some(now),
+      Touch::Command(_) => {
         touches.key = Some(now);
-        touches.command = Some(Hit::on(window, now));
+        touches.command = hit;
       }
       Touch::Switch => touches.window_switch = Some(now),
-      Touch::Esc if self.is_esc_for_us.load(Ordering::Relaxed) => self.stop.now(Why::Esc),
-      Touch::Esc | Touch::Other => {}
+      Touch::Esc(_) if self.is_esc_for_us.load(Ordering::Relaxed) => self.stop.now(Why::Esc),
+      Touch::Esc(_) | Touch::Other => {}
     }
   }
 
@@ -172,6 +190,15 @@ impl Person {
     self.heard.since().touches
   }
 
+  pub fn has_been_in(&self, window: Handle, since: Instant) -> bool {
+    let hits = &self.heard.since().hits;
+    hits.iter().any(|hit| hit.when >= since && hit.is_in_the_app_of(window))
+  }
+
+  pub fn caps_lock(&self) -> CapsLock {
+    self.heard.since().caps_lock
+  }
+
   pub fn fronts(&self) -> Vec<Came> {
     let mut since = self.heard.since();
     let front = (self.heard.in_front)();
@@ -218,7 +245,7 @@ fn idle_so_far() -> Duration {
 }
 
 fn listen(heard: Arc<Heard>, begun: &Sender<core::Result<u32>>) {
-  EAR.set(Some(heard));
+  EAR.set(Some(heard.clone()));
   // SAFETY: Windows calls all hooks on this very thread while it waits for messages below, and they are gone before it
   // ends. It takes a hook away that is slow to answer, so this thread goes before others.
   unsafe {
@@ -246,6 +273,8 @@ fn listen(heard: Arc<Heard>, begun: &Sender<core::Result<u32>>) {
       0,
       WINEVENT_OUTOFCONTEXT,
     );
+    // The hooks are there already and wait for this thread, so nothing is pressed unseen meanwhile.
+    heard.since().caps_lock = CapsLock::at_the_start_of_a_thread();
     looks_until_told_to_end(begun);
     for hook in hooks {
       let _ = UnhookWindowsHookEx(hook);
@@ -291,10 +320,11 @@ fn looks_at_the_front() {
 }
 
 unsafe extern "system" fn key(code: i32, what: WPARAM, about: LPARAM) -> LRESULT {
-  if code == HC_ACTION as i32 {
-    // SAFETY: with this code Windows points to one of these until we return.
-    let key = unsafe { &*(about.0 as *const KBDLLHOOKSTRUCT) };
-    let touch = match [WM_KEYDOWN, WM_SYSKEYDOWN].contains(&(what.0 as u32)) {
+  // SAFETY: with this code Windows points to one of these until we return.
+  let key = (code == HC_ACTION as i32).then(|| unsafe { &*(about.0 as *const KBDLLHOOKSTRUCT) });
+  let is_pressed = [WM_KEYDOWN, WM_SYSKEYDOWN].contains(&(what.0 as u32));
+  if let Some(key) = key {
+    let touch = match is_pressed {
       true => {
         // SAFETY: it only asks for the state of a key.
         let is_ctrl_held = unsafe { GetAsyncKeyState(VK_CONTROL.0.into()) } < 0;
@@ -309,7 +339,17 @@ unsafe extern "system" fn key(code: i32, what: WPARAM, about: LPARAM) -> LRESULT
     }
   }
   // SAFETY: it is called with what we got.
-  unsafe { CallNextHookEx(None, code, what, about) }
+  let taken = unsafe { CallNextHookEx(None, code, what, about) };
+  // Another program can take a key away, for example to make another one of Caps Lock.
+  if let Some(key) = key.filter(|_| taken == LRESULT(0)) {
+    EAR.with_borrow(|heard| {
+      if let Some(heard) = heard {
+        let key = VIRTUAL_KEY(key.vkCode as u16);
+        heard.since().caps_lock.sees(key, is_pressed);
+      }
+    });
+  }
+  taken
 }
 
 fn is_made_up(key: &KBDLLHOOKSTRUCT) -> bool {
@@ -320,14 +360,14 @@ fn touch_of(key: VIRTUAL_KEY, is_ctrl_held: bool, is_alt_held: bool, front: Hand
   match key {
     VK_LWIN | VK_RWIN => Touch::Switch,
     VK_TAB | VK_ESCAPE if is_alt_held => Touch::Switch,
-    VK_ESCAPE => Touch::Esc,
+    VK_ESCAPE => Touch::Esc(front),
     VK_CAPITAL => Touch::Other,
     // The keys for the sound and the browser stand between these two as well, and are for no window.
     _ if (VK_LSHIFT.0..=VK_LAUNCH_APP2.0).contains(&key.0) => Touch::Other,
     VK_RETURN => Touch::Command(front),
     // Both at once is what AltGr gives, and that types signs such as @.
     _ if is_ctrl_held != is_alt_held => Touch::Command(front),
-    _ => Touch::Key,
+    _ => Touch::Key(front),
   }
 }
 
@@ -375,7 +415,9 @@ mod tests {
   use simpleharness_link::on_screen::WINDOW_PROPERTY;
   use windows::Win32::Foundation::HANDLE;
   use windows::Win32::UI::Input::KeyboardAndMouse::{VK_A, VK_VOLUME_UP};
-  use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, SetPropW, WINDOW_EX_STYLE, WS_POPUP};
+  use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, SetPropW, WINDOW_EX_STYLE, WM_KEYUP, WS_POPUP,
+  };
   use windows::core::{HSTRING, w};
 
   use super::*;
@@ -399,8 +441,8 @@ mod tests {
     let earlier = first.heard.clone();
     drop(first);
     second.ends_the_call_by_esc();
-    earlier.hears(0, Touch::Esc);
-    second.heard.hears(0, Touch::Esc);
+    earlier.hears(0, Touch::Esc(Handle(0)));
+    second.heard.hears(0, Touch::Esc(Handle(0)));
     assert_eq!(earlier.stop.check(), Ok(()));
     assert_eq!(second.heard.stop.check(), Err(Trouble::Stopped(Why::Esc)));
   }
@@ -415,7 +457,8 @@ mod tests {
       in_front: || None,
     };
     let command = Touch::Command(Handle(0));
-    for touch in [Touch::Esc, Touch::Click(Handle(0)), Touch::Key, command, Touch::Switch] {
+    let (esc, key) = (Touch::Esc(Handle(0)), Touch::Key(Handle(0)));
+    for touch in [esc, Touch::Click(Handle(0)), key, command, Touch::Switch] {
       heard.hears(OURS, touch);
     }
     let touches = heard.since().touches;
@@ -430,10 +473,10 @@ mod tests {
     let touches = mem::take(&mut heard.since().touches);
     assert_eq!(touches.command.map(|key| key.when), touches.key);
     heard.is_esc_for_us.store(false, Ordering::Relaxed);
-    heard.hears(0, Touch::Esc);
+    heard.hears(0, esc);
     assert_eq!(heard.stop.check(), Ok(()));
     heard.is_esc_for_us.store(true, Ordering::Relaxed);
-    heard.hears(0, Touch::Esc);
+    heard.hears(0, esc);
     assert_eq!(heard.stop.check(), Err(Trouble::Stopped(Why::Esc)));
     assert!(heard.since().touches.key.is_none());
   }
@@ -459,15 +502,15 @@ mod tests {
     let front = Handle(7);
     let (none, ctrl, alt, alt_gr) = ((false, false), (true, false), (false, true), (true, true));
     for (key, (is_ctrl_held, is_alt_held), touch) in [
-      (VK_A, none, Touch::Key),
+      (VK_A, none, Touch::Key(front)),
       (VK_A, ctrl, Touch::Command(front)),
       (VK_A, alt, Touch::Command(front)),
-      (VK_A, alt_gr, Touch::Key),
+      (VK_A, alt_gr, Touch::Key(front)),
       (VK_RETURN, none, Touch::Command(front)),
-      (VK_TAB, none, Touch::Key),
+      (VK_TAB, none, Touch::Key(front)),
       (VK_TAB, alt, Touch::Switch),
       (VK_ESCAPE, alt, Touch::Switch),
-      (VK_ESCAPE, none, Touch::Esc),
+      (VK_ESCAPE, none, Touch::Esc(front)),
       (VK_LWIN, none, Touch::Switch),
       (VK_LSHIFT, none, Touch::Other),
       (VK_LCONTROL, ctrl, Touch::Other),
@@ -488,6 +531,68 @@ mod tests {
     assert!(is_made_up(&pressed(VK_LCONTROL, 0x21d)));
     assert!(!is_made_up(&pressed(VK_LCONTROL, 0x1d)));
     assert!(!is_made_up(&pressed(VK_A, 0x21e)));
+  }
+
+  #[test]
+  fn hands_know_in_which_window_the_person_was_also_after_they_went_on() {
+    let heard = Arc::new(Heard {
+      stop: Stop::after(LONG),
+      is_esc_for_us: AtomicBool::new(false),
+      since: Mutex::new(Since::new(Instant::now())),
+      in_front: || None,
+    });
+    let person = Person {
+      heard: heard.clone(),
+      thread: 0,
+      listens: None,
+    };
+    let [first, second, third] = [Handle(4), Handle(8), Handle(12)];
+    let began = Instant::now();
+    heard.hears(0, Touch::Key(first));
+    heard.hears(0, Touch::Click(second));
+    heard.hears(OURS, Touch::Key(third));
+    heard.hears(0, Touch::Mouse);
+    let been_in = |since| [first, second, third].map(|window| person.has_been_in(window, since));
+    assert_eq!(been_in(began), [true, true, false]);
+    assert_eq!(been_in(Instant::now() + LONG), [false; 3]);
+  }
+
+  #[test]
+  fn hands_follow_caps_lock_by_the_keys_that_go_by() {
+    let heard = Arc::new(Heard {
+      stop: Stop::after(LONG),
+      is_esc_for_us: AtomicBool::new(false),
+      since: Mutex::new(Since::new(Instant::now())),
+      in_front: || None,
+    });
+    EAR.set(Some(heard.clone()));
+    let goes_by = |pressed: VIRTUAL_KEY, what: u32| {
+      let about = KBDLLHOOKSTRUCT {
+        vkCode: pressed.0.into(),
+        ..Default::default()
+      };
+      // SAFETY: it is called as Windows does, and what it points to lives until it returns.
+      unsafe {
+        key(
+          HC_ACTION as i32,
+          WPARAM(what as usize),
+          LPARAM(&raw const about as isize),
+        )
+      };
+      heard.since().caps_lock.is_on
+    };
+    // It is held, and Windows says so again and again.
+    let held = [WM_KEYDOWN, WM_KEYDOWN, WM_KEYUP];
+    assert_eq!(held.map(|what| goes_by(VK_CAPITAL, what)), [true; 3]);
+    assert!(goes_by(VK_LSHIFT, WM_KEYDOWN) && goes_by(VK_LSHIFT, WM_KEYUP));
+    assert_eq!(held.map(|what| goes_by(VK_CAPITAL, what)), [false; 3]);
+
+    heard.since().caps_lock.shift_ends_it = true;
+    for _ in 0..2 {
+      assert_eq!(held.map(|what| goes_by(VK_CAPITAL, what)), [true; 3]);
+    }
+    assert!(!goes_by(VK_LSHIFT, WM_KEYDOWN));
+    EAR.set(None);
   }
 
   #[test]
@@ -521,7 +626,7 @@ mod tests {
     let came_at = Instant::now();
     IN_FRONT.store(8, Ordering::Relaxed);
     waits_for(Handle(8));
-    person.heard.hears(0, Touch::Key);
+    person.heard.hears(0, Touch::Key(Handle(8)));
     let fronts = person.fronts();
     let came = fronts.iter().find(|came| came.window == Handle(8)).unwrap();
     let late = came.when.saturating_duration_since(came_at);

@@ -50,7 +50,7 @@ does goes through the same check as a call of any other tool.
   Chinese, Japanese, Korean or Vietnamese takes the keys. In an app that is behind such a sign can get lost.
 - **It is looked at in the end** whether the text stands there as it was meant, if the field tells its text and has no more than 100,000
   characters. If not, the agent is told both, cut to what differs, and types nothing again by itself: the app may have made the first letter
-  large or closed a bracket. If you type in the same field meanwhile, nothing is said of it.
+  large or closed a bracket. If you type or click in that app meanwhile, nothing is said of it.
 - **A field for a password** is never read, and nothing is typed into it: that is left to you.
 - **A [secret](commands.md#secrets)** that a command of the chat was given is `[hidden]` in the text that a script gives back, in the question to
   you and in the log. It is not blacked out in a picture: whoever allows an app shows the agent what stands in its window.

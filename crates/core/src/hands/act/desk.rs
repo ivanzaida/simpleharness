@@ -54,12 +54,15 @@ pub trait Desk {
   /// What came before the first question is not known.
   fn touches(&mut self) -> Touches;
 
+  /// Whether they have typed or clicked in the app of that window, also if they went on somewhere else.
+  fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool;
+
   fn is_modifier_held(&self) -> bool;
 
   fn has_no_animations(&self) -> bool;
 
   /// What the keys type in that window just now. `None` where something takes them to make other signs of several.
-  fn layout(&self, window: Handle) -> Option<Box<dyn Layout>>;
+  fn layout(&mut self, window: Handle) -> Option<Box<dyn Layout>>;
 
   /// In one piece: nothing of the person comes between.
   fn send(&mut self, events: &[Event]) -> Result<(), Trouble>;
@@ -106,6 +109,11 @@ impl Hit {
       window,
       process: window::process_of(window),
     }
+  }
+
+  /// A list that drops down is a window of its own.
+  pub fn is_in_the_app_of(&self, window: Handle) -> bool {
+    self.window == window || self.process != 0 && self.process == window::process_of(window)
   }
 }
 
@@ -238,6 +246,10 @@ impl Desk for ThisDesk {
     self.person().map(Person::touches).unwrap_or_default()
   }
 
+  fn has_the_person_been_in(&mut self, window: Handle, since: Instant) -> bool {
+    self.person().map_or(true, |person| person.has_been_in(window, since))
+  }
+
   fn is_modifier_held(&self) -> bool {
     // SAFETY: it only asks for the state of a key.
     let is_down = |key: &VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
@@ -258,8 +270,9 @@ impl Desk for ThisDesk {
     asked.is_ok() && !moves.as_bool()
   }
 
-  fn layout(&self, window: Handle) -> Option<Box<dyn Layout>> {
-    let layout = Installed::in_thread(window::thread_of(window))?;
+  fn layout(&mut self, window: Handle) -> Option<Box<dyn Layout>> {
+    let caps_lock = self.person().ok()?.caps_lock();
+    let layout = Installed::in_thread(window::thread_of(window), caps_lock)?;
     Some(Box::new(layout))
   }
 

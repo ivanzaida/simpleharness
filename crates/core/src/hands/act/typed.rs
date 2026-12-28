@@ -13,7 +13,6 @@ const LONGEST_CHANGE: Duration = Duration::from_secs(3);
 const AROUND: usize = 20;
 const MOST_TOLD: usize = 200;
 
-/// What was typed, for each field that the signs have come to.
 #[derive(Default)]
 pub struct Typed {
   fields: Vec<Field>,
@@ -23,6 +22,7 @@ pub struct Typed {
 
 struct Field {
   which: u32,
+  since: Instant,
   element: IUIAutomationElement,
   before: String,
   meant: String,
@@ -39,22 +39,16 @@ impl Typed {
     };
     // What was typed there first no longer says how all of it should be.
     self.fields.retain(|field| field.which != which);
+    let since = Instant::now();
     if let Some(before) = automation.text(element) {
       self.fields.push(Field {
         which,
+        since,
         element: element.clone(),
         before,
         meant: String::new(),
       });
       self.is_in_the_last = true;
-    }
-  }
-
-  /// The person has typed there too.
-  pub fn is_not_ours_alone(&mut self) {
-    if self.is_in_the_last {
-      self.fields.pop();
-      self.is_in_the_last = false;
     }
   }
 
@@ -68,10 +62,17 @@ impl Typed {
     }
   }
 
-  pub fn came_out(&self, automation: &Automation, stop: &Stop) -> Result<Vec<CameOut>, Trouble> {
+  /// Nothing of a field that is no longer ours alone: the person can have typed there too, up to the last look at it.
+  pub fn came_out(
+    &self,
+    automation: &Automation,
+    stop: &Stop,
+    mut has_the_person_since: impl FnMut(Instant) -> bool,
+  ) -> Result<Vec<CameOut>, Trouble> {
     let mut all = Vec::new();
     for field in &self.fields {
-      all.extend(field.came_out(automation, stop)?);
+      let came_out = field.came_out(automation, stop)?;
+      all.extend(came_out.filter(|_| !has_the_person_since(field.since)));
     }
     Ok(all)
   }
@@ -114,38 +115,45 @@ fn compared(before: &str, meant: &str, now: &str) -> Option<CameOut> {
 }
 
 fn differs(before: &[char], meant: &[char], now: &[char]) -> Option<CameOut> {
-  let is_done_with_enter = meant.ends_with(&['\n']);
-  // Many apps give a last line of their own to every text.
-  let meant = without_last_lines(meant);
-  if meant.is_empty() {
+  let without_enter = without_last_lines(meant);
+  if without_enter.is_empty() {
     return None;
   }
-  let stands_at = |(at, there): (usize, &[char])| {
-    let after = &now[at + meant.len()..];
-    let as_before = before.starts_with(&now[..at])
-      && (before.ends_with(after) || without_last_lines(before).ends_with(without_last_lines(after)))
-      && at + without_last_lines(after).len() <= before.len();
-    // With an Enter the app goes on, and can have made something else of the rest.
-    there == meant && (as_before || is_done_with_enter)
+  let ends_with_enter = without_enter.len() < meant.len();
+  // A field with lines keeps the Enter. In any other the app has gone on, and can have made something else of the rest.
+  let has_gone_on = ends_with_enter && (!now.contains(&'\n') || without_last_lines(now).is_empty());
+  let is_there = match has_gone_on {
+    true => now.is_empty() || without_last_lines(now).is_empty() || has(now, without_enter),
+    false => stands(before, meant, now) || stands(before, without_enter, now),
   };
-  // It has sent it.
-  let is_gone = is_done_with_enter && without_last_lines(now).is_empty();
-  if is_gone || now.windows(meant.len()).enumerate().any(stands_at) {
-    return None;
-  }
-  Some(cut(meant, in_place_of(before, meant, now)))
+  let meant = if has_gone_on { without_enter } else { meant };
+  (!is_there).then(|| cut(meant, in_place_of(before, meant, now)))
+}
+
+fn has(now: &[char], meant: &[char]) -> bool {
+  starts_like(meant, now).contains(&meant.len())
+}
+
+fn stands(before: &[char], meant: &[char], now: &[char]) -> bool {
+  // Many apps give a last line of their own to every text.
+  let ends = [(before, now), (without_last_lines(before), without_last_lines(now))];
+  let ends = ends.map(|(before, now)| (now.len(), same_at_the_end(before, now)));
+  let start = same_at_the_start(before, now);
+  let alike = starts_like(meant, now);
+  (0..=start.min(now.len())).any(|at| {
+    let is_as_before = |&(length, kept): &(usize, usize)| {
+      let after = length.saturating_sub(at + meant.len());
+      after <= kept && at + after <= before.len()
+    };
+    alike.get(at) == Some(&meant.len()) && ends.iter().any(is_as_before)
+  })
 }
 
 /// A space at the end of a line is another sign in a browser.
 fn plain(text: &str) -> Vec<char> {
-  let signs = lines(text)
-    .chars()
-    .map(|sign| if sign == '\u{a0}' { ' ' } else { sign })
-    .collect::<Vec<_>>();
-  signs
-    .into_iter()
-    .filter(|sign| !['\u{200b}', '\u{feff}'].contains(sign))
-    .collect()
+  let signs = lines(text);
+  let signs = signs.chars().filter(|sign| !['\u{200b}', '\u{feff}'].contains(sign));
+  signs.map(|sign| if sign == '\u{a0}' { ' ' } else { sign }).collect()
 }
 
 fn without_last_lines(text: &[char]) -> &[char] {
@@ -153,14 +161,43 @@ fn without_last_lines(text: &[char]) -> &[char] {
   &text[..end]
 }
 
-/// What is there between what was there before. Where that can be told in several ways, the one most like what was meant.
+/// What was typed can begin like what stood behind it, and end like what stood before it. So it reaches as far into what
+/// seems unchanged as that is like what was meant, and no further.
 fn in_place_of<'a>(before: &[char], meant: &[char], now: &'a [char]) -> &'a [char] {
+  let start = where_the_change_begins(before, meant, now);
+  let turned = |text: &[char]| text.iter().rev().copied().collect::<Vec<_>>();
+  let [before, meant, rest] = [&before[start..], meant, &now[start..]].map(turned);
+  &now[start..now.len() - where_the_change_begins(&before, &meant, &rest)]
+}
+
+fn where_the_change_begins(before: &[char], meant: &[char], now: &[char]) -> usize {
   let kept = same_at_the_start(before, now);
-  let start = (0..=kept).max_by_key(|&at| (same_at_the_start(&now[at..], meant), at));
-  let start = start.unwrap_or_default();
-  let kept = same_at_the_end(&before[start..], &now[start..]);
-  let end = (0..=kept).max_by_key(|&left| (same_at_the_end(&now[start..now.len() - left], meant), left));
-  &now[start..now.len() - end.unwrap_or_default()]
+  let alike = starts_like(meant, now);
+  let could_begin = (0..kept).filter(|&at| at + alike[at] >= kept);
+  could_begin
+    .max_by_key(|&at| (alike[at], at))
+    .filter(|&at| alike[at] > alike.get(kept).copied().unwrap_or_default())
+    .unwrap_or(kept)
+}
+
+/// For each place of the text how many signs from there on are as in `meant`, in one go: a text of the same sign over and
+/// over would take minutes otherwise.
+fn starts_like(meant: &[char], text: &[char]) -> Vec<usize> {
+  let all = [meant, text].concat();
+  let mut alike = vec![0; all.len()];
+  let (mut from, mut to) = (0, 0);
+  for at in 1..all.len() {
+    let known = if at < to { alike[at - from].min(to - at) } else { 0 };
+    let more = same_at_the_start(&all[known..], &all[at + known..]);
+    alike[at] = known + more;
+    if at + alike[at] > to {
+      (from, to) = (at, at + alike[at]);
+    }
+  }
+  alike[meant.len()..]
+    .iter()
+    .map(|count| (*count).min(meant.len()))
+    .collect()
 }
 
 fn same_at_the_start(one: &[char], other: &[char]) -> usize {
@@ -211,6 +248,10 @@ mod tests {
       ("", "name\t", "name"),
       ("", "a\t", "a\t"),
       ("", "\n", "anything"),
+      ("xy", "a\n", "xa\ny"),
+      ("one\n", "a\n", "one\na\n"),
+      ("", "a\nb\n", "a\nb\n"),
+      ("", "sent\n", "\n"),
     ] {
       assert_eq!(told(before, meant, now), None, "{meant:?} in {now:?}");
     }
@@ -226,9 +267,33 @@ mod tests {
       ("one two", "and ", "one two", ""),
       ("", "one\ntwo", "two", "two"),
       ("", "neme", "name\t", "name\t"),
+      ("", "(\n", "()\n", "()\n"),
+      ("old\nlines", "(\n", "()\n", "()\n"),
+      ("one two", "and ", "one adn two", "adn "),
+      ("xxx", "xy", "xxxxz", "xz"),
     ] {
       assert_eq!(told(before, meant, now), Some((meant.into(), is.into())), "{now:?}");
     }
+  }
+
+  #[test]
+  fn hands_look_for_it_where_the_rest_is_as_before() {
+    let before = format!("m{}", "x".repeat(210));
+    let is = told(&before, "monday", &format!("{before}Monday"));
+    assert_eq!(is, Some(("monday".into(), "Monday".into())));
+    let is = told(&format!("{before} end"), "monday ", &format!("{before} Monday end"));
+    assert_eq!(is, Some(("monday ".into(), "Monday ".into())));
+  }
+
+  #[test]
+  fn hands_compare_a_long_text_of_the_same_sign_at_once() {
+    let long = "x".repeat(99_000);
+    let began = Instant::now();
+    assert_eq!(told(&long, "y", &format!("{long}y")), None);
+    assert_eq!(told(&long, "x", &format!("{long}x")), None);
+    let (_, is) = told(&long, &long, &format!("{long}{}z", &long[1..])).unwrap();
+    assert!(is.ends_with('z'), "{is}");
+    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
   }
 
   #[test]

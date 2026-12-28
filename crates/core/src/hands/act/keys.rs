@@ -2,10 +2,11 @@ use std::mem;
 
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-  GetKeyState, GetKeyboardLayout, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW, ToUnicodeEx, VIRTUAL_KEY, VK_ADD, VK_BACK,
-  VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT,
-  VK_MENU, VK_NEXT, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS,
-  VK_OEM_PERIOD, VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RMENU, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanExW,
+  GetAsyncKeyState, GetKeyState, GetKeyboardLayout, HKL, MAPVK_VK_TO_VSC, MapVirtualKeyExW, ToUnicodeEx, VIRTUAL_KEY,
+  VK_ADD, VK_BACK, VK_CAPITAL, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT,
+  VK_LCONTROL, VK_LEFT, VK_LSHIFT, VK_MENU, VK_NEXT, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6,
+  VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
+  VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanExW,
 };
 use windows::core::w;
 
@@ -83,7 +84,6 @@ pub const SHIFT: u8 = 1;
 /// The same as Ctrl and Alt.
 pub const ALT_GR: u8 = 6;
 
-/// What the keys of a window type just now, with Caps Lock as it is.
 pub trait Layout {
   /// The key and what has to be held with it, while Caps Lock is off.
   fn key_of(&self, sign: char) -> Option<(VIRTUAL_KEY, u8)>;
@@ -110,21 +110,52 @@ pub fn to_type(sign: char, layout: &dyn Layout) -> Option<Stroke> {
   Some(stroke)
 }
 
+/// By the keys that go by, for Windows tells its state only to a thread that gets input, and none of ours does.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CapsLock {
+  pub is_on: bool,
+  pub shift_ends_it: bool,
+  is_down: bool,
+}
+
+impl CapsLock {
+  /// Right only in a thread that has just begun.
+  pub fn at_the_start_of_a_thread() -> Self {
+    // SAFETY: both only ask for the state of a key.
+    let (state, now) = unsafe { (GetKeyState(VK_CAPITAL.0.into()), GetAsyncKeyState(VK_CAPITAL.0.into())) };
+    Self {
+      is_on: state & 1 != 0,
+      shift_ends_it: does_shift_end_caps_lock(),
+      is_down: now < 0,
+    }
+  }
+
+  pub fn sees(&mut self, key: VIRTUAL_KEY, is_pressed: bool) {
+    match key {
+      VK_CAPITAL => {
+        // A key that is held is told again and again.
+        if is_pressed && !self.is_down {
+          self.is_on = self.shift_ends_it || !self.is_on;
+        }
+        self.is_down = is_pressed;
+      }
+      VK_SHIFT | VK_LSHIFT | VK_RSHIFT if is_pressed && self.shift_ends_it => self.is_on = false,
+      _ => {}
+    }
+  }
+}
+
 pub struct Installed {
   layout: HKL,
-  is_caps_lock_on: bool,
+  caps_lock: CapsLock,
 }
 
 impl Installed {
-  pub fn in_thread(thread: u32) -> Option<Self> {
+  pub fn in_thread(thread: u32, caps_lock: CapsLock) -> Option<Self> {
     // SAFETY: it only asks for the layout of a thread, and one that is gone has none.
     let layout = unsafe { GetKeyboardLayout(thread) };
     let types_by_itself = thread != 0 && !layout.is_invalid() && !has_a_method_of_input(layout);
-    types_by_itself.then(|| Self {
-      layout,
-      // SAFETY: it only asks for the state of a key.
-      is_caps_lock_on: unsafe { GetKeyState(VK_CAPITAL.0.into()) } & 1 != 0,
-    })
+    types_by_itself.then_some(Self { layout, caps_lock })
   }
 }
 
@@ -143,7 +174,7 @@ impl Layout for Installed {
     if held & ALT_GR != 0 {
       press(&[VK_CONTROL, VK_LCONTROL, VK_MENU, VK_RMENU]);
     }
-    if self.is_caps_lock_on && (held & SHIFT == 0 || !does_shift_end_caps_lock()) {
+    if self.caps_lock.is_on && (held & SHIFT == 0 || !self.caps_lock.shift_ends_it) {
       keys[usize::from(VK_CAPITAL.0)] = 1;
     }
     let mut units = [0; 8];
@@ -352,10 +383,11 @@ mod tests {
   fn hands_type_with_each_layout_of_this_computer_only_what_its_keys_say() {
     for layout in installed().into_iter().filter(|layout| !has_a_method_of_input(*layout)) {
       for is_caps_lock_on in [false, true] {
-        let layout = Installed {
-          layout,
-          is_caps_lock_on,
+        let caps_lock = CapsLock {
+          is_on: is_caps_lock_on,
+          ..Default::default()
         };
+        let layout = Installed { layout, caps_lock };
         for sign in (' '..='~').chain("äöüßéñ§°€“ї😀".chars()) {
           let Some(stroke) = to_type(sign, &layout) else { continue };
           let has = |key| stroke.held.contains(&key);
@@ -375,19 +407,17 @@ mod tests {
       let held = held.to_vec();
       Some(Stroke { held, key: VK_A })
     };
-    for (is_caps_lock_on, large, small) in [
-      (false, with(&[VK_SHIFT]), with(&[])),
-      // Where Shift ends Caps Lock, no key types a small letter.
-      (
-        true,
-        with(&[]),
-        with(&[VK_SHIFT]).filter(|_| !does_shift_end_caps_lock()),
-      ),
+    for (is_on, shift_ends_it, large, small) in [
+      (false, false, with(&[VK_SHIFT]), with(&[])),
+      (true, false, with(&[]), with(&[VK_SHIFT])),
+      (true, true, with(&[VK_SHIFT]), None),
     ] {
-      let layout = Installed {
-        layout,
-        is_caps_lock_on,
+      let caps_lock = CapsLock {
+        is_on,
+        shift_ends_it,
+        is_down: false,
       };
+      let layout = Installed { layout, caps_lock };
       assert_eq!((to_type('A', &layout), to_type('a', &layout)), (large, small));
       assert_eq!((to_type('ß', &layout), to_type('😀', &layout)), (None, None));
     }

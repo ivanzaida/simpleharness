@@ -394,7 +394,9 @@ impl Hand {
     let has_arrived = went.and_then(|went| self.has_arrived(look, window, went));
     self.shown.rests();
     if let Some(typed) = self.typed.take().filter(|_| has_arrived.is_ok()) {
-      self.came_out.extend(typed.came_out(&self.automation, &self.call.stop)?);
+      let person = |since| self.desk.has_the_person_been_in(window.handle, since);
+      let came_out = typed.came_out(&self.automation, &self.call.stop, person)?;
+      self.came_out.extend(came_out);
     }
     has_arrived
   }
@@ -964,11 +966,6 @@ impl Hand {
     let mut was_led_on = false;
     loop {
       if came_between {
-        if self.have_they_left(place.since)
-          && let Some(typed) = &mut self.typed
-        {
-          typed.is_not_ours_alone();
-        }
         let now = self.place(look, window)?;
         // They may only have moved the mouse, while an Enter of ours led to the next field.
         if now.field != place.field && self.have_they_left(place.since) {

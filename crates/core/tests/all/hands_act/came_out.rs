@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::time::Duration;
 
 use simpleharness_core::hands::act::Event;
@@ -19,7 +20,6 @@ fn came_out(meant: &str, is: &str) -> CameOut {
   }
 }
 
-/// Two fields that take only real input. What is sent stands in the first as `becomes` says.
 fn fields(becomes: impl Fn(&str) -> String + 'static) -> (Own, Room) {
   let own = Own::new(vec![
     child("first", FIELD, MULTILINE, 0),
@@ -114,17 +114,43 @@ fn hands_look_at_each_field_that_a_text_has_gone_to() {
 
 #[test]
 fn hands_do_not_tell_what_the_person_has_typed_there_meanwhile() {
-  let (own, room) = fields(str::to_owned);
-  let first = own.child("first");
-  room.desk.when_sent(move |desk, count| {
-    ask_with(first, EM_REPLACESEL, 1, &just_typed(desk));
-    if count == 2 {
-      desk.person_types();
-      ask_with(first, EM_REPLACESEL, 1, " theirs ");
-    }
-  });
-  assert_eq!(told(&room, "abcd"), []);
-  assert_eq!(text(first), "ab theirs cd");
+  // After the last sign no other one looks for them any more.
+  for when in [2, 4] {
+    let (own, room) = fields(str::to_owned);
+    let first = own.child("first");
+    room.desk.when_sent(move |desk, count| {
+      ask_with(first, EM_REPLACESEL, 1, &just_typed(desk));
+      if count == when {
+        desk.person_types();
+        ask_with(first, EM_REPLACESEL, 1, " theirs ");
+      }
+    });
+    assert_eq!(told(&room, "abcd"), []);
+    assert_eq!(text(first).replace(" theirs ", ""), "abcd");
+  }
+}
+
+#[test]
+fn hands_tell_what_came_out_also_while_the_person_types_somewhere_else() {
+  for (is_there, all) in [(false, vec![came_out("New", "NEW")]), (true, Vec::new())] {
+    let (_own, room) = takes_messages();
+    let desk = room.desk.clone();
+    let (mine, times) = (room.window.handle, Cell::new(0));
+    // While it is waited for the text to stay as it is.
+    room.world.watch(&room.window, move || {
+      times.set(times.get() + 1);
+      if times.get() == 3 {
+        match is_there {
+          true => drop(desk.person_clicks_and_nothing_comes(mine)),
+          false => desk.person_types(),
+        }
+      }
+      String::new()
+    });
+    let mut hand = room.hand();
+    room.act_with(&mut *hand, write("New")).unwrap();
+    assert_eq!(hand.came_out_differently(), all, "{is_there}");
+  }
 }
 
 #[test]
@@ -166,6 +192,15 @@ fn hands_wait_with_it_until_an_app_that_is_behind_has_the_whole_text() {
 
 #[test]
 fn hands_look_at_a_text_that_went_by_messages_too() {
+  let (own, room) = takes_messages();
+  let line = own.child("line");
+  room.world.watch(&room.window, move || text(line));
+  let mut hand = room.hand();
+  assert_eq!(room.act_with(&mut *hand, write("New")), done(Way::Message, true));
+  assert_eq!(hand.came_out_differently(), [came_out("New", "NEW")]);
+}
+
+fn takes_messages() -> (Own, Room) {
   let own = Own::new(vec![child("line", w!("EDIT"), MAKES_LETTERS_LARGE, 0)]);
   let room = Room::new(own.handle);
   let line = own.child("line");
@@ -173,8 +208,5 @@ fn hands_look_at_a_text_that_went_by_messages_too() {
     which: Some(1),
     ..own::aim(line, Some(element(line)), middle(line))
   });
-  room.world.watch(&room.window, move || text(line));
-  let mut hand = room.hand();
-  assert_eq!(room.act_with(&mut *hand, write("New")), done(Way::Message, true));
-  assert_eq!(hand.came_out_differently(), [came_out("New", "NEW")]);
+  (own, room)
 }
