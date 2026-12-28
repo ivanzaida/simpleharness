@@ -176,7 +176,7 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
       }
       if !long_names {
         assert!(
-          warning.contains("New, run") && warning.find("cmd11") < warning.find("cmd0"),
+          warning.contains("Agents can call this command.") && warning.contains("New, run") && warning.find("cmd11") < warning.find("cmd0"),
           "{warning}"
         );
       } else {
@@ -791,6 +791,7 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
       gone: vec![],
     }));
     run.wants = programs;
+    run.wants.push(Want::Agents);
     run.wants.push(Want::TellAgent);
     run.wants.push(Want::Change(Files {
       patterns: vec![Pattern {
@@ -803,7 +804,7 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
     let number = ask(&mut screen, Question::ToRun(run));
     let warning = screen.text("approval-warning");
     assert!(
-      warning.contains("New, run") && warning.contains("Autopilot") && warning.contains("trusted folders"),
+      warning.contains("Agents can call this command.") && warning.contains("New, run") && warning.contains("Autopilot") && warning.contains("trusted folders"),
       "{warning}"
     );
     let before = screen.bounds("approval-warning");

@@ -168,14 +168,21 @@ fn manifest(reader: &mut Reader) -> Result<Manifest, Unusable> {
       }
     }
   }
-  let mut fields = Fields::of(value, "manifest", &["api", "description", "input", "uses"])?;
+  let mut fields = Fields::of(value, "manifest", &["api", "description", "input", "uses", "when"])?;
+  let mut uses = fields.take("uses").map(self::uses).transpose()?.unwrap_or_default();
+  if let Some(when) = fields.take("when") {
+    let mut when = Fields::of(when, "when", &["agents"])?;
+    if let Some(Placed { line, value }) = when.take("agents") {
+      let Literal::Bool(agents) = value else {
+        return Err(Wrong { line, why: told!("script.no_boolean", name = "agents") }.into());
+      };
+      uses.agents = agents;
+    }
+  }
   Ok(Manifest {
     description: fields.text("description")?,
     input: fields.text("input")?,
-    uses: match fields.take("uses") {
-      Some(uses) => self::uses(uses)?,
-      None => Uses::default(),
-    },
+    uses,
   })
 }
 
@@ -192,6 +199,7 @@ fn uses(value: Placed) -> Result<Uses, Wrong> {
     })
   });
   Ok(Uses {
+    agents: false,
     chat,
     opens_chats: chats.is_some(),
     project: project.transpose()?,
@@ -425,7 +433,8 @@ export default async function () {}
   fn script_manifest_has_only_what_this_version_knows() {
     for (fields, why) in [
       ("name: \"a\"", "`name` is not known in this version"),
-      ("when: { agents: true }", "`when` is not known in this version"),
+      ("when: { agents: 1 }", "`agents` has to be true or false"),
+      ("when: { hidden: true }", "`hidden` is not known in this version"),
       ("__proto__: { uses: {} }", "`__proto__` is not known in this version"),
       ("constructor: 1", "`constructor` is not known in this version"),
       (

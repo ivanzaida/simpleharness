@@ -134,6 +134,7 @@ impl Permissions {
           Column::new().width(ALL).with_children(secrets),
         )
       }
+      Want::Agents => line("", label(&words.t("approval.agents"), shade)),
       Want::TellAgent => line(&words.t("approval.tell"), label(&words.t("approval.agent"), shade)),
       Want::OpenChats => line(&words.t("approval.open"), label(&words.t("approval.chats"), shade)),
       Want::ReadChat => line(&words.t("approval.read"), label(&words.t("approval.chat"), shade)),

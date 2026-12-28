@@ -38,6 +38,7 @@
   "read": "reads files",
   "all_files": "reads every file",
   "chat": "reads the chat",
+  "agents": "agents can call it",
   "tell": "tells the agent",
   "opens": "opens chats",
   "basic": "shows messages and asks questions",

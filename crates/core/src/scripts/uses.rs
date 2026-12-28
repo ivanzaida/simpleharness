@@ -15,6 +15,8 @@ pub const PARTS: [&str; 8] = ["args", "you", "chat", "store", "show", "AppError"
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uses {
+  #[serde(default)]
+  pub agents: bool,
   pub chat: Option<OfChat>,
   pub opens_chats: bool,
   pub project: Option<OfProject>,
@@ -504,6 +506,7 @@ impl Uses {
     });
     let secrets: Vec<_> = secrets.collect();
     let mut wants = harmful;
+    wants.extend(self.agents.then_some(Want::Agents));
     wants.extend((!secrets.is_empty()).then_some(Want::Secrets(secrets)));
     wants.extend(every);
     wants.extend(chat(OfChat::Send, Want::TellAgent));
@@ -528,6 +531,7 @@ impl Uses {
     };
     Self {
       chat: self.chat.filter(|chat| Some(*chat) > before.chat),
+      agents: self.agents && !before.agents,
       opens_chats: self.opens_chats && !before.opens_chats,
       project: self.project.as_ref().map(|project| OfProject {
         read: patterns(&project.read, &old.read),
@@ -907,6 +911,10 @@ mod tests {
     assert!(more.wants_more_than(&before) && !before.wants_more_than(&more));
     assert!(before.wants()[0].can_do_harm(Default::default()));
     assert!(before.may_use("TOKEN") && !before.may_use("OTHER"));
+    let agents = Uses { agents: true, ..Uses::default() };
+    assert!(agents.wants_more_than(&Uses::default()));
+    assert_eq!(agents.wants(), [Want::Agents]);
+    assert!(!agents.wants_more_than(&agents));
     let as_before = r#"{"chat":null,"opens_chats":false,"project":null}"#;
     assert_eq!(serde_json::from_str::<Uses>(as_before).unwrap(), Uses::default());
   }

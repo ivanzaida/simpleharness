@@ -48,6 +48,7 @@
   "run": "Run",
   "change": "Change",
   "read": "Read",
+  "agents": "Agents can call this command.",
   "tell": "Tell",
   "open": "Open",
   "code": "Code",

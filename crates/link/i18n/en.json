@@ -232,6 +232,7 @@
     "manifest": "its manifest cannot be read, line {{line}}: {{why}}",
     "manifest_elsewhere": "its manifest has to stand at the top, above all other code, beginning with `export const manifest =`",
     "newer": "made for a newer version",
+    "no_boolean": "`{{name}}` has to be true or false",
     "no_api": "it has to say `api: 1`",
     "no_plain_value": "only plain values can stand in it, and no code",
     "open_quotes": "a text in it does not end on its line",

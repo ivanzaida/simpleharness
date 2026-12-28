@@ -85,6 +85,7 @@ pub enum NotNamed {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Want {
+  Agents,
   Run(Program),
   /// Only for programs that it starts. A program that gets one can do with it what it likes.
   Secrets(Vec<Secret>),
@@ -150,7 +151,7 @@ impl Want {
   pub fn can_do_harm(&self, mode: Mode) -> bool {
     match self {
       Self::Run(program) => program.only.is_none(),
-      Self::Secrets(_) => true,
+      Self::Agents | Self::Secrets(_) => true,
       Self::Change(files) => files.every,
       Self::TellAgent => mode == Mode::Autopilot,
       Self::OpenChats | Self::ReadChat | Self::Read(_) => false,
