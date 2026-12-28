@@ -37,6 +37,29 @@ const WELCOME: &str = "<title>Welcome, Kim</title><body>\
   <a href=#there style='position:absolute;left:0;top:120px;width:200px;height:50px'>There</a>";
 const HANGS: &str = "<title>Hangs</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div>\
   <script>onclick=()=>{while(true);}</script>";
+const LEAKY: &str = "<title>Leaky</title><body style='margin:0'><form action=/leaky>\
+  <input name=word type=password aria-label=Password style='position:absolute;left:0;top:20px;width:200px;height:40px'></form>\
+  <input aria-label=Name style='position:absolute;left:0;top:80px;width:200px;height:40px'>";
+const KINDS_OF_FIELD: &str = "<title>Fields</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}\
+  iframe{border:0}</style><input style='top:0'><textarea style='top:50px'></textarea><div contenteditable style='top:100px'>\
+  </div><x-field id=box style='top:150px'></x-field><iframe style='top:200px' srcdoc='<input>'></iframe>\
+  <iframe id=other style='top:250px'></iframe><input type=checkbox style='top:300px'><button style='top:350px'>Button</button>\
+  <input readonly style='top:400px' value=Harbour><p style='top:450px;margin:0'>Words</p><script>\
+  box.attachShadow({mode:'closed'}).innerHTML='<input style=\"width:190px;height:30px\">';\
+  other.src=`http://${location.search.slice(1)}/leaky`</script>";
+/// The query says what is edited: the body of a frame, by its attribute or by the older way, or that of the page itself.
+const EDITORS: &str = "<title>Editors</title><style>body{margin:0}</style>\
+  <input aria-label=Name style='position:absolute;left:0;top:0;width:200px;height:40px'>\
+  <iframe id=frame style='position:absolute;left:0;top:50px;width:200px;height:100px;border:0'></iframe><script>\
+  const what=location.search.slice(1),edited=what==='page'?document:frame.contentDocument;\
+  if(what==='page')frame.remove();\
+  if(what==='design')edited.designMode='on';else edited.body.contentEditable=true;\
+  edited.addEventListener('input',()=>document.title=`Written ${edited.body.innerText.trim()}`)</script>";
+const CLOSED: &str = "<title>Closed</title><body style='margin:0'><div id=box style='width:200px;height:60px'></div><script>\
+  box.attachShadow({mode: 'closed'}).innerHTML = '<input type=password style=\"width:200px;height:60px\">'</script>";
+const PRESSES: &str = "<title>Presses</title><body style='margin:0'><button style='width:200px;height:60px' \
+  onclick='told.textContent=`Pressed ${++this.value}`' value=0>Press</button><div id=told></div>\
+  <button style='margin-top:200px'>Far from it</button>";
 /// The query says where the window goes, and whether it comes back to where this page can write in it.
 const OPENER: &str = "<title>Opener</title><body style='margin:0'><div style='width:300px;height:300px'>Press</div><script>\
   const [to,back]=location.search.slice(1).split(',');\
@@ -51,8 +74,10 @@ const LATER: &str = "<title>Later</title><body style='margin:0'>\
   const [what,after]=location.search.slice(1).split(',');\
   const does={alert:()=>alert('Again?'),confirm:()=>confirm('Again?'),prompt:()=>prompt('Again?'),\
   place:()=>WISHES(),staff:()=>location='/staff',\
-  loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker()};\
-  if(what==='picker')later.onclick=()=>setTimeout(does.picker,after);else if(what)setTimeout(does[what],after);\
+  loop:()=>{while(true)prompt('Again?')},file:()=>location='/file',picker:()=>day.showPicker(),window:()=>open('/opened'),\
+  choose:()=>Object.assign(document.createElement('input'),{type:'file'}).click()};\
+  if(['picker','window','choose'].includes(what))later.onclick=()=>setTimeout(does[what],after);\
+  else if(what)setTimeout(does[what],after);\
   addEventListener('keydown',e=>{if(e.key==='Enter')document.title+=' Enter'})</script>";
 const MOVES: &str = "<title>Moves</title><style>body{margin:0}body>*{position:absolute;left:0;width:200px;height:40px}</style>\
   <button style='top:0' onclick=\"history.pushState({},'','?pushed')\">Push</button>\
@@ -69,11 +94,14 @@ const OFFERS: &str = "<title>Offers</title><script>location='/file';\
 const SLOW: &str = "<title>Slow</title><body><script>WISHES()</script>\
   <img src=/late>";
 const LEAVES: &str = "<title>Unsaved</title><body style='margin:0'>\
-  <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault()</script>";
+  <input style='position:absolute;left:0;top:0;width:200px;height:40px'><script>onbeforeunload=e=>e.preventDefault();\
+  onkeydown=e=>{if(e.key==='Enter')alert('Again?')}</script>";
 const LOOKS: &str = "<title>Looks</title><body><script>const dark=matchMedia('(prefers-color-scheme: dark)');\
   const says=()=>document.title=dark.matches?'Dark':'Light';says();dark.onchange=says</script>";
 const LINKS: &str = "<title>Links</title><body style='margin:0'>\
-  <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>";
+  <a href='/later?' target=_blank style='position:absolute;left:0;top:0;width:200px;height:100px'>Later</a>\
+  <a href=/closes target=_blank rel=opener style='position:absolute;left:0;top:120px;width:200px;height:100px'>Closes</a>";
+const CLOSES: &str = "<title>Closes</title><body>Signed in<script>setTimeout(close,3000)</script>";
 const STOPS: &str = "<title>Stops</title><body><button>one</button><input><button>three</button><script>\
   addEventListener('blur',()=>{if(document.title!=='Stops')document.title='Outside'});addEventListener('focusin',e=>document.title=e.target.textContent||'two')</script>";
 const FIELD_STYLE: &str =
@@ -243,6 +271,7 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
     "/leaves" => ("200 OK", LEAVES.to_owned()),
     "/looks" => ("200 OK", LOOKS.to_owned()),
     "/links" => ("200 OK", LINKS.to_owned()),
+    "/closes" => ("200 OK", CLOSES.to_owned()),
     "/stops" => ("200 OK", STOPS.to_owned()),
     "/fields" => {
       let which = path.split_once('?').map_or("", |(_, which)| which);
@@ -254,6 +283,22 @@ fn answers(mut stream: TcpStream, hears: &Mutex<Vec<String>>) {
       ("200 OK", fields(title, which))
     }
     "/asks" => ("200 OK", wishes(include_str!("asks.html"))),
+    "/import" => ("200 OK", include_str!("agents.html").to_owned()),
+    "/leaky" => ("200 OK", LEAKY.to_owned()),
+    "/kinds-of-field" => ("200 OK", KINDS_OF_FIELD.to_owned()),
+    "/editors" => ("200 OK", EDITORS.to_owned()),
+    "/closed" => ("200 OK", CLOSED.to_owned()),
+    "/presses" => ("200 OK", PRESSES.to_owned()),
+    "/way" | "/around" => {
+      let to = path.split_once('?').map_or("", |(_, to)| to);
+      let body = match page {
+        "/way" => format!("<title>Way</title><a href=http://{to}>Go</a>"),
+        _ => {
+          format!("<title>Around</title><body style='margin:0'><iframe src=http://{to} width=400 height=300></iframe>")
+        }
+      };
+      return says(&mut stream, "200 OK", &body);
+    }
     _ => ("200 OK", HOME.to_owned()),
   };
   says(&mut stream, head, &body);

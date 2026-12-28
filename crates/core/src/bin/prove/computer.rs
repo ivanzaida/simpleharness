@@ -15,27 +15,28 @@ use super::window::{Source, Trouble};
 use agent::{About, Agent};
 use apps::{App, Opened, UNSEEN, windows};
 use keyboard::Keyboard;
+pub use means::means;
 use measure::{Tokens, counts};
 use table::{Ran, Row, table};
 use tasks::{ALL, Task};
-pub use tool::tool;
 
 mod agent;
 mod apps;
 mod by_hand;
 mod keyboard;
+mod means;
 mod measure;
 mod results;
 mod table;
 mod tasks;
-mod tool;
 
 const LIMIT: Duration = Duration::from_secs(5 * 60);
 const LIMIT_OF_TESTS: &str = "SIMPLEHARNESS_SECONDS";
 
 const NOTICE: &str = "\
 The agent works in real apps on this computer now, and may use the mouse and the keyboard for that.
-Leave them alone meanwhile: when you touch them it waits. Esc ends it, and Ctrl+C in this window does too.";
+Leave them alone meanwhile: when you touch them it waits. A sign at the lower left says what it does, and Stop there ends
+it. While it has the mouse Esc does too, and Ctrl+C in this window always.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terms {

@@ -8,6 +8,7 @@ use simpleharness_link::goal::Checked;
 use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::later::PlannedBy;
 use simpleharness_link::mail::Mail;
+use simpleharness_link::tools::Became as ProgramBecame;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::Became;
 
@@ -77,6 +78,11 @@ pub enum News {
   Changed {
     call: String,
     files: Arc<[Edited]>,
+  },
+  Program {
+    call: String,
+    name: String,
+    became: ProgramBecame,
   },
   Asked(Arc<Asked>),
   Answered {
@@ -193,6 +199,14 @@ impl From<Entry> for Event {
         ),
       ),
       What::OfScript { run, what } => (None, News::OfScript(run, Box::new(what))),
+      What::Program(of) => (
+        of.helper,
+        News::Program {
+          call: of.call,
+          name: of.name,
+          became: of.became,
+        },
+      ),
       What::GoesOnFrom { chat, title } => (None, News::GoesOnFrom { chat, title }),
     };
     Self {

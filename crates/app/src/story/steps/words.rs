@@ -96,6 +96,11 @@ texts! {
   TAKE_PLANNED_OUT:
     "steps.take_planned_out.wants", "steps.take_planned_out.does",
     "steps.take_planned_out.did", "steps.take_planned_out.helper";
+  WAIT_FOR_PAGE:
+    "steps.wait_for_page.wants", "steps.wait_for_page.does", "steps.wait_for_page.did", "steps.wait_for_page.helper";
+  WAIT_IN_BROWSER:
+    "steps.wait_in_browser.wants", "steps.wait_in_browser.does",
+    "steps.wait_in_browser.did", "steps.wait_in_browser.helper";
   UPDATE_PLAN: "steps.update_plan.wants", "steps.update_plan.does", "steps.update_plan.did", "steps.update_plan.helper";
   USE: "steps.use.wants", "steps.use.does", "steps.use.did", "steps.use.helper";
   WRITE_FILE: "steps.write_file.wants", "steps.write_file.does", "steps.write_file.did", "steps.write_file.helper";
@@ -140,6 +145,13 @@ impl Did {
     WAIT.with([("who", who)]).in_form(Form::Does)
   }
 
+  pub fn waits_for_page() -> Self {
+    let page = Word::Text {
+      key: "steps.what.the_page",
+    };
+    WAIT_FOR_PAGE.with([("page", page)]).in_form(Form::Does)
+  }
+
   pub fn asked(questions: usize) -> Self {
     several_questions(questions).in_form(Form::Did)
   }
@@ -180,6 +192,16 @@ fn code_or_nothing(given: Option<&str>) -> Word {
 
 fn name(path: &str) -> String {
   one_line(split_path(path).0)
+}
+
+pub(super) fn programs(names: &[String], form: Form) -> Did {
+  let tool = match names.is_empty() {
+    true => Word::Text {
+      key: "approvals.mouse_and_keyboard",
+    },
+    false => one_word(&names.join(", ")),
+  };
+  USE.with([("tool", tool)]).in_form(form)
 }
 
 pub fn did(call: &Call, form: Form, is_done: bool) -> Did {
@@ -260,6 +282,12 @@ fn says(call: &Call, is_done: bool) -> Says {
       }
     }
     "web_fetch" => READ_PAGE.with([("page", code_or(given("url"), "steps.what.page"))]),
+    "browser" if call.asks_in_page().is_some() => WAIT_IN_BROWSER.with([(
+      "where",
+      Word::Text {
+        key: "steps.what.for_you_in_browser",
+      },
+    )]),
     "browser" => USE.with([(
       "tool",
       Word::Text {

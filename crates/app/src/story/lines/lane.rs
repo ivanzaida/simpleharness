@@ -6,6 +6,7 @@ use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Question, Reply, has_reply_text};
 use simpleharness_link::goal::Checked;
 use simpleharness_link::mail::Mail;
+use simpleharness_link::question::AskedInPage;
 use simpleharness_link::task::Task;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, take_back};
@@ -15,6 +16,7 @@ use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
 use crate::story::steps::goal::checked;
 use crate::story::steps::mail::Reader;
+use crate::story::steps::programs::Programs;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
 use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
 
@@ -69,8 +71,10 @@ struct Ahead {
   scripts: Vec<crate::story::Run>,
   permits: HashMap<String, Permit>,
   asking: VecDeque<Asking>,
+  in_page: Option<(u64, AskedInPage)>,
   changes: HashMap<String, Vec<usize>>,
   handed: HashMap<String, Handed>,
+  programs: HashMap<String, usize>,
 }
 
 pub struct Item {
@@ -87,6 +91,7 @@ pub enum What {
   Text(String),
   Call(Box<Call>),
   Changed(Vec<Edited>),
+  Programs(Programs),
   Waits(Says),
   Gone,
 }
@@ -371,7 +376,7 @@ impl Lane {
         }
         What::Says(_, Says::Thought(_)) => continue,
         What::Says(..) | What::Call(_) => break,
-        What::Changed(_) | What::Waits(_) | What::Gone => {}
+        What::Changed(_) | What::Programs(_) | What::Waits(_) | What::Gone => {}
       }
     }
   }
@@ -446,6 +451,15 @@ impl Lane {
     call.aims = aims;
     (call.mail.to, call.mail.asks) = (to, self.works_for.clone());
     call.agent = self.by().map(|by| by.agent.clone()).unwrap_or_default();
+    if call.is("computer")
+      && let Some(early) = self.ahead.programs.remove(&called.id)
+    {
+      if let What::Programs(programs) = mem::replace(&mut self.items[early].what, What::Gone) {
+        call.programs = programs;
+      }
+      self.unsettled.remove(&early);
+      self.touched.insert(early);
+    }
     let place = self.items.len();
     if let Some(permit) = self.ahead.permits.remove(&called.id) {
       self
@@ -467,6 +481,12 @@ impl Lane {
       && let Some(at) = self.ahead.scripts.iter().position(|run| call.matches_run(run))
     {
       call.script = Some(Arc::new(self.ahead.scripts.remove(at)));
+    }
+    if call.is("browser")
+      && let Some((question, asked)) = self.ahead.in_page.take()
+    {
+      self.asked.insert(question, place);
+      call.in_page = Some((question, asked));
     }
     if call.is("delegate") {
       call.handed = self.ahead.handed.remove(&called.id);
@@ -505,6 +525,35 @@ impl Lane {
       turn.plan = (!is_no_plan).then_some(Planned { first, last: place });
     }
     goes_on
+  }
+
+  pub fn programs(&mut self, number: u64, id: &str, record: impl FnOnce(&mut Programs)) {
+    if let Some(place) = self.last_with(id)
+      && self.items[place].turn == self.turns.len()
+      && self.over(place).is_none()
+      && let Some(call) = self.call_mut(place)
+      && call.is("computer")
+      && call.back.is_none()
+    {
+      record(&mut call.programs);
+      self.touched.insert(place);
+      return;
+    }
+
+    // Stop can leave the program as the only record of the call.
+    let place = match self.ahead.programs.get(id) {
+      Some(place) => *place,
+      None => {
+        let place = self.push(number, What::Programs(Programs::default()));
+        self.ahead.programs.insert(id.to_owned(), place);
+        self.unsettled.insert(place);
+        place
+      }
+    };
+    if let What::Programs(programs) = &mut self.items[place].what {
+      record(programs);
+      self.touched.insert(place);
+    }
   }
 
   pub fn changed(&mut self, number: u64, id: &str, files: &[Edited]) {
@@ -601,7 +650,18 @@ impl Lane {
         self.asks_to_go_on.insert(asked.number, place);
         self.holds_back(asks.with, true);
       }
-      Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => {}
+      Question::InPage(in_page) => {
+        let asks = (asked.number, in_page.clone());
+        let is_open = |call: &Call| call.is("browser") && call.back.is_none();
+        let mut open = self.unsettled.iter().rev().copied();
+        let own = open.find(|place| self.call(*place).is_some_and(is_open));
+        match own.and_then(|place| self.call_mut(place)) {
+          Some(call) => call.in_page = Some(asks),
+          None => self.ahead.in_page = Some(asks),
+        }
+        self.notes_question(asked.number, own);
+      }
+      Question::ToRun(_) | Question::OfScript(_) => {}
     }
   }
 
@@ -635,6 +695,14 @@ impl Lane {
     }
     let own = self.asked.remove(&question);
     self.touched.extend(own);
+    let is_it = |(number, _): &mut (u64, AskedInPage)| *number == question;
+    let in_page = match own.and_then(|place| self.call_mut(place)) {
+      Some(call) => &mut call.in_page,
+      None => &mut self.ahead.in_page,
+    };
+    if in_page.take_if(is_it).is_some() {
+      return;
+    }
     let (permit, asking) = match own.and_then(|place| self.call_mut(place)) {
       Some(call) => (Some(&mut call.permit), call.asking.as_mut()),
       None => {
@@ -855,6 +923,10 @@ impl Lane {
       What::Text(_) => (Kind::Text, None),
       What::Waits(says) if !self.has_broken_off => (Kind::Alone, line(says.clone())),
       What::Waits(_) | What::Gone => (Kind::Hidden, None),
+      What::Programs(programs) => match self.over_or_broken_off(place) {
+        None => (Kind::Hidden, None),
+        Some(how) => (Kind::Alone, line(Says::Step(programs.without_call(how)))),
+      },
       What::Changed(files) => match self.turn_of(place) {
         Some(turn) if turn.over.is_none() => (Kind::Hidden, None),
         _ => (Kind::Alone, line(Says::Step(edited_alone(files)))),

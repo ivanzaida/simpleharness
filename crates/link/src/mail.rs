@@ -92,6 +92,9 @@ pub struct AskedToGoOn {
   pub with: ChatId,
   pub title: String,
   pub messages: u32,
+  /// Both chats show the question, but only the agent of one of them has asked it.
+  #[serde(default)]
+  pub is_asked_here: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

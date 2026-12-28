@@ -4,27 +4,32 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use simpleharness_core::hands::Wish;
 use simpleharness_core::question::Who as Asker;
-use simpleharness_core::tools::computer::{Allow, Computer, Form, Named, Setup};
-use simpleharness_core::work::room::NewTool;
+use simpleharness_core::tools::computer::{Allow, Form, Means, Named, Proof, Start};
 
 use super::Terms;
+use crate::runner::SCREEN;
 
-pub fn tool(terms: Terms) -> io::Result<NewTool> {
-  let program = std::env::current_exe()?.with_file_name("simpleharness-hands.exe");
-  Ok(Box::new(move || {
-    let named = Named(terms.apps.clone());
-    Arc::new(Computer::new(Setup {
-      program: program.clone(),
-      arguments: Vec::new(),
-      allow: if terms.without_input {
-        Arc::new(WithoutInput(named))
-      } else {
-        Arc::new(named)
+pub fn means(terms: Terms) -> io::Result<Means> {
+  let usual = Means::default();
+  let named = Named(terms.apps);
+  let allow: Arc<dyn Allow> = match terms.without_input {
+    true => Arc::new(WithoutInput(named)),
+    false => Arc::new(named),
+  };
+  let form = if terms.list { Form::List } else { Form::Script };
+  let sees = terms.sees;
+  Ok(Means {
+    // Its windows are where nobody sees them, and nothing is to be drawn on the screen for them.
+    screen: match terms.without_input {
+      true => Start {
+        program: std::env::current_exe()?,
+        arguments: vec![SCREEN.into()],
       },
-      form: if terms.list { Form::List } else { Form::Script },
-      sees: terms.sees,
-    }))
-  }))
+      false => usual.screen,
+    },
+    proof: Some(Proof { allow, form, sees }),
+    ..usual
+  })
 }
 
 struct WithoutInput(Named);

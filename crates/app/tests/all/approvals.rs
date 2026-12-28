@@ -3,7 +3,7 @@ use std::time::Duration;
 use lurq::app::events::MouseButton;
 use serde_json::{Value, json};
 use simpleharness::place::{Dialog, Pane, Place, Proposal};
-use simpleharness_link::approval::{Approval, Decision, FileChange, Need, Offer, Part, Special};
+use simpleharness_link::approval::{Approval, Decision, FarReaching, FileChange, Need, Offer, Part, Special};
 use simpleharness_link::changes::Lines;
 use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::later::{End, Every, Times};
@@ -70,6 +70,25 @@ fn whole(text: &str) -> Option<Part<String>> {
 
 fn left_out(bytes: u64) -> Option<Part<String>> {
   Some(Part::LeftOut { bytes })
+}
+
+fn app(
+  name: &str,
+  maker: Option<&str>,
+  file: &str,
+  far_reaching: Option<FarReaching>,
+  script: Part<String>,
+) -> Approval {
+  asks(
+    "computer",
+    [Need::App {
+      name: name.to_owned(),
+      maker: maker.map(str::to_owned),
+      file: file.to_owned(),
+      far_reaching,
+      script,
+    }],
+  )
 }
 
 struct File {
@@ -576,6 +595,138 @@ fn approvals_show_the_script_that_opens_a_site() {
   screen.click("approval-offer-0");
   screen.settle();
   assert_eq!(answers(&stage), [(number, Decision::Allow { offer: Some(0) })]);
+}
+
+#[test]
+fn approvals_show_the_program_and_what_a_yes_means() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  let script = "const win = computer.open(\"Explorer\").window();\nshow(win.look());";
+  let note = "It can then do anything in this program, and start others from it.";
+  let cases = [
+    (
+      "Explorer",
+      Some("Microsoft"),
+      r"C:\Windows\explorer.exe",
+      Some(FarReaching::Explorer),
+      "It can open, move and delete any of your files, and start other programs.",
+      script,
+    ),
+    (
+      "Microsoft Edge",
+      Some("Microsoft"),
+      r"C:\Program Files\Microsoft\Edge\msedge.exe",
+      Some(FarReaching::Browser),
+      "It can read, write and buy on sites where you are signed in. It can also start other programs.",
+      "",
+    ),
+    (
+      "Visual Studio Code",
+      Some("Microsoft"),
+      r"C:\Program Files\Microsoft VS Code\Code.exe",
+      Some(FarReaching::Editor),
+      "It can change any of your files, run commands and start other programs.",
+      "",
+    ),
+    (
+      "Settings",
+      Some("Windows"),
+      r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe",
+      Some(FarReaching::Settings),
+      "It can change how this PC works and what protects it. It can also start other programs.",
+      "",
+    ),
+    (
+      "Parcel List",
+      Some("North Harbours Software"),
+      r"C:\Program Files\Parcels\parcel-list.exe",
+      None,
+      note,
+      script,
+    ),
+  ];
+  for (name, maker, file, far, says_so, code) in cases {
+    let ask = app(name, maker, file, far, Part::Whole(code.to_owned()));
+    let script = match code.is_empty() {
+      true => String::new(),
+      false => format!(" {code}"),
+    };
+    let expected = format!("Use {name} {} {says_so}{script}", maker.unwrap_or(""));
+    assert_eq!(says(&mut screen, ask), expected);
+  }
+
+  let unknown = app(
+    "Parcel \"List\"",
+    None,
+    r"C:\Tools\labels\label-printer.exe",
+    None,
+    Part::Whole(script.to_owned()),
+  );
+  assert_eq!(
+    says(&mut screen, unknown),
+    format!("Use Parcel \"List\" maker unknown C:\\Tools\\labels\\label-printer.exe {note} {script}")
+  );
+  let left_out = app(
+    "Parcel List",
+    Some("North Harbours Software"),
+    r"C:\Program Files\Parcels\parcel-list.exe",
+    None,
+    Part::LeftOut { bytes: 17_000_000 },
+  );
+  assert_eq!(
+    says(&mut screen, left_out),
+    format!("Use Parcel List North Harbours Software {note} 17 MB left out, too large to be shown")
+  );
+  let mouse = asks(
+    "computer",
+    [Need::MouseAndKeyboard {
+      script: Part::Whole("show(computer.mouse)".to_owned()),
+    }],
+  );
+  assert_eq!(
+    says(&mut screen, mouse),
+    "Use your mouse and keyboard In every program that you allow in this chat. It waits when you use them. Esc stops it."
+  );
+
+  let number = asked(
+    &mut screen,
+    app(
+      "Parcel List",
+      Some("North Harbours Software"),
+      r"C:\Program Files\Parcels\parcel-list.exe",
+      None,
+      Part::Whole(script.to_owned()),
+    ),
+  );
+  assert_eq!(screen.text("approval-allow"), "Allow in this chat");
+  assert!(!screen.is_there("approval-offers"));
+  is_seen(&mut screen);
+  screen.click("approval-allow");
+  screen.settle();
+  assert_eq!(answers(&stage), [(number, ONCE)]);
+}
+
+#[test]
+fn approvals_of_programs_write_out_what_hides_and_fit_a_narrow_window() {
+  let stage = stage();
+  let mut screen = opened(&stage);
+  screen.resize(640, 600);
+  let name = format!("Parcel \u{202e}List {}", "with a very long name ".repeat(4));
+  let file = format!(r"C:\Tools\Unexpected\Place For Labels\{}", "label-printer.exe");
+  let ask = app(
+    &name,
+    None,
+    &file,
+    Some(FarReaching::Browser),
+    Part::Whole("show(1);".to_owned()),
+  );
+  let number = asked(&mut screen, ask);
+  assert_eq!(screen.sticks_out_of("approval"), [""; 0]);
+  let said = screen.text("approval-body");
+  assert!(said.contains(r"Parcel \u{202E}List"), "{said}");
+  assert!(!said.contains('\u{202e}'));
+  assert!(said.contains("maker unknown") && said.contains("Unexpected"));
+  withdrawn(&mut screen, number);
 }
 
 #[test]

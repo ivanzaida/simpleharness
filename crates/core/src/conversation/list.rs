@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 
 use rusqlite::Transaction;
 use simpleharness_link::chat::{ChatId, Entry, Listed, Now, Outcome};
@@ -32,7 +32,7 @@ pub type Listener = Box<dyn Fn(ChatId, Happened) + Send + Sync>;
 pub(super) struct List {
   pub store: Arc<Store>,
   pub clock: Arc<dyn Clock>,
-  listener: OnceLock<Listener>,
+  listeners: RwLock<Vec<Listener>>,
   marks: Mutex<HashMap<ChatId, Mark>>,
   /// It only grows while `marks` is held.
   newest: watch::Sender<u64>,
@@ -44,6 +44,8 @@ pub(super) struct List {
 struct Mark {
   changed: u64,
   now: Now,
+  over_before: u64,
+  still_open: Vec<u64>,
   /// The database gets this a moment later. `None` if only the database knows it.
   ended: Option<Outcome>,
 }
@@ -53,7 +55,7 @@ impl List {
     Self {
       store,
       clock,
-      listener: OnceLock::new(),
+      listeners: RwLock::default(),
       marks: Mutex::default(),
       newest: watch::Sender::new(0),
       timetable: Timetable::default(),
@@ -68,12 +70,14 @@ impl List {
   }
 
   pub fn tell(&self, listener: Listener) {
-    let _ = self.listener.set(listener);
+    let mut listeners = self.listeners.write().unwrap_or_else(PoisonError::into_inner);
+    listeners.push(listener);
   }
 
   pub fn tells(&self, chat: ChatId, happened: Happened) {
-    if let Some(listener) = self.listener.get() {
-      listener(chat, happened);
+    let listeners = self.listeners.read().unwrap_or_else(PoisonError::into_inner);
+    for listener in &*listeners {
+      listener(chat, happened.clone());
     }
   }
 
@@ -95,8 +99,13 @@ impl List {
     self.change(chat, |_| ());
   }
 
-  pub fn set_now(&self, chat: ChatId, now: Now, ended: Option<Outcome>) {
-    self.change(chat, |mark| (mark.now, mark.ended) = (now, ended));
+  pub fn set_now(&self, chat: ChatId, (now, ended, last_end, still_open): (Now, Option<Outcome>, u64, Vec<u64>)) {
+    self.change(chat, |mark| {
+      (mark.now, mark.ended) = (now, ended);
+      // Whoever goes back takes the last end away, but the turn is over all the same.
+      mark.over_before = mark.over_before.max(last_end);
+      mark.still_open = still_open;
+    });
     self.tells(chat, Happened::Now(now));
   }
 
@@ -137,7 +146,8 @@ impl List {
     let marks = self.marks();
     for chat in chats {
       if let Some(mark) = marks.get(&chat.id) {
-        chat.now = mark.now;
+        (chat.now, chat.over_before) = (mark.now, mark.over_before);
+        chat.still_open.clone_from(&mark.still_open);
         chat.ended = mark.ended.or(chat.ended);
       }
       let upcoming = self.timetable.of(chat.id);

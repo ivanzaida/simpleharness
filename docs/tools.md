@@ -28,7 +28,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `web_search` | searches the web | 2 |
 | `web_fetch` | reads one page as text | 2 |
 | `browser` | opens a page, clicks, types and takes screenshots | 4 |
-| `computer` | works in an app on your PC with a script: looks at its window, clicks, types | 4 |
+| `computer` | works in an app on your PC with a script: looks at its window, clicks, types. Off until you switch it on | 4 |
 | `generate_image` | makes or changes an image | later |
 | **You** | | |
 | `ask_user` | asks you a question, with answers to choose from | 2 |
@@ -58,7 +58,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 The tools of your own MCP servers come on top. They pass the same door, but are not described here.
 
 Over thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
-step 4, are always offered, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
+step 4, are always offered, `computer` while it is switched on, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
 very many, and called through `call_tool`. If nothing is left out, neither of the two is offered. That is so for a helper, which has no
 `schedule`.
 
@@ -69,8 +69,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
 - **A refusal is an answer.** The model gets a sentence that says what was wrong and mostly what to do instead, and the turn
   goes on. An argument that the tool does not know is refused too. Of a long path or name it repeats only both ends.
 - **Every call that reaches a tool is logged**, refused ones too: when, which agent, which tool, the arguments and the first 2
-  KB of the answer. One that is stopped before it has begun, such as a call that still waits for your approval, is not in
-  there, for it did nothing.
+  KB of the answer. For `computer` the log keeps the decisions and actions and leaves out the answer, which can contain
+  window titles and text from the screen. A call stopped before it begins, such as one still waiting for approval, leaves no record.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it. A step of a command that an
   agent has called is logged as one of that agent, with the command in `through_command`, as in `/image`.
   An edit is logged with the file's hash (SHA-256) before and after.
@@ -107,7 +107,7 @@ What a tool takes, does and refuses is on the page of its kind:
 - [Listing and searching files](tools/finding.md): `list_files`, `search`
 - [Commands and background tasks](tools/commands.md): `run_command`, `task_output`, `send_to_task`, `list_tasks`, `stop_task`
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
-- [Using the apps on your computer](tools/computer.md): `computer`, not built yet
+- [Using the apps on your computer](tools/computer.md): `computer`
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
 - [Helpers](tools/helpers.md): `delegate`, `helpers`, and `send_message` between an agent and its helpers
 - [Other chats](tools/chats.md): `list_chats`, `send_message`, `start_chat`, `hold_file`

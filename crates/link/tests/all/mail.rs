@@ -121,6 +121,7 @@ fn mail_that_needs_the_person_arrives_with_its_answers() {
     with: 3,
     title: "Winter timetable parser".into(),
     messages: 10,
+    is_asked_here: true,
   };
   let suggested = SuggestedChat {
     name: "Read HEIC dates".into(),

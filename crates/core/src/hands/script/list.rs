@@ -85,6 +85,7 @@ pub fn run(session: &mut Session, actions: &[Value]) -> Option<Failure> {
 fn failure(at: u32, why: &Trouble) -> Failure {
   Failure {
     at: Some(at),
+    refusal: why.refusal(),
     why: why.to_string(),
   }
 }

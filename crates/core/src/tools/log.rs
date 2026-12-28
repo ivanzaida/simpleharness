@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -56,6 +56,8 @@ pub struct Record {
   /// `None` if the tool itself refused it, if it had become another call meanwhile, and in records without this field.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub decided: Option<Decided>,
+  #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+  pub parts_us: BTreeMap<String, u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +100,11 @@ impl Record {
         }
       }
     }
-    let mut text = answer.text.as_str();
+    let mut text = if about.call.tool == super::computer::NAME {
+      ""
+    } else {
+      answer.text.as_str()
+    };
     let note = left_out(&about.keys);
     if let Some(note) = &note {
       leave_out_texts(&mut arguments);
@@ -136,6 +142,7 @@ impl Record {
       begun: false,
       needed: None,
       decided: about.decided,
+      parts_us: about.actions.parts_us(),
     }
   }
 
@@ -161,6 +168,10 @@ impl Record {
     self.needed = self.needed.map(|needed| hidden.text(needed));
     for change in &mut self.changes {
       change.path = hidden.text(std::mem::take(&mut change.path));
+    }
+    for did in &mut self.actions {
+      did.app = hidden.text(std::mem::take(&mut did.app));
+      did.what = hidden.text(std::mem::take(&mut did.what));
     }
     self
   }

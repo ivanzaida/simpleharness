@@ -2,6 +2,7 @@
   "a_text": "a text",
   "among_them": "Among them {{file}}",
   "and_close_input": "and then close its input",
+  "app_note": "It can then do anything in this program, and start others from it.",
   "as_text": "as text",
   "because": {
     "git_folder": "git can run what is in {{folder}}",
@@ -17,6 +18,12 @@
   "delete_files": "Delete {{files}}",
   "edit": "Edit {{file}}",
   "edit_files": "Edit {{files}}",
+  "far": {
+    "browser": "It can read, write and buy on sites where you are signed in. It can also start other programs.",
+    "editor": "It can change any of your files, run commands and start other programs.",
+    "explorer": "It can open, move and delete any of your files, and start other programs.",
+    "settings": "It can change how this PC works and what protects it. It can also start other programs."
+  },
   "files": {
     "one": "{{count}} file",
     "other": "{{count}} files"
@@ -25,7 +32,10 @@
   "later_end": "{{end}}.",
   "list": "List {{file}}",
   "list_resources": "List {{resources}}",
+  "maker_unknown": "maker unknown",
   "may_do_more": "That chat works in {{mode}} and may do more than this one, so each message asks you.",
+  "mouse_and_keyboard": "your mouse and keyboard",
+  "mouse_note": "In every program that you allow in this chat. It waits when you use them. Esc stops it.",
   "offer": {
     "all_between": "Allow all between these two chats",
     "command": "Allow this command in this chat",

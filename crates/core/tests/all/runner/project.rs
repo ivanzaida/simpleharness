@@ -16,8 +16,8 @@ use simpleharness_link::messages::{Ask, Refusal, Reply};
 use simpleharness_link::project::{Contents, Page, Surroundings};
 use simpleharness_link::question::{Picked, PlanReply};
 use simpleharness_link::server::ServerState;
-use simpleharness_link::settings::{Change, ServerForm};
-use simpleharness_link::tools::{BUILT_IN, BuiltIn};
+use simpleharness_link::settings::{Change, General, ServerForm};
+use simpleharness_link::tools::{BUILT_IN, BuiltIn, on};
 use simpleharness_link::turn::{Ended, Step};
 
 use super::near::{Near, near};
@@ -812,14 +812,15 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
         ["web_fetch", "browser", "start_chat", "send_message"],
         "{mode:?}"
       );
-      let asks = |tool: &&BuiltIn| match tool.asks_up_to {
+      let asks = |tool: &BuiltIn| match tool.asks_up_to {
         // It asks in the middle of its script, for which there is no browser here.
         _ if tool.name == "browser" => false,
         None => false,
         Some(Mode::Read) => mode == Mode::Read,
         Some(_) => mode != Mode::Autopilot,
       };
-      let mut expected: Vec<_> = BUILT_IN.iter().filter(asks).map(|tool| tool.name).collect();
+      let switched_off = General::default();
+      let mut expected: Vec<_> = on(&switched_off).filter(asks).map(|tool| tool.name).collect();
       expected.sort_unstable();
       asked.sort_unstable();
       assert_eq!(asked, expected, "{mode:?}");
@@ -832,9 +833,9 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
     let on_demand = text(find, "description");
     let on_demand = on_demand.split('`').skip(1).step_by(2);
     names.extend(on_demand.filter(|name| !name.contains("__")).map(str::to_owned));
-    let listed = BUILT_IN.map(|tool| tool.name.to_owned());
-    assert_eq!(names, BTreeSet::from(listed));
-    assert_eq!(names.len(), BUILT_IN.len());
+    let listed: Vec<_> = on(&General::default()).map(|tool| tool.name.to_owned()).collect();
+    assert_eq!(names.len(), listed.len());
+    assert_eq!(names, listed.into_iter().collect());
   });
 }
 
