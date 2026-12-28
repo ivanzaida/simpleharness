@@ -26544,154 +26544,172 @@
                   "gap": "$space-sm",
                   "children": [
                     {
-                      "id": "T7xsW",
-                      "type": "ref",
-                      "ref": "egk6Z",
-                      "name": "Plan Step",
-                      "variant": {
-                        "state": "open"
-                      },
-                      "descendants": {
-                        "nCu0J": {
-                          "content": "Plan"
-                        },
-                        "F5HjS": {
-                          "enabled": false
-                        },
-                        "rKpNA": {
-                          "content": "11 of 24 done"
-                        }
-                      }
-                    },
-                    {
                       "type": "frame",
-                      "id": "OkuQV",
-                      "name": "Plan Steps",
+                      "id": "ih0KR",
+                      "name": "Plan Card",
                       "width": "fill_container",
+                      "stroke": "$line",
+                      "strokeWidth": 1,
+                      "strokeAlignment": "inner",
+                      "cornerRadius": "$radius-xl",
                       "layout": "vertical",
+                      "gap": "$space-xs",
+                      "padding": [
+                        "$space-md",
+                        "$space-lg"
+                      ],
                       "children": [
                         {
-                          "id": "paM66",
+                          "id": "T7xsW",
                           "type": "ref",
-                          "ref": "mXujx",
-                          "name": "Earlier Plan Steps",
-                          "width": "fill_container",
+                          "ref": "egk6Z",
+                          "name": "Plan Step",
                           "variant": {
-                            "state": "more"
+                            "state": "open"
                           },
-                          "padding": 0,
                           "descendants": {
-                            "xukam": {
-                              "width": 14,
-                              "height": 14,
-                              "icon": "chevron-up"
+                            "nCu0J": {
+                              "content": "Plan"
                             },
-                            "oQ29c": {
-                              "content": "Show earlier"
+                            "F5HjS": {
+                              "enabled": false
                             },
-                            "N7qzm": {
-                              "content": "· 10"
+                            "rKpNA": {
+                              "content": "11 of 24 done"
                             }
                           }
                         },
                         {
-                          "id": "k6tfYw",
-                          "type": "ref",
-                          "ref": "StHB7",
-                          "name": "Plan Step done",
+                          "type": "frame",
+                          "id": "OkuQV",
+                          "name": "Plan Steps",
                           "width": "fill_container",
-                          "variant": {
-                            "status": "done"
-                          },
-                          "descendants": {
-                            "Lv4W5": {
-                              "content": "Read the tables of one PDF page"
-                            }
-                          }
-                        },
-                        {
-                          "id": "bzfu6",
-                          "type": "ref",
-                          "ref": "StHB7",
-                          "name": "Plan Step now",
-                          "width": "fill_container",
-                          "variant": {
-                            "status": "now"
-                          },
-                          "descendants": {
-                            "IcWM1": {
-                              "content": "Join a table that goes on over two pages"
-                            }
-                          }
-                        },
-                        {
-                          "id": "P1Q5Qo",
-                          "type": "ref",
-                          "ref": "StHB7",
-                          "name": "Plan Step next",
-                          "width": "fill_container",
-                          "variant": {
-                            "status": "next"
-                          },
-                          "descendants": {
-                            "oeVQE": {
-                              "content": "Tell weekdays, Sundays and holidays apart"
-                            }
-                          }
-                        },
-                        {
-                          "id": "Iz7eD",
-                          "type": "ref",
-                          "ref": "StHB7",
-                          "name": "Plan Step next",
-                          "width": "fill_container",
-                          "variant": {
-                            "status": "next"
-                          },
-                          "descendants": {
-                            "oeVQE": {
-                              "content": "Skip the rows that only say that a ferry is cancelled"
-                            }
-                          }
-                        },
-                        {
-                          "id": "Q2hl2i",
-                          "type": "ref",
-                          "ref": "StHB7",
-                          "name": "Plan Step next",
-                          "width": "fill_container",
-                          "variant": {
-                            "status": "next"
-                          },
-                          "descendants": {
-                            "oeVQE": {
-                              "content": "Take the footnotes in, such as “not on 24 December”"
-                            }
-                          }
-                        },
-                        {
-                          "id": "PZCh8",
-                          "type": "ref",
-                          "ref": "mXujx",
-                          "name": "More Plan Steps",
-                          "width": "fill_container",
-                          "variant": {
-                            "state": "more"
-                          },
-                          "padding": 0,
-                          "descendants": {
-                            "xukam": {
-                              "width": 14,
-                              "height": 14,
-                              "icon": "chevron-down"
+                          "layout": "vertical",
+                          "children": [
+                            {
+                              "id": "paM66",
+                              "type": "ref",
+                              "ref": "mXujx",
+                              "name": "Earlier Plan Steps",
+                              "width": "fill_container",
+                              "variant": {
+                                "state": "more"
+                              },
+                              "padding": 0,
+                              "descendants": {
+                                "xukam": {
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "chevron-up"
+                                },
+                                "oQ29c": {
+                                  "content": "Show earlier"
+                                },
+                                "N7qzm": {
+                                  "content": "· 10"
+                                }
+                              }
                             },
-                            "oQ29c": {
-                              "content": "Show more"
+                            {
+                              "id": "k6tfYw",
+                              "type": "ref",
+                              "ref": "StHB7",
+                              "name": "Plan Step done",
+                              "width": "fill_container",
+                              "variant": {
+                                "status": "done"
+                              },
+                              "descendants": {
+                                "Lv4W5": {
+                                  "content": "Read the tables of one PDF page"
+                                }
+                              }
                             },
-                            "N7qzm": {
-                              "content": "· 9"
+                            {
+                              "id": "bzfu6",
+                              "type": "ref",
+                              "ref": "StHB7",
+                              "name": "Plan Step now",
+                              "width": "fill_container",
+                              "variant": {
+                                "status": "now"
+                              },
+                              "descendants": {
+                                "IcWM1": {
+                                  "content": "Join a table that goes on over two pages"
+                                }
+                              }
+                            },
+                            {
+                              "id": "P1Q5Qo",
+                              "type": "ref",
+                              "ref": "StHB7",
+                              "name": "Plan Step next",
+                              "width": "fill_container",
+                              "variant": {
+                                "status": "next"
+                              },
+                              "descendants": {
+                                "oeVQE": {
+                                  "content": "Tell weekdays, Sundays and holidays apart"
+                                }
+                              }
+                            },
+                            {
+                              "id": "Iz7eD",
+                              "type": "ref",
+                              "ref": "StHB7",
+                              "name": "Plan Step next",
+                              "width": "fill_container",
+                              "variant": {
+                                "status": "next"
+                              },
+                              "descendants": {
+                                "oeVQE": {
+                                  "content": "Skip the rows that only say that a ferry is cancelled"
+                                }
+                              }
+                            },
+                            {
+                              "id": "Q2hl2i",
+                              "type": "ref",
+                              "ref": "StHB7",
+                              "name": "Plan Step next",
+                              "width": "fill_container",
+                              "variant": {
+                                "status": "next"
+                              },
+                              "descendants": {
+                                "oeVQE": {
+                                  "content": "Take the footnotes in, such as “not on 24 December”"
+                                }
+                              }
+                            },
+                            {
+                              "id": "PZCh8",
+                              "type": "ref",
+                              "ref": "mXujx",
+                              "name": "More Plan Steps",
+                              "width": "fill_container",
+                              "variant": {
+                                "state": "more"
+                              },
+                              "padding": 0,
+                              "descendants": {
+                                "xukam": {
+                                  "width": 14,
+                                  "height": 14,
+                                  "icon": "chevron-down"
+                                },
+                                "oQ29c": {
+                                  "content": "Show more"
+                                },
+                                "N7qzm": {
+                                  "content": "· 9"
+                                }
+                              }
                             }
-                          }
+                          ]
                         }
                       ]
                     }
@@ -38880,106 +38898,124 @@
                                           }
                                         },
                                         {
-                                          "id": "vUlHO",
-                                          "type": "ref",
-                                          "ref": "egk6Z",
-                                          "name": "Plan Step",
-                                          "variant": {
-                                            "state": "open"
-                                          },
-                                          "descendants": {
-                                            "nCu0J": {
-                                              "content": "Plan"
-                                            },
-                                            "F5HjS": {
-                                              "enabled": false
-                                            },
-                                            "rKpNA": {
-                                              "content": "1 of 5 done"
-                                            }
-                                          }
-                                        },
-                                        {
                                           "type": "frame",
-                                          "id": "ivwpa",
-                                          "name": "Plan Steps",
+                                          "id": "MVJV2",
+                                          "name": "Plan Card",
                                           "width": "fill_container",
+                                          "stroke": "$line",
+                                          "strokeWidth": 1,
+                                          "strokeAlignment": "inner",
+                                          "cornerRadius": "$radius-xl",
                                           "layout": "vertical",
+                                          "gap": "$space-xs",
+                                          "padding": [
+                                            "$space-md",
+                                            "$space-lg"
+                                          ],
                                           "children": [
                                             {
-                                              "id": "ZhMzh",
+                                              "id": "vUlHO",
                                               "type": "ref",
-                                              "ref": "StHB7",
-                                              "name": "Plan Step done",
-                                              "width": "fill_container",
+                                              "ref": "egk6Z",
+                                              "name": "Plan Step",
                                               "variant": {
-                                                "status": "done"
+                                                "state": "open"
                                               },
                                               "descendants": {
-                                                "Lv4W5": {
-                                                  "content": "Skip blank lines"
+                                                "nCu0J": {
+                                                  "content": "Plan"
+                                                },
+                                                "F5HjS": {
+                                                  "enabled": false
+                                                },
+                                                "rKpNA": {
+                                                  "content": "1 of 5 done"
                                                 }
                                               }
                                             },
                                             {
-                                              "id": "F9JWLL",
-                                              "type": "ref",
-                                              "ref": "StHB7",
-                                              "name": "Plan Step now",
+                                              "type": "frame",
+                                              "id": "ivwpa",
+                                              "name": "Plan Steps",
                                               "width": "fill_container",
-                                              "variant": {
-                                                "status": "now"
-                                              },
-                                              "descendants": {
-                                                "IcWM1": {
-                                                  "content": "Write each one to import.log with its file and line"
+                                              "layout": "vertical",
+                                              "children": [
+                                                {
+                                                  "id": "ZhMzh",
+                                                  "type": "ref",
+                                                  "ref": "StHB7",
+                                                  "name": "Plan Step done",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "status": "done"
+                                                  },
+                                                  "descendants": {
+                                                    "Lv4W5": {
+                                                      "content": "Skip blank lines"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "F9JWLL",
+                                                  "type": "ref",
+                                                  "ref": "StHB7",
+                                                  "name": "Plan Step now",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "status": "now"
+                                                  },
+                                                  "descendants": {
+                                                    "IcWM1": {
+                                                      "content": "Write each one to import.log with its file and line"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "hgKI4",
+                                                  "type": "ref",
+                                                  "ref": "StHB7",
+                                                  "name": "Plan Step next",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "status": "next"
+                                                  },
+                                                  "descendants": {
+                                                    "oeVQE": {
+                                                      "content": "Add tests for your three cases"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "J4W7R",
+                                                  "type": "ref",
+                                                  "ref": "StHB7",
+                                                  "name": "Plan Step next",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "status": "next"
+                                                  },
+                                                  "descendants": {
+                                                    "oeVQE": {
+                                                      "content": "Run the tests for CSV files"
+                                                    }
+                                                  }
+                                                },
+                                                {
+                                                  "id": "wdin4",
+                                                  "type": "ref",
+                                                  "ref": "StHB7",
+                                                  "name": "Plan Step next",
+                                                  "width": "fill_container",
+                                                  "variant": {
+                                                    "status": "next"
+                                                  },
+                                                  "descendants": {
+                                                    "oeVQE": {
+                                                      "content": "Say in the README where the log is"
+                                                    }
+                                                  }
                                                 }
-                                              }
-                                            },
-                                            {
-                                              "id": "hgKI4",
-                                              "type": "ref",
-                                              "ref": "StHB7",
-                                              "name": "Plan Step next",
-                                              "width": "fill_container",
-                                              "variant": {
-                                                "status": "next"
-                                              },
-                                              "descendants": {
-                                                "oeVQE": {
-                                                  "content": "Add tests for your three cases"
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "J4W7R",
-                                              "type": "ref",
-                                              "ref": "StHB7",
-                                              "name": "Plan Step next",
-                                              "width": "fill_container",
-                                              "variant": {
-                                                "status": "next"
-                                              },
-                                              "descendants": {
-                                                "oeVQE": {
-                                                  "content": "Run the tests for CSV files"
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "id": "wdin4",
-                                              "type": "ref",
-                                              "ref": "StHB7",
-                                              "name": "Plan Step next",
-                                              "width": "fill_container",
-                                              "variant": {
-                                                "status": "next"
-                                              },
-                                              "descendants": {
-                                                "oeVQE": {
-                                                  "content": "Say in the README where the log is"
-                                                }
-                                              }
+                                              ]
                                             }
                                           ]
                                         }
