@@ -82944,6 +82944,1251 @@
               ]
             }
           ]
+        },
+        {
+          "type": "frame",
+          "id": "xllrf",
+          "x": 4848,
+          "y": 20080,
+          "name": "Autocompacting",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "X8Nna",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "wHCUi",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "hZjPk",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "bNuhS",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Eitiu",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "C4oeKG",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "gj3e5",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "lfczh",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "pcCc1",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "Let the importers of the other operators use the new reader as well, one after the other."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "JHTsy",
+                                      "name": "DeepSeek Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "VOtle",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "DeepSeek Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "deepseek"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "DeepSeek"
+                                            },
+                                            "uTsgT": {
+                                              "content": "deepseek-flash"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "unmvr",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "31 files, 4 searches",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "Srv0V",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Fourteen operators have a reader of their own. I’ll go through them by name and run the tests after each one."
+                                        },
+                                        {
+                                          "id": "e9WZ1s",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited baltic_lines.rs Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "baltic_lines.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+14"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−27"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "q0CFE",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test operators"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": true,
+                                              "content": "42 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "EsCGP",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited harbour_link.rs Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "harbour_link.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+11"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−32"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "hEVPo",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test operators"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": true,
+                                              "content": "42 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "J3kWv",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited island_ferries.rs Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "island_ferries.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+16"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−30"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "JEDQW",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test operators"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": true,
+                                              "content": "42 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "J5FdD",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited lake_transit.rs Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "lake_transit.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+12"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−28"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "UYquC",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test operators"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": true,
+                                              "content": "42 passed, 8 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "q1US9i",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited mainland_express.rs Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "mainland_express.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+19"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−41"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "mIMXO",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test operators"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": true,
+                                              "content": "44 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "XG9Z2",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Edited midnight_line.rs Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Edited"
+                                            },
+                                            "nhFzp": {
+                                              "fill": "$link",
+                                              "content": "midnight_line.rs",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "nYAxr": {
+                                              "enabled": true,
+                                              "content": "+13"
+                                            },
+                                            "pzxiI": {
+                                              "enabled": true,
+                                              "content": "−25"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "n84dp5",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test operators"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": true,
+                                              "content": "44 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "LVmHe",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Six of fourteen are done, and their tests pass."
+                                        },
+                                        {
+                                          "id": "HNyrD",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Autocompacting Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Autocompacting"
+                                            },
+                                            "PX022": {
+                                              "enabled": false
+                                            },
+                                            "r2zwMN": {
+                                              "content": "12 s",
+                                              "enabled": true
+                                            },
+                                            "Ql46I": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "qkqD0",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "ggALZ",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "DeepSeek is working"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "deepseek"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "DeepSeek"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "deepseek-flash"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "UjBsR",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "HPqxL": {
+                                      "content": "Main"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "I1Yiq",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "JeciG",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "sWx8E/tyjoV": {
+                                  "content": "+187"
+                                },
+                                "sWx8E/CGC4W": {
+                                  "content": "−344"
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "90%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 20
+                                },
+                                "drVIg/a7wpQg": {
+                                  "content": "$8.42 left"
+                                },
+                                "drVIg/mkLVU": {
+                                  "enabled": false
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "exV8v",
+          "x": 6464,
+          "y": 20080,
+          "name": "Chat Memory",
+          "width": 1536,
+          "height": 900,
+          "fill": "$frame",
+          "cornerRadius": "$radius-xl",
+          "layout": "none",
+          "clip": true,
+          "children": [
+            {
+              "type": "frame",
+              "id": "b4hy3n",
+              "x": 0,
+              "y": 0,
+              "name": "Window Content",
+              "width": 1536,
+              "height": 900,
+              "layout": "vertical",
+              "children": [
+                {
+                  "id": "g13g8U",
+                  "type": "ref",
+                  "ref": "z1OUR1",
+                  "name": "Title Bar",
+                  "width": "fill_container"
+                },
+                {
+                  "type": "frame",
+                  "id": "y9dPdS",
+                  "name": "Body",
+                  "width": "fill_container",
+                  "height": "fill_container",
+                  "gap": "$space-sm",
+                  "padding": [
+                    0,
+                    "$space-sm",
+                    "$space-sm",
+                    0
+                  ],
+                  "children": [
+                    {
+                      "id": "qUNwT",
+                      "type": "ref",
+                      "ref": "yvHSe",
+                      "name": "Sidebar",
+                      "height": "fill_container",
+                      "descendants": {
+                        "cP69y": {
+                          "variant": {
+                            "status": "working"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "frame",
+                      "id": "tyH6X",
+                      "name": "Main Panel",
+                      "width": "fill_container",
+                      "height": "fill_container",
+                      "fill": "$panel",
+                      "cornerRadius": "$radius-xl",
+                      "clip": true,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "bk4Bs",
+                          "name": "Chat Column",
+                          "width": "fill_container",
+                          "height": "fill_container",
+                          "layout": "vertical",
+                          "padding": [
+                            0,
+                            0,
+                            "$space-sm",
+                            0
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "W5Egzi",
+                              "name": "Chat Area",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "layout": "vertical",
+                              "padding": [
+                                "$space-xl",
+                                0,
+                                0,
+                                0
+                              ],
+                              "alignItems": "center",
+                              "clip": true,
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "d4Rzn",
+                                  "name": "Chat",
+                                  "width": 720,
+                                  "layout": "vertical",
+                                  "gap": 40,
+                                  "children": [
+                                    {
+                                      "id": "GgVQL",
+                                      "type": "ref",
+                                      "ref": "JsivQ",
+                                      "name": "Your Message",
+                                      "width": "fill_container",
+                                      "variant": {
+                                        "length": "long"
+                                      },
+                                      "descendants": {
+                                        "k4FKWd": {
+                                          "content": "Let the importers of the other operators use the new reader as well, one after the other."
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "type": "frame",
+                                      "id": "CgWkg",
+                                      "name": "DeepSeek Reply",
+                                      "width": "fill_container",
+                                      "layout": "vertical",
+                                      "gap": "$space-sm",
+                                      "children": [
+                                        {
+                                          "id": "iBJ7q",
+                                          "type": "ref",
+                                          "ref": "vpPBn",
+                                          "name": "DeepSeek Byline",
+                                          "descendants": {
+                                            "x7UYnq": {
+                                              "variant": {
+                                                "agent": "deepseek"
+                                              }
+                                            },
+                                            "fzJ0n": {
+                                              "content": "DeepSeek"
+                                            },
+                                            "uTsgT": {
+                                              "content": "deepseek-flash"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "eMRNG",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Explored Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Explored"
+                                            },
+                                            "nhFzp": {
+                                              "content": "31 files, 4 searches",
+                                              "fontSize": "$size-label",
+                                              "fontFamily": "$font-ui",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "TG6Z6",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Fourteen operators have a reader of their own. I’ll go through them by name and run the tests after each one."
+                                        },
+                                        {
+                                          "id": "YStaD",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Ran Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Ran"
+                                            },
+                                            "nhFzp": {
+                                              "content": "cargo test --test operators"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": true,
+                                              "content": "44 passed, 9 s"
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "quYHM",
+                                          "type": "ref",
+                                          "ref": "Tphgc",
+                                          "name": "Reply Text",
+                                          "width": "fill_container",
+                                          "content": "Six of fourteen are done, and their tests pass."
+                                        },
+                                        {
+                                          "id": "h607qe",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Autocompacted Step",
+                                          "variant": {
+                                            "state": "open"
+                                          },
+                                          "descendants": {
+                                            "nCu0J": {
+                                              "content": "Autocompacted"
+                                            },
+                                            "F5HjS": {
+                                              "enabled": false
+                                            },
+                                            "rKpNA": {
+                                              "content": "14 s",
+                                              "enabled": true
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "type": "frame",
+                                          "id": "x4wFVD",
+                                          "name": "Memory",
+                                          "width": "fill_container",
+                                          "stroke": "$line",
+                                          "strokeWidth": 1,
+                                          "strokeAlignment": "inner",
+                                          "cornerRadius": "$radius-xl",
+                                          "layout": "vertical",
+                                          "gap": "$space-md",
+                                          "padding": [
+                                            "$space-md",
+                                            "$space-lg"
+                                          ],
+                                          "children": [
+                                            {
+                                              "type": "frame",
+                                              "id": "c8R2N",
+                                              "name": "Your words, as you wrote them",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "gap": "$space-2xs",
+                                              "children": [
+                                                {
+                                                  "type": "text",
+                                                  "id": "k5HgP",
+                                                  "name": "Memory Part",
+                                                  "fill": "$soft",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Your words, as you wrote them"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "Zxp6X",
+                                                  "name": "Memory Text",
+                                                  "width": "fill_container",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Let the importers of the other operators use the new reader as well, one after the other.",
+                                                  "textGrowth": "fixed-width"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "a14RjN",
+                                                  "name": "Memory Text",
+                                                  "width": "fill_container",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "… and 11 earlier",
+                                                  "textGrowth": "fixed-width"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "JygyA",
+                                              "name": "Changed files",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "gap": "$space-2xs",
+                                              "children": [
+                                                {
+                                                  "type": "text",
+                                                  "id": "hJAcm",
+                                                  "name": "Memory Part",
+                                                  "fill": "$soft",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Changed files"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "xvk1f",
+                                                  "name": "Memory Text",
+                                                  "width": "fill_container",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "baltic_lines.rs, harbour_link.rs, island_ferries.rs and 3 more",
+                                                  "textGrowth": "fixed-width"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "egap8",
+                                              "name": "Decided",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "gap": "$space-2xs",
+                                              "children": [
+                                                {
+                                                  "type": "text",
+                                                  "id": "ykywm",
+                                                  "name": "Memory Part",
+                                                  "fill": "$soft",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Decided"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "Z2JA81",
+                                                  "name": "Memory Text",
+                                                  "width": "fill_container",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "One reader for all operators. Each keeps its own list of columns.",
+                                                  "textGrowth": "fixed-width"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "kjGOI",
+                                              "name": "Did not work",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "gap": "$space-2xs",
+                                              "children": [
+                                                {
+                                                  "type": "text",
+                                                  "id": "BxNyq",
+                                                  "name": "Memory Part",
+                                                  "fill": "$soft",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Did not work"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "gWHXt",
+                                                  "name": "Memory Text",
+                                                  "width": "fill_container",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Reading the columns by their place: midnight_line has one more.",
+                                                  "textGrowth": "fixed-width"
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "HNFYA",
+                                              "name": "Where it stands",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "gap": "$space-2xs",
+                                              "children": [
+                                                {
+                                                  "type": "text",
+                                                  "id": "l6MNFw",
+                                                  "name": "Memory Part",
+                                                  "fill": "$soft",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "Where it stands"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "Qv7YX",
+                                                  "name": "Memory Text",
+                                                  "width": "fill_container",
+                                                  "fill": "$text",
+                                                  "fontFamily": "$font-ui",
+                                                  "fontSize": "$size-label",
+                                                  "fontWeight": "$weight-regular",
+                                                  "lineHeight": "$leading",
+                                                  "content": "6 of 14 are done and their tests pass. Next is north_harbours.rs.",
+                                                  "textGrowth": "fixed-width"
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "id": "WB4Am",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Searched this chat Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Searched this chat"
+                                            },
+                                            "nhFzp": {
+                                              "content": "“column list”",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "content": "3 places",
+                                              "enabled": true
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "oceRz",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Read this chat Step",
+                                          "variant": {
+                                            "state": "done"
+                                          },
+                                          "descendants": {
+                                            "mgxcD": {
+                                              "content": "Read this chat"
+                                            },
+                                            "nhFzp": {
+                                              "content": "messages 14 to 16",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "hwRjb": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        },
+                                        {
+                                          "id": "zlYlD",
+                                          "type": "ref",
+                                          "ref": "egk6Z",
+                                          "name": "Editing Step",
+                                          "variant": {
+                                            "state": "running"
+                                          },
+                                          "descendants": {
+                                            "Ygmdx": {
+                                              "content": "Editing"
+                                            },
+                                            "PX022": {
+                                              "content": "north_harbours.rs",
+                                              "fontFamily": "$font-ui",
+                                              "fontSize": "$size-label",
+                                              "fontWeight": "$weight-regular"
+                                            },
+                                            "r2zwMN": {
+                                              "enabled": false
+                                            }
+                                          }
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "EJON2",
+                              "name": "Input Area",
+                              "width": 760,
+                              "layout": "vertical",
+                              "gap": "$space-sm",
+                              "children": [
+                                {
+                                  "id": "kShg9",
+                                  "type": "ref",
+                                  "ref": "NB1A9",
+                                  "name": "Message Box",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "gQPt0": {
+                                      "content": "DeepSeek is working"
+                                    },
+                                    "dThdk": {
+                                      "variant": {
+                                        "agent": "deepseek"
+                                      }
+                                    },
+                                    "HBAyy": {
+                                      "content": "DeepSeek"
+                                    },
+                                    "S6LuQ": {
+                                      "content": "deepseek-flash"
+                                    },
+                                    "wfEqy": {
+                                      "enabled": false
+                                    },
+                                    "VhQN1": {
+                                      "enabled": true
+                                    }
+                                  }
+                                },
+                                {
+                                  "id": "ILuf4",
+                                  "type": "ref",
+                                  "ref": "N6bGX",
+                                  "name": "Settings Row",
+                                  "width": "fill_container",
+                                  "descendants": {
+                                    "HPqxL": {
+                                      "content": "Main"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "NedTO",
+                          "name": "Details Area",
+                          "width": 300,
+                          "height": "fill_container",
+                          "children": [
+                            {
+                              "id": "sftEb",
+                              "type": "ref",
+                              "ref": "h8y5b",
+                              "name": "Details",
+                              "width": "fill_container",
+                              "height": "fill_container",
+                              "descendants": {
+                                "sWx8E/tyjoV": {
+                                  "content": "+187"
+                                },
+                                "sWx8E/CGC4W": {
+                                  "content": "−344"
+                                },
+                                "ERxki/a7wpQg": {
+                                  "content": "11%"
+                                },
+                                "ERxki/EmEuu": {
+                                  "width": 3
+                                },
+                                "drVIg/a7wpQg": {
+                                  "content": "$8.42 left"
+                                },
+                                "drVIg/mkLVU": {
+                                  "enabled": false
+                                },
+                                "jnrAW": {
+                                  "enabled": false
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
         }
       ]
     },
