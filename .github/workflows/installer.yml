@@ -1,8 +1,6 @@
 name: Installer
 
 on:
-  push:
-    branches: [agent/implementer-claude/sh-59]
   pull_request:
     branches: [master]
     paths:
