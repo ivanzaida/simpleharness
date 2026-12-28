@@ -226,6 +226,9 @@ impl Overview {
     self.say(News::Limits(now)).await?;
     let now = self.usage.borrow_and_update().clone();
     self.say(News::Usage(now)).await?;
+    let mut held = self.parts.chats.between().held();
+    let now = held.borrow_and_update().clone();
+    self.say(News::Held(now)).await?;
     self.told = self.commands.borrow_and_update().running();
     let chats = chats.into_iter().map(|chat| self.shown(chat)).collect();
     self.say(News::Chats(chats)).await?;
@@ -246,6 +249,10 @@ impl Overview {
         Ok(()) = self.usage.changed() => {
           let now = self.usage.borrow_and_update().clone();
           self.say(News::Usage(now)).await?;
+        }
+        Ok(()) = held.changed() => {
+          let now = held.borrow_and_update().clone();
+          self.say(News::Held(now)).await?;
         }
         Ok(()) = self.commands.changed() => self.tell_of_commands().await?,
         changed = list.next() => match changed {

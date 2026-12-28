@@ -30,6 +30,16 @@ macro_rules! texts {
 }
 
 texts! {
+  ANSWER: "steps.answer.wants", "steps.answer.does", "steps.answer.did", "steps.answer.helper";
+  ASK_AGENT: "steps.ask_agent.wants", "steps.ask_agent.does", "steps.ask_agent.did", "steps.ask_agent.helper";
+  HOLD: "steps.hold.wants", "steps.hold.does", "steps.hold.did", "steps.hold.helper";
+  LIST_CHATS: "steps.list_chats.wants", "steps.list_chats.does", "steps.list_chats.did", "steps.list_chats.helper";
+  RELEASE: "steps.release.wants", "steps.release.does", "steps.release.did", "steps.release.helper";
+  START_CHAT: "steps.start_chat.wants", "steps.start_chat.does", "steps.start_chat.did", "steps.start_chat.helper";
+  SUGGEST_CHAT:
+    "steps.suggest_chat.wants", "steps.suggest_chat.does", "steps.suggest_chat.did", "steps.suggest_chat.helper";
+  WAIT: "steps.wait.wants", "steps.wait.does", "steps.wait.did", "steps.wait.helper";
+  WRITE_TO: "steps.write_to.wants", "steps.write_to.does", "steps.write_to.did", "steps.write_to.helper";
   ASK: "steps.ask.wants", "steps.ask.does", "steps.ask.did", "steps.ask.helper";
   ASK_SEVERAL: "steps.ask_several.wants", "steps.ask_several.does", "steps.ask_several.did", "steps.ask_several.helper";
   CLOSE_INPUT: "steps.close_input.wants", "steps.close_input.does", "steps.close_input.did", "steps.close_input.helper";
@@ -116,6 +126,7 @@ impl Says {
       },
       key_of_helper: texts.helper,
       places,
+      has_chat: false,
     }
   }
 }
@@ -123,6 +134,10 @@ impl Says {
 impl Did {
   pub(super) fn used(call: &Call) -> Self {
     used(call).in_form(Form::Did)
+  }
+
+  pub(super) fn waits_for(who: Word) -> Self {
+    WAIT.with([("who", who)]).in_form(Form::Does)
   }
 
   pub fn asked(questions: usize) -> Self {
@@ -135,6 +150,7 @@ impl Did {
       // A helper shows no plan.
       key_of_helper: "transcript.planned",
       places: vec![("title", Word::Plain(one_line(title)))],
+      has_chat: false,
     }
   }
 }
@@ -225,6 +241,16 @@ fn says(call: &Call, is_done: bool) -> Says {
     )]),
     "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
     "delegate" => handed(call),
+    "send_message" => writes(call),
+    "list_chats" => LIST_CHATS.with([]),
+    "start_chat" => match call.started() {
+      Some(chat) => START_CHAT.with([("chat", chat)]),
+      None => SUGGEST_CHAT.with([(
+        "chat",
+        given("name").map_or(Word::Text { key: "steps.what.chat" }, one_word),
+      )]),
+    },
+    "hold_file" => holds(call),
     "find_tools" => SEARCH_TOOLS.with([("query", code_or_nothing(given("query")))]),
     "web_search" => {
       let query = ("query", code_or_nothing(given("query")));
@@ -347,6 +373,29 @@ fn handed(call: &Call) -> Says {
     ("work", or(work, "steps.what.task")),
     ("agent", or(agent, "steps.what.helper")),
   ])
+}
+
+fn writes(call: &Call) -> Says {
+  if let Some(agent) = &call.mail.asks {
+    return ASK_AGENT.with([("who", one_word(agent))]);
+  }
+  let texts = if call.mail.answers() { ANSWER } else { WRITE_TO };
+  texts.with([("who", call.reader())])
+}
+
+fn holds(call: &Call) -> Says {
+  let files = call.arguments.get("files").and_then(Value::as_array);
+  let files: Vec<_> = files.into_iter().flatten().filter_map(Value::as_str).collect();
+  let files = match &*files {
+    [] => Word::Text { key: "steps.what.file" },
+    [file] => one_word(&name_read_back(file)),
+    many => Word::Counts(vec![("steps.counts.files", many.len())]),
+  };
+  if call.arguments.get("release") == Some(&Value::Bool(true)) {
+    return RELEASE.with([("files", files)]);
+  }
+  let why = text(&call.arguments, "reason").unwrap_or_default();
+  HOLD.with([("files", files), ("why", one_word(why))])
 }
 
 fn changed(call: &Call) -> Option<Word> {

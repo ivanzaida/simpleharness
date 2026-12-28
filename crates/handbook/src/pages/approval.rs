@@ -43,6 +43,7 @@ struct Asks {
   asked_by: Option<&'static str>,
   waiting_behind: usize,
   permissions: Option<simpleharness_ui::approval::Permissions>,
+  instead_of_once: Option<&'static str>,
   wants: Arc<[Want]>,
   offers: Arc<[Offer]>,
   can_be_allowed: When,
@@ -61,6 +62,7 @@ impl Asks {
   fn approval(&self, number: u64, on_press: &OnPress, on_lost_focus: &Arc<dyn Fn(u64) + Send + Sync>) -> Approval {
     Approval {
       permissions: self.permissions.clone(),
+      instead_of_once: self.instead_of_once.map(str::to_owned),
       id: self.id.into(),
       number,
       agent: self.agent.to_owned(),
@@ -89,6 +91,7 @@ fn asks<const WANTS: usize, const OFFERS: usize>(
     asked_by: None,
     waiting_behind: 0,
     permissions: None,
+    instead_of_once: None,
     wants: wants.into(),
     offers: offers.into(),
     can_be_allowed: When::Now,
@@ -180,6 +183,7 @@ const ISSUE: [(&str, &str); 4] = [
 ];
 const READ_THE_LOG: &str = "Read import.log of last night. If a line was skipped or the import didn’t run, find out why, and say \
                             which ferries are missing because of it. Change nothing before I have seen it.";
+const ALL_ROWS: &str = "Does your reader keep the last row of a file without a line end?";
 const STOPPED: &str = "The runner, which does the work, has stopped.";
 
 fn script(days: usize) -> String {
@@ -233,6 +237,23 @@ fn goes_on(id: &'static str, verb: &str, words: &str) -> Asks {
     end: Some("6 times, the last today at 17:20.".to_owned()),
   };
   asks(id, [want(verb, message)], [])
+}
+
+fn writes(id: &'static str, words: &str, warns: Option<&str>) -> Asks {
+  let message = About::MessageTo {
+    to: "Read the winter timetable".to_owned(),
+    words: words.to_owned(),
+    warns: warns.map(str::to_owned),
+  };
+  match warns {
+    Some(_) => asks(id, [want("Write to", message)], []),
+    None => asks(
+      id,
+      [want("Write to", message)],
+      [offer("Allow all between these two chats")],
+    )
+    .with(|asks| asks.instead_of_once = Some("Allow this message and its answer")),
+  }
 }
 
 fn listed(name: &str, text: &str) -> Listed {
@@ -358,6 +379,15 @@ fn kinds() -> Vec<(&'static str, Asks)> {
     (
       "Long words go below, over the whole width",
       goes_on("later-long", "Go on every weekday at 9:00 with", READ_THE_LOG),
+    ),
+    ("To another chat", writes("to-chat", ALL_ROWS, None)),
+    (
+      "To a chat that may do more, which offers nothing more",
+      writes(
+        "to-more",
+        READ_THE_LOG,
+        Some("That chat works in Autopilot and may do more than this one, so each message asks you."),
+      ),
     ),
     ("The tool of a server", server_tool("server-tool")),
     (
@@ -569,6 +599,9 @@ fn says(asks: &Asks, press: Option<Press>) -> String {
     Some(Press::Offer(at)) => format!("The last answer was “{}”.", asks.offers[at].says),
     Some(Press::Link { .. }) => "Its name opens the change in a pane.".to_owned(),
     Some(Press::Deny) => "The last answer was “Deny”.".to_owned(),
-    _ => "The last answer was “Allow once”.".to_owned(),
+    _ => format!(
+      "The last answer was “{}”.",
+      asks.instead_of_once.unwrap_or("Allow once")
+    ),
   }
 }

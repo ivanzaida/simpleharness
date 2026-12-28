@@ -53,6 +53,7 @@ pub fn checked(checked: &Checked) -> Step {
       key,
       key_of_helper: key,
       places,
+      has_chat: false,
     },
     lines: None,
     result,

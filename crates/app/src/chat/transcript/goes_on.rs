@@ -32,14 +32,9 @@ impl Component for GoesOn {
 
   fn create(ctx: &mut Ctx) -> Self {
     let (desk, from) = (Desk::of(ctx), ctx.props::<GoesOnProps>().from);
-    let chats = desk.known.chats().clone();
+    let known = desk.known.clone();
     Self {
-      title_now: ctx.memo(move || {
-        chats.with(|chats| {
-          let own = chats.iter().find(|shown| shown.chat.id == from);
-          own.map(|own| own.chat.title.clone())
-        })
-      }),
+      title_now: ctx.memo(move || known.title_of(from)),
       on_open: Arc::new(move || desk.places.go(Place::Chat(from))),
     }
   }

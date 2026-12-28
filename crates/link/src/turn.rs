@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::chat::Begun;
 use crate::helper::{Stage, Stopper, Terms};
+use crate::mail::Mail;
 use crate::told::Told;
 use crate::woken::OfTask;
 
@@ -159,6 +160,7 @@ pub enum HelperNews {
   Stage(Stage),
   Step(Step),
   Woken(Vec<OfTask>),
+  Read(Vec<Mail>),
   /// Right before [`Ended::Stopped`], unless it was the person.
   StoppedBy(Stopper),
   Ended(Ended),

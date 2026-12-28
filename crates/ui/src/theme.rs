@@ -488,6 +488,7 @@ const SYMBOL: &[(&str, char)] = &[
   ("lock-open", '\u{e10c}'),
   ("log-out", '\u{e10e}'),
   ("maximize-2", '\u{e113}'),
+  ("messages-square", '\u{e40d}'),
   ("minimize-2", '\u{e11b}'),
   ("minus", '\u{e11c}'),
   ("move", '\u{e121}'),

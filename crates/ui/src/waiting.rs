@@ -42,11 +42,18 @@ const RESTS: Duration = Duration::from_secs(2);
 pub struct Message {
   pub number: u64,
   pub agent: String,
+  pub from: Option<Sender>,
   /// Empty if there are only pictures.
   pub words: String,
   pub pictures: usize,
   pub goes: Goes,
   pub can_go_now: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sender {
+  Chat(Arc<str>),
+  Helper(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -395,12 +402,25 @@ impl Component for Row {
       id, message, on_link, ..
     } = ctx.props::<RowProps>().clone();
     let words = Words::of(ctx);
-    let symbol = icon(words::agent_symbol(&message.agent))
-      .size(IconSize::Sm)
-      .color(Shade::Text);
+    let symbol = match &message.from {
+      Some(Sender::Chat(_)) => "messages-square",
+      Some(Sender::Helper(_)) | None => words::agent_symbol(&message.agent),
+    };
+    let symbol = icon(symbol).size(IconSize::Sm).color(if message.from.is_some() {
+      Shade::Soft
+    } else {
+      Shade::Text
+    });
     let pictures = (message.pictures > 0).then(|| words.t_count("waiting.pictures", message.pictures));
-    let line = in_one_line(&message.words);
-    let says = (!message.words.trim().is_empty()).then(|| linked(ctx, &id, &message.words, &line, &on_link));
+    let text = match &message.from {
+      Some(Sender::Chat(from) | Sender::Helper(from)) => {
+        let values = [("who", from.as_ref()), ("message", message.words.as_str())];
+        words.t_args("waiting.from", values)
+      }
+      None => message.words.as_str().into(),
+    };
+    let line = in_one_line(&text);
+    let says = (!message.words.trim().is_empty()).then(|| linked(ctx, &id, &text, &line, &on_link));
     let about = components::Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
@@ -503,6 +523,11 @@ impl Row {
       on_press,
       ..
     } = ctx.props::<RowProps>().clone();
+    let has_no_button = matches!(message.from, Some(Sender::Helper(_)));
+    if has_no_button {
+      return components::Row::new().width(Space::Xs.px());
+    }
+    let is_from_another = message.from.is_some();
     let begins = match message.words.trim().is_empty() {
       true => words.t_count("waiting.pictures", message.pictures),
       false => begin(&joined(&message.words), READ_OUT).into(),
@@ -539,7 +564,7 @@ impl Row {
       ),
       _ => ("waiting.change_message", "waiting.remove_message", "common.remove"),
     };
-    let changes = button(Press::Change, "pencil", change, words.t("waiting.change"));
+    let changes = (!is_from_another).then(|| button(Press::Change, "pencil", change, words.t("waiting.change")));
     let removes = button(Press::Remove, "x", remove, words.t(removes));
     let sends = message.can_go_now.then(|| {
       if matches!(message.goes, Goes::AfterTurn { .. }) {
@@ -559,7 +584,7 @@ impl Row {
     });
     components::Row::new()
       .with_children(sends)
-      .child(changes)
+      .with_children(changes)
       .child(removes)
   }
 }

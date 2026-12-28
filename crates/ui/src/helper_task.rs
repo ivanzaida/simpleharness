@@ -17,6 +17,7 @@ const ALL: Dimension = Dimension::Pct(100.0);
 pub struct HelperTask {
   pub from: Arc<str>,
   pub text: Arc<str>,
+  pub is_later: bool,
 }
 
 impl From<HelperTask> for Element {
@@ -36,7 +37,11 @@ impl Component for TaskView {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let task = ctx.props::<HelperTask>();
-    let from = Words::of(ctx).t_args("helper_task.from", [("agent", written_out(&task.from))]);
+    let key = if task.is_later { "mail.from" } else { "helper_task.from" };
+    let from = Words::of(ctx).t_args(
+      key,
+      [(if task.is_later { "who" } else { "agent" }, written_out(&task.from))],
+    );
     let lines: Vec<_> = task.text.trim_end().lines().map(written_out).collect();
     Column::new()
       .width(ALL)

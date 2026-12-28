@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chat::Begun;
 use crate::helper::OfHelper;
+use crate::mail::{Mail, OfFile};
 use crate::messages::Refusal;
 use crate::question::Who;
 
@@ -11,6 +12,8 @@ use crate::question::Who;
 pub enum Became {
   Task(Box<OfTask>),
   Helper(Box<OfHelper>),
+  Mail(Box<Mail>),
+  File(Box<OfFile>),
 }
 
 impl Became {
@@ -18,20 +21,29 @@ impl Became {
     match self {
       Self::Task(of) => of.begun,
       Self::Helper(of) => of.begun,
+      Self::Mail(of) => of.at,
+      Self::File(of) => of.at,
     }
   }
 
   pub fn task(&self) -> Option<&OfTask> {
     match self {
       Self::Task(of) => Some(of),
-      Self::Helper(_) => None,
+      _ => None,
     }
   }
 
   pub fn helper(&self) -> Option<&OfHelper> {
     match self {
-      Self::Task(_) => None,
       Self::Helper(of) => Some(of),
+      _ => None,
+    }
+  }
+
+  pub fn mail(&self) -> Option<&Mail> {
+    match self {
+      Self::Mail(of) => Some(of),
+      _ => None,
     }
   }
 }
@@ -39,6 +51,18 @@ impl Became {
 impl From<OfTask> for Became {
   fn from(of: OfTask) -> Self {
     Self::Task(of.into())
+  }
+}
+
+impl From<Mail> for Became {
+  fn from(of: Mail) -> Self {
+    Self::Mail(of.into())
+  }
+}
+
+impl From<OfFile> for Became {
+  fn from(of: OfFile) -> Self {
+    Self::File(of.into())
   }
 }
 

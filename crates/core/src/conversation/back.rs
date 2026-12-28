@@ -13,6 +13,7 @@ use super::database::{Ends, ends, insert, json, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
 use super::turns;
 use super::waiting::remove_pictures_without_a_name;
+use super::woken::not_read_by_a_stopped_helper;
 use crate::worktrees::of_helpers::forget_helpers;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -220,7 +221,7 @@ impl Gone {
           | Kind::Session
           | Kind::Woken
           | Kind::WokenMeanwhile
-          | Kind::Helped(_, kind::Helped::Session | kind::Helped::Woken)
+          | Kind::Helped(_, kind::Helped::Session | kind::Helped::Woken | kind::Helped::Read)
       );
       if (tells || gone.at == 0 || names_pictures(entry))
         && let Ok(Entry { at, what, pictures, .. }) = serde_json::from_str(entry)
@@ -242,6 +243,10 @@ impl Gone {
             what: HelperNews::Woken(all),
             ..
           }) => gone.is_untold_again(all.into_iter().map(Into::into)),
+          What::Helped(Helped {
+            what: HelperNews::Read(all),
+            ..
+          }) => gone.is_untold_again(all.into_iter().map(not_read_by_a_stopped_helper)),
           what => gone.sessions.extend(session(what)),
         }
       }
@@ -319,7 +324,7 @@ fn staying(
             .and_then(|entry| session(entry.what));
           helper.sessions.extend(session.map(|session| (number, session)));
         }
-        kind::Helped::Woken | kind::Helped::Other => {}
+        kind::Helped::Woken | kind::Helped::Read | kind::Helped::Other => {}
       }
     }
     number < before

@@ -25,6 +25,7 @@ pub(super) enum Helped {
   Begun,
   Session,
   Woken,
+  Read,
   Ended,
   Other,
 }
@@ -69,6 +70,7 @@ fn of_helper(helped: &str) -> Option<Kind> {
   let what = match name_and_rest(what) {
     ("begun", _) => Helped::Begun,
     ("woken", _) => Helped::Woken,
+    ("read", _) => Helped::Read,
     ("ended", _) => Helped::Ended,
     ("step", step) if is_session(step) => Helped::Session,
     _ => Helped::Other,

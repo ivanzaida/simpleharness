@@ -80,6 +80,7 @@ impl Asking {
     match &self.asked.question {
       Question::Choices(_) => call.is("ask_user"),
       Question::Plan(_) => call.is("present_plan"),
+      Question::NewChat(_) => call.is("start_chat"),
       _ => false,
     }
   }

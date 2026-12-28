@@ -8,7 +8,8 @@ use lurq::core::Signal;
 use lurq::node::Element;
 use simpleharness_link::changes::Lines;
 use simpleharness_ui::details::{
-  Changes, Context, Environment, Held, Helpers, OnPress, Press, Server, ServerState, Servers, Tasks, column,
+  Changes, Context, Environment, Held, HeldFile, HeldFiles, Helpers, OnPress, Press, Server, ServerState, Servers,
+  Tasks, column,
 };
 use simpleharness_ui::pane::{GoesOn, Helper, Stands, Task};
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
@@ -755,4 +756,35 @@ fn details_write_out_what_hides() {
   let texts = screen.texts();
   assert!(!texts.contains('\u{202e}'), "{texts}");
   assert_eq!(texts.matches(written).count(), 8, "{texts}");
+}
+
+#[test]
+fn details_held_files_show_three_and_say_which_one_was_pressed() {
+  let (pressed, is_open) = (Pressed::new(), Signal::new(false));
+  let on_press = pressed.on_press.clone();
+  let files: Arc<[HeldFile]> = (1..=5)
+    .map(|id| HeldFile {
+      id,
+      name: format!("feed-{id}.rs").into(),
+      holder: "Read the winter timetable and write its tests".into(),
+    })
+    .collect();
+  let mut screen = Screen::of((WIDE, 400), move |_| {
+    let card = HeldFiles {
+      files: files.clone(),
+      is_open: is_open.clone(),
+      on_press: on_press.clone(),
+    };
+    Column::new().id("card").child(card).into()
+  });
+  screen.settle();
+  assert!(screen.shows("Held files"));
+  let rows = |screen: &Screen| screen.ids("held-").into_iter().filter(|id| id != "held-").count();
+  assert_eq!(rows(&screen), 3);
+  assert_eq!(screen.sticks_out_of("card"), Vec::<String>::new());
+  screen.click("more-held");
+  screen.settle();
+  assert_eq!(rows(&screen), 5);
+  screen.click("held-5");
+  assert_eq!(pressed.take(), [Press::Held(5)]);
 }

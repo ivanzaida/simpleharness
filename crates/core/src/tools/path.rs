@@ -17,7 +17,7 @@ mod special;
 #[cfg_attr(target_os = "macos", path = "path/mac.rs")]
 mod system;
 
-pub(super) use special::Together;
+pub(crate) use special::Together;
 pub use special::holds_keys;
 pub(super) use system::Identity;
 #[cfg(target_os = "macos")]

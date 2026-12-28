@@ -2,6 +2,7 @@ mod browser;
 mod context;
 mod environment;
 mod heading;
+mod held;
 mod servers;
 mod usage;
 mod work;
@@ -19,6 +20,7 @@ use lurq::node::padding::Padding;
 pub use self::browser::{Browser, Page};
 pub use self::context::{Context, Held};
 pub use self::environment::{Environment, OwnWorktree};
+pub use self::held::{HeldFile, HeldFiles};
 pub(crate) use self::servers::helps;
 pub use self::servers::{Server, ServerState, Servers};
 pub use self::usage::Usage;
@@ -44,6 +46,7 @@ pub enum Press {
   Helper(u32),
   Tasks,
   Task(u32),
+  Held(u64),
   Servers,
   SignIn(Arc<str>),
   Reconnect(Arc<str>),

@@ -210,7 +210,9 @@
     "no_account": "There is no account for {{agent}} any more. It needs one in the settings.",
     "of_older_version": "`{{name}}` is from an older version of simpleharness and cannot go on. Ask its agent to give the task away again.",
     "of_another_agent": "This helper cannot go on with {{agent}}: take an account of its own agent.",
-    "worktree_gone": "The worktree of this helper is no longer there: `{{folder}}`. Restore it, or have the task given to a new helper."
+    "worktree_gone": "The worktree of this helper is no longer there: `{{folder}}`. Restore it, or have the task given to a new helper.",
+    "stopped_unread": "`{{name}}` was stopped before it read this.",
+    "failed_unread": "`{{name}}` failed before it read this."
   },
   "command": {
     "not_at_the_beginning": "This message has to begin with `/{{name}}`.",
@@ -377,7 +379,21 @@
     "not_searched": "{{agent}} answered without searching.",
     "only_answered": "{{agent}} answered without searching. It wrote: {{words}}"
   },
+  "mail": {
+    "nobody_yet": "Nobody has worked in that chat yet, so there is no agent to write to.",
+    "stopped": "That chat was stopped before the message was there.",
+    "removed": "The user has removed it before that chat read it.",
+    "put_away": "That chat was archived before it read this.",
+    "deleted": "That chat was deleted before it read this."
+  },
   "notice": {
+    "new_chat": "{{agent}} suggests a new chat",
+    "chats_wait": "Two chats wait for you",
+    "chats_wrote": {
+      "one": "It and {{title}} have written {{count}} message to each other without you.",
+      "other": "It and {{title}} have written {{count}} messages to each other without you."
+    },
+    "write_to": "Wants to write to {{title}}",
     "done": "{{agent}} is done",
     "asks": "{{agent}} has a question",
     "needs_yes": "{{agent}} needs your yes",

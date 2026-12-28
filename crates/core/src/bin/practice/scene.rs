@@ -187,6 +187,12 @@ impl<'a> Scene<'a> {
     self.tools.definitions().iter().any(|offered| offered.name == tool)
   }
 
+  pub fn takes(&self, tool: &str, argument: &str) -> bool {
+    let mut all = self.tools.definitions().into_iter();
+    let offered = all.find(|offered| offered.name == tool);
+    offered.is_some_and(|offered| !offered.parameters["properties"][argument].is_null())
+  }
+
   pub fn choices(&self, tool: &str, argument: &str) -> Vec<String> {
     let offered = self
       .tools

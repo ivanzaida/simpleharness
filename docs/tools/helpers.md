@@ -59,13 +59,14 @@ conversation, also after simpleharness was started again, but it still sees noth
 more, because it was stopped before it began or goes on with another account, it is told what it had been given and what was said and
 done.
 
-**What it may do.** Never more than the agent that asked for it. It has the same tools but for four, the mode of the chat, what you
+**What it may do.** Never more than the agent that asked for it. It has the same tools but for those that are named below, the mode of the chat, what you
 have already allowed there, and the same log. Its questions name both: "Codex, for Claude Code". It has to read a file itself
 before it can change it. `delegate` asks nothing by itself, because everything the helper does goes through the same check. Making its
 worktree asks nothing either: the app does that, and no file of the project changes.
 
-**What it cannot do.** Give work away in turn, show you a plan, or plan a message for later: it has neither `delegate` nor
-[`helpers`](#helpers-1) nor [`present_plan`](questions.md#present_plan) nor [`schedule`](later.md).
+**What it cannot do.** Give work away in turn, show you a plan, plan a message for later, or write to anybody but its agent: it has neither
+`delegate` nor [`helpers`](#helpers-1) nor [`present_plan`](questions.md#present_plan) nor [`schedule`](later.md), nor the tools for
+[other chats](chats.md), and with its `send_message` it can only [ask its agent](#a-helper-asks-its-agent).
 
 It gives nothing away and says why when
 
@@ -95,6 +96,32 @@ changed by then, and what else can be done.
 - Questions of several stand beside each other, each with who asks, and are answered one by one. What you allow for the rest of the chat
   holds for all of them: if another one has just asked the same, its question goes away and it goes on.
 - You can switch the agent of the chat meanwhile. A helper still belongs to the one that gave it the task, and that one is told.
+
+### Writing to a helper
+
+With [`send_message`](chats.md#send_message), `helper` and `message` the agent writes to one of its helpers. That asks you nothing, for a
+helper never may do more than its agent, and it does not count as your word.
+
+- A helper that works gets the message before its next step, once. In the chat stands "Wrote to winter" and, until the helper has it, "not
+  read yet". A press shows the message.
+- One that is done begins again with it, in the background, as with `delegate` and `helper`. So does one that was just saying its last words.
+- One that you have stopped, or that has failed, before it read the message does not get it later. The line says "stopped before it read
+  this" or that it failed first, and the agent is told.
+
+### A helper asks its agent
+
+A helper has a `send_message` of its own, with nothing but `message`. It waits for the answer and is not one of the six that work
+meanwhile. You need do nothing: its row says that it waits for its agent, and the question stands in the chat as "From tests".
+
+- **If the agent waits for this helper**, its call of `delegate` ends with the question: "Helper 1, `tests`, is not done. It has a
+  question, ...". It answers with `send_message`, and that call waits for the helper again, until it is done or asks the next thing.
+- **If the agent works on something else**, it gets the question after its step. Then its answer does not wait for the helper.
+- **If the agent has ended its turn**, one begins by itself for the question. If that ends without an answer too, or cannot begin, for
+  example at a limit or after Stop, the helper is told that nobody can answer. It goes on alone and says at its end what it has
+  assumed.
+- Whatever ends the helper ends its question. After a restart nobody waits: the helper was cut off, as below.
+
+So an agent and a helper never wait for each other for good. Helpers cannot write to each other.
 
 ### In a worktree of its own
 

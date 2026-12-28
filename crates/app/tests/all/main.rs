@@ -32,6 +32,7 @@ mod known;
 mod later;
 mod look;
 mod looks;
+mod mail;
 mod message_box;
 mod naming;
 mod new_chat;

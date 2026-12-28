@@ -6,8 +6,9 @@ use serde_json::json;
 use simpleharness_core::agent::AgentError;
 
 use super::scene::Scene;
-use super::told::{first_word, in_short};
+use super::told::{Mail, first_word, in_short, mail};
 
+mod chats;
 mod commands;
 mod faults;
 mod files;
@@ -19,7 +20,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 44] = [
+pub const WORDS: [(&str, &str); 54] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -76,6 +77,28 @@ pub const WORDS: [(&str, &str); 44] = [
     "crowd",
     "gives ten tasks away in the background: four wait for a place, one asks you, one fails, and one meets its limit",
   ),
+  (
+    "tell",
+    "gives a task away in the background, and writes to that helper while it works",
+  ),
+  (
+    "ask",
+    "gives a task to a helper that has a question, waits for it, and answers",
+  ),
+  (
+    "ask-later",
+    "gives the same task away in the background, ends its turn, and gets another one for the question",
+  ),
+  ("doubt", "as a helper, asks the agent that it works for, and waits"),
+  ("chats", "lists the chats of the project"),
+  ("write", "writes to the other chat in which somebody has worked last"),
+  (
+    "talk",
+    "writes to that chat, and both answer each other until they need you",
+  ),
+  ("hold", "keeps a file for this chat, so that no other one can change it"),
+  ("release", "releases that file"),
+  ("suggest", "suggests a new chat with a task of its own"),
   ("work-review", "asks the Work account of Claude Code for a review"),
   ("astra", "asks Codex for a review with GPT-6.3-Astra and high effort"),
   ("review", "has another agent review the project, which can only read"),
@@ -142,6 +165,15 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "pair" => helpers::pair(scene).await,
     "helpers" => helpers::in_worktrees(scene).await,
     "crowd" => helpers::crowd(scene).await,
+    "tell" => helpers::tell(scene).await,
+    "ask" => helpers::ask(scene).await,
+    "ask-later" => helpers::ask_later(scene).await,
+    "doubt" => helpers::doubt(scene).await,
+    "chats" => chats::list(scene).await,
+    "write" | "talk" => chats::write(scene, word).await,
+    "hold" => chats::hold(scene).await,
+    "release" => chats::release(scene).await,
+    "suggest" => chats::suggest(scene).await,
     "review" | "astra" | "work-review" => helpers::review(scene, word).await,
     "tally" => {
       let query = json!({"query":"use_command"});
@@ -185,16 +217,29 @@ pub async fn judge(scene: &mut Scene<'_>, chat: &str) {
   goal::judge(scene, chat).await;
 }
 
-pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
+pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) -> Result<(), AgentError> {
   let short = in_short(by_app);
   scene.say(&format!("The app has told me this:\n\n{short}")).await;
+  let all = mail(by_app);
+  if !all.is_empty() {
+    for mail in all {
+      match mail {
+        Mail::Question { helper, .. } => _ = helpers::answer(scene, helper).await,
+        Mail::Chat { chat, text } => chats::has_written(scene, chat, text).await,
+        Mail::Task(text) => act(&first_word(text), scene, false).await?,
+        Mail::Agent(_) => {}
+      }
+    }
+    return Ok(());
+  }
   match word {
     "tests" => commands::tests_are_over(scene, by_app).await,
     "weeks" => commands::next_week(scene, by_app).await,
-    "helpers" | "crowd" => helpers::look(scene).await,
+    "helpers" | "crowd" | "tell" | "ask-later" => helpers::look(scene).await,
     "reach" | "onward" | "stuck" => goal::work(scene, word, false).await,
     _ => scene.say("I have nothing to do for it.").await,
   }
+  Ok(())
 }
 
 pub async fn plan_first(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(), AgentError> {

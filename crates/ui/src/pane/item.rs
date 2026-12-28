@@ -104,6 +104,7 @@ pub enum Stands {
     since: u64,
   },
   MakesWorktree,
+  WaitsFor(Arc<str>),
   WaitsForPlace,
   Failed,
   BrokeOff,
@@ -119,7 +120,7 @@ impl Stands {
   pub fn is_over(&self) -> bool {
     !matches!(
       self,
-      Self::WaitsForYou | Self::Works { .. } | Self::MakesWorktree | Self::WaitsForPlace
+      Self::WaitsForYou | Self::Works { .. } | Self::MakesWorktree | Self::WaitsFor(_) | Self::WaitsForPlace
     )
   }
 
@@ -135,6 +136,7 @@ impl Stands {
       (Self::WasAtLimit, _) => quiet("pane.helper.was_at_limit"),
       (Self::Works { since }, _) => Note::Since(*since),
       (Self::MakesWorktree, _) => quiet("pane.helper.makes_worktree"),
+      (Self::WaitsFor(agent), _) => Note::Quiet(words.t_args("pane.helper.waits_for", [("agent", written_out(agent))])),
       (Self::WaitsForPlace, Room::Pane) => quiet("pane.helper.waits_for_place"),
       (Self::WaitsForPlace, Room::Card) => quiet("pane.helper.starts_later"),
       (Self::Failed, _) => trouble("pane.helper.failed"),

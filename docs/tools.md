@@ -37,6 +37,10 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | **Agents** | | |
 | `delegate` | gives a task to another agent or continues with a helper, optionally choosing its account by name, model and effort, and returns its answer. Several work side by side, and one in the background answers when it is done | 2 |
 | `helpers` | lists the helpers of the chat, stops one, or lists models and efforts for an agent’s accounts | 4 |
+| `send_message` | writes to a helper, or to the agent of another chat of the project. A helper asks its agent with it | 4 |
+| `list_chats` | lists the chats of the project: who works there, on what, and which files each holds | 4 |
+| `start_chat` | suggests a new chat with a brief. It begins if you say so | 4 |
+| `hold_file` | keeps files for this chat, so that no other one changes them, and releases them | 4 |
 | `worktree` | makes, enters and leaves a separate copy of the project. Until then you choose [a worktree](worktrees.md) for a chat, an agent gives one to a helper with `delegate`, and neither needs a tool for it | later |
 | `run_script` | runs a small script that calls the other tools, for many calls at once | later |
 | **Knowledge and time** | | |
@@ -53,7 +57,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 
 The tools of your own MCP servers come on top. They pass the same door, but are not described here.
 
-Some thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
+Over thirty descriptions in every request would cost tokens and make the choice harder for a model. So the everyday tools, up to
 step 4, are always offered, and `schedule` and those that come later are found through `find_tools`, like the tools of a server that has
 very many, and called through `call_tool`. If nothing is left out, neither of the two is offered. That is so for a helper, which has no
 `schedule`.
@@ -74,7 +78,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
   to an agent of that chat, and so in the log.
 - **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
   chats, of an agent and its helper or of two helpers. Reading goes on beside them, and so do commands in the background. Whoever has a
-  [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it.
+  [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it,
+  or that [another chat holds](tools/chats.md#hold_file).
 - **Stop.** A call that has not begun when you press Stop never begins. An edit already under way is finished and logged,
   so a file is never left half written.
 - **A crash hides no change.** What a call has done to files when simpleharness itself crashes is in the chat after the next start,
@@ -104,7 +109,8 @@ What a tool takes, does and refuses is on the page of its kind:
 - [The web](tools/web.md): `web_search`, `web_fetch`, `browser`
 - [Using the apps on your computer](tools/computer.md): `computer`, not built yet
 - [Questions and plans](tools/questions.md): `ask_user`, `update_plan`, `present_plan`
-- [Helpers](tools/helpers.md): `delegate`, `helpers`
+- [Helpers](tools/helpers.md): `delegate`, `helpers`, and `send_message` between an agent and its helpers
+- [Other chats](tools/chats.md): `list_chats`, `send_message`, `start_chat`, `hold_file`
 - [Skills, and what every agent is told](tools/skills.md): `skill`, `use_command`
 - [Messages sent later](tools/later.md): `schedule`, and what a goal of yours is
 - [Your MCP servers](tools/servers.md): their tools, `list_mcp_resources`, `read_mcp_resource`
@@ -129,7 +135,7 @@ leads to that of Grok Build, which describes tools without naming them; each kin
 | `browser`, `generate_image` | OpenCode has both; VS Code has a browser, Grok Build both |
 | `computer` | DeepSeek Harness `cua_run_code`; the desktop apps of Codex and Claude have it as well |
 | `ask_user`, `update_plan`, `present_plan` | Codex `request_user_input`; Gemini `write_todos`, `exit_plan_mode`; Claude Code `TaskCreate` |
-| `delegate`, `helpers`, `send_to_task` | Claude Code `Agent`, `SendMessage`; Codex `spawn_agent`, `send_message`, `wait_agent` |
+| `delegate`, `helpers`, `send_message`, `send_to_task` | Claude Code `Agent`, `SendMessage`; Codex `spawn_agent`, `send_message`, `wait_agent` |
 | `worktree` | Claude Code `EnterWorktree`; OpenCode `worktree_create` |
 | `run_script` | Codex `exec`; OpenCode `execute`; Copilot `run_program`; Claude Code `REPL` and `Workflow` |
 | `skill`, `remember` | `skill` nearly everywhere; Copilot has a permission for memory, Claude Code and Codex keep memory files |

@@ -320,7 +320,11 @@ impl History {
             use_tools(&mut self.since, &who, &step);
           }
         }
-        HelperNews::Woken(_) | HelperNews::Ended(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
+        HelperNews::Woken(_)
+        | HelperNews::Read(_)
+        | HelperNews::Ended(_)
+        | HelperNews::Stage(_)
+        | HelperNews::StoppedBy(_) => {}
       },
       What::Asked { question, .. } => {
         self.questions.insert(entry.number, question);

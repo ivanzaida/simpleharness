@@ -13,6 +13,7 @@ pub mod helper;
 pub mod later;
 mod load;
 pub mod local;
+pub mod mail;
 pub mod messages;
 pub mod on_screen;
 pub mod pages;

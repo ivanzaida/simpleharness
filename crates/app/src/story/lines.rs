@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use simpleharness_link::chat::{Begun, Entry, Next, Reply};
+use simpleharness_link::mail::Mail;
 use simpleharness_link::scripts::ScriptNews;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::ToolAnswer;
@@ -18,6 +19,7 @@ use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
+use crate::story::steps::mail::Reader;
 use crate::story::{Asked, Key, Line, OwnMessage, Says, Told, Word, woken};
 
 #[derive(Default)]
@@ -27,7 +29,9 @@ pub struct SoFar {
   events: Vec<Event>,
   chat: Chat,
   tasks: Vec<Task>,
-  untold: Vec<Arc<Line>>,
+  untold: Vec<Untold>,
+  untold_lines: Vec<Arc<Line>>,
+  has_broken_off: bool,
   told: Told,
 }
 
@@ -55,7 +59,7 @@ impl SoFar {
       Next::Entries(entries) => self.add_all(entries),
       Next::Waiting { entries, untold, .. } => {
         self.add_all(entries);
-        self.untold(&untold);
+        self.untold(untold);
       }
       Next::Back(to) => self.go_back(to),
     }
@@ -68,8 +72,10 @@ impl SoFar {
     }
   }
 
-  fn untold(&mut self, untold: &[Untold]) {
-    self.untold = woken::keep(&self.untold, woken::lines(untold));
+  fn untold(&mut self, untold: Vec<Untold>) {
+    self.untold_lines = woken::keep(&self.untold_lines, woken::lines(&untold));
+    self.untold = untold;
+    self.chat.mail_waits(&self.untold);
   }
 
   pub fn tasks(&mut self, tasks: &[Task]) {
@@ -89,7 +95,8 @@ impl SoFar {
   }
 
   pub fn breaks_off(&mut self, at: Option<u64>) {
-    if at.is_some() {
+    self.has_broken_off = at.is_some();
+    if self.has_broken_off {
       self.chat.thinking.sending(None);
     }
     self.chat.thinking.lost = at;
@@ -127,6 +134,7 @@ impl SoFar {
       chat.take(event);
     }
     chat.runs(&self.tasks);
+    chat.mail_waits(&self.untold);
     chat.thinking.sending(self.chat.thinking.pending);
     chat.remember(&self.chat);
     self.chat = chat;
@@ -173,10 +181,18 @@ impl SoFar {
     });
     chat.lane.settle();
     let lines = chat.lane.lines();
-    match self.untold.is_empty() {
+    match self.untold_lines.is_empty() {
       true => told.lines = lines.clone(),
-      false => keep(&mut told.lines, lines.iter().chain(&self.untold).cloned().collect()),
+      false => keep(
+        &mut told.lines,
+        lines.iter().chain(&self.untold_lines).cloned().collect(),
+      ),
     }
+    let mail = match self.has_broken_off {
+      true => Vec::new(),
+      false => woken::keep(&told.mail, woken::queued(&self.untold)),
+    };
+    keep(&mut told.mail, mail);
     let helpers: Vec<_> = chat.helpers.values_mut().map(Helping::told).collect();
     keep(&mut told.helpers, helpers);
     keep(&mut told.asked, chat.asked.values().cloned().collect());
@@ -221,6 +237,9 @@ impl Chat {
     if helper.is_none() {
       self.thinking.take(event, &mut self.lane);
     }
+    if let News::Woken { mail, .. } = &event.news {
+      mail.iter().for_each(|mail| self.has_mail(mail));
+    }
     match &event.news {
       News::Begun(by, _) => self.begins(number, at, by),
       News::Handed {
@@ -236,6 +255,7 @@ impl Chat {
           task,
           call,
           terms,
+          is_message: self.lane.has_message(call),
         };
         self.hands(helper, number, at, &order);
       }
@@ -329,7 +349,16 @@ impl Chat {
           false => lane.said(number, says),
         }
       }
-      News::Woken { woken, is_meanwhile } => {
+      News::Read(all) => {
+        lane.goes_on();
+        lane.says(number, Key::Entry(number), Says::Written(all.clone()));
+      }
+      News::Woken { woken: None, .. } => lane.goes_on(),
+      News::Woken {
+        woken: Some(woken),
+        is_meanwhile,
+        ..
+      } => {
         let says = Says::Woken(woken.clone());
         match is_meanwhile {
           true if helper.is_some() => {
@@ -352,10 +381,12 @@ impl Chat {
       News::Called(called) => {
         lane.goes_on();
         self.has_new_command |= called.tool == "run_command";
-        let aims = task_named(&called.arguments);
+        let aims = aim(&called.arguments, "task");
         let aims = aims.and_then(|task| self.commands.get(&task).cloned());
+        let to = aim(&called.arguments, "helper").and_then(|to| self.helpers.get(&to));
+        let to = to.map(|to| Reader::of(to.now()));
         if let Some(lane) = self.lane(helper) {
-          lane.calls(number, at, called, aims);
+          lane.calls(number, at, called, aims, to);
         }
       }
       News::CameBack { id, back } => {
@@ -406,6 +437,23 @@ impl Chat {
       News::Begun(..) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
       News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
     }
+  }
+
+  fn has_mail(&mut self, mail: &Mail) {
+    if let Some(why) = &mail.unread {
+      self.lane.is_unread(mail, why);
+    } else if let Some(helper) = mail.from.helper() {
+      self.lane.is_asked_by(helper);
+    }
+  }
+
+  fn mail_waits(&mut self, untold: &[Untold]) {
+    let mail = || untold.iter().filter_map(|untold| untold.of.mail());
+    for mail in mail().filter(|mail| mail.unread.is_some()) {
+      self.has_mail(mail);
+    }
+    let to_helpers = mail().filter(|mail| mail.unread.is_none() && mail.to.helper().is_some());
+    self.lane.is_not_read_yet(&to_helpers.collect::<Vec<_>>());
   }
 
   fn helps(&mut self, helper: Option<u32>, does: impl FnOnce(&mut Helping)) {
@@ -478,8 +526,8 @@ impl Chat {
   }
 }
 
-fn task_named(arguments: &Value) -> Option<u32> {
-  arguments.get("task")?.as_u64()?.try_into().ok()
+fn aim(arguments: &Value, name: &str) -> Option<u32> {
+  arguments.get(name)?.as_u64()?.try_into().ok()
 }
 
 #[derive(Clone)]
@@ -530,7 +578,7 @@ impl Running {
       }
       ScriptNews::Step(step) => match event::of_step(step.clone(), vec![]) {
         News::Called(call) => {
-          self.steps.calls(number, at, &call, None);
+          self.steps.calls(number, at, &call, None, None);
           if call.tool == "run_command" {
             self.has_command = true;
             return true;

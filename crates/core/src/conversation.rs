@@ -9,6 +9,7 @@ use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
 use simpleharness_link::later::{Planned, Times, When};
+use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -31,10 +32,12 @@ use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
-use shared::{New, Running, Shared, State, WithFiles, since_1970};
+pub(crate) use shared::since_1970;
+use shared::{New, Running, Shared, State, WithFiles};
 
 mod alone;
 mod back;
+mod between;
 mod changes;
 mod compacting;
 mod copy;
@@ -58,6 +61,8 @@ mod woken;
 pub use alone::Reason;
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
+pub(crate) use between::TABLES as BETWEEN;
+pub use between::{Between, Gate, MOST_WITHOUT_A_WORD, ToHold};
 pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
@@ -75,6 +80,9 @@ pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
+pub(crate) use woken::asking::Answered;
+pub(crate) use woken::chats::{LastOf, Taken};
+pub(crate) use woken::main_agent;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
 /// is given to close, or it would be cut off here.
@@ -212,7 +220,8 @@ impl Chats {
     let settled = notes::settle(&store, &SETTLING).await?;
     let now = since_1970();
     let base = store.write(move |change| database::start(change, now, settled)).await?;
-    let list = List::new(store.clone(), clock);
+    let between = Arc::new(Between::open(store.clone()).await?);
+    let list = List::new(store.clone(), clock, between);
     list.timetable.is(store.read(later::timetable).await?);
     Ok(Self {
       list: Arc::new(list),
@@ -329,10 +338,15 @@ impl Chats {
       chat.stop().await;
       list.write(move |change| database::delete(change, id)).await?;
       chat.shared.close();
+      list.between.is_gone(id);
       list.tells(id, Happened::Deleted);
       Ok(())
     };
     to_its_end(delete).await
+  }
+
+  pub fn between(&self) -> &Arc<Between> {
+    &self.list.between
   }
 
   pub fn timetable(&self) -> latest::Receiver<BTreeMap<ChatId, Upcoming>> {
@@ -525,6 +539,7 @@ impl Chat {
     place: Option<u64>,
     steer: bool,
   ) -> Result<bool, ChatError> {
+    self.shared.hears_the_person_in_queue();
     self
       .shared
       .wait(message, by, place, None, steer)
@@ -534,6 +549,7 @@ impl Chat {
 
   /// Also if nobody works. Somebody has to send it then, as after [`Self::follows`].
   pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
+    self.shared.hears_the_person_in_queue();
     self.shared.wait_first(message, by, place).await
   }
 
@@ -783,6 +799,10 @@ impl Chat {
     set();
     tell_agent();
     Ok(())
+  }
+
+  pub fn suggested(&self, question: u64) -> Option<SuggestedChat> {
+    self.shared.state().suggested(question).cloned()
   }
 
   pub fn watch(&self, after: u64) -> Watch {

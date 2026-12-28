@@ -192,6 +192,7 @@ impl Summary {
         ("what", Word::Counts(counts)),
         ("servers", Word::Servers(self.servers.clone())),
       ],
+      has_chat: false,
     }
   }
 

@@ -25,6 +25,7 @@
     "stopped_by": "stopped by {{agent}}",
     "stopped_by_you": "stopped by you",
     "stopped_with_the_turn": "stopped with the turn",
+    "waits_for": "waits for {{agent}}",
     "waits_for_place": "starts when another is done",
     "waits_for_you": "waits for you",
     "was_at_limit": "was at its limit",

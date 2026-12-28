@@ -52,6 +52,7 @@ pub struct Role {
 pub enum Stage {
   WaitsForPlace,
   MakesWorktree,
+  WaitsForAgent,
   /// Only behind one of the others. Its time counts from here.
   Works,
 }

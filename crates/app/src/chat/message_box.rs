@@ -145,7 +145,8 @@ impl Component for MessageBox {
       .with(|all| all.iter().any(|a| matches!(a.question, Question::ToRun(_))))
       && self.agent_that_sums_up.get().is_none()
       && chat.lines.with(|lines| last_turn_is_over(lines));
-    let state = self.state(permission || awaits_the_runner || works && edits == Some(Edits::Earlier));
+    let state =
+      self.state(permission || awaits_the_runner || edits == Some(Edits::Earlier) && (works || self.is_in_a_turn()));
     let draft = chat.in_box();
     let pictures = self.pictures.drawn(&words, &draft);
     let message = drawn::MessageBox {
@@ -210,11 +211,18 @@ impl MessageBox {
       return false;
     }
     let chat = &self.chat;
-    let has_asked = || chat.asked.with(|asked| !asked.is_empty());
-    let works = |listed: &Arc<Shown>| listed.chat.now != Now::Idle;
-    has_asked()
-      || chat.listed.get().as_ref().is_some_and(works)
-      || Queue::of(chat).with(Queue::message) == Message::Taken
+    let asked = chat.asked.get();
+    let has_asked = asked.iter().any(|asked| !asked.asks_to_go_on());
+    let works = |listed: &Arc<Shown>| match listed.chat.now {
+      Now::Idle => false,
+      Now::Waiting => asked.is_empty(),
+      Now::Working => true,
+    };
+    has_asked || chat.listed.get().as_ref().is_some_and(works) || Queue::of(chat).with(Queue::message) == Message::Taken
+  }
+
+  fn is_in_a_turn(&self) -> bool {
+    self.chat.is_at_work() && !self.chat.lines.with(|lines| last_turn_is_over(lines))
   }
 
   /// An earlier message cannot take the place of what an agent answers just now.
@@ -272,7 +280,9 @@ impl MessageBox {
         (Question::Choices(_) | Question::OfScript(_), None) => return words.t("message_box.answer_above"),
         (_, None) => true,
       },
-      None => false,
+      None => chat
+        .asked
+        .with(|asked| asked.iter().any(|asked| matches!(asked.question, Question::NewChat(_)))),
     };
     if !waits && let Some(helpers) = self.helpers_that_work_on.get() {
       return words.t_count("message_box.helpers_work", helpers);

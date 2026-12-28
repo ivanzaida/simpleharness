@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -202,11 +202,13 @@ impl Work {
       models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock,
+      rooms: OnceLock::new(),
     });
     let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
     let broken_off = broken_off.map(|chat| chat.id).collect();
     let notices = Notices::begin(parts.clone(), notifier, broken_off);
     let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
+    let _ = parts.rooms.set(Arc::downgrade(&rooms));
     let work = Self {
       windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
       notices,
@@ -342,7 +344,22 @@ impl Work {
           .map(Reply::Begun);
       }
       Ask::Rename { chat, title } => chats.rename(chat, &title).await?,
-      Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
+      Ask::PutAway { chat, away } => {
+        chats.put_away(chat, away).await?;
+        if away {
+          self.rooms.releases_all_of(chat).await?;
+          if !chats.chat(chat).await?.is_answering() {
+            self.rooms.gives_mail_back(chat, &told!("mail.put_away")).await?;
+          }
+        }
+      }
+      Ask::ReleaseFile(file) => self.rooms.releases_for_the_person(file).await?,
+      Ask::RemoveMail { chat, untold } => {
+        self
+          .rooms
+          .gives_one_back(chat, Some(untold), &told!("mail.removed"))
+          .await?;
+      }
       Ask::Delete(chat) => self.delete(chat, BTreeMap::new()).await?,
       Ask::DeleteWithWorktrees { chat, seen } => self.delete(chat, seen).await?,
 
@@ -823,6 +840,7 @@ impl Work {
     } = &*self.parts;
     // Before the agent in it is stopped for nothing.
     self.goes_with(chat, &seen).await?;
+    let held = chats.between().held().borrow().clone();
     let delete = async || {
       chats.chat(chat).await?.stop().await;
       let go = self.goes_with(chat, &seen).await?;
@@ -834,9 +852,12 @@ impl Work {
       }
       // First, for once the chat is gone nobody knows any more which ones were its.
       removal::forget_sessions(&self.store, chat).await?;
+      self.rooms.gives_mail_back(chat, &told!("mail.deleted")).await?;
       Ok(chats.delete(chat).await?)
     };
     self.rooms.close(chat, delete).await?;
+    let held: Vec<_> = held.into_iter().filter(|file| file.chat == chat).collect();
+    self.rooms.are_free(&held).await;
     if let Err(error) = worktrees.forget_unused().await {
       tracing::warn!(%error, chat, "the worktree of a deleted chat is still known");
     }

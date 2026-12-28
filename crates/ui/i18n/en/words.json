@@ -176,6 +176,12 @@
     "gigabytes": "{{number}} GB"
   },
   "thousands": ",",
+  "since": {
+    "later": "since {{day}} {{month}} at {{time}}",
+    "later_year": "since {{day}} {{month}} {{year}} at {{time}}",
+    "today": "since {{time}}",
+    "yesterday": "since yesterday at {{time}}"
+  },
   "took": {
     "seconds": {
       "one": "{{count}} s",
