@@ -21,6 +21,7 @@ use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, plain, shortened};
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
+use super::written::{Writer, Written};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
 use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
@@ -65,6 +66,7 @@ pub struct Desk {
   changes: Changes,
   /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
   hidden: Hidden,
+  writer: Writer,
   is_of_a_helper: bool,
 }
 
@@ -89,6 +91,7 @@ impl Desk {
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
       hidden: Hidden::default(),
+      writer: Writer::default(),
       is_of_a_helper: false,
     }))
   }
@@ -107,8 +110,13 @@ impl Desk {
       log: self.log.clone(),
       changes: self.changes.clone(),
       hidden: self.hidden.clone(),
+      writer: self.writer.clone(),
       is_of_a_helper: true,
     }))
+  }
+
+  pub(crate) fn watches_what_is_written(&self) -> Arc<Written> {
+    self.writer.watches()
   }
 
   pub(crate) fn folder(&self) -> PathBuf {
@@ -366,8 +374,12 @@ impl Door {
       .script
       .as_ref()
       .map(|(script, _)| format!("/{}", script.name));
+    self.call_as(&name.unwrap_or_default(), call).await
+  }
+
+  pub async fn call_as(&self, agent: &str, call: ToolCall) -> (ToolAnswer, Aside) {
     let aside = Arc::<Mutex<Aside>>::default();
-    let answer = self.visit(&name.unwrap_or_default(), call, aside.clone()).await;
+    let answer = self.visit(agent, call, aside.clone()).await;
     let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
     (answer, aside)
   }
@@ -774,7 +786,11 @@ impl Visit {
     let done = ready.and_then(|ready| {
       let records = changes.iter().map(FileChange::record).collect();
       let record = Record::new(&self.who, about, &told, records);
-      self.door.desk.write_down(record, || ready.put())
+      let writes = || self.door.desk.writer.writes(changes);
+      writes();
+      let done = self.door.desk.write_down(record, || ready.put());
+      writes();
+      done
     });
     match done {
       Ok(()) => {

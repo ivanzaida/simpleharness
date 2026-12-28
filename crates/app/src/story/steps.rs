@@ -1,4 +1,5 @@
 pub mod explored;
+pub mod goal;
 mod ran;
 mod scheduled;
 pub mod tested;

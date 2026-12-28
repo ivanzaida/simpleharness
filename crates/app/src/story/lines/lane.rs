@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, Compacted, Question, Reply, has_reply_text};
+use simpleharness_link::goal::Checked;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::{Ended, take_back};
 
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::lines::rows::{Kind, Rows};
+use crate::story::steps::goal::checked;
 use crate::story::steps::{Call, Handed, Shown, edited_alone};
 use crate::story::{Asked, Compacts, End, Key, Line, Says, Step, Thinking, Word, plan};
 
@@ -29,6 +31,7 @@ pub struct Lane {
   has_broken_off: bool,
   last_end: Option<usize>,
   last_compacts: Option<usize>,
+  was_checked: bool,
   touched: BTreeSet<usize>,
   before: HashMap<Key, Arc<Line>>,
   plan: Option<Arc<Line>>,
@@ -142,6 +145,7 @@ impl Lane {
 
   pub fn said(&mut self, number: u64, says: Says) {
     self.cannot_be_tried();
+    self.was_checked = false;
     self.says(number, Key::Entry(number), says);
   }
 
@@ -241,6 +245,29 @@ impl Lane {
     };
     self.last_compacts = Some(self.items.len());
     self.says(number, Key::Entry(number), Says::Compacts(compacts));
+  }
+
+  pub fn checked(&mut self, number: u64, checked_goal: &Checked) {
+    self.cannot_be_tried();
+    self.says(number, Key::Entry(number), Says::Step(checked(checked_goal)));
+    self.was_checked = true;
+  }
+
+  pub fn goes_on_after_check(&mut self) -> bool {
+    let was_checked = mem::take(&mut self.was_checked);
+    let now = self.turns.len();
+    let [.., before, turn] = &mut self.turns[..] else {
+      return false;
+    };
+    if !was_checked || before.by != turn.by || before.bylines.is_empty() {
+      return false;
+    }
+    turn.bylines = mem::take(&mut before.bylines);
+    for place in &turn.bylines {
+      self.items[*place].turn = now;
+      self.touched.insert(*place);
+    }
+    true
   }
 
   pub fn compacted(&mut self, became: &Compacted) {

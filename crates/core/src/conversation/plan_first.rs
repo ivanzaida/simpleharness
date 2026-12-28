@@ -40,7 +40,7 @@ pub(super) fn look_up(look: &Connection, chat: ChatId) -> rusqlite::Result<PlanF
       continue;
     };
     match what {
-      What::Said(_) if planned_by.is_none() => {
+      What::Said(_) if planned_by.is_none() && command != Some(Command::Goal) => {
         return Ok(match command {
           Some(Command::Plan) => PlanFirst::Wanted,
           _ => PlanFirst::NotWanted,

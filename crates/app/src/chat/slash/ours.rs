@@ -13,6 +13,7 @@ use crate::known::OpenChat;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ours {
   Plan,
+  Goal,
   Review,
   Init,
   New,
@@ -26,7 +27,7 @@ pub enum Ours {
   Servers,
 }
 
-pub const WITH_MESSAGE: [Ours; 3] = [Ours::Plan, Ours::Review, Ours::Init];
+pub const WITH_MESSAGE: [Ours; 4] = [Ours::Plan, Ours::Goal, Ours::Review, Ours::Init];
 pub const RIGHT_AWAY: [Ours; 9] = [
   Ours::New,
   Ours::Compact,
@@ -79,6 +80,7 @@ impl Ours {
   pub fn name(self) -> &'static str {
     match self {
       Self::Plan => "plan",
+      Self::Goal => "goal",
       Self::Review => "review",
       Self::Init => "init",
       Self::New => "new",
@@ -102,13 +104,14 @@ impl Ours {
       Self::Changes => &["diff"],
       Self::Search => &["resume"],
       Self::Servers => &["mcp"],
-      Self::Plan | Self::Review | Self::Init | Self::Compact | Self::Browser => &[],
+      Self::Plan | Self::Goal | Self::Review | Self::Init | Self::Compact | Self::Browser => &[],
     }
   }
 
   pub fn symbol(self) -> &'static str {
     match self {
       Self::Plan => "list-checks",
+      Self::Goal => "target",
       Self::Review => "scan-search",
       Self::Init => "file-text",
       Self::New => "square-pen",
@@ -126,6 +129,7 @@ impl Ours {
   pub fn says(self, words: &Words) -> Arc<str> {
     words.t(match self {
       Self::Plan => "slash.plan",
+      Self::Goal => "slash.goal",
       Self::Review => "slash.review",
       Self::Init => "slash.init",
       Self::New => "slash.new",
@@ -151,7 +155,7 @@ impl Ours {
   /// From the menu. Written by hand, `/compact` goes with the words behind it, which say what to keep.
   pub fn takes(self) -> Takes {
     match self {
-      Self::Plan | Self::Review => Takes::Stands,
+      Self::Plan | Self::Goal | Self::Review => Takes::Stands,
       Self::Init => Takes::Becomes,
       _ => Takes::Acts,
     }
@@ -160,6 +164,7 @@ impl Ours {
   pub fn command(self) -> Option<Command> {
     match self {
       Self::Plan => Some(Command::Plan),
+      Self::Goal => Some(Command::Goal),
       Self::Review => Some(Command::Review),
       Self::Compact => Some(Command::Compact),
       _ => None,
@@ -210,7 +215,7 @@ impl Stands {
 
   pub fn why_not(&self, ours: Ours) -> Option<WhyNot> {
     match ours {
-      Ours::Plan | Ours::Review => None,
+      Ours::Plan | Ours::Goal | Ours::Review => None,
       Ours::Init => self.instructions.clone().map(WhyNot::HasInstructions),
       Ours::Browser => (!self.has_browser).then_some(WhyNot::NoWebView2),
       _ if self.is_away => Some(WhyNot::NoRunner),

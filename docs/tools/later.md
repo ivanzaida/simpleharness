@@ -82,7 +82,7 @@ were missed counted too. A click shows all of its words. If you go back to befor
 copied it says who has planned it. What you change of a planned message makes it yours.
 
 After 20 turns that began in this way without a word from you, the next one is not sent and says so. So an agent that plans one message
-after the other does not use up an account overnight.
+after the other does not use up an account overnight. While a [goal](#a-goal) is at work, this does not hold.
 
 ## What becomes of it
 
@@ -93,3 +93,47 @@ after the other does not use up an account overnight.
   sent. What you have planned stays.
 - A chat that begins from another one has nothing of it, or it would go twice.
 - In a project that you remove from the list nothing goes. If you add it again, it is all there.
+
+## A goal
+
+`/goal All tests pass` in the message box has an agent work on by itself, turn after turn, until that holds. Enter starts it, and nothing
+asks. The runner leads it, in the same way for every agent, and goes on with the window closed. A chat has one goal, several chats can
+have one each, and a helper has none. A line above the message box shows it, with "Pause", "Go on", "Change the goal" and "End the goal".
+`/goal` alone puts the condition into the box to change it. An agent has no tool for any of this: it can neither say that the goal is
+reached, nor change it or how it is checked.
+
+**After each turn it is checked**, in one of two ways, which you choose in the line at any time:
+
+- **A model judges**, unless you choose otherwise. It gets the goal and what was said and done in the chat since, and can do nothing but
+  answer. It is the small model of the agent, on the account of the chat, or the model of the chat where the app knows no small one. It
+  costs what it reads after each turn, about 30,000 tokens at the most, and the check in the chat says how many it was. It can be wrong,
+  so what it has judged always says who has judged it.
+- **A command**, such as `cargo test`: if it ends with 0, the goal is reached. The menu has the commands that ran in this chat, and
+  "Another command…". It runs under the mode of the chat and with its questions, like any other command. One from the menu runs in the
+  folder in which it ran before, and the menu, the line and the chat name that where it is not the folder of the chat. One that you
+  type runs in the folder of the chat. What a check has started and left running, such as a server, ends with it. If the command fails,
+  the agent gets what it has printed.
+
+While a helper or a command in the background works, nothing is checked, and the goal waits. That holds also for a server that never
+ends: stop it, and it goes on.
+
+**There is no limit** of turns, time or tokens. The line says how long it was at work and what the last check has said. It stops, with
+the reason in the line and a notice of Windows,
+
+- when it is reached;
+- when nothing moves any more: three times in a row neither the files of the project, without those that git ignores, nor what the check
+  says have changed. Times and the order of lines do not count, nor does a file that only another chat has written with its tools for
+  files. What a command of another chat writes while this one works, nobody can tell from its own, so that counts;
+- when the account is at its limit, or the agent fails;
+- when the check cannot run, or you have not allowed it;
+- when you wanted a plan first, with `/plan`, and have not said yes to one: until then an agent can only read, also for a goal.
+
+It waits for you, and says so, while a question or an approval is open. "Workspace read" asks before the command of the check as before
+any other.
+
+**What you write goes first** and does not end it: a check that runs is broken off, and the goal goes on after your message, with the
+agent that has answered it. After it has stopped by itself, "Go on" or a message has it go on. Stop pauses it, and then only "Go on"
+does. Summing up the chat and another agent or account keep it. If you go back to before its message, it is gone; if to a later one, it
+is paused.
+
+If the runner ends or crashes, the goal is kept and says so, but it goes on only with "Go on" or your next message.

@@ -5,6 +5,7 @@
   "commands_not_run": "commands in it are not run",
   "compact": "Sum up for the agent. You keep the whole chat",
   "context": "context {{percent}}%",
+  "goal": "Works on until this holds",
   "init": "Asks for an AGENTS.md, which tells agents about the project",
   "mode": "Choose what agents may do",
   "model": "Choose agent, model and effort",

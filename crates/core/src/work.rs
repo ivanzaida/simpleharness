@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{self, Check, OfGoal, Run};
 use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
@@ -169,7 +170,7 @@ impl Work {
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
     let still = Standstill::open(store.clone(), clock.now().timestamp()).await;
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
-    let chats = Chats::open(store.clone()).await;
+    let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
@@ -231,6 +232,7 @@ impl Work {
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
+    self.parts.chats.break_off_goals();
     self.rooms.stop_all().await;
     self.notices.close_once_all_is_told().await;
     self.parts.browser.close().await;
@@ -571,6 +573,28 @@ impl Work {
         let go_on = async |room: &Room, _: &CancellationToken| room.go_on_helper(helper, with.as_ref()).await;
         self.rooms.begin(chat, go_on).await?;
       }
+      Ask::Goal { chat, does } => match does {
+        OfGoal::GoOn(ref with) => {
+          let by = begun(&settings.now(), with)?;
+          let go_on = async |room: &Room, _: &CancellationToken| Ok(room.chat().change_goal(does, Some(by)).await?);
+          self.rooms.begin(chat, go_on).await?;
+        }
+        OfGoal::CheckWith(Check::Command(run)) => {
+          let command = run.command.trim().to_owned();
+          if command.is_empty() {
+            return Err(refused(told!("goal.no_command")));
+          }
+          let check = OfGoal::CheckWith(Check::Command(Run { command, ..run }));
+          chats.chat(chat).await?.change_goal(check, None).await?;
+        }
+        does => chats.chat(chat).await?.change_goal(does, None).await?,
+      },
+      Ask::CommandsThatRan(chat) => {
+        let listed = chats.listed(chat).await?;
+        let folder = Path::new(kit::folder_of(&listed));
+        let ran = chats.chat(chat).await?.commands_that_ran(folder).await?;
+        return Ok(Reply::CommandsThatRan(ran));
+      }
       Ask::StopTask { chat, task } => {
         if let Some(room) = self.rooms.there(chat) {
           // It fails only if there is no such task, and then nothing of it runs.
@@ -851,6 +875,10 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
       | Ask::GoOnHelper { .. }
       | Ask::Plan { .. }
       | Ask::ChangePlanned { .. }
+      | Ask::Goal {
+        does: OfGoal::GoOn(_),
+        ..
+      }
   )
 }
 
@@ -888,6 +916,10 @@ fn says_something(message: &Message) -> Result<(), Refusal> {
   Err(refused(match (command, command.words(&message.text)) {
     (_, None) => told!("command.not_at_the_beginning", name = command.name()),
     (Command::Plan, Some(words)) if is_empty(words) => told!("command.plan_without_words"),
+    (Command::Goal, Some(words)) if is_empty(words) => told!("goal.without_words"),
+    (Command::Goal, Some(words)) if words.chars().count() > goal::LONGEST => {
+      told!("goal.too_long", most = goal::LONGEST)
+    }
     (Command::Compact, _) if !message.images.is_empty() => told!("compact.with_pictures"),
     _ => return Ok(()),
   }))

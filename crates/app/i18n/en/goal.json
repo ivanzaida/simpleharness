@@ -1,0 +1,13 @@
+{
+  "at_limit_until": "{{account}} is at its limit {{until}}",
+  "does_not_hold": "it does not hold yet",
+  "interrupted": "simpleharness was closed meanwhile",
+  "its_account": "Its account",
+  "no_progress": "no progress any more",
+  "tests_fail": {
+    "one": "{{count}} test fails",
+    "other": "{{count}} tests fail"
+  },
+  "wants_plan": "waits for a plan that you approve",
+  "was_at_limit": "{{account}} was at its limit"
+}

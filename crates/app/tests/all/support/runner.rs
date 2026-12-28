@@ -8,6 +8,7 @@ use simpleharness::known::SignInTo;
 use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{ChatId, Entry, Next, Waiting};
+use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown};
 use simpleharness_link::runner::{Runner, RunnerError, Way};
@@ -157,7 +158,10 @@ impl Queue {
     let (waiting, planned) = (chat.waiting(), chat.planned());
     // The real runner tells it in one piece with the messages that an agent has got.
     let waiting = known
-      .is_none_or(|known| (&known.waiting, &known.untold, &known.planned) != (&waiting, &chat.untold, &planned))
+      .is_none_or(|known| {
+        let told = (&known.waiting, &known.untold, &known.planned, &known.goal);
+        told != (&waiting, &chat.untold, &planned, &chat.goal)
+      })
       .then(|| Next::Waiting {
         more: false,
         entered: chat
@@ -171,6 +175,7 @@ impl Queue {
         waiting,
         untold: chat.untold.clone(),
         planned,
+        goal: chat.goal.clone().map(Box::new),
       });
     let entries = entries.into_iter().map(Next::Entries);
     for next in back.into_iter().chain(entries).chain(waiting) {
@@ -214,6 +219,7 @@ struct Known {
   waiting: Vec<Waiting>,
   untold: Vec<Untold>,
   planned: Vec<Planned>,
+  goal: Option<Goal>,
 }
 
 impl Before {
@@ -226,6 +232,7 @@ impl Before {
       waiting: chat.waiting(),
       untold: chat.untold.clone(),
       planned: chat.planned(),
+      goal: chat.goal.clone(),
     };
     Self {
       settings: world.settings.clone(),

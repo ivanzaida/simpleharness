@@ -83,6 +83,10 @@ pub trait Agent: Send + Sync + 'static {
     Box::pin(async { Ok(Vec::new()) })
   }
 
+  fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
+    Box::pin(async { None })
+  }
+
   fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
     match method {
       None => self.sign_in(),

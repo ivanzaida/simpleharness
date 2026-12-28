@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
 use crate::commands::{Command, Whose};
+use crate::goal::{Checked, Goal};
 use crate::later::{Planned, PlannedBy};
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
@@ -244,6 +245,8 @@ pub enum Next {
     untold: Vec<Untold>,
     #[serde(default)]
     planned: Vec<Planned>,
+    #[serde(default)]
+    goal: Option<Box<Goal>>,
   },
 }
 
@@ -336,6 +339,7 @@ pub enum What {
     run: u64,
     what: ScriptNews,
   },
+  Checked(Checked),
   /// All before it is a copy from another chat, which can have another title since then, or be gone.
   GoesOnFrom {
     chat: ChatId,

@@ -27,6 +27,7 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
@@ -607,6 +608,7 @@ pub struct OpenParts {
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
   pub takes_messages: Signal<bool>,
+  pub goal: Signal<Option<Arc<Goal>>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
@@ -884,6 +886,7 @@ impl OpenChat {
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
       takes_messages: Signal::new(false),
+      goal: Signal::new(None),
       waiting: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
@@ -1111,6 +1114,10 @@ impl OpenChat {
 
   pub fn try_again(&self) {
     chats::try_again(self);
+  }
+
+  pub fn change_goal(&self, does: OfGoal) {
+    chats::change_goal(self, does);
   }
 
   pub fn compact(&self, keep: &str, with: With) {

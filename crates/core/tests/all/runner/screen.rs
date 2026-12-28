@@ -7,6 +7,7 @@ use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{
   ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Waiting, WaitingParts, What,
 };
+use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
@@ -55,6 +56,7 @@ pub struct Opened {
   pub entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
+  pub goal: Option<Goal>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -314,8 +316,10 @@ impl Screen {
             untold,
             planned,
             entered,
+            goal,
             ..
           } => {
+            open.goal = goal.map(|goal| *goal);
             open.entered.extend(entered);
             open.add(entries);
             (open.waiting, open.untold, open.planned) = (Some(waiting), untold, planned);

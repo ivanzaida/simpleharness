@@ -300,7 +300,7 @@ impl Office {
       limits,
       usage,
       worktrees: Arc::new(Worktrees::new(store.clone(), folder.path().join("data"), None)),
-      chats: Arc::new(Chats::open(store.clone()).await.unwrap()),
+      chats: Arc::new(Chats::open_with(store.clone(), clock.clone()).await.unwrap()),
       settings,
       agents,
       servers: Arc::new(Servers::new(keys.clone())),

@@ -64,6 +64,7 @@ pub struct Order {
   pub folder: String,
   pub description: Option<String>,
   pub background: bool,
+  pub ends_what_it_leaves: bool,
 }
 
 /// Once the last of its copies is gone, every command in it ends.
@@ -321,6 +322,7 @@ impl Tasks {
       _typing: typing,
       output: output.clone(),
       stop: stop.clone(),
+      ends_what_it_leaves: order.ends_what_it_leaves,
       list: self.0.list.clone(),
       chat: Arc::downgrade(&self.0),
       outputs: self.0.outputs.clone(),
@@ -467,6 +469,7 @@ struct Keeper {
   _typing: Option<AbortOnDropHandle<()>>,
   output: Arc<Output>,
   stop: CancellationToken,
+  ends_what_it_leaves: bool,
   list: watch::Sender<Vec<Task>>,
   chat: Weak<Inner>,
   outputs: Outputs,
@@ -477,12 +480,7 @@ impl Keeper {
     let stop = self.stop.clone();
     let code = stop.run_until_cancelled(self.over()).await;
     if code.is_none() {
-      self.program.end();
-      // Whatever has a hand on the pipe from outside does not keep the task alive.
-      if timeout(LINGER, self.all_over()).await.is_err() {
-        tracing::warn!(task = self.id, "something of a command that was ended is still there");
-      }
-      self.output.close();
+      self.ends().await;
     }
     // Before anybody hears that it is over.
     self.outputs.keep(&self.chat, self.id);
@@ -500,6 +498,15 @@ impl Keeper {
     });
   }
 
+  async fn ends(&mut self) {
+    self.program.end();
+    // Whatever has a hand on the pipe from outside does not keep the task alive.
+    if timeout(LINGER, self.all_over()).await.is_err() {
+      tracing::warn!(task = self.id, "something of a command that was ended is still there");
+    }
+    self.output.close();
+  }
+
   async fn over(&mut self) -> i32 {
     let code = match self.program.ended().await {
       Ok(status) => status.code().unwrap_or(-1),
@@ -509,7 +516,12 @@ impl Keeper {
       }
     };
     let at = now();
-    if timeout(MOMENT, self.all_over()).await.is_err() {
+    if timeout(MOMENT, self.all_over()).await.is_ok() {
+      return code;
+    }
+    if self.ends_what_it_leaves {
+      self.ends().await;
+    } else {
       change(&self.list, self.id, |task| {
         task.state = TaskState::LeftRunning { code, at };
         task.background = true;
@@ -598,6 +610,7 @@ mod tests {
       folder: TOP.into(),
       description: None,
       background,
+      ends_what_it_leaves: false,
     };
     tasks.start(launch, order).unwrap()
   }

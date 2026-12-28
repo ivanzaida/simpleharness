@@ -370,6 +370,7 @@ impl Chat {
       }
       News::Compacts { by, keep } => lane.compacts(number, by, keep),
       News::Compacted(became) => lane.compacted(became),
+      News::Checked(checked) => lane.checked(number, checked),
       News::Ended(how) => match helper.and_then(|helper| self.helpers.get_mut(&helper)) {
         Some(helping) => {
           helping.ends(number, at, how);
@@ -403,7 +404,9 @@ impl Chat {
   fn begins(&mut self, number: u64, at: u64, by: &Begun) {
     self.contexts.begins(by);
     self.lane.begins(by, at);
-    self.lane.answers(number, Key::Entry(number), by);
+    if !self.lane.goes_on_after_check() {
+      self.lane.answers(number, Key::Entry(number), by);
+    }
   }
 
   fn hands(&mut self, helper: Option<u32>, number: u64, at: u64, order: &Order<'_>) {

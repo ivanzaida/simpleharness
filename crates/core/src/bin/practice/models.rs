@@ -46,6 +46,15 @@ pub fn of(agent: &AgentKind) -> Vec<Model> {
   }
 }
 
+pub fn small(agent: &AgentKind) -> Option<Model> {
+  let small = match agent {
+    AgentKind::ClaudeCode { .. } => "claude-haiku-5-5",
+    AgentKind::Codex { .. } => "gpt-6-luna",
+    AgentKind::Api { .. } => DEEPSEEK,
+  };
+  of(agent).into_iter().find(|model| model.id == small)
+}
+
 pub fn window(agent: &AgentKind, model: Option<&str>) -> u64 {
   let models = of(agent);
   let named = models.iter().find(|known| Some(known.id.as_str()) == model);

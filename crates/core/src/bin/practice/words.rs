@@ -11,6 +11,7 @@ use super::told::{first_word, in_short};
 mod commands;
 mod faults;
 mod files;
+mod goal;
 mod helpers;
 mod later;
 mod together;
@@ -18,7 +19,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 38] = [
+pub const WORDS: [(&str, &str); 41] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -108,6 +109,9 @@ pub const WORDS: [(&str, &str); 38] = [
     "has no more room, so it sums up the older part of the chat for itself, and goes on",
   ),
   ("much", "makes a chat of thousands of entries"),
+  ("reach", "takes a step towards a goal, which is reached after the third"),
+  ("onward", "takes a step towards a goal that is far away"),
+  ("stuck", "gets no nearer to a goal, for the same test fails each time"),
 ];
 
 /// `goes_on` if some of it was done before, and cut off.
@@ -154,6 +158,7 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "slow" => faults::slow(scene).await,
     "full" => faults::full(scene).await,
     "much" => faults::much(scene).await,
+    "reach" | "onward" | "stuck" => goal::work(scene, word, !goes_on).await,
     // Of these one sees the second half as well: who tries again gets an answer.
     "broken" | "limit" | "silent" if goes_on => scene.say("This time it went well, and I am done.").await,
     "broken" => return faults::broken(scene).await,
@@ -164,6 +169,10 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
   Ok(())
 }
 
+pub async fn judge(scene: &mut Scene<'_>, chat: &str) {
+  goal::judge(scene, chat).await;
+}
+
 pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
   let short = in_short(by_app);
   scene.say(&format!("The app has told me this:\n\n{short}")).await;
@@ -171,6 +180,7 @@ pub async fn go_on(word: &str, scene: &mut Scene<'_>, by_app: &str) {
     "tests" => commands::tests_are_over(scene, by_app).await,
     "weeks" => commands::next_week(scene, by_app).await,
     "helpers" | "crowd" => helpers::look(scene).await,
+    "reach" | "onward" | "stuck" => goal::work(scene, word, false).await,
     _ => scene.say("I have nothing to do for it.").await,
   }
 }
