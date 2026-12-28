@@ -2642,7 +2642,7 @@ async fn practice_reaches_a_goal_as_a_model_judges_and_as_a_command_says() {
   assert!(
     judged
       .iter()
-      .all(|checked| matches!(&checked.by, By::Model { name, .. } if name == "Haiku 5.5")),
+      .all(|checked| matches!(&checked.by, By::Model { name, .. } if name == "Opus 5.6")),
     "{judged:?}"
   );
   assert!(chatting.text().contains("Step 3 is done."), "{}", chatting.text());

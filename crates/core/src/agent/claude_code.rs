@@ -331,10 +331,6 @@ impl Agent for ClaudeCode {
     Box::pin(self.listed_models())
   }
 
-  fn small_model(&self) -> BoxFuture<'_, Option<Model>> {
-    Box::pin(self.smallest_listed())
-  }
-
   fn source_of_usage(&self) -> Source {
     match self.endpoint {
       Some(_) => Source::Nobody,

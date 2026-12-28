@@ -90,8 +90,8 @@ fn goal_line_says_how_it_stands() {
     after: 34 * MINUTE,
     judged,
   };
-  let haiku = Judged {
-    model: "Haiku 5.5".into(),
+  let opus = Judged {
+    model: "Opus 5.6".into(),
     tokens: 0,
   };
   let of = |time| Stands::WaitsForOthers {
@@ -124,7 +124,7 @@ fn goal_line_says_how_it_stands() {
       vec!["check", "go-on", "more"],
     ),
     (reached(None), "reached in 34 min", vec!["end"]),
-    (reached(Some(haiku)), "reached, as Haiku 5.5 judges", vec!["end"]),
+    (reached(Some(opus)), "reached, as Opus 5.6 judges", vec!["end"]),
     (
       stands_still("no progress any more", true),
       "no progress any more cargo test Go on",

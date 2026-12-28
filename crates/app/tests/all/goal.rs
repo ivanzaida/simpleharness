@@ -86,7 +86,7 @@ fn not_yet() -> Checked {
 fn judged(holds: bool) -> Checked {
   Checked {
     by: By::Model {
-      name: "Haiku 5.5".into(),
+      name: "Opus 5.6".into(),
       tokens: 3_100,
     },
     holds,
@@ -259,7 +259,7 @@ fn goal_line_says_why_nobody_works_on_it() {
   }
   for (last, says) in [
     (not_yet(), "All tests pass reached in 34 min"),
-    (judged(true), "All tests pass reached, as Haiku 5.5 judges"),
+    (judged(true), "All tests pass reached, as Opus 5.6 judges"),
   ] {
     let reached = Goal {
       state: State::Reached,

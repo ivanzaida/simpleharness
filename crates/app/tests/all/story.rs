@@ -3709,7 +3709,7 @@ fn story_goes_on_after_a_check_of_the_goal_without_another_byline() {
   chat.text("I go on.");
   chat.ends(Ended::Done);
   let model = |tokens| By::Model {
-    name: "Haiku 5.5".into(),
+    name: "Opus 5.6".into(),
     tokens,
   };
   chat.add(checked(model(3_100), false, "Two tests fail."));
@@ -3727,8 +3727,8 @@ fn story_goes_on_after_a_check_of_the_goal_without_another_byline() {
     [
       "failed: Checked the goal `cargo test` (3 failed, 14 s)",
       "failed: Checked the goal `cargo test` in `packages/empty` (3 failed, 14 s)",
-      "failed: Checked the goal (it does not hold yet, as Haiku 5.5 judges with 3,100 tokens, which can be wrong, 14 s)",
-      "Checked the goal (it holds, as Haiku 5.5 judges, which can be wrong, 14 s)",
+      "failed: Checked the goal (it does not hold yet, as Opus 5.6 judges with 3,100 tokens, which can be wrong, 14 s)",
+      "Checked the goal (it holds, as Opus 5.6 judges, which can be wrong, 14 s)",
     ]
   );
   assert!(matches!(&step_of(last(&shown)).opens, Opens::Reason(why) if &**why == "All pass."));

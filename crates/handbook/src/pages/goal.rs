@@ -86,7 +86,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       Stands::Reached {
         after: 34 * MINUTE,
         judged: Some(Judged {
-          model: "Haiku 5.5".into(),
+          model: "Opus 5.6".into(),
           tokens: 1840,
         }),
       },

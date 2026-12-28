@@ -177,7 +177,15 @@ async fn goal_is_judged_by_a_model_that_sees_the_chat_and_can_do_nothing() {
     .cast
     .plays_for(CLAUDE, "All tests pass", says("a", "I begin with the import."));
   office.cast.plays_for(CLAUDE, STOOD, says("a", "It is done."));
-  sets_goal(&room).await;
+  let own = With {
+    model: Some("b".into()),
+    effort: Some("high".into()),
+    ..with(CLAUDE)
+  };
+  let given_up = CancellationToken::new();
+  in_time(room.say(picked(Command::Goal, GOAL), &own, None, &given_up))
+    .await
+    .unwrap();
   let seen = screen
     .until(|what| matches!(what, What::Checked(checked) if checked.holds))
     .await;
@@ -193,6 +201,11 @@ async fn goal_is_judged_by_a_model_that_sees_the_chat_and_can_do_nothing() {
     judged[0].prompt
   );
   assert!(judged.iter().all(|judged| judged.session.is_none()));
+  assert!(
+    judged
+      .iter()
+      .all(|judged| (judged.model.as_deref(), judged.effort.as_deref()) == (Some("b"), Some("high")))
+  );
   assert!(judged[1].prompt.contains("The last time you said"));
 }
 
