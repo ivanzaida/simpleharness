@@ -1,6 +1,8 @@
+use std::ffi::c_void;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::thread::JoinHandle;
 use std::{io, ptr};
 
@@ -59,8 +61,41 @@ pub(crate) fn too_deep(folder: &Path, error: &io::Error) -> Option<ProcessError>
 }
 
 pub(crate) fn limit_this_program(by: Limit) -> io::Result<()> {
+  let is_for_children = matches!(by, Limit::ChildrenEndWithUs);
   // SAFETY: it only gives the number that stands for this program, which is no handle that could be closed.
-  limit(unsafe { GetCurrentProcess() }, by).map(drop)
+  let job = limit(unsafe { GetCurrentProcess() }, by)?;
+  if is_for_children {
+    ENDS_WITH_US.store(job, Ordering::Relaxed);
+  }
+  Ok(())
+}
+
+/// The job whose end is that of all in it. Nobody closes it before we end.
+static ENDS_WITH_US: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+
+/// Those that run by now too.
+pub(crate) fn let_children_outlive_this_program() -> io::Result<()> {
+  let job = ENDS_WITH_US.load(Ordering::Relaxed);
+  if job.is_null() {
+    return Ok(());
+  }
+  set_limits(job, &JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default())
+}
+
+fn set_limits(job: HANDLE, limits: &JOBOBJECT_EXTENDED_LIMIT_INFORMATION) -> io::Result<()> {
+  // SAFETY: `limits` lives until the call is over and has the size that is given. For what is no job the call only fails.
+  let done = unsafe {
+    SetInformationJobObject(
+      job,
+      JobObjectExtendedLimitInformation,
+      ptr::from_ref(limits).cast(),
+      size_of_val(limits) as u32,
+    )
+  };
+  if done == 0 {
+    return Err(io::Error::last_os_error());
+  }
+  Ok(())
 }
 
 #[derive(Debug)]
@@ -85,22 +120,14 @@ fn limit(process: HANDLE, by: Limit) -> io::Result<HANDLE> {
       limits.ProcessMemoryLimit = most;
     }
   }
-  // SAFETY: `limits` lives until the call is over and has the size that is given, and `process` stays open meanwhile. If
-  // nobody closes the job, it holds as long as we run, and Windows closes it when we end.
-  let (job, done) = unsafe {
-    let job = CreateJobObjectW(ptr::null(), ptr::null());
-    let done = SetInformationJobObject(
-      job,
-      JobObjectExtendedLimitInformation,
-      ptr::from_ref(&limits).cast(),
-      size_of_val(&limits) as u32,
-    ) != 0
-      && AssignProcessToJobObject(job, process) != 0;
-    (job, done)
-  };
-  match done {
-    true => Ok(job),
-    false => Err(io::Error::last_os_error()),
+  // SAFETY: it is asked for a job without a name.
+  let job = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
+  set_limits(job, &limits)?;
+  // SAFETY: `process` stays open meanwhile. If nobody closes the job, it holds as long as we run, and Windows closes it when we
+  // end.
+  match unsafe { AssignProcessToJobObject(job, process) } {
+    0 => Err(io::Error::last_os_error()),
+    _ => Ok(job),
   }
 }
 

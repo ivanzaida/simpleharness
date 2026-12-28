@@ -11,6 +11,7 @@ use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
+use super::daily::Daily;
 use super::room::{Parts, Room};
 use super::rooms::Rooms;
 use super::standstill::Standstill;
@@ -21,8 +22,8 @@ const NEXT_TRY: Duration = Duration::from_secs(60);
 pub struct Timekeeper(Mutex<Option<AbortOnDropHandle<()>>>);
 
 impl Timekeeper {
-  pub fn begin(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>) -> Self {
-    let task = tokio::spawn(keep_time(parts, rooms, still));
+  pub fn begin(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>, daily: Daily) -> Self {
+    let task = tokio::spawn(keep_time(parts, rooms, still, daily));
     Self(Mutex::new(Some(AbortOnDropHandle::new(task))))
   }
 
@@ -54,17 +55,19 @@ pub fn waits_for(parts: &Parts) -> Option<String> {
   ))
 }
 
-async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>) {
+async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>, daily: Daily) {
   let mut timetable = parts.chats.timetable();
   let mut settings = parts.settings.follow();
   let mut clock = parts.clock.follow();
   let mut standstill = still.follow();
+  let mut done = daily.follow();
   let mut begins = JoinSet::new();
   loop {
     // Before anything is looked at, so that no change is missed.
     settings.mark_unchanged();
     clock.mark_unchanged();
     standstill.mark_unchanged();
+    done.mark_unchanged();
     still.save().await;
     // One right after the other: what is due by `now` is missed only if everything still stands still then.
     let (now, goes_since) = (parts.clock.now(), still.goes_since());
@@ -85,6 +88,7 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>)
     let wakes = there.iter().filter_map(|(_, upcoming)| upcoming.wakes);
     // What cannot be looked at now would wake us at once, again and again.
     let wakes = wakes.filter(|wakes| is_well || *wakes > now.timestamp());
+    let wakes = wakes.chain(daily.begins_what_is_due(now.timestamp()));
     if let Some(wakes) = wakes.min() {
       parts.clock.wakes_at(wakes);
     }
@@ -94,6 +98,7 @@ async fn keep_time(parts: Arc<Parts>, rooms: Arc<Rooms>, still: Arc<Standstill>)
       Ok(()) = timetable.changed() => {}
       Ok(()) = settings.changed() => {}
       Ok(()) = standstill.changed() => {}
+      Ok(()) = done.changed() => {}
       Some(_) = begins.join_next(), if !begins.is_empty() => {}
     }
   }

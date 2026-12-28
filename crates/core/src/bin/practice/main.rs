@@ -97,6 +97,7 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     notifier: Arc::new(Nobody),
     clock: Arc::new(AheadClock::begin(place.clock())),
     git: None,
+    updates: None,
   }
 }
 

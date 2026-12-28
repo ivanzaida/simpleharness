@@ -37,7 +37,9 @@ use crate::store::Store;
 use crate::tasks::Outputs;
 use crate::times::Rule;
 use crate::tools::web_search::WebSearch;
+use crate::update::{Ready, Updates};
 use crate::worktrees::Worktrees;
+use daily::Daily;
 use limits::Limits;
 use notices::{Notices, Notifier};
 use pages::Pages;
@@ -50,6 +52,7 @@ use searching::Searching;
 use sign_ins::{SignIns, To, Way};
 use standstill::Standstill;
 use timekeeper::Timekeeper;
+use updating::{Around, Updating};
 use usage::Usage;
 use windows::Windows;
 use worktrees::is_to_be_made;
@@ -62,6 +65,7 @@ pub mod program;
 mod project;
 mod reply_picture;
 pub use reply_picture::decode_picture;
+mod daily;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -71,6 +75,7 @@ pub mod searching;
 mod sign_ins;
 mod standstill;
 mod timekeeper;
+mod updating;
 pub mod usage;
 mod windows;
 mod worktrees;
@@ -92,6 +97,8 @@ pub struct Means {
   pub notifier: Arc<dyn Notifier>,
   pub clock: Arc<dyn Clock>,
   pub git: Option<PathBuf>,
+  /// `None` where no other version can be installed.
+  pub updates: Option<Updates>,
 }
 
 impl Means {
@@ -107,6 +114,7 @@ impl Means {
       notifier: notices::of_this_computer(),
       clock: Arc::new(SystemClock::default()),
       git: None,
+      updates: Updates::of_this_computer(),
     }
   }
 }
@@ -118,6 +126,7 @@ pub struct Work {
   rooms: Arc<Rooms>,
   still: Arc<Standstill>,
   timekeeper: Timekeeper,
+  updating: Arc<Updating>,
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
@@ -140,6 +149,7 @@ impl Work {
       notifier,
       clock,
       git,
+      updates,
     } = means;
     let logs = folder.join("calls");
     let (file, needed) = (folder.join("simpleharness.db"), logs.clone());
@@ -170,6 +180,8 @@ impl Work {
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
     let still = Standstill::open(store.clone(), clock.now().timestamp()).await;
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
+    let updating = Updating::open(updates, folder, store.clone(), settings.clone(), clock.clone()).await;
+    let updating = updating.map_err(|error| error.told().whole())?;
     let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
@@ -210,9 +222,15 @@ impl Work {
     let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
     let _ = parts.rooms.set(Arc::downgrade(&rooms));
     let work = Self {
-      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
+      windows: Windows::new(parts.clone(), rooms.commands(), notices.clone(), updating.follow()),
       notices,
-      timekeeper: Timekeeper::begin(parts.clone(), rooms.clone(), still.clone()),
+      timekeeper: Timekeeper::begin(
+        parts.clone(),
+        rooms.clone(),
+        still.clone(),
+        Daily::new(updating.clone()),
+      ),
+      updating,
       still,
       rooms,
       parts,
@@ -245,6 +263,11 @@ impl Work {
     self.parts.settings.settle().await;
   }
 
+  /// What is to be installed once the runner has nothing open any more. Asked when the last window has gone.
+  pub fn take_update(&self) -> Option<Ready> {
+    self.updating.take_ready()
+  }
+
   async fn stop_everything(&self, window: &Window<Messages>) {
     self.still.begins(self.windows.number(window));
     let stand_still = || {
@@ -263,6 +286,10 @@ impl Work {
     if self.still.lasts() && is_of_somebody_there(&ask) {
       let window = self.windows.number(window);
       self.still.ends_for(window, self.parts.clock.now().timestamp());
+    }
+    // It would be ended a moment later, and the window that has said it is about to close.
+    if self.updating.is_installing() && is_of_somebody_there(&ask) && !matches!(ask, Ask::Follow) {
+      return Err(refused(told!("update.installs")));
     }
     let Parts {
       chats,
@@ -727,6 +754,20 @@ impl Work {
         self.stop_everything(window).await;
       }
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
+
+      Ask::LookForUpdate => while_there(window, self.updating.look()).await?,
+      Ask::Update { stops_everything } => {
+        // So that it is known as one that is there.
+        self.windows.number(window);
+        let around = Around {
+          parts: self.parts.clone(),
+          rooms: self.rooms.clone(),
+          windows: self.windows.clone(),
+        };
+        self.updating.update(around, stops_everything)?;
+      }
+      Ask::DoNotUpdate => self.updating.take_back(),
+      Ask::SawWhatChanged => self.updating.saw_what_changed().await,
     }
     Ok(Reply::Done)
   }
@@ -808,7 +849,11 @@ impl Work {
       Change::RemoveProject(project) => Some(project.clone()),
       _ => None,
     };
+    let is_of_updates = matches!(change, Change::LooksForUpdates(_));
     let added = self.parts.settings.change(change).await?;
+    if is_of_updates {
+      self.updating.is_switched().await;
+    }
     if let Some(name) = api {
       self.parts.models.forget_api(&name);
     }
@@ -900,7 +945,7 @@ impl Service for Work {
   }
 
   fn ends_with_its_windows(&self) -> bool {
-    self.still.lasts()
+    self.still.lasts() || self.updating.is_installing()
   }
 }
 

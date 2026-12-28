@@ -46,10 +46,13 @@ reqwest.workspace = true
 rmcp.workspace = true
 rquickjs.workspace = true
 rusqlite.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_path_to_error.workspace = true
 sha2.workspace = true
+shipmap-sdk.workspace = true
+shipmap-updater.workspace = true
 simpleharness-link.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
@@ -76,6 +79,7 @@ winresource.workspace = true
 testing = []
 
 [dev-dependencies]
+ed25519-dalek.workspace = true
 simpleharness-core = { path = ".", features = ["testing"] }
 
 [lints]

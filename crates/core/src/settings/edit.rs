@@ -40,6 +40,7 @@ impl Edit {
       Change::Theme(theme) => settings.general.theme = theme,
       Change::Delegation(on) => settings.general.delegation = on,
       Change::Notify(notify) => settings.general.notify = notify,
+      Change::LooksForUpdates(on) => settings.general.looks_for_updates = on,
       Change::SearchWith(account) => {
         if let Some(account) = &account
           && let agent = &self.account(account)?.agent

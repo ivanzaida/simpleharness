@@ -69,6 +69,7 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
     notifier: Arc::new(Nobody),
     clock: crate::support::clock::Played::anywhere(),
     git: None,
+    updates: None,
   }
 }
 
