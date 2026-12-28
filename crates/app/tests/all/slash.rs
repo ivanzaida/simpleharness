@@ -1548,7 +1548,6 @@ fn slash_compact_by_the_app_is_a_line_in_the_turn_that_opens_the_memory() {
   chat.begins(&codex());
   chat.text("I look at the importers.");
   chat.step(Step::Context(240_000));
-  chat.wait(3);
   chat.autocompacts(&codex());
   let stage = Stage::with(world_with(chat));
   let mut screen = opened(&stage);
@@ -1928,8 +1927,9 @@ fn slash_menus_of_two_windows_leave_each_other_alone() {
   one.settle();
   assert_eq!(names(&one), ["/review", "/release", "/search"]);
   assert_eq!(one.value(TEXT), "/re");
-  let works = "Codex is summing up this chat for itself";
-  assert_eq!([line_of_the_memory(&one), line_of_the_memory(&two)], [works; 2]);
+  for screen in [&one, &two] {
+    assert!(line_of_the_memory(screen).starts_with("Compacting"));
+  }
   one.key("Down");
   one.key("Enter");
   one.settle();

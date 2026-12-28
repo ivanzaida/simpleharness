@@ -22,7 +22,10 @@ const JUDGED: &str = " has judged that from what stands in the chat, ";
 const MEMORY: (&str, &str) = ("<memory>\n", "\n</memory>");
 const LAST_SAID: (&str, &str) = ("<said>\n", "\n</said>");
 const WANTS_MEMORY: &str = "You write a part of it, for yourself and for every other agent of this chat.";
-const TURN_GOES_ON: &str = "The user sees one turn that goes on, so go on with the work where it stands";
+const TURN_GOES_ON: (&str, &str) = (
+  "This comes from the app that you are in: your context was nearly full, ",
+  "do none of it a second time.",
+);
 const KEEP: (&str, &str) = ("This is what the user has said about what to keep:\n\n", "\n\nUse ");
 const PICKED: [&str; 5] = [
   "The skill `",
@@ -65,6 +68,9 @@ impl<'a> Told<'a> {
       (None, Some((_, rest))) => (None, rest),
       (None, None) => (None, prompt),
     };
+    let goes_on = rest.split_once(TURN_GOES_ON.0);
+    let goes_on = goes_on.and_then(|(_, rest)| rest.split_once(TURN_GOES_ON.1));
+    let (is_same_turn, rest) = goes_on.map_or((false, rest), |(_, behind)| (true, behind));
     let (by_app, rest) = match rest.split_once(FROM_APP) {
       Some((ahead, app)) => {
         let (app, behind) = app.split_once(APP_ENDS).unwrap_or_else(|| {
@@ -77,8 +83,6 @@ impl<'a> Told<'a> {
       }
       None => (None, rest),
     };
-    let is_same_turn = by_app.is_some_and(|by_app| by_app.contains(TURN_GOES_ON));
-    let by_app = by_app.filter(|_| !is_same_turn);
     let (rest, begun) = rest.split_once(BEGUN).map_or((rest, false), |(rest, _)| (rest, true));
     let rest = rest.trim_start_matches('\n');
     let message = NEW.iter().find_map(|new| rest.strip_prefix(new)).unwrap_or(rest);
@@ -86,7 +90,8 @@ impl<'a> Told<'a> {
     let behind = |(begins, ends): (&str, &str)| Some(message.strip_prefix(begins)?.split_once(ends)?.1);
     let message = behind(PLANNED).or_else(|| behind(BY_SCRIPT)).unwrap_or(message);
     let is_again = NO_MESSAGE.iter().any(|begins| message.starts_with(begins));
-    let is_message = !is_again && (by_app.is_none() && !is_same_turn || !message.is_empty());
+    let is_said_by_app = by_app.is_some() || is_same_turn;
+    let is_message = !is_again && !(is_said_by_app && message.is_empty());
     Self {
       before,
       by_app,
@@ -109,7 +114,6 @@ pub fn wants_plan(message: &str) -> bool {
   picked(message).is_some_and(|picked| picked.starts_with(PICKED[2]))
 }
 
-/// The last message of the person that a memory has.
 pub fn last_said(memory: &str) -> Option<&str> {
   let (_, last) = memory.rsplit_once(LAST_SAID.0)?;
   Some(last.split_once(LAST_SAID.1)?.0)
@@ -345,7 +349,8 @@ mod tests {
   #[test]
   fn practice_finds_the_memory_and_what_was_picked() {
     let memory = "This chat has gone on.\n\n<memory>\n<said>\nedit\n</said>\n<said>\nlong, please\n</said>\n\nAll is well.\n</memory>";
-    let same_turn = format!("\n\n{FROM_APP}Your context was nearly full. {TURN_GOES_ON}, without a greeting.");
+    let (begins, ends) = TURN_GOES_ON;
+    let same_turn = format!("\n\n{begins}so go on where it stands, and {ends}");
     let since = "\n\nHere is what was said since then.\n\n<chat>\n[User]\nedit\n</chat>";
     let new = "\n\nThis is the user's new message to you:\n\nread";
     for (prompt, before, message, is_begun) in [
@@ -358,6 +363,7 @@ mod tests {
       ),
       (format!("{memory}\n\nGo on where you stopped."), None, None, true),
       (format!("{memory}{same_turn}"), None, None, true),
+      (format!("{memory}{same_turn}{new}"), None, Some("read"), true),
     ] {
       let told = Told::of(&prompt);
       let memory = told.memory.unwrap();

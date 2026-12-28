@@ -104,6 +104,7 @@ fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::
       let is_in = |entry: Entry| at.saturating_sub(pieces::length(&entry.what)) < number;
       let covers = at == number || serde_json::from_str(entry).is_ok_and(is_in);
       found = number > 0 && covers && is_of_a_reply;
+      is_over = kind == Kind::Ended;
       last = at;
       return found;
     }

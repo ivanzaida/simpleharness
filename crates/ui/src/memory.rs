@@ -260,7 +260,6 @@ fn heading(name: &str) -> &'static str {
   }
 }
 
-/// All of it, whatever is folded.
 fn as_text(words: &Words, memory: &Memory) -> String {
   let mut whole = String::new();
   let mut part = |name: &str, says: &str| {

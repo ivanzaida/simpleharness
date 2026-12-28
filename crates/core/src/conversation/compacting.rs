@@ -119,7 +119,6 @@ pub(super) fn failed(told: Told) -> Compacted {
 }
 
 impl State {
-  /// Between two turns.
   fn compacts(&mut self, by: Answerer, keep: String, alone: bool) -> Compacts {
     self.follows = false;
     let stop = CancellationToken::new();

@@ -34,7 +34,7 @@ async fn codex_goes_on_with_a_conversation_and_counts_only_the_new_turn() {
       input,
       output,
       cached_input: 0,
-      context_window: Some(1000),
+      context_window: Some(950),
     })
   };
   let later = SAVED.replace("\"input_tokens\":10,", "\"input_tokens\":13,");

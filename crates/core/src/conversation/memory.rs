@@ -166,7 +166,8 @@ fn newest(mut said: Vec<SaidBefore>) -> (Vec<SaidBefore>, usize) {
   if let Some(last) = said.last_mut() {
     shortened_to(&mut last.text, MOST_SAID);
   }
-  let mut room = MOST_SAID;
+  // With the note that something is left out it can be a little more.
+  let mut room = said.last().map_or(0, |last| last.text.len()).max(MOST_SAID);
   let fit = said.iter().rev().take_while(|said| {
     let has_room = said.text.len() <= room;
     room = room.saturating_sub(said.text.len());
@@ -298,7 +299,7 @@ mod tests {
       decided: "By blocks.\n- and why".into(),
       did_not_work: "By lines.".into(),
       found_out: "Port 7.".into(),
-      stands: "Here it is.\n\n\nHalf done.\nDecided things are done.".into(),
+      stands: "Here it is.\n\nHalf done.\nDecided things are done.".into(),
     };
     assert_eq!(read(text), written);
     // One that has not kept to it has still said something.

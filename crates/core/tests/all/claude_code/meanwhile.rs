@@ -77,7 +77,7 @@ async fn claude_code_gets_a_message_behind_the_last_answer_of_a_step() {
 #[tokio::test]
 async fn claude_code_goes_on_with_its_answer_if_no_room_could_be_made() {
   let mut claude = Played::new().await;
-  let (hold, crowded) = (Hold::new(), NoRoom::default());
+  let (hold, crowded) = (Hold::new(), NoRoom::after(0));
   let mut turn = crate::support::turn("Fix the reader.", claude.folder());
   turn.tools = hold.clone();
   let stop = CancellationToken::new();

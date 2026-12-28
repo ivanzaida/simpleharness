@@ -18,7 +18,6 @@ pub(crate) const TABLES: &str = "
   ) STRICT, WITHOUT ROWID;
 ";
 
-/// How full the context of one agent is, in tokens.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Fill {
   window: Option<u64>,
@@ -94,7 +93,6 @@ impl Fill {
     is_full && self.is_new_in(window, holds)
   }
 
-  /// After a turn.
   pub fn wants_memory(&self) -> bool {
     self.was_quicker || self.is_full(None)
   }
@@ -154,7 +152,6 @@ mod tests {
     assert!(!unknown.wants_memory());
     assert!(unknown.hears_of_window(1_000) && !unknown.hears_of_window(1_000));
     assert!(unknown.wants_memory());
-    // With what its tools have answered since.
     assert!(fill(1_000, &[700]).is_full(Some(900)));
     assert!(!fill(0, &[0]).wants_memory());
   }

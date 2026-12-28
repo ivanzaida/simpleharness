@@ -439,7 +439,6 @@ impl History {
     self.tells_results = true;
   }
 
-  /// The memory was made in the middle of this turn.
   pub fn turn_goes_on(&mut self) {
     let is_said = |item: &mut Item| item.who == PERSON;
     let said = self.since.extract_if(.., is_said).reduce(|one, other| Item {

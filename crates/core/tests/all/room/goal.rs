@@ -717,3 +717,64 @@ async fn goal_is_kept_when_the_chat_is_summed_up() {
   assert!(seen.iter().any(|(_, what)| summed_up(what)));
   is(&room, State::Reached).await;
 }
+
+#[tokio::test]
+async fn goal_and_all_else_that_holds_is_as_before_after_a_memory_in_the_middle_of_a_turn() {
+  let office = Office::new(&[("app/a.txt", "one\n"), ("other/b.txt", "b\n")]).await;
+  let room = office.room(Mode::Write).await;
+  let mut screen = Screen::of(&room);
+  let _follows = follows(&room);
+  let go = office.path("go");
+  let write = |path: &str| json!({"path": office.path(path), "content": "c"});
+  let (runs, first, second) = (until_there(&go), write("other/c.txt"), write("other/d.txt"));
+  let begins = scene(async move |stage: Stage| {
+    stage.step(Step::Session("c1".into())).await;
+    let start = json!({"command": runs, "run_in_background": true});
+    succeeds(stage.uses("run_command", start).await);
+    succeeds(stage.uses("write_file", first).await);
+    let hold = json!({"files": ["a.txt"], "reason": "I rewrite it."});
+    succeeds(stage.uses("hold_file", hold).await);
+    stage.is_full().await;
+    panic!("it would do all of that again");
+  });
+  office.cast.plays(CLAUDE, begins);
+  office
+    .cast
+    .plays(CLAUDE, says("aside", "## Where the work stands\nThe rest is to be done."));
+  let goes_on = scene(async move |stage: Stage| {
+    stage.step(Step::Session("c2".into())).await;
+    succeeds(stage.uses("write_file", second).await);
+    stage.step(Step::Text("Done.".into())).await;
+  });
+  office.cast.plays(CLAUDE, goes_on);
+  office
+    .cast
+    .plays_for(CLAUDE, "Background task 1", says("c3", "It is over."));
+  judges(&office, true, "All pass.");
+  sets_goal(&room).await;
+  screen.allow(|_| false).await;
+  screen.allow(|offer| matches!(offer, Offer::Folder(_))).await;
+  // If the second one were asked for as well, this would not come.
+  let seen = screen.until(|what| matches!(what, What::Ended(_))).await;
+  assert_eq!(seen.last().unwrap().1, What::Ended(Ended::Done));
+  let given = office.cast.given();
+  let told = &given[2].prompt;
+  for part in ["All tests pass", "- Task 1: `", "c.txt", "The rest is to be done."] {
+    assert!(told.contains(part), "{part}: {told}");
+  }
+
+  is(&room, State::WaitsForOthers).await;
+  let other = office.room(Mode::Write).await;
+  let changes = scene(async |stage: Stage| {
+    let write = json!({"path": "a.txt", "content": "two"});
+    refused(stage.uses("write_file", write).await, "I rewrite it.");
+  });
+  office.cast.plays(CODEX, changes);
+  Screen::of(&other).say(&other, "Change it.", CODEX).await;
+
+  fs::write(&go, "").unwrap();
+  screen
+    .until(|what| matches!(what, What::Checked(checked) if checked.holds))
+    .await;
+  is(&room, State::Reached).await;
+}

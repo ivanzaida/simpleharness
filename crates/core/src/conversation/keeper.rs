@@ -69,7 +69,6 @@ enum How {
   First,
   /// The agent has no conversation of its own any more.
   Anew,
-  /// In the middle of the turn, after a memory.
   GoesOn,
 }
 

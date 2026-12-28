@@ -335,7 +335,7 @@ async fn codex_goes_on_with_a_picture_alone_but_not_with_one_that_it_does_not_ta
 #[tokio::test]
 async fn codex_goes_on_as_it_was_if_no_room_could_be_made() {
   let mut codex = Played::new().await;
-  let (tools, crowded) = (Hold::new(), NoRoom::default());
+  let (tools, crowded) = (Hold::new(), NoRoom::after(1));
   let mut turn = turn(codex.folder());
   turn.tools = tools.clone();
   let mail = crowded.mail();

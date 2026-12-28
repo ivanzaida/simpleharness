@@ -90,29 +90,29 @@ fn whole_only_reads_until_the_yes_to_a_plan() {
 }
 
 #[test]
-fn whole_sums_up_the_chat_for_its_agent() {
+fn whole_compacts_the_chat_for_its_agents() {
   with_both_hands(|hands| {
     let computer = Computer::with_the_project();
     let mut window = Window::open(&computer, hands);
     window.says("read what is there");
     window.awaits("The rest looks alike.");
     window.awaits_the_end();
-    looks_for(&mut window, "comp", &["Sum up for the agent", "Compares our timetable"]);
+    looks_for(&mut window, "comp", &["Compact for all agents", "Compares our timetable"]);
     assert_eq!(window.value("message-text"), "");
-    window.awaits("is summing up this chat for itself");
-    window.awaits("has summed up this chat for itself");
+    window.awaits("Compacting");
+    window.awaits("Compacted");
     window.awaits_the_end();
     window.wait(DOUBLE);
 
     window.says("read it again");
-    window.awaits("Of what was before I have only my summary");
+    window.awaits("Of what was before I have only the memory of this chat");
     window.awaits_the_end();
 
     window.says("/compact limit");
-    window.awaits("could not sum up this chat: its account is at its limit");
+    window.awaits("could not compact this chat: its account is at its limit");
     window.awaits_the_end();
     let again = |own: &Window| {
-      let mut all = own.ids("sum-up-again-");
+      let mut all = own.ids("compact-again-");
       all.retain(|id| !id.ends_with("-label"));
       all
     };
@@ -122,6 +122,23 @@ fn whole_sums_up_the_chat_for_its_agent() {
       let now = again(own);
       now.len() == 1 && now != first
     });
+  });
+}
+
+#[test]
+fn whole_compacts_by_itself_in_the_middle_of_a_turn_and_opens_the_memory() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("fill");
+    window.awaits("Autocompacting");
+    window.awaits("Autocompacted");
+    window.awaits("That was all of it.");
+    window.awaits_the_end();
+    let line = window.ids("compacts-").remove(0);
+    window.press(&line);
+    window.awaits("Your words, as you wrote them");
+    window.awaits("Where it stands");
   });
 }
 

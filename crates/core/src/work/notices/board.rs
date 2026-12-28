@@ -547,7 +547,11 @@ mod tests {
       assert_eq!(told.enters(what), None);
       assert_eq!(told.happens(Happened::Now(Now::Working)), None);
     }
-    assert_eq!(told.happens(Happened::Now(Now::Idle)), shows_done("One."));
+    let done = Subject::Done {
+      agent: "Claude Code".into(),
+      said: "One.".into(),
+    };
+    assert_eq!(told.happens(Happened::Now(Now::Idle)), Some(Act::Show(CHAT, done.into())));
   }
 
   #[test]

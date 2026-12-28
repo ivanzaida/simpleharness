@@ -85,6 +85,12 @@ fn words_of(memory: &Memory) -> Vec<&str> {
   memory.said.iter().map(|said| &*said.text).collect()
 }
 
+/// The memory comes together with the end of the turn, which is not the last entry then.
+async fn asks_until_memory(window: &mut Window, words: &str, by: Answerer) -> Vec<Entry> {
+  window.chat.say(message(words), by).await.unwrap();
+  up_to(&mut window.watch, is_over).await
+}
+
 fn begins_with_memory(told: &str) -> bool {
   told.starts_with("This chat has gone on for so long that its memory")
     && told.contains("\nThe reader is done.\n</memory>")
@@ -149,11 +155,10 @@ async fn memory_is_made_at_ninety_percent_and_not_before() {
   ]);
   let entries = window.ask("One.", by("Codex", &agent)).await;
   assert_eq!(count(&entries, is_over), 0);
-  let entries = window.ask("Two.", by("Codex", &agent)).await;
-  assert_eq!(count(&entries, |what| matches!(what, What::Compacts { .. })), 0);
-  let after = up_to(&mut window.watch, is_over).await;
-  assert!(matches!(after[0].what, What::Compacts { alone: true, .. }), "{after:?}");
-  assert_eq!(words_of(&memories(&after)[0]), ["One.", "Two."]);
+  let entries = asks_until_memory(&mut window, "Two.", by("Codex", &agent)).await;
+  let ended = number(&entries, |what| *what == What::Ended(Ended::Done));
+  assert!(ended < number(&entries, |what| matches!(what, What::Compacts { alone: true, .. })));
+  assert_eq!(words_of(&memories(&entries)[0]), ["One.", "Two."]);
   window.ask("Three.", by("Codex", &agent)).await;
   assert_eq!(agent.sessions()[3], None);
   assert!(begins_with_memory(&agent.prompts()[3]));
@@ -172,9 +177,8 @@ async fn memory_is_made_after_the_turn_if_the_agent_was_quicker() {
     Step::Context(100),
   ]);
   let agent = Script::new([shortens, writes(WRITTEN)]);
-  window.ask("Go.", by("Codex", &agent)).await;
-  let after = up_to(&mut window.watch, is_over).await;
-  assert_eq!(memories(&after).len(), 1);
+  let entries = asks_until_memory(&mut window, "Go.", by("Codex", &agent)).await;
+  assert_eq!(memories(&entries).len(), 1);
 }
 
 fn plan() -> ProposedPlan {
@@ -271,8 +275,7 @@ async fn memory_goes_to_every_agent_and_none_has_to_sum_up_again() {
   ]);
   let deep_seek = Script::new([ends_with("d1", "I am new.", 200)]);
   window.ask("One.", by("Codex", &codex)).await;
-  window.ask("Two.", by("Claude Code", &claude)).await;
-  up_to(&mut window.watch, is_over).await;
+  asks_until_memory(&mut window, "Two.", by("Claude Code", &claude)).await;
   window.ask("Three.", by("DeepSeek", &deep_seek)).await;
   window.ask("Four.", by("Codex", &codex)).await;
   window.ask("Five.", by("Claude Code", &claude)).await;
@@ -490,8 +493,7 @@ async fn memory_that_is_too_long_for_a_model_is_not_made_again_and_again() {
     fills("s2", 940, vec![text("No room, but on.")]),
     ends_with("s2", "On.", 1_000),
   ]);
-  window.ask("One.", by("Codex", &agent)).await;
-  up_to(&mut window.watch, is_over).await;
+  asks_until_memory(&mut window, "One.", by("Codex", &agent)).await;
   window.ask("Two.", by("Codex", &agent)).await;
   window.ask("Three.", by("Codex", &agent)).await;
   runner.is_quiet().await;
@@ -513,8 +515,7 @@ async fn memory_is_undone_for_all_by_going_back_and_goes_along_into_another_chat
     answers("As before."),
   ]);
   window.ask("Zero?", by("DeepSeek", &deep_seek)).await;
-  let first = window.ask("One?", by("Codex", &codex)).await;
-  up_to(&mut window.watch, is_over).await;
+  let first = asks_until_memory(&mut window, "One?", by("Codex", &codex)).await;
   let second = window.ask("Two?", by("DeepSeek", &deep_seek)).await;
   runner.is_quiet().await;
 
@@ -577,8 +578,7 @@ async fn memory_takes_the_place_of_what_an_agent_of_an_older_chat_has_summed_up_
   window.ask("DeepSeek?", by("DeepSeek", &deep_seek)).await;
   let told = &deep_seek.prompts()[0];
   assert!(told.contains("One?") && !told.contains("All is well."), "{told}");
-  window.ask("More?", by("DeepSeek", &deep_seek)).await;
-  up_to(&mut window.watch, is_over).await;
+  asks_until_memory(&mut window, "More?", by("DeepSeek", &deep_seek)).await;
   window.ask("And now?", by("Codex", &codex)).await;
   assert!(begins_with_memory(&codex.prompts()[1]), "{}", codex.prompts()[1]);
 }
@@ -633,8 +633,7 @@ async fn memory_says_what_it_has_cost() {
   };
   let costs = does(vec![session("aside"), text(WRITTEN), Step::Usage(usage.clone())]);
   let agent = Script::new([ends_with("s1", "Full.", 950), costs]);
-  window.ask("Go.", by("Codex", &agent)).await;
-  let memory = memories(&up_to(&mut window.watch, is_over).await).remove(0);
+  let memory = memories(&asks_until_memory(&mut window, "Go.", by("Codex", &agent)).await).remove(0);
   assert_eq!(memory.usage, Some(usage));
 }
 

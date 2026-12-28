@@ -53,13 +53,22 @@ impl Letters for Letterbox {
 }
 
 /// Wants room once, and none can be made.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct NoRoom {
   pub letters: Letterbox,
+  steps_before: Arc<AtomicU32>,
   tried: Arc<AtomicU32>,
 }
 
 impl NoRoom {
+  pub fn after(steps: u32) -> Self {
+    Self {
+      letters: Letterbox::default(),
+      steps_before: Arc::new(steps.into()),
+      tried: Arc::default(),
+    }
+  }
+
   pub fn mail(&self) -> Mail {
     Mail::new(self.clone())
   }
@@ -83,7 +92,11 @@ impl Letters for NoRoom {
   }
 
   fn wants_room(&self, _: Fullness) -> BoxFuture<'_, bool> {
-    Box::pin(async { self.tried() == 0 })
+    Box::pin(async {
+      let before = |steps: u32| steps.checked_sub(1);
+      let is_there = self.steps_before.fetch_update(Ordering::SeqCst, Ordering::SeqCst, before);
+      is_there.is_err() && self.tried() == 0
+    })
   }
 
   fn make_room(&self) -> BoxFuture<'_, ()> {
