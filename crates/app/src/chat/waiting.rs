@@ -122,10 +122,8 @@ fn first_for_ctrl_enter<'r>(
   asked_back: &BTreeSet<u64>,
   works: Option<&Begun>,
 ) -> Option<&'r Arc<Waiting>> {
-  rows.iter().find(|row| {
-    // One that was missed was planned as well.
-    !asked_back.contains(&row.number) && row.was_for.is_none() && has_arrow(row, works)
-  })
+  let mut rows = rows.iter();
+  rows.find(|row| !row.is_passed_over && !asked_back.contains(&row.number) && has_arrow(row, works))
 }
 
 fn has_arrow(row: &Waiting, works: Option<&Begun>) -> bool {

@@ -324,6 +324,7 @@ fn script_that_asks_or_says_something_is_named_with_it() {
     goes: Goes::Now,
     was_for: None,
     is_missed: false,
+    is_passed_over: false,
     command: None,
     script: Some(script()),
   });

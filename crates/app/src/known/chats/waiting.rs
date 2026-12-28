@@ -161,13 +161,13 @@ pub fn send_first(chat: &OpenChat) {
   let Some((known, id)) = of(chat) else {
     return;
   };
-  if chat.waiting.with_untracked(|rows| !rows.is_empty()) {
-    set(&chat.refused, None);
-  }
+  let before = chat.refused.get_untracked();
   let (chat, sent) = (chat.clone(), asking(&known, Ask::SendFirst { chat: id }));
   known.spawn(async move {
-    if let Err(no) = sent.await {
-      chat.refused.set(Some(no.refusal().into()));
+    match sent.await {
+      Ok(Reply::SentFirst(true)) if chat.refused.get_untracked() == before => set(&chat.refused, None),
+      Ok(_) => {}
+      Err(no) => chat.refused.set(Some(no.refusal().into())),
     }
   });
 }

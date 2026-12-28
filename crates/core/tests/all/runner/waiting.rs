@@ -646,7 +646,7 @@ fn runner_sends_the_first_that_waits_and_says_nothing_if_there_is_none() {
     one.done(Ask::PutAway { chat, away: true }).await;
     one.until(is_away).await;
     one.change(Change::RemoveProject(project.clone())).await;
-    one.done(Ask::SendFirst { chat }).await;
+    assert_eq!(one.ask(Ask::SendFirst { chat }).await, Ok(Reply::SentFirst(false)));
     one.change(Change::AddProject(project.clone())).await;
     one.until(|one| one.now(chat).is_some()).await;
     assert!(is_away(&one), "nothing has happened");
@@ -667,7 +667,7 @@ fn runner_sends_the_first_that_waits_and_says_nothing_if_there_is_none() {
     one.until(is_away).await;
     let twice = [(); 2].map(|()| asks(&one, Ask::SendFirst { chat }));
     for sent in twice {
-      assert_eq!(sent.reply().await, Ok(Reply::Done));
+      assert_eq!(sent.reply().await, Ok(Reply::SentFirst(true)));
     }
     one.until(|one| !is_away(one)).await;
     desk.ends(2);

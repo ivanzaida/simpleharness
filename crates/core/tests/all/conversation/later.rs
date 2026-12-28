@@ -314,6 +314,11 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
   chat.say(message("Go on."), by("Codex", &second)).await.unwrap();
   let rows = ["Missed", "Planned", "Ordinary"].map(|words| (words, NOT_SENT));
   shown.until_waiting(&rows).await;
+  let passed_over = |shown: &Shown| -> Vec<_> {
+    let rows = shown.waiting.iter().flatten();
+    rows.map(|row| row.is_passed_over).collect()
+  };
+  assert_eq!(passed_over(&shown), [true, true, false]);
   assert!(!chat.send_first().unwrap());
   shown
     .until_waiting(&[("Ordinary", Goes::Unread), rows[0].clone(), rows[1].clone()])
@@ -323,8 +328,24 @@ async fn later_messages_are_passed_over_for_the_first_that_waits() {
   shown.until_waiting(&rows[..2]).await;
   assert!(!chat.has_first_to_send() && !chat.send_first().unwrap());
   assert_eq!(shown.words(), ["Missed", "Planned"]);
+  let by_hand = daily(&chat, "By hand").await;
+  chat.send_now(by_hand).unwrap();
   drop(plays);
   in_time(chat.stop()).await;
+  shown
+    .until(|shown| {
+      let rows = shown.waiting.iter().flatten();
+      rows.filter(|row| row.goes == NOT_SENT).count() == 3
+    })
+    .await;
+  let by_hand = shown
+    .waiting
+    .iter()
+    .flatten()
+    .find(|row| row.words == "By hand")
+    .unwrap();
+  assert!(by_hand.is_passed_over && by_hand.was_for.is_none());
+  assert!(!chat.has_first_to_send());
 }
 
 #[tokio::test]

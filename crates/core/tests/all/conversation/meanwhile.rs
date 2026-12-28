@@ -581,6 +581,43 @@ async fn conversation_presses_steer_with_one_after_the_other_that_the_agent_can_
 }
 
 #[tokio::test]
+async fn conversation_presses_keep_their_order_where_only_the_second_could_steer() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let first = Script::new([hangs(vec![])]);
+  chat.say(message("Go."), by("Codex", &first)).await.unwrap();
+  waits(&chat, "1", "Claude Code").await;
+  waits(&chat, "2", "Codex").await;
+  in_time(chat.stop()).await;
+  let (work, plays) = Played::new();
+  let second = Script::taking([work, answers("One."), answers("Two.")]);
+  chat.say(message("Go on."), by("Codex", &second)).await.unwrap();
+  shown.until_waiting(&[("1", NOT_SENT), ("2", NOT_SENT)]).await;
+
+  for _ in 0..2 {
+    assert!(!chat.send_first().unwrap());
+  }
+  let rows = [("1", after("Codex")), ("2", after("Claude Code"))];
+  shown.until_waiting(&rows).await;
+  assert!(shown.waiting.iter().flatten().last().unwrap().is_passed_over);
+  assert!(
+    !chat.has_first_to_send(),
+    "a third press does not take the second one past the first"
+  );
+
+  waits(&chat, "3", "Codex").await;
+  assert!(!chat.send_first().unwrap());
+  let three = [("3", Goes::Unread), rows[0].clone(), rows[1].clone()];
+  shown.until_waiting(&three).await;
+  chat.send_now(shown.number("2")).unwrap();
+  let four = [three[0].clone(), ("2", Goes::Unread), rows[0].clone()];
+  shown.until_waiting(&four).await;
+  drop(plays);
+  in_time(chat.stop()).await;
+}
+
+#[tokio::test]
 async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_edit() {
   for edit in [false, true] {
     let runner = Runner::new().await;

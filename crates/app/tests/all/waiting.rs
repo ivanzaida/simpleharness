@@ -1629,6 +1629,11 @@ fn waiting_ctrl_enter_says_why_the_first_message_could_not_go() {
   screen.key("Ctrl+Enter");
   screen.awaits("The disk is full.");
   waits(&mut screen, &[(KEEP, NOT_SENT), (REVIEW, NOT_SENT)]);
+  stage.obeys();
+  screen.wait(SECOND);
+  screen.key("Ctrl+Enter");
+  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
+  screen.until("the error goes with it", |screen| !screen.shows("The disk is full."));
 }
 
 #[test]

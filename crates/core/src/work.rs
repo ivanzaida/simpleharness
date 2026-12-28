@@ -274,10 +274,16 @@ impl Work {
     Ok(())
   }
 
-  async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
-    if self.still.lasts() && is_of_somebody_there(&ask) {
+  fn somebody_is_there(&self, window: &Window<Messages>) {
+    if self.still.lasts() {
       let window = self.windows.number(window);
       self.still.ends_for(window, self.parts.clock.now().timestamp());
+    }
+  }
+
+  async fn reply(&self, window: &Window<Messages>, ask: Ask) -> Result<Reply, Refusal> {
+    if is_of_somebody_there(&ask) {
+      self.somebody_is_there(window);
     }
     let Parts {
       chats,
@@ -469,12 +475,15 @@ impl Work {
       }
       Ask::SendNow { chat, waiting } => self.send_now(chat, Which::Waiting(waiting)).await?,
       Ask::SendFirst { chat } => {
-        if chats.chat(chat).await?.has_first_to_send() {
+        let has_first = chats.chat(chat).await?.has_first_to_send();
+        if has_first {
+          self.somebody_is_there(window);
           if chats.listed(chat).await?.put_away {
             chats.put_away(chat, false).await?;
           }
           self.send_now(chat, Which::First).await?;
         }
+        return Ok(Reply::SentFirst(has_first));
       }
       Ask::TellNow { chat, untold, with } => {
         let tell =
@@ -915,7 +924,7 @@ impl Service for Work {
   }
 }
 
-/// Not what a window does by itself when it closes.
+/// Not what a window does by itself when it closes. [`Ask::SendFirst`] is only if it finds one.
 fn is_of_somebody_there(ask: &Ask) -> bool {
   matches!(
     ask,
@@ -924,7 +933,6 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
       | Ask::Say { .. }
       | Ask::SayInstead { .. }
       | Ask::SendNow { .. }
-      | Ask::SendFirst { .. }
       | Ask::TellNow { .. }
       | Ask::TryAgain { .. }
       | Ask::GoOnHelper { .. }

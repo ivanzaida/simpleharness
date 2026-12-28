@@ -89,6 +89,10 @@ impl Slot {
   fn goes_after_step(&self, by: &Begun) -> bool {
     (self.steers || self.letter.planned.is_some()) && self.letter.goes_into_a_turn_of(by)
   }
+
+  fn was_sent_now_and_waits(&self) -> bool {
+    self.is_sent && self.is_sent_now && !self.steers
+  }
 }
 
 pub(super) enum Comes {
@@ -429,9 +433,13 @@ impl Queue {
   /// To where it is the next one: `works` is the agent that still gets those in front that are for it.
   fn send_now(&mut self, number: u64, works: Option<&Begun>, takes_messages: bool, order: Order) {
     let Some(mut slot) = self.remove(number) else { return };
+    // One that was sent already steers all the same, for that is all that its arrow does.
+    let keeps_behind =
+      order == Order::AsPressed && !slot.is_sent && self.slots.iter().any(Slot::was_sent_now_and_waits);
     (slot.is_sent, slot.is_sent_now, slot.why) = (true, true, None);
     let mut at = self.after_steering();
-    if takes_messages && works.is_some_and(|by| slot.letter.goes_into_a_turn_of(by)) && slot.letter.planned.is_none() {
+    let can_steer = takes_messages && works.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
+    if can_steer && slot.letter.planned.is_none() && !keeps_behind {
       slot.steers = true;
     } else if let Some(by) = works.filter(|by| !slot.letter.goes_into_a_turn_of(by)) {
       let sent = self.slots.iter().enumerate();
@@ -448,12 +456,22 @@ impl Queue {
 
   /// `takes` is the agent at work, if it takes messages.
   fn first_to_send(&self, takes: Option<&Begun>) -> Option<u64> {
-    let can_go = |slot: &&Slot| {
+    let can_go = |(slot, is_passed_over): &(&Slot, bool)| {
       let is_on_its_way = slot.steers || slot.is_given;
       let can_steer = || takes.is_some_and(|by| slot.letter.goes_into_a_turn_of(by));
-      slot.letter.planned.is_none() && !is_on_its_way && (!slot.is_sent || can_steer())
+      !is_passed_over && !is_on_its_way && (!slot.is_sent || can_steer())
     };
-    self.here().find(can_go).map(|slot| slot.number)
+    self.here_or_passed_over().find(can_go).map(|(slot, _)| slot.number)
+  }
+
+  fn here_or_passed_over(&self) -> impl Iterator<Item = (&Slot, bool)> {
+    let mut is_behind = false;
+    self.here().map(move |slot| {
+      let waits = slot.was_sent_now_and_waits();
+      let is_passed_over = slot.letter.planned.is_some() || waits && is_behind;
+      is_behind |= waits;
+      (slot, is_passed_over)
+    })
   }
 
   fn enter(&mut self, number: u64) -> Option<Arc<Letter>> {
@@ -493,7 +511,7 @@ impl Queue {
       Some(turn) => after(&turn.by),
       None => Goes::Now,
     };
-    let shown = |slot: &Slot, goes| Waiting {
+    let shown = |slot: &Slot, is_passed_over, goes| Waiting {
       number: slot.number,
       words: if goes == Goes::Unread {
         slot.letter.text.clone()
@@ -505,13 +523,14 @@ impl Queue {
       goes,
       was_for: slot.letter.planned.as_ref().and_then(|origin| origin.was_for),
       is_missed: slot.letter.planned.as_ref().is_some_and(|origin| origin.is_missed),
+      is_passed_over,
       command: slot.letter.command.clone(),
       script: slot.letter.script.clone(),
     };
     let mut all = Vec::new();
-    for slot in self.here() {
+    for (slot, is_passed_over) in self.here_or_passed_over() {
       if !slot.is_sent {
-        all.push(shown(slot, Goes::NotSent(slot.why.clone())));
+        all.push(shown(slot, is_passed_over, Goes::NotSent(slot.why.clone())));
         continue;
       }
       if slot.steers {
@@ -519,7 +538,7 @@ impl Queue {
           ahead = Some(&slot.letter.by);
           goes = after(&slot.letter.by);
         }
-        all.push(shown(slot, Goes::Unread));
+        all.push(shown(slot, is_passed_over, Goes::Unread));
         continue;
       }
       let by = &slot.letter.by;
@@ -530,7 +549,7 @@ impl Queue {
       if !slot.goes_after_step(by) && goes == Goes::AfterStep {
         goes = after(by);
       }
-      all.push(shown(slot, goes.clone()));
+      all.push(shown(slot, is_passed_over, goes.clone()));
       if goes == Goes::Now {
         goes = after(by);
       }

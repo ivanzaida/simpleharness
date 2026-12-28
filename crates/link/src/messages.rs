@@ -264,7 +264,7 @@ pub enum Ask {
     waiting: u64,
   },
   /// As [`Ask::SendNow`], of the first one that can go now by the queue of the runner: one that was not sent, or that the agent at
-  /// work can take. What was planned is passed over. Two of these send two, in their order. Nothing happens if there is none.
+  /// work can take. What was planned is passed over. Two of these send two, in their order. Nothing happens if there is none, as [`Reply::SentFirst`] says.
   SendFirst {
     chat: ChatId,
   },
@@ -482,6 +482,8 @@ pub enum Reply {
   WentBack(Message),
   /// `None` if it does not wait any more: an agent has got it, or another window has taken it out.
   TookOut(Option<TakenOut>),
+  /// `false` if none could go.
+  SentFirst(bool),
   /// Those that stay come first.
   FilesOfGoingBack(Vec<Returning>),
   WentBackWithFiles {
