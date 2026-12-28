@@ -1,8 +1,10 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use simpleharness_link::helper::{Left, OfHelper, Role};
+use simpleharness_link::told::Told;
 use simpleharness_link::worktree::Names;
 
+use super::models::choice;
 use crate::event::{Ended, Failure, FailureKind};
 pub(crate) use crate::tools::commands::long;
 use crate::tools::delegate::NAME;
@@ -16,17 +18,84 @@ const MOST_RETOLD: usize = 3;
 pub const ASK_THE_USER: &str = "Do not give the task away again by yourself; ask the user how to go on.";
 pub const ONLY_THE_USER: &str = "Only the user can put that right.";
 
+pub(super) fn reason(told: &Told) -> &str {
+  let sensitive = super::models::private(&told.sentence);
+  match told.key.as_str() {
+    "agent.signed_out" if sensitive => "The account is signed out. Ask the user to sign in.",
+    "agent.key_refused" => "The provider refused the account key.",
+    "settings.key_gone" => "The account key is missing or damaged.",
+    "settings.key_not_read" => "The account key could not be read.",
+    "agent.at_limit" => "The account is at its limit.",
+    "agent.model_at_limit" => "The model is at its limit on this account.",
+    "agent.out_of_money" => "The account has no money left.",
+    "agent.session_lost" => "The agent no longer has this conversation.",
+    "agent.models_unsaid" => "The account did not list its models.",
+    "program.not_installed" => "The agent is not installed or is missing from PATH.",
+    "program.not_started" => "The agent could not be started.",
+    "codex.too_old" | "claude_code.too_old_for_usage" => "The installed agent is too old. Ask the user to update it.",
+    "account.gone" | "account.gone_take_another" | "helper.no_account" => "The account is no longer available.",
+    "helper.unknown_account" => "There is no account with that name.",
+    "helper.no_model" | "claude_code.no_model" | "codex.no_model" | "codex.no_such_model" => {
+      "The requested model is unavailable on this account."
+    }
+    "helper.no_models" => "The account has no models available.",
+    "helper.no_efforts" | "helper.no_effort" if sensitive => "The requested effort is unavailable for this model.",
+    "codex.no_such_effort" => "The requested effort is unavailable for this model.",
+    "codex.no_efforts" => "The model offers no choice of effort.",
+    "chat_api.no_default_model" => "The API has no default model. Choose one.",
+    "chat_api.strange_key" => "The account key contains invalid characters.",
+    "chat_api.too_long" | "chat_api.no_room" => "The conversation is too long for this model.",
+    "chat_api.no_capacity" => "The API did not have enough capacity to finish.",
+    "chat_api.held_back" => "The API held back the answer.",
+    "chat_api.too_many_requests" => "The helper reached the request limit for this message.",
+    "chat_api.not_saved" => "The conversation could not be saved.",
+    "chat_api.cut_off" => "The API cut the answer short.",
+    "chat_api.lost" => "The connection to the chat API was lost.",
+    "chat_api.not_reached" | "chat_api.no_connections" => {
+      "The chat API could not be reached. Check the account in settings."
+    }
+    "chat_api.no_stream" | "chat_api.no_stream_because" | "chat_api.not_understood" => {
+      "The chat API returned an unexpected response."
+    }
+    "chat_api.refused" | "chat_api.refused_because" => "The chat API refused the request.",
+    "chat_api.overloaded" | "chat_api.overloaded_because" => {
+      "The chat API has a fault or is overloaded. Try again later."
+    }
+    "chat_api.broke_off" | "chat_api.broke_off_because" | "chat_api.unknown_end" => {
+      "The chat API stopped before finishing its answer."
+    }
+    _ if sensitive => "The helper failed. Ask the user to check the local diagnostic.",
+    _ => &told.sentence,
+  }
+}
+
+pub(super) fn reset_time(until: Option<u64>) -> String {
+  until
+    .and_then(local_time)
+    .map_or(String::new(), |at| format!(" It can be used again at {at}."))
+}
+
+pub(super) fn accounts(names: &[String]) -> String {
+  if names.is_empty() {
+    return String::new();
+  }
+  format!(" Accounts in order: {}.", super::listed(names))
+}
+
 pub fn told(of: &OfHelper) -> String {
   let mut said = format!("{}.", capital(&became(of)));
   let mut add = |sentence: &str| said += &format!(" {sentence}");
   match &of.ended {
     Ended::Stopped if of.stopped_by.is_none() => add(ASK_THE_USER),
-    Ended::Failed(failure) => {
-      if let Some(what_now) = what_now(failure) {
-        add(&what_now);
-      }
+    Ended::Failed(failure)
+      if matches!(
+        failure.kind,
+        FailureKind::NotInstalled | FailureKind::SignedOut | FailureKind::KeyRefused
+      ) =>
+    {
+      add(ONLY_THE_USER)
     }
-    Ended::Done | Ended::Interrupted | Ended::Stopped => {}
+    Ended::Done | Ended::Interrupted | Ended::Stopped | Ended::Failed(_) => {}
   }
   if let Some(left) = &of.left {
     add(&left_in(left));
@@ -59,8 +128,27 @@ pub fn retold(of: &OfHelper) -> String {
   }
 }
 
+pub(super) fn who(by: &simpleharness_link::chat::Begun, alias: Option<&str>, account: Option<&str>) -> String {
+  let mut name = format!("`{}`", super::models::agent_name(&by.agent, alias));
+  if let Some(account) = account {
+    name += &format!(", account `{account}`");
+  }
+  if let Some(model) = &by.model {
+    name += &format!(", {}", choice("model", model));
+  }
+  if let Some(effort) = &by.effort {
+    name += &format!(", {}", choice("effort", effort));
+  }
+  name
+}
+
 fn became(of: &OfHelper) -> String {
-  let who = format!("helper {}, `{}` (`{}`),", of.helper, of.name, of.by.agent);
+  let who = format!(
+    "helper {}, `{}` ({}),",
+    of.helper,
+    of.name,
+    who(&of.by, of.agent_alias.as_deref(), of.account_name.as_deref())
+  );
   let time = long(of.worked.unwrap_or_else(|| of.at.saturating_sub(of.begun)));
   match &of.ended {
     Ended::Done => format!("{who} is done after {time}"),
@@ -69,8 +157,13 @@ fn became(of: &OfHelper) -> String {
     }
     Ended::Stopped => format!("{who} was stopped by the user after {time}"),
     Ended::Interrupted => format!("{who} was cut off after {time}, for the app has ended"),
-    Ended::Failed(Failure { told, .. }) => {
-      format!("{who} has failed after {time}: {}", told.sentence.trim_end_matches('.'))
+    Ended::Failed(failure) => {
+      let mut failed = format!("{who} has failed after {time}: {}", reason(&failure.told));
+      if let FailureKind::AtLimit { until } = failure.kind {
+        failed += &reset_time(until);
+      }
+      failed += &accounts(&of.accounts);
+      failed.trim_end_matches('.').to_owned()
     }
   }
 }
@@ -81,7 +174,7 @@ pub fn how(ended: &Ended) -> String {
     Ended::Stopped => "was stopped".into(),
     Ended::Interrupted => "was cut off as the app ended".into(),
     Ended::Failed(failure) => {
-      let why = failure.told.sentence.trim_end_matches('.');
+      let why = reason(&failure.told).trim_end_matches('.');
       let what_now = what_now(failure).map(|what_now| format!(". {}", what_now.trim_end_matches('.')));
       format!("has failed: {why}{}", what_now.unwrap_or_default())
     }
@@ -201,7 +294,6 @@ pub fn cut(text: &str, beginning: usize, end: usize) -> Option<String> {
 #[cfg(test)]
 mod tests {
   use simpleharness_link::chat::Begun;
-  use simpleharness_link::told::Told;
 
   use super::*;
 
@@ -214,6 +306,9 @@ mod tests {
 
   fn of(ended: Ended) -> OfHelper {
     OfHelper {
+      account_name: None,
+      agent_alias: None,
+      accounts: Vec::new(),
       helper: 3,
       name: "winter".into(),
       by: Begun {
@@ -245,6 +340,50 @@ mod tests {
       unmerged: 2,
       lines: None,
       uncommitted: names(3, &["src/time.rs", "notes.md"]),
+    }
+  }
+
+  #[test]
+  fn helper_keeps_provider_diagnostics_local_even_when_the_failure_is_retold() {
+    let diagnostic = simpleharness_link::told!(
+      "chat_api.refused_because",
+      name = "Local",
+      status = "400",
+      why = "private detail"
+    );
+    let refused = super::super::NotGiven::from(diagnostic.clone());
+    assert!(refused.to_person.sentence.contains("private detail"));
+    let failed = of(Ended::Failed(Failure {
+      kind: FailureKind::Other,
+      told: diagnostic,
+    }));
+    for reply in [refused.to_agent, told(&failed), retold(&failed), how(&failed.ended)] {
+      assert!(
+        reply.contains("refused") && !reply.contains("private detail"),
+        "{reply}"
+      );
+    }
+  }
+
+  #[test]
+  fn helper_replays_the_saved_alias_and_alternatives_even_after_a_collision() {
+    let mut failed = of(Ended::Failed(Failure {
+      kind: FailureKind::KeyRefused,
+      told: simpleharness_link::told!("agent.key_refused", agent = "https://example.org"),
+    }));
+    failed.by.agent = "https://example.org".into();
+    failed.agent_alias = Some("API 1-2".into());
+    failed.account_name = Some("Review".into());
+    failed.accounts = vec!["Review".into(), "Backup".into()];
+    for reply in [told(&failed), retold(&failed)] {
+      assert!(
+        reply.contains("`API 1-2`, account `Review`") && reply.contains("`Backup`"),
+        "{reply}"
+      );
+      assert!(
+        reply.contains("refused the account key") && !reply.contains("example.org"),
+        "{reply}"
+      );
     }
   }
 

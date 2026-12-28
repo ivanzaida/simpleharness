@@ -294,7 +294,7 @@ Each agent can have several accounts, such as personal and work.
   - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
     anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
-- A helper uses the first account of its agent. If you let one go on, you can choose another one.
+- A helper uses the first account of its agent unless the call names another. The agent giving the task can choose the account, model and effort. A helper that goes on keeps them unless given others. You can choose another account when you let it go on.
 
 Models and effort levels differ per account. Claude Code, Codex and DeepSeek all list them, checked with real accounts on
 2026-12-22. An API that lists none, or without effort levels, gets what you type.

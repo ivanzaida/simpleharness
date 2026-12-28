@@ -1112,7 +1112,10 @@ fn approvals_name_the_helper_that_asks() {
   let stage = stage();
   let mut screen = opened(&stage);
   let of_a_helper = asked_by(&mut screen, helper("DeepSeek", "Claude Code", 1), command("cargo test"));
-  assert_eq!(screen.text("approval-body"), "tests · DeepSeek Run cargo test");
+  assert_eq!(
+    screen.text("approval-body"),
+    "tests · DeepSeek · Main · deepseek-flash Run cargo test"
+  );
   withdrawn(&mut screen, of_a_helper);
   asked(&mut screen, command("cargo test"));
   assert_eq!(screen.text("approval-body"), "Run cargo test");

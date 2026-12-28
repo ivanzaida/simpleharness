@@ -32,6 +32,7 @@ use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, 
 use simpleharness_link::messages::With;
 use simpleharness_link::woken::Untold;
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -135,6 +136,11 @@ pub struct Cast(Arc<Mutex<Script>>);
 
 #[derive(Default)]
 struct Script {
+  signed_out: Option<String>,
+  refused: HashMap<String, AgentError>,
+  unreachable: Option<String>,
+  models: HashMap<String, Vec<agent::Model>>,
+  held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
   given: Vec<Given>,
 }
@@ -146,6 +152,29 @@ struct Player {
 }
 
 impl Cast {
+  pub fn unreachable(&self, account: &str) {
+    self.0.lock().unwrap().unreachable = Some(account.into());
+  }
+
+  pub fn refuse_once(&self, account: &str, error: AgentError) {
+    self.0.lock().unwrap().refused.insert(account.into(), error);
+  }
+
+  pub fn sign_out(&self, account: &str) {
+    self.0.lock().unwrap().signed_out = Some(account.into());
+  }
+
+  pub fn hold_next_list(&self, account: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+    let (asks, asked) = oneshot::channel();
+    let (release, released) = oneshot::channel();
+    self.0.lock().unwrap().held.insert(account.into(), (asks, released));
+    (asked, release)
+  }
+
+  pub fn lists(&self, account: &str, models: Vec<agent::Model>) {
+    self.0.lock().unwrap().models.insert(account.into(), models);
+  }
+
   pub fn plays(&self, account: &str, scene: Scene) {
     self.plays_for(account, "", scene);
   }
@@ -182,7 +211,59 @@ impl Agents for Cast {
   }
 }
 
+impl Player {
+  fn connected(&self) -> Result<(), AgentError> {
+    if self.cast.0.lock().unwrap().unreachable.as_ref() == Some(&self.account) {
+      return Err(AgentError::Failed(simpleharness_link::told!(
+        "chat_api.not_reached",
+        name = &self.name,
+        address = "http://127.0.0.1/private",
+        why = "private diagnostic"
+      )));
+    }
+    Ok(())
+  }
+}
+
 impl Agent for Player {
+  fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    Box::pin(async {
+      if let Some(error) = self.cast.0.lock().unwrap().refused.remove(&self.account) {
+        return Err(error);
+      }
+      if self.cast.0.lock().unwrap().signed_out.as_ref() == Some(&self.account) {
+        return Err(AgentError::SignedOut {
+          agent: "Codex",
+          command: "codex login",
+        });
+      }
+      self.connected()?;
+      Ok(Standing::default())
+    })
+  }
+
+  fn models(&self) -> BoxFuture<'_, Result<Vec<agent::Model>, AgentError>> {
+    Box::pin(async {
+      self.connected()?;
+      let held = self.cast.0.lock().unwrap().held.remove(&self.account);
+      if let Some((asks, released)) = held {
+        asks.send(()).unwrap();
+        let _ = released.await;
+      }
+      Ok(
+        self
+          .cast
+          .0
+          .lock()
+          .unwrap()
+          .models
+          .get(&self.account)
+          .cloned()
+          .unwrap_or_default(),
+      )
+    })
+  }
+
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     let mut script = self.cast.0.lock().unwrap();
     script.given.push(Given {
@@ -313,6 +394,7 @@ impl Office {
       home: Some(path("home")),
       outputs: Outputs::default(),
       lists: Default::default(),
+      models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock: clock.clone(),
     };

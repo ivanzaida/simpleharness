@@ -53,6 +53,8 @@ The first word of a message says what the agent does, in every chat and with eve
 | `pair` | gives two tasks to the same agent in one step and waits for both; the first is done after a few seconds, the second after ten |
 | `helpers` | gives three tasks away in the background and ends its turn: `importer` and `routes` each commit in a worktree of their own and ask for that command, `docs` writes for half a minute. The agent hears of each and lists them. The project has to be a git repository with a commit |
 | `crowd` | gives ten tasks away in the background: six work, four wait for a place, `question` asks you, `broken` fails, and `limit` is at its limit for five minutes |
+| `work-review` | asks the Work account of Claude Code for a read-only review using Sonnet 5.6 with high effort. Open the helper to see the account and model |
+| `astra` | with the practice Codex installed as described below, asks it for a read-only review using `gpt-6.3-astra` with `high` effort. Open the helper to see GPT-6.3-Astra |
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
@@ -90,7 +92,7 @@ They are in `target/practice/ferry-times/.simpleharness/commands`. Change one, a
 - What is sent while an agent works, it gets after its next call and repeats it: with `plan` that takes a second, and with `command`
   until its question is answered. After `slow`, which calls nothing, it begins the next turn.
 - After `broken`, `limit`, `silent` or a stop, "Try again" brings an answer, with the same account or another one.
-- A helper does what the first word of its task says. After a stop, its limit or a fault it can go on, by itself or with its agent. The project has
+- A helper does what the first word of its task says. After a stop or a fault it can go on, by itself or with its agent. While an account is at its limit, use a second account or wait for the limit to pass. The project has
   the role `reviewer`, in whose file something is not followed, and one that is broken.
 - A skill that is picked with `/` is repeated as the agent is told it. The project has `release`, `harbour-times`, `status`, `deploy:site` and one
   that is broken, and you have `commit`, `greet` and a `plan` of your own. Behind `/plan` a word of this list does what it does otherwise, but only

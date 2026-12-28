@@ -20,7 +20,7 @@ use simpleharness_link::worktree::{Busy, Contents, Stage as Stands, Stand, Workt
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 
-use super::back::{is_quiet, said};
+use super::back::{is_quiet, late, said};
 use super::ends::{begun as asks_and_waits, ends_of_helpers};
 #[cfg(windows)]
 use super::hands::log;
@@ -162,6 +162,83 @@ fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
     let calls = calls.lines().map(|line| serde_json::from_str::<Record>(line).unwrap());
     let is_over = |call: Record| call.tool == "computer" && call.actions == [did("press 2"), did("press 3")];
     assert_eq!(calls.map(is_over).filter(|is_over| *is_over).count(), 1);
+  });
+}
+
+async fn stopped_api_helper(set: &mut Set, cast: &Cast) -> (ChatId, String, Ask) {
+  let account = set.one.add_account("Local", "http://127.0.0.1/v1").await;
+  let chat = set.begin().await;
+  cast.plays(&account, scene(async |_: Stage| pending::<()>().await));
+  let order = json!({"agent":"Scripted", "task":"Review.", "background":true});
+  cast.plays(CLAUDE, hands_out(vec![order]));
+  set.says(chat, "Review.").await;
+  until(|| turns_of(cast, &account) == 1).await;
+  set.one.done(Ask::Stop(chat)).await;
+  set.one.until(|one| !ends_of_helpers(&one.open[&chat]).is_empty()).await;
+  assert_eq!(ends_of_helpers(&set.one.open[&chat]), [Ended::Stopped]);
+  (
+    chat,
+    account,
+    Ask::GoOnHelper {
+      chat,
+      helper: 1,
+      with: None,
+    },
+  )
+}
+
+async fn helper_beginnings(near: &Near, chat: ChatId) -> usize {
+  let screen = late(near, chat).await;
+  screen.open[&chat]
+    .entries
+    .iter()
+    .filter(|entry| {
+      matches!(
+        entry.what,
+        What::Helped(Helped {
+          what: HelperNews::Begun { .. },
+          ..
+        })
+      )
+    })
+    .count()
+}
+
+#[test]
+fn runner_stops_a_helper_resume_while_the_model_list_is_pending() {
+  with_cast(async |near, cast| {
+    let mut set = set(near).await;
+    let (chat, account, go_on) = stopped_api_helper(&mut set, cast).await;
+    for stop in [Ask::Stop(chat), Ask::StopAll] {
+      let (asked, release) = cast.hold_next_list(&account);
+      let resume = asks(&set.one, go_on.clone());
+      soon(asked).await.unwrap();
+      set.one.done(stop).await;
+      assert_eq!(resume.reply().await.unwrap_err().told.key, "helper.cancelled");
+      assert!(release.is_closed());
+      assert_eq!(turns_of(cast, &account), 1);
+      assert_eq!(helper_beginnings(near, chat).await, 1);
+    }
+  });
+}
+
+#[test]
+fn runner_refuses_a_delayed_helper_resume_after_another_finishes() {
+  with_cast(async |near, cast| {
+    let mut set = set(near).await;
+    let (chat, account, go_on) = stopped_api_helper(&mut set, cast).await;
+    let (asked, release) = cast.hold_next_list(&account);
+    let first = asks(&set.one, go_on.clone());
+    soon(asked).await.unwrap();
+    cast.plays(&account, says("h", "Done."));
+    cast.plays(CLAUDE, says("c", "Good."));
+    set.one.done(go_on).await;
+    set.one.until_ended(chat, 2).await;
+    assert_eq!(ends_of_helpers(&set.one.open[&chat]), [Ended::Stopped, Ended::Done]);
+    release.send(()).unwrap();
+    assert_eq!(first.reply().await.unwrap_err().told.key, "helper.already_resumed");
+    assert_eq!(turns_of(cast, &account), 2);
+    assert_eq!(helper_beginnings(near, chat).await, 2);
   });
 }
 

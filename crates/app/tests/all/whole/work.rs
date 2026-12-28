@@ -1,5 +1,7 @@
 use std::fs;
 
+use simpleharness_link::messages::Ask;
+use simpleharness_link::settings::Change;
 use simpleharness_ui::presses::DOUBLE;
 
 use super::computer::Computer;
@@ -291,6 +293,50 @@ fn whole_asks_questions() {
     for chosen in ["Chosen: \"Skip it\"", "Only a header", "With blank lines"] {
       assert!(told.contains(chosen), "“{chosen}” in {told}");
     }
+  });
+}
+
+fn review_byline(window: &mut Window, expected: &str) {
+  window.awaits_the_end();
+  assert!(window.shows("This is what the review says"));
+  window.reads("helper-1");
+  window.press("helpers");
+  window.awaits_id("lines-of-1");
+  // The transcript opens at the end and only renders the rows in view.
+  window.scroll("lines-of-1", -9000.0);
+  window.awaits_in("lines-of-1", expected);
+}
+
+#[test]
+fn whole_practice_review_shows_the_requested_helper_account() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    let mut window = Window::open(&computer, hands);
+    window.says("work-review");
+    review_byline(&mut window, "Work · Sonnet 5.6");
+  });
+}
+
+#[test]
+fn whole_practice_review_has_the_requested_helper_model() {
+  with_both_hands(|hands| {
+    let computer = Computer::with_the_project();
+    fs::write(computer.data().join("practice/codex"), "").unwrap();
+    let mut window = Window::open(&computer, hands);
+    let settings = Change::AccountModel {
+      account: "codex".into(),
+      model: Some("gpt-6.2-astra".into()),
+      effort: Some("medium".into()),
+    };
+    window
+      .backstage
+      .block_on(window.desk.known.ask(Ask::Change(settings)))
+      .unwrap();
+    window.says("astra");
+    review_byline(&mut window, "GPT-6.3-Astra");
+    let helpers = window.desk.known.shown().get_untracked().helpers.get_untracked();
+    assert_eq!(helpers[0].by.model.as_deref(), Some("gpt-6.3-astra"));
+    assert_eq!(helpers[0].by.effort.as_deref(), Some("high"));
   });
 }
 

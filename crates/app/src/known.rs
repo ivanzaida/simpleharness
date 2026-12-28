@@ -845,6 +845,7 @@ impl PartialEq for OpenChat {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WhoHelps {
+  pub by: simpleharness_link::chat::Begun,
   pub number: u32,
   pub name: Arc<str>,
   pub worktree: Option<WorktreeId>,
@@ -854,6 +855,7 @@ impl WhoHelps {
   fn of(helper: &Arc<Helper>) -> Self {
     Self {
       number: helper.number,
+      by: helper.by.clone(),
       name: helper.name.as_str().into(),
       worktree: helper.worktree,
     }
