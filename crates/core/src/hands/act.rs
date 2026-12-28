@@ -264,19 +264,26 @@ impl Hand {
     let began = Instant::now();
     let mut quiet_since = None;
     self.call.waits_to_be_seen()?;
+    let mut looked = Instant::now();
     look.watch_until(window, before, &mut |moved, changed| {
       if moved {
         quiet_since = None;
       }
-      let quiet = quiet_since.get_or_insert_with(Instant::now).elapsed() >= QUIET;
+      // Between the beginnings of two pictures, for how long each of them takes says nothing of the window.
+      let quiet_for = looked - *quiet_since.get_or_insert(looked);
+      let quiet = quiet_for >= QUIET;
       if began.elapsed() >= limit
         || (quiet && (changed || began.elapsed() >= wait_for_change || !frame::is_enabled(window.handle)))
       {
         return Ok(true);
       }
       let _part = timing::start("quiet");
-      self.call.stop.wait(BEAT)?;
+      let left = QUIET.saturating_sub(quiet_since.map_or(Duration::ZERO, |since| since.elapsed()));
+      // The picture that tells whether it was quiet for long enough begins as soon as that can be told.
+      let is_last = !quiet && left <= BEAT * 2;
+      self.call.stop.wait(if is_last { left } else { BEAT })?;
       self.call.waits_to_be_seen()?;
+      looked = Instant::now();
       Ok(false)
     })
   }
