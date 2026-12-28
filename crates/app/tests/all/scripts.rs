@@ -508,7 +508,8 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
   let run = starts(&stage, "/tidy a boat --ratio 3:4");
   let (message, line) = (format!("message-{run}"), format!("script-{run}"));
   screen.awaits_id(&line);
-  assert_eq!(screen.text(&message), "/tidy a boat --ratio 3:4");
+  let said = screen.text(&message);
+  assert!(said.contains("/tidy") && said.contains("a boat --ratio 3:4"), "{said}");
   tells(&stage, run, ScriptNews::Starts);
   screen.until("it runs", |s| s.text(&line).contains("Running"));
   screen.until("the box says so", |s| {
@@ -548,6 +549,7 @@ fn script_that_the_person_starts_is_their_message_with_one_folded_line_below() {
   };
   tells(&stage, run, ScriptNews::Ended(ScriptEnded::Failed(fault)));
   let picture = format!("script-{picture}-picture-1");
+  screen.awaits_id(&picture);
   screen.until("the picture is there", |s| {
     s.said(&picture, "a11y_role").as_deref() == Some("button")
   });

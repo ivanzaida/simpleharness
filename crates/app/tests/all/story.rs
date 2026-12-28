@@ -3900,7 +3900,14 @@ fn story_command_of_the_person_is_their_message_with_what_it_shows_below_its_lin
     panic!()
   };
   assert_eq!(run.steps.len(), 1);
-  assert_eq!(step_of(&run.steps[0]).opens, Opens::Nothing, "its picture stands below");
+  let file = Pane::File {
+    path: "boat.png".into(),
+  };
+  assert_eq!(
+    step_of(&run.steps[0]).opens,
+    Opens::Pane(file),
+    "its picture stands below"
+  );
 }
 
 #[test]

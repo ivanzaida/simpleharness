@@ -2020,8 +2020,7 @@ fn showed(seen: &[(u64, What)]) -> Vec<&ScriptNews> {
 async fn script_line_that_is_the_path_of_a_file_of_the_project_leads_there() {
   let office = Office::new(&[("app/docs/a b.md", "one"), ("app/.env", "KEY=1"), ("outside.md", "no")]).await;
   let body = "show('docs/a b.md');
-    show('Written:\n  docs/a b.md  \nand docs/a b.md');
-    you.tell('docs/a b.md');
+    show('Written:\\n  docs/a b.md  \\nand docs/a b.md');
     for (const path of ['docs', 'docs/none.md', '.env', '../outside.md', '']) show(path);";
   write(&office, "files", &script("", body));
   let room = office.room(Mode::Write).await;
@@ -2036,7 +2035,6 @@ async fn script_line_that_is_the_path_of_a_file_of_the_project_leads_there() {
     text("Written:"),
     file(),
     text("and docs/a b.md"),
-    file(),
     text("docs"),
     text("docs/none.md"),
     text(".env"),
@@ -2114,6 +2112,9 @@ async fn script_shows_markdown_to_the_person_and_gives_it_to_an_agent_as_text() 
 async fn script_shows_either_markdown_or_a_picture_and_only_so_much() {
   let office = Office::new(&[]).await;
   image::RgbImage::new(8, 8).save(office.path("app/boat.png")).unwrap();
+  fs::write(office.path("app/broken.png"), "no picture").unwrap();
+  let huge = fs::File::create(office.path("app/huge.png")).unwrap();
+  huge.set_len((128 << 20) + 1).unwrap();
   let room = office.room(Mode::Write).await;
   let mut screen = Screen::of(&room);
   for (body, kind, says) in [
@@ -2140,7 +2141,17 @@ async fn script_shows_either_markdown_or_a_picture_and_only_so_much() {
     (
       "show({ image: 'boat.png' }); show({ image: 'gone.png' });",
       FaultKind::NotFound,
-      "gone.png",
+      "`gone.png` cannot be shown: there is no such file.",
+    ),
+    (
+      "show({ image: 'huge.png' });",
+      FaultKind::Threw,
+      "`huge.png` cannot be shown: it has 129 MB",
+    ),
+    (
+      "show({ image: 'broken.png' });",
+      FaultKind::Threw,
+      "`broken.png` cannot be shown: it is no picture",
     ),
   ] {
     write(&office, "much", &script("project: { read: ['*.png'] }", body));

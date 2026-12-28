@@ -788,7 +788,7 @@ fn runner_keeps_the_pictures_that_a_command_shows_as_long_as_the_chat() {
     let mut screen = Screen::following(near).await;
     for chat in [chat, copy] {
       screen.open(chat).await;
-      assert_eq!(pictures(&screen, chat).len(), 2, "{chat}");
+      screen.until(|screen| pictures(screen, chat).len() == 2).await;
       assert_eq!(picture(&screen, chat, &name).await, Some(expected.clone()));
     }
     screen.done(Ask::Delete(chat)).await;
