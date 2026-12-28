@@ -587,9 +587,13 @@ impl Screen {
   #[track_caller]
   fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
+    // lurq 0.90 loses a press during which another thread adds or removes something beside what is pressed.
+    let still = self.backstage.holds_still();
     // Something can have come up under the pointer and moved it.
     let (x, y) = self.point(id);
-    self.click_at(x, y, button, times);
+    self.presses(x, y, button, times);
+    drop(still);
+    self.turn();
     (x, y)
   }
 
@@ -604,7 +608,15 @@ impl Screen {
     self.turn();
   }
 
+  #[track_caller]
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
+    let still = (times > 0).then(|| self.backstage.holds_still());
+    self.presses(x, y, button, times);
+    drop(still);
+    self.turn();
+  }
+
+  fn presses(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
     // Two presses of a test come so quickly that they would be a double press.
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
@@ -613,7 +625,6 @@ impl Screen {
       self.tree.mouse_down(x, y, button);
       self.tree.mouse_up(x, y, button);
     }
-    self.turn();
   }
 
   #[track_caller]
@@ -625,9 +636,11 @@ impl Screen {
   pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
+    let still = self.backstage.holds_still();
     for phase in [TouchPhase::Start, TouchPhase::End] {
       self.tree.finger(1, phase, x, y, None);
     }
+    drop(still);
     self.turn();
   }
 
