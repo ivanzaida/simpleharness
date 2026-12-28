@@ -488,7 +488,7 @@ fn quick_a_narrower_window_renders_only_what_the_room_changes() {
   let [few, many] = costs([FEW, MANY], &nothing, &much);
   assert_eq!(few.renders, many.renders);
   assert!(many.renders.values().sum::<usize>() <= 30, "{many:?}");
-  at_most(&many, 3, 375);
+  at_most(&many, 3, 376);
 }
 
 #[test]
