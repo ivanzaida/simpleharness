@@ -1861,51 +1861,77 @@ async fn script_agent_stop_ends_the_run_and_withdraws_the_question() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn script_background_helper_uses_its_worktrees_version_and_only_changes_that_copy() {
-  use crate::support::repository::{git, commit};
+  use crate::support::repository::{commit, git};
 
   let office = Office::new(&[]).await;
   let project = office.path("app");
   git(&project, &["init", "--quiet", "--initial-branch=main"]);
-  let copy = for_agent("project:{write:['a.txt']}", "await project.write('a.txt','changed'); return project.folder;");
-  commit(&project, &[(".simpleharness/commands/boats.js",&copy), ("a.txt","original")]);
-  write(&office,"boats",&script("", "return 'private';"));
+  let copy = for_agent(
+    "project:{write:['a.txt']}",
+    "await project.write('a.txt','changed'); return project.folder;",
+  );
+  commit(
+    &project,
+    &[(".simpleharness/commands/boats.js", &copy), ("a.txt", "original")],
+  );
+  write(&office, "boats", &script("", "return 'private';"));
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
   let (tell, heard) = oneshot::channel();
-  office.cast.plays(CLAUDE,scene(async move |stage:Stage| {
-    let answer = use_command(&stage,"boats").await;
-    let _ = tell.send(succeeds(answer));
-    stage.step(Step::Text("Changed.".into())).await;
-  }));
-  begin_agent(&office,&room,scene(async |stage:Stage| {
-    let order = json!({"agent":"Claude Code","name":"winter","task":"Count","background":true,"worktree":true});
-    succeeds(stage.uses("delegate",order).await);
-    stage.step(Step::Text("Counting.".into())).await;
-  })).await;
-  allows(&room,&mut screen,Allows::Once).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      let answer = use_command(&stage, "boats").await;
+      let _ = tell.send(succeeds(answer));
+      stage.step(Step::Text("Changed.".into())).await;
+    }),
+  );
+  begin_agent(
+    &office,
+    &room,
+    scene(async |stage: Stage| {
+      let order = json!({"agent":"Claude Code","name":"winter","task":"Count","background":true,"worktree":true});
+      succeeds(stage.uses("delegate", order).await);
+      stage.step(Step::Text("Counting.".into())).await;
+    }),
+  )
+  .await;
+  allows(&room, &mut screen, Allows::Once).await;
   let folder = in_time(heard).await.unwrap();
   let folder = std::path::Path::new(&folder);
-  assert!(folder.ends_with("winter"),"{folder:?}");
-  assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(),"changed");
-  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(),"original");
+  assert!(folder.ends_with("winter"), "{folder:?}");
+  assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "changed");
+  assert_eq!(fs::read_to_string(project.join("a.txt")).unwrap(), "original");
   room.stop_all().await;
 }
 
 #[tokio::test]
 async fn script_agent_in_workspace_read_still_asks_for_a_named_write() {
   let office = Office::new(&[]).await;
-  write(&office,"change",&for_agent("project:{write:['a.txt']}","await project.write('a.txt','no');"));
+  write(
+    &office,
+    "change",
+    &for_agent("project:{write:['a.txt']}", "await project.write('a.txt','no');"),
+  );
   let room = office.room(Mode::Read).await;
   let mut screen = Screen::of(&room);
-  begin_agent(&office,&room,scene(async |stage:Stage| {
-    let answer = use_command(&stage,"change").await;
-    assert!(answer.failed && answer.text.starts_with("denied:"),"{}",answer.text);
-    stage.step(Step::Text("Left it alone.".into())).await;
-  })).await;
-  allows(&room,&mut screen,Allows::UntilItChanges).await;
-  let (number,approval) = screen.approval().await;
-  assert_eq!(approval.call.tool,"write_file");
-  room.answer(number, Reply::Decision(Decision::Deny { why: None })).await.unwrap();
+  begin_agent(
+    &office,
+    &room,
+    scene(async |stage: Stage| {
+      let answer = use_command(&stage, "change").await;
+      assert!(answer.failed && answer.text.starts_with("denied:"), "{}", answer.text);
+      stage.step(Step::Text("Left it alone.".into())).await;
+    }),
+  )
+  .await;
+  allows(&room, &mut screen, Allows::UntilItChanges).await;
+  let (number, approval) = screen.approval().await;
+  assert_eq!(approval.call.tool, "write_file");
+  room
+    .answer(number, Reply::Decision(Decision::Deny { why: None }))
+    .await
+    .unwrap();
   screen.done().await;
   assert!(!office.path("app/a.txt").exists());
 }

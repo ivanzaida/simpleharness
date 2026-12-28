@@ -252,7 +252,11 @@ fn secret_wanted(chat: &OpenChat, asked: &Asked) -> Option<Dialog> {
   Some(Dialog::Secret(SecretIs::Wanted {
     chat: chat.number.get_untracked()?,
     question: asked.number,
-    command: asked.who.script.as_ref().map_or_else(|| asked.who.agent.clone(), |script| format!("/{}", script.name)),
+    command: asked
+      .who
+      .script
+      .as_ref()
+      .map_or_else(|| asked.who.agent.clone(), |script| format!("/{}", script.name)),
     project: chat.project.get_untracked()?,
     name: secret.name.clone(),
     purpose: secret.purpose.clone(),

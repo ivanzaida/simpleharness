@@ -134,11 +134,23 @@ impl Lane {
   pub fn update_called(&mut self, id: &str, run: &crate::story::Run) {
     let fits = |place: &usize| self.call(*place).is_some_and(|call| call.matches_run(run));
     let place = self
-      .calls.get(id).into_iter().flatten().copied().filter(fits)
+      .calls
+      .get(id)
+      .into_iter()
+      .flatten()
+      .copied()
+      .filter(fits)
       .min_by_key(|place| self.items[*place].number.abs_diff(run.script.run))
-      .or_else(|| self.items.iter().enumerate().rev()
-        .filter(|(_, item)| item.turn == self.turns.len())
-        .map(|(place, _)| place).find(fits));
+      .or_else(|| {
+        self
+          .items
+          .iter()
+          .enumerate()
+          .rev()
+          .filter(|(_, item)| item.turn == self.turns.len())
+          .map(|(place, _)| place)
+          .find(fits)
+      });
     if let Some(place) = place {
       let call = self.call_mut(place).expect("a matching command call");
       if call.script.as_deref() != Some(run) {

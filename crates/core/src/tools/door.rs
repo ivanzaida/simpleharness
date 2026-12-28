@@ -369,9 +369,7 @@ impl Door {
       .as_ref()
       .map(|(script, _)| format!("/{}", script.name));
     let aside = Arc::<Mutex<Aside>>::default();
-    let answer = self
-      .visit(&name.unwrap_or_default(), call, aside.clone(), caller)
-      .await;
+    let answer = self.visit(&name.unwrap_or_default(), call, aside.clone(), caller).await;
     let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
     (answer, aside)
   }

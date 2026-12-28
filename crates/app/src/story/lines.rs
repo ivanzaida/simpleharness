@@ -152,14 +152,14 @@ impl SoFar {
       running.run.steps = running.steps.lines().clone();
       match &running.place {
         ScriptPlace::InCall(called) => {
-        let lane = match called.helper {
-          Some(helper) => chat.helpers.get_mut(&helper).map(|h| &mut h.lane),
-          None => Some(&mut chat.lane),
-        };
-        if let Some(lane) = lane {
-          lane.update_called(&called.id, &running.run);
+          let lane = match called.helper {
+            Some(helper) => chat.helpers.get_mut(&helper).map(|h| &mut h.lane),
+            None => Some(&mut chat.lane),
+          };
+          if let Some(lane) = lane {
+            lane.update_called(&called.id, &running.run);
+          }
         }
-      }
         ScriptPlace::InChat(place) => chat.lane.update_script(*place, &running.run),
       }
       if running.run.end.is_none() || running.steps.has_tasks() {

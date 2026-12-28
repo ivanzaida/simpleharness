@@ -35,7 +35,11 @@ fn script() -> Script {
   }
 }
 fn ask(screen: &mut Screen, question: Question) -> u64 {
-  let mut by = who(if matches!(&question, Question::OfScript(_)) { "Codex" } else { "/tidy" });
+  let mut by = who(if matches!(&question, Question::OfScript(_)) {
+    "Codex"
+  } else {
+    "/tidy"
+  });
   by.script = Some(script());
   let changed = matches!(&question, Question::ToRun(run) if run.since.is_some());
   let n = screen.stage.chat(CSV, |chat| chat.asks(by, question));
