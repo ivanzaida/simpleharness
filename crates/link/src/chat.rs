@@ -3,12 +3,14 @@ use serde::{Deserialize, Serialize};
 use crate::approval::{Approval, Decision, Mode};
 use crate::changes::Edited;
 use crate::commands::{Command, Whose};
+use crate::goal::{Checked, Goal};
 use crate::later::{Planned, PlannedBy};
+use crate::mail::{AskedToGoOn, SuggestedChat};
 use crate::messages::Refusal;
 use crate::question::{AskedInPage, Choice, Picked, PlanReply, ProposedPlan, Who};
 use crate::scripts::{Allows, Script, ScriptAnswer, ScriptAsks, ScriptNews, ToRun};
 use crate::tools::OfProgram;
-use crate::turn::{Ended, Failure, Helped, Image, Step};
+use crate::turn::{Ended, Failure, Helped, HelperNews, Image, Step};
 use crate::woken::{Became, Untold};
 use crate::worktree::Worktree;
 
@@ -137,7 +139,7 @@ impl TryFrom<Sent> for Message {
 pub struct Waiting {
   /// Never given twice in a chat, and no entry has it either.
   pub number: u64,
-  /// Its beginning, enough for a line. All of it comes with [`Ask::TakeOut`](crate::messages::Ask::TakeOut).
+  /// All of an unread message, otherwise its beginning. All of it comes with [`Ask::TakeOut`](crate::messages::Ask::TakeOut).
   pub words: String,
   pub pictures: Vec<Picture>,
   /// The same as the [`What::Begun`] of the turn that goes on: then it is for the agent that works.
@@ -164,6 +166,7 @@ pub enum Goes {
   Now,
   /// When the calls of the agent that works have their answers. If it makes none any more, it begins the next turn.
   AfterStep,
+  Unread,
   /// When this agent is done, called by the name that the person knows.
   AfterTurn(String),
   /// Never by itself, not even when another turn begins. It has a reason only if its own turn could not begin.
@@ -178,6 +181,9 @@ pub struct Entry {
   /// In milliseconds since 1970.
   pub at: u64,
   pub what: What,
+  // On Begun, the window may have been waiting for the runner since before this entry.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub thinking_since: Option<u64>,
   /// Those of a message or of a tool's answer, whose own `images` are empty here.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub pictures: Vec<Picture>,
@@ -187,6 +193,40 @@ pub struct Entry {
   /// Only of [`What::Said`] and [`What::SentBy`].
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub command: Option<Command>,
+}
+
+pub fn has_reply_text(text: &str) -> bool {
+  !text.trim_start().is_empty()
+}
+
+impl Entry {
+  pub fn join_piece(&mut self, next: &Self) -> bool {
+    let (joined, more, reply) = match (&mut self.what, &next.what) {
+      (What::Step(Step::Text(text)), What::Step(Step::Text(more))) => (text, more, true),
+      (What::Step(Step::Thought(text)), What::Step(Step::Thought(more))) => (text, more, false),
+      (
+        What::Helped(Helped {
+          helper: a,
+          what: HelperNews::Step(Step::Text(text)),
+        }),
+        What::Helped(Helped {
+          helper: b,
+          what: HelperNews::Step(Step::Text(more)),
+        }),
+      ) if a == b => (text, more, false),
+      _ => return false,
+    };
+    if self.number.checked_add(more.len() as u64) != Some(next.number) {
+      return false;
+    }
+    // A thought ends at the first visible reply piece, even when indentation arrived earlier.
+    if reply && has_reply_text(more) && !has_reply_text(joined) {
+      self.at = next.at;
+    }
+    joined.push_str(more);
+    self.number = next.number;
+    true
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -202,11 +242,46 @@ pub enum Next {
   Waiting {
     entries: Vec<Entry>,
     waiting: Vec<Waiting>,
+    // A large snapshot only replaces the previous one with its last piece.
+    #[serde(default)]
+    more: bool,
+    // Waiting number and entry number, even when several messages have the same words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    entered: Vec<(u64, u64)>,
+    #[serde(default)]
+    takes_messages: bool,
     #[serde(default)]
     untold: Vec<Untold>,
     #[serde(default)]
     planned: Vec<Planned>,
+    #[serde(default)]
+    goal: Option<Box<Goal>>,
   },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WaitingParts {
+  entries: Vec<Entry>,
+  waiting: Vec<Waiting>,
+}
+
+impl WaitingParts {
+  pub fn join(&mut self, mut next: Next) -> Option<Next> {
+    if let Next::Waiting {
+      entries, waiting, more, ..
+    } = &mut next
+      && (*more || !self.entries.is_empty() || !self.waiting.is_empty())
+    {
+      self.entries.append(entries);
+      self.waiting.append(waiting);
+      if *more {
+        return None;
+      }
+      *entries = std::mem::take(&mut self.entries);
+      *waiting = std::mem::take(&mut self.waiting);
+    }
+    Some(next)
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,9 +338,9 @@ pub enum What {
     keep: String,
   },
   Compacted(Compacted),
-  /// The person has started a command in JavaScript with these words, which begin with `/` and its name. The number of this
-  /// entry is that of the run. It is no turn: an agent can work meanwhile, but no other run.
   Runs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    called: Option<crate::scripts::Called>,
     name: String,
     whose: Whose,
     file: String,
@@ -275,6 +350,7 @@ pub enum What {
     run: u64,
     what: ScriptNews,
   },
+  Checked(Checked),
   /// All before it is a copy from another chat, which can have another title since then, or be gone.
   GoesOnFrom {
     chat: ChatId,
@@ -319,6 +395,9 @@ pub enum Question {
   /// Whether a command in JavaScript may run. This one and the next are only withdrawn with their run, and not with a turn.
   ToRun(ToRun),
   OfScript(ScriptAsks),
+  /// It stands in both chats, and the answer in one of them is that of the other as well.
+  GoesOn(AskedToGoOn),
+  NewChat(SuggestedChat),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -333,6 +412,9 @@ pub enum Reply {
   },
   ToRun(Allows),
   OfScript(ScriptAnswer),
+  GoesOn(bool),
+  /// A window says `None`, and the runner puts in the chat that it has begun.
+  NewChat(Option<ChatId>),
   /// Closed without an answer. It means no.
   Dropped,
 }

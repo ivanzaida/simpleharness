@@ -5,6 +5,7 @@ use simpleharness_ui::dialogs;
 use crate::chat::going_back::{GoBack, GoBackProps};
 use crate::chat::picture::{PictureOver, PictureOverProps};
 use crate::chats::delete::{DeleteChat, DeleteChatProps};
+use crate::chats::release_file::{ReleaseFile, ReleaseFileProps};
 use crate::chats::remove_worktree::{RemoveWorktree, RemoveWorktreeProps};
 use crate::chats::search::{Search, SearchProps};
 use crate::closing::{Closing, ClosingProps};
@@ -13,7 +14,8 @@ use crate::projects::{FolderQuestion, FolderQuestionProps, RemoveProject, Remove
 use crate::settings::accounts::{
   AddAccount, AddAccountProps, AddApi, AddApiProps, EditApi, EditApiProps, KeyOf, KeyOfProps,
 };
-use crate::settings::agents::{RemoveAccount, RemoveAccountProps};
+use crate::settings::agents::{Install, RemoveAccount, RemoveAccountProps};
+use crate::settings::secrets::{RemoveSecret, RemoveSecretProps, SecretForm, SecretFormProps};
 use crate::settings::server_form::{ServerForm, ServerFormProps};
 use crate::settings::servers::{RemoveServer, RemoveServerProps};
 
@@ -25,6 +27,7 @@ impl dialogs::Dialog for Dialog {
   fn draw(ctx: &mut Ctx, opened: Opened) -> Element {
     let key = &opened.number().to_string();
     match opened.dialog().clone() {
+      Dialog::Install { .. } => ctx.mount_keyed::<Install>(key, opened),
       Dialog::Folder {
         folder,
         trusted_by,
@@ -43,6 +46,7 @@ impl dialogs::Dialog for Dialog {
       }
       Dialog::Search => ctx.mount_keyed::<Search>(key, SearchProps { opened }),
       Dialog::DeleteChat { chat } => ctx.mount_keyed::<DeleteChat>(key, DeleteChatProps { opened, chat }),
+      Dialog::ReleaseFile { file } => ctx.mount_keyed::<ReleaseFile>(key, ReleaseFileProps { opened, file }),
       Dialog::RemoveWorktree { worktree, chat } => {
         let props = RemoveWorktreeProps { opened, worktree, chat };
         ctx.mount_keyed::<RemoveWorktree>(key, props)
@@ -64,6 +68,8 @@ impl dialogs::Dialog for Dialog {
       Dialog::EditApi { name } => ctx.mount_keyed::<EditApi>(key, EditApiProps { opened, name }),
       Dialog::RemoveServer { server } => ctx.mount_keyed::<RemoveServer>(key, RemoveServerProps { opened, server }),
       Dialog::Server { server } => ctx.mount_keyed::<ServerForm>(key, ServerFormProps { opened, server }),
+      Dialog::Secret(secret) => ctx.mount_keyed::<SecretForm>(key, SecretFormProps { opened, secret }),
+      Dialog::RemoveSecret { secret } => ctx.mount_keyed::<RemoveSecret>(key, RemoveSecretProps { opened, secret }),
       Dialog::Closing => ctx.mount_keyed::<Closing>(key, ClosingProps { opened }),
     }
   }

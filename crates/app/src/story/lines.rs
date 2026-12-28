@@ -1,6 +1,7 @@
 pub mod event;
 pub mod lane;
 mod rows;
+mod thinking;
 
 use std::collections::{BTreeMap, HashMap};
 use std::mem;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use simpleharness_link::approval::{Decision, Need};
 use simpleharness_link::chat::{Begun, Entry, Next, Question, Reply};
+use simpleharness_link::mail::Mail;
 use simpleharness_link::scripts::ScriptNews;
 use simpleharness_link::task::Task;
 use simpleharness_link::turn::ToolAnswer;
@@ -18,6 +20,7 @@ use crate::story::context::Contexts;
 use crate::story::helpers::{Helping, Order};
 use crate::story::lines::event::{Event, News};
 use crate::story::lines::lane::Lane;
+use crate::story::steps::mail::Reader;
 use crate::story::{Asked, Key, Line, OwnMessage, Says, Told, Word, woken};
 
 #[derive(Default)]
@@ -27,16 +30,19 @@ pub struct SoFar {
   events: Vec<Event>,
   chat: Chat,
   tasks: Vec<Task>,
-  untold: Vec<Arc<Line>>,
+  untold: Vec<Untold>,
+  untold_lines: Vec<Arc<Line>>,
+  has_broken_off: bool,
   told: Told,
 }
 
 #[derive(Default)]
 struct Chat {
+  thinking: thinking::Activity,
   lane: Lane,
   helpers: BTreeMap<u32, Helping>,
   scripts: BTreeMap<u64, Running>,
-  finished_commands: HashMap<u64, usize>,
+  finished_commands: HashMap<u64, ScriptPlace>,
   asked: BTreeMap<u64, Arc<Asked>>,
   contexts: Contexts,
   commands: HashMap<u32, Word>,
@@ -44,12 +50,17 @@ struct Chat {
 }
 
 impl SoFar {
+  pub fn sending(&mut self, since: Option<u64>) {
+    self.chat.thinking.sending(since);
+    self.tell_thinking();
+  }
+
   pub fn take(&mut self, next: Next) {
     match next {
       Next::Entries(entries) => self.add_all(entries),
       Next::Waiting { entries, untold, .. } => {
         self.add_all(entries);
-        self.untold(&untold);
+        self.untold(untold);
       }
       Next::Back(to) => self.go_back(to),
     }
@@ -62,8 +73,10 @@ impl SoFar {
     }
   }
 
-  fn untold(&mut self, untold: &[Untold]) {
-    self.untold = woken::keep(&self.untold, woken::lines(untold));
+  fn untold(&mut self, untold: Vec<Untold>) {
+    self.untold_lines = woken::keep(&self.untold_lines, woken::lines(&untold));
+    self.untold = untold;
+    self.chat.mail_waits(&self.untold);
   }
 
   pub fn tasks(&mut self, tasks: &[Task]) {
@@ -83,6 +96,11 @@ impl SoFar {
   }
 
   pub fn breaks_off(&mut self, at: Option<u64>) {
+    self.has_broken_off = at.is_some();
+    if self.has_broken_off {
+      self.chat.thinking.sending(None);
+    }
+    self.chat.thinking.lost = at;
     self.chat.lane.breaks_off(at.is_some());
     for helping in self.chat.helpers.values_mut() {
       helping.breaks_off(at);
@@ -117,12 +135,23 @@ impl SoFar {
       chat.take(event);
     }
     chat.runs(&self.tasks);
+    chat.mail_waits(&self.untold);
+    chat.thinking.sending(self.chat.thinking.pending);
     chat.remember(&self.chat);
     self.chat = chat;
     self.last = self.last.min(to);
   }
 
+  fn tell_thinking(&mut self) {
+    self.told.thinking = self
+      .chat
+      .thinking
+      .shown()
+      .filter(|thought| thought.end.is_some() || !self.chat.asked.values().any(|asked| asked.in_chat()));
+  }
+
   fn tell(&mut self) {
+    self.tell_thinking();
     if mem::take(&mut self.chat.has_new_command) {
       self.chat.runs(&self.tasks);
     }
@@ -130,22 +159,41 @@ impl SoFar {
     chat.scripts.retain(|run, running| {
       running.steps.settle();
       running.run.steps = running.steps.lines().clone();
-      chat.lane.update_script(running.place, &running.run);
+      match &running.place {
+        ScriptPlace::InCall(called) => {
+          let lane = match called.helper {
+            Some(helper) => chat.helpers.get_mut(&helper).map(|h| &mut h.lane),
+            None => Some(&mut chat.lane),
+          };
+          if let Some(lane) = lane {
+            lane.update_called(&called.id, &running.run);
+          }
+        }
+        ScriptPlace::InChat(place) => chat.lane.update_script(*place, &running.run),
+      }
       if running.run.end.is_none() || running.steps.has_tasks() {
         return true;
       }
       // A late task can recover its steps from the events we already keep for undo.
       if running.has_command {
-        chat.finished_commands.insert(*run, running.place);
+        chat.finished_commands.insert(*run, running.place.clone());
       }
       false
     });
     chat.lane.settle();
     let lines = chat.lane.lines();
-    match self.untold.is_empty() {
+    match self.untold_lines.is_empty() {
       true => told.lines = lines.clone(),
-      false => keep(&mut told.lines, lines.iter().chain(&self.untold).cloned().collect()),
+      false => keep(
+        &mut told.lines,
+        lines.iter().chain(&self.untold_lines).cloned().collect(),
+      ),
     }
+    let mail = match self.has_broken_off {
+      true => Vec::new(),
+      false => woken::keep(&told.mail, woken::queued(&self.untold)),
+    };
+    keep(&mut told.mail, mail);
     let helpers: Vec<_> = chat.helpers.values_mut().map(Helping::told).collect();
     keep(&mut told.helpers, helpers);
     keep(&mut told.asked, chat.asked.values().cloned().collect());
@@ -187,8 +235,14 @@ impl Chat {
 
   fn take(&mut self, event: &Event) {
     let (number, at, helper) = (event.number, event.at, event.helper);
+    if helper.is_none() {
+      self.thinking.take(event, &mut self.lane);
+    }
+    if let News::Woken { mail, .. } = &event.news {
+      mail.iter().for_each(|mail| self.has_mail(mail));
+    }
     match &event.news {
-      News::Begun(by) => self.begins(number, at, by),
+      News::Begun(by, _) => self.begins(number, at, by),
       News::Handed {
         by,
         name,
@@ -202,6 +256,7 @@ impl Chat {
           task,
           call,
           terms,
+          is_message: self.lane.has_message(call),
         };
         self.hands(helper, number, at, &order);
       }
@@ -232,7 +287,7 @@ impl Chat {
       return;
     };
     match &event.news {
-      News::Runs(script, text) => {
+      News::Runs(script, text, called) => {
         let run = crate::story::Run {
           script: script.clone(),
           text: text.clone(),
@@ -240,7 +295,10 @@ impl Chat {
           end: None,
           steps: Arc::default(),
         };
-        let place = lane.script(run.clone());
+        let place = match called {
+          Some(called) => ScriptPlace::InCall(called.clone()),
+          None => ScriptPlace::InChat(lane.script(run.clone())),
+        };
         self.scripts.insert(
           number,
           Running {
@@ -292,7 +350,16 @@ impl Chat {
           false => lane.said(number, says),
         }
       }
-      News::Woken { woken, is_meanwhile } => {
+      News::Read(all) => {
+        lane.goes_on();
+        lane.says(number, Key::Entry(number), Says::Written(all.clone()));
+      }
+      News::Woken { woken: None, .. } => lane.goes_on(),
+      News::Woken {
+        woken: Some(woken),
+        is_meanwhile,
+        ..
+      } => {
         let says = Says::Woken(woken.clone());
         match is_meanwhile {
           true if helper.is_some() => {
@@ -303,6 +370,7 @@ impl Chat {
           false => lane.said(number, says),
         }
       }
+      News::Thought(_) => lane.goes_on(),
       News::Text(text) => {
         lane.goes_on();
         lane.text(event.first(), text);
@@ -314,10 +382,12 @@ impl Chat {
       News::Called(called) => {
         lane.goes_on();
         self.has_new_command |= called.tool == "run_command";
-        let aims = task_named(&called.arguments);
+        let aims = aim(&called.arguments, "task");
         let aims = aims.and_then(|task| self.commands.get(&task).cloned());
+        let to = aim(&called.arguments, "helper").and_then(|to| self.helpers.get(&to));
+        let to = to.map(|to| Reader::of(to.now()));
         if let Some(lane) = self.lane(helper) {
-          lane.calls(number, at, called, aims);
+          lane.calls(number, at, called, aims, to);
         }
       }
       News::CameBack { id, back } => {
@@ -346,6 +416,7 @@ impl Chat {
       }
       News::Compacts { by, keep } => lane.compacts(number, by, keep),
       News::Compacted(became) => lane.compacted(became),
+      News::Checked(checked) => lane.checked(number, checked),
       News::Ended(how) => match helper.and_then(|helper| self.helpers.get_mut(&helper)) {
         Some(helping) => {
           helping.ends(number, at, how);
@@ -365,9 +436,26 @@ impl Chat {
         let (chat, title) = (*chat, title.clone());
         lane.says(number, Key::Entry(number), Says::GoesOnFrom { chat, title });
       }
-      News::Begun(_) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
+      News::Begun(..) | News::Handed { .. } | News::Stage(_) | News::StoppedBy(_) => {}
       News::Asked(_) | News::Answered { .. } | News::Withdrawn(_) => {}
     }
+  }
+
+  fn has_mail(&mut self, mail: &Mail) {
+    if let Some(why) = &mail.unread {
+      self.lane.is_unread(mail, why);
+    } else if let Some(helper) = mail.from.helper() {
+      self.lane.is_asked_by(helper);
+    }
+  }
+
+  fn mail_waits(&mut self, untold: &[Untold]) {
+    let mail = || untold.iter().filter_map(|untold| untold.of.mail());
+    for mail in mail().filter(|mail| mail.unread.is_some()) {
+      self.has_mail(mail);
+    }
+    let to_helpers = mail().filter(|mail| mail.unread.is_none() && mail.to.helper().is_some());
+    self.lane.is_not_read_yet(&to_helpers.collect::<Vec<_>>());
   }
 
   fn helps(&mut self, helper: Option<u32>, does: impl FnOnce(&mut Helping)) {
@@ -380,7 +468,9 @@ impl Chat {
   fn begins(&mut self, number: u64, at: u64, by: &Begun) {
     self.contexts.begins(by);
     self.lane.begins(by, at);
-    self.lane.answers(number, Key::Entry(number), by);
+    if !self.lane.goes_on_after_check() {
+      self.lane.answers(number, Key::Entry(number), by);
+    }
   }
 
   fn hands(&mut self, helper: Option<u32>, number: u64, at: u64, order: &Order<'_>) {
@@ -454,12 +544,18 @@ impl Chat {
   }
 }
 
-fn task_named(arguments: &Value) -> Option<u32> {
-  arguments.get("task")?.as_u64()?.try_into().ok()
+fn aim(arguments: &Value, name: &str) -> Option<u32> {
+  arguments.get(name)?.as_u64()?.try_into().ok()
+}
+
+#[derive(Clone)]
+enum ScriptPlace {
+  InChat(usize),
+  InCall(simpleharness_link::scripts::Called),
 }
 
 struct Running {
-  place: usize,
+  place: ScriptPlace,
   run: crate::story::Run,
   steps: Lane,
   has_command: bool,
@@ -471,7 +567,7 @@ impl Running {
     let first = events.partition_point(|event| event.number < run);
     for event in &events[first..] {
       let belongs = match &event.news {
-        News::Runs(script, _) => script.run == run,
+        News::Runs(script, ..) => script.run == run,
         News::OfScript(id, what) => *id == run && !matches!(&**what, ScriptNews::Shows(_) | ScriptNews::Notice { .. }),
         News::Asked(asked) => asked.who.script.as_ref().is_some_and(|s| s.run == run),
         News::Answered { question, .. } | News::Withdrawn(question) => chat.asked.contains_key(question),
@@ -500,7 +596,7 @@ impl Running {
       }
       ScriptNews::Step(step) => match event::of_step(step.clone(), vec![]) {
         News::Called(call) => {
-          self.steps.calls(number, at, &call, None);
+          self.steps.calls(number, at, &call, None, None);
           if call.tool == "run_command" {
             self.has_command = true;
             return true;

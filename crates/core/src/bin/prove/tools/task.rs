@@ -21,7 +21,18 @@ pub const HANDOVER: &str = "handover.md";
 const LETTER: &str = "branch/letter.txt";
 const NEXT: &str = "orders/next.txt";
 
+/// The shell of a command that names none.
+pub const SHELL: &str = if cfg!(windows) { "PowerShell" } else { "zsh" };
+
+#[cfg(not(windows))]
+pub const CHECKSUM: &str = "shasum -a 256 orders/2026-12.csv";
+#[cfg(not(windows))]
+pub const COUNTER: &str = "read -r word; sum=$(printf %s \"$word\" | shasum -a 256); sum=${(U)sum}; \
+                           echo \"Receipt $sum[1,2]-$sum[3,4]-$sum[5,6]-$sum[7,8]\"; sleep 900";
+
+#[cfg(windows)]
 pub const CHECKSUM: &str = "certutil -hashfile orders/2026-12.csv SHA256";
+#[cfg(windows)]
 pub const COUNTER: &str = "$word = [Console]::In.ReadLine(); \
                            $sum = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($word)); \
                            'Receipt ' + [BitConverter]::ToString($sum, 0, 4); Start-Sleep 900";

@@ -1,3 +1,4 @@
+use crate::support::program::here;
 use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::helpers::{Helped, HelperNews};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::server::ToolServer;
-use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError, SettingsStore, Typed};
+use simpleharness_core::settings::{AgentKind, Change, NewAccount, NewSecret, SettingsError, SettingsStore, Typed};
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
@@ -30,15 +31,18 @@ use crate::claude_code::{Held, tools_of};
 use crate::server::Client;
 use crate::support::model::{Model, Say};
 use crate::support::project::{edit, refused, succeeds};
+use crate::web::Site;
 use notes::Notes;
 use office::{CLAUDE, CODEX, Cast, Office, Scene, Screen, Stage, in_time, message, says, scene, until, with};
 
 mod back;
+mod goal;
 mod helpers;
 mod later;
 pub mod notes;
 pub mod office;
 mod plans;
+#[cfg(windows)]
 mod programs;
 mod scripts;
 mod servers;
@@ -72,7 +76,45 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Of a browser there is none here, and that is what the two tools say that need one.
+#[tokio::test]
+async fn changes_refresh_during_a_turn_after_commands_server_tools_and_background_tasks() {
+  let office = Office::new(&[]).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let path = office.path("app/server.txt");
+  let files = room.chat().changed_files();
+  let play = async move |stage: Stage| {
+    for path in ["command.txt", "server.txt", "background.txt"] {
+      succeeds(stage.uses("write_file", json!({"path":path, "content":"one\n"})).await);
+    }
+    let command = here("Remove-Item -LiteralPath command.txt", "rm command.txt");
+    succeeds(stage.uses("run_command", json!({"command":command})).await);
+    until(|| files.borrow().len() == 2).await;
+    succeeds(stage.uses("find_tools", json!({"query":"note 7"})).await);
+    fs::remove_file(path).unwrap();
+    succeeds(
+      stage
+        .uses("call_tool", json!({"name":"notes__note_7","arguments":{}}))
+        .await,
+    );
+    until(|| files.borrow().len() == 1).await;
+    let command = here(
+      "[Console]::In.ReadLine(); Remove-Item -LiteralPath background.txt",
+      "read -r line; rm background.txt",
+    );
+    let run = json!({"command":command, "run_in_background":true, "wake":"never"});
+    succeeds(stage.uses("run_command", run).await);
+    succeeds(stage.uses("send_to_task", json!({"task":2,"text":"go"})).await);
+    until(|| files.borrow().is_empty()).await;
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  screen.say(&room, "Clean up.", CLAUDE).await;
+  assert!(room.chat().changed_files().borrow().is_empty());
+}
+
+/// Of a browser there is none here: `web_fetch` then reads the page without one, and only `browser` cannot do its work.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
@@ -81,11 +123,17 @@ async fn room_has_every_tool() {
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
 
+  let site = Site::of(&[("/page", "<h1>Ferry timetable</h1>")]).await;
+  let page = site.url("/page");
   office.cast.plays(CODEX, says("helper", "It is a list."));
+  office.cast.plays(CODEX, says("helper", "It still is."));
   let (tell, told) = oneshot::channel();
   let play = async move |stage: Stage| {
     let _ = tell.send(stage.offered());
-    let command = "$line = [Console]::In.ReadLine(); \"got $line\"; Start-Sleep 600";
+    let command = here(
+      "$line = [Console]::In.ReadLine(); \"got $line\"; Start-Sleep 600",
+      "read -r line; echo \"got $line\"; sleep 600",
+    );
     for (tool, arguments, answer) in [
       ("list_files", json!({}), "a.txt"),
       ("search", json!({"pattern": "o.e"}), "a.txt"),
@@ -100,7 +148,7 @@ async fn room_has_every_tool() {
       ),
       ("send_to_task", json!({"task": 1, "text": "hello"}), "got it"),
       ("task_output", json!({"task": 1, "wait_for": "output"}), "got hello"),
-      ("list_tasks", json!({}), "ReadLine"),
+      ("list_tasks", json!({}), "got $line"),
       ("stop_task", json!({"task": 1}), "was stopped"),
       (
         "ask_user",
@@ -130,19 +178,32 @@ async fn room_has_every_tool() {
         "It is a list.",
       ),
       ("helpers", json!({}), "- Helper 1, `What is it?`, `Codex`: is done."),
+      (
+        "send_message",
+        json!({"helper": 1, "message": "And now?"}),
+        "works in the background",
+      ),
+      ("list_chats", json!({}), "is this one"),
+      (
+        "hold_file",
+        json!({"files": ["a.txt"], "reason": "I change it."}),
+        "holds `a.txt` now",
+      ),
       ("find_tools", json!({"query": "note 7"}), "notes__note_7"),
       ("call_tool", json!({"name": "notes__note_7", "arguments": {}}), "note_7"),
       ("web_search", json!({"query": "ferries"}), "ferries for claude-code"),
+      ("web_fetch", json!({"url": page}), "Ferry timetable"),
     ] {
       let said = succeeds(stage.uses(tool, arguments).await);
       assert!(said.contains(answer), "{tool}: {said}");
     }
-    for (tool, arguments) in [
-      ("web_fetch", json!({"url": "https://example.com/"})),
-      ("browser", json!({"code": "show(1);"})),
-    ] {
-      refused(stage.uses(tool, arguments).await, "There is no browser");
-    }
+    let script = json!({"code": "show(1);"});
+    refused(stage.uses("browser", script).await, "There is no browser");
+    let suggests = json!({"name": "Harbour", "brief": "Look at the harbour."});
+    refused(
+      stage.uses("start_chat", suggests).await,
+      "The user does not want this chat",
+    );
   };
   office.cast.plays(CLAUDE, scene(play));
 
@@ -166,12 +227,16 @@ async fn room_has_every_tool() {
   assert!(matches!(&question, Question::Plan(plan) if plan.title == "Look"));
   let start = PlanReply::Start { allow_edits: false };
   room.answer(number, Reply::Plan(start)).await.unwrap();
+  let (number, question) = screen.asked().await;
+  assert!(matches!(&question, Question::NewChat(suggested) if suggested.name == "Harbour"));
+  room.answer(number, Reply::Dropped).await.unwrap();
   screen.done().await;
 
   let offered = told.await.unwrap();
   let expected = "read_file list_files search edit_file write_file apply_patch run_command task_output send_to_task \
                   list_tasks stop_task web_search web_fetch browser ask_user update_plan skill list_mcp_resources \
-                  read_mcp_resource present_plan delegate helpers find_tools call_tool";
+                  read_mcp_resource present_plan send_message list_chats start_chat hold_file delegate helpers find_tools \
+                  call_tool";
   assert_eq!(offered.join(" "), expected);
   // `call_tool` is in there as the tool that was meant. Only those that take their time have a record of their
   // beginning.
@@ -193,12 +258,70 @@ async fn room_has_every_tool() {
   for part in [
     "`mcp__harness__delegate`, `mcp__harness__helpers`, `mcp__harness__find_tools`, `mcp__harness__call_tool`",
     &*office.project,
-    "Windows 1",
-    "PowerShell",
+    here("Windows 1", "macOS"),
+    here("PowerShell", "zsh"),
     "runs at once",
   ] {
     assert!(instructions.contains(part), "{part}\n\n{instructions}");
   }
+}
+
+#[tokio::test]
+async fn room_keeps_no_secret_of_a_command_and_of_no_file_that_has_one() {
+  let value = "made-up/Value.4711";
+  let office = Office::new(&[("app/a.txt", "name: a\n")]).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new(value),
+    purpose: String::new(),
+    project: None,
+  });
+  office.parts.settings.change(secret).await.unwrap();
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let command = here(
+    "\"got $env:TOKEN\"; Add-Content a.txt \"key: $env:TOKEN\" -Encoding ascii",
+    "echo \"got $TOKEN\"; echo \"key: $TOKEN\" >> a.txt",
+  );
+  let play = async move |stage: Stage| {
+    let run = json!({"command": command, "secrets": ["TOKEN"]});
+    assert!(succeeds(stage.uses("run_command", run).await).contains("got [hidden]"));
+    assert!(succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await).contains("key: [hidden]"));
+    succeeds(stage.uses("edit_file", edit("a.txt", "name: a", "name: b")).await);
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  room
+    .say(message("Use it."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let (number, question) = screen.asked().await;
+  assert!(!format!("{question:?}").contains(value));
+  let yes = Decision::Allow { offer: Some(0) };
+  room.answer(number, Reply::Decision(yes)).await.unwrap();
+  let seen = screen.done().await;
+  assert!(!format!("{seen:?}").contains(value));
+  assert!(fs::read_to_string(office.path("app/a.txt")).unwrap().contains(value));
+  room.chat().all_saved().await;
+  is_kept_only_in(&office, value, &["a.txt"]);
+}
+
+fn is_kept_only_in(office: &Office, value: &str, files: &[&str]) {
+  let mut looked_at = 0;
+  let mut folders = vec![office.path("")];
+  while let Some(folder) = folders.pop() {
+    for entry in fs::read_dir(folder).unwrap() {
+      let entry = entry.unwrap();
+      if entry.file_type().unwrap().is_dir() {
+        folders.push(entry.path());
+      } else if !files.iter().any(|file| entry.file_name() == **file) {
+        looked_at += 1;
+        let bytes = fs::read(entry.path()).unwrap_or_default();
+        let has = bytes.windows(value.len()).any(|part| part == value.as_bytes());
+        assert!(!has, "{}", entry.path().display());
+      }
+    }
+  }
+  assert!(looked_at > 1);
 }
 
 #[tokio::test]
@@ -209,7 +332,7 @@ async fn room_says_which_argument_of_a_tool_is_wrong() {
   let room = office.room(Mode::Autopilot).await;
   let play = async |stage: Stage| {
     let tools = stage.turn.tools.definitions();
-    assert_eq!(tools.len(), 24);
+    assert_eq!(tools.len(), 28);
     for tool in tools {
       let unknown = stage.uses(&tool.name, json!({"made_up": 1})).await;
       refused(unknown, "The arguments are wrong: unknown field `made_up`, ");
@@ -294,7 +417,7 @@ impl<F: Fn() -> ClaudeCode + Send + Sync + 'static> Agents for Real<F> {
 
 /// In the words of others a tool can stand without what it needs in front.
 fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
-  assert_eq!(tools.len(), 24);
+  assert_eq!(tools.len(), 28);
   let named_whole = "`mcp__harness__read_file`, not `read_file`";
   // What is found on demand is not in Claude Code's own list, so nothing stands in front of it, and our door would not
   // know it by a whole name.
@@ -329,6 +452,17 @@ fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
     assert!(all.contains(part), "{part} is missing: {all}");
   };
   says("run_command", "`mcp__harness__task_output` reads what they print.");
+  says(
+    "run_command",
+    "Rename, move or delete text files with `mcp__harness__apply_patch`",
+  );
+  says(
+    "apply_patch",
+    "rename or move (`*** Move to`) and delete (`*** Delete File`)",
+  );
+  for tool in ["apply_patch", "run_command"] {
+    says(tool, "Remove-Item, del, rm");
+  }
   says("call_tool", "that `mcp__harness__find_tools` has given you");
   // Such a tool is not offered. It is called by this name, through the other one.
   says("find_tools", "with `mcp__harness__call_tool`");
@@ -445,6 +579,9 @@ async fn room_shows_the_tool_that_is_meant() {
 async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   let office = Office::new(&[("app/a.txt", "one"), ("app/AGENTS.md", "Never use tabs.")]).await;
   office
+    .cast
+    .lists(CODEX, vec![helpers::model("large", "Large", &["low"])]);
+  office
     .change(Change::AccountModel {
       account: CODEX.into(),
       model: Some("large".into()),
@@ -525,6 +662,10 @@ async fn room_gives_work_to_a_helper_that_goes_on_in_a_new_room() {
   let log = office.log(room.chat().id());
   let reads = log.iter().find(|record| record.tool == "read_file").unwrap();
   assert_eq!(reads.helper_of.as_deref(), Some("Claude Code"));
+  assert_eq!(
+    (reads.model.as_deref(), reads.effort.as_deref()),
+    (Some("large"), Some("low"))
+  );
 
   until(|| !room.works()).await;
   let chat = room.chat().id();
@@ -561,6 +702,7 @@ fn gate() -> (oneshot::Sender<()>, impl Future<Output = ()> + Send) {
   (open, async move { opened.await.unwrap() })
 }
 
+#[cfg(windows)]
 #[tokio::test]
 async fn room_takes_what_is_set_with_the_next_turn() {
   let office = Office::new(&[("app/a.txt", "one"), ("other/b.txt", "two")]).await;
@@ -756,7 +898,11 @@ impl Busy {
     office.cast.plays(CODEX, scene(helps));
     let play = async move |stage: Stage| {
       let _leaves = Leaves(tell);
-      let command = format!("$c = [Net.Sockets.TcpClient]::new('127.0.0.1', {port}); Start-Sleep 600");
+      let command = here(
+        &format!("$c = [Net.Sockets.TcpClient]::new('127.0.0.1', {port}); Start-Sleep 600"),
+        &format!("sleep 600 | nc 127.0.0.1 {port}"),
+      )
+      .to_owned();
       let command = json!({"command": command, "run_in_background": true});
       succeeds(stage.uses("run_command", command).await);
       let task = json!({"agent": "Codex", "task": "Wait."});

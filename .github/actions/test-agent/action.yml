@@ -1,0 +1,38 @@
+name: Test an agent
+description: Run one Windows CLI against the models in the core tests.
+inputs:
+  agent:
+    description: claude or codex
+    required: true
+  version:
+    description: Exact CLI version
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        AGENT: ${{ inputs.agent }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        $agent = $env:AGENT
+        $version = $env:VERSION
+        $package = switch ($agent) {
+          claude { "@anthropic-ai/claude-code-win32-x64@$version" }
+          codex  { "@openai/codex@$version-win32-x64" }
+          default { throw "Unknown agent $agent" }
+        }
+        $folder = Join-Path $env:RUNNER_TEMP "$agent-$version"
+        npm.cmd install --prefix $folder --ignore-scripts --no-audit --no-fund --no-save $package
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+        $log = Join-Path $env:RUNNER_TEMP "$agent.log"
+        $known = $agent -eq 'claude' ? 'claude_code' : $agent
+        python scripts/versions.py starts $known $version $folder | Tee-Object -FilePath $log
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $program = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter "$agent.exe")
+        $env:PATH = "$($program[0].DirectoryName);$env:PATH"
+        $found = Get-Command "$agent.exe" -CommandType Application
+        if ($found.Source -ne $program[0].FullName) { throw "Could not find $package on PATH" }
+        python scripts/dev.py test --agent $agent | Tee-Object -FilePath $log -Append
+        exit $LASTEXITCODE

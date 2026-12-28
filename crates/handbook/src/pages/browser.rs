@@ -185,6 +185,7 @@ impl Component for TabsToTry {
 
 fn row(address: &str) -> AddressRow {
   AddressRow {
+    field: ElementRef::new(),
     address: address.into(),
     can_go_back: true,
     can_go_forward: false,
@@ -194,7 +195,6 @@ fn row(address: &str) -> AddressRow {
     zoom_percent: None,
     can_be_closed: false,
     asks_for_focus: 0,
-    end: ElementRef::new(),
     on_press: Arc::new(|_| {}),
   }
 }
@@ -303,7 +303,6 @@ fn agents() -> Shown {
   let of = |agent: &str, at| AgentRow {
     agent: agent.into(),
     at,
-    around_last_stop: ElementRef::new(),
     on_press: Arc::new(|| {}),
   };
   component("browser::AgentRow")
@@ -329,7 +328,6 @@ fn asks() -> Shown {
       note: "harbour-office.example. Codex sees this page once you are signed in. The sign-in is forgotten when you \
              close the page."
         .into(),
-      around_last_stop: ElementRef::new(),
       on_press: Arc::new(|_| {}),
     },
   )

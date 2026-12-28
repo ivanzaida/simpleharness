@@ -69,6 +69,14 @@ fn draw(ctx: &mut Ctx) -> Element {
       )
       .within(
         COLUMN,
+        "With a web address and a local server",
+        message(
+          "message-pages",
+          "Compare https://ferries.example/routes with http://localhost:3000.",
+        ),
+      )
+      .within(
+        COLUMN,
         "With a file whose path is long",
         message(
           "message-long-name",
@@ -81,6 +89,9 @@ fn draw(ctx: &mut Ctx) -> Element {
       .state("With its model", byline("Codex", "GPT-6.3-Astra"))
       .state("Without", byline("Claude Code", "")),
     steps(ctx),
+    component("step::Thought")
+      .within(COLUMN, "While thinking", thought("thinking", true))
+      .within(NARROW, "Opened", thought("thought", false)),
     component("chat::changes_line").within(
       COLUMN,
       "At rest",
@@ -106,7 +117,7 @@ fn with_command() -> Shown {
       name: name.into(),
       file: file.map(Arc::from),
     };
-    let (folds, opens) = (Arc::new(|| {}), Arc::new(|_: &str| {}));
+    let (folds, opens) = (Arc::new(|| {}), Arc::new(|_| {}));
     at_the_right(your_message_with_command(id, text, Some(command), false, folds, opens))
   };
   let release = "/release only a patch, for the fix of the last row";
@@ -286,8 +297,8 @@ pub fn message(id: &str, text: &str) -> Element {
   keeps(begins, |_, kept| {
     let ((id, text, is_open), kept) = (kept.get(), kept.clone());
     let folds = move || kept.update(|(.., is_open)| *is_open = !*is_open);
-    let on_file = Arc::new(|_: &str| {});
-    at_the_right(your_message(&id, &text, is_open, Arc::new(folds), on_file)).into()
+    let on_press = Arc::new(|_| {});
+    at_the_right(your_message(&id, &text, is_open, Arc::new(folds), on_press)).into()
   })
 }
 
@@ -322,6 +333,16 @@ fn tests(id: &str, state: State, did: &str) -> Step {
     .result(passed.map(str::to_owned))
 }
 
+fn thought(id: &str, moving: bool) -> simpleharness_ui::step::Thought {
+  simpleharness_ui::step::Thought {
+    id: id.into(),
+    moving,
+    words: "A blank line gives the parser one field. It needs four. I can skip that line in the reader. "
+      .repeat(12)
+      .into(),
+  }
+}
+
 fn steps(ctx: &mut Ctx) -> Shown {
   let now = Clock::of(ctx).now();
   let after = |millis| State::Done { after: Some(millis) };
@@ -341,6 +362,21 @@ fn steps(ctx: &mut Ctx) -> Shown {
       tests("step-not-counted", State::Running { since: 0 }, "Running").counts(false),
     )
     .within(COLUMN, "Open in the chat", keeps(true, opened))
+    .within(COLUMN, "Steps put together", keeps(true, grouped))
+    .within(
+      310.0,
+      "Last step failed",
+      below(
+        step("step-group-failed", State::Failed { after: Some(840_000) }, "Edited")
+          .about([plain("12 files, ran 9 commands, used multica, pencil and 3 more")])
+          .lines(Some(Lines {
+            added: 412,
+            removed: 96,
+          }))
+          .result(Some("1 failed".into())),
+        false,
+      ),
+    )
     .within(
       COLUMN,
       "Shown in the pane",
@@ -434,6 +470,42 @@ fn edited(id: &str, file: &str, lines: Lines) -> Step {
     .about([link(file)])
     .on_link(Arc::new(|_| {}))
     .lines(Some(lines))
+}
+
+fn grouped(_: &mut Ctx, open: &Signal<bool>) -> Element {
+  let is_open = open.get();
+  let open = open.clone();
+  let toggle = Arc::new(move || open.update(|value| *value = !*value));
+  let done = |after| State::Done { after: Some(after) };
+  let group = step("step-group", done(48_000), "Ran")
+    .about([plain("1 command, explored 5 files, used multica and pencil")])
+    .opens(Opens::Below { is_open }, toggle);
+  if !is_open {
+    return group.into();
+  }
+  let used = |id, name, count: &str, took| {
+    below(
+      step(id, done(took), "Used")
+        .about([code(name)])
+        .result(Some(count.to_owned())),
+      false,
+    )
+  };
+  let inside = Column::new()
+    .padding_left(Space::Lg)
+    .spacing(Space::Sm)
+    .child(used("step-group-1", "multica get_issue", "2 times", 1000))
+    .child(used("step-group-2", "pencil read_skill", "3 times", 2000))
+    .child(below(
+      step("step-group-3", DONE, "Explored").about([plain("5 files")]),
+      false,
+    ))
+    .child(below(
+      step("step-group-4", done(1000), "Ran").about([code("git status --short")]),
+      false,
+    ))
+    .child(used("step-group-5", "pencil execute", "4 times", 36000));
+  group.below(inside).into()
 }
 
 fn opened(_: &mut Ctx, is_open: &Signal<bool>) -> Element {

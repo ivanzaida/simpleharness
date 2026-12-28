@@ -126,17 +126,28 @@ impl OfChat {
     let entry = match happened {
       Happened::Begins { .. } => return Some(Self::TurnBegins),
       Happened::Deleted => return Some(Self::Deleted),
-      Happened::Now(_) => return None,
+      Happened::Now(_) | Happened::Goal(_) => return None,
       Happened::Entry(entry) => entry,
     };
     Some(match &entry.what {
-      What::Asked { who, question } if who.script.is_none() => Self::Asked {
+      // A command that the person has started asks for itself, and no agent waits for that.
+      What::Asked { who, .. } if who.agent.starts_with('/') => return None,
+      What::Asked {
+        question: Question::GoesOn(asked),
+        ..
+      } if !asked.is_asked_here => return None,
+      What::Asked { who, question } => Self::Asked {
         question: entry.number,
         helper: who.helper,
         asks: match question {
           Question::Approval(_) => Asks::Yes,
           Question::Plan(_) => Asks::Plan,
-          Question::Choices(_) | Question::InPage(_) | Question::ToRun(_) | Question::OfScript(_) => Asks::Question,
+          Question::Choices(_)
+          | Question::InPage(_)
+          | Question::ToRun(_)
+          | Question::OfScript(_)
+          | Question::GoesOn(_)
+          | Question::NewChat(_) => Asks::Question,
         },
       },
       What::Answered { question, .. } | What::Withdrawn { question } => Self::Settled(*question),

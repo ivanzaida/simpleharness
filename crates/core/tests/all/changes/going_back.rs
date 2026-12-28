@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::fs::OpenOptions;
 use std::path::Path;
 
 use simpleharness_core::conversation::{ChatError, Reach};
@@ -7,6 +6,7 @@ use simpleharness_link::changes::{Returning, Returns, Stays};
 use simpleharness_link::messages::Until;
 
 use super::*;
+use crate::support::files::{self, junction};
 
 fn told(files: &[Returning]) -> Vec<String> {
   let lines = |lines: &Option<Lines>| match lines {
@@ -70,14 +70,6 @@ impl Runner {
   }
 }
 
-fn junction(link: &Path, target: &Path) {
-  let made = std::process::Command::new("cmd")
-    .args(["/c", "mklink", "/J"])
-    .args([link, target])
-    .output();
-  assert!(made.unwrap().status.success());
-}
-
 struct WentBack {
   text: String,
   stay_after_all: Vec<String>,
@@ -129,6 +121,29 @@ impl Room {
     assert_eq!(went_back.stay_after_all, [""; 0]);
     told(&files)
   }
+}
+
+#[tokio::test]
+async fn going_back_keeps_the_original_after_a_disk_refresh() {
+  let runner = Runner::new().await;
+  runner.has(&[("old", "one\n")]);
+  let room = runner.chat().await;
+  let first = room.message().await;
+  room.reads("old").await;
+  room.writes("old", "two\n").await;
+  room.writes("temporary", "created").await;
+  fs::remove_file(runner.path("temporary")).unwrap();
+  fs::remove_file(runner.path("old")).unwrap();
+  room.message().await;
+  in_time(until(|| room.in_short() == ["-old"])).await;
+  assert_eq!(
+    told(&room.would(first, runner.reach()).await),
+    ["old stays: ChangedSince"]
+  );
+  runner.has(&[("old", "two\n")]);
+  assert_eq!(room.goes_back(&runner, first).await, ["old +1 -1"]);
+  assert_eq!(fs::read_to_string(runner.path("old")).unwrap(), "one\n");
+  assert!(room.files().is_empty());
 }
 
 #[tokio::test]
@@ -290,11 +305,7 @@ async fn going_back_looks_once_more_when_it_is_done() {
   );
   // The person was told that this one stays.
   runner.has(&[("later.rs", "2"), ("a.rs", "3")]);
-  let held = OpenOptions::new()
-    .read(true)
-    .share_mode(1)
-    .open(runner.path("held.rs"))
-    .unwrap();
+  let held = nobody_changes(&runner.path("held.rs"));
   let still = room.would(one, runner.reach()).await;
   assert!(
     told(&still).contains(&"held.rs stays: CannotBeWritten".to_owned()),
@@ -381,7 +392,7 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   runner.has(&[("linked/b.rs", "1")]);
   let room = runner.chat().await;
   let one = room.message().await;
-  let path = file.to_str().unwrap();
+  let path = &*files::whole(&outside, "a.rs");
   for path in [path, "linked/b.rs"] {
     room.reads(path).await;
     room.writes(path, "2").await;
@@ -390,14 +401,17 @@ async fn going_back_reaches_only_the_project_and_its_trusted_folders() {
   fs::rename(&linked, &elsewhere).unwrap();
   junction(&linked, &elsewhere);
 
+  // TEMP can use an 8.3 alias. The runner shows the full spelling on disk.
+  let shown = simpleharness_core::tools::path::plain(&file.canonicalize().unwrap());
   let stays = |path: &str| format!("{path} stays: OutOfReach");
-  let nothing = [stays(path), stays("linked/b.rs")];
+  let mut nothing = [stays(&shown), stays("linked/b.rs")];
+  nothing.sort_by_key(|line| line.to_lowercase());
   assert_eq!(told(&room.would(one, runner.reach()).await), nothing);
   let without = in_time(room.chat.files_of_going_back(one, None)).await.unwrap();
   assert_eq!(told(&without), nothing);
   let trusted = || runner.reach_with(&[&outside]);
   let files = room.would(one, trusted()).await;
-  assert_eq!(told(&files), [stays("linked/b.rs"), format!("{path} +1 -1")]);
+  assert_eq!(told(&files), [stays("linked/b.rs"), format!("{shown} +1 -1")]);
   let went_back = room.goes_back_with(one, &files, runner.reach()).await.unwrap();
   assert_eq!(went_back.stay_after_all, nothing);
   assert_eq!(fs::read_to_string(&file).unwrap(), "2");
@@ -564,7 +578,16 @@ async fn going_back_takes_out_of_the_list_what_a_person_has_undone_whatever_else
     fs::remove_file(runner.path("new.rs")).unwrap();
     let left = runner.disk();
 
-    let stay = [("~b.rs +1 -1", "b.rs stays: ChangedSince")];
+    room.chat.refresh_changes();
+    in_time(until(|| {
+      room
+        .files()
+        .iter()
+        .all(|file| file.path != "new.rs" && file.lines.is_none())
+    }))
+    .await;
+
+    let stay = [("~b.rs", "b.rs stays: ChangedSince")];
     let (listed, stays): (Vec<_>, Vec<_>) = stay.into_iter().filter(|_| another_stays).unzip();
     let goes = async |before: u64| {
       assert_eq!(told(&room.would(before, runner.reach()).await), stays);

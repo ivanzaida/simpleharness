@@ -1,3 +1,4 @@
+use simpleharness_link::agent::LoginMethod;
 use std::collections::HashMap;
 use std::sync::{self, Arc, PoisonError};
 use std::time::{Duration, Instant};
@@ -52,6 +53,17 @@ impl Limits {
   }
 
   pub fn met_by(&self, account: &str, model: Option<&str>) -> Option<Limit> {
+    self.all_met_by(account, model).into_iter().next()
+  }
+
+  pub fn with_known_end(&self, account: &str, model: Option<&str>) -> Option<Limit> {
+    let met = self.all_met_by(account, model).into_iter();
+    met
+      .filter(|limit| limit.until.is_some())
+      .max_by_key(|limit| limit.until)
+  }
+
+  fn all_met_by(&self, account: &str, model: Option<&str>) -> Vec<Limit> {
     let is_met = |limit: &&Limit| {
       let is_over = limit.until.is_some_and(|until| until <= now());
       let Some(name) = &limit.model else {
@@ -62,7 +74,7 @@ impl Limits {
       };
       limit.account == account && !is_over && model.is_some_and(has_it)
     };
-    self.list.told.borrow().iter().find(is_met).cloned()
+    self.list.told.borrow().iter().filter(is_met).cloned().collect()
   }
 
   pub fn watched(&self, account: &str, agent: Arc<dyn Agent>) -> Arc<dyn Agent> {
@@ -293,8 +305,12 @@ impl Agent for Watched {
   }
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(async {
-      self.agent.sign_in().await?;
+    self.sign_in_with(None)
+  }
+
+  fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
+    Box::pin(async move {
+      self.agent.sign_in_with(method).await?;
       // Nobody says whether it is the same person as before. If it is, the next turn meets the limit again.
       self.list.renew(&self.account);
       Ok(())

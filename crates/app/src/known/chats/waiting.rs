@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use simpleharness_link::chat::{ChatId, Message, Waiting};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::OfGoal;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, With};
 use simpleharness_ui::signals::set;
 
@@ -118,7 +119,7 @@ pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
     chat: id,
     waiting: row.number,
     message: taken.message,
-    with: taken.with,
+    with: taken.with.fixed(),
   };
   let number = row.number;
   let when_lost = {
@@ -159,6 +160,10 @@ pub fn tell_now(chat: &OpenChat, untold: u64, with: Option<With>, then: impl FnO
   goes_on(chat, move |chat| Ask::TellNow { chat, untold, with }, then);
 }
 
+pub fn change_goal(chat: &OpenChat, does: OfGoal) {
+  goes_on(chat, |chat| Ask::Goal { chat, does }, || {});
+}
+
 pub fn compact(chat: &OpenChat, keep: &str, with: With) {
   let text = format!("/{} {keep}", Command::Compact.name());
   let message = Message {
@@ -167,9 +172,10 @@ pub fn compact(chat: &OpenChat, keep: &str, with: With) {
     command: Some(Command::Compact),
   };
   let ask = |chat| Ask::Say {
+    thinking_since: None,
     chat,
     message,
-    with,
+    with: with.fixed(),
     place: None,
   };
   goes_on(chat, ask, || {});

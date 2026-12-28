@@ -34,12 +34,16 @@ use simpleharness_link::chat::{ChatId, Message, Next, Question, Reply, Waiting, 
 use simpleharness_link::messages::With;
 use simpleharness_link::woken::Untold;
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+#[cfg(windows)]
 use crate::computer::tool::{SCRIPTS, made_up};
 use crate::support::clock::Played;
+#[cfg(windows)]
 use crate::support::computer::Drawn;
+use crate::support::files::either_slash;
 use crate::support::keys::MemoryKeys;
 
 pub const CLAUDE: &str = "claude-code";
@@ -144,6 +148,12 @@ pub struct Cast(Arc<Mutex<Script>>);
 
 #[derive(Default)]
 struct Script {
+  signed_out: Option<String>,
+  refused: HashMap<String, AgentError>,
+  unreachable: Option<String>,
+  unread: HashMap<String, fn() -> AgentError>,
+  models: HashMap<String, Vec<agent::Model>>,
+  held: HashMap<String, (oneshot::Sender<()>, oneshot::Receiver<()>)>,
   scenes: HashMap<String, VecDeque<(String, Scene)>>,
   given: Vec<Given>,
 }
@@ -155,6 +165,34 @@ struct Player {
 }
 
 impl Cast {
+  pub fn unreachable(&self, account: &str) {
+    self.0.lock().unwrap().unreachable = Some(account.into());
+  }
+
+  pub fn refuse_once(&self, account: &str, error: AgentError) {
+    self.0.lock().unwrap().refused.insert(account.into(), error);
+  }
+
+  /// As at an API, whose list of models is also what tells how the account stands.
+  pub fn cannot_read_models(&self, account: &str, why: fn() -> AgentError) {
+    self.0.lock().unwrap().unread.insert(account.into(), why);
+  }
+
+  pub fn sign_out(&self, account: &str) {
+    self.0.lock().unwrap().signed_out = Some(account.into());
+  }
+
+  pub fn hold_next_list(&self, account: &str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+    let (asks, asked) = oneshot::channel();
+    let (release, released) = oneshot::channel();
+    self.0.lock().unwrap().held.insert(account.into(), (asks, released));
+    (asked, release)
+  }
+
+  pub fn lists(&self, account: &str, models: Vec<agent::Model>) {
+    self.0.lock().unwrap().models.insert(account.into(), models);
+  }
+
   pub fn plays(&self, account: &str, scene: Scene) {
     self.plays_for(account, "", scene);
   }
@@ -191,8 +229,73 @@ impl Agents for Cast {
   }
 }
 
+impl Player {
+  fn unread(&self) -> Option<AgentError> {
+    self.cast.0.lock().unwrap().unread.get(&self.account).map(|why| why())
+  }
+
+  fn connected(&self) -> Result<(), AgentError> {
+    if self.cast.0.lock().unwrap().unreachable.as_ref() == Some(&self.account) {
+      return Err(AgentError::Failed(simpleharness_link::told!(
+        "chat_api.not_reached",
+        name = &self.name,
+        address = "http://127.0.0.1/private",
+        why = "private diagnostic"
+      )));
+    }
+    Ok(())
+  }
+}
+
 impl Agent for Player {
+  fn standing(&self) -> BoxFuture<'_, Result<Standing, AgentError>> {
+    Box::pin(async {
+      if let Some(error) = self.cast.0.lock().unwrap().refused.remove(&self.account) {
+        return Err(error);
+      }
+      if self.cast.0.lock().unwrap().signed_out.as_ref() == Some(&self.account) {
+        return Err(AgentError::SignedOut {
+          agent: "Codex",
+          command: "codex login",
+        });
+      }
+      self.connected()?;
+      match self.unread() {
+        Some(AgentError::ModelsUnsaid { .. }) | None => Ok(Standing::default()),
+        Some(why) => Err(why),
+      }
+    })
+  }
+
+  fn models(&self) -> BoxFuture<'_, Result<Vec<agent::Model>, AgentError>> {
+    Box::pin(async {
+      self.connected()?;
+      if let Some(why) = self.unread() {
+        return Err(why);
+      }
+      let held = self.cast.0.lock().unwrap().held.remove(&self.account);
+      if let Some((asks, released)) = held {
+        asks.send(()).unwrap();
+        let _ = released.await;
+      }
+      Ok(
+        self
+          .cast
+          .0
+          .lock()
+          .unwrap()
+          .models
+          .get(&self.account)
+          .cloned()
+          .unwrap_or_default(),
+      )
+    })
+  }
+
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
+    if let Err(why) = self.connected() {
+      return Box::pin(async { Err(why) });
+    }
     let mut script = self.cast.0.lock().unwrap();
     script.given.push(Given {
       account: self.account.clone(),
@@ -244,7 +347,7 @@ impl Agent for Player {
   }
 }
 
-struct AtLimit(SystemTime, Option<&'static str>);
+struct AtLimit(Option<SystemTime>, Option<&'static str>);
 
 impl Agent for AtLimit {
   fn run(&self, _: Turn, _: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
@@ -258,7 +361,7 @@ impl Agent for AtLimit {
         name: name.into(),
         ran_as: None,
       }),
-      until: Some(self.0),
+      until: self.0,
     };
     Box::pin(async { Err(error) })
   }
@@ -270,6 +373,7 @@ pub struct Office {
   pub keys: Arc<MemoryKeys>,
   pub project: String,
   pub clock: Arc<Played>,
+  #[cfg(windows)]
   pub drawn: Drawn,
   folder: TempDir,
 }
@@ -284,12 +388,18 @@ impl Office {
     Self::with_apps(agents, cast, files, false).await
   }
 
+  #[cfg(windows)]
   pub async fn with_unsigned_app() -> Self {
     let cast = Cast::default();
     Self::with_apps(Arc::new(cast.clone()), cast, &[("app/Unsigned.exe", "first")], true).await
   }
 
-  async fn with_apps(agents: Arc<dyn Agents>, cast: Cast, files: &[(&str, &str)], on_disk: bool) -> Self {
+  async fn with_apps(
+    agents: Arc<dyn Agents>,
+    cast: Cast,
+    files: &[(&str, &str)],
+    #[cfg_attr(not(windows), allow(unused_variables))] on_disk: bool,
+  ) -> Self {
     let folder = tempfile::tempdir().unwrap();
     let path = |path: &str| folder.path().join(path);
     fs::create_dir(path("app")).unwrap();
@@ -318,19 +428,25 @@ impl Office {
       NOT_TWICE_WITHIN,
     );
     let usage = Arc::new(usage.await.unwrap());
-    let chats = Arc::new(Chats::open(store.clone()).await.unwrap());
+    let chats = Arc::new(Chats::open_with(store.clone(), clock.clone()).await.unwrap());
+    #[cfg(windows)]
     let drawn = Drawn::in_folder(folder.path());
-    let mut hands = made_up(SCRIPTS);
-    let unsigned = path("app/Unsigned.exe");
-    if on_disk {
-      hands.arguments.push(format!("unsigned:{}", unsigned.display()).into());
-    }
-    let means = Means {
-      simulated_apps: !on_disk,
-      hands,
-      screen: drawn.start(),
-      ..Means::default()
+    #[cfg(windows)]
+    let means = {
+      let mut hands = made_up(SCRIPTS);
+      if on_disk {
+        let unsigned = format!("unsigned:{}", path("app/Unsigned.exe").display());
+        hands.arguments.push(unsigned.into());
+      }
+      Means {
+        simulated_apps: !on_disk,
+        hands,
+        screen: drawn.start(),
+        ..Means::default()
+      }
     };
+    #[cfg(not(windows))]
+    let means = Means::default();
     let (computer, _) = Computer::new(means, chats.clone(), settings.clone());
     let searching = Searching::new(settings.clone(), agents.clone(), limits.clone(), usage.clone());
     let parts = Parts {
@@ -349,8 +465,10 @@ impl Office {
       home: Some(path("home")),
       outputs: Outputs::default(),
       lists: Default::default(),
+      models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock: clock.clone(),
+      rooms: Default::default(),
       computer,
     };
     Self {
@@ -359,13 +477,14 @@ impl Office {
       keys,
       project,
       clock,
+      #[cfg(windows)]
       drawn,
       folder,
     }
   }
 
   pub fn path(&self, path: &str) -> PathBuf {
-    self.folder.path().join(path)
+    self.folder.path().join(either_slash(path))
   }
 
   pub fn database(&self) -> Connection {
@@ -389,8 +508,11 @@ impl Office {
     in_time(Room::open(self.parts.clone(), chat, &given_up)).await.unwrap()
   }
 
-  pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: SystemTime) {
-    let agent = self.parts.limits.watched(account, Arc::new(AtLimit(until, model)));
+  pub async fn reaches_limit(&self, account: &str, model: Option<&'static str>, until: impl Into<Option<SystemTime>>) {
+    let agent = self
+      .parts
+      .limits
+      .watched(account, Arc::new(AtLimit(until.into(), model)));
     agent.standing().await.unwrap_err();
   }
 

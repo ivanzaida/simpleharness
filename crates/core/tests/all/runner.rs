@@ -1,9 +1,13 @@
 mod back;
 mod beside;
+mod between;
 mod breaks;
 mod changes;
 mod copy;
+mod empty_pc;
 mod ends;
+mod goal;
+#[cfg(windows)]
 mod hands;
 mod helpers;
 mod later;
@@ -11,6 +15,7 @@ mod limits;
 mod naming;
 mod near;
 mod notices;
+#[cfg(windows)]
 mod on_screen;
 mod pictures;
 mod plans;
@@ -21,7 +26,7 @@ mod screen;
 mod scripts;
 mod slash;
 #[path = "../../../link/tests/all/runner/stage.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 mod stage;
 mod standstill;
 mod usage;
@@ -29,6 +34,7 @@ mod waiting;
 mod waking;
 mod worktrees;
 
+use crate::support::program::until_there;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::Arc;
@@ -36,7 +42,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use simpleharness_core::browser;
 use simpleharness_core::keys::Keys;
-use simpleharness_core::tools::computer::{self, Start};
+use simpleharness_core::tools::computer;
 use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
@@ -70,8 +76,9 @@ fn means_with(agents: Arc<dyn Agents>, keys: Arc<dyn Keys>) -> Means {
 }
 
 /// These tests must not look for the programs of whoever sits there.
+#[cfg(windows)]
 fn used_by_nobody() -> computer::Means {
-  let nobody = Start {
+  let nobody = computer::Start {
     program: "nobody starts it".into(),
     arguments: Vec::new(),
   };
@@ -82,6 +89,11 @@ fn used_by_nobody() -> computer::Means {
   }
 }
 
+#[cfg(not(windows))]
+fn used_by_nobody() -> computer::Means {
+  computer::Means::default()
+}
+
 fn project(folder: &Path) -> PathBuf {
   let project = folder.join("ferry-times");
   std::fs::create_dir_all(&project).unwrap();
@@ -89,7 +101,7 @@ fn project(folder: &Path) -> PathBuf {
 }
 
 fn waits_for(file: &str, background: bool) -> Say {
-  let command = format!("'ready'; while (!(Test-Path {file})) {{ Start-Sleep -Milliseconds 50 }}; 'done'");
+  let command = format!("echo ready; {}; echo done", until_there(Path::new(file)));
   Say::call(
     "run_command",
     json!({"command": command, "run_in_background": background}),
@@ -109,6 +121,6 @@ fn runner_helper_that_serves() {
   };
   stage::hold_on_to_the_test(port);
   let means = breaks::means(version, &folder).unwrap_or_else(|| means(Arc::new(OfSettings)));
-  let code = program::run(&folder, means);
+  let code = program::run(&folder, means, Ok(()));
   exit(if code == std::process::ExitCode::SUCCESS { 0 } else { 1 });
 }

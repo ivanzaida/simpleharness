@@ -49,6 +49,7 @@
   "run": "Run",
   "change": "Change",
   "read": "Read",
+  "agents": "Agents can call this command.",
   "tell": "Tell",
   "open": "Open",
   "code": "Code",
@@ -81,6 +82,13 @@
   "workspace": "In Workspace write it can change ordinary files and run approved programs without asking again. It always asks before changing protected files such as .env.",
   "reading": "In Workspace read it asks again before changing files or running programs.",
   "still": "It keeps the permissions you granted that it still requests.",
+  "use": "Use",
+  "new_use": "New, use",
+  "secrets": {
+    "one": "your secret {{names}}",
+    "other": "your secrets {{names}}"
+  },
+  "secret_for": "It says: {{purpose}}",
   "new_run": "New, run",
   "new_tell": "New, tell"
 }

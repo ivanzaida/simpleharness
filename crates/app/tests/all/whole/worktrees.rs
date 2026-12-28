@@ -43,9 +43,14 @@ fn whole_chat_works_in_a_worktree_of_its_own() {
     window.awaits_that_it_is_gone("remove-worktree");
     window.awaits_in("branch", "removed");
     window.until("its folder is gone", |_| worktrees(&computer) == 0);
+    window.awaits_that_it_is_gone("changes");
     window.reads("branch");
     window.picks("branch", "branch-restore");
     window.awaits_in("branch", "1 commit");
+    window.awaits_id("changes");
+    window.press("title-bar-changes");
+    window.awaits_id("changed-file-practice.md");
+    window.press("close-changes");
     assert_eq!(worktrees(&computer), 1);
 
     window.press("sidebar-new-chat");
@@ -183,7 +188,7 @@ fn whole_window_that_is_opened_again_finds_all_helpers() {
     window.awaits_in("pane-helper-4", "stopped by you");
     window.awaits_that_it_is_gone("question");
     window.awaits("Ask for a follow-up");
-    window.wait(DOUBLE);
+    window.reads("go-on-pane-helper-2");
     window.press("go-on-pane-helper-2");
     window.awaits_in("pane-helper-2", "done");
     window.awaits_the_end();

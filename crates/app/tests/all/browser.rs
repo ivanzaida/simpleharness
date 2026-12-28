@@ -18,6 +18,7 @@ use simpleharness::web::system::commands;
 use simpleharness::web::{Missing, Page};
 use simpleharness_link::messages::Ask;
 use simpleharness_link::turn::{Ended, ToolCall};
+use simpleharness_ui::keys::{BACK, FORWARD};
 use simpleharness_ui::reply::Pressed;
 use url::Url;
 
@@ -150,6 +151,28 @@ fn browser_takes_the_addresses_of_this_pc_and_leaves_the_others_to_the_persons_o
   assert_eq!(addresses(&stage)[1..], [OFFICE]);
   assert_eq!(stage.web().last().whose, Whose::Yours);
   assert_eq!(stage.shown().len(), 1);
+}
+
+#[test]
+fn chat_opens_addresses_in_your_message_as_in_a_reply() {
+  let mut chat = csv_server_runs();
+  chat.said(&format!("Compare {OFFICE} with {TIMES}."));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = screen_on(&stage);
+  let link = screen
+    .ids("message-")
+    .into_iter()
+    .find(|id| id.ends_with("-page-0"))
+    .unwrap();
+  screen.click(&link);
+  screen.settle();
+  assert_eq!(stage.shown(), [OFFICE]);
+  screen.click(&format!("{link}-beside"));
+  screen.settle();
+  assert_eq!(addresses(&stage), [OFFICE]);
+  screen.click(&link.replace("-page-0", "-page-1"));
+  screen.settle();
+  assert_eq!(addresses(&stage), [OFFICE, TIMES]);
 }
 
 #[test]
@@ -590,8 +613,8 @@ fn browser_goes_back_with_what_is_meant_for_the_page() {
   screen.click("browser-load-again");
   page.asked();
   assert_eq!(screen.focus().as_deref(), Some("browser-load-again"));
-  screen.key("Alt+Left");
-  screen.key("Alt+Right");
+  screen.key(BACK);
+  screen.key(FORWARD);
   assert_eq!(page.asked(), ["back", "forward"]);
   let at = screen.bounds("browser-page");
   screen.click_at(at.x + 40.0, at.y + 40.0, MouseButton::Back, 1);
@@ -601,12 +624,12 @@ fn browser_goes_back_with_what_is_meant_for_the_page() {
   screen.key("Ctrl+K");
   screen.settle();
   assert!(screen.is_there("search-chats"));
-  screen.key("Alt+Left");
+  screen.key(BACK);
   screen.settle();
   assert!(page.asked().is_empty(), "the focus is in the search");
   screen.key("Esc");
   screen.settle();
-  screen.key("Alt+Left");
+  screen.key(BACK);
   screen.settle();
   assert!(page.asked().is_empty());
   assert_eq!(

@@ -8,14 +8,18 @@ pub mod desk;
 pub mod dialogs;
 pub mod errand;
 pub mod first_start;
+#[cfg(target_os = "macos")]
+mod first_thread;
 pub mod frame;
 pub mod icon;
 pub mod known;
+#[cfg(windows)]
 pub mod on_screen;
 pub mod outside;
 pub mod place;
 pub mod printed;
 pub mod projects;
+#[cfg(windows)]
 pub mod registered;
 pub mod runner_gone;
 pub mod settings;

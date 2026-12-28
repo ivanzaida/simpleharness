@@ -4,8 +4,11 @@ simpleharness is a Windows desktop app for working on one project with several c
 It runs Claude Code and Codex, and connects to DeepSeek and other APIs that support OpenAI-style chat completions.
 You can ask one agent to trace a bug, switch to another in the same chat to fix it, and review the changes together.
 The agents share tools for reading files, editing them and running commands.
+With `/goal All tests pass` an agent works on by itself, turn after turn, until a command or a model says that this holds.
+It has no limit of time or cost, so look at it now and then; you can pause or end it at any moment.
 
 **There is no finished download yet.** You can build and install the app from this repository on Windows 11 x64.
+On a Mac it runs as a preview: there is no browser pane and no computer use yet.
 
 ## What you need
 
@@ -16,6 +19,9 @@ Choose at least one way to talk to a model. simpleharness supplies neither the m
 - For DeepSeek, have an API key ready. For another compatible API, you also need its base address and a model name.
 
 Online services need a network connection. The provider receives the messages and project context you send to its model.
+A picture from the web in a reply is loaded in Autopilot, or from a site that you allowed in the chat. Any other waits for **Show**, and
+so does a long address or one that may hold a key. An old chat shows only
+[pictures that are saved with it](docs/tools/web.md#pictures-in-replies).
 Install Git for Windows for version control and worktrees. The browser pane uses the Microsoft Edge WebView2 Runtime.
 
 ## Build and install
@@ -35,11 +41,28 @@ and adds **simpleharness** to the Start menu. To choose a different parent folde
 `.\scripts\install.ps1 -Folder D:\apps` for an installation in `D:\apps\simpleharness`.
 
 Open **simpleharness**, set up an account in Settings, add a project folder and start a chat.
-Check the chat's permission mode before handing over work. Agents can run programs with your Windows account's
-access, and the runner can keep working after you close the window.
+**New chats default to Autopilot.** Agents can read and change files and run commands without asking, even outside
+the project folder, with your Windows account's access. Change the mode in Settings under General, for a project,
+or under the message box for one chat. A whole drive or your user folder starts in Workspace read. Existing chats
+keep their mode. The runner can keep working after you close the window.
+
+On a Mac, install Xcode's command line tools and rustup, and run
+
+```sh
+python3 scripts/mac_app.py install
+```
+
+It builds `simpleharness.app`, signs it and puts it into `/Applications`. Name another folder behind `install` to have it there.
 
 To update, finish your work, close the app and stop the runner before running the same script from updated source.
 The script leaves your chats, keys and settings in place.
+
+## Give commands a token
+
+A command such as `gh release create` needs a token that no agent should read. Add it under **Secrets** in the settings of the project, or
+in **General** for every project. Agents see its name and what it is for. simpleharness keeps the value in Windows Credential Manager, or
+in the Keychain on a Mac, gives it only to a command that names it, and asks you first, in Autopilot too. Where the value turns up
+in the output it is blacked out. A command that has it could still send it away: [what this can and cannot do](docs/tools/commands.md#secrets).
 
 ## Report a problem
 

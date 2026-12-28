@@ -14,6 +14,10 @@ const DATE: usize = "20251001".len();
 const ASK: &str = r#"{"type":"control_request","request_id":"models","request":{"subtype":"initialize"}}"#;
 
 impl ClaudeCode {
+  pub(in crate::agent) fn default_model(listed: &[Model]) -> Option<&Model> {
+    listed.iter().find(|model| model.id == DEFAULT)
+  }
+
   pub(super) async fn listed_models(&self) -> Result<Vec<Model>, AgentError> {
     let models = match timeout(PATIENCE, self.ask_for_models()).await {
       Ok(models) => models?,
@@ -27,7 +31,8 @@ impl ClaudeCode {
 
   async fn ask_for_models(&self) -> Result<Option<Vec<Model>>, ProcessError> {
     let mut running = self
-      .program(None)?
+      .printing(None)
+      .await?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--input-format", "stream-json"])
       .args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""])

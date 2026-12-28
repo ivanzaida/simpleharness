@@ -103,7 +103,7 @@ fn helping_side_by_side_is_seen_in_one_look() {
   assert!(screen.shows("routes waits for your answer"), "the box says who");
   let approval = says(&screen, "approval-body");
   assert_eq!(
-    approval, "routes · DeepSeek Run cargo bench",
+    approval, "routes · DeepSeek · Main · deepseek-flash Run cargo bench",
     "and nothing of another folder"
   );
   assert_eq!(looks(&stage), 1, "only at the one that is shown");
@@ -140,7 +140,10 @@ fn helping_has_a_name_for_a_screen_reader() {
   assert_eq!(screen.label(&row(ROUTES)), "routes, DeepSeek, waits for you");
   assert_eq!(screen.label(&row(WINTER)), "winter, Claude Code, working");
   assert_eq!(screen.label(&format!("stop-{}", row(WINTER))), "Stop winter");
-  assert_eq!(screen.label("approval"), "routes · DeepSeek asks you to allow this");
+  assert_eq!(
+    screen.label("approval"),
+    "routes · DeepSeek · Main · deepseek-flash asks you to allow this"
+  );
   screen.until("somebody has looked", |screen| {
     says(screen, "branch-of-2").contains("2 commits")
   });
@@ -493,7 +496,7 @@ fn helping_nothing_moves_in_a_question_while_it_is_read() {
   screen.awaits_id("approval");
   let shown = |screen: &mut Screen<'_>| (says(screen, "approval-body"), screen.bounds("approval-allow").center());
   let before = shown(&mut screen);
-  assert_eq!(before.0, "routes · DeepSeek Run cargo bench");
+  assert_eq!(before.0, "routes · DeepSeek · Main · deepseek-flash Run cargo bench");
   helpers(&mut screen, Some(ROUTES));
   looks.go();
   screen.until("somebody has looked", |screen| {

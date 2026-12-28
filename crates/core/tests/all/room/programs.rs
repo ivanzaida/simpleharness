@@ -532,6 +532,88 @@ async fn room_gives_a_new_helper_only_the_programs_of_the_turn_that_delegated() 
 }
 
 #[tokio::test]
+async fn room_gives_a_helper_that_is_written_to_the_programs_of_that_turn() {
+  let using = Using::new(Mode::Autopilot).await;
+  using.office.cast.plays_for(CODEX, "Begin.", says("begun", "Begun."));
+  let (tell, answer) = oneshot::channel();
+  let looks = scene(async move |stage: Stage| {
+    tell.send(stage.uses("computer", script(LOOKS)).await).unwrap();
+  });
+  using.office.cast.plays_for(CODEX, "Look.", looks);
+  let writes = scene(async |stage: Stage| {
+    succeeds(
+      stage
+        .uses("delegate", json!({"agent": "Codex", "task": "Begin."}))
+        .await,
+    );
+    succeeds(
+      stage
+        .uses("send_message", json!({"helper": 1, "message": "Look."}))
+        .await,
+    );
+  });
+  using.office.cast.plays(CLAUDE, writes);
+  using.office.cast.plays(CLAUDE, says("told", "Good."));
+  using
+    .room
+    .say(message("Go."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let shows = succeeds(in_time(answer).await.unwrap());
+  assert!(shows.contains("Name"), "{shows}");
+}
+
+#[tokio::test]
+async fn room_blacks_a_secret_out_in_programs_as_well() {
+  const VALUE: &str = "made-up/Value.4711-of-the-project";
+  const TYPES: &str = "const win = computer.open('Notes').window(); \
+    win.set(win.waitFor({ control: 'Name' }, 5), 'made-up/Value.4711-of-the-project'); show(win.look());";
+  let mut using = Using::new(Mode::Write).await;
+  using
+    .office
+    .change(Change::AddSecret(NewSecret {
+      name: "TOKEN".into(),
+      value: Typed::new(VALUE),
+      purpose: String::new(),
+      project: None,
+    }))
+    .await;
+  let heard = using.heard.clone();
+  let work = scene(async move |stage: Stage| {
+    succeeds(
+      stage
+        .uses("run_command", json!({"command": "echo a", "secrets": ["TOKEN"]}))
+        .await,
+    );
+    let answer = stage.uses("computer", script(TYPES)).await;
+    heard.lock().unwrap().push(answer);
+  });
+  using.office.cast.plays(CLAUDE, work);
+  using
+    .room
+    .say(message("Go."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let (number, _) = using.screen.approval().await;
+  let yes = Reply::Decision(Decision::Allow { offer: None });
+  using.room.answer(number, yes).await.unwrap();
+  for need in [using.allows().await, using.allows().await] {
+    let (Need::App { script, .. } | Need::MouseAndKeyboard { script }) = need else {
+      panic!("{need:?}");
+    };
+    let Part::Whole(script) = script else {
+      panic!("{script:?}")
+    };
+    assert!(script.contains("[hidden]") && !script.contains(VALUE), "{script}");
+  }
+  using.done().await;
+  let answer = succeeds(using.heard().remove(0));
+  assert!(answer.contains("[hidden]") && !answer.contains(VALUE), "{answer}");
+  let log = format!("{:?}", using.office.log(using.room.chat().id()));
+  assert!(log.contains("[hidden]") && !log.contains(VALUE), "{log}");
+}
+
+#[tokio::test]
 async fn room_tells_a_model_of_pictures_only_if_it_sees() {
   let using = Using::new(Mode::Autopilot).await;
   let mut screen = Screen::of(&using.room);

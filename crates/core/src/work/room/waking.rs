@@ -1,3 +1,4 @@
+use std::sync::Weak;
 use std::time::Duration;
 
 use simpleharness_link::chat::Begun;
@@ -56,7 +57,7 @@ use std::sync::Arc;
 impl Room {
   /// Before anything is locked, for the person can say something in the meantime, and then that goes first.
   pub(super) async fn gathers(&self, given_up: &CancellationToken) {
-    if self.chat.next_to_send().is_none() {
+    if self.chat.next_to_send().is_none() && self.chat.next_to_wake().is_some() {
       #[cfg(feature = "testing")]
       if let Some(gathering) = self.gathering.get().filter(|gathering| gathering.is_armed()) {
         let _ = given_up.run_until_cancelled(gathering.holds()).await;
@@ -125,12 +126,20 @@ impl Room {
     };
     if let Err(why) = &woken {
       self.chat.cannot_wake(by, why);
+      if let Some(rooms) = self.kit.parts().rooms.get().and_then(Weak::upgrade)
+        && let Err(error) = rooms.gives_mail_back(self.chat.id(), &why.told).await
+      {
+        tracing::warn!(
+          why = error.told.sentence,
+          "what another chat has written stays with a chat that cannot begin"
+        );
+      }
     }
     woken
   }
 
   /// Only for a turn that begins by itself: a person may know better than we that the limit is over.
-  fn has_room_for(&self, by: &Begun) -> Result<(), Refusal> {
+  pub(super) fn has_room_for(&self, by: &Begun) -> Result<(), Refusal> {
     let Some(limit) = self.kit.limit_of(by) else {
       return Ok(());
     };
@@ -148,7 +157,7 @@ impl Room {
   }
 }
 
-fn with(by: &Begun) -> With {
+pub(super) fn with(by: &Begun) -> With {
   With {
     account: by.account.clone(),
     model: by.model.clone(),

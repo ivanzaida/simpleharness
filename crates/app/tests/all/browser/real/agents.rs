@@ -15,7 +15,8 @@ use tokio::runtime::{Builder, Runtime};
 use url::Url;
 
 use super::still::Still;
-use super::{Folder, PATIENCE, falls, front, has_ended, one_at_a_time};
+use super::system::falls;
+use super::{Folder, PATIENCE, front, has_ended, one_at_a_time};
 use crate::browser::agents::Beside;
 use crate::browser::keyboard::TEXT;
 use crate::browser::site::Site;

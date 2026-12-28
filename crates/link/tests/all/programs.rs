@@ -73,6 +73,7 @@ fn programs_what_became_of_one_survives_the_way_there_and_back() {
         pictures: Vec::new(),
         planned_by: None,
         command: None,
+        thinking_since: None,
       });
     }
   }

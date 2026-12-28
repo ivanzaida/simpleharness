@@ -40,6 +40,7 @@ pub struct Played {
   pages: Mutex<Vec<Weak<PlayedPage>>>,
   cannot_start: AtomicBool,
   is_not_installed: AtomicBool,
+  keeps_agents_out: AtomicBool,
   new_ones_pause: AtomicBool,
   new_ones_stir: AtomicBool,
   ends: AtomicUsize,
@@ -62,7 +63,7 @@ pub struct PlayedPage {
   saves: Signal<Option<Saved>>,
   has_the_keyboard: AtomicBool,
   is_written_in: AtomicBool,
-  stop: AtomicUsize,
+  stop: Arc<AtomicUsize>,
   asked: Arc<Mutex<Vec<String>>>,
   hands: Arc<Hands>,
   text: Mutex<String>,
@@ -92,6 +93,7 @@ impl Played {
       pages: Mutex::default(),
       cannot_start: AtomicBool::new(false),
       is_not_installed: AtomicBool::new(false),
+      keeps_agents_out: AtomicBool::new(false),
       new_ones_pause: AtomicBool::new(false),
       new_ones_stir: AtomicBool::new(false),
       ends: AtomicUsize::new(0),
@@ -126,6 +128,10 @@ impl Played {
     self.is_not_installed.store(is_removed, Ordering::Relaxed);
   }
 
+  pub fn keeps_agents_out(&self) {
+    self.keeps_agents_out.store(true, Ordering::Relaxed);
+  }
+
   pub fn theme(&self) -> Option<Theme> {
     *lock(&self.theme)
   }
@@ -157,7 +163,7 @@ impl Played {
       saves: Signal::new(None),
       has_the_keyboard: AtomicBool::new(false),
       is_written_in: AtomicBool::new(false),
-      stop: AtomicUsize::new(0),
+      stop: Arc::default(),
       asked: Arc::default(),
       hands: Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins()),
       text: Mutex::default(),
@@ -333,6 +339,10 @@ impl Web for Played {
     !self.is_not_installed.load(Ordering::Relaxed)
   }
 
+  fn lets_agents_in(&self) -> bool {
+    !self.keeps_agents_out.load(Ordering::Relaxed)
+  }
+
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>> {
     if self.cannot_start.load(Ordering::Relaxed) {
       return None;
@@ -421,22 +431,6 @@ impl Page for PlayedPage {
     self.has_the_keyboard.store(has, Ordering::Relaxed);
   }
 
-  fn tab(&self, is_back: bool, leaves: Box<dyn FnOnce() + Send>) {
-    let stop = self.stop.load(Ordering::Relaxed);
-    let next = if is_back { stop.checked_sub(1) } else { Some(stop + 1) };
-    match next.filter(|stop| (1..=STOPS).contains(stop)) {
-      Some(next) => self.stop.store(next, Ordering::Relaxed),
-      None => {
-        self.stop.store(0, Ordering::Relaxed);
-        leaves();
-      }
-    }
-  }
-
-  fn is_come_to_by_tab(&self, is_back: bool) {
-    self.stop.store(if is_back { STOPS } else { 1 }, Ordering::Relaxed);
-  }
-
   fn hears_typing(&self) {
     self.is_written_in(true);
   }
@@ -488,14 +482,25 @@ impl Page for PlayedPage {
       .size(ALL, ALL)
       .padding(16.0)
       .background(Color::new(252, 252, 250, 255))
-      .focusable(true)
+      .tab_index(0)
+      .on_focus({
+        let stop = self.stop.clone();
+        move || stop.store(1, Ordering::Relaxed)
+      })
       .on_key_down(move |event: KeyboardEvent| {
-        if event.focus_within {
+        if event.focus_within && event.key != "Tab" {
           event.prevent_default();
           lock(&asked).push(format!("key {}", event.key));
         }
       })
       .child(Text::new(&says).color(Color::new(28, 28, 26, 255)))
+      .with_children((2..=STOPS).map(|number| {
+        let stop = self.stop.clone();
+        Column::new()
+          .size(1.0, 1.0)
+          .tab_index(0)
+          .on_focus(move || stop.store(number, Ordering::Relaxed))
+      }))
       .into()
   }
 

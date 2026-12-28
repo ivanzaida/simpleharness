@@ -2,6 +2,8 @@
 
   python scripts/dev.py check           check licences, format, then lint every crate (no tests)
   python scripts/dev.py test [filter]   run the tests, or those whose name holds the filter
+  python scripts/dev.py test --ci       run the ordinary tests and report what GitHub leaves out
+  python scripts/dev.py test --agent claude|codex  run only that program's ignored tests with a local model
   python scripts/dev.py picture <filter>  the same, and what they show of the window is written into target/pictures
   python scripts/dev.py warm            build every dependency here, so that new worktrees can take them
   python scripts/dev.py seed            take built dependencies from another checkout (the others do it by themselves)
@@ -18,6 +20,8 @@
   python scripts/dev.py handbook        build the handbook and open it: every shared component, to look at and to try
   python scripts/dev.py notice <chat> [away]  have Windows show a notice about the chat with this number, or take it away. Windows does
                                         that only once `open` has been there, and both from a terminal of the person
+
+On a Mac it is `python3`, and there is no `prove computer` yet and no `notice`: only simpleharness.app can show one there.
 """
 
 import base64
@@ -26,7 +30,6 @@ import contextlib
 import hashlib
 import itertools
 import json
-import msvcrt
 import os
 import re
 import shutil
@@ -43,16 +46,39 @@ from pathlib import Path
 
 import stacks
 
+if sys.platform == "darwin":
+    import on_mac as system
+else:
+    import on_windows as system
+
 OWN = "simpleharness"  # every package of ours starts with this; their build results are never shared
 MOST_LINES = 80
 SILENCE = 120  # seconds
 BUILDS_AT_ONCE = 3  # one takes every core and up to 2 GB; more at once would only slow each other and the person down
 # These wait for other programs most of the time: sixteen at once take five cores, and the others get what is left of a turn.
-WAITING_TESTS = {"crates/core/tests/all/main.rs": "", "crates/app/tests/all/main.rs": "whole::"}
+CORE_TESTS = "crates/core/tests/all/main.rs"
+APP_TESTS = "crates/app/tests/all/main.rs"
+WAITING_TESTS = {CORE_TESTS: "", APP_TESTS: "whole::"}
+# Copying a database and sending 63 MiB through the runner compete with the other tests for disk and CPU.
+ALONE = {
+    CORE_TESTS: "conversation::long::conversation_of_twenty_thousand_entries_is_copied_and_gone_back_in_at_once",
+    APP_TESTS: "whole::waiting::whole_waiting_message_one_byte_too_long_stays_in_the_box",
+}
+AGENT_TESTS = {
+    "claude": ("live_claude_code_", "live_changes_of_claude_code_"),
+    "codex": ("live_codex_", "live_changes_of_codex_"),
+}
+NEED_CAPTURE = {
+    "crates/core/src/lib.rs": ["hands::look::picture::tests::look_takes_what_a_window_has_given_to_be_drawn"],
+    APP_TESTS: [
+        "on_screen::whole::on_screen_is_drawn_over_the_windows_of_a_person",
+        "on_screen::whole::on_screen_cursor_lies_above_the_menus_of_its_window",
+        "on_screen::whole::on_screen_sign_can_be_pressed_and_dragged_and_takes_nothing_beside_it",
+    ],
+}
 WAITING_AT_ONCE = 16
 COMPUTING_AT_ONCE = max(2, os.cpu_count() // 2)
 DEPS_KEY = "deps.key"
-OF_DEPENDENCIES = (".d", ".rmeta", ".rlib", ".lib", ".exp", ".pdb", ".dll")
 
 
 def git(*args, cwd=None):
@@ -65,12 +91,12 @@ if sys.argv[1:] == ["hook"]:  # Claude Code calls this before a plain `cargo`, a
 ROOT = Path(git("rev-parse", "--show-toplevel").strip()).resolve()
 TARGET = ROOT / "target"
 DEBUG = TARGET / "debug"
-APP = TARGET / f"debug/{OWN}.exe"
-HANDBOOK = TARGET / f"debug/{OWN}-handbook.exe"
+APP = TARGET / f"debug/{OWN}{system.EXE}"
+HANDBOOK = TARGET / f"debug/{OWN}-handbook{system.EXE}"
 APP_STATE = TARGET / "app.json"
 PRACTICE = TARGET / "practice"
 PRACTICE_DATA = PRACTICE / "data"
-PRACTICE_RUNNER = TARGET / f"debug/{OWN}-practice.exe"
+PRACTICE_RUNNER = TARGET / f"debug/{OWN}-practice{system.EXE}"
 
 
 def deps_key(root):
@@ -90,14 +116,14 @@ def checkouts():
 
 def is_ours(name):
     """The tests of each crate are a program `all`."""
-    return re.match(rf"(lib)?{OWN}[-_.]|all-[0-9a-f]{{16}}\.", name) is not None
+    return re.match(rf"(lib)?{OWN}[-_.]|all-[0-9a-f]{{16}}(\.|$)", name) is not None
 
 
 def share(pairs, link):
     def one(pair):
         source, to = pair
         try:
-            os.link(source, to) if link else shutil.copy2(source, to)
+            system.share(source, to) if link else shutil.copy2(source, to)
         except FileExistsError:
             pass
         except OSError:
@@ -130,18 +156,18 @@ def has_right_ones(root, key):
 
 
 def copy_dependencies(source, to):
-    """Compiled files are hard links, for neither cargo nor rustc nor the linker in `.cargo/config.toml` writes into one in
+    """Compiled files are hard links on Windows, for neither cargo nor rustc nor the linker in `.cargo/config.toml` writes into one in
     place. Cargo's records and rustc's lists of sources (`.d`) are copies, because those are written in place."""
     # First: a record exists only once what it records is complete, so a build in the other checkout hands over no half file.
     records = files_under(source / ".fingerprint", to / ".fingerprint")
     share(records, link=False)
     # What else is in it, folders too, belongs to a build that goes on there, and can be gone before it is copied.
-    built = [pair for pair in files_under(source / "deps", to / "deps", deeper=False) if pair[0].endswith(OF_DEPENDENCIES)]
+    built = [pair for pair in files_under(source / "deps", to / "deps", deeper=False) if pair[0].endswith(system.OF_DEPENDENCIES)]
     outputs = files_under(source / "build", to / "build")
     share([pair for pair in built if pair[0].endswith(".d")], link=False)
     built = [pair for pair in built if not pair[0].endswith(".d")]
-    share(built + [pair for pair in outputs if pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=True)
-    share([pair for pair in outputs if not pair[0].endswith((".exe", ".pdb", ".lib", ".rlib", ".rmeta", ".dll"))], link=False)
+    share(built + [pair for pair in outputs if pair[0].endswith(system.COMPILED)], link=True)
+    share([pair for pair in outputs if not pair[0].endswith(system.COMPILED)], link=False)
 
 
 def comes_true(what):
@@ -155,26 +181,17 @@ def comes_true(what):
 
 
 def runs_nothing():
-    """Windows moves a program that runs, which then no longer finds what lay beside it."""
-    return not any(is_running(program) for folder in (DEBUG, DEBUG / "deps") for program in folder.glob("*.exe"))
-
-
-def is_moved(folder, to):
-    """Windows moves no folder in which a file is open, as cargo and `seed` have one."""
-    try:
-        folder.rename(to)
-        return True
-    except PermissionError:
-        return False
+    """A program can be moved while it runs, and then no longer finds what lay beside it."""
+    return not any(system.running_in(folder) for folder in (DEBUG, DEBUG / "deps"))
 
 
 def is_replaced(new, old):
-    if DEBUG.exists() and not (comes_true(runs_nothing) and comes_true(lambda: is_moved(DEBUG, old))):
+    if DEBUG.exists() and not (comes_true(runs_nothing) and comes_true(lambda: system.is_moved(DEBUG, old))):
         return False
-    if comes_true(lambda: is_moved(new, DEBUG)):
+    if comes_true(lambda: system.is_moved(new, DEBUG)):
         return True
     if old.exists():
-        comes_true(lambda: is_moved(old, DEBUG))
+        comes_true(lambda: system.is_moved(old, DEBUG))
     return False
 
 
@@ -220,38 +237,29 @@ seeded = None
 
 
 def seed(replaces=True):
-    """The open file keeps target/debug where it is until this program ends, for it may start what it has built there."""
+    """What is kept open leaves target/debug where it is until this program ends, for it may start what it has built there."""
     global seeded
     if seeded is not None:
         return
     folder = Path(git("rev-parse", "--absolute-git-dir", cwd=ROOT).strip())
     with open(folder / "seed.lock", "w") as place:
-        while not is_locked(place):
+        while not system.is_locked(place):
             time.sleep(0.1)
         take_dependencies(replaces)
-        seeded = [open(DEBUG / ".cargo-lock", "a")] if DEBUG.exists() else []
+        seeded = [system.keeps_in_place(DEBUG)] if DEBUG.exists() else []
         # Also of one that was stopped. What is left when this program ends, the next one removes.
         if DEBUG.exists() and (replaced := list(TARGET.glob("debug.*"))):
             start(lambda: [remove(each) for each in replaced])
 
 
-def is_locked(place):
-    """Locks the file for us, unless somebody else has."""
-    try:
-        msvcrt.locking(place.fileno(), msvcrt.LK_NBLCK, 1)
-        return True
-    except OSError:
-        return False
-
-
 @contextlib.contextmanager
 def turn():
-    """A place is a locked file. Windows unlocks it when its holder ends, however that happens."""
+    """A place is a locked file."""
     folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=ROOT).strip())
     places = [open(folder / f"build-{number}.lock", "w") for number in range(BUILDS_AT_ONCE)]
     began = time.time()
     try:
-        while not any(is_locked(place) for place in places):
+        while not any(system.is_locked(place) for place in places):
             time.sleep(0.2)
         yield time.time() - began
     finally:
@@ -267,7 +275,7 @@ def remove(folder):
             os.chmod(path, stat.S_IWRITE)
             call(path)
 
-    shutil.rmtree(folder, onexc=again)
+    shutil.rmtree(folder, **{"onexc" if sys.version_info >= (3, 12) else "onerror": again})
 
 
 def own_folder(runs):
@@ -275,7 +283,7 @@ def own_folder(runs):
     for more in itertools.count():
         folder = runs / f"{os.getpid()}-{more}"
         mine = open(f"{folder}.lock", "w")
-        while not is_locked(mine):  # another run looks at this moment whether anybody holds it
+        while not system.is_locked(mine):  # another run looks at this moment whether anybody holds it
             time.sleep(0.1)
         remove(folder)
         with contextlib.suppress(FileExistsError):
@@ -294,16 +302,16 @@ def temporary_folder():
     with mine:
         for lock in runs.glob("*.lock"):
             with contextlib.suppress(OSError), open(lock, "r+") as other:
-                if lock.stem != folder.name and is_locked(other):
+                if lock.stem != folder.name and system.is_locked(other):
                     remove(lock.with_suffix(""))
         try:
-            yield {"TEMP": str(folder), "TMP": str(folder)}
+            yield dict.fromkeys(system.TEMPORARY, str(folder))
         finally:
             remove(folder)
     for lock in runs.glob("*.lock"):
         if not lock.with_suffix("").exists():
             with contextlib.suppress(OSError):  # it belongs to a run that begins just now
-                lock.unlink()
+                system.remove_lock(lock)
 
 
 class Tests:
@@ -353,9 +361,9 @@ class Tests:
         ended = {line.split()[1] for line in self.said if re.match(r"test \S+ \.\.\. ", line)}
         print(f"test: nothing has happened for {SILENCE} s in {self.name}. These do not end: {', '.join(sorted(late - ended)) or 'nobody says which'}")
         for number, program in [(self.running.pid, self.program.name), *stacks.below(self.running.pid)]:
-            if self.running.poll() is None and re.match(r"\w+-[0-9a-f]{16}\.exe$", program):
+            if self.running.poll() is None and re.match(rf"\w+-[0-9a-f]{{16}}{re.escape(system.EXE)}$", program):
                 print(f"Its threads that are not idle, in {program}:\n" + "\n".join(stacks.stacks(number)))
-        subprocess.run(["taskkill", "/PID", str(self.running.pid), "/T", "/F"], capture_output=True)
+        system.end_with_all_below(self.running.pid)
         self.is_over = self.is_stuck = True
 
     def passed(self):
@@ -366,13 +374,25 @@ class Tests:
         return self.is_stuck or not self.running or self.running.returncode != 0 or not any(line.startswith("test result: ok") for line in self.said)
 
 
-def tests_of(built, filters, env):
+def tests_of(built, filters, env, agent=None, ci=False):
     name = Path(built["target"]["src_path"]).relative_to(ROOT).as_posix()
+    if agent:
+        if name != CORE_TESTS:
+            return []
+        filters = ["--ignored", "--test-threads=2", *AGENT_TESTS[agent]]
     waiting = WAITING_TESTS.get(name)
-    if filters or not waiting:
+    if filters or waiting is None:
         return [Tests(name, built, filters, env, waits=waiting == "")]
+    programs = []
+    together = [waiting] if waiting else []
+    if ci and name in ALONE:
+        programs.append(Tests(name, built, ["--exact", ALONE[name]], env, waits=False))
+        together.extend(["--skip", ALONE[name]])
+    programs.append(Tests(name, built, together, env, waits=True))
     # A program begins its tests in the order of their names: those that wait would come last, with nothing beside them.
-    return [Tests(name, built, [waiting], env, waits=True), Tests(name, built, ["--skip", waiting], env, waits=False)]
+    if waiting:
+        programs.append(Tests(name, built, ["--skip", waiting], env, waits=False))
+    return programs
 
 
 def start(what):
@@ -399,7 +419,7 @@ def run_tests(programs):
 def show(said, most, dull=r"$"):
     useful = [line for line in said if line.strip() and not re.match(dull, line)]
     print("\n".join(useful[:most]))
-    if len(useful) > most:
+    if most is not None and len(useful) > most:
         print(f"... {len(useful) - most} more lines")
 
 
@@ -448,7 +468,55 @@ def test_scripts(filters):
     return many
 
 
+def for_github(programs):
+    reported = set()
+    for program in programs:
+        # Starting 16 PowerShell processes alongside 16 whole-app tests starves the hosted machine.
+        program.at_once = min(program.at_once, 4)
+        if "--exact" in program.filters:
+            continue
+        for name in NEED_CAPTURE.get(program.name, ()):
+            # The app runs in two parts. "whole::" also matches "on_screen::whole::".
+            if name not in reported:
+                print(f"test: skipped {name}: Windows Graphics Capture needs an interactive desktop")
+                reported.add(name)
+            program.filters = [*program.filters, "--skip", name]
+
+
+def report_skipped(programs):
+    # libtest prints the #[ignore] reasons. The agent tests get their own steps.
+    for program in programs:
+        for line in program.said:
+            if match := re.fullmatch(r"test (\S+) \.\.\. ignored(?:, (.*))?", line):
+                name, reason = match.groups()
+                if program.name == CORE_TESTS and any(part in name for parts in AGENT_TESTS.values() for part in parts):
+                    continue
+                print(f"test: skipped {name}: {reason or 'marked ignored'}")
+
+
+def faults(said):
+    return re.findall(r"^---- (\S+) stdout ----\n(.*?)(?=^---- \S+ stdout ----$|^failures:$|\Z)", said, re.M | re.S)
+
+
+def annotate(program):
+    """The log of a run on GitHub needs a sign-in, and these lines beside the pull request do not."""
+    for name, text in faults("\n".join(program.said)) or [(program.name, "\n".join(program.said[-30:]))]:
+        # GitHub cuts a longer message off.
+        text = text.strip()[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title={name.replace(':', '%3A')}::{text}")
+
+
 def test(*filters, variables=None):
+    agent = None
+    if filters[:1] == ("--agent",):
+        if len(filters) != 2 or filters[1] not in AGENT_TESTS:
+            sys.exit("test: use --agent claude or --agent codex")
+        agent = filters[1]
+        if not any(shutil.which(f"{agent}.{ext}") for ext in ("exe", "cmd")):
+            sys.exit(f"test: {agent} was not found on PATH")
+    ci = filters == ("--ci",)
+    if ci:
+        filters = ()
     of_scripts = test_scripts(filters)
     seed()
     # Always the whole workspace: with `-p`, cargo picks other features and builds the dependencies a second time.
@@ -459,17 +527,28 @@ def test(*filters, variables=None):
         # The window has 8 MB of stack, and so has a test that builds a page of it: without optimization 2 MB are not enough.
         env = {**os.environ, "RUST_MIN_STACK": str(8 << 20), **(variables or {}), **folders}
         made = [each for each in map(json.loads, said.splitlines()) if each.get("executable") and each["profile"]["test"]]
-        programs = [each for one in made for each in tests_of(one, filters, env) if each.may_have_one()]
-        run_tests(programs)
+        programs = [each for one in made for each in tests_of(one, filters, env, agent, ci) if each.may_have_one()]
+        if ci:
+            for_github(programs)
+            for each in programs:
+                if "--exact" in each.filters:
+                    run_tests([each])
+        run_tests([each for each in programs if not each.is_over])
+        if ci:
+            report_skipped(programs)
         failed = [each for each in programs if each.failed()]
         passed = of_scripts + sum(each.passed() for each in programs)
         for each in failed:
             code = each.running.returncode if each.running and not each.is_stuck else 101
             print(f"In {each.name}" + (f", which has ended with {code if code < 256 else hex(code)}:" if code != 101 else ":"))
-            show(each.said, MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
+            show(each.said, None if ci or agent else MOST_LINES // len(failed), r"test .* \.\.\. (ok|ignored.*)$|running \d+ tests?$|test result: ok")
+            if os.environ.get("GITHUB_ACTIONS"):
+                annotate(each)
         if failed:
             print(f"test: failed after {took(began, waited)}, {passed} passed")
             sys.exit(1)
+        if agent and not passed:
+            sys.exit(f"test: no ignored tests ran for {agent}")
         print(f"test: ok, {took(began, waited)}, {passed} passed{built}")
     if filters and not passed:
         sys.exit(f"test: no test has {' or '.join(filters)} in its name")
@@ -489,6 +568,8 @@ def picture(*filters):
 
 def warm():
     seed(replaces=False)
+    # The licences are those of the Windows app, whose crates a build on a Mac does not load.
+    subprocess.run(["cargo", "fetch", "--locked"], cwd=ROOT, check=True)
     cargo("dependencies for lint", "clippy", "--workspace", "--all-targets")
     cargo("dependencies for build and test", "test", "--workspace", "--lib", "--bins", "--tests", "--no-run")
     cargo("app", "build", "--workspace")
@@ -497,37 +578,26 @@ def warm():
 
 def prove(*args):
     cargo("build", "build", "--workspace")
-    proving = subprocess.Popen([TARGET / f"debug/{OWN}-prove.exe", *args], cwd=ROOT)
+    proving = subprocess.Popen([TARGET / f"debug/{OWN}-prove{system.EXE}", *args], cwd=ROOT)
     signal.signal(signal.SIGINT, lambda *_: None)  # Ctrl+C reaches it as well, and it ends its agent before it goes
     sys.exit(proving.wait())
-
-
-def processes(program):
-    """It is the file that counts: other checkouts have programs of the same name, and so has the person."""
-    asked = f"Get-CimInstance Win32_Process -Filter \"Name='{program.name}'\" | Select-Object ProcessId, ExecutablePath, CommandLine | ConvertTo-Json"
-    asked = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; " + asked
-    said = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", asked], capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    found = json.loads(said or "[]")
-    found = found if isinstance(found, list) else [found]  # one alone comes without the list
-    # Windows does not say the file of a program that is another user's.
-    return {each["ProcessId"]: each["CommandLine"] or "" for each in found if os.path.normcase(each["ExecutablePath"] or "") == os.path.normcase(program)}
 
 
 def practice_runners():
     """A test has some too, each with a folder of its own."""
     folder = os.path.normcase(PRACTICE_DATA)
-    return [pid for pid, line in processes(PRACTICE_RUNNER).items() if os.path.normcase(line).rstrip('" ').endswith(folder)]
+    return [pid for pid, line in system.processes(PRACTICE_RUNNER).items() if os.path.normcase(line).rstrip('" ').endswith(folder)]
 
 
 def end(pid):
-    subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+    system.end(pid)
     print(f"stopped {pid}")
 
 
 def stop():
     if APP_STATE.exists():
         pid = json.loads(APP_STATE.read_text())["pid"]
-        if any(pid in processes(window) for window in (APP, HANDBOOK)):  # a number can belong to another program by now
+        if any(pid in system.processes(window) for window in (APP, HANDBOOK)):  # a number can belong to another program by now
             end(pid)
         APP_STATE.unlink()
     for pid in practice_runners():  # what it has started ends with it
@@ -583,7 +653,7 @@ def run(kind=None):
 
 def run_again():
     """Without a build, for the runner keeps its program from being written."""
-    if processes(APP):
+    if system.processes(APP):
         sys.exit("run: the last window is still open, so there is nothing to come back to")
     if not practice_runners():
         sys.exit("run: the runner of the last window has ended; `run` starts another one with all that was kept")
@@ -599,8 +669,8 @@ def drive(program, **variables):
     log = open(TARGET / "app.log", "w", encoding="utf-8")
     # The program then starts lurq's MCP server and leaves the focus alone.
     env = {**os.environ, "SIMPLEHARNESS_DRIVEN": "1", **variables}
-    window = subprocess.Popen([program], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
-    found = Path(os.environ["LOCALAPPDATA"]) / "lurq/mcp" / f"{window.pid}.json"
+    window = subprocess.Popen([program], cwd=ROOT, env=env, stdout=log, stderr=log, stdin=subprocess.DEVNULL, **system.IN_A_GROUP)
+    found = system.OF_LURQ / f"{window.pid}.json"
     ends = time.time() + 20
     while not found.exists():
         if window.poll() is not None or time.time() > ends:
@@ -669,35 +739,26 @@ def ui(tool=None, arguments="{}"):
         sys.exit(1)
 
 
-def is_running(program):
-    """Windows lets nobody write into a program that runs."""
-    try:
-        open(program, "r+b").close()
-        return False
-    except PermissionError:
-        return True
-
-
 def open_copy(copies, *programs, symbol=None):
     """Starts a copy of the first of these programs, with the others beside it: one that stays open then keeps nobody from
     building. Gives the names of earlier copies that still run."""
     cargo("build", "build", "--workspace")
     still_run = []
     for earlier in copies.glob("*"):
-        running = [program.stem for program in earlier.glob("*.exe") if is_running(program)]
+        running = system.running_in(earlier)
         still_run += running
         if not running:
             remove(earlier)
     folder = copies / time.strftime("%Y-%m-%d-%H%M%S")
     folder.mkdir(parents=True)
     for program in programs:
-        shutil.copy2(TARGET / f"debug/{program}.exe", folder)
+        shutil.copy2(TARGET / f"debug/{program}{system.EXE}", folder)
     if symbol:  # Windows wants it as a picture beside the program, for the notices
         shutil.copy2(symbol, folder / f"{programs[0]}.png")
     # What a driven window is told is not for a person's.
     own = {name: value for name, value in os.environ.items() if not name.startswith("SIMPLEHARNESS_")}
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    subprocess.Popen([folder / f"{programs[0]}.exe"], cwd=folder, env=own, creationflags=subprocess.DETACHED_PROCESS, **quiet)
+    subprocess.Popen([folder / f"{programs[0]}{system.EXE}"], cwd=folder, env=own, **system.DETACHED, **quiet)
     return still_run
 
 
@@ -714,8 +775,10 @@ def open_handbook():
 
 
 def notice(chat, *away):
+    if sys.platform == "darwin":
+        sys.exit("notice: macOS takes notices only from simpleharness.app, which `python3 scripts/mac_app.py` builds")
     cargo("build", "build", "--workspace", "--example", f"{OWN}-notice")
-    sys.exit(subprocess.run([DEBUG / f"examples/{OWN}-notice.exe", chat, *away]).returncode)
+    sys.exit(subprocess.run([DEBUG / f"examples/{OWN}-notice{system.EXE}", chat, *away]).returncode)
 
 
 if __name__ == "__main__":

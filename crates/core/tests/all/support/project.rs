@@ -1,6 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -8,6 +7,8 @@ use simpleharness_core::tools::log::{Change, Record};
 use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Door, EditFile, ReadFile, ToolAnswer, ToolCall, Toolbox};
 use tempfile::TempDir;
+
+use super::files::either_slash;
 
 pub struct Project {
   pub tools: Door,
@@ -35,7 +36,7 @@ impl Project {
   }
 
   pub fn path(&self, path: &str) -> PathBuf {
-    self.folder.path().join("app").join(path)
+    self.folder.path().join("app").join(either_slash(path))
   }
 
   pub fn on_disk(&self, path: &str) -> String {
@@ -100,13 +101,4 @@ pub fn succeeds(answer: ToolAnswer) -> String {
 pub fn refused(answer: ToolAnswer, because: &str) {
   assert!(answer.failed, "{}", answer.text);
   assert!(answer.text.contains(because), "{}", answer.text);
-}
-
-pub fn junction(link: &Path, target: &Path) {
-  let made = Command::new("cmd")
-    .args(["/c", "mklink", "/J"])
-    .args([link, target])
-    .output()
-    .unwrap();
-  assert!(made.status.success(), "{made:?}");
 }

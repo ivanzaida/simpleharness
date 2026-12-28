@@ -13,6 +13,7 @@ use super::database::{Ends, ends, insert, json, name_of, picture, raw, sql};
 use super::kind::{self, Kind, names_pictures};
 use super::turns;
 use super::waiting::remove_pictures_without_a_name;
+use super::woken::not_read_by_a_stopped_helper;
 use crate::worktrees::of_helpers::forget_helpers;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -21,6 +22,7 @@ pub struct Forgotten {
   pub since: u64,
   pub gone: Vec<u32>,
   pub still_there: Vec<u32>,
+  pub(crate) last: BTreeMap<u32, (Begun, Option<String>)>,
 }
 
 #[derive(Default)]
@@ -54,7 +56,14 @@ impl Said {
         ..
       }) => Ok(Self::default()),
       Some(Entry {
-        what: What::Runs { name, file, text, .. },
+        what:
+          What::Runs {
+            name,
+            file,
+            text,
+            called: None,
+            ..
+          },
         ..
       }) => Ok(Self {
         text,
@@ -130,6 +139,7 @@ pub(super) fn go_back(
   });
   for (what, number) in helpers.chain(runs).zip(next_free..) {
     let ended = Entry {
+      thinking_since: None,
       number,
       at: now,
       what,
@@ -146,11 +156,16 @@ pub(super) fn go_back(
   let (undone_time, untold) = (gone.at..now + 1, gone.told);
   let (still_there, gone): (_, Vec<_>) = gone.helpers.iter().partition(|helper| staying.contains_key(helper));
   forget_helpers(change, chat, &json(&gone)?)?;
+  let last = staying
+    .into_iter()
+    .filter_map(|(number, helper)| Some((number, helper.last?)))
+    .collect();
   Ok(Left {
     helpers: Forgotten {
       since: undone_time.start,
       gone,
       still_there,
+      last,
     },
     back_to,
     ends,
@@ -209,7 +224,7 @@ impl Gone {
           | Kind::Session
           | Kind::Woken
           | Kind::WokenMeanwhile
-          | Kind::Helped(_, kind::Helped::Session | kind::Helped::Woken)
+          | Kind::Helped(_, kind::Helped::Session | kind::Helped::Woken | kind::Helped::Read)
       );
       if (tells || gone.at == 0 || names_pictures(entry))
         && let Ok(Entry { at, what, pictures, .. }) = serde_json::from_str(entry)
@@ -231,6 +246,10 @@ impl Gone {
             what: HelperNews::Woken(all),
             ..
           }) => gone.is_untold_again(all.into_iter().map(Into::into)),
+          What::Helped(Helped {
+            what: HelperNews::Read(all),
+            ..
+          }) => gone.is_untold_again(all.into_iter().map(not_read_by_a_stopped_helper)),
           what => gone.sessions.extend(session(what)),
         }
       }
@@ -265,6 +284,7 @@ impl Gone {
 
 #[derive(Default)]
 struct Staying {
+  last: Option<(Begun, Option<String>)>,
   is_open: bool,
   sessions: Vec<(u64, String)>,
 }
@@ -286,7 +306,20 @@ fn staying(
     {
       let helper = staying.entry(helper).or_default();
       match news {
-        kind::Helped::Begun => helper.is_open = true,
+        kind::Helped::Begun => {
+          helper.is_open = true;
+          if let Ok(Entry {
+            what:
+              What::Helped(Helped {
+                what: HelperNews::Begun { by, terms, .. },
+                ..
+              }),
+            ..
+          }) = serde_json::from_str::<Entry>(entry)
+          {
+            helper.last = Some((by, terms.account_name));
+          }
+        }
         kind::Helped::Ended => helper.is_open = false,
         kind::Helped::Session => {
           let session = serde_json::from_str::<Entry>(entry)
@@ -294,7 +327,7 @@ fn staying(
             .and_then(|entry| session(entry.what));
           helper.sessions.extend(session.map(|session| (number, session)));
         }
-        kind::Helped::Woken | kind::Helped::Other => {}
+        kind::Helped::Woken | kind::Helped::Read | kind::Helped::Other => {}
       }
     }
     number < before

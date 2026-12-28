@@ -7,6 +7,8 @@ use simpleharness_link::approval::{Decision, Mode, Offer};
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome, Question, Reply as Said};
 use simpleharness_link::commands::{Command, Offered};
+use simpleharness_link::goal::{OfGoal, State};
+use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut, Until, With};
 use simpleharness_link::project::{Folder, FolderKind, Found, Page, Surroundings};
 use simpleharness_link::question::PlanReply;
@@ -35,6 +37,7 @@ const MOST_REMEMBERED: usize = 64 * 1024;
 pub struct World {
   pub settings: Settings,
   pub servers: Vec<ServerStatus>,
+  pub held: Vec<HeldFile>,
   pub tools: BTreeMap<String, Vec<ServerTool>>,
   pub limits: Vec<Limit>,
   /// An account that is not in it never says anything.
@@ -135,6 +138,7 @@ impl World {
 
   pub(super) fn answer(&mut self, ask: &Ask, now: u64) -> Answer {
     match ask {
+      Ask::ClaudeLogins => return Ok(Reply::LoginMethods(Vec::new())),
       Ask::Standing(account) => return self.standing(account).map(Reply::Standing),
       Ask::Models(account) => return self.models_of(account).map(Reply::Models),
 
@@ -191,13 +195,26 @@ impl World {
           chat.listed.title = title;
         }
       }
+      Ask::ReleaseFile(file) => self.held.retain(|held| held.id != *file),
+      Ask::RemoveMail { chat, untold } => {
+        let chat = self.chat_mut(*chat)?;
+        chat.untold.retain(|mail| mail.number != *untold);
+      }
       Ask::PutAway { chat, away } => self.chat_mut(*chat)?.listed.put_away = *away,
       Ask::Delete(chat) => {
         self.chat_mut(*chat)?;
         return self.deletes(*chat, &BTreeMap::new());
       }
 
-      Ask::Say {
+      Ask::Steer {
+        thinking_since,
+        chat,
+        message,
+        with,
+        place,
+      }
+      | Ask::Say {
+        thinking_since,
         chat,
         message,
         with,
@@ -217,7 +234,7 @@ impl World {
         if stage == Some(Stage::Wanted) {
           let taken = TakenOut {
             message: message.clone(),
-            with: with.clone(),
+            with: named(&by),
             times: None,
           };
           chat.waits_for_its_worktree(taken, by, *place);
@@ -226,7 +243,7 @@ impl World {
           if message.command == Some(Command::Compact) && chat.listed.ended.is_none() {
             return refused("Nothing has been said in this chat yet, so there is nothing to sum up.");
           }
-          chat.begins_with(message, &by);
+          chat.begins_with(message, &by, *thinking_since);
         } else if chat.is_full() {
           return refused(&format!(
             "{MOST_WAIT} messages wait here already. Remove one, or send this one later."
@@ -234,10 +251,10 @@ impl World {
         } else {
           let taken = TakenOut {
             message: message.clone(),
-            with: with.clone(),
+            with: named(&by),
             times: None,
           };
-          chat.waits(taken, by, *place);
+          chat.waits(taken, by, *place, matches!(ask, Ask::Steer { .. }));
         }
       }
       Ask::TakeOut { chat, waiting } => {
@@ -272,6 +289,7 @@ impl World {
         chat.send_now(*waiting);
       }
       Ask::SayInstead {
+        thinking_since,
         chat,
         of,
         message,
@@ -290,8 +308,7 @@ impl World {
         }
         chat.at = now;
         chat.goes_back(*of);
-        chat.said_as(message);
-        chat.begins(&by);
+        chat.begins_with(message, &by, *thinking_since);
       }
       Ask::GoBack { chat, before } => {
         let (message, _) = self.goes_back(*chat, *before, &[])?;
@@ -370,6 +387,19 @@ impl World {
         false => self.chat_mut(*chat)?.stops(now),
       },
       // Whoever wants these two to end has what they want if they are not there.
+      Ask::Goal { chat, does } => {
+        let chat = self.chat_mut(*chat)?;
+        let Some(goal) = &mut chat.goal else {
+          return refused("This chat has no goal any more.");
+        };
+        match does {
+          OfGoal::Pause => goal.state = State::Paused,
+          OfGoal::GoOn(_) => goal.state = State::AtWork,
+          OfGoal::CheckWith(check) => goal.check = check.clone(),
+          OfGoal::End => chat.goal = None,
+        }
+      }
+      Ask::CommandsThatRan(chat) => return Ok(Reply::CommandsThatRan(self.chat_mut(*chat)?.commands.clone())),
       Ask::StopHelper { chat, helper } => {
         if let Ok(chat) = self.chat_mut(*chat) {
           chat.stops_helper(*helper, now);
@@ -380,7 +410,9 @@ impl World {
           chat.stops_task(*task, now);
         }
       }
+      Ask::ReplyPicture { .. } => return Ok(Reply::ReplyPicture(simpleharness_link::messages::ReplyPicture::Missing)),
       Ask::Picture { chat, name } => return Ok(Reply::Picture(self.chat_mut(*chat)?.pictures.get(name).cloned())),
+      Ask::RefreshChanges(_) => {}
       Ask::FileChange { chat, path } => {
         let changes = &self.chat_mut(*chat)?.changes;
         let change = changes.iter().find(|change| change.path == *path).cloned();
@@ -394,6 +426,7 @@ impl World {
       | Ask::Open { .. }
       | Ask::Close { .. }
       | Ask::Output { .. }
+      | Ask::SignInWith(_, _)
       | Ask::SignIn(_)
       | Ask::CancelSignIn(_)
       | Ask::SignInToServer(_)
@@ -552,22 +585,9 @@ impl World {
   }
 
   pub fn begun(&self, with: &With) -> Result<Begun, Refusal> {
-    let account = self.settings.account(&with.account);
-    let account = account.ok_or_else(|| refusal("This account is no longer there. Take another one."))?;
-    let (model, effort) = match &with.model {
-      // The effort of the account is for the account's model.
-      Some(model) => (Some(model.clone()), with.effort.clone()),
-      None => (
-        account.model.clone(),
-        with.effort.clone().or_else(|| account.effort.clone()),
-      ),
-    };
-    Ok(Begun {
-      agent: account.agent.name().to_owned(),
-      account: account.id.clone(),
-      model,
-      effort,
-    })
+    with
+      .begun(&self.settings)
+      .ok_or_else(|| refusal("This account is no longer there. Take another one."))
   }
 
   fn standing(&self, id: &str) -> Result<Standing, Refusal> {
@@ -830,5 +850,13 @@ pub(super) fn signed_out(agent: &str) -> Refusal {
   Refusal {
     kind: FailureKind::SignedOut,
     told: Told::said(format!("{agent} is signed out. Sign in with `{command}`.")),
+  }
+}
+
+fn named(by: &Begun) -> With {
+  With {
+    account: by.account.clone(),
+    model: by.model.clone(),
+    effort: by.effort.clone(),
   }
 }

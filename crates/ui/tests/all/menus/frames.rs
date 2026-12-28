@@ -92,7 +92,7 @@ fn menus_look_like_the_mode_menu() {
     (
       "chevrons-right",
       "Autopilot",
-      "Never asks, not even outside the workspace. Commands aren’t sandboxed.",
+      "Asks only before it uses a secret, even outside the workspace. Commands aren’t sandboxed.",
     ),
   ];
   let mut screen = drawn("mode-menu", BELOW, move |_, menu| {

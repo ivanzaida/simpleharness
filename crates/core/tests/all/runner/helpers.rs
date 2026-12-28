@@ -1,3 +1,4 @@
+use crate::support::program::SLEEPS;
 use std::collections::BTreeMap;
 use std::fs;
 use std::future::pending;
@@ -6,7 +7,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+#[cfg(windows)]
 use simpleharness_core::tools::computer;
+#[cfg(windows)]
 use simpleharness_core::tools::log::Record;
 use simpleharness_core::work::{Means, Work};
 use simpleharness_link::approval::Mode;
@@ -14,22 +17,26 @@ use simpleharness_link::chat::{ChatId, Entry, Now, What};
 use simpleharness_link::helper::WorktreeOfChat;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
 use simpleharness_link::serve::Service;
+use simpleharness_link::settings::{Change, Theme};
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step};
 use simpleharness_link::worktree::{Busy, Contents, Stage as Stands, Stand, WorktreeId};
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
 
-use super::back::{is_quiet, said};
+use super::back::{is_quiet, late, said};
 use super::ends::{begun as asks_and_waits, ends_of_helpers};
+#[cfg(windows)]
 use super::hands::log;
 use super::near::{Near, asks, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, say, soon};
 use super::{means, project};
+#[cfg(windows)]
 use crate::computer::tool::{did, that_acts_after_a_stop};
 use crate::room::office::{CLAUDE, CODEX, Cast, Scene, Stage, says, scene};
+#[cfg(windows)]
 use crate::support::computer::Drawn;
 use crate::support::project::succeeds;
-use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever};
+use crate::support::repository::{commit, commits, git, is_there, stand_in, waits_for_ever, waits_for_go};
 
 struct Set {
   one: Screen,
@@ -101,7 +108,7 @@ fn hands_out(orders: Vec<Value>) -> Scene {
 fn runs_for_ever() -> Scene {
   scene(async move |stage: Stage| {
     stage.step(Step::Session("h1".into())).await;
-    let server = json!({"command": "Start-Sleep 600", "run_in_background": true});
+    let server = json!({"command": SLEEPS, "run_in_background": true});
     succeeds(stage.uses("run_command", server).await);
     pending::<()>().await;
   })
@@ -134,6 +141,7 @@ fn turns_of(cast: &Cast, account: &str) -> usize {
   cast.given().iter().filter(|given| given.account == account).count()
 }
 
+#[cfg(windows)]
 #[test]
 fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
   let (folder, cast) = (tempfile::tempdir().unwrap(), Cast::default());
@@ -165,6 +173,83 @@ fn runner_waits_for_the_hands_of_a_helper_with_a_worktree_of_its_own() {
     let calls = calls.lines().map(|line| serde_json::from_str::<Record>(line).unwrap());
     let is_over = |call: Record| call.tool == "computer" && call.actions == [did("press 2"), did("press 3")];
     assert_eq!(calls.map(is_over).filter(|is_over| *is_over).count(), 1);
+  });
+}
+
+async fn stopped_api_helper(set: &mut Set, cast: &Cast) -> (ChatId, String, Ask) {
+  let account = set.one.add_account("Local", "http://127.0.0.1/v1").await;
+  let chat = set.begin().await;
+  cast.plays(&account, scene(async |_: Stage| pending::<()>().await));
+  let order = json!({"agent":"Scripted", "task":"Review.", "background":true});
+  cast.plays(CLAUDE, hands_out(vec![order]));
+  set.says(chat, "Review.").await;
+  until(|| turns_of(cast, &account) == 1).await;
+  set.one.done(Ask::Stop(chat)).await;
+  set.one.until(|one| !ends_of_helpers(&one.open[&chat]).is_empty()).await;
+  assert_eq!(ends_of_helpers(&set.one.open[&chat]), [Ended::Stopped]);
+  (
+    chat,
+    account,
+    Ask::GoOnHelper {
+      chat,
+      helper: 1,
+      with: None,
+    },
+  )
+}
+
+async fn helper_beginnings(near: &Near, chat: ChatId) -> usize {
+  let screen = late(near, chat).await;
+  screen.open[&chat]
+    .entries
+    .iter()
+    .filter(|entry| {
+      matches!(
+        entry.what,
+        What::Helped(Helped {
+          what: HelperNews::Begun { .. },
+          ..
+        })
+      )
+    })
+    .count()
+}
+
+#[test]
+fn runner_stops_a_helper_resume_while_the_model_list_is_pending() {
+  with_cast(async |near, cast| {
+    let mut set = set(near).await;
+    let (chat, account, go_on) = stopped_api_helper(&mut set, cast).await;
+    for stop in [Ask::Stop(chat), Ask::StopAll] {
+      let (asked, release) = cast.hold_next_list(&account);
+      let resume = asks(&set.one, go_on.clone());
+      soon(asked).await.unwrap();
+      set.one.done(stop).await;
+      assert_eq!(resume.reply().await.unwrap_err().told.key, "helper.cancelled");
+      assert!(release.is_closed());
+      assert_eq!(turns_of(cast, &account), 1);
+      assert_eq!(helper_beginnings(near, chat).await, 1);
+    }
+  });
+}
+
+#[test]
+fn runner_refuses_a_delayed_helper_resume_after_another_finishes() {
+  with_cast(async |near, cast| {
+    let mut set = set(near).await;
+    let (chat, account, go_on) = stopped_api_helper(&mut set, cast).await;
+    let (asked, release) = cast.hold_next_list(&account);
+    let first = asks(&set.one, go_on.clone());
+    soon(asked).await.unwrap();
+    cast.plays(&account, says("h", "Done."));
+    cast.plays(CLAUDE, says("c", "Good."));
+    set.one.done(go_on).await;
+    set.one.until_ended(chat, 2).await;
+    assert_eq!(ends_of_helpers(&set.one.open[&chat]), [Ended::Stopped, Ended::Done]);
+    release.send(()).unwrap();
+    assert_eq!(first.reply().await.unwrap_err().told.key, "helper.already_resumed");
+    assert_eq!(turns_of(cast, &account), 2);
+    assert_eq!(helper_beginnings(near, chat).await, 2);
   });
 }
 
@@ -221,6 +306,10 @@ fn runner_tells_an_agent_of_its_helper_though_no_window_is_there() {
       .iter()
       .filter(|entry| matches!(entry.what, What::Woken(_)));
     assert_eq!(told.count(), 1);
+    // It comes behind all that was to be saved before it.
+    one.change(Change::Theme(Theme::Light)).await;
+    let fresh = Screen::following(near).await;
+    assert_eq!(fresh.settings.unwrap().general.last.unwrap().account, CLAUDE);
     let given = cast.last();
     assert!(
       given.prompt.contains("It is a list.") && given.account == CLAUDE,
@@ -562,11 +651,7 @@ fn runner_gives_git_a_moment_after_a_stop_to_say_what_a_cut_off_helper_has_left(
 
     let (reached, for_ever) = waits_for_ever(folder.path());
     let go = folder.path().join("go");
-    let until_go = format!(
-      "echo 1 > \"{}\"\r\n:wait\r\nif exist \"{}\" goto other\r\nping -n 1 127.0.0.1 >nul\r\ngoto wait",
-      reached.display(),
-      go.display()
-    );
+    let until_go = waits_for_go(&reached, &go);
     // It is the last thing that git is asked, so that nothing slow comes after the stop.
     let git = stand_in(folder.path(), "log", if answers { &until_go } else { &for_ever }, false);
     let means = Means {

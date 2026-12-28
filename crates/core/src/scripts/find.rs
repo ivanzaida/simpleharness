@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::sync::Arc;
 
 use simpleharness_link::commands::{Offered, Whose};
@@ -143,7 +143,7 @@ impl Folder {
   }
 
   pub fn path(above: &Path) -> PathBuf {
-    above.join(FOLDER.replace('/', "\\"))
+    above.join(FOLDER.replace('/', MAIN_SEPARATOR_STR))
   }
 
   /// Those that others in the folder import and that are no commands themselves are left out.
@@ -208,7 +208,7 @@ impl Folder {
   }
 
   pub fn shown(&self, file: &str) -> String {
-    format!("{}\\{file}", self.shown)
+    format!("{}{MAIN_SEPARATOR}{file}", self.shown)
   }
 
   fn load_file(&self, name: &str, file: &str) -> Result<Read, Unusable> {

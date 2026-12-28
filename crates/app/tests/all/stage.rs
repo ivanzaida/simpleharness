@@ -749,6 +749,7 @@ fn short(note: &Note) -> String {
     News::Usage(_) => "usage".to_owned(),
     News::Chats(_) => "chats".to_owned(),
     News::Chat(shown) => format!("chat {}", shown.chat.id),
+    News::Held(_) => "held".to_owned(),
     News::Gone(chat) => format!("chat {chat} is gone"),
     News::Next { look, next, .. } => match next {
       Next::Back(number) => format!("{look}: back to {number}"),
@@ -760,7 +761,7 @@ fn short(note: &Note) -> String {
         };
         let waiting = waiting.iter().map(|waiting| match &waiting.goes {
           Goes::Now => format!("{} goes now", waiting.number),
-          Goes::AfterStep => format!("{} waits", waiting.number),
+          Goes::Unread | Goes::AfterStep => format!("{} waits", waiting.number),
           Goes::AfterTurn(agent) => format!("{} waits for {agent}", waiting.number),
           Goes::NotSent(_) => format!("{} is not sent", waiting.number),
         });
@@ -800,6 +801,7 @@ fn with(account: &str) -> With {
 
 fn say(text: &str) -> Ask {
   Ask::Say {
+    thinking_since: None,
     chat: CHAT,
     message: Message {
       text: text.to_owned(),
@@ -882,7 +884,7 @@ fn stage_answers_before_it_tells() {
   let line = Line::to(&stage);
   assert_eq!(
     line.asks(Ask::Follow),
-    ["answer", "settings", "servers", "limits", "usage", "chats"]
+    ["answer", "settings", "servers", "held", "limits", "usage", "chats"]
   );
   assert_eq!(
     line.asks(Ask::Change(Change::Theme(Theme::Light))),
@@ -1224,6 +1226,7 @@ fn stage_refuses_what_is_no_picture() {
   };
   let says = |images: Vec<Image>| {
     let Ask::Say {
+      thinking_since,
       chat,
       mut message,
       with,
@@ -1234,6 +1237,7 @@ fn stage_refuses_what_is_no_picture() {
     };
     message.images = images;
     line.answer(Ask::Say {
+      thinking_since,
       chat,
       message,
       with,
@@ -1639,6 +1643,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     Ask::Say {
       chat, message, place, ..
     } => Ask::Say {
+      thinking_since: None,
       chat,
       message,
       with: with("claude-code"),
@@ -1646,7 +1651,26 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
     },
     other => other,
   };
-  assert_eq!(line.asks(say("One.")), ["1: 1 waits", "answer"]);
+  let Ask::Say {
+    chat,
+    message,
+    with: account,
+    place,
+    thinking_since,
+  } = say("One.")
+  else {
+    unreachable!()
+  };
+  assert_eq!(
+    line.asks(Ask::Steer {
+      chat,
+      message,
+      with: account,
+      place,
+      thinking_since
+    }),
+    ["1: 1 waits", "answer"]
+  );
   assert_eq!(line.asks(of_claude("Two.")), ["1: 1 waits 2 waits for Codex", "answer"]);
   assert_eq!(
     line.asks(say("Three.")),
@@ -1672,7 +1696,7 @@ fn stage_keeps_messages_that_wait_as_the_real_runner_does() {
   let send_now = |waiting| Ask::SendNow { chat: CHAT, waiting };
   assert_eq!(
     line.asks(send_now(3)),
-    ["answer", "1: 3 waits 1 waits 2 waits for Codex"]
+    ["answer", "1: 1 waits 3 waits 2 waits for Codex"]
   );
   stage.chat(CHAT, Conversation::takes_what_is_for_it);
   assert_eq!(line.heard(), ["1: 3 4 2 waits for Codex"]);

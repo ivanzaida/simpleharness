@@ -2,6 +2,11 @@
 
 Part of [the built-in tools](../tools.md).
 
+New chats start in Autopilot unless you set another mode in Settings under General or for the project.
+A whole drive or your user folder starts in Workspace read. Existing chats keep their mode. In Autopilot agents
+can read and change files and run commands without asking, even outside the project. The first run of
+[a command of your own](../scripts.md) still asks.
+
 ## When you are asked
 
 The mode of the chat decides, for every agent and for the helpers it starts.
@@ -21,6 +26,9 @@ The mode of the chat decides, for every agent and for the helpers it starts.
 | tools of your MCP servers, `list_mcp_resources`, `read_mcp_resource` | asks | asks | runs |
 | reading a file that is [likely to hold keys](#files-that-are-likely-to-hold-keys), such as `.env` or `id_ed25519` | asks | asks | runs |
 | any file outside the workspace | asks | asks | runs |
+| a command that names one of your [secrets](commands.md#secrets) | asks | asks | asks, until you allow that secret for the chat |
+| a [message to another chat](chats.md#what-asks-you) that may do no more than this one | asks | asks | runs |
+| one to a chat that may do more than this one | asks | asks | asks each time |
 
 The other everyday tools never ask: they change nothing by themselves, and what a helper does goes through the same check. The
 web asks because an address or a search can carry something out of your project. An address of this computer is mostly what the
@@ -123,8 +131,8 @@ Only the name of a file says that it holds keys. A copy or a hard link under ano
 
 ## What you can allow with it
 
-"Allow" is for this one call. The menu beside it has what else fits, for the rest of the chat and for helpers too. Once the runner
-has ended, which it does when no window is open and nothing works any more, the chat asks again for all but a folder that you trust:
+"Allow" is for this one call, and for a [message to another chat](chats.md#what-asks-you) also for its answer. The menu
+beside it has what else fits, for the rest of the chat and for helpers too. Once the runner has ended, which it does when no window is open and nothing works any more, the chat asks again for all but a folder that you trust:
 
 | Offer | Allows | Offered for |
 |---|---|---|
@@ -171,6 +179,9 @@ question, in every mode. What it names is then asked about like this:
 Programs run in "Workspace write", other than for an agent, because you have said yes to them by name. The last three rows ask in
 Autopilot too, for the question before the first run did not speak of them. There are no offers beside "Allow", and nothing that you have
 allowed an agent in the chat counts for a command.
+
+This holds as well if [an agent has called the command](../scripts.md#when-an-agent-calls-a-command), but for a secret: its first use in
+the chat asks, also in Autopilot, and there you can allow it for the chat.
 
 The last row is a folder that you trusted from a question of an agent and that is not in the project's settings, such as the project's
 own folder for a chat in a [worktree](../worktrees.md). For a command it is outside, and the question says so. Even an answer about a

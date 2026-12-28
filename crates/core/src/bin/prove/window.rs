@@ -198,6 +198,7 @@ impl Window {
 
   pub async fn say(&self, account: &str, text: &str) -> Result<(), Trouble> {
     let ask = Ask::Say {
+      thinking_since: None,
       chat: self.view.chat,
       message: Message {
         text: text.into(),
@@ -244,7 +245,7 @@ impl Window {
       News::Servers(servers) => self.servers = servers,
       // It comes behind the settings and the servers.
       News::Chats(_) => self.knows = true,
-      News::Chat(_) | News::Gone(_) | News::Limits(_) | News::Usage(_) | News::Changes { .. } => {}
+      News::Chat(_) | News::Gone(_) | News::Held(_) | News::Limits(_) | News::Usage(_) | News::Changes { .. } => {}
       News::InPage { call, .. } => {
         let answer = Err(WhyNot::NoPages);
         self.ask(Ask::PageSays { call, answer }).await?;

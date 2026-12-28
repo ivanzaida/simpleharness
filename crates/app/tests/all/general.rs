@@ -15,6 +15,7 @@ use simpleharness_link::project::{Folder, FolderKind};
 use simpleharness_link::settings::{Account, AgentKind, Change, Notify, Project, Theme};
 use simpleharness_link::told;
 use simpleharness_link::turn::FailureKind;
+use simpleharness_ui::keys::{BACK, FORWARD};
 use simpleharness_ui::presses::DOUBLE;
 
 use crate::agents::{fails, not_installed, signed_out, stands};
@@ -83,6 +84,116 @@ fn goes(stage: &Stage, screen: &mut Screen) {
   stage.crash();
   screen.until("the runner has gone", |screen| screen.desk.known.is_away());
   screen.settle();
+}
+
+#[test]
+fn general_and_project_offer_the_last_account_above_the_accounts() {
+  let stage = Stage::drawn();
+  let last = |id: &str| simpleharness_link::messages::With {
+    account: id.into(),
+    model: None,
+    effort: None,
+  };
+  stage.change(|world| {
+    world.settings.general.last = Some(last(CODEX));
+    world.settings.projects[0].last = Some(last(CLAUDE));
+  });
+  for (settings, who) in [(Page::General, "Codex, Work"), (of(FERRY_TIMES), "Claude Code, Work")] {
+    let general = settings == Page::General;
+    let mut screen = page(&stage, settings);
+    screen.click("start-with");
+    screen.settle();
+    let title = "The last one you worked with";
+    assert_eq!(says(&screen, "start-with-last"), format!("{title} {who}"));
+    if !general {
+      assert_eq!(says(&screen, "start-with-general"), "Same as General Codex, Work");
+    }
+    screen.key("Home");
+    if !general {
+      screen.key("Down");
+    }
+    screen.settle();
+    assert_eq!(screen.focus().as_deref(), Some("start-with-last"));
+    screen.key("Enter");
+    screen.until("last is saved", |_| {
+      stage.world(|world| {
+        if general {
+          world.settings.general.start_with_last
+        } else {
+          world.settings.projects[0].start_with_last
+        }
+      })
+    });
+    screen.settle();
+    assert_eq!(says(&screen, "start-with"), title);
+    assert!(screen.shows(&format!("Now {who}")));
+    screen.click("start-with");
+    screen.settle();
+    assert!(is_marked(&mut screen, "start-with-last"));
+  }
+}
+
+#[test]
+fn general_menu_shows_the_whole_account_of_the_last_one() {
+  const LONG: &str = "Northwind client of the harbour office in the old town";
+  let stage = Stage::drawn();
+  let sent_with = |id: &str| {
+    stage.change(|world| {
+      let last = Some(simpleharness_link::messages::With {
+        account: id.into(),
+        model: None,
+        effort: None,
+      });
+      world.settings.general.last = last.clone();
+      world.settings.general.start_with = Some(id.into());
+      world.settings.projects[0].last = last;
+      let mut accounts = world.settings.accounts.iter_mut();
+      accounts.find(|own| own.id == NORTHWIND).unwrap().name = LONG.into();
+    });
+  };
+  for (id, name) in [(PERSONAL, "Personal"), (CLAUDE, "Work"), (NORTHWIND, LONG)] {
+    for (settings, lines) in [
+      (Page::General, &["start-with-last"][..]),
+      (of(FERRY_TIMES), &["start-with-general", "start-with-last"]),
+    ] {
+      for size in [SIZE, (640, 800)] {
+        sent_with(id);
+        let mut screen = page(&stage, settings.clone());
+        screen.resize(size.0, size.1);
+        screen.settle();
+        let agent = stage.world(|world| world.settings.account(id).unwrap().agent.name().to_owned());
+        for line in lines {
+          screen.click("start-with");
+          screen.settle();
+          for is_chosen in [false, true] {
+            assert_eq!(screen.sticks_out_of("start-with-menu"), [""; 0], "{name} at {size:?}");
+            let heard = screen.said(line, "a11y_description");
+            assert_eq!(heard, Some(format!("{agent}, {name}")));
+            // Two lines and more: the name of the account stands below, where it wraps and is never cut.
+            assert!(screen.bounds(line).height > 40.0, "{line} for {name} at {size:?}");
+            if is_chosen {
+              assert!(is_marked(&mut screen, line));
+            }
+            let what = if is_chosen { "chosen" } else { "offered" };
+            if id == PERSONAL {
+              screen.picture(&format!("{line}-of-{}-{}-{what}", lines.len(), size.0));
+            }
+            if !is_chosen {
+              screen.wait(DOUBLE);
+              screen.click(line);
+              screen.settle();
+              screen.wait(DOUBLE);
+              screen.click("start-with");
+              screen.settle();
+            }
+          }
+          screen.key("Esc");
+          screen.settle();
+          screen.wait(DOUBLE);
+        }
+      }
+    }
+  }
 }
 
 #[test]
@@ -380,6 +491,7 @@ fn general_says_when_windows_tells_something() {
   }
 }
 
+#[cfg(windows)]
 #[test]
 fn general_lets_agents_use_programs_only_when_switched_on() {
   let stage = Stage::drawn();
@@ -875,6 +987,23 @@ fn general_page_of_a_project_says_that_its_folder_is_gone_until_it_is_back() {
 }
 
 #[test]
+fn general_page_of_a_project_says_that_its_folder_cannot_be_opened() {
+  for told in [
+    told!("project.not_opened", folder = FERRY_TIMES, why = "no access"),
+    told!("project.not_opened_on_a_mac", folder = FERRY_TIMES, why = "no access"),
+  ] {
+    let stage = Stage::drawn();
+    let says = told.to_string().replace('`', "");
+    let refusal = Refusal {
+      kind: FailureKind::Other,
+      told,
+    };
+    stage.answers(move |ask| matches!(ask, Ask::Surroundings(_)).then(|| Err(refusal.clone())));
+    page(&stage, of(FERRY_TIMES)).awaits(&says);
+  }
+}
+
+#[test]
 fn general_asks_before_a_project_goes() {
   let stage = Stage::drawn();
   let mut screen = page(&stage, of(FERRY_TIMES));
@@ -915,7 +1044,8 @@ fn general_pages_stand_in_the_middle_and_scroll() {
   let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
   assert_eq!(column.width, (panel.width - 48.0).min(800.0));
   assert!(!screen.in_view("remove-from-list"));
-  screen.scroll("settings-page", 1000.0);
+  // The middle of the page itself is below the window.
+  screen.scroll("add-folder", 1000.0);
   screen.settle();
   assert!(screen.in_view("remove-from-list"));
   let (panel, column) = (screen.bounds("page"), screen.bounds("settings-page"));
@@ -1033,9 +1163,9 @@ fn general_page_that_is_opened_has_the_focus_in_the_sidebar() {
   };
   screen.key("Ctrl+,");
   has_focus(&mut screen, "settings-general");
-  screen.key("Alt+Left");
+  screen.key(BACK);
   has_focus(&mut screen, "message-text");
-  screen.key("Alt+Right");
+  screen.key(FORWARD);
   has_focus(&mut screen, "settings-general");
   screen.key("Shift+Tab");
   screen.key("Enter");
@@ -1044,7 +1174,7 @@ fn general_page_that_is_opened_has_the_focus_in_the_sidebar() {
   tabs_to(&mut screen, "sidebar-settings");
   screen.key("Enter");
   has_focus(&mut screen, "settings-general");
-  screen.key("Alt+Left");
+  screen.key(BACK);
   has_focus(&mut screen, "message-text");
 
   tabs_to(&mut screen, &format!("project-{PHOTO_SORTER}-more"));
@@ -1069,11 +1199,11 @@ fn general_page_keeps_the_focus_where_no_step_is_taken() {
     assert_eq!(screen.focus().as_deref(), Some(id), "{key}");
   };
   tabs_to(&mut screen, "start-with");
-  stays(&mut screen, "Alt+Right", "start-with");
+  stays(&mut screen, FORWARD, "start-with");
 
   tabs_to(&mut screen, "settings-back");
   goes(&stage, &mut screen);
-  stays(&mut screen, "Alt+Left", "settings-back");
+  stays(&mut screen, BACK, "settings-back");
 }
 
 #[test]
@@ -1177,6 +1307,7 @@ fn general_works_by_the_keyboard_alone() {
     "add-folder",
     &folders[0],
     &folders[1],
+    "add-secret",
     "start-with",
     "mode",
     "commands-folder",

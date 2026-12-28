@@ -13,11 +13,7 @@ use simpleharness_core::hands::{App, Offer, Program, serve_with};
 use simpleharness_core::tools::Image;
 
 use super::made_up::{MadeUp, button, control, field};
-
-pub const PARCELS: &str = "Parcel List";
-pub const EXPLORER: &str = "Explorer";
-pub const LABELS: &str = "Parcel Label Printer";
-pub const COMMAND_PROMPT: &str = "Command Prompt";
+use super::words::programs::{COMMAND_PROMPT, EXPLORER, LABELS, PARCELS};
 
 /// Long enough to see in the window that it is at work, and to stop it.
 const TAKES: Duration = Duration::from_secs(3);

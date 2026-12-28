@@ -30,6 +30,16 @@ macro_rules! texts {
 }
 
 texts! {
+  ANSWER: "steps.answer.wants", "steps.answer.does", "steps.answer.did", "steps.answer.helper";
+  ASK_AGENT: "steps.ask_agent.wants", "steps.ask_agent.does", "steps.ask_agent.did", "steps.ask_agent.helper";
+  HOLD: "steps.hold.wants", "steps.hold.does", "steps.hold.did", "steps.hold.helper";
+  LIST_CHATS: "steps.list_chats.wants", "steps.list_chats.does", "steps.list_chats.did", "steps.list_chats.helper";
+  RELEASE: "steps.release.wants", "steps.release.does", "steps.release.did", "steps.release.helper";
+  START_CHAT: "steps.start_chat.wants", "steps.start_chat.does", "steps.start_chat.did", "steps.start_chat.helper";
+  SUGGEST_CHAT:
+    "steps.suggest_chat.wants", "steps.suggest_chat.does", "steps.suggest_chat.did", "steps.suggest_chat.helper";
+  WAIT: "steps.wait.wants", "steps.wait.does", "steps.wait.did", "steps.wait.helper";
+  WRITE_TO: "steps.write_to.wants", "steps.write_to.does", "steps.write_to.did", "steps.write_to.helper";
   ASK: "steps.ask.wants", "steps.ask.does", "steps.ask.did", "steps.ask.helper";
   ASK_SEVERAL: "steps.ask_several.wants", "steps.ask_several.does", "steps.ask_several.did", "steps.ask_several.helper";
   CLOSE_INPUT: "steps.close_input.wants", "steps.close_input.does", "steps.close_input.did", "steps.close_input.helper";
@@ -68,6 +78,7 @@ texts! {
     "steps.read_resource_from.did", "steps.read_resource_from.helper";
   READ_SKILL: "steps.read_skill.wants", "steps.read_skill.does", "steps.read_skill.did", "steps.read_skill.helper";
   RUN: "steps.run.wants", "steps.run.does", "steps.run.did", "steps.run.helper";
+  RUN_WITH: "steps.run_with.wants", "steps.run_with.does", "steps.run_with.did", "steps.run_with.helper";
   SEARCH: "steps.search.wants", "steps.search.does", "steps.search.did", "steps.search.helper";
   SEARCH_IN: "steps.search_in.wants", "steps.search_in.does", "steps.search_in.did", "steps.search_in.helper";
   SEARCH_TOOLS:
@@ -80,6 +91,7 @@ texts! {
   START_HELPER:
     "steps.start_helper.wants", "steps.start_helper.does", "steps.start_helper.did", "steps.start_helper.helper";
   START: "steps.start.wants", "steps.start.does", "steps.start.did", "steps.start.helper";
+  START_WITH: "steps.start_with.wants", "steps.start_with.does", "steps.start_with.did", "steps.start_with.helper";
   STOP: "steps.stop.wants", "steps.stop.does", "steps.stop.did", "steps.stop.helper";
   TAKE_PLANNED_OUT:
     "steps.take_planned_out.wants", "steps.take_planned_out.does",
@@ -119,11 +131,20 @@ impl Says {
       },
       key_of_helper: texts.helper,
       places,
+      has_chat: false,
     }
   }
 }
 
 impl Did {
+  pub(super) fn used(call: &Call) -> Self {
+    used(call).in_form(Form::Did)
+  }
+
+  pub(super) fn waits_for(who: Word) -> Self {
+    WAIT.with([("who", who)]).in_form(Form::Does)
+  }
+
   pub fn waits_for_page() -> Self {
     let page = Word::Text {
       key: "steps.what.the_page",
@@ -141,6 +162,7 @@ impl Did {
       // A helper shows no plan.
       key_of_helper: "transcript.planned",
       places: vec![("title", Word::Plain(one_line(title)))],
+      has_chat: false,
     }
   }
 }
@@ -207,8 +229,14 @@ fn says(call: &Call, is_done: bool) -> Says {
     "write_file" => WRITE_FILE.with([("file", changed(call).unwrap_or_else(|| file(given("path"), false)))]),
     "edit_file" | "apply_patch" => edited(call),
     "run_command" => {
-      let texts = if call.starts() { START } else { RUN };
-      texts.with([("command", command(call))])
+      let (texts, with_secrets) = match call.starts() {
+        true => (START, START_WITH),
+        false => (RUN, RUN_WITH),
+      };
+      match secrets(call) {
+        Some(secrets) => with_secrets.with([("command", command(call)), ("secrets", secrets)]),
+        None => texts.with([("command", command(call))]),
+      }
     }
     "task_output" => READ_OUTPUT.with([("task", task(call))]),
     "list_tasks" => LIST_TASKS.with([]),
@@ -226,8 +254,25 @@ fn says(call: &Call, is_done: bool) -> Says {
     }
     "present_plan" => PRESENT_PLAN.with([]),
     "update_plan" => UPDATE_PLAN.with([]),
+    "use_command" => USE.with([(
+      "tool",
+      code(&format!(
+        "/{}",
+        given("name").unwrap_or_default().trim_start_matches('/')
+      )),
+    )]),
     "skill" => READ_SKILL.with([("skill", code_or_nothing(given("skill")))]),
     "delegate" => handed(call),
+    "send_message" => writes(call),
+    "list_chats" => LIST_CHATS.with([]),
+    "start_chat" => match call.started() {
+      Some(chat) => START_CHAT.with([("chat", chat)]),
+      None => SUGGEST_CHAT.with([(
+        "chat",
+        given("name").map_or(Word::Text { key: "steps.what.chat" }, one_word),
+      )]),
+    },
+    "hold_file" => holds(call),
     "find_tools" => SEARCH_TOOLS.with([("query", code_or_nothing(given("query")))]),
     "web_search" => {
       let query = ("query", code_or_nothing(given("query")));
@@ -271,8 +316,7 @@ fn says(call: &Call, is_done: bool) -> Says {
       Some("take_back") => TAKE_PLANNED_OUT.with([]),
       _ => USE.with([("tool", code("schedule"))]),
     },
-    "call_tool" => USE.with([("tool", used(call, given("name").unwrap_or("call_tool")))]),
-    tool => USE.with([("tool", used(call, tool))]),
+    _ => used(call),
   }
 }
 
@@ -299,6 +343,12 @@ pub fn command(call: &Call) -> Word {
   }
 }
 
+fn secrets(call: &Call) -> Option<Word> {
+  let names = call.arguments.get("secrets")?.as_array()?;
+  let names: Vec<_> = names.iter().filter_map(Value::as_str).collect();
+  (!names.is_empty()).then(|| one_word(&names.join(", ")))
+}
+
 fn task(call: &Call) -> Word {
   match (&call.aims, call.arguments.get("task")) {
     (Some(command), _) => command.clone(),
@@ -309,14 +359,14 @@ fn task(call: &Call) -> Word {
   }
 }
 
-fn used(call: &Call, tool: &str) -> Word {
-  if let Some((server, tool)) = &call.permit.server_tool {
-    return code(&format!("{server} {tool}"));
-  }
-  match tool.split_once("__") {
-    Some((server, tool)) if !server.is_empty() && !tool.is_empty() => code(&format!("{server} {tool}")),
-    _ => code(tool),
-  }
+fn used(call: &Call) -> Says {
+  let name = call.tool_name();
+  let tool = match (&call.permit.server_tool, name.split_once("__")) {
+    (Some((server, tool)), _) => code(&format!("{server} {tool}")),
+    (_, Some((server, tool))) if !server.is_empty() && !tool.is_empty() => code(&format!("{server} {tool}")),
+    _ => code(name),
+  };
+  USE.with([("tool", tool)])
 }
 
 fn folder(call: &Call) -> Option<Word> {
@@ -353,6 +403,29 @@ fn handed(call: &Call) -> Says {
   ])
 }
 
+fn writes(call: &Call) -> Says {
+  if let Some(agent) = &call.mail.asks {
+    return ASK_AGENT.with([("who", one_word(agent))]);
+  }
+  let texts = if call.mail.answers() { ANSWER } else { WRITE_TO };
+  texts.with([("who", call.reader())])
+}
+
+fn holds(call: &Call) -> Says {
+  let files = call.arguments.get("files").and_then(Value::as_array);
+  let files: Vec<_> = files.into_iter().flatten().filter_map(Value::as_str).collect();
+  let files = match &*files {
+    [] => Word::Text { key: "steps.what.file" },
+    [file] => one_word(&name_read_back(file)),
+    many => Word::Counts(vec![("steps.counts.files", many.len())]),
+  };
+  if call.arguments.get("release") == Some(&Value::Bool(true)) {
+    return RELEASE.with([("files", files)]);
+  }
+  let why = text(&call.arguments, "reason").unwrap_or_default();
+  HOLD.with([("files", files), ("why", one_word(why))])
+}
+
 fn changed(call: &Call) -> Option<Word> {
   let file = call.changes.first()?;
   Some(Word::Link {
@@ -381,7 +454,7 @@ fn edited(call: &Call) -> Says {
   texts.with([("file", file)])
 }
 
-fn wanted(call: &Call) -> Vec<(&str, bool)> {
+pub(super) fn wanted(call: &Call) -> Vec<(&str, bool)> {
   let Some(patch) = text(&call.arguments, "patch") else {
     return text(&call.arguments, "path")
       .map(|path| (path, false))

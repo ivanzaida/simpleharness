@@ -1,3 +1,4 @@
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::presses::DOUBLE;
 use std::time::Duration;
 
@@ -214,7 +215,9 @@ fn agents_stand_with_their_accounts_and_what_the_runner_says_of_them() {
     assert!(top > last, "{id} is not in its place");
     last = top;
   }
-  assert!(screen.shows("The menu on the right is the model a chat with that account starts with."));
+  assert!(screen.shows(
+    "The menu on the right is the model a chat with that account starts with. A helper uses its agent’s first account unless the agent that asks for it chooses another."
+  ));
   assert!(under_the_pointer_at(&mut screen, PERSONAL).contains("personal@example.com"));
   assert!(under_the_pointer_at(&mut screen, CLAUDE).contains("work@example.com"));
   for (id, spoken) in [
@@ -338,6 +341,67 @@ fn agents_have_the_words_of_the_runner_for_what_no_button_mends() {
 }
 
 #[test]
+fn empty_pc_first_start_and_update_instructions() {
+  let stage = Stage::new();
+  stage.change(|world| {
+    stands(world, "claude-code", Err(not_installed()));
+    stands(world, "codex", Err(not_installed()));
+  });
+  let mut screen = first(&stage);
+  assert!(screen.shows("One is enough. With a key for DeepSeek or another API there is nothing to install."));
+  assert!(screen.is_there("add-key-agent-DeepSeek"));
+  screen.picture("empty-pc-first-start");
+  screen.click("how-to-install-agent-Claude Code");
+  screen.awaits("Install Claude Code");
+  let (command, place) = if IS_A_MAC {
+    (
+      "curl -fsSL https://claude.ai/install.sh | bash",
+      "Run this in Terminal.",
+    )
+  } else {
+    ("irm https://claude.ai/install.ps1 | iex", "Run this in PowerShell.")
+  };
+  assert!(
+    screen.shows(command) && screen.texts().contains(place),
+    "{}",
+    screen.texts()
+  );
+  assert!(screen.is_there("agent-copy-command"));
+  assert_eq!(screen.sticks_out_of("agent-install"), [""; 0]);
+  screen.picture("empty-pc-install");
+  assert!(stage.shown().is_empty());
+
+  let stage = Stage::new();
+  stage.change(|world| {
+    let told = simpleharness_link::told!(
+      "codex.too_old",
+      version = "0.137.0",
+      oldest = "0.164.0",
+      path = r"C:\tools\codex.exe"
+    );
+    stands(
+      world,
+      "codex",
+      Err(Refusal {
+        kind: FailureKind::Other,
+        told,
+      }),
+    );
+  });
+  let mut screen = on(&stage);
+  assert!(
+    screen.shows("version 0.137.0 is too old. It has to be 0.164.0 or newer."),
+    "{}",
+    screen.texts()
+  );
+  screen.picture("empty-pc-too-old");
+  screen.click("how-to-update-agent-Codex");
+  screen.awaits("Update Codex");
+  assert!(screen.shows("codex update"));
+  screen.picture("empty-pc-update");
+}
+
+#[test]
 fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
   let stage = Stage::new();
   stage.change(|world| {
@@ -355,11 +419,16 @@ fn agents_that_are_not_installed_have_no_accounts_but_a_way_to_get_them() {
   assert!(codex.contains("Not installed") && !screen.is_there("codex"), "{codex}");
   let deepseek = says(&mut screen, "agent-DeepSeek");
   assert!(deepseek.contains("No key yet"), "{deepseek}");
-  assert!(screen.shows("A helper uses its agent’s first account."));
+  assert!(screen.shows("A helper uses its agent’s first account unless the agent that asks for it chooses another."));
   assert!(!screen.shows("The menu on the right"));
 
   screen.click("how-to-install-agent-Codex");
+  screen.awaits_id("agent-instructions");
+  assert!(stage.shown().is_empty());
+  screen.click("agent-instructions");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+  screen.key("Esc");
+  screen.settle();
   stage.change(|world| stands(world, "codex", Ok(works(None, Some("Plus")))));
   screen.desk.places.in_front().set(false);
   let held = stage.holds(|ask| matches!(ask, Ask::Standing(_)));
@@ -1265,6 +1334,19 @@ fn agents_keep_their_accounts_without_a_runner() {
 }
 
 #[test]
+fn first_start_describes_the_mode_for_new_chats() {
+  use simpleharness_link::approval::Mode;
+  let stage = Stage::new();
+  let mut screen = first(&stage);
+  assert!(screen.shows("without asking, even outside the folder"));
+  assert!(screen.shows("Settings under General"));
+  stage.change(|world| world.settings.general.mode = Mode::Write);
+  screen.awaits("ask you before they run a command");
+  stage.change(|world| world.settings.general.mode = Mode::Read);
+  screen.awaits("ask before they change files or run commands");
+}
+
+#[test]
 fn agents_stand_on_the_page_of_the_first_start() {
   let stage = Stage::new();
   stage.change(only_claude_is_signed_in);
@@ -1369,7 +1451,12 @@ fn agents_on_the_first_page_are_asked_again_as_well() {
   screen.settle();
   assert!(says(&mut screen, "agent-Codex").contains("Not installed"));
   screen.click("how-to-install-agent-Codex");
+  screen.awaits_id("agent-instructions");
+  assert!(stage.shown().is_empty());
+  screen.click("agent-instructions");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+  screen.key("Esc");
+  screen.settle();
 
   stage.forget_asked();
   stage.change(|world| stands(world, "codex", Ok(works(None, Some("Plus")))));
@@ -1390,8 +1477,9 @@ fn agents_of_the_first_page_are_in_the_middle_and_scroll_in_a_low_window() {
   let (button, card) = (screen.bounds("first-project"), screen.bounds("agent-Claude Code"));
   assert_eq!(button.x + button.width / 2.0, 500.0);
   assert_eq!((card.x, card.width), (220.0, 560.0));
-  let (above, last) = (button.y - 102.0, screen.bounds("agent-DeepSeek"));
-  let below = 800.0 - 40.0 - (last.y + last.height + 4.0);
+  // The title and the three lines of the note stand above the button.
+  let (above, last) = (button.y - 122.0, screen.bounds("first-agent-note"));
+  let below = 800.0 - 40.0 - (last.y + last.height);
   assert!((above - below).abs() <= 1.0, "{above} above and {below} below");
 
   screen.resize(360, 260);
@@ -1403,6 +1491,14 @@ fn agents_of_the_first_page_are_in_the_middle_and_scroll_in_a_low_window() {
   }
   assert_eq!(screen.focus().as_deref(), Some("add-key-agent-DeepSeek"));
   assert!(screen.in_view("add-key-agent-DeepSeek"));
+  for (down, end, other) in [
+    (2000.0, "first-agent-note", "first-project"),
+    (-2000.0, "first-project", "first-agent-note"),
+  ] {
+    screen.scroll("agent-DeepSeek", down);
+    screen.settle();
+    assert!(screen.in_view(end) && !screen.in_view(other), "{end}");
+  }
 }
 
 #[test]

@@ -1,21 +1,70 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
-use rusqlite::Transaction;
+use rusqlite::{Transaction, params};
 use simpleharness_link::chat::{Begun, ChatId, Entry, Outcome, What};
-use simpleharness_link::helper::OfHelper;
+use simpleharness_link::helper::{OfHelper, Terms};
 use simpleharness_link::turn::{Ended, Helped, HelperNews};
 use simpleharness_link::woken::Became;
 use simpleharness_link::worktree::Names;
 
-use super::database::{json, raw};
+use super::database::{json, raw, sql};
 use super::history::History;
 use super::kind::{self, Kind};
 use super::shared::{Shared, State};
 use super::woken::{self, MailOfHelper};
-use super::{Chat, ChatError};
+use super::{Chat, ChatError, Chats};
 use crate::agent::{Mail, Part};
+use crate::helpers::models::{Binding, Labels};
+use crate::settings::Settings;
 use crate::worktrees::of_helpers;
+
+pub(crate) const LABELS: &str = "
+  CREATE TABLE helper_labels (
+    chat INTEGER NOT NULL REFERENCES chats ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    name TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    PRIMARY KEY (chat, scope, name)
+  ) STRICT;
+";
+
+impl Chats {
+  pub(crate) async fn helper_labels(
+    &self,
+    chat: ChatId,
+    past: Labels,
+    settings: Arc<Settings>,
+  ) -> Result<Labels, ChatError> {
+    let update = move |change: &Transaction| {
+      let mut read = change.prepare("SELECT scope, name, owner FROM helper_labels WHERE chat = ? ORDER BY rowid")?;
+      let rows = read.query_map([sql(chat)], |row| {
+        Ok(Binding {
+          scope: row.get(0)?,
+          name: row.get(1)?,
+          owner: row.get(2)?,
+        })
+      })?;
+      let mut labels = Labels {
+        bindings: rows.collect::<rusqlite::Result<_>>()?,
+      };
+      let saved = labels.bindings.len();
+      // Older chats only kept the names on the turns of their helpers.
+      if saved == 0 {
+        labels = past;
+      }
+      labels.include(&settings.accounts);
+      for row in &labels.bindings[saved..] {
+        change.execute(
+          "INSERT INTO helper_labels VALUES (?, ?, ?, ?)",
+          params![sql(chat), row.scope, row.name, row.owner],
+        )?;
+      }
+      Ok(labels)
+    };
+    Ok(self.store.write(update).await?)
+  }
+}
 
 pub(crate) struct Retold {
   pub task: String,
@@ -65,6 +114,30 @@ impl MailOfHelpers {
   /// Also if the turn is over by now.
   pub fn is_stopped(&self) -> bool {
     self.0.upgrade().is_some_and(|chat| chat.state().was_stopped())
+  }
+
+  pub fn is_quiet(&self) -> bool {
+    self.0.upgrade().is_some_and(|chat| {
+      let state = chat.state();
+      state.was_stopped() || state.news.is_quiet
+    })
+  }
+
+  pub fn is_about_to_end(&self, helper: u32) {
+    if let Some(chat) = self.0.upgrade() {
+      let mut state = chat.state();
+      if !state.gone {
+        state.ends_on_their_way.insert(helper);
+      }
+    }
+  }
+
+  pub async fn has_heard_the_end(&self, helper: u32) {
+    if let Some(chat) = self.0.upgrade() {
+      chat
+        .until(|state| (!state.ends_on_their_way.contains(&helper)).then_some(()))
+        .await;
+    }
   }
 
   pub fn is_asking(&self, helper: u32) -> bool {
@@ -120,6 +193,7 @@ impl Again {
     let mut history = History::of(&self.agent, &self.account, known, 0, self.keeps_what_was_cut_off);
     let mut add = |number, at, what| {
       history.add(Entry {
+        thinking_since: None,
         number,
         at,
         what,
@@ -139,6 +213,11 @@ impl Again {
         }
         HelperNews::Step(step) => add(number, at, What::Step(step)),
         HelperNews::Woken(all) => add(
+          number,
+          at,
+          What::WokenMeanwhile(all.into_iter().map(Into::into).collect()),
+        ),
+        HelperNews::Read(all) => add(
           number,
           at,
           What::WokenMeanwhile(all.into_iter().map(Into::into).collect()),
@@ -185,6 +264,41 @@ impl State {
 }
 
 impl Chat {
+  pub(crate) async fn who_wrote(
+    &self,
+    entry: u64,
+    helper: Option<u32>,
+  ) -> Result<Option<(Begun, Option<Terms>)>, ChatError> {
+    self.shared.all_saved().await;
+    let (chat, entry) = (self.shared.chat as i64, entry as i64);
+    let wanted = match helper {
+      Some(helper) => Kind::Helped(helper, kind::Helped::Begun),
+      None => Kind::Begun,
+    };
+    let read = self.shared.store.read(move |look| {
+      let mut begun = look.prepare(
+        r#"SELECT entry FROM chat_entries WHERE chat = ? AND number <= ? AND entry LIKE '%"what":{"begun":%'
+           ORDER BY number DESC"#,
+      )?;
+      let mut rows = begun.query([chat, entry])?;
+      while let Some(row) = rows.next()? {
+        let entry = row.get_ref(0)?.as_str()?;
+        if Kind::of(entry) == wanted {
+          return Ok(serde_json::from_str::<Entry>(entry).ok());
+        }
+      }
+      Ok(None)
+    });
+    Ok(match read.await?.map(|entry| entry.what) {
+      Some(What::Begun(by)) => Some((by, None)),
+      Some(What::Helped(Helped {
+        what: HelperNews::Begun { by, terms, .. },
+        ..
+      })) => Some((by, Some(*terms))),
+      _ => None,
+    })
+  }
+
   pub(crate) fn mail_of_helpers(&self) -> MailOfHelpers {
     MailOfHelpers(Arc::downgrade(&self.shared))
   }
@@ -220,8 +334,12 @@ impl Open {
         told: None,
       };
     };
+    let terms = *terms;
     let told = terms.works_for.map(|to| {
       let of = OfHelper {
+        account_name: terms.account_name,
+        agent_alias: terms.agent_alias,
+        accounts: Vec::new(),
         helper,
         name,
         by,
@@ -252,6 +370,10 @@ impl Open {
 
 /// Those that a copy of the chat has got share theirs with the ones that they come from.
 pub(super) fn copy_worktrees(change: &Transaction, old: ChatId, new: ChatId) -> rusqlite::Result<()> {
+  change.execute(
+    "INSERT INTO helper_labels SELECT ?, scope, name, owner FROM helper_labels WHERE chat = ? ORDER BY rowid",
+    params![sql(new), sql(old)],
+  )?;
   let mut helpers = BTreeSet::new();
   raw(change, new, 0, |_, entry| {
     if let Kind::Helped(helper, kind::Helped::Begun) = Kind::of(entry) {

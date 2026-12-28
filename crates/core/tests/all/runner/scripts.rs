@@ -2,6 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use serde_json::json;
 use simpleharness_core::work::Means;
 use simpleharness_link::chat::{ChatId, Message, Now, Question, Reply as Answer, What};
 use simpleharness_link::commands::{Command, Whose};
@@ -12,14 +13,17 @@ use simpleharness_link::scripts::{
   Allows, FaultKind, ForWindow, InFolder, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptFolder, ScriptNews, Want,
 };
 use simpleharness_link::serve::Service;
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, NewSecret, Typed};
 use simpleharness_link::turn::Image;
+use tokio::sync::mpsc;
 
 use super::near::{Near, near, near_in, until};
 use super::screen::{Screen, is_a_sentence, with};
 use super::waiting::{Desk, Seats, Set, set};
 use super::{means, project};
-use crate::support::project::junction;
+use crate::room::office::{CODEX, Cast, Stage, in_time, scene};
+use crate::support::files::{junction, native};
+use crate::support::project::succeeds;
 
 const COMMANDS: &str = ".simpleharness/commands";
 
@@ -51,6 +55,7 @@ pub async fn starts(screen: &Screen, set: &(ChatId, String, String), text: &str)
   };
   screen
     .done(Ask::Say {
+      thinking_since: None,
       chat: *chat,
       message,
       with: with(account),
@@ -161,7 +166,7 @@ fn runner_asks_every_window_before_a_command_runs_and_hears_the_first() {
       until_ended(screen, chat, 1).await;
       assert_eq!(
         (ends(screen, chat), shown(screen, chat)),
-        (vec![ScriptEnded::Done], vec!["write".into()])
+        (vec![ScriptEnded::Done], vec!["autopilot".into()])
       );
       screen.until(|screen| screen.now(chat) == Some(Now::Idle)).await;
     }
@@ -256,6 +261,49 @@ fn runner_brings_a_command_and_the_person_together_in_a_window() {
     assert!(elsewhere.from_scripts.is_empty());
   });
   assert!(desk.prompts().is_empty(), "nothing of it goes to an agent");
+}
+
+#[test]
+fn runner_brings_what_a_command_asks_and_tells_to_the_person_also_if_an_agent_has_called_it() {
+  let cast = Cast::default();
+  near(Arc::new(cast.clone()), async |near| {
+    let mut one = Screen::following(near).await;
+    let folder = super::project(&near.folder);
+    let project = one.add_project(&folder).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    let text = "import { show, you } from 'app';
+      export const manifest = { api: 1, when: { agents: true }, uses: {} };
+      export default async () => {
+        show('first');
+        you.tell('Only for you');
+        show(await you.ask('Name?'));
+        show(await you.choose('Which one?', ['a', 'b']));
+        return await you.confirm('Sure?');
+      };";
+    write(&folder, "ask", text);
+    let (tell, mut heard) = mpsc::unbounded_channel();
+    cast.plays(
+      CODEX,
+      scene(async move |stage: Stage| {
+        let call = json!({"name": "use_command", "arguments": {"name": "ask"}});
+        tell.send(succeeds(stage.uses("call_tool", call).await)).unwrap();
+      }),
+    );
+    one.say(chat, CODEX, "Go.").await;
+    for reply in [
+      Answer::ToRun(Allows::Once),
+      Answer::OfScript(ScriptAnswer::Words("Grace".into())),
+      Answer::OfScript(ScriptAnswer::Chosen(1)),
+      Answer::OfScript(ScriptAnswer::Confirmed(true)),
+    ] {
+      let (who, _) = answers(&mut one, chat, reply).await;
+      assert_eq!((&*who.agent, &*who.script.unwrap().name), ("Codex", "ask"));
+    }
+    until_ended(&mut one, chat, 1).await;
+    assert_eq!(in_time(heard.recv()).await.unwrap(), "first\nGrace\nb\ntrue");
+    assert_eq!(shown(&one, chat), ["Only for you"]);
+  });
 }
 
 #[test]
@@ -388,6 +436,7 @@ fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
       ),
       (
         Ask::SayInstead {
+          thinking_since: None,
           chat,
           of: 1,
           message: message.clone(),
@@ -397,6 +446,7 @@ fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
       ),
       (
         Ask::Say {
+          thinking_since: None,
           chat,
           message: Message {
             images: vec![picture],
@@ -409,6 +459,7 @@ fn runner_sends_no_command_later_nor_instead_nor_with_a_picture() {
       ),
       (
         Ask::Say {
+          thinking_since: None,
           chat,
           message: Message {
             text: "tidy".into(),
@@ -467,7 +518,7 @@ fn runner_makes_a_first_command_shows_what_is_allowed_and_takes_it_back() {
         panic!("it was not made")
       };
       assert!(
-        Path::new(&file).is_file() && file.ends_with(r"\.simpleharness\commands\hello.js"),
+        Path::new(&file).is_file() && file.ends_with(&native("/.simpleharness/commands/hello.js")),
         "{file}"
       );
       let types = above.join(COMMANDS).join("app.d.ts");
@@ -572,4 +623,71 @@ fn runner_writes_no_command_through_a_link() {
     );
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
   });
+}
+
+#[test]
+fn runner_waits_with_a_command_for_a_secret_that_is_not_there() {
+  let desk = Desk::new();
+  near(Arc::new(Seats(desk.clone())), async |near| {
+    let Set {
+      mut one,
+      chat,
+      account,
+      project,
+      ..
+    } = set(near).await;
+    let runs = match cfg!(windows) {
+      true => "project.run('cmd', ['/c', 'echo %GITHUB_TOKEN%'], { secrets: ['GITHUB_TOKEN'] })",
+      false => "project.run('sh', ['-c', 'echo $GITHUB_TOKEN'], { secrets: ['GITHUB_TOKEN'] })",
+    };
+    let text = format!(
+      "import {{ project, show }} from 'app';
+      export const manifest = {{ api: 1, uses: {{
+        secrets: {{ GITHUB_TOKEN: 'publishes releases' }}, project: {{ run: ['cmd', 'sh'] }} }} }};
+      export default async () => show((await {runs}).output.trim());"
+    );
+    write(&super::project(&near.folder), "release", &text);
+    let set = (chat, account, project.clone());
+    starts(&one, &set, "/release").await;
+    answers(&mut one, chat, Answer::ToRun(Allows::UntilItChanges)).await;
+    let (_, wants) = answers(&mut one, chat, Answer::Dropped).await;
+    let Question::OfScript(ScriptAsks::Secret(secret)) = wants else {
+      panic!("{wants:?}")
+    };
+    assert_eq!(
+      (&*secret.name, &*secret.purpose),
+      ("GITHUB_TOKEN", "publishes releases")
+    );
+    until_ended(&mut one, chat, 1).await;
+    let [ScriptEnded::Failed(fault)] = &ends(&one, chat)[..] else {
+      panic!("{:?}", ends(&one, chat))
+    };
+    assert_eq!(fault.kind, FaultKind::Denied);
+
+    starts(&one, &set, "/release").await;
+    let (question, ..) = asked(&mut one, chat).await;
+    let reply = Answer::OfScript(ScriptAnswer::Confirmed(true));
+    is_a_sentence(&one.refused(Ask::Answer { chat, question, reply }).await);
+    let mut other = Screen::following(near).await;
+    other.open(chat).await;
+    let add = |name: &str| {
+      Ask::Change(Change::AddSecret(NewSecret {
+        name: name.into(),
+        value: Typed::new("made-up/Value.4711"),
+        purpose: String::new(),
+        project: Some(project.clone()),
+      }))
+    };
+    other.ask(add("OTHER")).await.unwrap();
+    assert!(open_question(&one, chat).is_some());
+    other.ask(add("GITHUB_TOKEN")).await.unwrap();
+    for screen in [&mut one, &mut other] {
+      until_ended(screen, chat, 2).await;
+      assert_eq!(ends(screen, chat).last(), Some(&ScriptEnded::Done));
+      assert_eq!(shown(screen, chat), ["[hidden]"]);
+      let told = format!("{:?}", screen.open[&chat].entries);
+      assert!(!told.contains("made-up"), "{told}");
+    }
+  });
+  assert!(desk.prompts().is_empty());
 }

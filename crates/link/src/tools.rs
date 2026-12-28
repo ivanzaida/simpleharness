@@ -13,7 +13,7 @@ pub struct BuiltIn {
 }
 
 /// The settings show them in this order. Not all of them are [on](on).
-pub const BUILT_IN: [BuiltIn; 26] = [
+pub const BUILT_IN: [BuiltIn; 30] = [
   tool("read_file", None),
   tool("list_files", None),
   tool("search", None),
@@ -26,6 +26,9 @@ pub const BUILT_IN: [BuiltIn; 26] = [
   tool("skill", None),
   tool("delegate", None),
   tool("helpers", None),
+  tool("list_chats", None),
+  tool("start_chat", None),
+  tool("hold_file", None),
   tool("find_tools", None),
   tool("write_file", Some(Mode::Read)),
   tool("edit_file", Some(Mode::Read)),
@@ -35,6 +38,7 @@ pub const BUILT_IN: [BuiltIn; 26] = [
   tool("web_search", Some(Mode::Write)),
   tool("web_fetch", Some(Mode::Write)),
   tool("browser", Some(Mode::Write)),
+  tool("send_message", Some(Mode::Write)),
   BuiltIn {
     uses_programs: true,
     ..tool("computer", Some(Mode::Write))

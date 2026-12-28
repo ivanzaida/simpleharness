@@ -14,6 +14,7 @@ use simpleharness_link::worktree::WorktreeId;
 use super::back::forget;
 use super::changes::notes::{Left, Note, Settled};
 use super::changes::{Files, Texts};
+use super::goal::{self, Kept};
 use super::helpers::Open;
 use super::later::{self, Plan};
 use super::pieces;
@@ -139,6 +140,7 @@ pub(super) struct Batch {
   pub waiting: Option<ToSave>,
   pub untold: Option<woken::ToSave>,
   pub later: Option<later::ToSave>,
+  pub goal: Option<goal::ToSave>,
 }
 
 pub(super) fn begin(
@@ -270,7 +272,7 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   for entry in &batch.entries {
     insert(change, batch.chat, entry)?;
     // The person finds a chat by their own words.
-    if let What::Said(text) | What::Runs { text, .. } = &entry.what
+    if let What::Said(text) | What::Runs { text, called: None, .. } = &entry.what
       && entry.planned_by.is_none()
     {
       let name = "UPDATE chats SET title = ? WHERE id = ? AND title = ''";
@@ -299,6 +301,9 @@ pub(super) fn save(change: &Transaction, batch: &Batch) -> rusqlite::Result<()> 
   if let Some(later) = &batch.later {
     later::save(change, batch.chat, later)?;
     pictures.extend(later.pictures_let_go());
+  }
+  if let Some(goal) = &batch.goal {
+    goal::save(change, batch.chat, goal)?;
   }
   // Each of the two tables can still name what the other one has let go.
   waiting::remove_pictures_without_a_name(change, batch.chat, pictures)?;
@@ -425,8 +430,8 @@ fn one_line(text: &str) -> String {
 
 pub(super) fn title(message: &str, command: Option<&Command>) -> String {
   let words = command
-    .filter(|command| **command == Command::Plan)
-    .and_then(|plan| plan.words(message));
+    .filter(|command| matches!(command, Command::Plan | Command::Goal))
+    .and_then(|command| command.words(message));
   beginning(words.unwrap_or(message), LONGEST_OF_A_MESSAGE).unwrap_or_default()
 }
 
@@ -579,6 +584,7 @@ pub(super) struct Found {
   pub waiting: Vec<Slot>,
   pub untold: Vec<woken::Slot>,
   pub later: Vec<Plan>,
+  pub goal: Option<Kept>,
 }
 
 pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<Found>> {
@@ -595,6 +601,7 @@ pub(super) fn find(look: &Connection, chat: ChatId) -> rusqlite::Result<Option<F
     waiting: waiting::find(look, chat)?,
     untold: woken::find(look, chat)?,
     later: later::find(look, chat)?,
+    goal: goal::find(look, chat)?,
   }))
 }
 
@@ -656,7 +663,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
           HelperNews::Ended(_) => {
             helpers.remove(&helper);
           }
-          HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {
+          _ => {
             helpers
               .entry(helper)
               .and_modify(|open: &mut Open| open.last_heard = entry.at);
@@ -708,6 +715,7 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
       .chain(runs.map(with_time));
     for ((at, what, pictures, planned_by), number) in ends.zip(first..) {
       let entry = Entry {
+        thinking_since: None,
         number,
         at,
         what,
@@ -721,6 +729,8 @@ pub(super) fn start(change: &Transaction, now: u64, mut settled: HashMap<ChatId,
   change.execute("UPDATE chats SET open = NULL", [])?;
   change.execute("DELETE FROM chat_notes", [])?;
   scripts::forget_what_waits(change)?;
+  woken::no_helper_reads(change)?;
+  woken::chats::nothing_is_in_two_chats(change)?;
   Ok(base)
 }
 
@@ -752,6 +762,7 @@ mod tests {
     };
     for (command, message, title) in [
       (Command::Plan, "/plan Skip blank lines", "Skip blank lines"),
+      (Command::Goal, "/goal All tests pass", "All tests pass"),
       (release, "/release only a patch", "/release only a patch"),
       (Command::Review, "/review", "/review"),
     ] {

@@ -2,13 +2,14 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Write};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use simpleharness_link::changes::Returning;
 use simpleharness_link::chat::{Begun, ChatId, Message, Outcome};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{self, Check, OfGoal, Run};
 use simpleharness_link::later::Times;
 use simpleharness_link::messages::{Ask, Messages, Refusal, Reply, TakenOut, With};
 use simpleharness_link::serve::{Service, Window};
@@ -27,11 +28,9 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::agent::search::Searchers;
 use crate::agent::{self, Agent, AgentError, Turns};
 use crate::browser::{self, Browser};
-use crate::clock::Clock;
-use crate::clock::windows::WindowsClock;
+use crate::clock::{Clock, SystemClock};
 use crate::conversation::{BegunFrom, ChatError, Chats, Reach, ToPlan, title};
-use crate::keys::Keys;
-use crate::keys::windows::WindowsKeys;
+use crate::keys::{Keys, SystemKeys};
 use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{SettingsStore, folder};
@@ -42,14 +41,13 @@ use crate::tools::computer::{self, Computer};
 use crate::tools::web_search::WebSearch;
 use crate::worktrees::Worktrees;
 use limits::Limits;
-use notices::windows::WindowsNotices;
 use notices::{Notices, Notifier};
 use on_screen::Stopped;
 use pages::Pages;
 use project::Lists;
 use refusal::refused;
 use room::kit;
-use room::{Agents, OfSettings, Parts, Room, begun, can_be_used, pictures};
+use room::{Agents, OfSettings, Parts, Room, begun, can_be_used, prepare_message};
 use rooms::Rooms;
 use searching::Searching;
 use sign_ins::{SignIns, To, Way};
@@ -66,6 +64,8 @@ pub mod on_screen;
 pub mod pages;
 pub mod program;
 mod project;
+mod reply_picture;
+pub use reply_picture::decode_picture;
 mod refusal;
 pub(crate) mod remembered;
 mod removal;
@@ -101,14 +101,14 @@ pub struct Means {
 impl Means {
   pub fn of_this_computer() -> Self {
     Self {
-      keys: Arc::new(WindowsKeys::default()),
+      keys: Arc::new(SystemKeys::default()),
       home: std::env::home_dir(),
       agents: Arc::new(OfSettings),
       browser: browser::Options::default(),
       searchers: None,
       usage_not_twice_within: usage::NOT_TWICE_WITHIN,
-      notifier: Arc::new(WindowsNotices),
-      clock: Arc::new(WindowsClock::default()),
+      notifier: notices::of_this_computer(),
+      clock: Arc::new(SystemClock::default()),
       git: None,
       computer: computer::Means::default(),
     }
@@ -125,6 +125,7 @@ pub struct Work {
   windows: Arc<Windows>,
   notices: Arc<Notices>,
   sign_ins: SignIns,
+  pictures: reply_picture::Pictures,
   telling: Mutex<()>,
   _finishes: AbortOnDropHandle<()>,
   _stops: AbortOnDropHandle<()>,
@@ -174,7 +175,7 @@ impl Work {
     let search = WebSearch::new(searchers.unwrap_or_else(|| Arc::new(accounts())));
     let still = Standstill::open(store.clone(), clock.now().timestamp()).await;
     let still = Arc::new(still.map_err(|error| error.told().whole())?);
-    let chats = Chats::open(store.clone()).await;
+    let chats = Chats::open_with(store.clone(), clock.clone()).await;
     let chats = chats.map_err(|error| error.told().whole())?;
     let all = chats.all().await.map_err(|error| error.told().whole())?;
     removal::sweep(logs.clone(), all.iter().map(|chat| chat.id).collect()).await;
@@ -204,13 +205,16 @@ impl Work {
       home,
       outputs: Outputs::default(),
       lists: Lists::default(),
+      models: Default::default(),
       trust: Arc::new(Trust::new(store.clone())),
       clock,
+      rooms: OnceLock::new(),
     });
     let broken_off = all.iter().filter(|chat| chat.ended == Some(Outcome::Interrupted));
     let broken_off = broken_off.map(|chat| chat.id).collect();
     let notices = Notices::begin(parts.clone(), notifier, broken_off);
     let rooms = Arc::new(Rooms::new(parts.clone(), still.clone()));
+    let _ = parts.rooms.set(Arc::downgrade(&rooms));
     let stops = tokio::spawn(stop_all_who_are_stopped_on_the_screen(stopped, Arc::downgrade(&rooms)));
     let work = Self {
       windows: Windows::new(parts.clone(), rooms.commands(), notices.clone()),
@@ -221,6 +225,7 @@ impl Work {
       parts,
       store,
       sign_ins: SignIns::default(),
+      pictures: Default::default(),
       telling: Mutex::default(),
       _finishes: AbortOnDropHandle::new(finishes),
       _stops: AbortOnDropHandle::new(stops),
@@ -238,6 +243,7 @@ impl Work {
     self.parts.servers.set(Vec::new());
     // First, so that none of the turns that end now is followed by an ask.
     self.parts.usage.close().await;
+    self.parts.chats.break_off_goals();
     self.rooms.stop_all().await;
     self.notices.close_once_all_is_told().await;
     self.parts.browser.close().await;
@@ -245,6 +251,7 @@ impl Work {
     self.parts.limits.save().await;
     self.parts.usage.save().await;
     self.still.save().await;
+    self.parts.settings.settle().await;
   }
 
   async fn stop_everything(&self, window: &Window<Messages>) {
@@ -272,6 +279,7 @@ impl Work {
       servers,
       ..
     } = &*self.parts;
+    let steer = matches!(ask, Ask::Steer { .. });
     match ask {
       Ask::Follow => self.windows.follow(window).await?,
 
@@ -282,9 +290,19 @@ impl Work {
         return standing.await.map(Reply::Standing);
       }
       Ask::Models(account) => {
+        let listing = self
+          .parts
+          .settings
+          .now()
+          .account(&account)
+          .map(|own| self.parts.models.for_account(own));
         let agent = self.agent(&account, no_browser()).await?;
         let models = while_there(window, async {
-          match agent.models().await {
+          let result = agent.models().await;
+          if let Some(listing) = listing {
+            listing.update(result.as_ref().ok().cloned());
+          }
+          match result {
             Err(AgentError::ModelsUnsaid { documented, .. }) => Ok(Reply::DocumentedModels(documented)),
             models => Ok(Reply::Models(models?)),
           }
@@ -297,9 +315,18 @@ impl Work {
         }
         self.parts.usage.ask(&account, again);
       }
-      Ask::SignIn(account) => {
-        let sign_in = async |way: Way| Ok(self.agent(&account, way.browser()).await?.sign_in().await?);
+      Ask::ClaudeLogins => {
+        let methods = self.parts.agents.claude_logins(&self.parts.data);
+        return while_there(window, async { Ok(Reply::LoginMethods(methods.await)) }).await;
+      }
+      ref request @ (Ask::SignIn(ref account) | Ask::SignInWith(ref account, _)) => {
+        let method = match request {
+          Ask::SignInWith(_, method) => Some(*method),
+          _ => None,
+        };
+        let sign_in = async |way: Way| Ok(self.agent(account, way.browser()).await?.sign_in_with(method).await?);
         self.sign_ins.run(To::Account(account.clone()), window, sign_in).await?;
+        self.parts.models.forget(account);
       }
       Ask::CancelSignIn(account) => self.sign_ins.end(&To::Account(account)).await,
 
@@ -326,7 +353,22 @@ impl Work {
           .map(Reply::Begun);
       }
       Ask::Rename { chat, title } => chats.rename(chat, &title).await?,
-      Ask::PutAway { chat, away } => chats.put_away(chat, away).await?,
+      Ask::PutAway { chat, away } => {
+        chats.put_away(chat, away).await?;
+        if away {
+          self.rooms.releases_all_of(chat).await?;
+          if !chats.chat(chat).await?.is_answering() {
+            self.rooms.gives_mail_back(chat, &told!("mail.put_away")).await?;
+          }
+        }
+      }
+      Ask::ReleaseFile(file) => self.rooms.releases_for_the_person(file).await?,
+      Ask::RemoveMail { chat, untold } => {
+        self
+          .rooms
+          .gives_one_back(chat, Some(untold), &told!("mail.removed"))
+          .await?;
+      }
       Ask::Delete(chat) => self.delete(chat, BTreeMap::new()).await?,
       Ask::DeleteWithWorktrees { chat, seen } => self.delete(chat, seen).await?,
 
@@ -361,7 +403,15 @@ impl Work {
         return Ok(Reply::Opened(last));
       }
       Ask::Close { chat, look } => self.windows.close(window, chat, look).await,
-      Ask::Say {
+      Ask::Steer {
+        thinking_since,
+        chat,
+        message,
+        with,
+        place,
+      }
+      | Ask::Say {
+        thinking_since,
         chat,
         message,
         with,
@@ -379,7 +429,11 @@ impl Work {
             self.can_run_first(&listed, &message, &with, &door.given_up).await?;
           }
           door.called = title(&message);
-          let say = async |room: &Room, given_up: &CancellationToken| room.say(message, &with, place, given_up).await;
+          let say = async |room: &Room, given_up: &CancellationToken| {
+            room
+              .say_at(message, &with, place, steer, thinking_since, given_up)
+              .await
+          };
           self.rooms.begin_at(door, say).await?;
         }
       }
@@ -400,7 +454,7 @@ impl Work {
       } => {
         says_something(&message)?;
         let chat = chats.chat(chat).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
         let by = match chat.taken_out(waiting) {
           Some(by) => by,
           None => begun(&settings.now(), &with)?,
@@ -434,7 +488,7 @@ impl Work {
         says_something(&message)?;
         self.has_project(chat).await?;
         self.can_be_used(chat, &message).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
         let now = self.parts.clock.now();
         let to_plan = ToPlan {
           message,
@@ -474,7 +528,7 @@ impl Work {
       } => {
         says_something(&message)?;
         self.can_be_used(chat, &message).await?;
-        message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+        prepare_message(&mut message, &CancellationToken::new()).await?;
         let (holder, now) = (self.windows.number(window), self.parts.clock.now());
         let by = begun(&settings.now(), &with)?;
         let chat = chats.chat(chat).await?;
@@ -483,6 +537,7 @@ impl Work {
           .await?;
       }
       Ask::SayInstead {
+        thinking_since,
         chat,
         of,
         message,
@@ -494,8 +549,9 @@ impl Work {
           Some(Command::Script { name, .. }) => return Err(refused(told!("script.not_instead", name))),
           _ => {}
         }
-        let say_instead =
-          async |room: &Room, given_up: &CancellationToken| room.say_instead(of, message, &with, given_up).await;
+        let say_instead = async |room: &Room, given_up: &CancellationToken| {
+          room.say_instead(of, message, &with, thinking_since, given_up).await
+        };
         self.rooms.begin(chat, say_instead).await?;
       }
       Ask::TryAgain { chat, with } => {
@@ -542,6 +598,7 @@ impl Work {
         None => chats.chat(chat).await?.answer(question, reply)?,
       },
       Ask::Stop(chat) => {
+        self.pictures.stop(Some(chat));
         self.rooms.stop(chat).await;
         // For a chat that is not there this is refused.
         chats.chat(chat).await?;
@@ -552,8 +609,31 @@ impl Work {
         }
       }
       Ask::GoOnHelper { chat, helper, with } => {
-        let go_on = async |room: &Room, _: &CancellationToken| room.go_on_helper(helper, with.as_ref()).await;
+        let go_on =
+          async |room: &Room, given_up: &CancellationToken| room.go_on_helper(helper, with.as_ref(), given_up).await;
         self.rooms.begin(chat, go_on).await?;
+      }
+      Ask::Goal { chat, does } => match does {
+        OfGoal::GoOn(ref with) => {
+          let by = begun(&settings.now(), with)?;
+          let go_on = async |room: &Room, _: &CancellationToken| Ok(room.chat().change_goal(does, Some(by)).await?);
+          self.rooms.begin(chat, go_on).await?;
+        }
+        OfGoal::CheckWith(Check::Command(run)) => {
+          let command = run.command.trim().to_owned();
+          if command.is_empty() {
+            return Err(refused(told!("goal.no_command")));
+          }
+          let check = OfGoal::CheckWith(Check::Command(Run { command, ..run }));
+          chats.chat(chat).await?.change_goal(check, None).await?;
+        }
+        does => chats.chat(chat).await?.change_goal(does, None).await?,
+      },
+      Ask::CommandsThatRan(chat) => {
+        let listed = chats.listed(chat).await?;
+        let folder = Path::new(kit::folder_of(&listed));
+        let ran = chats.chat(chat).await?.commands_that_ran(folder).await?;
+        return Ok(Reply::CommandsThatRan(ran));
       }
       Ask::StopTask { chat, task } => {
         if let Some(room) = self.rooms.there(chat) {
@@ -570,11 +650,23 @@ impl Work {
         let printed = while_there(window, async { Ok(tasks.output(task, from).await) });
         return printed.await.map(Reply::Output);
       }
+      Ask::ReplyPicture {
+        chat,
+        entry,
+        helper,
+        address,
+        show,
+      } => {
+        let by = reply_picture::Writer { chat, entry, helper };
+        let picture = self.reply_picture(by, address, show).await;
+        return Ok(Reply::ReplyPicture(picture));
+      }
       Ask::Picture { chat, name } => {
         let picture = chats.chat(chat).await?.picture(&name).await?;
         return Ok(Reply::Picture(picture));
       }
 
+      Ask::RefreshChanges(chat) => chats.chat(chat).await?.refresh_changes(),
       Ask::FileChange { chat, path } => {
         let change = chats.chat(chat).await?.file_change(&path).await?;
         return Ok(Reply::FileChange(change));
@@ -643,7 +735,10 @@ impl Work {
         until,
       } => self.parts.pages.waits(window, call, for_person, until),
 
-      Ask::StopAll => self.stop_everything(window).await,
+      Ask::StopAll => {
+        self.pictures.stop(None);
+        self.stop_everything(window).await;
+      }
       Ask::KeepWorking => self.still.ends(self.parts.clock.now().timestamp()),
     }
     Ok(Reply::Done)
@@ -708,13 +803,17 @@ impl Work {
       Some(going) => Some(self.sign_ins.close(going).await),
       None => None,
     };
+    let api = match &change {
+      Change::Api { name, .. } => Some(name.clone()),
+      _ => None,
+    };
     let new_key = match &change {
       Change::AccountKey { account, .. } => Some(account.clone()),
       _ => None,
     };
     let quiet = match &change {
       Change::AccountKey { account, .. } | Change::RemoveAccount(account) => {
-        Some(self.parts.usage.quiet(account).await)
+        Some((account.clone(), self.parts.usage.quiet(account).await))
       }
       _ => None,
     };
@@ -723,8 +822,12 @@ impl Work {
       _ => None,
     };
     let added = self.parts.settings.change(change).await?;
-    if let Some(quiet) = quiet {
+    if let Some(name) = api {
+      self.parts.models.forget_api(&name);
+    }
+    if let Some((account, quiet)) = quiet {
       quiet.renew();
+      self.parts.models.forget(&account);
     }
     if let Some(account) = new_key {
       self.parts.limits.renew(&account);
@@ -750,6 +853,7 @@ impl Work {
     } = &*self.parts;
     // Before the agent in it is stopped for nothing.
     self.goes_with(chat, &seen).await?;
+    let held = chats.between().held().borrow().clone();
     let delete = async || {
       chats.chat(chat).await?.stop().await;
       let go = self.goes_with(chat, &seen).await?;
@@ -761,9 +865,12 @@ impl Work {
       }
       // First, for once the chat is gone nobody knows any more which ones were its.
       removal::forget_sessions(&self.store, chat).await?;
+      self.rooms.gives_mail_back(chat, &told!("mail.deleted")).await?;
       Ok(chats.delete(chat).await?)
     };
     self.rooms.close(chat, delete).await?;
+    let held: Vec<_> = held.into_iter().filter(|file| file.chat == chat).collect();
+    self.rooms.are_free(&held).await;
     if let Err(error) = worktrees.forget_unused().await {
       tracing::warn!(%error, chat, "the worktree of a deleted chat is still known");
     }
@@ -793,7 +900,7 @@ impl Service for Work {
   }
 
   fn is_large(ask: &Ask) -> bool {
-    // Not a piece of what a command prints: that can take long to come.
+    // Neither a piece of what a command prints nor a picture from the web: these can take long to come.
     matches!(ask, Ask::File { .. } | Ask::FileChange { .. } | Ask::Picture { .. })
   }
 
@@ -831,6 +938,7 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
   matches!(
     ask,
     Ask::Follow
+      | Ask::Steer { .. }
       | Ask::Say { .. }
       | Ask::SayInstead { .. }
       | Ask::SendNow { .. }
@@ -839,6 +947,10 @@ fn is_of_somebody_there(ask: &Ask) -> bool {
       | Ask::GoOnHelper { .. }
       | Ask::Plan { .. }
       | Ask::ChangePlanned { .. }
+      | Ask::Goal {
+        does: OfGoal::GoOn(_),
+        ..
+      }
   )
 }
 
@@ -876,6 +988,10 @@ fn says_something(message: &Message) -> Result<(), Refusal> {
   Err(refused(match (command, command.words(&message.text)) {
     (_, None) => told!("command.not_at_the_beginning", name = command.name()),
     (Command::Plan, Some(words)) if is_empty(words) => told!("command.plan_without_words"),
+    (Command::Goal, Some(words)) if is_empty(words) => told!("goal.without_words"),
+    (Command::Goal, Some(words)) if words.chars().count() > goal::LONGEST => {
+      told!("goal.too_long", most = goal::LONGEST)
+    }
     (Command::Compact, _) if !message.images.is_empty() => told!("compact.with_pictures"),
     _ => return Ok(()),
   }))
@@ -948,6 +1064,7 @@ mod tests {
 
   fn say() -> Ask {
     Ask::Say {
+      thinking_since: None,
       chat: 1,
       message: Message {
         text: "a secret".into(),

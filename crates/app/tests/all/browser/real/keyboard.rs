@@ -103,7 +103,7 @@ fn browser_real_page_that_asks_while_it_loads_is_heard_after_it() {
   let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
   let browser = folder.browser(&stage);
   let mut window = Window::on(&stage, &browser);
-  let asks = "This page wants to know where you are.";
+  let asks = system::WISH;
   window.goes_to(&format!("{}/slow", site.address()), "Slow");
   window.until("it asks", |screen| screen.shows(asks));
   let loads = |screen: &Screen<'_>| front(screen).unwrap().loads().get_untracked();
@@ -136,6 +136,25 @@ fn browser_real_page_opens_nothing_once_one_writes_elsewhere() {
   assert_eq!(window.screen.value(TEXT), written);
   assert!(!window.screen.outline().contains("Today"));
   assert_eq!(title(&window.screen), "Later");
+  window.ends();
+}
+
+#[test]
+fn browser_real_tapping_a_field_moves_typing_from_the_message_to_the_page() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&site.page("/later?"), "Later");
+  window.rests();
+  window.screen.click(TEXT);
+  window.screen.key("m");
+  let page = window.screen.bounds("browser-page");
+  window.screen.tap_at(page.x + 100.0, page.y + 20.0);
+  window.rests();
+  window.screen.key("p");
+  assert_eq!(window.screen.value(TEXT), "m");
+  window.is_called("Later p");
   window.ends();
 }
 
@@ -212,6 +231,10 @@ fn browser_real_page_hears_no_enter_that_was_held_in_the_address() {
   window.ends();
 }
 
+#[cfg_attr(
+  target_os = "macos",
+  ignore = "lurq_browser 0.90 does not ask whether a page is to be left"
+)]
 #[test]
 fn browser_real_page_that_is_not_left_after_all_says_where_it_is() {
   let _one = one_at_a_time();
@@ -245,6 +268,30 @@ fn browser_real_page_that_is_not_left_after_all_says_where_it_is() {
   window.ends();
 }
 
+/// Tab would not come out of WebKit again, so F6 leads in and out.
+#[cfg(target_os = "macos")]
+#[test]
+fn browser_real_page_is_gone_through_with_tab_between_two_f6() {
+  let _one = one_at_a_time();
+  let (stage, site, folder) = (super::super::stage(), Site::new(), Folder::new());
+  let browser = folder.browser(&stage);
+  let mut window = Window::on(&stage, &browser);
+  window.goes_to(&site.page("/stops"), "Stops");
+  window.rests();
+  window.screen.click(TEXT);
+  let is_in = |screen: &mut Screen<'_>| of_chat(screen).keyboard().is_in_any_part();
+  window.screen.key("F6");
+  window.until("F6 leads into the page", is_in);
+  for (key, stop) in [("Tab", "one"), ("Tab", "two"), ("Tab", "three"), ("Shift+Tab", "two")] {
+    window.screen.key(key);
+    window.is_called(stop);
+  }
+  window.screen.key("F6");
+  window.until("F6 leads out of it", |screen| !is_in(screen));
+  window.ends();
+}
+
+#[cfg(windows)]
 #[test]
 fn browser_real_page_is_gone_through_with_tab() {
   let _one = one_at_a_time();
@@ -263,21 +310,17 @@ fn browser_real_page_is_gone_through_with_tab() {
   window.screen.key("Tab");
   window.is_called("three");
   let is_out = |screen: &mut Screen<'_>| !of_chat(screen).keyboard().is_in_any_part();
-  // WebView2 leads the focus from the end of a page to its beginning, and does not always say so before.
-  let leaves = |window: &mut Window<'_>, key: &str| {
-    for _ in 0..12 {
-      window.screen.key(key);
-      window.rests();
-      if is_out(&mut window.screen) {
-        return;
-      }
-    }
-    panic!("{key} does not lead out of the page");
-  };
-  leaves(&mut window, "Tab");
+  window.screen.key("Tab");
+  window.until("one Tab leaves the page", is_out);
+  window.is_called("Outside");
   window.screen.key("Shift+Tab");
-  window.until("it leads back into it", |screen| !is_out(screen));
-  leaves(&mut window, "Shift+Tab");
+  window.is_called("three");
+  window.screen.key("Shift+Tab");
+  window.is_called("two");
+  window.screen.key("Shift+Tab");
+  window.is_called("one");
+  window.screen.key("Shift+Tab");
+  window.until("one Shift+Tab leaves the page", is_out);
   assert_eq!(window.screen.focus().as_deref(), Some("browser-more"));
   window.ends();
 }
@@ -332,7 +375,7 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
   screen.desk.show_beside(&Url::parse(&site.page("/sign-in")).unwrap());
   let mut window = Window { screen };
   window.is_called("Sign in");
-  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Signed in as Kim"
   });
   let goes_into = |window: &mut Window<'_>, folder: &str| {
@@ -363,6 +406,11 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
   window.until("it is closed", |screen| !has_something_open(screen));
   window.rests();
   window.screen.key("Down");
+  // On a Mac this opens the list once more.
+  if IS_A_MAC {
+    window.until("the list is there", has_something_open_and_drawn);
+    window.screen.click_text("Skerry");
+  }
   window.is_called("Harbour Skerry");
   goes_into(&mut window, PHOTO_SORTER);
   window.until("it asks although no list was used", is_left_behind);
@@ -375,6 +423,21 @@ fn browser_real_page_goes_with_its_new_chat_into_another_project() {
     screen.is_there("browser-left-behind")
   });
   window.has_picture("browser-real-left-behind");
+  window.screen.click(TEXT);
+  for (key, expected) in [
+    ("F6", "browser-keep-left-behind"),
+    ("Shift+Tab", "browser-close-left-behind"),
+    ("Shift+Tab", "browser-more"),
+    ("Tab", "browser-close-left-behind"),
+    ("Tab", "browser-keep-left-behind"),
+  ] {
+    window.screen.key(key);
+    window.screen.settle();
+    assert_eq!(window.screen.focus().as_deref(), Some(expected), "{key}");
+    window.screen.key("x");
+  }
+  window.rests();
+  assert!(is_left_behind(&mut window.screen));
   assert_eq!(title(&window.screen), "Later p", "nothing is lost yet");
   window.screen.click("browser-close-left-behind");
   window.screen.settle();
@@ -395,7 +458,7 @@ fn browser_real_page_does_not_count_untouched_controls_as_written_in() {
   screen.desk.show_beside(&Url::parse(&site.page("/sign-in")).unwrap());
   let mut window = Window { screen };
   window.is_called("Sign in");
-  window.presses_until((50.0, 50.0), "one is signed in", |screen| {
+  window.taps_in_this_tab((50.0, 50.0), "one is signed in", |screen| {
     title(screen) == "Signed in as Kim"
   });
   let goes_into = |window: &mut Window<'_>, folder: &str| {

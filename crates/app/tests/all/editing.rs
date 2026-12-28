@@ -63,6 +63,7 @@ fn instead(stage: &Stage) -> Vec<(ChatId, u64, Message, With)> {
       of,
       message,
       with,
+      ..
     } => Some((*chat, *of, message.clone(), with.clone())),
     _ => None,
   })

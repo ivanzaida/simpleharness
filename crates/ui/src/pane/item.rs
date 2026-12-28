@@ -104,6 +104,7 @@ pub enum Stands {
     since: u64,
   },
   MakesWorktree,
+  WaitsFor(Arc<str>),
   WaitsForPlace,
   Failed,
   BrokeOff,
@@ -119,7 +120,7 @@ impl Stands {
   pub fn is_over(&self) -> bool {
     !matches!(
       self,
-      Self::WaitsForYou | Self::Works { .. } | Self::MakesWorktree | Self::WaitsForPlace
+      Self::WaitsForYou | Self::Works { .. } | Self::MakesWorktree | Self::WaitsFor(_) | Self::WaitsForPlace
     )
   }
 
@@ -135,6 +136,7 @@ impl Stands {
       (Self::WasAtLimit, _) => quiet("pane.helper.was_at_limit"),
       (Self::Works { since }, _) => Note::Since(*since),
       (Self::MakesWorktree, _) => quiet("pane.helper.makes_worktree"),
+      (Self::WaitsFor(agent), _) => Note::Quiet(words.t_args("pane.helper.waits_for", [("agent", written_out(agent))])),
       (Self::WaitsForPlace, Room::Pane) => quiet("pane.helper.waits_for_place"),
       (Self::WaitsForPlace, Room::Card) => quiet("pane.helper.starts_later"),
       (Self::Failed, _) => trouble("pane.helper.failed"),
@@ -186,28 +188,59 @@ impl Item for File {
   }
 
   fn says(&self, _: Room, words: &Words) -> Says {
-    let (name, folder) = words::split_path(&self.path);
-    let moved = |most| self.from.as_deref().map(|from| moved(words, from, name, folder, most));
-    let (was, was_whole) = (moved(LEAST_OF_A_FOLDER), moved(usize::MAX));
     let did = match (&self.applied_by, self.how) {
       (Some(by), How::Deleted) => words.t_args("pane.file.deleted_by", [("agent", by)]),
       (Some(by), How::New | How::Changed) => words.t_args("pane.file.applied_by", [("agent", by)]),
       (None, How::Deleted) => words.t("pane.file.deleted"),
       (None, How::New | How::Changed) => words.t("pane.file.not_applied"),
     };
+    self.describe(words, Some(did))
+  }
+}
+
+/// If nobody is named, somebody outside of the chat has changed or deleted it. It is not waiting to be applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnDisk(pub File);
+
+impl Item for OnDisk {
+  type Key = Arc<str>;
+
+  fn key(&self) -> Arc<str> {
+    self.0.key()
+  }
+
+  fn says(&self, room: Room, words: &Words) -> Says {
+    let Self(file) = self;
+    match file.applied_by {
+      Some(_) => file.says(room, words),
+      None => file.describe(words, (file.how == How::Deleted).then(|| words.t("pane.file.gone"))),
+    }
+  }
+}
+
+impl File {
+  pub fn without_status(&self, words: &Words) -> Says {
+    self.describe(words, None)
+  }
+
+  fn describe(&self, words: &Words, did: Option<Arc<str>>) -> Says {
+    let (name, folder) = words::split_path(&self.path);
+    let moved = |most| self.from.as_deref().map(|from| moved(words, from, name, folder, most));
+    let (was, was_whole) = (moved(LEAST_OF_A_FOLDER), moved(usize::MAX));
     let is_whole = was == was_whole;
     let and = |before: &str, after: &str| words.t_args("pane.file.also", [("before", before), ("after", after)]);
-    let behind = match was {
-      Some(was) => and(&was, &did),
-      None => did,
+    let behind = match (was, did) {
+      (Some(was), Some(did)) => and(&was, &did),
+      (was, did) => was.or(did).unwrap_or_default(),
     };
     let taken = name.chars().count() + behind.chars().count() + 4;
     let left = LETTERS_BESIDE_LINES.saturating_sub(taken);
     let folder = self.instead_of_folder.as_deref().unwrap_or(folder);
     let short = words::short_path(folder, left.max(LEAST_OF_A_FOLDER));
-    let detail = match short.is_empty() {
-      true => behind,
-      false => and(&short, &behind),
+    let detail = match (short.is_empty(), behind.is_empty()) {
+      (true, _) => behind,
+      (_, true) => short.clone().into(),
+      _ => and(&short, &behind),
     };
     Says {
       symbol: words::file_symbol(&self.path),

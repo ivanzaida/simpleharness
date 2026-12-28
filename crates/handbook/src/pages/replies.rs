@@ -7,10 +7,11 @@ use lurq::components::Column;
 use lurq::core::Signal;
 use lurq::layout::Alignment;
 use lurq::node::Element;
+use simpleharness_link::messages::ReplyPicture;
 use simpleharness_link::turn::{Image, ToolAnswer};
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::copy::copy;
-use simpleharness_ui::reply::{Pressed, Reply};
+use simpleharness_ui::reply::{Pressed, Reply, ReplyPictures};
 use simpleharness_ui::sent::{Sent, came_back, script, sent};
 use simpleharness_ui::theme::{Shade, Space};
 
@@ -102,7 +103,7 @@ done
 let nobody = "knows this language"; // 1 colour
 ```"#;
 
-const STRANGE: &str = "`Vec<String>` and Vec<String>, <div class=\"row\"> and <!-- a note -->\n\n![A map of the \
+const STRANGE: &str = "`Vec<String>` and Vec<String>, <div class=\"row\"> and <!-- a note -->\n\n![Timetable](timetable.png)\n![A map of the \
 harbour](https://example.com/map.png?seen=secret)\n\nThis command hides something: `rm notes\u{202e}txt.exe`\n\nSet $HOME, then run `$HOME/bin/import`, for **$5** or **$9**.\n\nIt goes \
 nowhere: [settings](ms-settings:privacy), and one of a file: [the parser](src/csv.rs:12)";
 
@@ -245,6 +246,24 @@ impl Component for Tells {
       let pressed = pressed.clone();
       Arc::new(move |on| pressed.set(Some(on)))
     };
+    let got = |address: &str, show: bool| match address.starts_with("https:") && !show {
+      true => ReplyPicture::Ask("example.com".into()),
+      false => ReplyPicture::Loaded(Image {
+        media_type: "image/png".into(),
+        bytes: include_bytes!("../../../../designs/pictures/timetable-page-after.png")
+          .as_slice()
+          .into(),
+      }),
+    };
+    ctx.provide(ReplyPictures {
+      known: Arc::new(move |address| Some(got(address, false))),
+      load: Arc::new(move |address, show, response| {
+        response.set(Some(got(&address, show)));
+        Box::new(())
+      }),
+      open: Arc::new(|_, _, _| {}),
+      link: on_press.clone(),
+    });
     Self { pressed, on_press }
   }
 

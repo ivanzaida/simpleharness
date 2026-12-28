@@ -68,7 +68,7 @@ impl Component for Asking {
           },
         ))
       }
-      Question::InPage(_) => None,
+      Question::InPage(_) | Question::GoesOn(_) | Question::NewChat(_) => None,
     });
     Column::new().width(Dimension::Pct(100.0)).with_children(asks)
   }
@@ -80,12 +80,7 @@ fn oldest(chat: &OpenChat) -> Option<Arc<Asked>> {
 
 /// One that nobody can answer here must not hold back those of the helpers behind it.
 fn shown(asked: &[Arc<Asked>]) -> impl Iterator<Item = &Arc<Asked>> {
-  asked.iter().filter(|asked| match asked.question {
-    Question::Approval(_) | Question::Choices(_) | Question::Plan(_) | Question::ToRun(_) | Question::OfScript(_) => {
-      true
-    }
-    Question::InPage(_) => false,
-  })
+  asked.iter().filter(|asked| asked.is_above_the_box())
 }
 
 pub fn first(asked: &[Arc<Asked>]) -> Option<Arc<Asked>> {
@@ -110,11 +105,24 @@ pub fn name_of(chat: &OpenChat, who: &Who) -> Option<Arc<str>> {
 
 pub fn asked_by(words: &Words, chat: &OpenChat, who: &Who) -> Option<String> {
   if let Some(script) = &who.script {
-    return Some(script_name(words, chat, script).to_string());
+    let name = script_name(words, chat, script);
+    if who.agent.starts_with('/') {
+      return Some(name.to_string());
+    }
+    let helper = helper_and_agent(words, chat, who);
+    let agent = helper.as_deref().unwrap_or(&who.agent);
+    return Some(
+      words
+        .t_args("scripts.called_by", [("command", &*name), ("agent", agent)])
+        .to_string(),
+    );
   }
-  let name = name_of(chat, who).map(|name| words.helper(&in_one_line(&name), &who.agent));
-  let asked_by = name.or_else(|| words.asked_by(who))?;
+  let asked_by = helper_and_agent(words, chat, who).or_else(|| words.asked_by(who))?;
   Some(asked_by.to_string())
+}
+
+fn helper_and_agent(words: &Words, chat: &OpenChat, who: &Who) -> Option<Arc<str>> {
+  name_of(chat, who).map(|name| words.helper(&in_one_line(&name), &who.agent))
 }
 
 /// For the desk. As an effect of the row it would write while the page is built, and all around the row would be built twice.

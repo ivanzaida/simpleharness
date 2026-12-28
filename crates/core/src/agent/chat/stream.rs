@@ -61,12 +61,18 @@ pub enum StreamError {
   Reported(Value),
 }
 
+#[derive(Default)]
+pub struct Pieces {
+  pub thought: String,
+  pub text: String,
+}
+
 impl Reply {
   pub fn is_empty(&self) -> bool {
     self.text.is_empty() && self.reasoning.is_none() && self.calls.is_empty()
   }
 
-  pub fn read(&mut self, line: &[u8]) -> Result<Option<String>, StreamError> {
+  pub fn read(&mut self, line: &[u8]) -> Result<Pieces, StreamError> {
     let data = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii);
     // A comment, which begins with `:`, keeps the connection alive while the model has not begun yet.
     self.begun |= data.is_some() || line.starts_with(b":");
@@ -74,11 +80,11 @@ impl Reply {
       self.instead.extend_from_slice(line);
     }
     let Some(data) = data else {
-      return Ok(None);
+      return Ok(Pieces::default());
     };
     if data == b"[DONE]" {
       self.done = true;
-      return Ok(None);
+      return Ok(Pieces::default());
     }
     let chunk: Chunk = halves::read(data)?;
     if let Some(error) = chunk.error {
@@ -89,11 +95,12 @@ impl Reply {
     }
     // OpenAI sends the usage in a chunk of its own, without a choice.
     let Some(choice) = chunk.choices.into_iter().next() else {
-      return Ok(None);
+      return Ok(Pieces::default());
     };
     let delta = choice.delta.unwrap_or_default();
+    let mut thought = String::new();
     if let Some(reasoning) = delta.reasoning_content {
-      self.add(Part::Reasoning, reasoning);
+      thought = self.add(Part::Reasoning, reasoning);
     }
     for piece in delta.tool_calls.unwrap_or_default() {
       let call = self.calls.entry(piece.index).or_default();
@@ -112,12 +119,14 @@ impl Reply {
       self.finish = choice.finish_reason;
       for part in mem::take(&mut self.halves).into_keys() {
         self.whole(part).push(char::REPLACEMENT_CHARACTER);
-        if part == Part::Text {
+        if part == Part::Reasoning {
+          thought.push(char::REPLACEMENT_CHARACTER);
+        } else if part == Part::Text {
           text.push(char::REPLACEMENT_CHARACTER);
         }
       }
     }
-    Ok(Some(text).filter(|text| !text.is_empty()))
+    Ok(Pieces { thought, text })
   }
 
   fn add(&mut self, part: Part, piece: Piece) -> String {

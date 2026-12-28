@@ -1,3 +1,5 @@
+pub(super) mod tool;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -16,8 +18,8 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{News, Refusal, With};
 use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::{
-  Allows, Fault, FaultKind, ForWindow, NotNamed, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptNews, Since,
-  ToRun,
+  Allows, Fault, FaultKind, ForWindow, NotNamed, Script, ScriptAnswer, ScriptAsks, ScriptEnded, ScriptNews,
+  Secret as AskedFor, Since, ToRun,
 };
 use simpleharness_link::settings::Project;
 use simpleharness_link::told;
@@ -33,6 +35,8 @@ use super::kit::Kit;
 use super::refusal::{of_chat, refused};
 use super::{Room, begun, fault};
 use crate::conversation::{Chat, NotAnswered, Sent, TurnReply};
+use crate::helpers::rights::Rights;
+use crate::hidden::Hidden;
 use crate::process;
 use crate::scripts::app::{self, Answer, AppError, Asked, Code, Running};
 use crate::scripts::count::count;
@@ -41,12 +45,15 @@ use crate::scripts::find::Loaded;
 use crate::scripts::named::in_words;
 use crate::scripts::trust::{Allowed, MOST_BYTES_KEPT, Owner};
 use crate::scripts::uses::{OfChat, Uses};
+use crate::settings::secrets::is_same_name;
 use crate::skills::apart;
-use crate::tools::commands::{RunProgram, command_line};
+use crate::tools::Image;
+use crate::tools::commands::{RunProgram, shown_line};
 use crate::tools::list_files::ListFiles;
 use crate::tools::search::Search;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::write_file::WriteFile;
+use crate::tools::{Desk, picture, tool::Answer as Output};
 use crate::tools::{Door, EditFile, ReadFile, WhyNot};
 
 const MOST_AT_ONCE: usize = 8;
@@ -66,6 +73,7 @@ const MOST_BYTES_OF_A_STEP_IN_THE_CHAT: usize = 4 * 1024;
 pub struct Runs {
   /// Of two in one chat the second waits for the first.
   turn: Arc<tokio::sync::Mutex<()>>,
+  agent_turn: Arc<tokio::sync::Mutex<()>>,
   all: Mutex<HashMap<u64, Run>>,
 }
 
@@ -91,7 +99,6 @@ impl Runs {
 impl Room {
   /// Comes back when the run is in the chat. From there on it says itself what becomes of it.
   pub(super) async fn runs(&self, name: String, file: String, message: Message, with: &With) -> Result<(), Refusal> {
-    super::takes_no_pictures(&message)?;
     self.kit.has_its_folder().await?;
     let loaded = self.load(&name, &file).await.map_err(refused)?;
     // In a worktree this can be another one than the window has named.
@@ -107,6 +114,8 @@ impl Room {
       let (run, stop) = (script.run, CancellationToken::new());
       let begins = Begins {
         room: self.me.clone(),
+        desk: self.kit.desk.clone(),
+        caller: None,
         chat: self.chat.clone(),
         kit: self.kit.clone(),
         with: with.clone(),
@@ -189,6 +198,8 @@ async fn load(kit: &Kit, name: &str, file: &str) -> Result<Loaded, Told> {
 }
 
 struct Begins {
+  caller: Option<(Who, Rights)>,
+  desk: Arc<Desk>,
   room: Weak<Room>,
   chat: Arc<Chat>,
   kit: Arc<Kit>,
@@ -223,7 +234,7 @@ impl Begins {
     };
     let work = async {
       let _turn = turn.lock_owned().await;
-      self.run().await
+      self.run(None, &mut Output::default()).await
     };
     // A stop drops the work, and with that all it does.
     if let Some(ended) = stop.run_until_cancelled(work).await {
@@ -231,14 +242,17 @@ impl Begins {
     }
   }
 
-  async fn run(self) -> ScriptEnded {
+  async fn run(self, loaded: Option<Loaded>, output: &mut Output) -> ScriptEnded {
     if let Err(ended) = self.catches_up().await {
       return ended;
     }
     // Only now, for the one before it can have run for an hour. From here on nobody looks at the files again.
-    let loaded = match load(&self.kit, &self.script.name, &self.file).await {
-      Ok(loaded) => loaded,
-      Err(why) => return ScriptEnded::Unusable(told!("script.changed_meanwhile", why).whole()),
+    let loaded = match loaded {
+      Some(loaded) => loaded,
+      None => match load(&self.kit, &self.script.name, &self.file).await {
+        Ok(loaded) => loaded,
+        Err(why) => return ScriptEnded::Unusable(told!("script.changed_meanwhile", why).whole()),
+      },
     };
     if !self.may_run(&loaded).await {
       return ScriptEnded::Denied;
@@ -258,9 +272,30 @@ impl Begins {
       Err(error) => return ScriptEnded::Unusable(told!("script.no_engine", why = &error).whole()),
     };
     let host = Arc::new(Host::new(self, loaded.uses()));
-    match host.serve(running).await {
+    let ended = host.serve(running).await;
+    {
+      let mut shown = host.shown();
+      output.text = shown.for_agent.join("\n");
+      output.images = std::mem::take(&mut shown.pictures);
+    }
+    match ended {
       Ok(()) => ScriptEnded::Done,
-      Err(broke) => ScriptEnded::Failed(host.fault(broke)),
+      Err(broke) => {
+        let code = match broke.code.as_deref() {
+          Some(code @ ("denied" | "stopped" | "not-in-manifest" | "not-found" | "limit" | "offline")) => {
+            code.to_owned()
+          }
+          _ => "failed".into(),
+        };
+        let fault = host.fault(broke);
+        output.failed = true;
+        let reason = format!("{code}: {}", fault.words);
+        if !output.text.is_empty() {
+          output.text.insert(0, '\n');
+        }
+        output.text.insert_str(0, &reason);
+        ScriptEnded::Failed(fault)
+      }
     }
   }
 
@@ -271,7 +306,13 @@ impl Begins {
   }
 
   fn who(&self) -> Who {
-    who(&self.script)
+    match &self.caller {
+      Some((caller, _)) => Who {
+        script: Some(self.script.clone()),
+        ..caller.clone()
+      },
+      None => who(&self.script),
+    }
   }
 
   async fn may_run(&self, loaded: &Loaded) -> bool {
@@ -281,14 +322,27 @@ impl Begins {
       tracing::error!(%error, "what was allowed of a command cannot be read, and it is asked about again");
       Vec::new()
     });
-    if allowed.iter().any(|allowed| allowed.holds_for(loaded)) {
+    let is_allowed = allowed.iter().any(|allowed| allowed.holds_for(loaded));
+    let project = &self.kit.project;
+    let has_secrets = trust.has_secrets_in(project, loaded).await.unwrap_or_else(|error| {
+      tracing::error!(%error, "which secrets a command is allowed cannot be read, and it is asked about again");
+      false
+    });
+    if is_allowed && has_secrets {
       return true;
     }
-    let to_run = self.to_run(loaded, allowed.into_iter().next()).await;
+    // Nothing of it has changed if only the project is another, so the question is that before a first run.
+    let before = allowed.into_iter().next().filter(|_| !is_allowed);
+    let to_run = self.to_run(loaded, before).await;
     match self.chat.questions().may_run(&self.who(), to_run).await {
       Some(Allows::Once) => true,
       Some(Allows::UntilItChanges) => {
-        if let Err(error) = trust.allow(&owner, loaded).await {
+        let kept = trust.allow(&owner, loaded).await;
+        let kept = match kept {
+          Ok(()) => trust.allow_secrets_in(project, loaded).await,
+          failed => failed,
+        };
+        if let Err(error) = kept {
           tracing::error!(%error, "what was allowed of a command cannot be kept, and holds for this run alone");
         }
         true
@@ -301,7 +355,7 @@ impl Begins {
     let uses = loaded.uses();
     let code = compared(&loaded.code, allowed.as_ref().map_or(&[], |allowed| &allowed.code));
     let since = allowed.map(|allowed| (uses.new_since(&allowed.uses), allowed.uses.new_since(&uses)));
-    let desk = self.kit.desk.clone();
+    let desk = self.desk.clone();
     let trusted_folders = desk.workspace().trusted_in_settings().len() as u64;
     let mut since = since.map(|(new, gone)| Since {
       new: new.wants(),
@@ -356,13 +410,14 @@ impl Begins {
       ..Project::default()
     };
     let project = match &uses.project {
-      Some(_) => json!({"name": project.name(), "folder": self.kit.folder}),
+      Some(_) => json!({"name": project.name(), "folder": self.desk.folder()}),
       None => json!({}),
     };
     Ok(app::Command {
       code: loaded.code.clone(),
       parts: uses.parts(),
       given: json!({
+        "forAgent": self.caller.is_some(),
         "args": {"text": words, "words": apart(words)},
         "chat": chat,
         "project": project,
@@ -412,6 +467,8 @@ struct Host {
 
 #[derive(Default)]
 struct Shown {
+  for_agent: Vec<String>,
+  pictures: Vec<Image>,
   lines: usize,
   bytes: usize,
   notices: usize,
@@ -426,12 +483,15 @@ impl Host {
       Arc::new(Search),
       Arc::new(EditFile),
       Arc::new(WriteFile),
-      Arc::new(RunProgram(begins.kit.tasks.clone())),
+      Arc::new(RunProgram {
+        tasks: begins.kit.tasks.clone(),
+        secrets: begins.kit.secrets.clone(),
+      }),
     ];
     let shelves: Vec<Arc<dyn Shelf>> = vec![Arc::new(tools)];
     let (script, uses) = (begins.script.clone(), Arc::new(uses));
     Self {
-      door: Door::for_script(begins.kit.desk.clone(), shelves, script.clone(), uses.clone()),
+      door: Door::for_script(begins.desk.clone(), shelves, script.clone(), uses.clone()),
       owner: Owner::of(&script.whose, &begins.kit.project, &script.name),
       uses,
       begins,
@@ -476,7 +536,7 @@ impl Host {
       file: broke.file.map(|file| written_out(&file).into_owned()),
       line: broke.line,
       kind,
-      words: written_out(&broke.words).into_owned(),
+      words: written_out(&self.covered(&broke.words)).into_owned(),
     }
   }
 
@@ -484,11 +544,16 @@ impl Host {
   async fn answer(&self, asked: &Asked) -> (Answer, Option<OwnedSemaphorePermit>) {
     let values = &asked.values;
     let answer = match &*asked.what {
+      "chat.send" | "chat.fill" | "chats.open" if self.begins.caller.is_some() => Err(AppError::new(
+        Code::NotInManifest,
+        "A command called by an agent cannot send or prepare another message (depth limit: two commands).",
+      )),
+      "store.set" | "store.delete" | "you.notify" if self.only_reads() => {
+        Err(AppError::new(Code::Denied, "This caller may only read."))
+      }
+      "picture" if self.begins.caller.is_some() => self.uses_tool("picture", values).await,
       "show" => self.show(values),
-      "you.tell" => match self.has_window() {
-        Ok(()) => self.show(values),
-        Err(error) => Err(error),
-      },
+      "you.tell" => self.tell(values),
       "you.notify" => self.notify(values),
       "you.ask" => self.ask(values).await,
       "you.choose" => self.choose(values).await,
@@ -511,6 +576,14 @@ impl Host {
       },
     };
     (answer, None)
+  }
+
+  fn only_reads(&self) -> bool {
+    self
+      .begins
+      .caller
+      .as_ref()
+      .is_some_and(|(_, rights)| rights.read_only || self.begins.desk.approval().wants_plan())
   }
 
   fn not_named(&self, what: NotNamed) -> AppError {
@@ -543,19 +616,32 @@ impl Host {
   }
 
   fn show(&self, values: &[Json]) -> Answer {
-    let text: String = at(values, 0)?;
-    {
-      let mut shown = self.shown();
-      (shown.lines, shown.bytes) = (shown.lines + 1, shown.bytes + text.len());
-      if shown.lines > MOST_SHOWN || shown.bytes > MOST_BYTES_SHOWN {
-        return Err(too_much(format!(
-          "A command can show {MOST_SHOWN} lines and {} KB in one run.",
-          MOST_BYTES_SHOWN / 1024
-        )));
-      }
+    let text = self.line(values)?;
+    match self.begins.caller {
+      Some(_) => self.shown().for_agent.push(text),
+      None => self.of_run(ScriptNews::Shows(written_out(&text).into_owned())),
     }
+    Ok(Json::Null)
+  }
+
+  fn tell(&self, values: &[Json]) -> Answer {
+    self.has_window()?;
+    let text = self.line(values)?;
     self.of_run(ScriptNews::Shows(written_out(&text).into_owned()));
     Ok(Json::Null)
+  }
+
+  fn line(&self, values: &[Json]) -> Result<String, AppError> {
+    let text = self.covered(&at::<String>(values, 0)?);
+    let mut shown = self.shown();
+    (shown.lines, shown.bytes) = (shown.lines + 1, shown.bytes + text.len());
+    match shown.lines > MOST_SHOWN || shown.bytes > MOST_BYTES_SHOWN {
+      true => Err(too_much(format!(
+        "A command can show {MOST_SHOWN} lines and {} KB in one run.",
+        MOST_BYTES_SHOWN / 1024
+      ))),
+      false => Ok(text),
+    }
   }
 
   fn notify(&self, values: &[Json]) -> Answer {
@@ -573,8 +659,8 @@ impl Host {
       }
     }
     self.of_run(ScriptNews::Notice {
-      title: written_out(&title).into_owned(),
-      text: written_out(&text).into_owned(),
+      title: written_out(&self.covered(&title)).into_owned(),
+      text: written_out(&self.covered(&text)).into_owned(),
     });
     Ok(Json::Null)
   }
@@ -583,7 +669,8 @@ impl Host {
     self.has_window()?;
     let (ScriptAsks::Words { question, .. }
     | ScriptAsks::Choice { question, .. }
-    | ScriptAsks::Confirm { question, .. }) = &asks;
+    | ScriptAsks::Confirm { question, .. }
+    | ScriptAsks::Secret(AskedFor { name: question, .. })) = &asks;
     if question.trim().is_empty() {
       return Err(AppError::new(Code::Failed, "There is no question in this."));
     }
@@ -596,8 +683,8 @@ impl Host {
     let (question, placeholder): (String, String) = (at(values, 0)?, at(values, 1)?);
     fits(&placeholder, LONGEST_LABEL, "`placeholder`")?;
     let asks = ScriptAsks::Words {
-      question: readable(&question),
-      placeholder: readable(&placeholder),
+      question: self.readable(&question),
+      placeholder: self.readable(&placeholder),
     };
     Ok(match self.asks(asks).await? {
       Some(ScriptAnswer::Words(words)) => words.into(),
@@ -623,11 +710,11 @@ impl Host {
       fits(&choice.about, LONGEST_QUESTION, "`about` of a choice")?;
     }
     let options = choices.iter().map(|choice| ChoiceOption {
-      label: readable(&choice.label),
-      description: readable(&choice.about),
+      label: self.readable(&choice.label),
+      description: self.readable(&choice.about),
     });
     let asks = ScriptAsks::Choice {
-      question: readable(&question),
+      question: self.readable(&question),
       options: options.collect(),
     };
     Ok(match self.asks(asks).await? {
@@ -643,9 +730,9 @@ impl Host {
       fits(label, LONGEST_LABEL, "The label of a button")?;
     }
     let asks = ScriptAsks::Confirm {
-      question: readable(&question),
-      yes: yes.as_deref().map(readable),
-      no: no.as_deref().map(readable),
+      question: self.readable(&question),
+      yes: yes.as_deref().map(|label| self.readable(label)),
+      no: no.as_deref().map(|label| self.readable(label)),
     };
     let answer = self.asks(asks).await?;
     Ok((answer == Some(ScriptAnswer::Confirmed(true))).into())
@@ -667,7 +754,7 @@ impl Host {
   async fn fill(&self, values: &[Json]) -> Answer {
     let text: String = at(values, 0)?;
     can_be_said(&text)?;
-    self.tell_window(ForWindow::Fill(text)).await
+    self.tell_window(ForWindow::Fill(self.covered(&text))).await
   }
 
   async fn open(&self, values: &[Json]) -> Answer {
@@ -683,7 +770,7 @@ impl Host {
         return Err(too_much(format!("A command can open {MOST_CHATS} chats in one run.")));
       }
     }
-    let project = self.begins.kit.project.clone();
+    let (project, text) = (self.begins.kit.project.clone(), self.covered(&text));
     self.tell_window(ForWindow::OpenChat { project, text }).await
   }
 
@@ -736,6 +823,7 @@ impl Host {
       true => text,
       false => format!("{text}\n\n{}", files.join(" ")),
     };
+    let text = self.covered(&text);
     let command = match (options.plan, options.skill) {
       (true, Some(_)) => {
         return Err(AppError::new(
@@ -755,7 +843,8 @@ impl Host {
       images: Vec::new(),
       command,
     };
-    let with = self.with(options.agent.as_deref(), options.model)?;
+    let model = options.model.map(|model| self.covered(&model));
+    let with = self.with(options.agent.as_deref(), model)?;
     let gone = || AppError::new(Code::Stopped, "The chat is closed.");
     let sent = {
       let room = self.begins.room.upgrade().ok_or_else(gone)?;
@@ -815,13 +904,14 @@ impl Host {
   }
 
   async fn get(&self, values: &[Json]) -> Answer {
-    let key: String = at(values, 0)?;
+    let key = self.covered(&at::<String>(values, 0)?);
     let kept = self.begins.kit.trust().kept(&self.owner, &key).await;
     kept.map_err(|error| failed(&error.told()))
   }
 
   async fn set(&self, values: &[Json]) -> Answer {
-    let (key, value): (String, Json) = (at(values, 0)?, at(values, 1)?);
+    let (key, mut value): (String, Json) = (at(values, 0)?, at(values, 1)?);
+    self.begins.desk.hidden().json(&mut value);
     self.keep(&key, Some(value)).await
   }
 
@@ -831,7 +921,8 @@ impl Host {
   }
 
   async fn keep(&self, key: &str, value: Option<Json>) -> Answer {
-    let kept = self.begins.kit.trust().keep(&self.owner, key, value).await;
+    let key = self.covered(key);
+    let kept = self.begins.kit.trust().keep(&self.owner, &key, value).await;
     match kept.map_err(|error| failed(&error.told()))? {
       true => Ok(Json::Null),
       false => Err(too_much(format!(
@@ -842,7 +933,14 @@ impl Host {
   }
 
   async fn uses_tool(&self, does: &str, values: &[Json]) -> Answer {
-    let (tool, arguments) = tool(does, values)?;
+    let hidden = self.begins.desk.hidden();
+    let (tool, arguments) = tool(does, values, hidden)?;
+    if let Some((_, rights)) = &self.begins.caller
+      && (!rights.allow(&[tool.into()]) || self.only_reads() && !RUN_DURING_A_PLAN.contains(&tool))
+    {
+      return Err(AppError::new(Code::Denied, "The caller may not use this tool."));
+    }
+    self.has_its_secrets(&arguments).await?;
     let number = self.calls.fetch_add(1, Ordering::Relaxed);
     let call = ToolCall {
       id: format!("command_{}_{number}", self.begins.script.run),
@@ -855,8 +953,12 @@ impl Host {
     {
       return Err(failed(&refusal.told));
     }
-    self.of_run(ScriptNews::Step(Step::ToolCall(call.clone())));
-    let (mut answer, aside) = self.door.call_with_aside(call.clone()).await;
+    let mut shown = call.clone();
+    hidden.json(&mut shown.arguments);
+    self.of_run(ScriptNews::Step(Step::ToolCall(shown)));
+    let caller = self.begins.caller.as_ref().map(|(who, _)| who);
+    let (mut answer, aside) = self.door.call_for(call.clone(), caller).await;
+    let pictures = std::mem::take(&mut answer.images);
     let words = answer.text.clone();
     if answer.text.len() > MOST_BYTES_OF_A_STEP_IN_THE_CHAT {
       let end = answer.text.floor_char_boundary(MOST_BYTES_OF_A_STEP_IN_THE_CHAT);
@@ -871,6 +973,13 @@ impl Host {
       id: call.id.clone(),
       answer,
     }));
+    if !pictures.is_empty() && !is_failed {
+      let mut shown = self.shown();
+      if !picture::fit_together(shown.pictures.iter().chain(&pictures)) {
+        return Err(too_much("The pictures do not fit in one tool result.".into()));
+      }
+      shown.pictures.extend(pictures);
+    }
     match (aside.why_not, aside.value) {
       (Some(WhyNot::NotNamed(not_named)), _) => Err(self.not_named(not_named)),
       (Some(WhyNot::Denied(why)), _) => Err(AppError::new(Code::Denied, why)),
@@ -887,10 +996,45 @@ impl Host {
     }
   }
 
+  /// One that the manifest does not name is left to the door, which refuses it.
+  async fn has_its_secrets(&self, arguments: &Json) -> Result<(), AppError> {
+    let names = arguments["secrets"].as_array().into_iter().flatten();
+    for name in names.filter_map(Json::as_str) {
+      let Some(wanted) = self.uses.secrets.iter().find(|secret| is_same_name(&secret.name, name)) else {
+        continue;
+      };
+      // Before the first look, so that none is missed.
+      let mut settings = self.begins.kit.follow_settings();
+      let is_there = async { while !self.begins.kit.secrets.has(name) && settings.changed().await.is_ok() {} };
+      let asks = ScriptAsks::Secret(AskedFor {
+        name: wanted.name.clone(),
+        purpose: self.readable(&wanted.purpose),
+      });
+      tokio::select! {
+        biased;
+        () = is_there => {}
+        no = self.asks(asks) => {
+          no?;
+          return Err(AppError::new(Code::Denied, format!("You have not added the secret `{name}`.")));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// A command can have read a value out of a file that one of its programs has written.
+  fn covered(&self, text: &str) -> String {
+    self.begins.desk.hidden().text(text.to_owned())
+  }
+
+  fn readable(&self, text: &str) -> String {
+    written_out(self.covered(text).trim()).into_owned()
+  }
+
   /// Of what the manifest does not name it is never said, for that is more than the command may know. A search gets this far also
   /// with a file that is only named for changing, or with one outside, behind a link.
   async fn is_missing(&self, call: ToolCall) -> bool {
-    let (desk, uses) = (self.begins.kit.desk.clone(), self.uses.clone());
+    let (desk, uses) = (self.begins.desk.clone(), self.uses.clone());
     let looks = spawn_blocking(
       move || match (call.arguments["program"].as_str(), call.arguments["path"].as_str()) {
         (Some(program), _) => process::find(program).is_err(),
@@ -905,9 +1049,10 @@ impl Host {
   }
 }
 
-fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
+fn tool(does: &str, values: &[Json], hidden: &Hidden) -> Result<(&'static str, Json), AppError> {
   let text = |place: usize| at::<String>(values, place);
   Ok(match does {
+    "picture" => ("read_file", json!({"path": text(0)?, "picture": true})),
     "read" => ("read_file", json!({"path": text(0)?})),
     "write" => ("write_file", json!({"path": text(0)?, "content": text(1)?})),
     "edit" => (
@@ -930,10 +1075,13 @@ fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
         folder: Option<String>,
         seconds: Option<f64>,
         background: bool,
+        #[serde(default)]
+        secrets: Vec<String>,
       }
       let (program, options): (String, Options) = (text(0)?, at(values, 1)?);
+      let words: Vec<_> = [&program].into_iter().chain(&options.args).cloned().collect();
       let mut arguments = json!({
-        "command": command_line([&program].into_iter().chain(&options.args)),
+        "command": shown_line(&words, hidden),
         "program": program,
         "args": options.args,
       });
@@ -947,6 +1095,9 @@ fn tool(does: &str, values: &[Json]) -> Result<(&'static str, Json), AppError> {
       }
       if options.background {
         arguments["run_in_background"] = true.into();
+      }
+      if !options.secrets.is_empty() {
+        arguments["secrets"] = options.secrets.into();
       }
       ("run_command", arguments)
     }
@@ -1009,8 +1160,4 @@ fn can_be_said(text: &str) -> Result<(), AppError> {
     ))),
     false => Ok(()),
   }
-}
-
-fn readable(text: &str) -> String {
-  written_out(text.trim()).into_owned()
 }

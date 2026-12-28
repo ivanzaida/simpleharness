@@ -3,7 +3,7 @@ use super::approval::Need;
 
 /// One that is not here is refused, also one that is added later: some change something without needing anything, such as the
 /// end of a task, or a press in a page that is open already.
-pub const READING: [&str; 15] = [
+pub const READING: [&str; 17] = [
   "read_file",
   "list_files",
   "search",
@@ -15,9 +15,11 @@ pub const READING: [&str; 15] = [
   "update_plan",
   "present_plan",
   "skill",
+  "use_command",
   // What the helper does comes through here as well.
   "delegate",
   "find_tools",
+  "list_chats",
   "list_mcp_resources",
   "read_mcp_resource",
 ];
@@ -36,6 +38,7 @@ pub fn only_reads(call: &ToolCall, needs: &[Need]) -> bool {
   let is_list = match call.tool.as_str() {
     "schedule" => call.arguments["action"] == "list",
     "helpers" => call.arguments["stop"].is_null(),
+    "send_message" => call.arguments["chat"].is_null(),
     _ => false,
   };
   let reads = |need: &Need| {

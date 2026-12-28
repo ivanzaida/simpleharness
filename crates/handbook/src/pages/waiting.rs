@@ -11,7 +11,7 @@ use simpleharness_link::later::{End, Every, Times};
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::theme::Space;
-use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Waiting};
+use simpleharness_ui::waiting::{Goes, Message, Missed, OnPress, Sender, UnreadLine, Waiting};
 
 use crate::pages::Page;
 use crate::show::{all, component};
@@ -31,7 +31,6 @@ const MINUTE: u64 = 60_000;
 const DAY: u64 = 24 * 60 * MINUTE;
 
 fn draw(ctx: &mut Ctx) -> Element {
-  let step = || Goes::AfterStep;
   let turn = |agent: &str| Goes::AfterTurn {
     agent: agent.to_owned(),
   };
@@ -42,18 +41,27 @@ fn draw(ctx: &mut Ctx) -> Element {
   let crlf = |goes| message(CLAUDE, "Keep the old test for CRLF files as well.", goes);
   let review = |goes| message(CODEX, "Review the change and run all tests.", goes);
   let states = [
-    ("One, for the agent at work", "one", vec![crlf(step())]),
+    (
+      "With an address",
+      "address",
+      vec![message(CODEX, "Check https://ferries.example/routes", turn(CLAUDE))],
+    ),
+    (
+      "One, for the agent at work",
+      "one",
+      vec![sent_at_will(crlf(turn(CLAUDE)))],
+    ),
     (
       "Another one for another agent",
       "two",
-      vec![crlf(step()), review(turn(CLAUDE))],
+      vec![sent_at_will(crlf(turn(CLAUDE))), review(turn(CLAUDE))],
     ),
     (
       "More than three scroll, and the newest is in view",
       "many",
       vec![
-        review(step()),
-        message(CODEX, LONG, step()),
+        review(turn(CLAUDE)),
+        message(CODEX, LONG, turn(CLAUDE)),
         message(CLAUDE, "Write the message for the commit.", turn(CODEX)),
         message(CLAUDE, "Then push it.", turn(CODEX)),
         message(CODEX, "And tell me what is left.", turn(CLAUDE)),
@@ -89,8 +97,20 @@ fn draw(ctx: &mut Ctx) -> Element {
       "pictures",
       vec![
         with_pictures(crlf(Goes::Now), 1),
-        with_pictures(message(CLAUDE, "", step()), 3),
-        with_pictures(message(CLAUDE, LONG, step()), 12),
+        with_pictures(message(CLAUDE, "", turn(CLAUDE)), 3),
+        with_pictures(message(CLAUDE, LONG, turn(CLAUDE)), 12),
+      ],
+    ),
+    (
+      "From another chat, and from a helper that waits for the answer",
+      "others",
+      vec![
+        from(
+          Sender::Chat("Read the winter timetable".into()),
+          "The feed is done. It has the times past midnight as well.",
+        ),
+        from(Sender::Helper("winter".into()), LONG),
+        crlf(turn(CLAUDE)),
       ],
     ),
   ];
@@ -115,10 +135,10 @@ fn draw(ctx: &mut Ctx) -> Element {
     message(
       CLAUDE,
       "Look at the log of the nightly import and mend what broke.",
-      step(),
+      turn(CLAUDE),
     )
   };
-  let files = || message(CLAUDE, "Look whether the new files are there.", step());
+  let files = || message(CLAUDE, "Look whether the new files are there.", turn(CLAUDE));
   let every_weekday = || planned(import(), nine, Some(Every::Weekday), None);
   let missed = |message: Message, was_for, why| Message {
     goes: Goes::Missed { was_for, why },
@@ -130,7 +150,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       "Planned ones stand below, the next one first",
       "planned",
       vec![
-        crlf(step()),
+        crlf(turn(CLAUDE)),
         planned(files(), at(30), Some(Every::Minutes(30)), Some(6)),
         every_weekday(),
       ],
@@ -140,7 +160,7 @@ fn draw(ctx: &mut Ctx) -> Element {
       "missed",
       vec![
         missed(
-          review(step()),
+          review(turn(CLAUDE)),
           at(0) - 6 * DAY + 250 * MINUTE,
           Some(Missed::ComputerWasOff),
         ),
@@ -154,7 +174,7 @@ fn draw(ctx: &mut Ctx) -> Element {
     ),
   ];
   let narrow = vec![
-    crlf(step()),
+    crlf(turn(CLAUDE)),
     with_pictures(review(turn("Ollama on the workstation in the studio")), 2),
     review(not_sent(None)),
     missed(import(), at(0) - 320 * MINUTE, None),
@@ -167,7 +187,20 @@ fn draw(ctx: &mut Ctx) -> Element {
     .fold(component("waiting::Waiting"), |shown, (word, id, messages)| {
       shown.within(COLUMN, word, tried(begins(id, messages)))
     });
-  all([shown.within(NARROWEST, "With the least room", tried(begins("narrow", narrow)))])
+  let unread = |number, asking| {
+    Column::new().width(ALL).align_items(Alignment::End).child(UnreadLine {
+      number,
+      agent: CLAUDE.into(),
+      asking,
+      on_press: Arc::new(|_, _| {}),
+    })
+  };
+  all([
+    shown.within(NARROWEST, "With the least room", tried(begins("narrow", narrow))),
+    component("waiting::UnreadLine")
+      .within(COLUMN, "Before the next step", unread(1, false))
+      .within(COLUMN, "Waiting for the agent", unread(2, true)),
+  ])
 }
 
 fn message(agent: &str, words: &str, goes: Goes) -> Message {
@@ -176,8 +209,16 @@ fn message(agent: &str, words: &str, goes: Goes) -> Message {
     agent: agent.to_owned(),
     words: words.to_owned(),
     pictures: 0,
+    from: None,
     can_go_now: matches!(goes, Goes::NotSent { .. }),
     goes,
+  }
+}
+
+fn from(sender: Sender, words: &str) -> Message {
+  Message {
+    from: Some(sender),
+    ..message(CLAUDE, words, Goes::AfterStep)
   }
 }
 
@@ -205,6 +246,7 @@ struct Begins {
 struct Tried {
   messages: Signal<Vec<Message>>,
   on_press: OnPress,
+  on_link: simpleharness_ui::reply::OnPress,
 }
 
 impl Component for Tried {
@@ -223,7 +265,11 @@ impl Component for Tried {
       // Sent, changed in the box or removed, it leaves its row.
       Arc::new(move |number, _| messages.update(|messages| messages.retain(|message| message.number != number)))
     };
-    Self { messages, on_press }
+    Self {
+      messages,
+      on_press,
+      on_link: Arc::new(|_| {}),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -233,11 +279,12 @@ impl Component for Tried {
       id: format!("waiting-{id}").into(),
       messages: messages.into(),
       on_press: self.on_press.clone(),
+      on_link: self.on_link.clone(),
     });
     let more = {
       let messages = self.messages.clone();
       move |_| {
-        let more = message(CLAUDE, "One more.", Goes::AfterStep);
+        let more = sent_at_will(message(CLAUDE, "One more.", Goes::AfterTurn { agent: CLAUDE.into() }));
         messages.update(|messages| messages.push(Message { number: next, ..more }));
       }
     };

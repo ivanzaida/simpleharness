@@ -163,6 +163,9 @@ pub fn became(
     uncommitted: names(files),
   });
   let of = OfHelper {
+    account_name: None,
+    agent_alias: None,
+    accounts: Vec::new(),
     helper: number,
     name: order.name.to_owned(),
     by: order.by.clone(),
@@ -192,6 +195,7 @@ pub fn asks_to_run(chat: &mut Conversation, number: u32, agent: &str, folder: &s
     folder: folder.to_owned(),
     is_own_folder: true,
     background: false,
+    secrets: Vec::new(),
   }];
   let question = Question::Approval(Approval {
     call,

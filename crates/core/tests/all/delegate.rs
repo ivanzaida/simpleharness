@@ -1,5 +1,8 @@
 use std::collections::VecDeque;
-use std::fs::{self, File};
+use std::fs;
+#[cfg(windows)]
+use std::fs::File;
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -80,6 +83,19 @@ struct Scripted {
 }
 
 impl Agent for Scripted {
+  fn models(&self) -> BoxFuture<'_, Result<Vec<simpleharness_core::agent::Model>, AgentError>> {
+    Box::pin(async {
+      Ok(vec![simpleharness_core::agent::Model {
+        id: "large".into(),
+        name: "Large".into(),
+        efforts: vec!["low".into()],
+        context_window: None,
+        limited_as: None,
+        sees_pictures: None,
+      }])
+    })
+  }
+
   fn run(&self, turn: Turn, steps: Steps) -> BoxFuture<'_, Result<Ran, AgentError>> {
     self.turns.lock().unwrap().push(turn.clone());
     let scene = self.scenes.lock().unwrap().pop_front().expect("a scene for this turn");
@@ -99,16 +115,18 @@ struct Office {
 }
 
 impl Staff for Office {
-  fn agents(&self) -> Vec<String> {
-    vec!["Codex".into(), "DeepSeek".into()]
+  fn agents(&self) -> simpleharness_core::helpers::models::Agents {
+    simpleharness_core::helpers::models::Agents::new(vec!["Codex".into(), "DeepSeek".into()])
   }
 
-  fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
+  fn seat<'a>(&'a self, agent: &'a str, _: Option<&'a str>, _: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       if agent != "Codex" {
         return Err(Told::said("its key is missing"));
       }
       Ok(Seat {
+        account_name: None,
+        listing: None,
         agent: self.codex.clone(),
         account: "codex".into(),
         model: Some("large".into()),
@@ -237,6 +255,7 @@ impl Tool for Odd {
           before: Some(Text::new("something".into())),
           after: None,
           moved_from: None,
+          has_secret: false,
         }],
         answer: "deleted".into(),
       },
@@ -436,7 +455,7 @@ async fn delegate_answers_with_what_the_helper_said_last() {
   let answer = succeeds(chat.give(to_codex("What does a.txt say?")).await);
   assert_eq!(
     answer,
-    "Helper 1 (`Codex`) is done. To go on with it, call `delegate` with `helper` 1. It says:\n\nIt says one."
+    "Helper 1 (`Codex`, model `large`, effort `low`) is done. To go on with it, call `delegate` with `helper` 1. It says:\n\nIt says one."
   );
 
   let turn = chat.turn(0);
@@ -521,6 +540,8 @@ async fn delegate_says_what_a_helper_without_words_has_done() {
   );
 }
 
+/// macOS lets nobody keep a file from whoever has it open.
+#[cfg(windows)]
 #[tokio::test]
 async fn delegate_says_nothing_of_a_command_that_never_began() {
   let (sender, path) = oneshot::channel::<PathBuf>();
@@ -755,7 +776,7 @@ async fn delegate_refuses_what_cannot_be_given() {
   refused(give(json!({"agent": "Codex"})).await, "missing field `task`");
   refused(
     give(json!({"agent": "Codex", "task": "x", "model": "m"})).await,
-    "unknown field `model`",
+    "Codex has no model `m`",
   );
   refused(give(go_on(7, "x")).await, "There is no helper 7");
   refused(
@@ -764,7 +785,10 @@ async fn delegate_refuses_what_cannot_be_given() {
   );
   let answer = give(to_codex("Break.")).await;
   assert!(!answer.text.contains("To go on"), "{}", answer.text);
-  refused(answer, "Helper 1 (`Codex`) failed: It broke.");
+  refused(
+    answer,
+    "Helper 1 (`Codex`, model `large`, effort `low`) failed: It broke.",
+  );
   refused(give(go_on(1, "x")).await, "did not come far enough");
   refused(
     give(json!({"agent": "DeepSeek", "task": "x", "helper": 1})).await,
@@ -820,11 +844,10 @@ async fn delegate_gives_a_helper_its_own_door_at_the_same_desk() {
 
   let log = chat.log();
   let (of_helper, of_chat): (Vec<_>, Vec<_>) = log.iter().partition(|record| record.helper_of.is_some());
-  assert!(
-    of_helper
-      .iter()
-      .all(|record| record.agent == "Codex" && record.helper_of.as_deref() == Some("Claude Code"))
-  );
+  assert!(of_helper.iter().all(|record| record.agent == "Codex"
+    && record.helper_of.as_deref() == Some("Claude Code")
+    && record.model.as_deref() == Some("large")
+    && record.effort.as_deref() == Some("low")));
   let tools: Vec<_> = of_helper.iter().map(|record| record.tool.as_str()).collect();
   assert_eq!(tools, ["delegate", "edit_file", "ask", "ask"]);
   let tools: Vec<_> = of_chat.iter().map(|record| record.tool.as_str()).collect();
@@ -977,7 +1000,7 @@ async fn delegate_says_when_the_person_stopped_the_helper() {
   let answer = in_time(work).await.unwrap();
   refused(
     answer.clone(),
-    "The user stopped helper 1 (`Codex`) before it was done.",
+    "The user stopped helper 1 (`Codex`, model `large`, effort `low`) before it was done.",
   );
   refused(answer, "To go on with it, call `delegate` with `helper` 1.");
   assert_eq!(chat.end_of(1).await, Ended::Stopped);
@@ -1090,7 +1113,7 @@ async fn delegate_says_what_can_be_done_when_a_helper_fails() {
         model: None,
         until: None,
       },
-      "Codex is at its limit. It changed no files. Do the task yourself, or give it to another agent: `DeepSeek`.",
+      "The account is at its limit. It changed no files. Do the task yourself, or give it to another agent: `DeepSeek`.",
     ),
     (
       AgentError::SessionLost { agent: "Codex".into() },

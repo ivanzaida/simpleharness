@@ -215,7 +215,7 @@ impl Permit {
         },
         Wish::MouseAndKeyboard(_) => Need::MouseAndKeyboard { script },
       };
-      self.asks.permission(need).await
+      self.asks.permission(need).await.map(drop)
     };
     answer.map_err(|error| {
       let decision = match (wish, &error) {
@@ -243,7 +243,7 @@ impl Permit {
   }
 
   fn becomes(&self, app: &App, became: Became) -> u32 {
-    let name = name_of(app);
+    let name = name_of(app, self.asks.hidden());
     let mut told = locked(&self.told);
     let new = (name.clone(), became);
     if let Some(index) = told.iter().position(|known| known == &new) {

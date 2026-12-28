@@ -31,8 +31,8 @@
     "wishes": {
       "autoplay": "This page wants to play sound by itself.",
       "camera": "This page wants to use your camera.",
-      "files": "This page wants to change files on this PC.",
-      "local_fonts": "This page wants to see which fonts this PC has.",
+      "files": "This page wants to change files on this computer.",
+      "local_fonts": "This page wants to see which fonts this computer has.",
       "location": "This page wants to know where you are.",
       "many_downloads": "This page wants to save several files.",
       "microphone": "This page wants to use your microphone.",
@@ -40,7 +40,7 @@
       "notifications": "This page wants to show you notifications.",
       "place_windows": "This page wants to place windows on your screens.",
       "read_clipboard": "This page wants to read what you have copied.",
-      "sensors": "This page wants to read the sensors of this PC.",
+      "sensors": "This page wants to read the sensors of this computer.",
       "something_else": "This page wants to do something that is not known here."
     }
   },
@@ -66,7 +66,7 @@
       "other": "Its certificate is not valid.",
       "other_site": "Its certificate is that of another site.",
       "title": "This site cannot prove who it is",
-      "unknown": "Nobody that this PC trusts has given its certificate."
+      "unknown": "Nobody that this computer trusts has given its certificate."
     },
     "crashed": "The page has crashed",
     "crashed_says": "It was loaded again twice.",
@@ -109,7 +109,9 @@
     "before": "Opened before",
     "running": "Running now",
     "sign_ins": "Your sign-ins from Edge or Chrome are not here. Where you sign in here, you stay signed in.",
-    "sign_ins_and_agents": "Your sign-ins from Edge or Chrome are not here. Where you sign in here, you stay signed in, and agents see the page only when you let them. Servers on this PC are open to agents too."
+    "sign_ins_and_agents": "Your sign-ins from Edge or Chrome are not here. Where you sign in here, you stay signed in, and agents see the page only when you let them. Servers on this computer are open to agents too.",
+    "sign_ins_and_agents_on_a_mac": "Your sign-ins from Safari or Chrome are not here. Where you sign in here, you stay signed in, and agents see the page only when you let them. Servers on this computer are open to agents too.",
+    "sign_ins_on_a_mac": "Your sign-ins from Safari or Chrome are not here. Where you sign in here, you stay signed in."
   },
   "new_page": "New page",
   "picker": {
@@ -140,12 +142,12 @@
     "copy_link": "Copy link address",
     "deny": "Deny",
     "download": "To save a file",
-    "files": "To change files on this PC",
+    "files": "To change files on this computer",
     "go_elsewhere": "To go to another page",
     "leave": "Leave",
     "leave_text": "What you have typed there may be lost.",
     "leave_title": "Leave this page?",
-    "local_fonts": "To see which fonts this PC has",
+    "local_fonts": "To see which fonts this computer has",
     "location": "To know where you are",
     "many_downloads": "To save several files",
     "microphone": "To use your microphone",
@@ -167,7 +169,7 @@
     "save_image": "Save picture as…",
     "save_link": "Save link as…",
     "says": "{{site}} says",
-    "sensors": "To read the sensors of this PC",
+    "sensors": "To read the sensors of this computer",
     "sign_in": "Sign in",
     "sign_in_to": "Sign in to {{site}}",
     "something_else": "To do something that is not known here",

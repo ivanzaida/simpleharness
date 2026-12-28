@@ -339,8 +339,13 @@ fn run<'js>(ctx: &Ctx<'js>, command: &Command, line: &Rc<Line>) -> Result<(), Ha
     }));
   };
   let value: Value = begins.call(())?;
-  if let Some(promise) = value.into_promise() {
-    waits.for_promise(&promise)?;
+  let value = match value.as_promise() {
+    Some(promise) => waits.for_promise(promise)?,
+    None => value,
+  };
+  if command.given["forAgent"] == true && !value.is_undefined() {
+    let show: Function = made.get("show")?;
+    show.call::<_, ()>((value,))?;
   }
   waits.for_all_that_is_open()
 }
@@ -352,11 +357,11 @@ struct Waits<'a, 'js> {
 }
 
 impl<'js> Waits<'_, 'js> {
-  fn for_promise(&self, promise: &Promise<'js>) -> Result<(), Halt> {
+  fn for_promise(&self, promise: &Promise<'js>) -> Result<Value<'js>, Halt> {
     loop {
       self.do_what_is_due()?;
       if promise.state() != PromiseState::Pending {
-        return Ok(promise.result::<Value>().transpose().map(drop)?);
+        return Ok(promise.result::<Value>().expect("the promise has settled")?);
       }
       if self.line.open.get() == 0 {
         return Err(Halt::Broke(Broke::with(NOTHING_KEEPS_IT)));

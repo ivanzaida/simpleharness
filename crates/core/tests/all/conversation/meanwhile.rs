@@ -79,6 +79,15 @@ fn with_picture(words: &str, bytes: &[u8]) -> Message {
   }
 }
 
+pub(super) async fn steers(chat: &Chat, words: &str, agent: &str) {
+  assert!(
+    chat
+      .wait_for_turn(message(words), begun_by(agent), None, true)
+      .await
+      .unwrap()
+  );
+}
+
 fn meanwhile(words: &str) -> What {
   What::SaidMeanwhile(words.into())
 }
@@ -95,14 +104,15 @@ async fn conversation_message_with_a_command_never_comes_into_the_middle_of_a_tu
     command: Some(Command::Review),
     ..message("/review")
   };
-  waits(&chat, "1", "Codex").await;
-  assert!(chat.wait(review(), begun_by("Codex"), None).await.unwrap());
+  steers(&chat, "1", "Codex").await;
+  assert!(
+    chat
+      .wait_for_turn(review(), begun_by("Codex"), None, true)
+      .await
+      .unwrap()
+  );
   waits(&chat, "2", "Codex").await;
-  let rows = [
-    ("1", Goes::AfterStep),
-    ("/review", after("Codex")),
-    ("2", after("Codex")),
-  ];
+  let rows = [("1", Goes::Unread), ("/review", after("Codex")), ("2", after("Codex"))];
   shown.until_waiting(&rows).await;
   plays.sends(read("a")).await;
   assert_eq!(
@@ -117,7 +127,7 @@ async fn conversation_message_with_a_command_never_comes_into_the_middle_of_a_tu
   shown.until(|shown| shown.words() == ["/review", "2", "3"]).await;
   chat.send_now(shown.number("3")).unwrap();
   shown
-    .until_waiting(&[("3", Goes::AfterStep), rows[1].clone(), rows[2].clone()])
+    .until_waiting(&[("3", Goes::Unread), rows[1].clone(), rows[2].clone()])
     .await;
   let (message, by) = in_time(chat.take_out(shown.number("/review"), pending()))
     .await
@@ -139,13 +149,13 @@ async fn conversation_message_reaches_the_agent_after_its_step() {
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   assert!(plays.looks().await.is_empty());
   let first = with_picture("1", b"red");
-  assert!(chat.wait(first, begun_by("Codex"), None).await.unwrap());
-  for (words, agent) in [("2", "Codex"), ("3", "Claude Code"), ("4", "Codex")] {
-    waits(&chat, words, agent).await;
-  }
+  assert!(chat.wait_for_turn(first, begun_by("Codex"), None, true).await.unwrap());
+  steers(&chat, "2", "Codex").await;
+  steers(&chat, "3", "Claude Code").await;
+  waits(&chat, "4", "Codex").await;
   let rows = [
-    ("1", Goes::AfterStep),
-    ("2", Goes::AfterStep),
+    ("1", Goes::Unread),
+    ("2", Goes::Unread),
     ("3", after("Codex")),
     ("4", after("Claude Code")),
   ];
@@ -196,9 +206,9 @@ async fn conversation_message_that_was_given_belongs_to_the_agent_until_its_turn
   let agent = Script::taking([first, answers("Two.")]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   for words in ["1", "2"] {
-    waits(&chat, words, "Codex").await;
+    steers(&chat, words, "Codex").await;
   }
-  let rows = |all: &[&'static str]| -> Vec<_> { all.iter().map(|words| (*words, Goes::AfterStep)).collect() };
+  let rows = |all: &[&'static str]| -> Vec<_> { all.iter().map(|words| (*words, Goes::Unread)).collect() };
   shown.until_waiting(&rows(&["1", "2"])).await;
   plays.sends(vec![session("a"), text("I work.")]).await;
   let given = plays.looks().await;
@@ -214,7 +224,7 @@ async fn conversation_message_that_was_given_belongs_to_the_agent_until_its_turn
   gone.cancel();
   assert_eq!(in_time(of_nobody).await.unwrap(), None);
   assert!(!chat.send_now(numbers[1]).unwrap());
-  waits(&chat, "3", "Codex").await;
+  steers(&chat, "3", "Codex").await;
   assert!(!chat.send_now(numbers[1]).unwrap());
   shown.until_waiting(&rows(&["1", "2", "3"])).await;
   assert_eq!(words(&plays.looks().await), ["3"]);
@@ -226,7 +236,7 @@ async fn conversation_message_that_was_given_belongs_to_the_agent_until_its_turn
   // The turn ends before it says that it has the others. So it has not: one goes back, and the other goes now.
   drop(plays);
   assert_eq!(in_time(second).await.unwrap(), Some((message("2"), begun_by("Codex"))));
-  shown.until_waiting(&[("3", Goes::Now)]).await;
+  shown.until_waiting(&[("3", Goes::Unread)]).await;
   begins_next(&chat, by("Codex", &agent)).await;
   shown.until_ended(2).await;
   assert_eq!(agent.prompts(), ["Go.", "3"]);
@@ -248,7 +258,7 @@ async fn conversation_message_is_given_again_when_the_agent_has_lost_its_convers
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   shown.until_ended(1).await;
   chat.say(message("And b."), by("Codex", &agent)).await.unwrap();
-  waits(&chat, "1", "Codex").await;
+  steers(&chat, "1", "Codex").await;
   assert_eq!(words(&plays.looks().await), ["1"]);
   drop(plays);
   plays_anew.sends([vec![session("b")], read("b")].concat()).await;
@@ -272,9 +282,9 @@ async fn conversation_message_stays_where_it_waits_if_whoever_takes_it_out_is_go
   let agent = Script::taking([hangs(vec![])]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   for words in ["1", "2"] {
-    waits(&chat, words, "Codex").await;
+    steers(&chat, words, "Codex").await;
   }
-  let both = [("1", Goes::AfterStep), ("2", Goes::AfterStep)];
+  let both = [("1", Goes::Unread), ("2", Goes::Unread)];
   shown.until_waiting(&both).await;
   let mut looks = 0;
   let goes_meanwhile = poll_fn(|_| {
@@ -298,7 +308,7 @@ async fn conversation_message_goes_to_the_agent_or_back_to_the_person() {
   plays.steps().await;
   for round in 0..40 {
     let words = format!("message {round}");
-    waits(&chat, &words, "Codex").await;
+    steers(&chat, &words, "Codex").await;
     let mut shown = Shown::of(&chat);
     shown.until(|shown| shown.words() == [&*words]).await;
     let number = shown.number(&words);
@@ -323,7 +333,7 @@ async fn conversation_message_that_the_agent_has_when_it_is_stopped_is_said() {
   let agent = Script::taking([first, answers("Yes.")]);
   chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
   for words in ["1", "2"] {
-    waits(&chat, words, "Codex").await;
+    steers(&chat, words, "Codex").await;
   }
   plays.sends([vec![session("a")], read("a")].concat()).await;
   let given = plays.looks().await;
@@ -361,11 +371,11 @@ async fn conversation_message_that_was_given_when_the_runner_ended_is_told_again
     chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
     assert!(
       chat
-        .wait(with_picture("1", b"red"), begun_by("Codex"), None)
+        .wait_for_turn(with_picture("1", b"red"), begun_by("Codex"), None, true)
         .await
         .unwrap()
     );
-    waits(&chat, "2", "Claude Code").await;
+    steers(&chat, "2", "Claude Code").await;
     plays
       .sends([vec![session("a"), text("I read.")], read("a")].concat())
       .await;
@@ -418,7 +428,7 @@ async fn conversation_message_is_told_again_to_an_agent_that_may_have_lost_it() 
     let (first, mut plays) = Played::new();
     let agent = Script::with([first, answers("Yes.")], true, true);
     chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
-    waits(&chat, "Also b.", "Codex").await;
+    steers(&chat, "Also b.", "Codex").await;
     let begins = vec![session("a"), Step::Context(1)];
     plays.sends([begins, read("a")].concat()).await;
     plays.takes().await;
@@ -448,7 +458,7 @@ async fn conversation_goes_back_only_around_a_message_within_a_turn() {
   let (first, mut plays) = Played::new();
   let agent = Script::taking([first, answers("Two."), answers("Anew.")]);
   chat.say(message("One?"), by("Codex", &agent)).await.unwrap();
-  waits(&chat, "Meanwhile", "Codex").await;
+  steers(&chat, "Meanwhile", "Codex").await;
   plays.sends(read("a")).await;
   plays.takes().await;
   drop(plays);
@@ -486,4 +496,86 @@ async fn conversation_goes_back_only_around_a_message_within_a_turn() {
   let brought = go_back(&chat, said(&entries)).await.unwrap();
   assert_eq!(brought.text, "One?");
   assert!(all(&chat).await.is_empty());
+}
+
+#[tokio::test]
+async fn conversation_steering_precedes_the_queue_even_if_the_step_was_the_last() {
+  let runner = Runner::new().await;
+  let chat = runner.chat().await;
+  let mut shown = Shown::of(&chat);
+  let (first, mut plays) = Played::new();
+  let agent = Script::taking([first, answers("Yes."), answers("Done.")]);
+  chat.say(message("Go."), by("Codex", &agent)).await.unwrap();
+  waits(&chat, "Queued", "Codex").await;
+  waits(&chat, "Promote", "Codex").await;
+  steers(&chat, "First", "Codex").await;
+  shown.until(|s| s.words() == ["First", "Queued", "Promote"]).await;
+  chat.send_now(shown.number("Promote")).unwrap();
+  let rows = [
+    ("First", Goes::Unread),
+    ("Promote", Goes::Unread),
+    ("Queued", after("Codex")),
+  ];
+  shown.until_waiting(&rows).await;
+  let number = shown.number("First");
+  chat.send_now(number).unwrap();
+  let (taken, who) = chat.take_out(number, pending()).await.unwrap().unwrap();
+  shown.until_waiting(&rows[1..]).await;
+  chat.put_back(number, taken, who).await.unwrap();
+  shown.until_waiting(&rows).await;
+  let given = plays.looks().await;
+  assert_eq!(words(&given), ["First", "Promote"]);
+  plays.has(&given[0]).await;
+  drop(plays);
+  shown.until_ended(1).await;
+  shown.until_waiting(&rows[1..]).await;
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(2).await;
+  begins_next(&chat, by("Codex", &agent)).await;
+  shown.until_ended(3).await;
+  let prompts = agent.prompts();
+  assert_eq!(prompts.len(), 3);
+  assert!(prompts[1].ends_with("Promote") && !prompts[1].contains("Queued"));
+  assert!(prompts[2].ends_with("Queued"));
+}
+
+#[tokio::test]
+async fn conversation_steering_keeps_its_place_across_an_agent_switch_during_an_edit() {
+  for edit in [false, true] {
+    let runner = Runner::new().await;
+    let chat = runner.chat().await;
+    let mut shown = Shown::of(&chat);
+    let (first, claude) = Played::new();
+    let (second, mut codex) = Played::new();
+    let agent = Script::taking([first, second, answers("Back."), answers("Done.")]);
+    chat.say(message("Go."), by("Claude Code", &agent)).await.unwrap();
+    waits(&chat, "Switch", "Codex").await;
+    waits(&chat, "Later", "Claude Code").await;
+    steers(&chat, "First", "Claude Code").await;
+    shown.until(|s| s.words() == ["First", "Switch", "Later"]).await;
+    let place = shown.number("First");
+    let (original, who) = chat.take_out(place, pending()).await.unwrap().unwrap();
+    drop(claude);
+    begins_next(&chat, by("Codex", &agent)).await;
+    let first = if edit {
+      assert!(chat.wait(message("Edited"), who, Some(place)).await.unwrap());
+      "Edited"
+    } else {
+      chat.put_back(place, original, who).await.unwrap();
+      "First"
+    };
+    steers(&chat, "A", "Codex").await;
+    steers(&chat, "B", "Codex").await;
+    assert!(!codex.steps().await.mail().is_empty());
+    assert_eq!(words(&codex.takes().await), ["A", "B"]);
+    shown.until(|s| s.words() == [first, "Later"]).await;
+    assert_eq!(shown.waiting.as_ref().unwrap()[0].goes, Goes::Unread);
+    drop(codex);
+    assert_eq!(begins_next(&chat, by("Claude Code", &agent)).await, shown.number(first));
+    assert_eq!(
+      begins_next(&chat, by("Claude Code", &agent)).await,
+      shown.number("Later")
+    );
+    shown.until_ended(4).await;
+  }
 }

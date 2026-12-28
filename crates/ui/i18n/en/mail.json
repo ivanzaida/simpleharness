@@ -1,0 +1,7 @@
+{
+  "from": "From {{who}}",
+  "go_on": "Go on",
+  "goes_on": "This chat and {{chat}} have written ten messages to each other without you. Both wait for you.",
+  "not_now": "Not now",
+  "start_chat": "Start chat"
+}

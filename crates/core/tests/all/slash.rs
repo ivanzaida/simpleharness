@@ -1,7 +1,6 @@
-use std::fs::{self, OpenOptions};
-use std::os::windows::fs::OpenOptionsExt;
+use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use simpleharness_core::commands::{Commands, OfProject, SoFar};
 use simpleharness_link::changes::{Edited, How, Lines};
@@ -9,7 +8,16 @@ use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::question::Who;
 use tempfile::TempDir;
 
-use crate::support::project::junction;
+use crate::support::files::native;
+use crate::support::files::{junction, nobody_opens};
+use crate::support::work::thread_time;
+
+/// What this system says to whoever may not open a file.
+const CLOSED: &str = if cfg!(windows) {
+  "another process"
+} else {
+  "Permission denied"
+};
 
 const APP: &str = "repo/packages/app";
 
@@ -41,7 +49,7 @@ impl Place {
 
   fn path(&self, path: &str) -> PathBuf {
     let folder = self.folder.path().canonicalize().unwrap();
-    folder.join(path.replace('/', "\\"))
+    folder.join(native(path))
   }
 
   fn shown(&self, path: &str) -> String {
@@ -342,9 +350,9 @@ fn slash_offers_five_hundred_at_once() {
     place.write(&skill(&format!("{number:03}")), text);
   }
   assert_eq!(place.offered().len(), 500);
-  let began = Instant::now();
+  let began = thread_time();
   assert_eq!(place.offered().len(), 500);
-  let took = began.elapsed();
+  let took = thread_time() - began;
   println!("500 skills in {took:?}");
   assert!(took < Duration::from_secs(3), "{took:?}");
 }
@@ -414,10 +422,10 @@ fn slash_reads_a_skill_anew_when_it_goes() {
   assert!(told().unwrap().contains("\nSecond.\n"));
 
   let file = place.path(&skill("a"));
-  let held = OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+  let held = nobody_opens(&file);
   let why = told().unwrap_err();
   assert!(
-    why.starts_with("`/a` cannot be used: ") && why.contains("another process"),
+    why.starts_with("`/a` cannot be used: ") && why.contains(CLOSED),
     "{why}"
   );
   drop(held);

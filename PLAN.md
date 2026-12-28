@@ -145,6 +145,7 @@ works in the mode of the chat that started it.
 | Run a command, or type into a running one | asks | asks | runs |
 | Search the web or read a page | asks | asks | runs |
 | Plan a message for later | asks | asks | runs |
+| Run a command with one of your secrets | asks | asks | asks |
 | Tools and documents of your MCP servers | ask | ask | run |
 | Any file outside the workspace | asks | asks | runs |
 
@@ -154,7 +155,13 @@ before a path is compared, so neither leads out of the workspace unnoticed. The 
 helper does goes through the same check.
 
 A new chat takes the mode set for its project. That is the one from General unless you change it, and General starts
-with Workspace write.
+with Autopilot. An existing chat keeps its mode. A whole drive or your user folder still starts in Workspace read.
+
+"Start with" in General sets the account for new chats. A project can follow General or choose for itself. With
+"The last one you worked with", a new chat takes the account, model and effort of the last message you sent anywhere
+for General, or in that project for a project choice. Planned messages, helpers and agents waking on their own do
+not count. Until you send one, or if the account is gone, the first account is used. If the model is gone the account's
+usual model is used. A choice you already made under the message box stays.
 
 Agents read the files of a workspace without asking, all but those that are likely to hold keys. If you pick a whole drive or your own
 user folder as a project, that is also your other projects, or your documents and what your programs have saved. So the window asks
@@ -294,7 +301,7 @@ Each agent can have several accounts, such as personal and work.
   - What cannot be said gives a sentence. What was known stays with its time, also after a new start. An account that was signed in
     anew or got another key has nothing from before.
 - Changing account works like changing agent: the new one receives the messages it missed.
-- A helper uses the first account of its agent. If you let one go on, you can choose another one.
+- A helper uses the first account of its agent unless the call names another. The agent giving the task can choose the account, model and effort. A helper that goes on keeps them unless given others. You can choose another account when you let it go on.
 
 Models and effort levels differ per account. Claude Code, Codex and DeepSeek all list them, checked with real accounts on
 2026-12-22. An API that lists none, or without effort levels, gets what you type.
@@ -342,7 +349,7 @@ that fades happen at once. Dialogs always appear at once.
 |---|---|
 | `Foundations` | colours for both themes with lurq's names for them, type, spacing, corners, sizes, symbols, the logo, one screen in the light theme |
 | `Components` | every shared part, once |
-| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses |
+| `Chat` | new chat, an agent at work, choosing agent, model and mode, seven kinds of approval, a running command, failed tests, a tool call, Autopilot; messages that wait for the agent; questions of an agent and their answers, its plan, and one that waits for your yes; an agent that thinks, a model that does not answer, a turn that failed, met a limit or was interrupted, a runner that is gone; closing while something works, a whole drive or your user folder as a project; searching, renaming, archiving and deleting chats, the menu of a project and removing it; choosing account and project, a model that is typed, an account that is signed out or at its limit; pictures; the first start, a request for an `AGENTS.md`, a chat scrolled up, code in a reply, what the runner refuses; the window on a Mac, also without the sidebar and in full screen |
 | `Side Pane` | the details column and its states, the context of each agent, the panes for changes, files, background tasks and helpers, a pane in a narrow window, the servers menu |
 | `Settings` | general, agents, MCP servers and a project, each also empty or failed; adding, editing and removing a server, signing in to one; adding an account with a sign-in or with a key, adding and editing another API, the menu of an account, renaming it, replacing its key, removing it |
 | `Worktrees and Helpers` | a new chat in a worktree, a chat that works in one, several helpers side by side, and every case of them; built with the tasks 113 to 115 |
@@ -353,13 +360,18 @@ name, both in the crate `ui`. The crate `handbook` shows them in a window of its
 
 The app icon is drawn once for each size that Windows shows, on its own pixels, because a large one scaled down gets blurred.
 The pictures in `designs/icon` are exported from the frame `Logo` on `Foundations` at a scale of 1, those up to 96 from its dark row.
-They are never changed by hand.
+They are never changed by hand. `mac/1024.png` is the App Icon 256 of that frame at 824 pixels, in the middle of 1024 as Apple has it,
+and the other sizes of a Mac are made from it.
 
 What the screens share:
 
 - Title bar: our own, through lurq's window chrome, so dragging, resizing and Windows snap layouts keep working. It holds
   the sidebar button, back and forward, the project and chat name with the menu of the chat, and two buttons: changes, and the
   details column.
+  - On a Mac the three lights stand at the left, before the sidebar button, and the bar ends with the details button. macOS draws them
+    itself, also grey in a window behind others, so its menu of tilings and its full screen work. The app only marks three places for
+    lurq, with their middles 22, 45 and 68 from the left edge. In full screen the lights are gone, and the bar begins with the sidebar
+    button and is as narrow there as on Windows.
 - First start: without a project there is one thing to do, "Add project". Below it stands a row for each agent, APIs you added
   among them, with what the page Agents says of its first account: its plan, or that it is signed out, with "Sign in". New chat,
   search and the filter are grey until then, and the arrows as long as there is nothing to go back to.
@@ -439,6 +451,13 @@ What the screens share:
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
+  - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
+    `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
+    at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
+    The paths of a helper begin in its own folder. One that cannot be shown says why.
+  - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
+    with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
+    chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
     folds it.
   - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and
@@ -446,9 +465,7 @@ What the screens share:
     a click beside it close it.
 - Command output and tool calls open inside the chat, under their own line. A step that failed says so in orange and is
   open from the start. What waits for you is not in the chat yet, and what you deny stays there in grey, "denied".
-  - Steps beside each other that only read are one line, "Explored 17 files, 3 searches". One of them that failed is seen when the
-    line is opened, for the agent mostly goes on without it.
-  - Drawn, not built: three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
+  - Three steps or more between two texts of an agent are one folded line, with the lines changed and the time:
     "Edited 2 files, ran 3 commands +41 −8 1 min 12 s". What changed files comes first, then commands, what was read, and the servers
     used; where there is no room, servers are cut first. When the last step failed, the line says so in orange and stays folded.
     Opened, it has each step as a line of its own, a failed one in orange and folded as well. One tool used several times in a row is
@@ -477,18 +494,24 @@ What the screens share:
   - What the runner refuses in a chat stands in orange above the box until you close it, and what you wrote stays in the box. A
     refused picture has an orange edge. Here as everywhere the runner says what happened and i18n has the sentence for it, without
     backticks around a path or a name.
-  - What you send while an agent works waits in rows above the box, and above an approval, a question or a plan, until the agent can
-    take it. Each row says when that is: "after this step" for the agent at work, "when Claude Code is done" if it is meant for another
-    one or goes with another model. They go in the order in which you sent them, and 50 can wait. In the chat a message stands where the
-    agent got it, with only its time and the button that copies it, and the agent goes on below under its name.
-  - The pencil puts a waiting message into the box to change it, as the Up key in the empty box does with the last one; what you had
-    typed there comes back once it is sent. Its cross and Esc put it back into its row as it was, and so does closing the window. The
-    cross in the row removes it. If the agent was faster, the message is in the chat and your box stays as it is. As long as nobody
-    can say which of you was, the row says "asking if Claude Code has it", which can last until the agent is done. If you have written
-    something else by then, or are in another chat, the message stays in its row.
-  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", and an arrow sends one. A message for the
-    agent at work that waits behind one for another agent has the arrow too. What you put back while the runner is gone stands in its
-    row as well, and the next runner gets it.
+  - While an agent works, Enter and the button Send put a message into the queue: rows above the box, and above an approval, a question
+    or a plan. Each says when it goes, "when Claude Code is done", and to whom. They go in the order in which you sent them, and 50 can
+    wait.
+  - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
+    The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
+    the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
+  - Where nothing can be steered, Ctrl+Enter does what Enter does, and a row has no such arrow: for another agent or model, for a
+    command, and when no agent works. While an approval, a question or a plan waits, Ctrl+Enter belongs to it, also with words in the
+    box. "Ctrl+Enter to steer" stands beside the clock once something is in the box, but in none of these cases, nor without room for it.
+  - The pencil puts a message that waits or is not read yet into the box to change it, as the Up key in the empty box does with the last
+    one; what you had typed there comes back once it is sent. Meanwhile it is in neither row nor chat. Enter puts it back where it was,
+    and Ctrl+Enter steers it. Its cross and Esc put it back as it was, and so does closing the window. The cross in the row or below the
+    message removes it. If the agent was faster, the message stays in the chat and your box as it is. As long as nobody can say which
+    of you was, it says "asking if Claude Code has it", which can last until the agent is done. If you have written something else by
+    then, or are in another chat, the message stays where it was.
+  - After Stop, an error or a limit nothing goes by itself: the rows stay and say "not sent", what was not read leaves the chat for a row
+    of its own, and a straight arrow sends one. What you put back while the runner is gone stands in its row as well, and the next
+    runner gets it.
   - While the pointer is on the rows, one that goes leaves its place empty, so that you never press what has moved there.
   - The clock beside the plus is there once something is in the box. It sends the message in an hour, tomorrow at 9:00, or on a day and
     at a time that you choose from lists, once or again and again: every day, every weekday, every 2 hours, every hour, every 30 or every
@@ -538,8 +561,8 @@ What the screens share:
 - A menu has the width it is drawn with. Those that list accounts or projects grow for a long line, to 320 at most. A long name is
   cut, a time never. A menu is as tall as the window has room for; then its lines scroll, while its heading, its search and a last
   line of its own, such as "Add project", "Manage accounts" or "Effort", stay in view.
-- Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once; Enter always belongs
-  to the message box.
+- Approval: one row above the message box with what is asked, Deny and Allow. Ctrl+Enter allows once, and for a message to
+  another chat the message and its answer; Enter always belongs to the message box.
   - You always see all of it before you allow it: the row grows for what is sent to a server's tool, and an edit opens
     in the changes pane, its file marked "not applied yet". A long command stands folded to its first two lines and its
     last line, with a quiet "Show 9 more lines" control between them, so what it does at the end is seen without
@@ -563,8 +586,6 @@ What the screens share:
   - What you answered stays in the chat as a plain card with a thin border: each question small and grey, your answer below it, no line
     "Asked" above and no ground of its own. It does not fold when the turn is over. A question is cut after two lines and opens with a
     press; an answer is never cut. What you left out says "Not answered", and questions that you closed "Closed without an answer".
-  - Answered questions stand in the chat under "Asked 3 questions", each with what you said. They are open while the turn goes on
-    and fold when it is over.
 - Plan that waits for your yes: a card in the place of an approval, with its title, the plan and a line "Or say what should be
   different". In "Workspace read" the button says "Start and allow edits" and sets the chat to "Workspace write"; behind its arrow
   stands "Start and ask before each edit". In the other modes it says "Start", and with words in the line "Send back". Ctrl+Enter
@@ -586,6 +607,13 @@ What the screens share:
     tells. The button then offers the next account or agent that is free: "Try again with Work". If there is none, or the limit is
     over, it says "Try again".
   - A turn that you stopped has a grey line with "Try again" instead.
+- An agent that works while nothing else says so has a line "Thinking": from the moment your message is sent, and again between its
+  steps. It does not stand beside a running step, a reply that is being written, a question, a plan, an approval or "No answer yet".
+  After three seconds it says for how long.
+  - If the agent tells its thoughts, their last five lines stand below in grey and move on. A press folds them for the rest of the turn.
+  - Then the line says "Thought" with the time and folds by itself, but for one that you opened. A press opens all of it. After Stop it
+    says "stopped" too. Without words nothing stays behind.
+  - Thoughts divide no steps that are put together in one line, and that line does not name them. Opened, it shows them in their place.
 - A model that does not answer: a line in place of the step at work, "No answer yet", with when it is asked again and which attempt
   that is, as far as the agent tells. It goes with the next step.
 - Windows tells you when an agent is done, has a question or a plan, needs your yes or has stopped, unless you have that chat before
@@ -593,7 +621,7 @@ What the screens share:
   Under General you can have only those that need you, or none.
   - You have a chat before you while its window shows it and is in front. Nothing comes for a turn that you stopped, for a helper that
     is done, for a command in the background, though for the turn that begins when it ends, and while a message that waits begins the next turn at once. A question of a helper
-    comes, for the work stands still until you answer it. An agent that stopped by itself is one that needs you.
+    to you comes, for the work stands still until you answer it, but not one to its agent. An agent that stopped by itself is one that needs you.
   - If the chat is summed up right after a turn, the notice of that turn comes once this is over. An agent that could not sum up the chat is
     one that needs you.
   - A chat has one notice at most, and a newer one takes its place. It goes as well when the question is answered in any window, when
@@ -611,8 +639,8 @@ What the screens share:
   you have written there, and not a second time while it still stands there. Nothing is sent until you do it.
 - Long cards: Helpers, Background tasks and MCP servers show three entries, then "Show more" with the number hidden, and
   "Show less" once opened. Entries that are running, failed or need you come first. The list on top of a pane shows six.
-- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for one of the six places, and
-  what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
+- Helpers: who waits for you stands first, then who has met a limit, those at work, those that wait for their agent, which keep
+  their place among the six, those that wait for a place, and what is over. One that waits for you gives its chat the orange dot. One that has stopped has "Go on" where the others have "Stop".
   "Stop" in the message box ends all of them, also when their agent has ended its turn: the box then says "3 helpers are working".
 - Presses in rows that move: "Stop", "Go on", the menu of a branch and what opens a helper take no press in the first half second in
   which their row stands where it does, and none that was begun before. So nobody stops another helper than the one they have read.
@@ -651,7 +679,7 @@ as something is known of the account, so not for an API that does not say it.
 
 | Pane | Opened from | Shows |
 |---|---|---|
-| Changes | an edit, the changes card or line, or the title bar | the changed files and which agent changed each, then the chosen file's changes |
+| Changes | an edit, the changes card or line, or the title bar | the files that still differ, who changed them if known, then the chosen file’s changes |
 | File | a file an agent read | the file, read-only |
 | Helpers | the helpers card, or the step that handed work over | the helpers, Stop, then the chosen one's task, steps and answer |
 | Background tasks | its card, or the step that started a task | the commands, Stop, then the chosen one's output |
@@ -686,7 +714,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
    Codex refuses to start on a setting it does not know. A test looks at the tools it offers, for each new version. The price:
    an update of Codex can stop it in our app until we have adapted.
 2. **Commands are not sandboxed.** `run_command` runs in our runner, outside Codex's sandbox. An approved command can do
-   anything your user account can, trusted folders or not. In Autopilot nothing asks, so a wrong step, or an instruction
+   anything your user account can, trusted folders or not. In Autopilot only the use of a secret asks, so a wrong step, or an instruction
    hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
    shape should help.
@@ -698,7 +726,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
    beside it one day.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 7. **An app can mislead the agent that uses it.** What stands in a window can be written by a stranger, and an app has your sign-ins. The agent
-   is told that nothing in there is an instruction, and each app asks first, but in Autopilot nothing does.
+   is told that nothing in there is an instruction, and each app asks first, but in Autopilot none does.
 8. **Some apps tell Windows nothing of their controls**, probably our own among them, for no version of lurq that we have looked at does.
    There the agent has only the picture and is slower and less exact.
 
@@ -735,14 +763,14 @@ Each step is one module or more.
    window will talk to. Done when the headless program, connected to a runner like a window, has it work on a task in which one
    agent delegates to another, is ended in the middle, and finds the finished task when it connects again.
    One module, `modules/finish-core.md`: all of it side by side, then put together. It also says what we know of and left as it is.
-3. **Build the window** on lurq 0.89. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
+3. **Build the window** on lurq 0.90. Done when a full task, including an approval and a switch, works in it. Its screens are drawn.
    What the window has to know of the runner stands in `modules/finish-core.md` under "For step 3". The runner itself gets three
    things more: it says when a folder is a whole drive or your user folder, and whether you are signed in to a server, and it stops
    what runs in the chats of a project that you remove.
 4. **Add what everyday use still lacks.** Done when each of these has been used by all three agents in a real task. What one sees of
    them is drawn first.
-   - **A message while an agent works.** It waits above the message box, where you can still change it or take it back, and the agent
-     gets it before its next step. One that cannot take it in the middle gets it when its turn has ended.
+   - **A message while an agent works.** Enter lets it wait above the message box until the agent is done, Ctrl+Enter puts it into the
+     chat, and the agent gets it before its next step. Until then you can still change it or take it back.
    - **A notice of Windows** when an agent is done, has a question or waits for your yes, and you do not have that chat before you. A
      click on it opens the chat. It comes from the runner, so also when the window is closed.
    - **`@` in the message box** finds a file or folder of the project and of its trusted folders and puts its path into the message.
@@ -759,9 +787,20 @@ Each step is one module or more.
    - **Messages sent later.** You choose when a message goes, once or again and again, or an agent plans one with `schedule`.
 5. **Release it.** Done when somebody who has never seen it installs it on a PC with nothing on it, and works with it.
    - A release build, an installer that needs no administrator, and updates that the app finds itself and installs when you say so.
+     - A newer version is said in one quiet place, a line above Settings: "Update to 1.1.0". A press says what is new, with "Later" and
+       "Update". Nothing is downloaded before that. If agents work, it names their chats, with "Update when done" and "Stop everything
+       and update". The line then says "Downloading", "Updates when all is done" or "1.1.0 wasn't installed".
+     - After an update the window shows by itself, once, what changed in every version since the one that was there before, the newest
+       first. With only one there is no number inside. It can be opened again beside the version under General.
+     - Under General stands whether it looks once a day and what is sent, with "Look now".
    - It has been tried on a PC without Claude Code, Codex, Git or anything else of ours, and says clearly what is missing.
+     - "How to install" shows the command that its maker gives, to copy, and the agent is found by itself once it is there. One that is
+       too old says so, with "How to update".
+     - Without Git nothing is said of it but to who wants a worktree. Without Edge and Chrome plain pages are read all the same, and the
+       browser says what it needs. Without a network each step says so for itself.
    - Every new version of Claude Code and Codex is tried with our tests as soon as it is out, for each can stop us (risks 1 and 6).
      The app says so when it meets one that it was not tried with.
+     Such a version is named in grey beside the agent, for it works; one known to break says in orange what does not work.
    - Stop ends the whole tree of programs, and the end of the runner every background task.
    - What Anthropic and OpenAI ask of a program that starts theirs, looked up on 2026-12-24: theirs is not changed, the person signs
      in with their own page, every way to sign in that Claude Code has stays open, and nothing is charged for it. Neither their names
@@ -770,23 +809,24 @@ Each step is one module or more.
 
 ## Added to the first version
 
-Decided on 2026-12-25. Both are drawn before they are built.
+Decided on 2026-12-25, but for the messages between agents. All are drawn before they are built.
 
 **Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
 
 - It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
-  is off, for in Autopilot nothing asks.
+  is off, for in Autopilot no program asks.
 - You see what it does: a cursor of its own with the agent's symbol, also where it presses a control without the real mouse; a frame
   around each window that it uses, only where that window can be seen; a sign at the bottom left that names the agent and the program,
   with Stop. Nothing of this is in the pictures that the agent takes, and none of it takes the focus or a click from the agent.
 - It takes your mouse and keyboard only where nothing else works, and the sign says so. Then, and only then, Esc stops it, and it waits
   while you use the PC, for 30 seconds at most.
 
-**A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine of Edge that Windows has. It
-is drawn on the page `Side Pane`.
+**A browser in the side pane**, for you and an agent together, with the crate `lurq_browser` and the engine that the
+system has: that of Edge on Windows, WebKit on a Mac. It is drawn on the page `Side Pane`.
 
-- An address in a chat that is a server on this PC opens in the pane, any other in your own browser, for there you are signed in; a small
-  button beside it opens it in the pane.
+- An address beginning with `http://` or `https://` is blue as you write it. In your messages, including those waiting or set for
+  later, it works as it does in a reply. A server on this PC opens in the pane. Other pages open in your browser, where you are
+  signed in. The small button beside such an address opens it in the pane.
 - Pages belong to a chat. Servers on this PC and pages that an agent opens are for you and the agents of that chat, without the
   sign-ins of your own pages. All others that you open are yours alone until you let agents in. Yours stay signed in, apart from your
   Edge and Chrome; those of servers on this PC are kept for the project; those of a page that an agent has opened end with it.
@@ -856,6 +896,87 @@ they can do is one API for all scripts of the app, also for workflows and extens
 - Stop ends them all. A worktree with work that is committed or merged nowhere is not removed without a word.
 - Agents merge with git, as they do today. Scripts that lead many agents are workflows and stay in version 2.
 
+**Messages between agents:** the agent of one chat writes to that of another, for example to hand over a file or to ask what the other
+one is doing, and an agent and its helpers write to each other while they work. Moved into the first version by the user on
+2026-12-27, as one thing: there is one way in which the runner carries a message, whoever it is for, so Claude Code, Codex, DeepSeek
+and the others all write to each other. What is between chats is drawn on the page `Messages between Chats`; what is between an agent
+and its helpers is on the page `Worktrees and Helpers`.
+
+- Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
+  holds; `send_message` writes to one, or to a helper; `start_chat` suggests a new chat with a brief; `hold_file` keeps a file for this chat, with a
+  reason, until the chat releases it.
+- Between an agent and its helpers: none of it asks you, for a helper never may do more than its agent, and none of it counts as your
+  word. Stop ends both. Helpers write only to their agent, not to each other.
+  - The agent writes to a helper, "Wrote to winter", and a press shows the message. The helper gets it after its step, and until then the
+    line says "not read yet". A helper that is done begins again with it. If it never read it, the line says why: "stopped before it
+    read this", in grey after your Stop and else in orange.
+  - A helper asks its agent and waits, in grey "waits for Claude Code", for you need do nothing. The question stands in the chat as
+    "From tests". If the agent waited for that helper, `delegate` answers it with the question, the step says "has a question", and
+    after its answer the agent waits for the helper again. If it works on something else, the question waits in a row above the message
+    box, "after this step", without a cross.
+  - If the agent ends its turn without an answer, a turn begins by itself with the question. If none can begin, the helper is told so and
+    goes on alone.
+  - A message looks the same as one between chats. Only in the pane of a helper does what its agent writes look like the task.
+- A suggested chat is a card with its name, the brief, and the agent, account and mode of the chat that suggests it. "Start chat"
+  sets it to work beside this one, and a line with a link to it takes the place of the card. The brief is its first message. After
+  "Not now" a grey line with the name stays.
+- An agent at work gets a message before its next step, like one of yours. A chat in which nothing runs starts by itself, with its own
+  agent, account and mode. One that waits for your answer goes on waiting, and gets the message after it. The sender does not wait: an
+  answer comes back as a message.
+- A message from another chat is never your word. It allows nothing, and the agent is told who wrote it.
+- A message asks you before it is sent, except in Autopilot. You allow this message and its answer, or all between these two chats, in
+  both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
+  that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
+- After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
+  stopped; a message of yours lets that chat go on too.
+- A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
+  the app does not try again by itself. An archived chat is not on the list.
+- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
+  other chat.
+- A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
+  of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
+  chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
+  those that this chat was refused, then its own.
+- A click on a held file says who has it, since when and why, and lets you release it. The chat that held it is told, and each one
+  that was refused the file goes on; the question names them. Archiving or deleting a chat releases all that it holds.
+
+**Secrets for commands**, decided by the user on 2026-12-28. Drawn as `Settings Project Secrets`, `Add Secret` and
+`Approval With a Secret`.
+
+- A secret has a name, such as `GITHUB_TOKEN`, a value, a few words on what it is for, and belongs to one project or to every project.
+  The value is kept in Windows Credential Manager, or in the Keychain on a Mac, is never shown again and can only be replaced.
+- Agents see the names and what they are for, never a value. `run_command` and `start_program` name the secrets that a command needs,
+  and the runner puts them into the environment of that command alone, under their names.
+- A value that turns up in what comes back is blacked out for the agent, the chat, the log and everything that is saved. That is no
+  lock: a command that has a secret could change it or send it away. So the first use of each secret in a chat asks, in Autopilot
+  too, and the question names it. "Allow in this chat" holds for this secret, not for others.
+- A secret of the project goes before one of the same name for every project.
+- A command of one's own names its secrets in its manifest, `uses: { secrets: { GITHUB_TOKEN: "publishes releases" } }`, and gives them to
+  a program with `project.run(program, args, { secrets: ["GITHUB_TOKEN"] })`. It never gets the value itself. The question before its first run
+  names them. A command that belongs to no project gets the secret of the project in which it runs, and asks once in each project.
+- If a secret is not there, "Add secret" opens with its name in it; the command goes on once it is saved, and ends if one closes that.
+
+**Agents call commands**, moved into the first version by the user on 2026-12-28.
+
+- A command that says so in its manifest, `when: { agents: true }`, can be called by agents as well as with `/name`. They see its name, its
+  description and what goes in, and get back what it shows or returns. One that says nothing of it is for the person alone.
+- An agent gets nothing through a command that the person has not allowed it: the command has to be allowed as before, the question
+  before its first run says that agents can call it, and what it does follows the mode of the chat.
+- In the chat it is a step of the agent, with the steps of the command below it. A command that an agent has called gives no orders to an
+  agent: `chat.send`, `chat.fill` and `chats.open` are not there then. Commands do not call each other in a circle.
+
+**A goal**, moved into the first version by the user on 2026-12-28, and drawn as `Goal Typed`, `Goal at Work` and `Goal Item`.
+
+- `/goal All tests pass`, typed in the message box, has an agent work on by itself until that holds. Enter starts it and nothing asks. The
+  runner leads the loop, so it is the same for every agent, and goes on with the window closed. A line above the box shows it.
+- Whether it holds is told by a command, such as `cargo test`, by its exit code, or judged from what stands in the chat, by the model that
+  works in it. Which of the two is chosen in the line, at any time. What was only judged says so.
+- It has no limit, and no turns are counted for the person, only the time. It stops when it is reached, when the person pauses or ends it,
+  when the agent needs the person, when an account is at its limit, and when it makes no progress any more: three times in a row neither the
+  files nor the output of the check have changed. Each says why.
+- The person's own messages go first and do not end it. A goal allows nothing: modes, approvals and secrets are as they were. One chat has
+  one goal.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
@@ -895,6 +1016,10 @@ Usage of every account in a chat, and its tokens. Both are cards beside the chat
   agent of the chat, each helper and each run of a workflow, the most first. A helper and a workflow open their pane. What was read
   again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
   used, there stands "not known", and the sum is "over 610k".
+- The settings have a second view beside the limits, "Tokens", of all chats together, drawn as `Tokens Filtered`: what was sent new, what
+  came from the cache, what was received, and what it cost where a provider has a price for each token. It is narrowed by period, project,
+  provider, model, account, and by agents of chats or helpers, all together, and put in up to three groups, one within the other, such as
+  project, then account, then model. Each column sorts.
 
 Hooks: something of yours that runs by itself at a certain moment, such as a formatter after each edit or the tests when an agent is done.
 They have all events and kinds of those of Claude Code and are described in `docs/hooks.md`. They run in the runner, so they hold for every
@@ -903,37 +1028,6 @@ agent and its helpers. They lie in `.simpleharness/hooks.json`, of the project a
 - Nothing runs before you have seen and allowed it, also in Autopilot, and it asks again when a hook has changed.
 - A hook can refuse a call or have you asked. Only one on your PC can allow something in your place, never one of a project.
 - Three events never happen here, `CwdChanged`, `PreSkillShellCommand` and `TeammateIdle`, and the settings say so.
-
-Messages between chats: the agent of one chat writes to that of another, for example to hand over a file or to ask what the other one
-is doing. A helper belongs to its chat and ends with the turn; these are chats that you talk to yourself. The runner carries the
-messages, so Claude Code, Codex, DeepSeek and the others all write to each other. It is drawn on the page
-`V2 - Messages between Chats`.
-
-- Four tools, for the chats of one project: `list_chats` says what each is called, which agent it has, what it does and which files it
-  holds; `message_chat` writes to one; `start_chat` suggests a new chat with a brief; `hold_file` keeps a file for this chat, with a
-  reason, until the chat releases it.
-- A suggested chat is a card with its name, the brief, and the agent, account and mode of the chat that suggests it. "Start chat"
-  sets it to work beside this one, and a line with a link to it takes the place of the card. The brief is its first message. After
-  "Not now" a grey line with the name stays.
-- An agent at work gets a message before its next step, like one of yours. A chat in which nothing runs starts by itself, with its own
-  agent, account and mode. One that waits for your answer goes on waiting, and gets the message after it. The sender does not wait: an
-  answer comes back as a message.
-- A message from another chat is never your word. It allows nothing, and the agent is told who wrote it.
-- A message asks you before it is sent, except in Autopilot. You allow this message and its answer, or all between these two chats, in
-  both directions. If the other chat may do more than the one that writes, each message asks, also in Autopilot, but for an answer
-  that you have already allowed. Otherwise a chat that may only read could have its changes made by another.
-- After ten messages between two chats without a word from you, both stop and ask whether they should go on. "Not now" leaves them
-  stopped; a message of yours lets that chat go on too.
-- A chat that cannot start, because its account is at its limit or signed out, does not get the message. The sender is told why, and
-  the app does not try again by itself. An archived chat is not on the list.
-- You see every message: in the chat that sends it as a line, in the other one apart from your own messages, each with a link to the
-  other chat.
-- A file that a chat holds cannot be changed by another one: the runner refuses it and says who has it, since when and why. For a tool
-  of an MCP server it can do so only where the call names the file, and a command is not looked into. A card "Held files" beside the
-  chat shows those of all chats of the project, three and then "Show more", with the folder where two have the same name. First come
-  those that this chat was refused, then its own.
-- A click on a held file says who has it, since when and why, and lets you release it. The chat that held it is told, and each one
-  that was refused the file goes on; the question names them. Archiving or deleting a chat releases all that it holds.
 
 Extensions: additions to the app with a UI of their own, such as your tasks from Notion. They are drawn on the page
 `V2 - Extensions`. We call them extensions, never plugins, for the plugins of Claude Code only bundle skills and servers.
@@ -981,9 +1075,14 @@ Parallel comparison, a sandbox for commands.
 
 ## Version 2: the Mac
 
-The first version is for Windows only. This is what is known on 2026-12-25 from reading our code and lurq's; nothing of it was tried on
-a Mac. lurq 0.89 runs on the latest macOS, web pages with it from macOS 14.4, but our crates name Windows everywhere and do not compile there yet. When something new is
-tied to Windows, it gets its line here.
+The first version is for Windows only. Since 2026-12-27 our crates build on a Mac as well and pass their tests there, and the app runs
+with agents that only practise. Claude Code and Codex have each read a file, changed it and run a command there. lurq 0.90 runs on the latest macOS, web pages with it from macOS
+14.4. When something new is tied to Windows, it gets its line here.
+
+**Done:** starting programs, and Stop; commands of the agents; window and runner; paths, and changing files safely; keys of APIs; signing
+in to Claude Code; the PATH of your shell for an app that was opened from the Dock; names of files; Cmd in place of Ctrl, also in the words on the screen; the
+system's three lights at the left of the title bar; an app of its own, `simpleharness.app`, signed by its developer;
+notices, and the address `simpleharness://`.
 
 **Comes along as it is:** all screens, menus, dialogs, themes and texts; chats, settings and the database; what Claude Code, Codex and
 the APIs say and are told; modes, approvals, plans, questions, skills and helpers; MCP servers on the web; searching, listing and
@@ -993,7 +1092,7 @@ comparing files; clipboard, files dragged into the window, input of other script
 
 | Feature | What changes |
 |---|---|
-| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so it has to be asked for |
+| Finding Claude Code, Codex and MCP servers | an app opened from the Dock does not know the PATH of your shell, so the shell is asked for it. Other variables that you set there are not taken |
 | Signing in to Claude Code | a small script of the shell in place of a `.cmd` |
 | Shortcuts | Cmd in place of Ctrl, also in the words on the screen |
 | Files that run by themselves or hold keys | a list of the Mac's own, such as `LaunchAgents` and `.command` |
@@ -1004,21 +1103,21 @@ comparing files; clipboard, files dragged into the window, input of other script
 
 | Feature | Why |
 |---|---|
-| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it |
+| Starting programs, and Stop | Windows ends all that a program has started, also when we crash. The Mac has nothing like it, so a small program watches and ends them |
 | Commands of the agents | zsh in place of PowerShell, with a new description for the models |
 | Window and runner | how they find each other, talk, and know that it is the same person |
 | Paths, and changing files safely | approvals rest on where a path really leads, and Windows' locks on open files are missing |
 | Keys of APIs | the Keychain in place of Credential Manager |
-| Notices, and the address `simpleharness://` | notices need a signed app; lurq takes the address already |
+| Notices, and the address `simpleharness://` | macOS takes notices only from the signed app, and asks you before the first one whether you want any. It starts no second program for an address or a press on a notice, but tells the window |
 | Title bar | the system's three buttons at the left |
 | Reading web pages, and the `browser` tool | a Mac has no Chromium of its own, so Chrome or Edge has to be installed |
-| The browser in the side pane | `lurq_browser` is for Windows only |
+| The browser in the side pane | `lurq_browser` has WebKit there in place of Edge, which does not tell as much. With 0.90 a page never asks for the place or for notices, nor whether you want to leave it with something written in it, and of an address with a `#` nobody hears why it did not come. The tests `browser::real` run on both and leave out on a Mac what waits for lurq. Agents do not work in its pages there, for they need the DevTools that only Edge has. In `simpleharness.app` a page gets no camera and no microphone, for the app does not say to macOS that it wants them |
 | Computer use | other ways to see, press and draw over programs, and two permissions that you give in the system's settings |
-| Installing and updating | an app bundle, signed and checked by Apple |
+| Installing and updating | the app bundle is there and is signed. For other people Apple has to check it, and the licences of what only a Mac takes have to be listed |
 
-**To be decided then:** what ends the programs if the runner crashes; whether the app stays when its last window closes; which chips and
-versions of macOS. A Mac to build and test on is needed first, and very likely a developer account from the start, for the system
-remembers permissions by an app's signature.
+**To be decided then:** whether the app stays when its last window closes; which chips and
+versions of macOS. Until then it is built for the chip of the Mac that builds it, and for macOS 14.4 and later. The system remembers
+permissions by the app's signature and its name `dev.lurq.simpleharness`, so neither changes.
 
 ## Needed from you
 

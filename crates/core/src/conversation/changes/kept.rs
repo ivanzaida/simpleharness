@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::MAIN_SEPARATOR;
 
 use serde::{Deserialize, Serialize};
 use simpleharness_link::changes::Edited;
@@ -12,7 +13,7 @@ pub(super) fn small(path: &str) -> String {
 
 /// Unlike that of a file, for one can have been there before the folder.
 pub(super) fn place_of_folder(full: &str) -> String {
-  format!("{}\\", small(full))
+  format!("{}{MAIN_SEPARATOR}", small(full))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +229,7 @@ impl Kept {
       keys: file.keys,
       who: who.get(place).unwrap_or(&file.who).clone(),
       lines: Count::Open,
+      disk: None,
     };
     let files = || self.by_small_place.iter().filter(|(place, _)| places.contains(*place));
     let leave = files().filter_map(|(place, file)| {

@@ -25,8 +25,8 @@ use super::ends::{A_MOMENT, ends_of_helpers, running};
 use super::near::{asks, near, until};
 use super::screen::{Screen, is_a_sentence, say, with};
 use super::{waits_for, writes};
+use crate::support::files::{junction, native};
 use crate::support::model::Say;
-use crate::support::project::junction;
 
 #[derive(Default)]
 struct HeldAgents {
@@ -375,10 +375,12 @@ fn runner_knows_how_much_is_in_a_folder() {
       project.clone(),
       project.to_uppercase(),
       project.to_lowercase().replace('\\', "/"),
-      format!(r"{project}\"),
-      format!(r"{project}\..\ferry-times"),
+      native(&format!("{project}/")),
+      native(&format!("{project}/../ferry-times")),
+      #[cfg(windows)]
       format!(r"\\?\{project}"),
       path("link"),
+      #[cfg(windows)]
       path(r"LINK\..\link"),
     ] {
       let expected = (project.clone(), FolderKind::Ordinary);
@@ -387,34 +389,39 @@ fn runner_knows_how_much_is_in_a_folder() {
 
     let home = env::home_dir().unwrap().canonicalize().unwrap();
     let home = home.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
-    let drive = &home[..3];
+    let drive = &home[..if cfg!(windows) { 3 } else { 1 }];
     let above = Path::new(&home).parent().unwrap().to_str().unwrap();
+    #[cfg_attr(not(windows), expect(unused_mut, reason = "only Windows has shares of its disks"))]
     let mut all = vec![
       (home.clone(), home.clone(), FolderKind::Home),
+      #[cfg(windows)]
       (format!(r"\\?\{}", home.to_lowercase()), home.clone(), FolderKind::Home),
       (above.replace('\\', "/"), above.into(), FolderKind::AroundHome),
       (drive.into(), drive.into(), FolderKind::Drive),
       (drive.to_lowercase(), drive.into(), FolderKind::Drive),
     ];
-    let share = format!(r"\\localhost\{}$", &drive[..1]);
-    match fs::metadata(&share) {
-      Ok(_) => {
-        let there = format!(r"{share}\{}", &home[3..]);
-        all.push((
-          there.to_uppercase().replace("LOCALHOST", "localhost"),
-          there,
-          FolderKind::Home,
-        ));
-        all.push((format!(r"{share}\"), share, FolderKind::Drive));
+    #[cfg(windows)]
+    {
+      let share = format!(r"\\localhost\{}$", &drive[..1]);
+      match fs::metadata(&share) {
+        Ok(_) => {
+          let there = format!(r"{share}\{}", &home[3..]);
+          all.push((
+            there.to_uppercase().replace("LOCALHOST", "localhost"),
+            there,
+            FolderKind::Home,
+          ));
+          all.push((format!(r"{share}\"), share, FolderKind::Drive));
+        }
+        Err(_) => eprintln!("skipped: this account may not look at {share}"),
       }
-      Err(_) => eprintln!("skipped: this account may not look at {share}"),
     }
     for (spelled, path, kind) in all {
       assert_eq!(folder(&screen, &spelled).await, (path, kind), "{spelled}");
     }
 
     let gone = path("gone");
-    for none in [&*gone, "ferry-times", "", &path(r"data\simpleharness.db")] {
+    for none in [&*gone, "ferry-times", "", &path("data/simpleharness.db")] {
       let refusal = screen.refused(Ask::Folder(none.into())).await;
       is_a_sentence(&refusal);
       assert!(
@@ -433,7 +440,7 @@ fn runner_knows_how_much_is_in_a_folder() {
     let own = screen.add_project(home.as_ref()).await;
     screen.until(|screen| folders(screen).len() > 1).await;
     assert_eq!(folders(&screen), [&*project, &home]);
-    for (project, mode) in [(own, Mode::Read), (project, Mode::Write)] {
+    for (project, mode) in [(own, Mode::Read), (project, Mode::Autopilot)] {
       let chat = screen.begin(&project, None).await;
       screen.until(|screen| screen.now(chat).is_some()).await;
       assert_eq!(screen.shown(chat).chat.mode, mode, "{project}");

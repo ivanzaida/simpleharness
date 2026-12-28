@@ -31,6 +31,8 @@ impl Printer {
               "",
               &format!("> helper {}, `{}`: {}", of.helper, of.name, over(&of.ended)),
             ),
+            Became::Mail(of) => self.line("", &format!("> from {:?}: {}", of.from, short(&of.text))),
+            Became::File(of) => self.line("", &format!("> `{}`: {:?}", of.file, of.now)),
           }
         }
       }
@@ -54,6 +56,9 @@ impl Printer {
         }
         HelperNews::Step(step) => self.step(HELPER, step, entry.at),
         HelperNews::Woken(all) => self.of_tasks(HELPER, all),
+        HelperNews::Read(all) => all
+          .iter()
+          .for_each(|mail| self.line(HELPER, &format!("(read {:?})", mail.text))),
         HelperNews::Ended(ended) => self.line(HELPER, &over(ended)),
         HelperNews::Stage(stage) => self.line(HELPER, &format!("({stage:?})")),
         HelperNews::StoppedBy(stopper) => self.line(HELPER, &format!("(stopped by {stopper:?})")),
@@ -82,6 +87,10 @@ impl Printer {
       What::Compacts { by, .. } => self.line("", &format!("({} sums up the chat for itself)", by.agent)),
       What::Compacted(Compacted::Done { summary }) => self.line("", &format!("(summed up: {})", short(summary))),
       What::Compacted(_) => self.line("", "(not summed up)"),
+      What::Checked(checked) => {
+        let holds = if checked.holds { "holds" } else { "does not hold yet" };
+        self.line("", &format!("(the goal {holds}: {})", short(&checked.said)));
+      }
       What::Runs { text, .. } => self.line("", &format!("\n> {}", short(text))),
       What::OfScript { what, .. } => match what {
         ScriptNews::Step(step) => self.step(HELPER, step, entry.at),
@@ -143,7 +152,7 @@ impl Printer {
         self.line(whose, &format!("no answer: try {attempt}{of} in {seconds:.1} s"));
       }
       Step::SumsUp(how) => self.line(whose, &format!("the older part is summed up: {how:?}")),
-      Step::Context(_) | Step::Session(_) => {}
+      Step::Thought(_) | Step::Context(_) | Step::Session(_) => {}
     }
   }
 
@@ -179,6 +188,8 @@ fn asked(question: &Question) -> String {
     Question::InPage(asked) => format!("at {}: {}", asked.site, short(&asked.words)),
     Question::ToRun(asks) => format!("may it run? {:?}", asks.wants),
     Question::OfScript(asks) => format!("{asks:?}"),
+    Question::GoesOn(asked) => format!("may it go on with {}?", asked.title),
+    Question::NewChat(suggested) => format!("suggests the chat {}", suggested.name),
   }
 }
 
@@ -193,6 +204,7 @@ fn need(need: &Need) -> String {
     Need::ServerTool { server, tool, .. } => format!("{tool} of {server}"),
     Need::ServerResource { server, uri } => format!("{} of {server}", uri.as_deref().unwrap_or("the list")),
     Need::Later { message, .. } => format!("goes on later with {}", short(message)),
+    Need::Message { title, text, .. } => format!("writes to {title}: {}", short(text)),
     Need::App { name, file, .. } => format!("uses {} ({})", short(name), short(file)),
     Need::MouseAndKeyboard { .. } => "uses the mouse and the keyboard".into(),
   }
@@ -230,6 +242,8 @@ fn answered(reply: &Answer) -> String {
     Answer::InPage { done: false } => "not now".into(),
     Answer::ToRun(allows) => format!("{allows:?}"),
     Answer::OfScript(answer) => format!("{answer:?}"),
+    Answer::GoesOn(yes) => format!("goes on: {yes}"),
+    Answer::NewChat(chat) => format!("begun: {chat:?}"),
     Answer::Dropped => "closed without an answer".into(),
   }
 }

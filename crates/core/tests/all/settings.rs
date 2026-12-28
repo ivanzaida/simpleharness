@@ -3,7 +3,6 @@ use std::env;
 use std::fs;
 use std::io;
 use std::ops::Range;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -19,7 +18,7 @@ use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::{Client, Field, Server, ServerPlace, SignIn, SignInError, Value};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{
-  AgentKind, Change, General, NewAccount, Notify as Notices, Project, ServerForm, Settings, SettingsError,
+  AgentKind, Change, General, NewAccount, NewSecret, Notify as Notices, Project, ServerForm, Settings, SettingsError,
   SettingsStore, Theme, Typed,
 };
 use simpleharness_core::store::Store;
@@ -33,9 +32,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::codex::Fake;
 use crate::sign_in::{World, signed_in};
+use crate::support::files::{junction, native, nobody_opens};
 use crate::support::keys::MemoryKeys;
 use crate::support::model::{Model, Say, serve};
-use crate::support::project::junction;
+use crate::support::program::{here, install};
 use crate::support::turn;
 
 #[derive(Default)]
@@ -210,7 +210,17 @@ fn referred(settings: &Settings) -> BTreeSet<String> {
       names.extend(client.secret.clone());
     }
   }
+  names.extend(settings.secrets.iter().map(|secret| secret.key.clone()));
   names
+}
+
+fn secret(name: &str, value: &str, project: Option<&str>) -> Change {
+  Change::AddSecret(NewSecret {
+    name: name.into(),
+    value: Typed::new(value),
+    purpose: "publishes\n releases ".into(),
+    project: project.map(Into::into),
+  })
 }
 
 fn fields(server: &Server) -> &[Field] {
@@ -282,13 +292,86 @@ fn names(settings: &Settings) -> Vec<&str> {
 }
 
 #[tokio::test]
+async fn settings_only_default_to_autopilot_when_no_mode_was_saved() {
+  let mut desk = Desk::new().await;
+  desk.change(Change::Theme(Theme::Light)).await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Autopilot);
+  desk.change(Change::Mode(Mode::Write)).await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  desk
+    .sql(r#"UPDATE setting SET value = '"future"' WHERE kind = 'general' AND id = 'mode'"#)
+    .await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  desk
+    .sql("UPDATE setting SET value = 'broken' WHERE kind = 'general' AND id = 'mode'")
+    .await;
+  desk.again().await;
+  assert_eq!(desk.settings.now().general.mode, Mode::Write);
+  assert_eq!(desk.settings.now().general.theme, Theme::Light);
+
+  let folder = desk.path("app");
+  desk.change(Change::AddProject(folder.clone())).await;
+  desk
+    .sql(r#"UPDATE setting SET value = json_set(value, '$.mode', 'future') WHERE kind = 'project'"#)
+    .await;
+  desk.again().await;
+  for (mode, expected) in [
+    (Mode::Autopilot, Mode::Write),
+    (Mode::Read, Mode::Read),
+    (Mode::Autopilot, Mode::Write),
+  ] {
+    desk.change(Change::Mode(mode)).await;
+    assert_eq!(desk.settings.now().beginning(&folder).mode, expected);
+    assert_eq!(desk.rows("project").await[0].1["mode"], "future");
+    desk.again().await;
+    assert_eq!(desk.settings.now().beginning(&folder).mode, expected);
+  }
+}
+
+#[tokio::test]
+async fn settings_last_without_a_message_and_older_versions_use_the_first_account() {
+  let mut desk = Desk::new().await;
+  let folder = desk.path("app");
+  desk.change(Change::AddProject(folder.clone())).await;
+  desk.change(Change::StartWith(Some("codex".into()))).await;
+  desk
+    .change(Change::StartWithLast {
+      project: Some(folder.clone()),
+    })
+    .await;
+  desk.again().await;
+  assert_eq!(
+    desk.settings.now().beginning(&folder).account.unwrap().id,
+    "claude-code"
+  );
+  assert_eq!(desk.rows("project").await[0].1["start_with"], "claude-code");
+  desk.change(Change::StartWithLast { project: None }).await;
+  desk.change(Change::RemoveAccount("claude-code".into())).await;
+  desk.again().await;
+  assert_eq!(desk.rows("project").await[0].1["start_with"], "codex");
+  assert!(desk.settings.now().general.start_with.is_none());
+  desk
+    .change(Change::ProjectStartWith {
+      project: folder.clone(),
+      account: None,
+    })
+    .await;
+  desk.change(Change::StartWith(Some("codex".into()))).await;
+  let settings = desk.settings.now();
+  assert!(!settings.general.start_with_last && !settings.project(&folder).unwrap().start_with_last);
+}
+
+#[tokio::test]
 async fn settings_of_a_new_database_are_ready_to_use() {
   let mut desk = Desk::new().await;
   let settings = desk.settings.now();
   assert_eq!(settings.general, General::default());
   assert_eq!(
     (settings.general.mode, settings.general.theme),
-    (Mode::Write, Theme::Dark)
+    (Mode::Autopilot, Theme::Dark)
   );
   assert!(settings.general.delegation && settings.servers.is_empty() && settings.projects.is_empty());
   let kinds: Vec<_> = settings
@@ -340,7 +423,7 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   for spelled in [
     app.clone(),
     app.to_uppercase().replace('\\', "/"),
-    format!(r"{app}\..\app\"),
+    native(&format!("{app}/../app/")),
   ] {
     assert_eq!(desk.change(Change::AddProject(spelled)).await.as_ref(), Some(&app));
   }
@@ -365,6 +448,8 @@ async fn settings_change_one_by_one_and_are_there_the_next_time() {
   let settings = desk.settings.now();
   let general = General {
     start_with: Some(work.clone()),
+    start_with_last: false,
+    last: None,
     mode: Mode::Read,
     theme: Theme::Light,
     delegation: false,
@@ -417,20 +502,23 @@ async fn settings_begin_with_reading_in_a_folder_with_too_much_in_it() {
   let mut desk = Desk::new().await;
   let home = env::home_dir().unwrap().canonicalize().unwrap();
   let home = home.to_str().unwrap().trim_start_matches(r"\\?\").to_owned();
-  let drive = home[..3].to_owned();
+  let drive = home[..if cfg!(windows) { 3 } else { 1 }].to_owned();
+  #[cfg(windows)]
+  let name = home.rsplit('\\').next().unwrap();
   let mode = |desk: &Desk, folder: &str| desk.settings.now().project(folder).unwrap().mode;
   for (spelled, folder) in [
     (home.clone(), &home),
     (home.to_uppercase(), &home),
     (home.to_lowercase().replace('\\', "/"), &home),
-    (format!(r"{home}\"), &home),
-    (
-      format!(r"{home}\..\none\..\{}", &home[home.rfind('\\').unwrap() + 1..]),
-      &home,
-    ),
+    (native(&format!("{home}/")), &home),
+    // Elsewhere a folder that is not there leads nowhere.
+    #[cfg(windows)]
+    (format!(r"{home}\..\none\..\{name}"), &home),
+    #[cfg(windows)]
     (format!(r"\\?\{home}"), &home),
     (drive.clone(), &drive),
     (drive.to_lowercase().replace('\\', "/"), &drive),
+    #[cfg(windows)]
     (format!(r"\\?\{drive}"), &drive),
   ] {
     let added = desk.change(Change::AddProject(spelled.clone())).await;
@@ -567,13 +655,18 @@ async fn settings_refuse_what_does_not_fit() {
   desk.refused(server(empty), "command is missing").await;
   desk.refused(Change::RemoveServer("Other".into()), "no server").await;
 
-  for folder in ["app", r"C:app", &format!(r"{app}\none"), &desk.path("data/a.db")] {
+  for folder in [
+    "app",
+    r"C:app",
+    &native(&format!("{app}/none")),
+    &desk.path("data/a.db"),
+  ] {
     desk
       .refused(Change::AddProject(folder.into()), "There is no folder")
       .await;
   }
   fs::create_dir(desk.folder.path().join("app/src")).unwrap();
-  for folder in [app.clone(), format!(r"{app}\src")] {
+  for folder in [app.clone(), native(&format!("{app}/src"))] {
     let trust = Change::Trust {
       project: app.clone(),
       folder,
@@ -828,7 +921,7 @@ async fn settings_let_no_locked_value_follow_a_server_elsewhere() {
   for other in [
     program("npm", &["-y", "some-server"], None, &its_fields),
     program("npx", &["-y", "some-sevrer"], None, &its_fields),
-    program("npx", &["-y", "some-server"], Some(r"C:\"), &its_fields),
+    program("npx", &["-y", "some-server"], Some(here(r"C:\", "/")), &its_fields),
     at("https://mcp.example.com/mcp", false),
   ] {
     let mut other = other;
@@ -907,7 +1000,7 @@ async fn settings_give_an_agent_its_new_key_in_the_middle_of_the_change() {
 #[tokio::test]
 async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
   type Make = fn(&Settings) -> Change;
-  let changes: [(&str, Make); 8] = [
+  let changes: [(&str, Make); 12] = [
     ("add an account", |_| {
       Change::AddAccount(api("OpenRouter", "Main key", Some("new")))
     }),
@@ -937,6 +1030,17 @@ async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
       }
     }),
     ("remove a server", |_| Change::RemoveServer("Tickets".into())),
+    ("add a secret", |_| secret("OTHER_TOKEN", "a new one", None)),
+    ("replace a secret", |settings| Change::ReplaceSecret {
+      secret: settings.secrets[0].id.clone(),
+      value: Typed::new("a new one"),
+    }),
+    ("remove a secret", |settings| {
+      Change::RemoveSecret(settings.secrets[0].id.clone())
+    }),
+    ("remove a project", |settings| {
+      Change::RemoveProject(settings.projects[0].folder.clone())
+    }),
     ("rename an account", |settings| Change::RenameAccount {
       account: settings.accounts[2].id.clone(),
       name: "Other".into(),
@@ -952,6 +1056,10 @@ async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
         let server = web("Tickets", &[("A", locked("a")), ("B", locked("b"))], "c");
         let add = form(server, &[("a", "old a"), ("b", "old b"), ("c", "old c")]);
         desk.change(Change::AddServer(add)).await;
+        let app = desk.change(Change::AddProject(desk.path("app"))).await.unwrap();
+        for name in ["TOKEN", "KEY"] {
+          desk.change(secret(name, "an old one", Some(&app))).await;
+        }
         let (before, values) = (desk.settings.now(), desk.keys.values());
 
         desk.keys.fail(call..if lasts { usize::MAX } else { call + 1 });
@@ -1118,12 +1226,11 @@ async fn settings_give_an_account_its_own_folder_and_take_only_that_away() {
   desk.change(Change::RemoveAccount("codex".into())).await;
   assert!(folder.join(".credentials.json").exists());
 
-  let mut in_use = fs::OpenOptions::new();
-  let in_use = in_use.read(true).share_mode(0).open(folder.join(".credentials.json"));
+  let in_use = nobody_opens(&folder.join(".credentials.json"));
   desk.change(Change::RemoveAccount(id.clone())).await;
   assert!(desk.settings.now().account(&id).is_none());
   assert!(folder.exists());
-  drop(in_use.unwrap());
+  drop(in_use);
   desk.again().await;
   assert!(!folder.exists());
   assert!(desk.own_folder(&codex).is_dir());
@@ -1193,7 +1300,7 @@ async fn settings_that_this_version_does_not_know_stay_as_they_are() {
   assert_eq!(settings.general.theme, Theme::Dark);
   assert_eq!(names(&settings), ["Main", "Main", "Main key"]);
   assert_eq!((settings.servers.len(), settings.projects.len()), (1, 1));
-  assert_eq!(settings.projects[0].mode, None);
+  assert_eq!(settings.projects[0].mode, Some(Mode::Write));
 
   let account = settings.accounts[2].id.clone();
   let rename = Change::RenameAccount {
@@ -1375,13 +1482,19 @@ async fn settings_sign_in_with_the_programs_in_the_path() {
 #[tokio::test]
 async fn settings_give_an_agent_the_browser_to_sign_in_with() {
   let folder = tempfile::tempdir().unwrap();
-  let claude = "@echo off\r\nif not \"%*\"==\"auth login\" exit 9\r\n\
-                call \"%BROWSER%\" \"https://claude.example/\"\r\nping -n 60 127.0.0.1 >nul\r\n";
-  let codex = "@echo off\r\nif \"%~1\"==\"--version\" echo codex-cli 0.164.0& exit /b 0\r\n\
-               type \"%~dp0address.json\"\r\nping -n 60 127.0.0.1 >nul\r\n";
+  let claude = here(
+    "@echo off\r\nif not \"%*\"==\"auth login\" exit 9\r\n\
+     call \"%BROWSER%\" \"https://claude.example/\"\r\nping -n 60 127.0.0.1 >nul\r\n",
+    "[ \"$*\" = 'auth login' ] || exit 9\n\"$BROWSER\" https://claude.example/\nexec sleep 60\n",
+  );
+  let codex = here(
+    "@echo off\r\nif \"%~1\"==\"--version\" echo codex-cli 0.164.0& exit /b 0\r\n\
+     type \"%~dp0address.json\"\r\nping -n 60 127.0.0.1 >nul\r\n",
+    "[ \"$1\" = --version ] && echo codex-cli 0.164.0 && exit\ncat \"$here/address.json\"\nexec sleep 60\n",
+  );
   let address = json!({"id": 2, "result": {"authUrl": "https://codex.example/"}});
-  fs::write(folder.path().join("claude.cmd"), claude).unwrap();
-  fs::write(folder.path().join("codex.cmd"), codex).unwrap();
+  install(folder.path(), "claude", claude);
+  install(folder.path(), "codex", codex);
   fs::write(folder.path().join("address.json"), format!("{address}\n")).unwrap();
 
   passes_in_the_path_of(
@@ -1393,8 +1506,11 @@ async fn settings_give_an_agent_the_browser_to_sign_in_with() {
 
 /// An environment belongs to a whole process, so the test runs in one of its own.
 async fn passes_in_the_path_of(folder: &Path, test: &str) {
-  let windows = PathBuf::from(env::var_os("SystemRoot").unwrap());
-  let path = env::join_paths([folder, &windows.join("System32")]).unwrap();
+  let system = match env::var_os("SystemRoot") {
+    Some(windows) => vec![PathBuf::from(windows).join("System32")],
+    None => vec!["/usr/bin".into(), "/bin".into()],
+  };
+  let path = env::join_paths([vec![folder.to_owned()], system].concat()).unwrap();
   let mut again = Command::new(env::current_exe().unwrap());
   again
     .args(["--exact", "--ignored", test])
@@ -1416,7 +1532,13 @@ async fn settings_run_the_programs_in_the_path() {
     agent: AgentKind::Codex { own_folder: true },
     ..claude("Work", true)
   };
-  let turns = desk.folder.path().join("data").join("turns");
+  // Of its own folder a program is told the name behind all links.
+  let data = desk.folder.path().join("data");
+  let (turns, no_project) = (data.join("turns"), data.join("not-the-project"));
+  let behind_links = |folder: &Path| match cfg!(windows) {
+    true => folder.to_owned(),
+    false => folder.canonicalize().unwrap(),
+  };
   for account in [claude("Work", true), codex] {
     let account = desk.add(account).await;
     let agent = desk.settings.agent(&account, no_browser()).await.unwrap();
@@ -1428,12 +1550,9 @@ async fn settings_run_the_programs_in_the_path() {
     let text = fs::read_to_string(programs.join(file)).unwrap();
     PathBuf::from(text.trim())
   };
-  assert_eq!(
-    wrote("claude-works.txt"),
-    desk.folder.path().join("data").join("not-the-project")
-  );
+  assert_eq!(wrote("claude-works.txt"), behind_links(&no_project));
   assert_eq!(wrote("claude-given.txt").parent(), Some(&*turns));
-  assert_eq!(wrote("codex-works.txt"), turns);
+  assert_eq!(wrote("codex-works.txt"), behind_links(&turns));
   fs::write(programs.join("turns.txt"), turns.to_str().unwrap()).unwrap();
 }
 
@@ -1441,9 +1560,13 @@ async fn settings_run_the_programs_in_the_path() {
 async fn settings_give_every_agent_the_data_folder() {
   let fake = Fake::new();
   // The ninth argument is a file that it is given.
-  let claude = "@echo off\r\ncd>\"%~dp0claude-works.txt\"\r\necho %~dp9>\"%~dp0claude-given.txt\"\r\n";
-  fake.put("claude.cmd", claude);
-  fake.script("cd>\"%~dp0codex-works.txt\"\r\n", 0);
+  let claude = here(
+    "@echo off\r\ncd>\"%~dp0claude-works.txt\"\r\necho %~dp9>\"%~dp0claude-given.txt\"\r\n",
+    "pwd >\"$here/claude-works.txt\"\necho \"$given\" >\"$here/claude-given.txt\"\n",
+  );
+  install(fake.folder.path(), "claude", claude);
+  let codex = here("cd>\"%~dp0codex-works.txt\"\r\n", "pwd >\"$here/codex-works.txt\"\n");
+  fake.script(codex, 0);
   passes_in_the_path_of(fake.folder.path(), "settings::settings_run_the_programs_in_the_path").await;
   let turns = fs::read_to_string(fake.file("turns.txt")).unwrap();
   for setting in ["model_catalog_json", "model_instructions_file"] {
@@ -1529,4 +1652,119 @@ async fn settings_let_a_server_go_that_does_not_answer_a_sign_out() {
   timeout(Duration::from_secs(20), going).await.expect("it ends");
   assert!(desk.settings.now().servers.is_empty());
   assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
+}
+
+#[tokio::test]
+async fn secrets_are_kept_replaced_and_removed_and_never_told() {
+  let mut desk = Desk::new().await;
+  let app = desk.change(Change::AddProject(desk.path("app"))).await.unwrap();
+  let shared = desk.change(Change::AddProject(desk.path("shared"))).await.unwrap();
+  let own = desk
+    .change(secret("GITHUB_TOKEN", "made-up-1", Some(&app)))
+    .await
+    .unwrap();
+  let every = desk.change(secret("GITHUB_TOKEN", "made-up-2", None)).await.unwrap();
+  desk.change(secret("OTHER_KEY", "made-up-3", Some(&shared))).await;
+
+  let settings = desk.settings.now();
+  let first = settings.secrets[0].clone();
+  assert_eq!((&*first.name, &*first.purpose), ("GITHUB_TOKEN", "publishes releases"));
+  assert_eq!(
+    (&first.id, &first.project, first.used),
+    (&own, &Some(app.clone()), None)
+  );
+  let of = |project: &str| -> Vec<_> {
+    settings
+      .secrets_of(project)
+      .iter()
+      .map(|secret| secret.id.clone())
+      .collect()
+  };
+  assert_eq!(of(&app), [&*own]);
+  assert_eq!(of(&shared).last(), Some(&every));
+  assert_eq!(desk.settings.value_of(&own).unwrap().reveal(), "made-up-1");
+
+  let replace = Change::ReplaceSecret {
+    secret: own.clone(),
+    value: Typed::new("made-up-4"),
+  };
+  desk.change(replace).await;
+  desk.fits("after a new value");
+  let replaced = desk.settings.now().secrets[0].clone();
+  assert_ne!(replaced.key, first.key);
+  assert_eq!((&replaced.id, &replaced.name), (&own, &first.name));
+  assert_eq!(desk.settings.value_of(&own).unwrap().reveal(), "made-up-4");
+
+  desk.again().await;
+  let settings = desk.settings.now();
+  assert_eq!(settings.secrets[0], replaced);
+  let mut shown = format!("{settings:?}{}", serde_json::to_string(&*settings).unwrap()).into_bytes();
+  for name in ["a.db", "a.db-wal"] {
+    shown.extend(fs::read(desk.folder.path().join("data").join(name)).unwrap());
+  }
+  let has = |text: &str| shown.windows(text.len()).any(|part| part == text.as_bytes());
+  assert!(has("GITHUB_TOKEN") && has("publishes releases"));
+  assert!(!has("made-up-"));
+
+  desk.change(Change::RemoveProject(app)).await;
+  desk.fits("without the project");
+  assert_eq!(desk.settings.now().secrets.len(), 2);
+  assert_eq!(desk.settings.value_of(&own).unwrap_err().key, "secret.gone");
+  desk.change(Change::RemoveSecret(every)).await;
+  desk.change(Change::RemoveProject(shared)).await;
+  assert!(desk.keys.kept.names().is_empty() && desk.settings.now().secrets.is_empty());
+}
+
+#[tokio::test]
+async fn secrets_that_do_not_fit_are_refused() {
+  let desk = Desk::new().await;
+  let app = desk.change(Change::AddProject(desk.path("app"))).await.unwrap();
+  desk.change(secret("TOKEN", "made-up-1", Some(&app))).await;
+  desk.change(secret("TOKEN", "made-up-1", None)).await;
+  for (change, because) in [
+    (secret("TOKEN", "made-up-2", Some(&app)), "a secret `TOKEN`"),
+    (secret("TOKEN", "made-up-2", None), "a secret `TOKEN`"),
+    (secret("OTHER", "made-up-2", Some("nowhere")), "no project"),
+    (secret("OTHER", " 12345 ", None), "6 characters at least"),
+    (secret("Path", "made-up-2", None), "how programs start"),
+    (secret("A-B", "made-up-2", None), "only letters"),
+    (Change::RemoveSecret("1".into()), "no longer there"),
+  ] {
+    desk.refused(change, because).await;
+  }
+  let same = desk.settings.change(secret("token", "made-up-2", Some(&app))).await;
+  assert_eq!(same.is_err(), cfg!(windows));
+  let id = desk.settings.now().secrets[0].id.clone();
+  let short = Change::ReplaceSecret {
+    secret: id.clone(),
+    value: Typed::new("short"),
+  };
+  desk.refused(short, "6 characters at least").await;
+  assert_eq!(desk.settings.value_of(&id).unwrap().reveal(), "made-up-1");
+
+  let key = desk.settings.now().secrets[0].key.clone();
+  desk.keys.kept.remove(&key).unwrap();
+  let gone = desk.settings.value_of(&id).unwrap_err();
+  assert_eq!(gone.key, "secret.value_gone");
+}
+
+#[tokio::test]
+async fn secrets_say_when_they_were_used_last() {
+  let desk = Desk::new().await;
+  let id = desk.change(secret("TOKEN", "made-up-1", None)).await.unwrap();
+  let used = || desk.settings.now().secrets[0].used;
+  let mut follows = desk.settings.follow();
+  desk.settings.have_been_used(vec![id.clone(), "gone".into()], 100_000);
+  timeout(Duration::from_secs(30), follows.changed())
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(used(), Some(100_000));
+  desk.settings.have_been_used(vec![id.clone()], 159_999);
+  desk.settings.have_been_used(vec![id], 160_000);
+  timeout(Duration::from_secs(30), follows.changed())
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(used(), Some(160_000));
 }

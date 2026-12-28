@@ -33,6 +33,7 @@ use tracing::{Event, Metadata, Subscriber};
 
 use self::stand_in::{Port, SOON, Script, Web, cuts, program, said, tool};
 use crate::support::keys::MemoryKeys;
+use crate::support::program::{here, is_running};
 use crate::support::project::{call, refused, succeeds};
 use crate::support::{Nobody, no_chat};
 
@@ -213,13 +214,13 @@ fn off(server: &Server) -> Server {
   }
 }
 
+/// Everybody has it, and it is no secret.
+const ROOT: &str = if cfg!(windows) { "SystemRoot" } else { "HOME" };
+
 async fn ends(process: u64) -> bool {
   let deadline = Instant::now() + SOON;
   loop {
-    let listed = Command::new("tasklist")
-      .args(["/FI", &format!("PID eq {process}"), "/NH", "/FO", "CSV"])
-      .output();
-    if !String::from_utf8_lossy(&listed.unwrap().stdout).contains(&format!("\"{process}\"")) {
+    if !is_running(&process.to_string()) {
       return true;
     }
     if Instant::now() > deadline {
@@ -233,7 +234,7 @@ async fn ends(process: u64) -> bool {
 async fn servers_are_connected_side_by_side_and_called_through_the_door() {
   let (one, two) = (Web::start(&["search", "wait"]).await, Web::start(&["search"]).await);
   let chat = Chat::new();
-  let headers = vec![locked("X-Key"), open("X-Root", "at ${SystemRoot}")];
+  let headers = vec![locked("X-Key"), open("X-Root", &format!("at ${{{ROOT}}}"))];
   let (first, second) = (one.with_headers("one", headers), two.server("Number 2"));
   chat
     .servers
@@ -263,7 +264,7 @@ async fn servers_are_connected_side_by_side_and_called_through_the_door() {
   assert_eq!(heard[0].message["params"]["name"], "search");
   assert_eq!(heard[0].message["params"]["arguments"], arguments);
   assert_eq!(heard[0].headers["x-key"], SECRET);
-  let root = format!("at {}", std::env::var("SystemRoot").unwrap());
+  let root = format!("at {}", std::env::var(ROOT).unwrap());
   assert_eq!(heard[0].headers["x-root"], root.as_str());
   let need = |server: &Server| Need::ServerTool {
     server: set_up(server),
@@ -1325,7 +1326,7 @@ async fn servers_may_cut_an_emoji_in_half() {
 async fn servers_on_this_computer_get_what_the_person_has_set() {
   let folder = tempfile::tempdir().unwrap();
   let environment = vec![
-    open("VARIABLE", "<${SystemRoot}>"),
+    open("VARIABLE", &format!("<${{{ROOT}}}>")),
     open("PYTHONIOENCODING", "latin-1"),
     locked("SECRET"),
   ];
@@ -1343,7 +1344,7 @@ async fn servers_on_this_computer_get_what_the_person_has_set() {
   chat.ready("placed").await;
 
   let facts: Value = serde_json::from_str(&succeeds(chat.call("placed__facts", json!({})).await)).unwrap();
-  assert_eq!(facts["variable"], format!("<{}>", std::env::var("SystemRoot").unwrap()));
+  assert_eq!(facts["variable"], format!("<{}>", std::env::var(ROOT).unwrap()));
   assert_eq!(facts["secret"], SECRET.len());
   assert_eq!(facts["python"], "latin-1");
   let place = |folder: &Value| fs::canonicalize(folder.as_str().unwrap()).unwrap();
@@ -1507,7 +1508,9 @@ async fn servers_say_what_is_missing() {
     *starts_in = folder.map(str::to_owned);
     server
   };
+  #[cfg(windows)]
   let deep = chat.folder.path().join(["deep"; 60].join("/"));
+  #[cfg(windows)]
   fs::create_dir_all(&deep).unwrap();
   let mut gone = locked("X-Key");
   gone.value = Given::Locked("another key".into());
@@ -1523,9 +1526,10 @@ async fn servers_say_what_is_missing() {
       "There is no program `C:\\nowhere\\made-up.exe`.",
     ),
     (
-      at("cmd", Some("C:\\nowhere")),
+      at(here("cmd", "sh"), Some("C:\\nowhere")),
       "The folder to start in, `C:\\nowhere`, does not exist.",
     ),
+    #[cfg(windows)]
     (
       at("cmd", deep.to_str()),
       "Windows starts no program in a folder whose path has more than 258 characters",
@@ -1576,10 +1580,13 @@ async fn servers_say_what_is_missing() {
     why.sentence,
     "The header `X-Key` needs the variable `MADE_UP_VARIABLE`, which is not set."
   );
-  chat.keys.write("new", &Secret::new("$1 at ${SystemRoot}")).unwrap();
+  chat
+    .keys
+    .write("new", &Secret::new(format!("$1 at ${{{ROOT}}}")))
+    .unwrap();
   chat.servers.reconnect("s");
   chat.ready("s").await;
-  let root = format!("$1 at {}", std::env::var("SystemRoot").unwrap());
+  let root = format!("$1 at {}", std::env::var(ROOT).unwrap());
   assert_eq!(web.heard("initialize")[0].headers["x-key"], root.as_str());
 }
 

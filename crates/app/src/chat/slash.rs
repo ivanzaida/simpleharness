@@ -12,6 +12,7 @@ use lurq::core::Signal;
 use simpleharness_link::chat::Now;
 use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, Shown};
+use simpleharness_link::visible::seen;
 use simpleharness_ui::command_menu::{Offers, Takes};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::message_box::{Commands, Counts, Edit};
@@ -99,6 +100,17 @@ pub fn as_sent(chat: &OpenChat, draft: &Draft) -> (String, Option<Command>) {
     }
     None => (text, None),
   }
+}
+
+pub fn asks_for_the_goal(chat: &OpenChat) -> bool {
+  let draft = chat.in_box_untracked();
+  let picked = draft.picked.get_untracked();
+  let has_goal = chat.goal.with_untracked(Option::is_some);
+  has_goal
+    && draft.text.with_untracked(|text| {
+      let goal = meant(text, picked.as_ref(), &[]).filter(|meant| matches!(meant.what, What::Ours(Ours::Goal)));
+      goal.is_some_and(|goal| seen(&text[goal.until_byte..]).all(char::is_whitespace))
+    })
 }
 
 /// What was picked in one project is in another only if its list says so. By its name alone it can be one of ours as well.
@@ -196,8 +208,10 @@ impl Commands for OfChat {
           Some(_) => Takes::Stands,
           None => ours.takes(),
         },
-        needs_words: ours == Ours::Plan,
+        // By itself it puts the goal of this chat into the box.
+        needs_words: ours == Ours::Plan || ours == Ours::Goal && self.chat.goal.with(Option::is_none),
         hint: None,
+        note: (ours == Ours::Goal).then(|| self.words.t("slash.goal")),
         is_possible: stands.why_not(ours).is_none(),
       },
       What::Skill(skill) => Counts {
@@ -216,6 +230,7 @@ impl Commands for OfChat {
         } else {
           None
         },
+        note: None,
         is_possible: true,
       },
     })

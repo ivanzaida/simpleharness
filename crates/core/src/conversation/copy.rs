@@ -66,6 +66,7 @@ pub(super) fn begin_from(
   let mut next = copied.last + 1;
   for what in ends {
     let entry = Entry {
+      thinking_since: None,
       number: next,
       at: now,
       what,
@@ -90,7 +91,9 @@ fn behind_reply_with(look: &Connection, chat: ChatId, number: u64) -> rusqlite::
   raw(look, chat, number.saturating_sub(1), |at, entry| {
     let kind = Kind::of(entry);
     let is_of_a_reply = match kind {
-      Kind::Said | Kind::SentBy | Kind::Woken | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => false,
+      Kind::Said | Kind::SentBy | Kind::Woken | Kind::Checked | Kind::GoesOnFrom | Kind::Compacts | Kind::Compacted => {
+        false
+      }
       // It is beside the reply, but going on until it is over would take in what comes behind the reply.
       Kind::Runs | Kind::OfScript { .. } if !found => false,
       Kind::Begun => !found,
@@ -203,7 +206,7 @@ impl Copied {
     change.execute(entries, params![to, from, sql(self.before), json(&self.sessions)?])?;
     let pictures = "INSERT INTO chat_pictures
                     SELECT ?1, name, media_type, bytes FROM chat_pictures
-                    WHERE chat = ?2 AND name IN (SELECT value FROM json_each(?3))";
+                    WHERE chat = ?2 AND (name IN (SELECT value FROM json_each(?3)) OR name GLOB 'reply-*')";
     change.execute(pictures, params![to, from, json(&self.pictures)?])?;
 
     let files = files(change, old)?.ever_named(&self.files_in_small_letters);

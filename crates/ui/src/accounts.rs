@@ -181,6 +181,7 @@ impl<T: Copy + PartialEq> Becomes<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Help {
   HowToInstall,
+  HowToUpdate,
   SignIn,
   Cancel,
   AddAccount,
@@ -193,6 +194,7 @@ pub enum Help {
 impl Help {
   fn names(self) -> Names {
     let (id, label, whose) = match self {
+      Self::HowToUpdate => ("how-to-update", "common.how_to_update", "common.of.how_to_update"),
       Self::HowToInstall => ("how-to-install", "common.how_to_install", "common.of.how_to_install"),
       Self::SignIn => ("sign-in", "common.sign_in", "common.of.sign_in"),
       Self::Cancel => ("cancel", "common.cancel", "common.of.cancel"),

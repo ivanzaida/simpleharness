@@ -40,6 +40,7 @@ pub(super) fn said(opened: &Opened) -> Vec<u64> {
 
 fn instead(of: u64, chat: ChatId, account: &str, message: Message) -> Ask {
   Ask::SayInstead {
+    thinking_since: None,
     chat,
     of,
     message,
@@ -56,6 +57,40 @@ pub(super) async fn late(near: &super::near::Near, chat: ChatId) -> Screen {
   let last = late.open(chat).await;
   late.until(|late| late.open[&chat].last() == last).await;
   late
+}
+
+#[test]
+fn thought_start_reaches_another_window_for_both_say_and_say_instead() {
+  near(Arc::new(OfSettings), async |near| {
+    let (mut one, _model, account, project) = near.set_up([Say::text("One."), Say::text("Two.")]).await;
+    let chat = one.begin(&project, None).await;
+    one.open(chat).await;
+    for since in [1234, 5678] {
+      let mut ask = match said(&one.open[&chat]).first() {
+        None => say(chat, &account, "First."),
+        Some(of) => instead(*of, chat, &account, message("Second.")),
+      };
+      match &mut ask {
+        Ask::Say { thinking_since, .. } | Ask::SayInstead { thinking_since, .. } => *thinking_since = Some(since),
+        _ => unreachable!(),
+      }
+      one.done(ask).await;
+      one
+        .until(|s| s.open[&chat].entries.iter().any(|e| e.thinking_since == Some(since)))
+        .await;
+      one.until_ended(chat, 1).await;
+      is_quiet(&mut one, chat).await;
+      let reopened = late(near, chat).await;
+      let entries = &reopened.open[&chat].entries;
+      assert!(entries.iter().any(|entry| matches!(entry.what, What::Begun(_))));
+      for entry in entries {
+        assert_eq!(
+          entry.thinking_since,
+          matches!(entry.what, What::Begun(_)).then_some(since)
+        );
+      }
+    }
+  });
 }
 
 #[test]
@@ -446,10 +481,13 @@ fn runner_takes_out_of_the_list_what_a_person_has_undone_whichever_way_one_goes_
   undoes("three.txt");
   near_in(folder.path(), means(Arc::new(OfSettings)), async |near| {
     let mut one = late(near, chat).await;
-    one.until(|one| files_of(one, chat) == ["three.txt +1 -0"]).await;
+    // It is in the list that was saved, and leaves it as soon as somebody has looked at the disk.
+    let has_none = |one: &Screen| one.open[&chat].files.as_ref().is_some_and(Vec::is_empty);
+    one.until(has_none).await;
     let before = said(&one.open[&chat])[1];
     assert_eq!(one.ask(Ask::GoBack { chat, before }).await, went_back("Write three."));
-    one.until(|one| files_of(one, chat).is_empty()).await;
+    one.until(|one| said(&one.open[&chat]).len() == 1).await;
+    assert!(has_none(&one));
   });
 }
 

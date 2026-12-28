@@ -11,7 +11,9 @@ use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::possible;
-use crate::support::repository::{Desk, commit, git, is_there, stand_in, top, waits_for_ever, write};
+use crate::support::files::nobody_changes;
+use crate::support::program::here;
+use crate::support::repository::{Desk, commit, fails, git, is_there, stand_in, top, waits_for_ever, write};
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -78,7 +80,7 @@ async fn worktree_whose_making_is_stopped_leaves_nothing() {
 async fn worktree_on_a_full_disk_is_none_at_all() {
   let mut desk = Desk::new().await;
   let (id, chat) = desk.wanted().await.unwrap();
-  let then = "echo fatal: sha1 file 'index.lock' write error: No space left on device 1>&2\r\nexit /b 128";
+  let then = &fails("sha1 file 'index.lock' write error: No space left on device");
   let full = stand_in(desk.folder.path(), "reset", then, true);
   desk.again(Some(full)).await;
   let refused = desk.makes(id, "One", chat).await.unwrap_err();
@@ -222,16 +224,20 @@ async fn worktree_whose_removing_a_crash_has_cut_off_is_whole_or_gone() {
 async fn worktree_that_cannot_be_taken_back_now_goes_with_the_next_start() {
   let mut desk = Desk::new().await;
   let (id, chat) = desk.wanted().await.unwrap();
-  let git = stand_in(desk.folder.path(), "reset", "echo fatal: no 1>&2\r\nexit /b 128", true);
+  let go = desk.folder.path().join("go");
+  // On Windows its programs take long enough for the file to be seen.
+  let until_held = format!("until [ -e '{}' ]; do sleep 0.02; done\n{}", go.display(), fails("no"));
+  let git = stand_in(desk.folder.path(), "reset", here(&fails("no"), &until_held), true);
   desk.again(Some(git)).await;
   let held = desk.project.join(".simpleharness/worktrees/one/a.txt");
   let making = desk.makes(id, "One", chat);
   let hold = async {
     is_there(&held).await;
-    std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 1).open(&held)
+    let open = nobody_changes(&held);
+    fs::write(&go, "").unwrap();
+    open
   };
   let (made, open) = tokio::join!(making, hold);
-  let open = open.unwrap();
   assert!(made.is_err());
   assert_eq!(desk.row(id).await.stage, Stage::Wanted);
   drop(open);

@@ -2,6 +2,9 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 /// There is no key in it, and no folder with somebody's settings.
+#[cfg(not(windows))]
+const KEPT: [&str; 3] = ["LANG", "PATH", "TMPDIR"];
+#[cfg(windows)]
 const KEPT: [&str; 21] = [
   "CommonProgramFiles",
   "CommonProgramFiles(x86)",
@@ -26,6 +29,9 @@ const KEPT: [&str; 21] = [
   "windir",
 ];
 
+#[cfg(not(windows))]
+const OF_THE_USER: [(&str, &str); 1] = [("HOME", "")];
+#[cfg(windows)]
 const OF_THE_USER: [(&str, &str); 3] = [
   ("USERPROFILE", ""),
   ("APPDATA", r"AppData\Roaming"),
@@ -33,12 +39,12 @@ const OF_THE_USER: [(&str, &str); 3] = [
 ];
 
 /// They have to be there before a program is started.
-pub fn folders(home: &Path) -> [PathBuf; 3] {
+pub fn folders(home: &Path) -> [PathBuf; OF_THE_USER.len()] {
   // Put together from its parts, for joined with nothing it would end with a backslash.
   OF_THE_USER.map(|(_, below)| home.join(below).components().collect())
 }
 
-/// Has to be called before there is a second thread. Whoever asks Windows and not the environment still gets the
+/// Has to be called before there is a second thread. Whoever asks the system and not the environment still gets the
 /// person's own folder.
 pub fn forget_the_person(home: &Path) {
   for (name, _) in env::vars_os() {
@@ -54,4 +60,10 @@ pub fn forget_the_person(home: &Path) {
     // SAFETY: as above.
     unsafe { env::set_var(name, folder) };
   }
+  // If unset, Windows PowerShell searches even the person's modules and indexes them anew in every practice home.
+  // SAFETY: as above.
+  #[cfg(windows)]
+  unsafe {
+    env::set_var("PSModulePath", home.join(r"Documents\WindowsPowerShell\Modules"))
+  };
 }

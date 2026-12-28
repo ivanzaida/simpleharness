@@ -4,8 +4,10 @@ use serde_json::Value;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Compacted, Entry, Picture, Reply, What};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::Checked;
 use simpleharness_link::helper::{Stage, Stopper, Terms};
 use simpleharness_link::later::PlannedBy;
+use simpleharness_link::mail::Mail;
 use simpleharness_link::tools::Became as ProgramBecame;
 use simpleharness_link::turn::{Ended, Helped, HelperNews, Step, SumsUp, ToolAnswer};
 use simpleharness_link::woken::Became;
@@ -30,10 +32,11 @@ pub enum News {
     command: Option<Command>,
   },
   Woken {
-    woken: Woken,
+    woken: Option<Woken>,
+    mail: Vec<Mail>,
     is_meanwhile: bool,
   },
-  Begun(Begun),
+  Begun(Begun, Option<u64>),
   Handed {
     by: Begun,
     name: String,
@@ -41,9 +44,11 @@ pub enum News {
     call: String,
     terms: Box<Terms>,
   },
+  Read(Arc<[Arc<str>]>),
   Stage(Stage),
   StoppedBy(Stopper),
   Text(String),
+  Thought(String),
   TakenBack(u64),
   Called(Arc<Called>),
   CameBack {
@@ -53,7 +58,11 @@ pub enum News {
   Holds(u64),
   Fits(u64),
   Quiet,
-  Runs(simpleharness_link::scripts::Script, String),
+  Runs(
+    simpleharness_link::scripts::Script,
+    String,
+    Option<simpleharness_link::scripts::Called>,
+  ),
   OfScript(u64, Box<simpleharness_link::scripts::ScriptNews>),
   SentBy(simpleharness_link::scripts::Script, String),
   Silent(Unanswered),
@@ -64,6 +73,7 @@ pub enum News {
     keep: String,
   },
   Compacted(Compacted),
+  Checked(Arc<Checked>),
   Ended(Ended),
   Changed {
     call: String,
@@ -121,7 +131,7 @@ impl From<Entry> for Event {
       What::SaidMeanwhile(text) => (None, said(text, true)),
       What::Woken(all) => (None, woken(&all, false)),
       What::WokenMeanwhile(all) => (None, woken(&all, true)),
-      What::Begun(by) => (None, News::Begun(by)),
+      What::Begun(by) => (None, News::Begun(by, entry.thinking_since)),
       What::Step(step) => (None, of_step(step, pictures)),
       What::Helped(Helped { helper, what }) => {
         let news = match what {
@@ -140,6 +150,7 @@ impl From<Entry> for Event {
           },
           HelperNews::Step(step) => of_step(step, pictures),
           HelperNews::Woken(all) => woken(&all.into_iter().map(Became::from).collect::<Vec<_>>(), true),
+          HelperNews::Read(all) => News::Read(all.into_iter().map(|mail| mail.text.into()).collect()),
           HelperNews::Ended(how) => News::Ended(how),
           HelperNews::Stage(stage) => News::Stage(stage),
           HelperNews::StoppedBy(stopper) => News::StoppedBy(stopper),
@@ -167,8 +178,15 @@ impl From<Entry> for Event {
       What::Ended(how) => (None, News::Ended(how)),
       What::Compacts { by, keep } => (None, News::Compacts { by, keep }),
       What::Compacted(became) => (None, News::Compacted(became)),
+      What::Checked(checked) => (None, News::Checked(Arc::new(checked))),
       What::SentBy { script, text } => (None, News::SentBy(script, text)),
-      What::Runs { name, whose, text, .. } => (
+      What::Runs {
+        name,
+        whose,
+        text,
+        called,
+        ..
+      } => (
         None,
         News::Runs(
           simpleharness_link::scripts::Script {
@@ -177,6 +195,7 @@ impl From<Entry> for Event {
             whose,
           },
           text,
+          called,
         ),
       ),
       What::OfScript { run, what } => (None, News::OfScript(run, Box::new(what))),
@@ -200,15 +219,17 @@ impl From<Entry> for Event {
 }
 
 fn woken(all: &[Became], is_meanwhile: bool) -> News {
-  match woken::told(all) {
-    Some(woken) => News::Woken { woken, is_meanwhile },
-    None => News::Quiet,
+  News::Woken {
+    woken: woken::told(all),
+    mail: all.iter().filter_map(Became::mail).cloned().collect(),
+    is_meanwhile,
   }
 }
 
 pub(super) fn of_step(step: Step, pictures: Vec<Picture>) -> News {
   match step {
     Step::Text(text) => News::Text(text),
+    Step::Thought(text) => News::Thought(text),
     Step::TakenBack(bytes) => News::TakenBack(bytes),
     Step::ToolCall(call) => News::Called(Arc::new(Called {
       id: call.id,
@@ -235,7 +256,7 @@ pub(super) fn of_step(step: Step, pictures: Vec<Picture>) -> News {
 impl Event {
   pub fn first(&self) -> u64 {
     match &self.news {
-      News::Text(text) => (self.number + 1).saturating_sub(text.len() as u64),
+      News::Text(text) | News::Thought(text) => (self.number + 1).saturating_sub(text.len() as u64),
       _ => self.number,
     }
   }
@@ -245,7 +266,7 @@ impl Event {
     if self.number <= number {
       return None;
     }
-    if let News::Text(text) = &mut self.news {
+    if let News::Text(text) | News::Thought(text) = &mut self.news {
       let known = usize::try_from(known).unwrap_or(usize::MAX);
       text.drain(..text.ceil_char_boundary(known));
     }
@@ -258,7 +279,7 @@ impl Event {
     }
     let first = self.first();
     let left = usize::try_from((number + 1).saturating_sub(first)).unwrap_or(usize::MAX);
-    let News::Text(text) = &mut self.news else {
+    let (News::Text(text) | News::Thought(text)) = &mut self.news else {
       return None;
     };
     text.truncate(text.floor_char_boundary(left));

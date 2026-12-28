@@ -14,7 +14,6 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
-use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
 
 use super::refusal::refused;
 use super::room::Parts;
@@ -24,8 +23,9 @@ use crate::instructions::project::{folders, git_folder, git_line, paths};
 use crate::scripts::find::Folder;
 use crate::scripts::new;
 use crate::scripts::trust::{Allowed, Owner};
-use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, open, plain, shortened};
+use crate::tools::path::{MOST_LEVELS, NoPlace, Place, Workspace, is_nothing_there, open, plain, shortened};
 use crate::tools::picture;
+use crate::tools::replacement::is_held;
 use crate::tools::text::{BYTE_ORDER_MARK, LARGEST_FILE, utf_8, utf_16};
 pub use lists::Lists;
 
@@ -316,6 +316,7 @@ fn cannot_be_found(path: &str, why: NoPlace) -> Told {
     NoPlace::OnTheNetwork => told!("file.on_the_network", file),
     NoPlace::FromADrive => told!("file.from_a_drive", file),
     NoPlace::AStream => told!("file.a_stream", file),
+    NoPlace::ADevice if cfg!(target_os = "macos") => told!("file.a_device_on_a_mac", file),
     NoPlace::ADevice => told!("file.a_device", file),
     NoPlace::ABadLink => told!("file.a_bad_link", file),
     NoPlace::TooDeep => told!("file.too_deep", file, count = MOST_LEVELS),
@@ -328,10 +329,11 @@ fn cannot_be_read(place: &Place, error: &io::Error) -> Told {
   if place.full.is_dir() {
     return told!("file.a_folder", file);
   }
-  match (error.raw_os_error().map(|code| code as u32), error.kind()) {
-    (Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION), _) => told!("file.in_use", file),
-    (_, io::ErrorKind::NotFound) => told!("file.gone", file),
-    (_, io::ErrorKind::PermissionDenied) => told!("file.denied", file),
+  match error.kind() {
+    _ if is_held(error) => told!("file.in_use", file),
+    _ if is_nothing_there(error) => told!("file.gone", file),
+    io::ErrorKind::PermissionDenied if cfg!(target_os = "macos") => told!("file.denied_on_a_mac", file),
+    io::ErrorKind::PermissionDenied => told!("file.denied", file),
     _ => told!("file.not_read", file, why = error),
   }
 }

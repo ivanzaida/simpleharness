@@ -1,10 +1,11 @@
-use std::path::Path;
-
 use simpleharness_link::approval::Mode;
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::project::FolderKind;
 use simpleharness_link::server::{Field, Server, ServerPlace, ServerState, ServerStatus, Value};
-use simpleharness_link::settings::{Account, AgentKind, Change, NewAccount, Project, ServerForm, Typed};
+use simpleharness_link::settings::{
+  Account, AgentKind, Change, KeptSecret, NewAccount, NewSecret, Project, SHORTEST_SECRET, ServerForm, Typed,
+  is_same_variable,
+};
 use simpleharness_link::turn::FailureKind;
 use url::Url;
 
@@ -15,8 +16,21 @@ impl World {
     match change {
       Change::StartWith(account) => {
         self.has_account(account.as_deref())?;
+        self.settings.general.start_with_last = false;
         self.settings.general.start_with = account;
       }
+      Change::StartWithLast { project } => match project {
+        Some(folder) => {
+          let first = self.settings.accounts.first().map(|account| account.id.clone());
+          let project = self.project(&folder)?;
+          project.start_with_last = true;
+          project.start_with = first;
+        }
+        None => {
+          self.settings.general.start_with_last = true;
+          self.settings.general.start_with = None;
+        }
+      },
       Change::SearchWith(account) => {
         self.has_account(account.as_deref())?;
         self.settings.general.search_with = account;
@@ -75,11 +89,18 @@ impl World {
       Change::RemoveProject(project) => {
         self.project(&project)?;
         self.settings.projects.retain(|other| other.folder != project);
+        self
+          .settings
+          .secrets
+          .retain(|secret| secret.project.as_ref() != Some(&project));
       }
       Change::Trust { project, folder } => {
         let folder = self.folder(&folder)?.path;
         let project = self.project(&project)?;
-        if Path::new(&folder).starts_with(&project.folder) {
+        if folder
+          .strip_prefix(&project.folder)
+          .is_some_and(|rest| rest.starts_with('\\'))
+        {
           return refused(&format!(
             "`{folder}` is in the project already, so agents can use it anyway."
           ));
@@ -92,10 +113,22 @@ impl World {
       Change::Distrust { project, folder } => self.project(&project)?.trusted.retain(|other| *other != folder),
       Change::ProjectStartWith { project, account } => {
         self.has_account(account.as_deref())?;
-        self.project(&project)?.start_with = account;
+        let project = self.project(&project)?;
+        project.start_with_last = false;
+        project.start_with = account;
       }
       Change::ProjectMode { project, mode } => self.project(&project)?.mode = mode,
       Change::ProjectInWorktree { project, on } => self.project(&project)?.in_worktree = on,
+
+      Change::AddSecret(new) => return self.add_secret(new).map(Some),
+      Change::ReplaceSecret { secret, value } => {
+        can_be_hidden(&value)?;
+        self.secret(&secret)?.key = format!("secret/{}", self.given.mark());
+      }
+      Change::RemoveSecret(secret) => {
+        self.secret(&secret)?;
+        self.settings.secrets.retain(|other| other.id != secret);
+      }
     }
     Ok(None)
   }
@@ -104,6 +137,44 @@ impl World {
     let mut projects = self.settings.projects.iter_mut();
     let project = projects.find(|project| project.folder == folder);
     project.map_or_else(|| refused(&format!("There is no project `{folder}` any more.")), Ok)
+  }
+
+  fn secret(&mut self, id: &str) -> Result<&mut KeptSecret, Refusal> {
+    let secret = self.settings.secrets.iter_mut().find(|secret| secret.id == id);
+    secret.map_or_else(|| refused("This secret is no longer there."), Ok)
+  }
+
+  fn add_secret(&mut self, new: NewSecret) -> Result<String, Refusal> {
+    let NewSecret {
+      name,
+      value,
+      purpose,
+      project,
+    } = new;
+    if name.is_empty()
+      || !name
+        .chars()
+        .all(|letter| letter.is_ascii_alphanumeric() || letter == '_')
+    {
+      return refused("A name has only letters, digits and `_`, and begins with no digit: `GITHUB_TOKEN`.");
+    }
+    can_be_hidden(&value)?;
+    let mut others = self.settings.secrets.iter();
+    if others.any(|other| other.project == project && is_same_variable(&other.name, &name)) {
+      return refused(&format!(
+        "There is a secret `{name}` in the same place already. Replace its value, or take another name."
+      ));
+    }
+    let id = self.given.mark();
+    self.settings.secrets.push(KeptSecret {
+      key: format!("secret/{id}"),
+      id: id.clone(),
+      name,
+      purpose,
+      project,
+      used: None,
+    });
+    Ok(id)
   }
 
   fn has_account(&self, id: Option<&str>) -> Result<(), Refusal> {
@@ -339,6 +410,13 @@ impl World {
       }
     }
     Ok(server)
+  }
+}
+
+fn can_be_hidden(value: &Typed) -> Result<(), Refusal> {
+  match value.reveal().trim().chars().count() < SHORTEST_SECRET {
+    true => refused("A value needs 6 characters at least. A shorter one could not be blacked out in what comes back."),
+    false => Ok(()),
   }
 }
 

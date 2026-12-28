@@ -17,7 +17,7 @@ pub struct Watch {
 }
 
 enum Found {
-  Here(Vec<Arc<Entry>>, Option<ToldOfQueue>),
+  Here(Vec<Arc<Entry>>, Option<Box<ToldOfQueue>>),
   InDatabase,
   Back { to: u64, times: u64 },
 }
@@ -70,7 +70,7 @@ impl Watch {
           (None, Some(entries)) => {
             let new = state.told_of_queue(queue);
             let is_news = !entries.is_empty() || new.as_ref().is_some_and(|new| new.is_news_after(queue));
-            is_news.then_some(Ok(Found::Here(entries, new)))
+            is_news.then_some(Ok(Found::Here(entries, new.map(Box::new))))
           }
         });
       let (entries, queue) = match found.await? {
@@ -83,7 +83,7 @@ impl Watch {
         }
         Found::Here(entries, queue) => {
           self.after = entries.last().map_or(after, |last| last.number);
-          (copies(&entries), queue)
+          (copies(&entries), queue.map(|queue| *queue))
         }
         Found::InDatabase => {
           let (chat, saved) = (self.chat.chat, self.chat.state().saved);
@@ -112,11 +112,16 @@ impl Watch {
       self.queue = queue.or(self.queue.take());
       self.has_told |= !entries.is_empty();
       if let Some(queue) = self.queue.as_ref().filter(|_| is_news) {
+        let entered = self.chat.state().queue.entered_between(after, self.after);
         return Ok(Next::Waiting {
+          entered,
+          more: false,
           entries,
           waiting: queue.waiting.clone(),
+          takes_messages: queue.takes_messages,
           untold: queue.untold.clone(),
           planned: queue.planned.clone(),
+          goal: queue.goal.clone().map(Box::new),
         });
       }
       // All that was read may be of kinds that this version does not know.

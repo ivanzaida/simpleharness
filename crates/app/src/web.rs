@@ -23,6 +23,8 @@ pub trait Web: Send + Sync + 'static {
   /// Asked while a menu is drawn, and each time anew, for a person can install it meanwhile.
   fn is_installed(&self) -> bool;
 
+  fn lets_agents_in(&self) -> bool;
+
   /// `None` where nothing can be started that shows it.
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>>;
 
@@ -71,12 +73,6 @@ pub trait Page: Send + Sync {
   fn allows_to_save(&self, number: u64, may: bool);
 
   fn has_the_keyboard(&self, has: bool);
-
-  /// Where it has no more stops, `leaves` is called, on any thread.
-  fn tab(&self, is_back: bool, leaves: Box<dyn FnOnce() + Send>);
-
-  /// Where nothing in it has the focus yet, it goes to the first stop, or from behind to the last one.
-  fn is_come_to_by_tab(&self, is_back: bool);
 
   /// Many a page keeps what is typed in a field as if it had always stood there.
   fn hears_typing(&self);

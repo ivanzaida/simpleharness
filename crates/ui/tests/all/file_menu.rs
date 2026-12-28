@@ -13,6 +13,7 @@ use simpleharness_ui::controls::menu_button;
 use simpleharness_ui::file_menu::Names;
 use simpleharness_ui::menu::{Handle, item, menu};
 use simpleharness_ui::message_box::{Edits, MessageBox, Press, State};
+use simpleharness_ui::screen::REDO;
 use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Shade;
 
@@ -126,6 +127,7 @@ impl Writes {
         pictures: Arc::default(),
         sees_no_pictures: false,
         state: own.state.get(),
+        delivery: Default::default(),
         agent_works: false,
         focus: Signal::new(0),
         names_files: own.names_files.get(),
@@ -340,7 +342,7 @@ fn file_menu_choice_is_taken_back_at_once() {
   screen.key("Ctrl+Z");
   assert_eq!(writes.written(), "Does @csv");
   assert!(!screen.is_there("message-files"));
-  screen.key("Ctrl+Y");
+  screen.key(REDO);
   assert_eq!(writes.written(), "Does @src/import/csv.rs ");
 }
 

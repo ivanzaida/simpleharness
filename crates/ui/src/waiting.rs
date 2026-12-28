@@ -17,11 +17,13 @@ use lurq::ui::ButtonSize;
 use simpleharness_link::later::Times;
 use simpleharness_link::visible::written_out;
 
+use crate::chat::Page;
 use crate::clock::Clock;
 use crate::controls::{icon_button, scroll, tip};
 use crate::i18n::{Part, Words};
 use crate::keys::Keys;
 use crate::pane::{begin, in_one_line, joined};
+use crate::reply::{self, leads};
 use crate::rows::{LEAST_OF_A_NAME, Tip, cut, noted};
 use crate::signals::set;
 use crate::theme::{Radius, Shade, Space, Type, height, icon};
@@ -40,11 +42,18 @@ const RESTS: Duration = Duration::from_secs(2);
 pub struct Message {
   pub number: u64,
   pub agent: String,
+  pub from: Option<Sender>,
   /// Empty if there are only pictures.
   pub words: String,
   pub pictures: usize,
   pub goes: Goes,
   pub can_go_now: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sender {
+  Chat(Arc<str>),
+  Helper(Arc<str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,11 +123,14 @@ pub struct Waiting {
   pub messages: Arc<[Message]>,
   /// Made once, in `create`: a new one in each `render` would render all rows each time.
   pub on_press: OnPress,
+  pub on_link: reply::OnPress,
 }
 
 impl PartialEq for Waiting {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.messages) == (&other.id, &other.messages) && Arc::ptr_eq(&self.on_press, &other.on_press)
+    (&self.id, &self.messages) == (&other.id, &other.messages)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
 }
 
@@ -222,7 +234,12 @@ impl Component for Rows {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Waiting { id, messages, on_press } = ctx.props::<Waiting>().clone();
+    let Waiting {
+      id,
+      messages,
+      on_press,
+      on_link,
+    } = ctx.props::<Waiting>().clone();
     let new = messages.iter().rposition(|message| self.places.is_new(message.number));
     let is_first = self.places.is_empty();
     let places = self
@@ -263,6 +280,7 @@ impl Component for Rows {
             buttons: self.buttons_of(number),
             is_just_pressed: self.is_just_pressed.clone(),
             on_press: on_press.clone(),
+            on_link: on_link.clone(),
           };
           Element::component_keyed::<Row>(id, row)
         }
@@ -351,11 +369,14 @@ struct RowProps {
   buttons: Buttons,
   is_just_pressed: Arc<AtomicBool>,
   on_press: OnPress,
+  on_link: reply::OnPress,
 }
 
 impl PartialEq for RowProps {
   fn eq(&self, other: &Self) -> bool {
-    (&self.id, &self.message) == (&other.id, &other.message) && Arc::ptr_eq(&self.on_press, &other.on_press)
+    (&self.id, &self.message) == (&other.id, &other.message)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+      && Arc::ptr_eq(&self.on_link, &other.on_link)
   }
 }
 
@@ -377,14 +398,29 @@ impl Component for Row {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let RowProps { id, message, .. } = ctx.props::<RowProps>().clone();
+    let RowProps {
+      id, message, on_link, ..
+    } = ctx.props::<RowProps>().clone();
     let words = Words::of(ctx);
-    let symbol = icon(words::agent_symbol(&message.agent))
-      .size(IconSize::Sm)
-      .color(Shade::Text);
+    let symbol = match &message.from {
+      Some(Sender::Chat(_)) => "messages-square",
+      Some(Sender::Helper(_)) | None => words::agent_symbol(&message.agent),
+    };
+    let symbol = icon(symbol).size(IconSize::Sm).color(if message.from.is_some() {
+      Shade::Soft
+    } else {
+      Shade::Text
+    });
     let pictures = (message.pictures > 0).then(|| words.t_count("waiting.pictures", message.pictures));
-    let line = in_one_line(&message.words);
-    let says = (!message.words.trim().is_empty()).then(|| cut(&line, Type::Label).name().color(Shade::Text));
+    let text = match &message.from {
+      Some(Sender::Chat(from) | Sender::Helper(from)) => {
+        let values = [("who", from.as_ref()), ("message", message.words.as_str())];
+        words.t_args("waiting.from", values)
+      }
+      None => message.words.as_str().into(),
+    };
+    let line = in_one_line(&text);
+    let says = (!message.words.trim().is_empty()).then(|| linked(ctx, &id, &text, &line, &on_link));
     let about = components::Row::new()
       .flex_full(1.0, 1.0, None)
       .min_width(0.0)
@@ -411,6 +447,47 @@ impl Component for Row {
       .child(goes)
       .child(controls)
   }
+}
+
+fn linked(ctx: &mut Ctx, id: &str, text: &str, line: &str, on_link: &reply::OnPress) -> Element {
+  let mut joined = String::new();
+  let mut pages = Vec::new();
+  // A quoted file name cannot extend across a line break, even when the row shows a space there.
+  for part in text.lines().map(str::trim).filter(|part| !part.is_empty()) {
+    if !joined.is_empty() {
+      joined.push(' ');
+    }
+    let start = joined.len();
+    for (at, what) in leads::mentions(part, 0) {
+      if let leads::Mention::Page(page) = what {
+        pages.push((start + at.start..start + at.end, page));
+      }
+    }
+    joined.push_str(part);
+  }
+  let plain = |s: &str| cut(s, Type::Label).name().color(Shade::Text);
+  if pages.is_empty() {
+    return plain(line).into();
+  }
+  let mut row = components::Row::new()
+    .min_width(0.0)
+    .flex_shrink(1.0)
+    .align_items(Alignment::Center);
+  let mut from = 0;
+  for (number, (at, page)) in pages.into_iter().enumerate() {
+    if from < at.start {
+      row = row.child(plain(&written_out(&joined[from..at.start])));
+    }
+    let id = format!("{id}-page-{number}");
+    let whole = written_out(&joined[at.clone()]);
+    let page = Page::new(ctx, &id, &page, &whole, on_link);
+    row = row.child(page.draw(ctx, &whole, 0, true, true, Type::Label));
+    from = at.end;
+  }
+  if from < joined.len() {
+    row = row.child(plain(&written_out(&joined[from..])));
+  }
+  row.into()
 }
 
 impl Row {
@@ -444,7 +521,13 @@ impl Row {
       buttons,
       is_just_pressed,
       on_press,
+      ..
     } = ctx.props::<RowProps>().clone();
+    let has_no_button = matches!(message.from, Some(Sender::Helper(_)));
+    if has_no_button {
+      return components::Row::new().width(Space::Xs.px());
+    }
+    let is_from_another = message.from.is_some();
     let begins = match message.words.trim().is_empty() {
       true => words.t_count("waiting.pictures", message.pictures),
       false => begin(&joined(&message.words), READ_OUT).into(),
@@ -481,9 +564,17 @@ impl Row {
       ),
       _ => ("waiting.change_message", "waiting.remove_message", "common.remove"),
     };
-    let changes = button(Press::Change, "pencil", change, words.t("waiting.change"));
+    let changes = (!is_from_another).then(|| button(Press::Change, "pencil", change, words.t("waiting.change")));
     let removes = button(Press::Remove, "x", remove, words.t(removes));
     let sends = message.can_go_now.then(|| {
+      if matches!(message.goes, Goes::AfterTurn { .. }) {
+        return button(
+          Press::SendNow,
+          "corner-left-up",
+          "waiting.steer_message",
+          words.t_args("waiting.steer", [("agent", written_out(&message.agent))]),
+        );
+      }
       button(
         Press::SendNow,
         "arrow-up",
@@ -493,8 +584,75 @@ impl Row {
     });
     components::Row::new()
       .with_children(sends)
-      .child(changes)
+      .with_children(changes)
       .child(removes)
+  }
+}
+
+#[derive(Clone)]
+pub struct UnreadLine {
+  pub number: u64,
+  pub agent: String,
+  pub asking: bool,
+  pub on_press: OnPress,
+}
+
+impl PartialEq for UnreadLine {
+  fn eq(&self, other: &Self) -> bool {
+    (self.number, &self.agent, self.asking) == (other.number, &other.agent, other.asking)
+      && Arc::ptr_eq(&self.on_press, &other.on_press)
+  }
+}
+
+impl From<UnreadLine> for Element {
+  fn from(line: UnreadLine) -> Self {
+    Element::component_keyed::<Unread>(format!("unread-{}", line.number), line)
+  }
+}
+
+struct Unread;
+
+impl Component for Unread {
+  type Props = UnreadLine;
+
+  fn create(_: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let UnreadLine {
+      number,
+      agent,
+      asking,
+      on_press,
+    } = ctx.props::<UnreadLine>().clone();
+    let words = Words::of(ctx);
+    let key = if asking { "waiting.asked" } else { "waiting.unread" };
+    let says = words.t_args(key, [("agent", written_out(&agent))]);
+    let presses = Keys::of(ctx).presses().clone();
+    let id = format!("unread-{number}");
+    let mut button = |press: Press, symbol, label| {
+      let id = format!("{id}-{}", press.name());
+      let on_press = on_press.clone();
+      let label = words.t(label);
+      crate::under_message::button_under_message(symbol, &label, &label)
+        .disabled(asking)
+        .on_click(presses.once(&id, move || on_press(number, press)))
+        .id(id)
+        .mount(ctx)
+    };
+    components::Row::new()
+      .id(id.clone())
+      .height(crate::under_message::HIGH)
+      .spacing(Space::Xxs)
+      .align_items(Alignment::Center)
+      .child(
+        components::Row::new()
+          .padding_right(Space::Xs)
+          .child(noted(&says, Type::Caption, Shade::Soft)),
+      )
+      .child(button(Press::Change, "pencil", "waiting.unread_change"))
+      .child(button(Press::Remove, "x", "waiting.unread_remove"))
   }
 }
 

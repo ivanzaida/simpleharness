@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use simpleharness_link::approval::Special;
 
-use super::plain;
+use super::{is_nothing_there, plain};
 
 const FOLDERS: [&str; 15] = [
   ".git",
@@ -96,7 +96,7 @@ const REFS: usize = 3;
 
 /// A patch can name a thousand files, each a thousand folders deep. Known by its whole path, and not by its name and
 /// the folder it is in, every folder would take gigabytes, or minutes to be found again.
-pub(in crate::tools) struct Together<'a> {
+pub(crate) struct Together<'a> {
   /// What the paths begin in is number 0.
   numbers: HashMap<(usize, &'a OsStr), usize>,
   /// By that number, one bit for each of the [`PARTS`].
@@ -180,7 +180,7 @@ pub(super) fn runs(full: &Path, shown: &str, call: &Together) -> Option<Special>
 fn repository(full: &Path, shown: &str, call: &Together) -> Option<String> {
   let is_missing = |folder: &&Path| {
     let looked = folder.symlink_metadata();
-    looked.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    looked.is_err_and(|error| is_nothing_there(&error))
   };
   // Nothing is in these, so nobody has to look: a call can bring a thousand folders for each of its files.
   let folders: Vec<_> = full.ancestors().skip(1).collect();
@@ -359,6 +359,7 @@ fn is_named_for_keys(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::test_files::native;
 
   #[test]
   fn path_of_a_file_with_keys_is_known_by_its_names() {
@@ -450,7 +451,7 @@ mod tests {
 
   #[test]
   fn path_that_other_programs_run_is_known_by_its_names() {
-    let runs = |path: &str| alone(Path::new(path), path);
+    let runs = |path: &str| alone(Path::new(&native(path)), path);
     for (path, name) in [
       (r"app\.git\hooks\pre-commit", ".git"),
       (r"app\sub\.GIT", ".GIT"),
@@ -538,7 +539,7 @@ mod tests {
       fs::create_dir_all(path.parent().unwrap()).unwrap();
       fs::write(path, "").unwrap();
     };
-    let full = |path: &str| top.join(path.replace('/', "\\"));
+    let full = |path: &str| top.join(native(path));
     let runs = |path: &str| alone(&full(path), path);
     let of = |folder: &str| Some(Special::Repository(folder.into()));
 
@@ -643,7 +644,7 @@ mod tests {
       }
     }
 
-    let inside = |path: &str| alone(&top.join(r"kept\sub").join(path), path);
+    let inside = |path: &str| alone(&top.join("kept/sub").join(path), path);
     assert_eq!(inside("a.txt"), of(&plain(&top.join("kept"))));
     make("kept/sub/.git");
     assert_eq!(inside("a.txt"), None);
@@ -661,7 +662,7 @@ mod tests {
       ("bare/refs", true),
       ("early/config", false),
     ] {
-      let path = top.join(path.replace('/', "\\"));
+      let path = top.join(native(path));
       fs::create_dir_all(if is_folder { &path } else { path.parent().unwrap() }).unwrap();
       if !is_folder {
         fs::write(path, "").unwrap();
@@ -708,7 +709,7 @@ mod tests {
         &[true, false, false],
       ),
     ] {
-      let full: Vec<_> = files.iter().map(|path| top.join(path.replace('/', "\\"))).collect();
+      let full: Vec<_> = files.iter().map(|path| top.join(native(path))).collect();
       let capitals: Vec<_> = full.iter().map(|path| Together::capital(path)).collect();
       let call = Together::of(&capitals);
       for ((full, shown), expected) in full.iter().zip(files).zip(expected) {
@@ -718,17 +719,20 @@ mod tests {
     }
 
     let both = |files: [&str; 2]| {
-      let full = files.map(|path| top.join(path));
+      let full = files.map(|path| top.join(native(path)));
       let capitals: Vec<_> = full.iter().map(|path| Together::capital(path)).collect();
       let call = Together::of(&capitals);
       [0, 1].map(|at| runs(&full[at], files[at], &call))
     };
     for names in [["New", "nEW"], ["\u{391}\u{3a3}", "\u{3b1}\u{3c3}"]] {
-      let files = [format!(r"{}\HEAD", names[0]), format!(r"{}\config", names[1])];
+      let files = [
+        native(&format!("{}/HEAD", names[0])),
+        native(&format!("{}/config", names[1])),
+      ];
       let expected = names.map(|name| Some(Special::Repository(name.into())));
       assert_eq!(both([&files[0], &files[1]]), expected);
     }
-    let [link, file] = both([r"bare\sub\.git", r"bare\sub\a.txt"]);
+    let [link, file] = both(["bare/sub/.git", "bare/sub/a.txt"]);
     assert_eq!(link, Some(Special::Runs(".git".into())));
     assert_eq!(file, Some(Special::Repository("bare".into())));
   }
@@ -763,7 +767,7 @@ mod tests {
         number += 1;
         let (mut is_there, mut asked) = (false, false);
         for at in &order {
-          let path = top.join(number.to_string()).join(files[*at].replace('/', "\\"));
+          let path = top.join(number.to_string()).join(native(files[*at]));
           is_there |= *at == 0;
           asked |= is_there && alone(&path, "x").is_some();
           fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -782,7 +786,7 @@ mod tests {
     let deep = r"\refs".repeat(950);
     let mut names: Vec<_> = (0..100).map(|at| format!(r"{at}{deep}\x")).collect();
     names.extend(["HEAD", r"objects\x", r"refs\x"].map(|part| format!(r"7{deep}\{part}")));
-    let files: Vec<_> = names.iter().map(|name| top.join(name)).collect();
+    let files: Vec<_> = names.iter().map(|name| top.join(native(name))).collect();
     let capitals: Vec<_> = files.iter().map(|path| Together::capital(path)).collect();
     let call = Together::of(&capitals);
 

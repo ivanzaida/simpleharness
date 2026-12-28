@@ -4,9 +4,11 @@ pub mod agent_menu;
 pub mod answers;
 pub mod approval;
 pub mod asking;
+pub mod asks_you;
 pub mod attached;
 pub mod compacts;
 pub mod end;
+pub mod goal;
 pub mod going_back;
 pub mod making;
 pub mod message_box;
@@ -26,6 +28,7 @@ pub mod refused;
 pub mod servers_menu;
 pub mod slash;
 pub mod step;
+pub mod title;
 pub mod transcript;
 pub mod unanswered;
 pub mod under_box;
@@ -44,6 +47,7 @@ use simpleharness_ui::signals::set;
 use simpleharness_ui::theme::Space;
 
 use crate::chat::asking::{Asking, AskingProps};
+use crate::chat::goal::{GoalOfChat, GoalOfChatProps};
 use crate::chat::making::{MakesWorktree, MakesWorktreeProps, is_made_a_worktree};
 use crate::chat::message_box::{MessageBox, MessageBoxProps};
 use crate::chat::new::{NewChat, NewChatProps};
@@ -128,6 +132,7 @@ pub struct Chat {
   asking: Part,
   runner: Part,
   refused: Part,
+  goal: Part,
 }
 
 impl Component for Chat {
@@ -137,6 +142,7 @@ impl Component for Chat {
     let drops = Drops::default();
     ctx.provide(drops.clone());
     let chat = ctx.props::<ChatProps>().chat.clone();
+    picture::looks_at_files_again(&chat);
     Self {
       desk: Desk::of(ctx),
       drops,
@@ -145,6 +151,7 @@ impl Component for Chat {
       asking: Part::new(),
       runner: Part::new(),
       refused: Part::new(),
+      goal: Part::new(),
     }
   }
 
@@ -175,6 +182,7 @@ impl Component for Chat {
     let asking = ctx.mount_keyed::<Asking>("asking", AskingProps { chat: chat.clone() });
     let runner = ctx.mount_keyed::<RunnerLine>("runner", RunnerLineProps { chat: chat.clone() });
     let refused = ctx.mount_keyed::<Refused>("refused", RefusedProps { chat: chat.clone() });
+    let goal = ctx.mount_keyed::<GoalOfChat>("goal", GoalOfChatProps { chat: chat.clone() });
     let below = Column::new()
       .width(ALL)
       .max_width(WIDEST)
@@ -183,6 +191,7 @@ impl Component for Chat {
       .child(self.asking.holds(asking))
       .child(self.runner.holds(runner))
       .child(self.refused.holds(refused))
+      .child(self.goal.holds(goal))
       .child(ctx.mount_keyed::<MessageBox>("message-box", MessageBoxProps { chat: chat.clone() }))
       .child(
         Column::new()

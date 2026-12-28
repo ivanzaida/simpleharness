@@ -5,6 +5,8 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::visible::written_out;
 
+use crate::settings::secrets::{can_be_name, is_same_name};
+
 pub const MOST: usize = 12;
 const LONGEST: usize = 200;
 
@@ -13,9 +15,37 @@ pub const PARTS: [&str; 8] = ["args", "you", "chat", "store", "show", "AppError"
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Uses {
+  #[serde(default)]
+  pub agents: bool,
   pub chat: Option<OfChat>,
   pub opens_chats: bool,
   pub project: Option<OfProject>,
+  /// What was kept before there were any has none.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub secrets: Vec<Secret>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Secret {
+  pub name: String,
+  pub purpose: String,
+}
+
+impl Secret {
+  pub fn new(name: &str, purpose: &str) -> Result<Self, Told> {
+    can_be_name(name)?;
+    let is_good = !purpose.trim().is_empty()
+      && purpose.chars().count() <= LONGEST
+      && written_out(purpose) == purpose
+      && !purpose.contains(['\n', '\t']);
+    match is_good {
+      true => Ok(Self {
+        name: name.into(),
+        purpose: purpose.into(),
+      }),
+      false => Err(told!("script.no_purpose", name)),
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -431,6 +461,10 @@ impl Uses {
     known(words).map_or(Named::ButNotSo, Named::Only)
   }
 
+  pub fn may_use(&self, secret: &str) -> bool {
+    self.secrets.iter().any(|named| is_same_name(&named.name, secret))
+  }
+
   pub fn names_program(&self, program: &str) -> bool {
     let mut programs = self.project.iter().flat_map(|project| &project.run);
     programs.any(|named| named.words()[0] == program)
@@ -466,7 +500,14 @@ impl Uses {
       files => (None, files.map(Want::Change)),
     };
     let chat = |wanted: OfChat, want: Want| (self.chat == Some(wanted)).then_some(want);
+    let secrets = self.secrets.iter().map(|secret| shown::Secret {
+      name: secret.name.clone(),
+      purpose: secret.purpose.clone(),
+    });
+    let secrets: Vec<_> = secrets.collect();
     let mut wants = harmful;
+    wants.extend(self.agents.then_some(Want::Agents));
+    wants.extend((!secrets.is_empty()).then_some(Want::Secrets(secrets)));
     wants.extend(every);
     wants.extend(chat(OfChat::Send, Want::TellAgent));
     wants.extend(harmless);
@@ -490,12 +531,17 @@ impl Uses {
     };
     Self {
       chat: self.chat.filter(|chat| Some(*chat) > before.chat),
+      agents: self.agents && !before.agents,
       opens_chats: self.opens_chats && !before.opens_chats,
       project: self.project.as_ref().map(|project| OfProject {
         read: patterns(&project.read, &old.read),
         write: patterns(&project.write, &old.write),
         run: project.run.iter().filter(is_new).cloned().collect(),
       }),
+      secrets: {
+        let new = self.secrets.iter().filter(|secret| !before.may_use(&secret.name));
+        new.cloned().collect()
+      },
     }
   }
 
@@ -506,7 +552,7 @@ impl Uses {
 
 /// A path that does not count from the project is whole, and only a pattern for every file takes it in.
 fn takes_in(patterns: &[Pattern], path: &str) -> bool {
-  let is_whole = path.contains([':', '\\']);
+  let is_whole = path.starts_with('/') || path.contains([':', '\\']);
   let mut patterns = patterns.iter();
   patterns.any(|pattern| pattern.is_every() || !is_whole && pattern.takes_in(path))
 }
@@ -629,10 +675,16 @@ mod tests {
     let uses = uses(&["docs/**"], &["CHANGELOG.md"], &[]);
     assert!(uses.may_read("docs/a.md") && !uses.may_change("docs/a.md"));
     assert!(uses.may_change("CHANGELOG.md") && !uses.may_read("CHANGELOG.md"));
-    let trusted = r"C:\code\shared\docs\a.md";
-    assert!(!uses.may_read(trusted));
     let every = self::uses(&["**"], &[], &[]);
-    assert!(every.may_read(trusted) && !every.may_change(trusted));
+    let anywhere = self::uses(&["**/a.md", "**/docs/**", "*/shared/docs/*"], &[], &[]);
+    for trusted in [
+      r"C:\code\shared\docs\a.md",
+      "/code/shared/docs/a.md",
+      "/shared/docs/a.md",
+    ] {
+      assert!(!uses.may_read(trusted) && !anywhere.may_read(trusted), "{trusted}");
+      assert!(every.may_read(trusted) && !every.may_change(trusted), "{trusted}");
+    }
     assert!(!Uses::default().may_read("docs/a.md"));
   }
 
@@ -845,8 +897,35 @@ mod tests {
   }
 
   #[test]
+  fn script_asks_again_for_another_secret_and_not_for_other_words_about_it() {
+    let secrets = |all: &[(&str, &str)]| Uses {
+      secrets: all
+        .iter()
+        .map(|(name, purpose)| Secret::new(name, purpose).unwrap())
+        .collect(),
+      ..Uses::default()
+    };
+    let before = secrets(&[("TOKEN", "a")]);
+    assert!(!secrets(&[("TOKEN", "b")]).wants_more_than(&before));
+    let more = secrets(&[("TOKEN", "a"), ("OTHER", "b")]);
+    assert!(more.wants_more_than(&before) && !before.wants_more_than(&more));
+    assert!(before.wants()[0].can_do_harm(Default::default()));
+    assert!(before.may_use("TOKEN") && !before.may_use("OTHER"));
+    let agents = Uses {
+      agents: true,
+      ..Uses::default()
+    };
+    assert!(agents.wants_more_than(&Uses::default()));
+    assert_eq!(agents.wants(), [Want::Agents]);
+    assert!(!agents.wants_more_than(&agents));
+    let as_before = r#"{"chat":null,"opens_chats":false,"project":null}"#;
+    assert_eq!(serde_json::from_str::<Uses>(as_before).unwrap(), Uses::default());
+  }
+
+  #[test]
   fn script_uses_are_kept_and_read_back_whole() {
-    let uses = uses(&["docs/**"], &["a.md"], &["git log"]);
+    let mut uses = uses(&["docs/**"], &["a.md"], &["git log"]);
+    uses.secrets.push(Secret::new("TOKEN", "a").unwrap());
     let kept = serde_json::to_string(&uses).unwrap();
     assert_eq!(serde_json::from_str::<Uses>(&kept).unwrap(), uses);
     let wrong = kept.replace("docs/**", "../**");

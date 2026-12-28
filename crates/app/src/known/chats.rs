@@ -8,7 +8,9 @@ pub use list::OfList;
 pub use sending::{send, stop, try_again, waits, waits_no_more};
 pub use stand::OfLook;
 use waiting::hold_again;
-pub use waiting::{compact, hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now};
+pub use waiting::{
+  change_goal, compact, hold_planned, let_go_planned, put_back, put_back_all, send_now, take_out, tell_now,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -17,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use lurq::core::{Effect, Signal};
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::later::When;
-use simpleharness_link::messages::{Ask, Refusal, Reply, Until};
+use simpleharness_link::messages::{Ask, Refusal, Reply, Until, With};
 use simpleharness_ui::signals::{Truth, set};
 use tokio_util::sync::CancellationToken;
 
@@ -54,8 +56,9 @@ pub struct Keeping {
   sending: Option<OnItsWay>,
   /// A chat whose message is on its way moves only if the message comes back.
   moves_to: Option<String>,
-  waits_on: Option<Place>,
+  waits_on: Option<(Place, With)>,
   pub goes_at: Option<When>,
+  steer: bool,
   is_tried_again: bool,
   comes_back: bool,
   stays_begun: bool,
@@ -239,7 +242,7 @@ pub fn heard(known: &Known, id: ChatId, look: u64, news: Vec<OfLook>) {
   if chat.number.get_untracked() != Some(id) {
     return;
   }
-  let Some(happened) = stand(&chat).change(|stand| stand.hear(look, news)) else {
+  let Some(happened) = stand(&chat).change(|stand| stand.hear(&chat, look, news)) else {
     return;
   };
   if happened.has_ended {

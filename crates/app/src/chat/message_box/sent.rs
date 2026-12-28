@@ -9,8 +9,9 @@ use simpleharness_ui::signals::until;
 use super::just_put::comes_back;
 use crate::chat::attached::queue::{Message, Queue, change};
 use crate::chat::attached::{Attaching, Read};
+use crate::chat::goal::changes;
 use crate::chat::refused::forget_all_refused;
-use crate::chat::slash::{cannot_go, is_unsure};
+use crate::chat::slash::{asks_for_the_goal, cannot_go, is_unsure};
 use crate::desk::Desk;
 use crate::known::{Draft, OpenChat};
 use crate::story::Key;
@@ -42,10 +43,13 @@ pub fn forget_refused(chat: &OpenChat, picture: &Arc<[u8]>) {
   }
 }
 
-pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>) {
+pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>, steer: bool) {
   let queue = Queue::of(chat);
   if !matches!(queue.with_untracked(Queue::message), Message::Written | Message::Taken) {
     return;
+  }
+  if asks_for_the_goal(chat) {
+    return changes(desk, chat);
   }
   chat.own::<RefusedPicture>(Key::Entry(0)).set(RefusedPicture::default());
   // What is left out after this has been read by nobody when the message goes, so it stands there until the next one.
@@ -62,7 +66,9 @@ pub fn send(desk: &Desk, chat: &OpenChat, when: Option<When>) {
   }
   // Also while it only waits, for the project of a new chat may not change any more. It comes first: after `sends` the thread that
   // reads the last picture can let the message go.
-  chat.waits(when);
+  if !chat.waits(when, steer) {
+    return;
+  }
   let draft = chat.in_box_untracked();
   if change(&queue, |queue| queue.sends(draft)) {
     goes(desk, chat);
@@ -75,8 +81,7 @@ pub fn goes(desk: &Desk, chat: &OpenChat) {
   let pictures = draft.pictures.get_untracked();
   let is_empty = pictures.is_empty() && draft.text.with_untracked(|text| text.trim().is_empty());
   let refusal = cannot_go(chat);
-  // What it has waited for can have been no picture, and its account can have gone meanwhile.
-  if is_empty || chat.goes_with().is_none() || refusal.is_some() {
+  if is_empty || refusal.is_some() {
     change(&queue, |queue| queue.becomes(Message::Written));
     chat.waits_no_more();
     if let Some(refusal) = refusal {

@@ -9,6 +9,7 @@ fn shown(from: &str, text: &str) -> Screen {
   let task = HelperTask {
     from: from.into(),
     text: text.into(),
+    is_later: false,
   };
   Screen::of((520, 900), move |_| {
     Column::new().width(WIDE).id("task").child(task.clone()).into()
@@ -27,6 +28,19 @@ fn helper_task_is_as_large_as_drawn() {
   );
   let two = drawn.bounds("task").height;
   assert!((two - 76.0).abs() <= 1.5, "{two}");
+}
+
+#[test]
+fn helper_task_says_of_a_later_one_only_whom_it_is_from() {
+  let later = HelperTask {
+    from: "Claude Code".into(),
+    text: "Skip it.".into(),
+    is_later: true,
+  };
+  let screen = Screen::of((520, 300), move |_| {
+    Column::new().width(WIDE).id("task").child(later.clone()).into()
+  });
+  assert_eq!(screen.text("task"), "From Claude Code Skip it.");
 }
 
 #[test]

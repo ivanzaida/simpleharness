@@ -5,7 +5,7 @@ use simpleharness_link::approval::{FileChange, Mode, Part};
 use simpleharness_link::chat::{Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
 use simpleharness_link::messages::{Ask, Reply as Answer};
-use simpleharness_link::question::ChoiceOption;
+use simpleharness_link::question::{ChoiceOption, Who};
 use simpleharness_link::scripts::*;
 
 use crate::support::conversation::who;
@@ -35,7 +35,11 @@ fn script() -> Script {
   }
 }
 fn ask(screen: &mut Screen, question: Question) -> u64 {
-  let mut by = who("/tidy");
+  let mut by = who(if matches!(&question, Question::OfScript(_)) {
+    "Codex"
+  } else {
+    "/tidy"
+  });
   by.script = Some(script());
   let changed = matches!(&question, Question::ToRun(run) if run.since.is_some());
   let n = screen.stage.chat(CSV, |chat| chat.asks(by, question));
@@ -93,6 +97,8 @@ fn script_menu_picks_the_script_by_file_and_leaves_its_hint_out_of_the_message()
   screen.key("Enter");
   screen.settle();
   assert_eq!(screen.text("message-command-hint"), "a version");
+  let (written, hint) = (screen.bounds("message-text"), screen.bounds("message-command-hint"));
+  assert_eq!((hint.y, hint.height), (written.y, written.height));
   screen.write("patch");
   screen.key("Enter");
   screen.settle();
@@ -216,6 +222,66 @@ fn script_approval_keeps_danger_in_sight_and_ctrl_enter_only_allows_once() {
 }
 
 #[test]
+fn script_approval_during_a_turn_allows_queueing_and_keeps_ctrl_enter() {
+  check_queueing_with_script_approval(scene::csv(Far::Delegated));
+}
+
+#[test]
+fn script_approval_during_compaction_allows_queueing_and_keeps_ctrl_enter() {
+  let mut chat = scene::csv(Far::Fixed);
+  chat.sums_up(&scene::codex(), "");
+  check_queueing_with_script_approval(chat);
+}
+
+fn check_queueing_with_script_approval(mut chat: crate::support::conversation::Conversation) {
+  let run = chat.add(What::Runs {
+    called: None,
+    name: "tidy".into(),
+    whose: Whose::Project,
+    file: "tidy.js".into(),
+    text: "/tidy".into(),
+  });
+  let mut by = who("/tidy");
+  by.script = Some(Script { run, ..script() });
+  chat.asks(by, Question::ToRun(request(None)));
+  let stage = Stage::with(scene::world_with(chat));
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  screen.awaits_id("approval");
+  screen.wait(Duration::from_millis(600));
+  for text in ["First", "Second"] {
+    screen.click("message-text");
+    screen.write(text);
+    screen.settle();
+    if text == "First" {
+      screen.key("Enter");
+    } else {
+      screen.click("message-send");
+    }
+    screen.until("queued", |s| s.value("message-text").is_empty() && s.shows(text));
+  }
+  assert!(answers(&stage).is_empty());
+  screen.click("message-text");
+  screen.write("Draft");
+  screen.key("Ctrl+Enter");
+  screen.settle();
+  assert_eq!(answers(&stage), [Reply::ToRun(Allows::Once)]);
+  assert_eq!(screen.value("message-text"), "Draft");
+  let queued = stage.asked(|ask| match ask {
+    Ask::Say { message, .. } => Some(message.text.clone()),
+    _ => None,
+  });
+  assert_eq!(queued, ["First", "Second"]);
+  stage.chat(CSV, |chat| {
+    let waiting = chat.waiting();
+    assert_eq!(
+      waiting.iter().map(|row| row.words.as_str()).collect::<Vec<_>>(),
+      ["First", "Second"]
+    );
+  });
+}
+
+#[test]
 fn script_code_and_changes_are_beside_the_chat_and_a_click_remembers() {
   for since in [
     None,
@@ -243,15 +309,53 @@ fn script_code_and_changes_are_beside_the_chat_and_a_click_remembers() {
     screen.click("approval-link-0");
     screen.until("shown code", |s| s.desk.side.shown().get_untracked().is_some());
     assert!(screen.desk.side.shows(&Pane::Proposed { question: number }));
-    assert_eq!(
-      screen.desk.side.shown().get_untracked().unwrap().lines.removed,
-      u64::from(since.is_some())
+    screen.awaits_id("proposed-change");
+    let pane = screen.text("place-of-panes");
+    assert!(pane.contains("tidy.js") && pane.contains("newCode()"), "{pane}");
+    assert!(
+      !pane.contains("not applied yet") && !pane.contains("New file"),
+      "{pane}"
     );
+    let lines = screen.desk.side.shown().get_untracked().unwrap().lines;
+    if since.is_some() {
+      assert!(pane.contains("old()"), "{pane}");
+      assert_eq!((lines.added, lines.removed), (1, 1));
+    } else {
+      assert!(pane.contains("Code") && !pane.contains("+1"), "{pane}");
+      assert_eq!((lines.added, lines.removed), (0, 0));
+    }
     screen.wait(Duration::from_millis(600));
     screen.click("approval-allow");
     screen.settle();
     assert_eq!(answers(&stage), [Reply::ToRun(Allows::UntilItChanges)]);
   }
+}
+
+#[test]
+fn script_first_run_shows_imports_as_existing_files() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let mut run = request(None);
+  run.code.push(FileChange {
+    path: "lib/empty.js".into(),
+    before: None,
+    after: Some(Part::Whole(String::new())),
+  });
+  ask(&mut screen, Question::ToRun(run));
+  screen.click("approval-link-0");
+  screen.awaits_id("proposed-file-1");
+  screen.wait(Duration::from_millis(600));
+  screen.click("proposed-file-1");
+  screen.settle();
+  assert_eq!(screen.label("proposed-change"), "lib/empty.js");
+  let pane = screen.text("place-of-panes");
+  assert!(pane.contains("Empty file") && pane.contains("lib"), "{pane}");
+  assert!(
+    !pane.contains("not applied yet") && !pane.contains("New file"),
+    "{pane}"
+  );
+  assert!(answers(&stage).is_empty());
 }
 
 #[test]
@@ -271,6 +375,7 @@ fn script_questions_have_a_source_and_return_the_right_kind_of_answer() {
     }),
   );
   assert!(screen.text("question").contains("/tidy"));
+  assert!(screen.text("question").contains("via Codex"));
   assert!(!screen.is_there("question-words"));
   screen.click("question-choice-1");
   screen.key("Ctrl+Enter");
@@ -309,10 +414,38 @@ fn script_questions_have_a_source_and_return_the_right_kind_of_answer() {
 }
 
 #[test]
+fn script_called_by_an_agent_has_the_message_box_say_who_waits() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  screen.open(CSV);
+  let by = Who {
+    script: Some(script()),
+    ..who("Codex")
+  };
+  let words = Question::OfScript(ScriptAsks::Words {
+    question: "Who?".into(),
+    placeholder: String::new(),
+  });
+  for (question, answer) in [
+    (Question::ToRun(request(None)), Reply::ToRun(Allows::Once)),
+    (words, Reply::Dropped),
+  ] {
+    let number = stage.chat(CSV, |chat| chat.asks(by.clone(), question));
+    screen.until("the box says who", |screen| {
+      let box_says = screen.text("message");
+      box_says.contains("/tidy") && box_says.contains("via Codex waits for your answer")
+    });
+    stage.chat(CSV, |chat| chat.answered(number, answer));
+    screen.settle();
+  }
+}
+
+#[test]
 fn script_lines_notices_and_messages_are_attributed() {
   let stage = stage();
   stage.chat(CSV, |chat| {
     let run = chat.add(What::Runs {
+      called: None,
       name: "tidy".into(),
       whose: Whose::Project,
       file: "tidy.js".into(),
@@ -394,6 +527,28 @@ fn script_settings_create_open_and_take_back_in_the_right_folder() {
       1
     );
   }
+}
+
+#[test]
+fn script_settings_stand_still_while_the_list_is_read_again() {
+  let stage = stage();
+  let mut screen = Screen::on(&stage);
+  let in_front = screen.desk.places.in_front().clone();
+  screen
+    .desk
+    .places
+    .go(Place::Settings(Page::Project(FERRY_TIMES.into())));
+  let hint = "Put JavaScript commands in";
+  screen.until("the hint", |screen| screen.text("commands").contains(hint));
+  let before = screen.bounds("commands");
+  let held = stage.holds(|ask| matches!(ask, Ask::Scripts(_)));
+  for is_in_front in [false, true] {
+    in_front.set(is_in_front);
+    screen.settle();
+    assert!(screen.text("commands").contains(hint), "in front: {is_in_front}");
+    assert_eq!(screen.bounds("commands"), before);
+  }
+  held.go();
 }
 
 #[test]
@@ -513,7 +668,7 @@ fn script_open_chat_waits_for_begin_and_uses_the_next_box() {
   screen.open(CSV);
   open_from_script(&stage, scene::NOTES_SITE);
   screen.settle();
-  drop(held);
+  held.go();
   screen.until("new draft", |s| s.value("message-text") == "another");
   let new = screen.desk.known.shown().get_untracked();
   assert!(first.number.get_untracked().is_some() && first.draft.is_empty());
@@ -694,6 +849,7 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
       gone: vec![],
     }));
     run.wants = programs;
+    run.wants.push(Want::Agents);
     run.wants.push(Want::TellAgent);
     run.wants.push(Want::Change(Files {
       patterns: vec![Pattern {
@@ -706,7 +862,10 @@ fn script_old_and_new_programs_leave_code_reachable_beside_the_sidebar() {
     let number = ask(&mut screen, Question::ToRun(run));
     let warning = screen.text("approval-warning");
     assert!(
-      warning.contains("New, run") && warning.contains("Autopilot") && warning.contains("trusted folders"),
+      warning.contains("Agents can call this command.")
+        && warning.contains("New, run")
+        && warning.contains("Autopilot")
+        && warning.contains("trusted folders"),
       "{warning}"
     );
     let before = screen.bounds("approval-warning");

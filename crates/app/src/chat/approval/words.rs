@@ -82,6 +82,7 @@ pub fn wants(
         folder,
         is_own_folder,
         background,
+        secrets,
       } => {
         let key = if *background {
           "approvals.start"
@@ -89,12 +90,16 @@ pub fn wants(
           "approvals.run"
         };
         let want = code(words, key, command)
-          .beside(
-            (!["", USUAL_SHELL].contains(&&**shell)).then(|| words.t_args("approvals.with_shell", [("shell", shell)])),
-          )
+          .beside((!USUAL_SHELLS.contains(&&**shell)).then(|| words.t_args("approvals.with_shell", [("shell", shell)])))
           .beside((!is_own_folder).then(|| words.t_args("approvals.in_folder", [("folder", folder)])));
+        let names = [("names", secrets.join(", "))];
         wants.push(Want {
           explained: said.explains(words, command),
+          below: (!secrets.is_empty()).then(|| {
+            words
+              .t_count_args("approvals.with_secrets", secrets.len(), names)
+              .to_string()
+          }),
           ..want
         });
       }
@@ -106,6 +111,26 @@ pub fn wants(
         let with = with.as_ref();
         let with = with.map(|account| words.t_args("approvals.with_account", [("account", account)]));
         wants.push(code(words, "approvals.search_web", query).beside(with));
+      }
+      Need::Message {
+        title,
+        text,
+        may_do_more,
+        ..
+      } => {
+        let about = About::MessageTo {
+          to: match title.trim() {
+            "" => words.t("words.new_chat").to_string(),
+            title => title.to_owned(),
+          },
+          words: text.clone(),
+          warns: may_do_more.map(|mode| {
+            words
+              .t_args("approvals.may_do_more", [("mode", words.mode(mode))])
+              .to_string()
+          }),
+        };
+        wants.push(want(words, "approvals.write_to", about, &[]));
       }
       Need::Page { url } => wants.push(code(words, "approvals.read", url.as_str())),
       Need::Open { url, script } => {
@@ -239,15 +264,20 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
       },
       Offered::ServerTool { tool, .. } => words.t_args("approvals.offer.tool", [("tool", tool)]),
       Offered::Server(server) => words.t_args("approvals.offer.server", [("server", server)]),
+      Offered::WithItsAnswer => words.t("approvals.offer.with_its_answer"),
+      Offered::AllBetween => words.t("approvals.offer.all_between"),
       Offered::Site(_) => words.t("approvals.offer.site"),
       Offered::Folder(_) => words.t("approvals.offer.folder"),
+      Offered::Secrets(secrets) => words.t_count("approvals.offer.secrets", secrets.len()),
     };
     let detail = match offered {
       Offered::Folder(folder) => Some(last_name(folder)),
+      Offered::Secrets(secrets) => Some(secrets.join(", ")),
       _ => None,
     };
     let note = match offered {
       Offered::Command(_) => Some("approvals.offer.not_sandboxed"),
+      Offered::Secrets(_) => Some("approvals.offer.other_secrets_ask"),
       Offered::Tool(tool) => match &**tool {
         "edit_file" | "write_file" => Some("approvals.offer.still_asks"),
         "apply_patch" => Some("approvals.offer.patches_still_ask"),
@@ -264,7 +294,7 @@ pub fn offers(words: &Words, approval: &Approval) -> Vec<Offer> {
   offers.collect()
 }
 
-const USUAL_SHELL: &str = "PowerShell";
+const USUAL_SHELLS: [&str; 3] = ["", "PowerShell", "zsh"];
 
 /// `about` stands at the place of the text that `others` say nothing of.
 fn want(words: &Words, key: &str, about: About, others: &[(&str, &str)]) -> Want {
@@ -289,6 +319,7 @@ fn want(words: &Words, key: &str, about: About, others: &[(&str, &str)]) -> Want
     about,
     explained: None,
     beside: (!beside.is_empty()).then(|| beside.to_owned()).into_iter().collect(),
+    below: None,
     lines: None,
     left_out_bytes: None,
   }

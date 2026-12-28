@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use lurq_browser::{Dialog, Reply, Request, Rules, SignIn};
+use lurq_browser::{Dialog, Fault, Reply, Request, Rules, SignIn};
 use simpleharness::web::system::asks::Asking;
 use simpleharness_ui::browser::{Given, Question};
 
@@ -49,6 +49,43 @@ fn confirms(asks: &Asking) -> Answered<String> {
   };
   assert!(asks.takes(confirms, None).is_none());
   answered
+}
+
+fn shows_a_certificate(asks: &Asking, issued_by: &str) -> Answered<()> {
+  let (answered, reply) = reply();
+  let shows = Request::BadCertificate {
+    address: "localhost:8443".to_owned(),
+    fault: Fault::Untrusted,
+    issued_to: "localhost".to_owned(),
+    issued_by: issued_by.to_owned(),
+    reply,
+  };
+  assert!(asks.takes(shows, None).is_none());
+  answered
+}
+
+#[test]
+fn browser_asks_once_about_a_certificate_that_each_connection_shows() {
+  let asks = Asking::new(Rules::default());
+  let own = || asks.asks().get_untracked().map(|asked| asked.number);
+  let (first, second) = (shows_a_certificate(&asks, "a"), shows_a_certificate(&asks, "a"));
+  asks.answers(own().unwrap(), Given::No, false);
+  assert_eq!((&*lock(&first), &*lock(&second)), (&Some(None), &Some(None)));
+  assert_eq!(own(), None);
+  assert_eq!(*lock(&shows_a_certificate(&asks, "a")), Some(None));
+  assert_eq!(own(), None, "what was refused is not asked again by itself");
+
+  let another = shows_a_certificate(&asks, "b");
+  assert!(
+    lock(&another).is_none() && own().is_some(),
+    "another one is another question"
+  );
+  asks.answers(own().unwrap(), Given::No, false);
+
+  asks.goes_somewhere();
+  let (first, second) = (shows_a_certificate(&asks, "b"), shows_a_certificate(&asks, "b"));
+  asks.answers(own().unwrap(), Given::Yes, false);
+  assert_eq!((&*lock(&first), &*lock(&second)), (&Some(Some(())), &Some(Some(()))));
 }
 
 #[test]

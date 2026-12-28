@@ -125,6 +125,15 @@ fn boxes() -> Shown {
       "With a command that needs words after it",
       tried(of("message-command-alone", "/plan", 0)),
     )
+    .within(
+      COLUMN,
+      "With a web address",
+      tried(of(
+        "message-web",
+        "/plan Check https://ferries.example/ in @src/import.rs",
+        0,
+      )),
+    )
     .within(COLUMN, "With pictures", tried(of("message-pictures", lost, 2)))
     .within(
       COLUMN,
@@ -462,6 +471,11 @@ impl Component for Tried {
       sees_no_pictures: self.chat.chosen.get() == BLIND,
       state: self.chat.state.get(),
       agent_works: works,
+      delivery: simpleharness_ui::message_box::Delivery {
+        queue_after: works.then(|| at_work.to_owned()),
+        can_steer: works && self.chat.chosen.get() == self.chat.at_work.get(),
+        card_has_enter: false,
+      },
       focus: self.focus.clone(),
       names_files: true,
       names: self.chat.names.clone(),
@@ -576,7 +590,7 @@ fn shown(ctx: &mut Ctx, id: &str, said: &Said) -> Vec<Element> {
 impl Chat {
   fn hears(&self, press: Press, prepares: &Timeout, works: &Timeout) {
     match press {
-      Press::Send => {
+      Press::Send | Press::Steer => {
         self.held.update(|held| {
           for one in held {
             one.attached.is_refused = false;

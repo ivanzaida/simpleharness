@@ -6,6 +6,7 @@ use lurq::components::Column;
 use lurq::core::{ElementRef, Signal};
 use simpleharness_ui::controls::CODE;
 use simpleharness_ui::name_value::{NameAndValue, Pair, Pairs, Press, Secret, Value, line, more};
+use simpleharness_ui::screen::REDO;
 use simpleharness_ui::theme::Shade;
 
 use crate::accounts::ink_below;
@@ -210,7 +211,7 @@ fn name_value_is_empty_once_its_lock_is_opened() {
   assert_eq!(shown.screen.label("lock-header"), "Lock");
   assert_eq!(shown.typed(), "");
   shown.screen.click("value-header");
-  for key in ["Ctrl+Z", "Ctrl+Y", "Ctrl+Z"] {
+  for key in ["Ctrl+Z", REDO, "Ctrl+Z"] {
     shown.screen.key(key);
     assert_eq!(shown.typed(), "", "{key} brings back what was locked");
   }

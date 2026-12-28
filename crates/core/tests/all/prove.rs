@@ -22,6 +22,7 @@ mod sample;
 #[allow(dead_code)]
 mod verdict;
 
+#[cfg(windows)]
 mod computer;
 mod delegate;
 mod switch;
@@ -29,6 +30,7 @@ mod tools;
 
 use arguments::{Actor, Arguments, USAGE, What as Wanted, Who};
 // `fake.rs` finds the scripted model under this name, here and in the program.
+use crate::support::files::junction;
 use crate::support::model;
 use verdict::{Entry, Evidence, Files, Offered, calls, doubts, files, foreign};
 
@@ -63,12 +65,16 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
   Record {
     time: 0,
     agent: AGENT.into(),
+    account: None,
+    model: None,
+    effort: None,
     tool: tool.into(),
     through_call_tool: false,
     arguments: json!({}),
     answer: "ok".into(),
     failed: false,
     helper_of: None,
+    through_command: None,
     begun: false,
     needed: None,
     decided: None,
@@ -100,6 +106,7 @@ fn called(id: &str, tool: &str, answer: ToolAnswer) -> [Step; 2] {
 
 fn told(whats: impl IntoIterator<Item = What>) -> Vec<Told> {
   let entry = |(number, what)| Told {
+    thinking_since: None,
     number,
     at: 0,
     what,
@@ -614,13 +621,7 @@ fn prove_sees_every_file_and_does_not_follow_links() {
   fs::create_dir(root.join("empty")).unwrap();
   fs::write(root.join("a/B/c/Deep.txt"), "deep").unwrap();
   fs::write(root.join(".hidden"), [0, 159, 146, 150]).unwrap();
-  // A junction needs no rights, unlike a symbolic link.
-  let made = Command::new("cmd")
-    .args(["/C", "mklink", "/J"])
-    .args([root.join("link").as_os_str(), outside.path().as_os_str()])
-    .output()
-    .unwrap();
-  assert!(made.status.success(), "{made:?}");
+  junction(&root.join("link"), outside.path());
   let expected = [
     (".hidden", hash(&[0, 159, 146, 150])),
     ("a", "a folder".into()),
@@ -696,7 +697,11 @@ fn program_with(arguments: &[&str], environment: &[(&str, &str)]) -> (Option<i32
   for own in ["DEEPSEEK_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
     program.env_remove(own);
   }
-  // Nothing is in this PATH, so neither CLI can be found and started by a test.
+  // Both CLIs are also looked for where their installers put them. A test must find and start neither.
+  let nobody = tempfile::tempdir().unwrap();
+  for home in ["HOME", "USERPROFILE", "LOCALAPPDATA"] {
+    program.env(home, nobody.path());
+  }
   program
     .args(arguments)
     .env("PATH", "")

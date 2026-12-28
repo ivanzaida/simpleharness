@@ -3,12 +3,12 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use lurq::app::events::MouseButton;
+use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::chat::message_box::changing;
-use simpleharness::known::OpenChat;
-use simpleharness_link::chat::{Entry, Message, Question, What};
+use simpleharness::known::{OpenChat, Said};
+use simpleharness_link::chat::{Begun, Entry, Message, Question, What};
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 
 use crate::message_box::both;
 use crate::support::conversation::{Conversation, who};
-use crate::support::scene::{self, CODEX, CSV, Far, NOTES_SITE, ROUTES};
+use crate::support::scene::{self, CLAUDE, CODEX, CSV, Far, NOTES_SITE, ROUTES};
 use crate::support::screen::{Screen, light};
 use crate::support::stage::{Held, Reach, Stage};
 use crate::support::world::refusal;
@@ -32,7 +32,7 @@ const CROSS: &str = "message-stop-editing";
 const KEEP: &str = "Keep the old test as well.";
 const REVIEW: &str = "Review the change when it is done.";
 const DRAFT: &str = "Also the night bus";
-const AFTER_STEP: &str = "after this step";
+const UNREAD: &str = "Claude Code hasn’t read this yet";
 const AFTER_CLAUDE: &str = "when Claude Code is done";
 const NOT_SENT: &str = "not sent";
 const ASKING: &str = "asking if Claude Code has it";
@@ -124,6 +124,15 @@ fn sends(screen: &mut Screen<'_>, text: &str, with: With) {
   });
 }
 
+fn steer(screen: &mut Screen<'_>, words: &str) {
+  shown(screen).chosen.set(Some(with_the_same()));
+  screen.write(words);
+  screen.awaits(screen::STEERS);
+  screen.key("Ctrl+Enter");
+  screen.awaits(UNREAD);
+  screen.until("unread in the chat", |screen| screen.text("lines").contains(words));
+}
+
 fn two_wait(screen: &mut Screen<'_>) {
   sends(screen, KEEP, with_the_same());
   sends(screen, REVIEW, with(CODEX));
@@ -178,26 +187,25 @@ fn waiting_rows_stand_above_the_box_and_say_when_they_go() {
   assert_eq!(screen.bounds("waiting").height, 0.0);
   let before = screen.bounds("message");
   two_wait(&mut screen);
-  waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
   let (card, message) = (screen.bounds("waiting"), screen.bounds("message"));
   assert_eq!(message, before, "the box stays where it is");
   assert_eq!((card.x, card.width, card.height), (message.x, message.width, 80.0));
   assert_eq!(message.y - card.y - card.height, 8.0);
   assert!(!screen.is_there(SEND), "nothing is in the box");
   assert_eq!(screen.text(TEXT).trim(), "Claude Code is working");
-  assert!(!has_arrow(&mut screen, KEEP));
+  assert!(has_arrow(&mut screen, KEEP));
   screen.leave();
   screen.picture("messages-waiting");
 
   sends(&mut screen, "And the ferry at 19:05?", with_the_same());
   let last = ("And the ferry at 19:05?", "when Codex is done");
-  waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE), last]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE), last]);
   assert!(!has_arrow(&mut screen, REVIEW));
   presses(&mut screen, last.0, "send");
-  waits(
-    &mut screen,
-    &[(last.0, AFTER_STEP), (KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)],
-  );
+  screen.awaits(UNREAD);
+  assert!(screen.text("lines").contains(last.0));
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
 }
 
 #[test]
@@ -262,7 +270,7 @@ fn waiting_messages_are_sent_while_an_agent_works_and_stop_stays_beside_send() {
   shown(&screen).draft.pictures.set(both().into());
   screen.settle();
   screen.click(SEND);
-  waits(&mut screen, &[("2 pictures", AFTER_STEP)]);
+  waits(&mut screen, &[("2 pictures", AFTER_CLAUDE)]);
   assert!(screen.is_there(STOP) && !screen.is_there(SEND));
   assert_eq!(asked(&stage), ["say"]);
 
@@ -273,7 +281,7 @@ fn waiting_messages_are_sent_while_an_agent_works_and_stop_stays_beside_send() {
   screen.key("Enter");
   waits(
     &mut screen,
-    &[("The page is wrong", "2 pictures"), ("1 picture", AFTER_STEP)],
+    &[("The page is wrong", "2 pictures"), ("1 picture", AFTER_CLAUDE)],
   );
 }
 
@@ -299,7 +307,7 @@ fn waiting_message_is_changed_in_the_box_and_what_stood_there_comes_back() {
   screen.key("Enter");
   waits(
     &mut screen,
-    &[(KEEP, AFTER_STEP), ("All of it.", AFTER_CLAUDE), ("And these.", "")],
+    &[(KEEP, AFTER_CLAUDE), ("All of it.", AFTER_CLAUDE), ("And these.", "")],
   );
   assert!(!screen.is_there(BANNER));
   assert_eq!(screen.value(TEXT), DRAFT);
@@ -330,7 +338,7 @@ fn waiting_message_that_is_given_up_goes_back_as_it_was() {
       "Escape" => screen.key("Escape"),
       cross => screen.click(cross),
     }
-    waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+    waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
     assert!(!screen.shows("Or not."), "after {how}");
     assert!(!screen.is_there(BANNER));
     assert_eq!(screen.value(TEXT), DRAFT);
@@ -363,12 +371,12 @@ fn waiting_message_is_changed_with_the_up_key_only_while_the_box_is_empty() {
   screen.awaits_id(BANNER);
   screen.settle();
   assert_eq!(screen.value(TEXT), REVIEW);
-  waits(&mut screen, &[(KEEP, AFTER_STEP)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
   screen.key("Up");
   screen.settle();
   assert_eq!(screen.value(TEXT), REVIEW, "that only moves the caret");
   screen.key("Escape");
-  waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), "");
 }
 
@@ -384,12 +392,12 @@ fn waiting_messages_can_be_changed_one_over_the_other() {
   assert_eq!(screen.value(TEXT), KEEP);
   waits(&mut screen, &[]);
   screen.key("Enter");
-  waits(&mut screen, &[(KEEP, AFTER_STEP)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), format!("{REVIEW} All."), "it stood there before");
   assert!(screen.is_there(BANNER));
   screen.wait(DOUBLE);
   screen.key("Enter");
-  waits(&mut screen, &[(KEEP, AFTER_STEP), ("done. All.", AFTER_CLAUDE)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), ("done. All.", AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), DRAFT);
 }
 
@@ -416,7 +424,7 @@ fn waiting_message_that_was_changed_is_all_that_two_presses_send() {
     assert_eq!(asked(&stage), ["say", "take out", "say in its place"]);
     screen.wait(DOUBLE);
     press(&mut screen);
-    waits(&mut screen, &[("Please.", AFTER_STEP), (DRAFT, AFTER_STEP)]);
+    waits(&mut screen, &[("Please.", AFTER_CLAUDE), (DRAFT, AFTER_CLAUDE)]);
   }
 }
 
@@ -437,12 +445,12 @@ fn waiting_messages_that_lie_over_each_other_are_given_up_one_by_one() {
     press(&mut screen);
     screen.settle();
     press(&mut screen);
-    waits(&mut screen, &[(KEEP, AFTER_STEP)]);
+    waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
     assert!(screen.is_there(BANNER), "a second {how} was not meant for it");
     assert_eq!(screen.value(TEXT), format!("{REVIEW} All."));
     screen.wait(DOUBLE);
     press(&mut screen);
-    waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+    waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
     assert_eq!(screen.value(TEXT), DRAFT);
   }
 }
@@ -458,7 +466,7 @@ fn waiting_message_that_the_agent_has_got_first_leaves_the_box_alone() {
     presses(&mut screen, KEEP, button);
     screen.settle();
     assert_eq!(screen.value(TEXT), DRAFT, "nobody knows yet whether it still waits");
-    stage.chat(CSV, |chat| chat.takes_what_is_for_it());
+    stage.chat(CSV, |chat| chat.ends(Ended::Done));
     waits(&mut screen, &[]);
     held.go();
     stage.rests();
@@ -481,7 +489,7 @@ fn waiting_message_says_that_nobody_knows_yet_who_has_it() {
     let held = stage.holds(is_take_out);
     presses(&mut screen, KEEP, button);
     screen.settle();
-    waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+    waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
     screen.wait(PATIENCE);
     waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
     screen.leave();
@@ -573,7 +581,7 @@ fn waiting_message_that_nobody_is_sure_of_stays_when_the_window_closes() {
   stage.block_on(screen.desk.known.leave());
   drop(screen);
   let mut screen = opened(&stage);
-  waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
   held.go();
 }
 
@@ -587,7 +595,7 @@ fn waiting_message_is_waited_for_from_the_press_on() {
   let held = stage.holds(is_take_out);
   let (goes_on, is_busy) = mpsc::channel::<()>();
   stage.runtime().spawn(async move { is_busy.recv() });
-  screen.click(&format!("{row}-change"));
+  screen.click_while_all_goes_on(&format!("{row}-change"));
   stage.wait(PATIENCE);
   drop(goes_on);
   waits(&mut screen, &[(KEEP, ASKING), (REVIEW, AFTER_CLAUDE)]);
@@ -612,7 +620,7 @@ fn waiting_message_that_goes_before_its_press_is_drawn_leaves_the_focus_to_the_b
         thread::sleep(Duration::from_millis(1));
       }
     });
-    screen.click(&format!("{row}-{button}"));
+    screen.click_while_all_goes_on(&format!("{row}-{button}"));
     screen.settle();
     waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
     assert_eq!(screen.focus().as_deref(), Some(TEXT), "{button}");
@@ -654,7 +662,7 @@ fn waiting_message_comes_into_the_box_once_the_runner_has_answered_it() {
     assert_eq!(asked(&stage), ["say", "say", "take out"]);
     screen.wait(DOUBLE);
     screen.key("Escape");
-    waits(&mut screen, &[(REVIEW, AFTER_STEP), (KEEP, AFTER_STEP)]);
+    waits(&mut screen, &[(REVIEW, AFTER_CLAUDE), (KEEP, AFTER_CLAUDE)]);
     assert_eq!(screen.value(TEXT), "");
   }
 }
@@ -681,7 +689,10 @@ fn waiting_message_that_nobody_wants_any_more_does_not_come() {
     presses(&mut screen, KEEP, "change");
     match is_elsewhere {
       true => screen.open(ROUTES),
-      false => stage.chat(CSV, |chat| chat.takes_what_is_for_it()),
+      false => stage.chat(CSV, |chat| {
+        chat.ends(Ended::Done);
+        chat.ends(Ended::Done);
+      }),
     }
     screen.settle();
     reply.go();
@@ -690,7 +701,7 @@ fn waiting_message_that_nobody_wants_any_more_does_not_come() {
     assert_eq!(asked(&stage), ["say", "say"]);
     screen.open(CSV);
     match is_elsewhere {
-      true => waits(&mut screen, &[(REVIEW, AFTER_STEP), (KEEP, AFTER_STEP)]),
+      true => waits(&mut screen, &[(REVIEW, AFTER_CLAUDE), (KEEP, AFTER_CLAUDE)]),
       false => waits(&mut screen, &[]),
     }
     assert!(!screen.is_there(BANNER));
@@ -710,7 +721,7 @@ fn waiting_message_whose_pencil_was_pressed_too_early_outlives_the_window() {
   stage.block_on(leaves).unwrap();
   drop(screen);
   let mut screen = opened(&stage);
-  waits(&mut screen, &[(REVIEW, AFTER_STEP), (KEEP, AFTER_STEP)]);
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE), (KEEP, AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), "");
 }
 
@@ -741,12 +752,9 @@ fn waiting_message_is_never_in_both_places_and_never_in_none() {
     let is_in_chat = screen.text("lines").contains(words);
     (waits, is_in_chat)
   };
-  for (does, words) in [
-    (Conversation::takes_what_is_for_it as fn(&mut Conversation), KEEP),
-    (|chat: &mut Conversation| chat.ends(Ended::Done), REVIEW),
-  ] {
+  for words in [KEEP, REVIEW] {
     assert_eq!(shows(&mut screen, words), (true, false));
-    stage.chat(CSV, does);
+    stage.chat(CSV, |chat| chat.ends(Ended::Done));
     screen.until("it stands in the chat", |screen| {
       let (waits, is_in_chat) = shows(screen, words);
       assert_ne!(waits, is_in_chat);
@@ -764,7 +772,7 @@ fn waiting_messages_are_the_same_in_two_windows_and_after_a_new_runner() {
   let stage = working();
   let (mut one, mut two) = (opened(&stage), opened(&stage));
   two_wait(&mut one);
-  let both = [(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)];
+  let both = [(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)];
   waits(&mut two, &both);
   changes(&mut one, KEEP);
   waits(&mut two, &[(REVIEW, AFTER_CLAUDE)]);
@@ -772,7 +780,7 @@ fn waiting_messages_are_the_same_in_two_windows_and_after_a_new_runner() {
   waits(&mut one, &both);
   waits(&mut two, &both);
   presses(&mut two, REVIEW, "remove");
-  waits(&mut one, &[(KEEP, AFTER_STEP)]);
+  waits(&mut one, &[(KEEP, AFTER_CLAUDE)]);
 
   one.open(ROUTES);
   one.settle();
@@ -792,7 +800,7 @@ fn waiting_message_that_is_changed_here_can_not_be_removed_there() {
   let stage = working();
   let (mut one, mut two) = (opened(&stage), opened(&stage));
   sends(&mut one, KEEP, with_the_same());
-  waits(&mut two, &[(KEEP, AFTER_STEP)]);
+  waits(&mut two, &[(KEEP, AFTER_CLAUDE)]);
   let news = stage.holds_news();
   changes(&mut one, KEEP);
   presses(&mut two, KEEP, "remove");
@@ -804,7 +812,7 @@ fn waiting_message_that_is_changed_here_can_not_be_removed_there() {
   assert!(!two.is_there(BANNER) && !two.is_there("refused-close"));
   assert_eq!(one.value(TEXT), KEEP);
   one.key("Enter");
-  waits(&mut two, &[(KEEP, AFTER_STEP)]);
+  waits(&mut two, &[(KEEP, AFTER_CLAUDE)]);
 }
 
 #[test]
@@ -889,7 +897,7 @@ fn waiting_message_is_changed_on_when_its_chat_is_opened_again() {
   assert_eq!(screen.value(TEXT), format!("{KEEP} Please."));
   waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
   screen.key("Enter");
-  waits(&mut screen, &[(&format!("{KEEP} Please."), AFTER_STEP), (REVIEW, "")]);
+  waits(&mut screen, &[(&format!("{KEEP} Please."), AFTER_CLAUDE), (REVIEW, "")]);
   assert_eq!(screen.value(TEXT), DRAFT);
 }
 
@@ -925,7 +933,7 @@ fn waiting_message_that_is_changed_goes_back_when_the_window_closes() {
   stage.block_on(screen.desk.known.leave());
   drop(screen);
   let mut screen = opened(&stage);
-  waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), DRAFT);
 }
 
@@ -961,7 +969,7 @@ fn waiting_message_that_waits_for_its_picture_goes_back_when_the_window_closes()
   assert_eq!(shown(&screen).goes_with(), Some(with_the_same()));
   drop(screen);
   let mut screen = opened(&stage);
-  waits(&mut screen, &[(KEEP, AFTER_STEP), (REVIEW, AFTER_CLAUDE)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE), (REVIEW, AFTER_CLAUDE)]);
   assert_eq!(screen.value(TEXT), DRAFT);
 }
 
@@ -1096,7 +1104,7 @@ fn waiting_message_is_changed_while_a_picture_of_the_box_is_still_read() {
   changes(&mut screen, KEEP);
   assert_eq!(awaited(&screen), 0, "it belongs to what stood there before");
   screen.key("Enter");
-  waits(&mut screen, &[(KEEP, AFTER_STEP)]);
+  waits(&mut screen, &[(KEEP, AFTER_CLAUDE)]);
   assert_eq!(awaited(&screen), 1);
 
   screen.wait(DOUBLE);
@@ -1162,12 +1170,12 @@ fn waiting_messages_are_at_most_fifty_and_a_long_one_stays_one_row() {
   shown(&screen).draft.text.set(hundred.clone());
   screen.settle();
   screen.key("Enter");
-  waits(&mut screen, &[("One line of a hundred.", AFTER_STEP)]);
+  waits(&mut screen, &[("One line of a hundred.", AFTER_CLAUDE)]);
   assert_eq!(screen.bounds("waiting").height, 44.0);
   changes(&mut screen, "One line of a hundred.");
   assert_eq!(screen.value(TEXT), hundred);
   screen.key("Escape");
-  waits(&mut screen, &[("One line of a hundred.", AFTER_STEP)]);
+  waits(&mut screen, &[("One line of a hundred.", AFTER_CLAUDE)]);
 
   let own = stage.world(|world| world.chat(CSV).unwrap().waiting().len());
   for _ in own..50 {
@@ -1181,7 +1189,7 @@ fn waiting_messages_are_at_most_fifty_and_a_long_one_stays_one_row() {
       with: with_the_same(),
       times: None,
     };
-    stage.chat(CSV, |chat| chat.waits(taken, scene::claude(), None));
+    stage.chat(CSV, |chat| chat.waits(taken, scene::claude(), None, false));
   }
   screen.until("they are all told", |screen| rows(screen).len() == 50);
   assert_eq!(screen.bounds("waiting").height, 126.0);
@@ -1233,7 +1241,7 @@ fn waiting_messages_render_nothing_but_themselves() {
       let number = chat.waiting()[1].number;
       chat.take_out(number);
     });
-    waits(screen, &[(KEEP, AFTER_STEP)]);
+    waits(screen, &[(KEEP, AFTER_CLAUDE)]);
   });
   for name in ["MessageBox", "Transcript", "LineRow", "Chat", "Asking"] {
     assert_eq!(renders.get(name), None, "{renders:?}");
@@ -1244,7 +1252,7 @@ fn waiting_messages_render_nothing_but_themselves() {
 fn waiting_message_that_the_agent_has_got_can_only_be_copied() {
   let stage = working();
   let mut screen = opened(&stage);
-  sends(&mut screen, KEEP, with_the_same());
+  steer(&mut screen, KEEP);
   stage.chat(CSV, |chat| {
     chat.takes_what_is_for_it();
     chat.text("I keep it.");
@@ -1311,5 +1319,258 @@ fn waiting_messages_from_scripts_name_the_command_and_its_origin() {
     let rows = rows(&mut screen);
     assert!(rows[0].1.contains(KEEP) && !rows[0].1.contains("/tidy"));
     assert!(rows[1].1.contains(name) && rows[1].1.contains(REVIEW), "{rows:?}");
+  }
+}
+
+#[test]
+fn waiting_steering_stands_under_the_work_until_read_in_both_windows() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, REVIEW, with_the_same());
+  steer(&mut screen, KEEP);
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+  assert!(got(&stage).is_empty());
+  stage.chat(CSV, |chat| chat.text("Still working."));
+  let mut reopened = opened(&stage);
+  for window in [&mut screen, &mut reopened] {
+    window.awaits(UNREAD);
+    let lines = window.text("lines");
+    assert!(lines.find("Still working.").unwrap() < lines.find(KEEP).unwrap());
+  }
+  stage.chat(CSV, |chat| {
+    chat.takes_what_is_for_it();
+    chat.text("Understood.");
+  });
+  for window in [&mut screen, &mut reopened] {
+    window.awaits("Understood.");
+    let lines = window.text("lines");
+    assert_eq!(lines.matches(KEEP).count(), 1);
+    assert!(!lines.contains(UNREAD));
+    assert!(lines.find(KEEP).unwrap() < lines.find("Understood.").unwrap());
+    waits(window, &[(REVIEW, AFTER_CLAUDE)]);
+  }
+}
+
+#[test]
+fn waiting_steering_stays_expanded_when_read_or_taken_as_the_next_turn() {
+  for next_turn in [false, true] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    let text = (1..=30).map(|i| format!("Line {i}")).collect::<Vec<_>>().join("\n");
+    shown(&screen).chosen.set(Some(with_the_same()));
+    screen.paste(ClipboardContent::text(text.clone()));
+    assert_eq!(screen.value(TEXT), text);
+    screen.awaits(screen::STEERS);
+    screen.key("Ctrl+Enter");
+    screen.awaits(UNREAD);
+    let more = "message-1-unread-more";
+    screen.settle();
+    assert!(screen.is_there(more), "{:?}", screen.ids("message-"));
+    screen.click(more);
+    screen.settle();
+    let height = screen.bounds("message-1-unread").height;
+    assert!(height > 30.0 * 18.0);
+    stage.chat(CSV, |chat| {
+      if next_turn {
+        chat.ends(Ended::Done);
+      } else {
+        chat.takes_what_is_for_it();
+      }
+    });
+    screen.until("read", |s| !s.shows(UNREAD));
+    screen.settle();
+    let more = screen
+      .ids("message-")
+      .into_iter()
+      .find(|id| id.ends_with("-more"))
+      .unwrap();
+    assert_eq!(screen.bounds(more.trim_end_matches("-more")).height, height);
+  }
+}
+
+#[test]
+fn waiting_steering_can_be_changed_cancelled_and_taken_back() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, REVIEW, with_the_same());
+  steer(&mut screen, KEEP);
+  screen.wait(DOUBLE);
+  screen.key("Up");
+  screen.awaits_id(BANNER);
+  assert_eq!(screen.value(TEXT), KEEP);
+  assert!(!screen.text("lines").contains(KEEP));
+  screen.key("Esc");
+  screen.awaits(UNREAD);
+  screen.wait(DOUBLE);
+  screen.click("unread-2-change");
+  screen.awaits_id(BANNER);
+  screen.wait(DOUBLE);
+  screen.write(" More.");
+  screen.key("Enter");
+  screen.awaits(UNREAD);
+  screen.awaits("More.");
+  let held = stage.holds(is_take_out);
+  screen.wait(DOUBLE);
+  screen.click("unread-3-remove");
+  screen.wait(PATIENCE);
+  screen.awaits(ASKING);
+  held.go();
+  screen.until("removed", |screen| !screen.text("lines").contains(KEEP));
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+  changes(&mut screen, REVIEW);
+  screen.key("Ctrl+Enter");
+  screen.awaits(UNREAD);
+  waits(&mut screen, &[]);
+  screen.click(STOP);
+  waits(&mut screen, &[(REVIEW, NOT_SENT)]);
+  assert!(!screen.text("lines").contains(REVIEW));
+}
+
+#[test]
+fn waiting_ctrl_enter_queues_for_another_agent_or_model() {
+  let sonnet = With {
+    model: Some("claude-sonnet-5-6".into()),
+    ..with_the_same()
+  };
+  for recipient in [with(CODEX), sonnet] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    shown(&screen).chosen.set(Some(recipient));
+    screen.write(REVIEW);
+    screen.settle();
+    assert!(!screen.shows(screen::STEERS));
+    screen.key("Ctrl+Enter");
+    waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+    assert!(!has_arrow(&mut screen, REVIEW));
+  }
+}
+
+#[test]
+fn waiting_ctrl_enter_steers_a_turn_that_began_without_a_model() {
+  let by = Begun {
+    model: None,
+    effort: None,
+    ..scene::claude()
+  };
+  let mut chat = scene::csv(Far::Delegated);
+  chat.begins(&by);
+  let stage = Stage::with(scene::world_with(chat));
+  let lists = stage.holds_replies(|ask| matches!(ask, Ask::Models(_)));
+  let mut screen = opened(&stage);
+  let listed = screen.desk.known.models(CLAUDE);
+  assert!(!matches!(listed.get_untracked(), Said::Is(_)));
+  lists.go();
+  screen.until("its models are known", |_| {
+    matches!(listed.get_untracked(), Said::Is(_))
+  });
+  let shows = shown(&screen).goes_with().unwrap();
+  assert_eq!(shows.model.as_deref(), Some("claude-opus-5-6"));
+  // An account that begins with another model from now on changes nothing for this turn.
+  stage.change(|world| {
+    let mut accounts = world.settings.accounts.iter_mut();
+    let own = accounts.find(|own| own.id == CLAUDE).unwrap();
+    own.model = Some("claude-sonnet-5-6".into());
+  });
+  screen.until("the account has another model", |screen| {
+    let settings = screen.desk.known.settings().get();
+    settings.account(CLAUDE).unwrap().model.as_deref() == Some("claude-sonnet-5-6")
+  });
+  screen.write(KEEP);
+  screen.awaits(screen::STEERS);
+  screen.key("Ctrl+Enter");
+  screen.awaits(UNREAD);
+  let sent = stage.asked(|ask| match ask {
+    Ask::Steer { with, .. } => Some(with.clone()),
+    _ => None,
+  });
+  assert_eq!(sent, [with(CLAUDE).fixed()]);
+
+  // What was taken out to be changed goes back into the same turn.
+  screen.write(REVIEW);
+  screen.key("Enter");
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+  assert!(has_arrow(&mut screen, REVIEW));
+  let queued = row(&mut screen, REVIEW);
+  screen.click(&format!("{queued}-change"));
+  screen.awaits_id(BANNER);
+  screen.awaits(screen::STEERS);
+}
+
+#[test]
+fn waiting_steering_tips_explain_both_keys() {
+  let stage = working();
+  let mut screen = opened(&stage);
+  sends(&mut screen, REVIEW, with_the_same());
+  steer(&mut screen, KEEP);
+  screen.write(DRAFT);
+  screen.awaits(screen::STEERS);
+  screen.leave();
+  screen.picture("queue-and-steer");
+  screen.hover(SEND);
+  screen.wait(SECOND);
+  assert!(screen.shows("Enter: send when Claude Code is done"));
+  let queued = row(&mut screen, REVIEW);
+  screen.hover(&format!("{queued}-send"));
+  screen.wait(SECOND);
+  assert!(screen.shows("Steer: Claude Code gets it after this step"));
+}
+
+#[test]
+fn waiting_steering_that_was_read_first_leaves_the_draft_alone() {
+  for action in ["change", "remove"] {
+    let stage = working();
+    let mut screen = opened(&stage);
+    steer(&mut screen, KEEP);
+    screen.write(DRAFT);
+    screen.wait(DOUBLE);
+    let held = stage.holds(is_take_out);
+    screen.click(&format!("unread-1-{action}"));
+    screen.wait(PATIENCE);
+    screen.awaits(ASKING);
+    stage.chat(CSV, |chat| chat.takes_what_is_for_it());
+    screen.until("read", |screen| !screen.shows(ASKING));
+    held.go();
+    stage.rests();
+    screen.settle();
+    assert_eq!(screen.value(TEXT), DRAFT);
+    assert!(!screen.is_there(BANNER));
+    assert_eq!(screen.text("lines").matches(KEEP).count(), 1);
+    assert_eq!(got(&stage), [KEEP]);
+  }
+}
+
+#[test]
+fn waiting_ctrl_enter_belongs_to_the_card_even_with_a_draft() {
+  for card in ["approval", "question", "proposed-plan"] {
+    let stage = match card {
+      "approval" => Stage::with(scene::world_with(scene::csv(Far::Asked))),
+      _ => working(),
+    };
+    let mut screen = opened(&stage);
+    screen.write(DRAFT);
+    if card != "approval" {
+      let question = match card {
+        "question" => Question::Choices(vec![crate::questions::where_to()]),
+        _ => Question::Plan(ProposedPlan {
+          title: "Skip blank lines".into(),
+          plan: "Move the reader first.".into(),
+        }),
+      };
+      stage.chat(CSV, |chat| _ = chat.asks(who("Claude Code"), question));
+    }
+    screen.awaits_id(card);
+    screen.settle();
+    screen.wait(Duration::from_millis(500));
+    if card == "question" {
+      screen.click("question-choice-0");
+      screen.click(TEXT);
+    }
+    assert_eq!(screen.focus().as_deref(), Some(TEXT));
+    assert!(!screen.shows(screen::STEERS));
+    screen.key("Ctrl+Enter");
+    screen.until(card, |screen| !screen.is_there(card));
+    assert_eq!(screen.value(TEXT), DRAFT);
+    waits(&mut screen, &[]);
+    assert!(!screen.shows(UNREAD));
   }
 }

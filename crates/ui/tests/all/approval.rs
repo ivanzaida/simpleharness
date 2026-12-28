@@ -10,6 +10,7 @@ use simpleharness_ui::approval::{About, Approval, Listed, Offer, OnPress, Press,
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::controls::quiet;
 use simpleharness_ui::explained::Explained;
+use simpleharness_ui::screen::written_with_ctrl;
 
 use crate::controls::Paper;
 use crate::support::Screen;
@@ -30,6 +31,7 @@ fn want(verb: &str, about: About) -> Want {
     about,
     explained: None,
     beside: Vec::new(),
+    below: None,
     lines: None,
     left_out_bytes: None,
   }
@@ -107,6 +109,7 @@ fn row(size: (u32, u32), wants: impl Into<Arc<[Want]>>) -> Shown {
   };
   let asks = Signal::new(Approval {
     permissions: None,
+    instead_of_once: None,
     id: "asks".into(),
     number: 1,
     agent: "Codex".to_owned(),
@@ -1033,7 +1036,7 @@ fn approval_offers_more_in_the_menu() {
   shown.screen.picture("approval-menu");
   for says in [
     "Allow once",
-    "Ctrl Enter",
+    &written_with_ctrl("Enter"),
     "Commands aren’t sandboxed.",
     "Trust this folder",
     "ferry-archive",
@@ -1057,6 +1060,17 @@ fn approval_offers_more_in_the_menu() {
       screen.key("Enter");
     },
     &[(1, Press::Offer(0))],
+  );
+  shown.change(|asks| asks.instead_of_once = Some("Allow this message and its answer".to_owned()));
+  shown.is_seen();
+  shown.takes(
+    |screen| {
+      screen.click("asks-offers");
+      assert!(!screen.shows("Allow once"));
+      assert!(screen.text("asks-once").contains("Allow this message and its answer"));
+      screen.key("Enter");
+    },
+    &[(1, Press::Allow)],
   );
   // The key that stands beside "Allow once" does that also while another one has the focus.
   shown.takes(
@@ -1232,6 +1246,7 @@ fn approval_is_not_allowed_with_a_press_that_began_before() {
       let (next, clock, moves) = (number.clone(), clock.clone(), moves.clone());
       let asks = Approval {
         permissions: None,
+        instead_of_once: None,
         id: "asks".into(),
         number: number.get(),
         agent: "Codex".to_owned(),
@@ -1486,4 +1501,35 @@ fn approval_follows_the_theme() {
   let mut shown = row((760, 900), [code("Run", CHECKS), left_out, words]);
   shown.change(|asks| asks.asked_by = Some("Explore".to_owned()));
   Paper(shown.screen).follows_the_theme();
+}
+
+#[test]
+fn approval_of_a_message_to_another_chat_shows_it_whole_and_leads_there() {
+  let warns = "That chat works in Autopilot and may do more than this one, so each message asks you.";
+  for (warns, width) in [(None, 760), (Some(warns), 760), (Some(warns), 400)] {
+    let message = want(
+      "Write to",
+      About::MessageTo {
+        to: "Winter timetable".to_owned(),
+        words: "Is the feed done?\nTell me.".to_owned(),
+        warns: warns.map(str::to_owned),
+      },
+    );
+    let mut shown = row((width, 900), [message]);
+    let said = shown.screen.text("asks").replace('\n', " ");
+    assert!(
+      said.contains("Winter timetable") && said.contains("Is the feed done? Tell me."),
+      "{said}"
+    );
+    assert_eq!(
+      warns.is_some_and(|warns| said.contains(warns)),
+      warns.is_some(),
+      "{said}"
+    );
+    assert_eq!(shown.screen.sticks_out_of("asks"), Vec::<String>::new());
+    shown.takes(
+      |screen| screen.click_text("Winter timetable"),
+      &[(1, Press::Link { want: 0 })],
+    );
+  }
 }

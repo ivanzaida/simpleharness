@@ -20,6 +20,7 @@ use crate::tools::change::FileChange;
 use crate::tools::path::{Place, holds_keys};
 use crate::tools::text::Text;
 
+pub(super) mod disk;
 pub(super) mod kept;
 pub(super) mod notes;
 pub(super) mod returning;
@@ -83,6 +84,8 @@ pub(super) struct File {
   keys: bool,
   who: Who,
   lines: Count,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  disk: Option<disk::Seen>,
 }
 
 impl File {
@@ -138,14 +141,22 @@ impl File {
     Shown {
       path: self.now().map(|now| now.shown.clone()).unwrap_or_default(),
       before: side(&self.was),
-      after: side(&self.is),
+      after: match self.on_disk() {
+        disk::Content::Gone => None,
+        disk::Content::Other(bytes) => Some(Part::LeftOut { bytes }),
+        _ => side(&self.is),
+      },
     }
   }
 
   fn shown(&self) -> Option<Edited> {
     let now = self.now()?;
     let moved = self.was.as_ref().filter(|was| !is_same(&was.full, &now.full));
-    Some(Edited {
+    let current = self.on_disk();
+    if current == disk::Content::Original || (current == disk::Content::Gone && self.was.is_none()) {
+      return None;
+    }
+    let mut edited = Edited {
       path: now.shown.clone(),
       from: moved.map(|was| was.shown.clone()),
       how: how(self.was.is_some(), self.is.is_some()),
@@ -154,7 +165,18 @@ impl File {
         Count::Open | Count::TooLong => None,
       },
       who: self.who.clone(),
-    })
+    };
+    if current != disk::Content::AsLeft {
+      edited.how = how(self.was.is_some(), current != disk::Content::Gone);
+      edited.lines = None;
+      edited.who = Who {
+        agent: String::new(),
+        helper_of: None,
+        helper: None,
+        script: None,
+      };
+    }
+    Some(edited)
   }
 }
 
@@ -180,7 +202,7 @@ impl Files {
     self
       .0
       .iter()
-      .find(|file| file.now().is_some_and(|now| now.shown == path))
+      .find(|file| file.now().is_some_and(|now| now.shown == path) && file.shown().is_some())
   }
 
   pub fn ever_named(mut self, in_small_letters: &HashSet<String>) -> Self {
@@ -232,6 +254,7 @@ impl Files {
     let deleted_there = self.position(|file| comes && file.is_deleted_at(&after.full));
     let at = deleted_there.or(changed).unwrap_or_else(|| self.add(None, who));
     let file = &mut self.0[at];
+    file.disk = None;
     (file.is, file.who) = (Some(after), who.clone());
     file.keys |= keys;
     if let Some(moved) = changed.filter(|moved| *moved != at) {
@@ -250,6 +273,7 @@ impl Files {
       keys: false,
       who: who.clone(),
       lines: Count::Open,
+      disk: None,
     });
     self.0.len() - 1
   }
@@ -269,14 +293,17 @@ impl Files {
   /// It is gone from where it is now, so what was deleted is what it was at first. If another file has come by now to where
   /// it was then, that is what has become of it, and that other one is gone from where it was itself.
   fn delete(&mut self, mut at: usize, who: &Who) {
+    self.0[at].disk = None;
     self.0[at].is = None;
     self.0[at].who = who.clone();
     while let Some(was) = &self.0[at].was
       && let Some(other) = self.position(|file| file.is_at(&was.full))
     {
       let file = &mut self.0[other];
+      let disk = file.disk.take().and_then(disk::Seen::beside_another_first);
       let (is, by, keys) = (file.is.take(), mem::replace(&mut file.who, who.clone()), file.keys);
       let file = &mut self.0[at];
+      file.disk = disk;
       (file.is, file.who) = (is, by);
       file.keys |= keys;
       at = other;
@@ -322,7 +349,8 @@ fn steps(files: &Files, changes: &[FileChange]) -> Vec<Step> {
         .moved_from
         .as_ref()
         .map(|from| from.to_string_lossy().into_owned()),
-      keys: has_keys(full)
+      keys: change.has_secret
+        || has_keys(full)
         || change.moved_from.as_deref().is_some_and(has_keys)
         || goes_to.any(|other| has_keys(&other.place.full)),
     }
@@ -347,6 +375,7 @@ fn done(who: &Who, steps: &[Step]) -> Vec<File> {
       keys: step.keys,
       who: who.clone(),
       lines: Count::Open,
+      disk: None,
     });
   }
   done
@@ -552,7 +581,10 @@ mod tests {
 
   fn place(path: &str) -> Place {
     Place {
-      full: format!(r"\\?\C:\app\{path}").into(),
+      full: match cfg!(windows) {
+        true => format!(r"\\?\C:\app\{path}").into(),
+        false => format!("/app/{path}").into(),
+      },
       shown: path.into(),
       outside: false,
     }
@@ -565,6 +597,7 @@ mod tests {
       before: before.map(text),
       after: after.map(text),
       moved_from: None,
+      has_secret: false,
     }
   }
 
@@ -834,7 +867,7 @@ mod tests {
         compare(before, after).lines
       };
       Self {
-        shared: Shared::new(1, Arc::new(List::new(store)), 0, Found::default()),
+        shared: Shared::new(1, Arc::new(List::of_a_test(store)), 0, Found::default()),
         counting: Box::leak(Box::new(Counting {
           places: Semaphore::new(places),
           patience: Duration::from_secs(2),

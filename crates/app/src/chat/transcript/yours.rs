@@ -9,9 +9,9 @@ use simpleharness_link::commands::Command;
 use simpleharness_ui::chat::{WithCommand, your_message_with_command};
 
 use super::reading::Reading;
+use super::{OnPress, leads_there};
 use crate::desk::Desk;
 use crate::known::{Fold, OpenChat};
-use crate::place::Pane;
 use crate::story::Key;
 
 #[derive(Clone, PartialEq)]
@@ -26,7 +26,7 @@ pub struct Yours {
   fold: Signal<Fold>,
   element: ElementRef,
   on_fold: Arc<dyn Fn() + Send + Sync>,
-  on_file: Arc<dyn Fn(&str) + Send + Sync>,
+  on_press: OnPress,
 }
 
 impl Component for Yours {
@@ -53,7 +53,7 @@ impl Component for Yours {
       fold,
       element,
       on_fold,
-      on_file: Arc::new(move |path| desk.side.open(Pane::File { path: path.to_owned() })),
+      on_press: leads_there(desk, chat, None),
     }
   }
 
@@ -63,12 +63,12 @@ impl Component for Yours {
       name: command.name().into(),
       file: match &command {
         Command::Skill { file, .. } | Command::Script { file, .. } => Some(file.as_str().into()),
-        Command::Plan | Command::Review | Command::Compact => None,
+        Command::Plan | Command::Review | Command::Compact | Command::Goal => None,
       },
     });
     let is_open = self.fold.get() == Fold::Open;
-    let (on_fold, on_file) = (self.on_fold.clone(), self.on_file.clone());
-    let message = your_message_with_command(&format!("message-{key}"), &text, command, is_open, on_fold, on_file);
+    let (on_fold, on_press) = (self.on_fold.clone(), self.on_press.clone());
+    let message = your_message_with_command(&format!("message-{key}"), &text, command, is_open, on_fold, on_press);
     Column::new().ref_element(self.element.clone()).child(message)
   }
 }

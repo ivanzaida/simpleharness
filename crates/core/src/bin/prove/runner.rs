@@ -9,12 +9,9 @@ use serde::{Deserialize, Serialize};
 use simpleharness_core::agent::search::{Found, Hit, Query, SearchError, Searcher, Searchers};
 use simpleharness_core::agent::{Agent, AgentError, Browser, ClaudeCode, Codex, Endpoint};
 use simpleharness_core::browser::Options;
-use simpleharness_core::clock::windows::WindowsClock;
-use simpleharness_core::hands::Wish;
-use simpleharness_core::question::Who as Asker;
+use simpleharness_core::clock::SystemClock;
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{AgentKind, SettingsError, SettingsStore};
-use simpleharness_core::tools::computer::{self, Allow, Form, Named, Proof, Start};
 use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::room::{Agents, OfSettings};
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
@@ -22,7 +19,7 @@ use simpleharness_core::work::{Means, program};
 use simpleharness_link::local::Local;
 
 use super::arguments::Who;
-use super::computer::Terms;
+use super::computer::{self, Terms};
 use super::keys::MemoryKeys;
 use super::model::Model;
 
@@ -87,7 +84,7 @@ pub fn run(arguments: Vec<OsString>) -> ExitCode {
     return ExitCode::from(2);
   };
   match means(&folder, instead) {
-    Ok(means) => program::run(&folder, means),
+    Ok(means) => program::run(&folder, means, Ok(())),
     Err(error) => {
       eprintln!("The folders of this proof cannot be made: {error}.");
       ExitCode::FAILURE
@@ -138,48 +135,10 @@ fn means(data: &Path, instead: StandIns) -> io::Result<Means> {
       .map(|words| Arc::new(MadeUp { words }) as Arc<dyn Searchers>),
     usage_not_twice_within: NOT_TWICE_WITHIN,
     notifier: Arc::new(Nobody),
-    clock: Arc::new(WindowsClock::default()),
+    clock: Arc::new(SystemClock::default()),
     git: None,
-    computer: instead
-      .computer
-      .map_or_else(|| Ok(computer::Means::default()), computer)?,
+    computer: instead.computer.map(computer::means).transpose()?.unwrap_or_default(),
   })
-}
-
-fn computer(terms: Terms) -> io::Result<computer::Means> {
-  let usual = computer::Means::default();
-  let named = Named(terms.apps);
-  let allow: Arc<dyn Allow> = match terms.without_input {
-    true => Arc::new(WithoutInput(named)),
-    false => Arc::new(named),
-  };
-  let form = if terms.list { Form::List } else { Form::Script };
-  let sees = terms.sees;
-  Ok(computer::Means {
-    // Its windows are where nobody sees them, and nothing is to be drawn on the screen for them.
-    screen: match terms.without_input {
-      true => Start {
-        program: std::env::current_exe()?,
-        arguments: vec![SCREEN.into()],
-      },
-      false => usual.screen,
-    },
-    proof: Some(Proof { allow, form, sees }),
-    ..usual
-  })
-}
-
-struct WithoutInput(Named);
-
-impl Allow for WithoutInput {
-  fn may<'a>(&'a self, who: &'a Asker, wish: &'a Wish) -> BoxFuture<'a, Result<(), String>> {
-    match wish {
-      Wish::App(_) => self.0.may(who, wish),
-      Wish::MouseAndKeyboard(_) => {
-        Box::pin(async { Err("In this proof nobody gets the mouse and the keyboard.".into()) })
-      }
-    }
-  }
 }
 
 fn at(url: String) -> Endpoint {
@@ -253,13 +212,15 @@ impl Agents for Scripted {
   }
 }
 
+#[cfg(windows)]
 #[cfg(test)]
 mod tests {
-  use simpleharness_core::hands::{App, Largest, Program};
+  use simpleharness_core::hands::{Largest, Program};
+  use simpleharness_core::tools::computer::{Form, Means as ComputerMeans};
 
   use super::*;
 
-  fn read_again(computer: Option<Terms>) -> computer::Means {
+  fn read_again(computer: Option<Terms>) -> ComputerMeans {
     let folder = tempfile::tempdir().unwrap();
     let instead = StandIns {
       computer,
@@ -297,23 +258,5 @@ mod tests {
     assert!(computer.screen.program.ends_with("simpleharness.exe"));
     let unseen = read_again(Some(terms(true)));
     assert_eq!(unseen.screen.arguments, [SCREEN]);
-  }
-
-  #[tokio::test]
-  async fn prove_gives_nobody_the_mouse_when_it_works_without_input() {
-    let app = App {
-      name: "A form".into(),
-      program: Program::File(r"C:\Windows\a form.exe".into()),
-      signer: None,
-    };
-    let who = Asker {
-      agent: "tester".into(),
-      helper_of: None,
-      helper: None,
-      script: None,
-    };
-    let allow = WithoutInput(Named(vec![app.program.clone()]));
-    let answer = allow.may(&who, &Wish::MouseAndKeyboard(app)).await;
-    assert!(answer.unwrap_err().contains("nobody gets the mouse"));
   }
 }

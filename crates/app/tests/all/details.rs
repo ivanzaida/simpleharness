@@ -1,3 +1,4 @@
+use simpleharness_ui::keys::BACK;
 use simpleharness_ui::presses::{DOUBLE, TO_SEE_IT};
 use std::sync::Arc;
 use std::time::Duration;
@@ -538,6 +539,7 @@ fn page_with_the_box(stage: &Stage) -> Screen<'_> {
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
+      delivery: Default::default(),
       agent_works: false,
       focus: desk.places.message_box().clone(),
       names_files: true,
@@ -794,7 +796,7 @@ fn details_are_scrolled_as_before_after_the_settings() {
   screen.key("Ctrl+,");
   screen.settle();
   assert!(!screen.is_there("place-of-details"));
-  screen.key("Alt+Left");
+  screen.key(BACK);
   screen.settle();
   assert_eq!(screen.bounds("changes").y, read);
 }

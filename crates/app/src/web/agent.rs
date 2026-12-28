@@ -601,7 +601,7 @@ impl Work {
     let Some(pages) = self.pages.upgrade().map(Pages) else {
       return Err(WhyNot::NoPages);
     };
-    if !pages.can_be_shown() {
+    if !pages.lets_agents_in() {
       return Err(WhyNot::NoPages);
     }
     let all = pages
@@ -637,7 +637,7 @@ impl Work {
       let Some(pages) = self.pages.upgrade().map(Pages) else {
         return Err(WhyNot::NoPages);
       };
-      if !pages.can_be_shown() {
+      if !pages.lets_agents_in() {
         return Err(WhyNot::NoPages);
       }
       if !is_web(&address) {

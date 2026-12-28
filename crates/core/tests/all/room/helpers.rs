@@ -1,3 +1,5 @@
+use crate::support::files::native;
+use crate::support::program::{SLEEPS, here, until_there};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::pin::pin;
@@ -5,6 +7,7 @@ use std::time::SystemTime;
 
 use futures_util::future::select;
 use simpleharness_core::agent::AgentError;
+use simpleharness_core::process::ProcessError;
 use simpleharness_link::chat::Message;
 use simpleharness_link::commands::Command as Slash;
 use simpleharness_link::helper::{OfHelper, Stage as Stands, Stopper, Terms};
@@ -15,6 +18,8 @@ use super::office::Given;
 use super::waking::goes_on_as_in_rooms;
 use super::*;
 use crate::support::repository::{commit, commits, git};
+
+mod mail;
 
 const REVIEWER: &str =
   "---\nname: reviewer\ndescription: Reads a change.\ntools: Read, Grep\nmodel: opus\n---\nYou review.\n";
@@ -216,6 +221,1497 @@ async fn helper_time_told_counts_only_from_when_it_works() {
   assert!(worked < waited, "it worked {worked} ms of {waited} ms");
 }
 
+pub(super) fn model(id: &str, name: &str, efforts: &[&str]) -> simpleharness_core::agent::Model {
+  simpleharness_core::agent::Model {
+    id: id.into(),
+    name: name.into(),
+    efforts: efforts.iter().map(|&value| value.into()).collect(),
+    context_window: None,
+    limited_as: None,
+    sees_pictures: None,
+  }
+}
+
+async fn second_codex(office: &Office) -> String {
+  let other = NewAccount {
+    name: "Work".into(),
+    agent: AgentKind::Codex { own_folder: true },
+    key: None,
+    model: Some("b".into()),
+    effort: None,
+  };
+  office
+    .parts
+    .settings
+    .change(Change::AddAccount(other))
+    .await
+    .unwrap()
+    .unwrap()
+}
+
+#[tokio::test]
+async fn delegate_takes_account_names_only_from_the_call() {
+  let role = "---\ndescription: Review.\naccount: Work\n---\nYou review.";
+  let office = Office::new(&[("app/.claude/agents/reviewer.md", role)]).await;
+  let other = second_codex(&office).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(CODEX, says("h", "Good."));
+  office.cast.plays(
+    CLAUDE,
+    hands_out(vec![gives("Codex", "review", json!({"role":"reviewer"}))]),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, CODEX).len(), 1);
+  assert!(given_to(&office, &other).is_empty());
+}
+
+#[tokio::test]
+async fn delegate_checks_the_named_account_before_starting_and_keeps_it_after_reopening() {
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let other = second_codex(&office).await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(CODEX, vec![model("a", "A", &["low"])]);
+  office.cast.lists(&other, vec![model("b", "B", &["high"])]);
+  office.cast.plays(
+    &other,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+      stage.step(Step::Text("Read.".into())).await;
+    }),
+  );
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      for name in ["Main", "Work"] {
+        succeeds(stage.uses("helpers", json!({"models":"Codex", "account":name})).await);
+      }
+      let tools = stage.turn.tools.definitions();
+      let delegate = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+      let description = delegate.parameters["properties"]["model"]["description"]
+        .as_str()
+        .unwrap();
+      assert!(description.contains("Codex / `Main`: a (A) [low]"), "{description}");
+      assert!(description.contains("Codex / `Work`: b (B) [high]"), "{description}");
+      assert!(!description.contains("Claude Code /"));
+      let order = |args| gives("Codex", "review", args);
+      refused(
+        stage
+          .uses("delegate", order(json!({"account":"Missing","worktree":true})))
+          .await,
+        "`Main`, `Work`",
+      );
+      refused(
+        stage
+          .uses("delegate", order(json!({"account":"Work","model":"a"})))
+          .await,
+        "b (B) [high]",
+      );
+      refused(
+        stage
+          .uses("delegate", order(json!({"account":"Work","effort":"low"})))
+          .await,
+        "Available efforts: high",
+      );
+      let answer = succeeds(
+        stage
+          .uses("delegate", order(json!({"account":"Work","effort":"high"})))
+          .await,
+      );
+      assert!(
+        answer.contains("Helper 1 (`Codex`, account `Work`, model `b`, effort `high`)"),
+        "{answer}"
+      );
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  is_quiet(&room).await;
+  let id = room.chat().id();
+  assert!(
+    office
+      .log(id)
+      .iter()
+      .any(|record| record.tool == "read_file" && record.account.as_deref() == Some("Work"))
+  );
+  drop((room, screen, goes_on));
+  let room = office.open(id).await;
+  let mut screen = Screen::of(&room);
+  screen.done().await;
+  office.cast.plays(&other, says("h", "Done."));
+  office
+    .cast
+    .plays(CLAUDE, hands_out(vec![gives("Codex", "again", json!({"helper":1}))]));
+  say(&room, "Again.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &other).len(), 2);
+  office.change(Change::RemoveAccount(other)).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      refused(
+        stage
+          .uses("delegate", gives("Codex", "again", json!({"helper":1})))
+          .await,
+        "`Main`",
+      );
+    }),
+  );
+  say(&room, "Again.", CLAUDE).await;
+  assert!(helped(&screen.done().await).is_empty());
+  assert!(given_to(&office, CODEX).is_empty());
+}
+
+#[tokio::test]
+async fn delegate_refuses_signed_out_and_limited_accounts_before_a_helper_begins() {
+  let office = Office::new(&[]).await;
+  let other = second_codex(&office).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(&other, vec![model("b", "B", &[])]);
+  office
+    .reaches_limit(&other, None, SystemTime::now() + Duration::from_secs(3600))
+    .await;
+  office.cast.sign_out(CODEX);
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      for (account, reason) in [("Main", "codex login"), ("Work", "at its limit")] {
+        let order = gives("Codex", "review", json!({"account":account,"background":true}));
+        let answer = stage.uses("delegate", order).await;
+        assert!(answer.text.contains("`Main`, `Work`"), "{}", answer.text);
+        refused(answer, reason);
+      }
+    }),
+  );
+  say(&room, "Go.", CLAUDE).await;
+  assert!(helped(&screen.done().await).is_empty());
+  assert!(given_to(&office, CODEX).is_empty() && given_to(&office, &other).is_empty());
+}
+
+#[tokio::test]
+async fn helper_is_kept_from_a_limited_account_only_if_an_agent_asks_and_the_end_is_known() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.reaches_limit(CODEX, None, None).await;
+  office.cast.plays(CODEX, never_begins());
+  office.cast.plays(CLAUDE, hands_out(vec![in_background("docs")]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+
+  // The one of a model is noted beside the one of the account.
+  office.cast.lists(CODEX, vec![model("astra", "Astra", &[])]);
+  let later = SystemTime::now() + Duration::from_secs(3600);
+  office.reaches_limit(CODEX, Some("astra"), later).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let answer = stage
+        .uses("delegate", gives("Codex", "docs", json!({"model":"astra"})))
+        .await;
+      assert!(answer.text.contains("It can be used again at "), "{}", answer.text);
+      refused(answer, "The model is at its limit");
+    }),
+  );
+  say(&room, "Again.", CLAUDE).await;
+  let begun = |news: &Helped| matches!(news.what, HelperNews::Begun { .. });
+  assert!(!helped(&screen.done().await).iter().any(begun));
+
+  office.reaches_limit(CODEX, None, later).await;
+  let limits: [fn() -> AgentError; 2] = [
+    || AgentError::AtLimit {
+      agent: "Codex".into(),
+      model: None,
+      until: Some(SystemTime::now() + Duration::from_secs(3600)),
+    },
+    || AgentError::OutOfMoney { agent: "Codex".into() },
+  ];
+  for (tried, limit) in limits.into_iter().enumerate() {
+    office.cast.cannot_read_models(CODEX, limit);
+    office.cast.plays(CODEX, never_begins());
+    room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
+    until(|| given_to(&office, CODEX).len() == tried + 2).await;
+    in_time(room.stop_helper(1)).await;
+  }
+}
+
+fn documented_by_claude() -> AgentError {
+  AgentError::ModelsUnsaid {
+    agent: "Claude Code",
+    documented: vec![
+      model("default", "Default", &["low", "high"]),
+      model("opus", "Opus", &["low", "high"]),
+    ],
+  }
+}
+
+#[tokio::test]
+async fn delegate_takes_the_documented_models_if_claude_code_does_not_list_its_own() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(CLAUDE, vec![model("opus[1m]", "Opus", &["max"])]);
+  for _ in 0..5 {
+    office.cast.plays(CLAUDE, says("h", "Done."));
+  }
+  let cast = office.cast.clone();
+  office.cast.plays(
+    CODEX,
+    scene(async move |stage: Stage| {
+      let order = |more| gives("Claude Code", "review", more);
+      succeeds(
+        stage
+          .uses("delegate", order(json!({"model":"opus[1m]","effort":"max"})))
+          .await,
+      );
+      cast.cannot_read_models(CLAUDE, documented_by_claude);
+      let page = succeeds(stage.uses("helpers", json!({"models":"Claude Code"})).await);
+      assert!(page.contains("opus (Opus) [low,high]"), "{page}");
+      succeeds(stage.uses("delegate", order(json!({"helper":1}))).await);
+      succeeds(stage.uses("delegate", order(json!({}))).await);
+      succeeds(stage.uses("delegate", order(json!({"helper":2}))).await);
+      succeeds(
+        stage
+          .uses("delegate", order(json!({"helper":2,"model":"opus","effort":"high"})))
+          .await,
+      );
+      for (more, why) in [
+        (json!({"model":"missing"}), "opus (Opus) [low,high]"),
+        (
+          json!({"model":"opus","effort":"missing"}),
+          "Available efforts: low, high",
+        ),
+      ] {
+        refused(stage.uses("delegate", order(more)).await, why);
+      }
+    }),
+  );
+  say(&room, "Review.", CODEX).await;
+  screen.done().await;
+  let given = given_to(&office, CLAUDE);
+  let choices: Vec<_> = given
+    .iter()
+    .map(|turn| (turn.model.as_deref(), turn.effort.as_deref()))
+    .collect();
+  assert_eq!(
+    choices,
+    [
+      (Some("opus[1m]"), Some("max")),
+      (Some("opus[1m]"), Some("max")),
+      (Some("default"), None),
+      (Some("default"), None),
+      (Some("opus"), Some("high")),
+    ]
+  );
+}
+
+#[tokio::test]
+async fn helper_goes_on_by_the_person_with_the_default_of_an_account_that_lists_no_models() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.cannot_read_models(CLAUDE, documented_by_claude);
+  office.cast.plays(CLAUDE, never_begins());
+  office.cast.plays(
+    CODEX,
+    hands_out(vec![gives("Claude Code", "docs", json!({"background":true}))]),
+  );
+  say(&room, "Go.", CODEX).await;
+  screen.done().await;
+  until(|| given_to(&office, CLAUDE).len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+  office.cast.plays(CLAUDE, never_begins());
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
+  until(|| given_to(&office, CLAUDE).len() == 2).await;
+  in_time(room.stop_helper(1)).await;
+  assert!(
+    given_to(&office, CLAUDE)
+      .iter()
+      .all(|turn| turn.model.as_deref() == Some("default"))
+  );
+}
+
+#[tokio::test]
+async fn delegate_works_with_an_account_that_refuses_only_its_list_of_models() {
+  let office = Office::new(&[]).await;
+  let account = NewAccount {
+    model: Some("own".into()),
+    ..local_account("Main")
+  };
+  let id = office.parts.settings.change(Change::AddAccount(account)).await;
+  let id = id.unwrap().unwrap();
+  let refuses = || {
+    AgentError::Failed(simpleharness_link::told!(
+      "chat_api.refused",
+      name = "Local",
+      status = "403 Forbidden"
+    ))
+  };
+  for account in [&*id, CODEX] {
+    office.cast.cannot_read_models(account, refuses);
+    for _ in 0..3 {
+      office.cast.plays(account, says("h", "Done."));
+    }
+  }
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    hands_out(vec![
+      gives("Local", "one", json!({})),
+      gives("Local", "one", json!({"helper":1})),
+      gives("Local", "one", json!({"helper":1,"model":"typed","effort":"high"})),
+      gives("Codex", "two", json!({})),
+      gives("Codex", "two", json!({"helper":2,"effort":"low"})),
+      gives("Codex", "two", json!({"helper":2,"model":"typed"})),
+    ]),
+  );
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  let choices = |account| {
+    let given = given_to(&office, account).into_iter();
+    given.map(|turn| (turn.model, turn.effort)).collect::<Vec<_>>()
+  };
+  let some = |text: &str| Some(text.to_owned());
+  assert_eq!(
+    choices(&id),
+    [(some("own"), None), (some("own"), None), (some("typed"), some("high"))]
+  );
+  assert_eq!(
+    choices(CODEX),
+    [(None, None), (None, some("low")), (some("typed"), some("low"))]
+  );
+}
+
+#[tokio::test]
+async fn delegate_is_stopped_by_what_no_turn_could_work_with() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  type Problem = fn() -> AgentError;
+  let cases: [(&str, Problem); 5] = [
+    ("codex login", || AgentError::SignedOut {
+      agent: "Codex",
+      command: "codex login",
+    }),
+    ("refused the account key", || AgentError::KeyRefused {
+      provider: "Codex".into(),
+    }),
+    ("not installed", || {
+      AgentError::Process(ProcessError::NotFound {
+        program: "codex".into(),
+      })
+    }),
+    ("no money left", || AgentError::OutOfMoney { agent: "Codex".into() }),
+    ("It can be used again at ", || AgentError::AtLimit {
+      agent: "Codex".into(),
+      model: None,
+      until: Some(SystemTime::now() + Duration::from_secs(3600)),
+    }),
+  ];
+  let cast = office.cast.clone();
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      for (why, error) in cases {
+        cast.cannot_read_models(CODEX, error);
+        refused(stage.uses("delegate", gives("Codex", "docs", json!({}))).await, why);
+      }
+    }),
+  );
+  say(&room, "Go.", CLAUDE).await;
+  assert!(helped(&screen.done().await).is_empty());
+  assert!(given_to(&office, CODEX).is_empty());
+}
+
+#[tokio::test]
+async fn delegate_refuses_without_repeating_a_long_account_model_or_effort() {
+  let office = Office::new(&[]).await;
+  second_codex(&office).await;
+  office
+    .cast
+    .lists(CODEX, vec![model("a", "A", &["low"]), model("b", "B", &[])]);
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let long = "n".repeat(10_000);
+      for more in [
+        json!({"account": long}),
+        json!({"model": long}),
+        json!({"model": "a", "effort": long}),
+        json!({"model": "b", "effort": long}),
+      ] {
+        let answer = stage.uses("delegate", gives("Codex", "docs", more)).await;
+        assert!(answer.failed && answer.text.len() < 1000, "{} bytes", answer.text.len());
+      }
+    }),
+  );
+  say(&room, "Go.", CLAUDE).await;
+  assert!(helped(&screen.done().await).is_empty());
+}
+
+#[tokio::test]
+async fn delegate_offers_and_takes_a_model_id_with_an_at_sign() {
+  const MODEL: &str = "qwen3-8b@q4_k_m";
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local_account("Main")))
+    .await
+    .unwrap()
+    .unwrap();
+  office.cast.lists(&id, vec![model(MODEL, MODEL, &[])]);
+  office.cast.plays(
+    &id,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+      stage.step(Step::Text("Read.".into())).await;
+    }),
+  );
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let page = succeeds(stage.uses("helpers", json!({"models":"Local"})).await);
+      assert!(page.contains("qwen3-8b@q4_k_m [any]"), "{page}");
+      let order = gives("Local", "review", json!({"model":MODEL}));
+      let answer = succeeds(stage.uses("delegate", order).await);
+      assert!(answer.contains("model `qwen3-8b@q4_k_m`"), "{answer}");
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id)[0].model.as_deref(), Some(MODEL));
+  let log = office.log(room.chat().id());
+  let read = log.iter().find(|record| record.tool == "read_file").unwrap();
+  assert_eq!(read.model.as_deref(), Some(MODEL));
+}
+
+#[tokio::test]
+async fn delegate_rejects_a_late_effort_change_after_an_account_and_model_switch() {
+  let office = Office::new(&[]).await;
+  let other = second_codex(&office).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  for account in [CODEX, &other] {
+    office.cast.lists(
+      account,
+      vec![model("a", "A", &["low", "high"]), model("b", "B", &["low", "high"])],
+    );
+  }
+  office.cast.plays(CODEX, says("first", "Previous findings."));
+  office.cast.plays(&other, says("second", "Switched."));
+  office.cast.plays(&other, says("second", "Done."));
+  let cast = office.cast.clone();
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      let order = |args| gives("Codex", "review", args);
+      succeeds(stage.uses("delegate", order(json!({"model":"a","effort":"low"}))).await);
+      let (asked, release) = cast.hold_next_list(CODEX);
+      let first = stage.uses("delegate", order(json!({"helper":1,"effort":"high"})));
+      let second = async {
+        in_time(asked).await.unwrap();
+        succeeds(
+          stage
+            .uses("delegate", order(json!({"helper":1,"account":"Work","model":"b"})))
+            .await,
+        );
+        release.send(()).unwrap();
+      };
+      let (late, ()) = tokio::join!(first, second);
+      refused(late, "newer turn");
+      let answer = succeeds(stage.uses("delegate", order(json!({"helper":1,"effort":"high"}))).await);
+      assert!(answer.contains("account `Work`, model `b`, effort `high`"), "{answer}");
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, CODEX).len(), 1);
+  let turns = given_to(&office, &other);
+  assert_eq!(turns.len(), 2);
+  assert_eq!(turns[0].session, None);
+  assert!(turns[0].prompt.contains("Previous findings."), "{}", turns[0].prompt);
+  assert_eq!(turns[1].session.as_deref(), Some("second"));
+  assert_eq!(turns[1].model.as_deref(), Some("b"));
+  assert_eq!(turns[1].effort.as_deref(), Some("high"));
+}
+
+#[tokio::test]
+async fn delegate_lists_validates_and_remembers_the_model_of_each_helper() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(
+    CODEX,
+    vec![
+      model("small", "Small", &["low"]),
+      model("gpt-6.3-astra", "GPT-6.3-Astra", &["low", "high"]),
+    ],
+  );
+  for _ in 0..4 {
+    office.cast.plays(CODEX, says("session", "Done."));
+  }
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let description = || {
+        let tools = stage.turn.tools.definitions();
+        let tool = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+        tool.parameters["properties"]["model"]["description"]
+          .as_str()
+          .unwrap()
+          .to_owned()
+      };
+      assert!(description().contains("Codex: not yet listed"));
+      let list = succeeds(stage.uses("helpers", json!({"models":"Codex"})).await);
+      let line = "gpt-6.3-astra (GPT-6.3-Astra) [low,high]";
+      assert!(list.contains(line) && description().contains(line), "{list}");
+      let order = |more| gives("Codex", "review", more);
+      refused(
+        stage
+          .uses("delegate", order(json!({"model":"GPT-6.3-Astra", "worktree":true})))
+          .await,
+        line,
+      );
+      refused(
+        stage
+          .uses(
+            "delegate",
+            order(json!({"model":"small","effort":"high","background":true})),
+          )
+          .await,
+        "Available efforts: low",
+      );
+      refused(
+        stage.uses("delegate", order(json!({"effort":" "}))).await,
+        "`effort` is empty",
+      );
+      let said = succeeds(
+        stage
+          .uses("delegate", order(json!({"model":"gpt-6.3-astra","effort":"high"})))
+          .await,
+      );
+      assert!(
+        said.contains("Helper 1 (`Codex`, model `gpt-6.3-astra`, effort `high`)"),
+        "{said}"
+      );
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  let seen = screen.done().await;
+  assert_eq!(
+    helped(&seen)
+      .iter()
+      .filter(|news| matches!(news.what, HelperNews::Begun { .. }))
+      .count(),
+    1
+  );
+  is_quiet(&room).await;
+  let id = room.chat().id();
+  drop((room, screen, goes_on));
+  let room = office.open(id).await;
+  let mut screen = Screen::of(&room);
+  screen.done().await;
+  office.cast.plays(
+    CLAUDE,
+    hands_out(vec![
+      gives("Codex", "again", json!({"helper":1})),
+      gives("Codex", "switch", json!({"helper":1, "model":"small"})),
+      gives("Codex", "effort", json!({"helper":1, "effort":"low"})),
+    ]),
+  );
+  say(&room, "Continue.", CLAUDE).await;
+  screen.done().await;
+  let given = given_to(&office, CODEX);
+  let choices: Vec<_> = given
+    .iter()
+    .map(|turn| (turn.model.as_deref(), turn.effort.as_deref(), turn.session.as_deref()))
+    .collect();
+  assert_eq!(
+    choices,
+    [
+      (Some("gpt-6.3-astra"), Some("high"), None),
+      (Some("gpt-6.3-astra"), Some("high"), Some("session")),
+      (Some("small"), None, Some("session")),
+      (Some("small"), Some("low"), Some("session")),
+    ]
+  );
+}
+
+#[tokio::test]
+async fn helper_keeps_the_default_it_started_with_when_the_settings_change() {
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office
+    .cast
+    .lists(CODEX, vec![model("a", "A", &[]), model("b", "B", &[])]);
+  office.cast.plays(
+    CODEX,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+      stage.step(Step::Text("Read.".into())).await;
+    }),
+  );
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let answer = succeeds(stage.uses("delegate", gives("Codex", "review", json!({}))).await);
+      assert!(answer.contains("model `a`"), "{answer}");
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  let news = helped(&screen.done().await);
+  let HelperNews::Begun { by, .. } = &news[0].what else {
+    panic!()
+  };
+  assert_eq!(by.model.as_deref(), Some("a"));
+  let log = office.log(room.chat().id());
+  assert!(
+    log
+      .iter()
+      .any(|record| record.tool == "read_file" && record.model.as_deref() == Some("a"))
+  );
+  office
+    .change(Change::AccountModel {
+      account: CODEX.into(),
+      model: Some("b".into()),
+      effort: None,
+    })
+    .await;
+  office.cast.plays(CODEX, says("h", "Done."));
+  office
+    .cast
+    .plays(CLAUDE, hands_out(vec![gives("Codex", "again", json!({"helper":1}))]));
+  say(&room, "Continue.", CLAUDE).await;
+  screen.done().await;
+  let turns = given_to(&office, CODEX);
+  assert_eq!(turns.len(), 2);
+  assert!(turns.iter().all(|turn| turn.model.as_deref() == Some("a")));
+}
+
+#[tokio::test]
+async fn helper_uses_the_providers_default_even_when_it_is_not_first_in_the_list() {
+  let office = Office::new(&[]).await;
+  let api = NewAccount {
+    name: "Main".into(),
+    agent: simpleharness_link::settings::deepseek(),
+    key: Some(Typed::new("a-key")),
+    model: None,
+    effort: None,
+  };
+  let account = office
+    .parts
+    .settings
+    .change(Change::AddAccount(api))
+    .await
+    .unwrap()
+    .unwrap();
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(
+    CLAUDE,
+    vec![model("opus", "Opus", &[]), model("default", "Default", &[])],
+  );
+  office.cast.lists(&account, vec![model("other", "Other", &[])]);
+  office.cast.plays(CLAUDE, says("claude", "Done."));
+  office.cast.plays(&account, says("api", "Done."));
+  office.cast.plays(
+    CODEX,
+    hands_out(vec![
+      gives("Claude Code", "one", json!({})),
+      gives("DeepSeek", "two", json!({})),
+    ]),
+  );
+  say(&room, "Review.", CODEX).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, CLAUDE)[0].model.as_deref(), Some("default"));
+  assert_eq!(given_to(&office, &account)[0].model.as_deref(), Some("deepseek-flash"));
+}
+
+#[tokio::test]
+async fn helper_can_no_longer_use_a_model_that_has_gone_from_the_account() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(CLAUDE, vec![model("opus", "Opus", &["high"])]);
+  office.cast.plays(CLAUDE, says("h", "Good."));
+  office.cast.plays(
+    CODEX,
+    hands_out(vec![gives(
+      "Claude Code",
+      "review",
+      json!({"model":"opus","effort":"high"}),
+    )]),
+  );
+  say(&room, "Review.", CODEX).await;
+  screen.done().await;
+  office.cast.lists(CLAUDE, vec![model("sonnet", "Sonnet", &[])]);
+  office.cast.plays(
+    CODEX,
+    scene(async |stage: Stage| {
+      let order = gives("Claude Code", "review", json!({"helper":1}));
+      refused(stage.uses("delegate", order).await, "sonnet (Sonnet)");
+      let order = gives(
+        "Claude Code",
+        "review",
+        json!({"helper":1,"model":"sonnet","effort":"high"}),
+      );
+      refused(stage.uses("delegate", order).await, "none (omit effort)");
+    }),
+  );
+  say(&room, "Continue.", CODEX).await;
+  assert!(helped(&screen.done().await).is_empty());
+  assert_eq!(given_to(&office, CLAUDE).len(), 1);
+}
+
+#[tokio::test]
+async fn delegate_and_helpers_resolve_private_aliases_and_log_distinct_accounts() {
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let mut ids = Vec::new();
+  for (name, model_id, calls) in [
+    ("team@a.example", "one", 2),
+    ("team@b.example", "two", 1),
+    ("[private]", "three", 1),
+  ] {
+    let id = office
+      .parts
+      .settings
+      .change(Change::AddAccount(local_account(name)))
+      .await
+      .unwrap()
+      .unwrap();
+    office.cast.lists(&id, vec![model(model_id, model_id, &[])]);
+    for _ in 0..calls {
+      office.cast.plays(
+        &id,
+        scene(async |stage: Stage| {
+          succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+          stage.step(Step::Text("Read.".into())).await;
+        }),
+      );
+    }
+    ids.push(id);
+  }
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let (send, labels) = tokio::sync::oneshot::channel();
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      let tools = stage.turn.tools.definitions();
+      let delegate = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+      let description = delegate.parameters["properties"]["model"]["description"]
+        .as_str()
+        .unwrap();
+      assert!(!description.contains("team@"));
+      let names: Vec<_> = description
+        .lines()
+        .filter_map(|row| {
+          let (name, _) = row.strip_prefix("Local / `")?.split_once("`: ")?;
+          Some(name.to_owned())
+        })
+        .collect();
+      assert_eq!(names.len(), 3, "{description}");
+      assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), 3);
+      assert_ne!(names[2], "[private]");
+      for (name, label, id) in [
+        (names[0].as_str(), &names[0], "one"),
+        (names[1].as_str(), &names[1], "two"),
+        (names[2].as_str(), &names[2], "three"),
+        ("team@a.example", &names[0], "one"),
+      ] {
+        let page = succeeds(stage.uses("helpers", json!({"models":"Local","account":name})).await);
+        assert!(
+          page.contains(&format!("account `{label}`")) && page.contains(&format!("{id} [any]")),
+          "{page}"
+        );
+        assert!(!page.contains("team@"));
+        let task = gives("Local", "review", json!({"account":name,"model":id}));
+        let reply = succeeds(stage.uses("delegate", task).await);
+        assert!(
+          reply.contains(&format!("account `{label}`")) && !reply.contains("team@"),
+          "{reply}"
+        );
+      }
+      send.send(names).unwrap();
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  let labels = labels.await.unwrap();
+  let mut read_by = BTreeSet::new();
+  for record in office.log(room.chat().id()) {
+    assert!(!record.arguments.to_string().contains("team@"));
+    if record.tool == "read_file" {
+      read_by.insert(record.account.unwrap());
+    }
+  }
+  assert_eq!(read_by, labels.into_iter().collect());
+  assert_eq!(
+    ids.iter().map(|id| given_to(&office, id).len()).collect::<Vec<_>>(),
+    [2, 1, 1]
+  );
+}
+
+#[tokio::test]
+async fn helpers_and_delegate_offer_other_accounts_without_disclosing_connection_details() {
+  let office = Office::new(&[]).await;
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local_account("Main")))
+    .await
+    .unwrap()
+    .unwrap();
+  office.change(Change::AddAccount(local_account("Backup"))).await;
+  office.cast.unreachable(&id);
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      for reply in [
+        stage.uses("helpers", json!({"models":"Local"})).await,
+        stage
+          .uses(
+            "delegate",
+            gives("Local", "review", json!({"account":"Main","model":"review"})),
+          )
+          .await,
+      ] {
+        assert!(reply.failed);
+        assert!(
+          reply.text.contains("could not be reached") && reply.text.contains("`Main`, `Backup`"),
+          "{}",
+          reply.text
+        );
+        assert!(!reply.text.contains("127.0.0.1") && !reply.text.contains("private"));
+      }
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert!(given_to(&office, &id).is_empty());
+}
+
+#[tokio::test]
+async fn helpers_and_delegate_list_safe_model_ids_without_private_provider_metadata() {
+  let office = Office::new(&[]).await;
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local_account("Main")))
+    .await
+    .unwrap()
+    .unwrap();
+  office.cast.lists(
+    &id,
+    vec![
+      model("short", "person@example.org", &["high", "https://example.org/effort"]),
+      model("other", "https://example.org/model", &[]),
+      model("id@example.org", "Private", &[]),
+    ],
+  );
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let page = succeeds(stage.uses("helpers", json!({"models":"Local"})).await);
+      let tools = stage.turn.tools.definitions();
+      let delegate = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+      let description = delegate.parameters["properties"]["model"]["description"]
+        .as_str()
+        .unwrap();
+      let missing = stage
+        .uses("delegate", gives("Local", "review", json!({"model":"missing"})))
+        .await;
+      assert!(missing.failed);
+      let order = gives("Local", "review", json!({"model":"short","effort":"missing"}));
+      let effort = stage.uses("delegate", order).await;
+      assert!(
+        effort.failed && effort.text.contains("short [high]") && !effort.text.contains("example.org"),
+        "{}",
+        effort.text
+      );
+      for text in [page.as_str(), description, missing.text.as_str()] {
+        assert!(!text.contains("example.org"), "{text}");
+        assert!(text.contains("short [high]") && text.contains("other [any]"), "{text}");
+      }
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+}
+
+fn local_account(name: &str) -> NewAccount {
+  NewAccount {
+    name: name.into(),
+    agent: AgentKind::Api {
+      name: "Local".into(),
+      address: "http://127.0.0.1/".parse().unwrap(),
+      images: false,
+    },
+    key: Some(Typed::new("a-key")),
+    model: None,
+    effort: None,
+  }
+}
+
+#[tokio::test]
+async fn delegate_and_helpers_resolve_private_api_and_account_addresses() {
+  let office = Office::new(&[]).await;
+  let id = review_account(&office, "https://private.example.org", "192.0.2.81:8080").await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(&id, says("h", "Reviewed."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let definition = || {
+        stage
+          .turn
+          .tools
+          .definitions()
+          .into_iter()
+          .find(|tool| tool.name == "delegate")
+          .unwrap()
+          .parameters
+      };
+      let clean = |text: &str| assert!(!text.contains("example.org") && !text.contains("192.0.2.81"), "{text}");
+      let before = definition();
+      clean(&before.to_string());
+      let properties = &before["properties"];
+      let agent = properties["agent"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|name| name.starts_with("API "))
+        .unwrap();
+      let description = properties["model"]["description"].as_str().unwrap();
+      let prefix = format!("{agent} / `");
+      let (account, _) = description
+        .lines()
+        .find_map(|row| row.strip_prefix(&prefix)?.split_once("`: "))
+        .unwrap();
+      assert_ne!(account, "Backup");
+      let page = succeeds(stage.uses("helpers", json!({"models":agent, "account":account})).await);
+      clean(&page);
+      assert!(
+        page.contains(agent) && page.contains(account) && page.contains("review (Review) [high]"),
+        "{page}"
+      );
+      let cached = definition().to_string();
+      clean(&cached);
+      assert!(cached.contains("review (Review) [high]"));
+      let order = |id| gives(agent, "review", json!({"account":account,"model":id}));
+      let missing = stage.uses("delegate", order("missing")).await;
+      clean(&missing.text);
+      refused(missing, "review (Review) [high]");
+      let reply = succeeds(stage.uses("delegate", order("review")).await);
+      clean(&reply);
+      assert!(reply.contains(agent) && reply.contains(account), "{reply}");
+      clean(&succeeds(stage.uses("helpers", json!({})).await));
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 1);
+}
+
+async fn review_account(office: &Office, agent: &str, name: &str) -> String {
+  let api = AgentKind::Api {
+    name: agent.into(),
+    address: "http://127.0.0.1/".parse().unwrap(),
+    images: false,
+  };
+  let account = NewAccount {
+    agent: api.clone(),
+    ..local_account(name)
+  };
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(account))
+    .await
+    .unwrap()
+    .unwrap();
+  office
+    .change(Change::AddAccount(NewAccount {
+      agent: api,
+      ..local_account("Backup")
+    }))
+    .await;
+  office.cast.lists(&id, vec![model("review", "Review", &["high"])]);
+  id
+}
+
+fn offered_review(stage: &Stage) -> (String, String) {
+  let tools = stage.turn.tools.definitions();
+  let tool = tools.iter().find(|tool| tool.name == "delegate").unwrap();
+  let description = tool.parameters["properties"]["model"]["description"].as_str().unwrap();
+  let row = description
+    .lines()
+    .find(|line| line.starts_with("Local /") || line.starts_with("API "))
+    .unwrap();
+  let (agent, rest) = row.split_once(" / `").unwrap();
+  let (account, _) = rest.split_once("`: ").unwrap();
+  assert!(
+    tool.parameters["properties"]["agent"]["enum"]
+      .as_array()
+      .unwrap()
+      .iter()
+      .any(|value| value == agent)
+  );
+  (agent.into(), account.into())
+}
+
+#[tokio::test]
+async fn delegate_keeps_names_from_discovery_even_without_a_helper_turn() {
+  let office = Office::new(&[]).await;
+  let id = review_account(&office, "Local", "Studio").await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      assert_eq!(offered_review(&stage), ("Local".into(), "Studio".into()));
+    }),
+  );
+  say(&room, "List.", CLAUDE).await;
+  screen.done().await;
+  is_quiet(&room).await;
+  let chat = room.chat().id();
+  drop((room, screen, goes_on));
+
+  office
+    .change(Change::RenameAccount {
+      account: id.clone(),
+      name: "First".into(),
+    })
+    .await;
+  let replacement = office
+    .parts
+    .settings
+    .change(Change::AddAccount(local_account("Studio")))
+    .await
+    .unwrap()
+    .unwrap();
+  office
+    .cast
+    .lists(&replacement, vec![model("review", "Replacement", &[])]);
+  let room = office.open(chat).await;
+  let mut screen = Screen::of(&room);
+  screen.done().await;
+  office.cast.plays(&id, says("h", "Done."));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      assert_eq!(offered_review(&stage), ("Local".into(), "First".into()));
+      let task = gives("Local", "review", json!({"account":"Studio","model":"review"}));
+      let reply = succeeds(stage.uses("delegate", task).await);
+      assert!(reply.contains("account `First`"), "{reply}");
+    }),
+  );
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 1);
+  assert!(given_to(&office, &replacement).is_empty());
+}
+
+#[tokio::test]
+async fn helper_can_resume_by_the_alias_in_its_background_notice_after_reopening() {
+  let office = Office::new(&[]).await;
+  let id = review_account(&office, "https://private.example.org", "team@example.org").await;
+  let (room, mut screen, goes_on) = begins(&office, Mode::Autopilot).await;
+  let go = CancellationToken::new();
+  office.cast.plays(&id, waits_for(&go, "Done.".into()));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let (agent, account) = offered_review(&stage);
+      let task = gives(
+        &agent,
+        "review",
+        json!({"account":account, "model":"review", "background":true}),
+      );
+      succeeds(stage.uses("delegate", task).await);
+    }),
+  );
+  office.cast.plays(CLAUDE, says("c", "Read."));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  go.cancel();
+  screen.done().await;
+  is_quiet(&room).await;
+  let chat = room.chat().id();
+  let prompt = &given_to(&office, CLAUDE)[1].prompt;
+  let (_, names) = prompt.split_once("(`API ").unwrap();
+  let (agent, names) = names.split_once("`, account `").unwrap();
+  let agent = format!("API {agent}");
+  let account = names.split_once('`').unwrap().0.to_owned();
+
+  let settings = office.parts.settings.now();
+  let backup = settings.accounts.iter().find(|a| a.name == "Backup").unwrap();
+  office
+    .change(Change::RenameAccount {
+      account: backup.id.clone(),
+      name: account.clone(),
+    })
+    .await;
+  office
+    .cast
+    .lists(&backup.id, vec![model("review", "Backup model", &["high"])]);
+  let other = office
+    .parts
+    .settings
+    .change(Change::AddAccount(NewAccount {
+      agent: AgentKind::Api {
+        name: agent.clone(),
+        address: "http://127.0.0.1/".parse().unwrap(),
+        images: false,
+      },
+      ..local_account(&account)
+    }))
+    .await
+    .unwrap()
+    .unwrap();
+  office.cast.lists(&other, vec![model("review", "Other API", &["high"])]);
+  let resume = |agent: String, account: String| {
+    scene(async move |stage: Stage| {
+      assert_eq!(offered_review(&stage), (agent.clone(), account.clone()));
+      let page = succeeds(stage.uses("helpers", json!({"models":agent,"account":account})).await);
+      assert!(page.contains("review (Review)") && page.contains("`Backup`"), "{page}");
+      let status = succeeds(stage.uses("helpers", json!({})).await);
+      assert!(status.contains(&agent) && status.contains(&account), "{status}");
+      let task = gives(&agent, "again", json!({"account":account, "helper":1}));
+      succeeds(stage.uses("delegate", task).await);
+    })
+  };
+  office.cast.plays(&id, says("h", "Again."));
+  office.cast.plays(CLAUDE, resume(agent.clone(), account.clone()));
+  say(&room, "Continue.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 2);
+  is_quiet(&room).await;
+  drop((room, screen, goes_on));
+
+  let room = office.open(chat).await;
+  let mut screen = Screen::of(&room);
+  screen.done().await;
+  let notices = of_helpers(&screen.done().await);
+  assert_eq!(notices[0].agent_alias.as_ref(), Some(&agent));
+  assert_eq!(notices[0].account_name.as_ref(), Some(&account));
+  screen.done().await;
+  office.cast.plays(&id, says("h", "Once more."));
+  office.cast.plays(CLAUDE, resume(agent.clone(), account.clone()));
+  say(&room, "Again.", CLAUDE).await;
+  screen.done().await;
+  assert_eq!(given_to(&office, &id).len(), 3);
+
+  office.change(Change::RemoveAccount(id)).await;
+  office.cast.plays(
+    CLAUDE,
+    scene(async move |stage: Stage| {
+      let task = gives(&agent, "missing", json!({"account":account, "helper":1}));
+      refused(stage.uses("delegate", task).await, "no account with that name");
+      refused(
+        stage.uses("helpers", json!({"models":agent,"account":account})).await,
+        "no account with that name",
+      );
+    }),
+  );
+  say(&room, "Do not switch.", CLAUDE).await;
+  screen.done().await;
+  assert!(given_to(&office, &backup.id).is_empty());
+  assert!(given_to(&office, &other).is_empty());
+}
+
+fn check_failure(text: &str, agent: &str, account: &str, reason: &str) {
+  for wanted in [agent, account, reason, "`Backup`"] {
+    assert!(text.contains(wanted), "{wanted} missing from {text}");
+  }
+  for hidden in [
+    "example.org",
+    "://",
+    "SyntheticKey",
+    "@",
+    "[private]",
+    "The helper failed.",
+  ] {
+    assert!(!text.contains(hidden), "{text}");
+  }
+  if reason == "at its limit" {
+    assert!(
+      text.contains("It can be used again at ") && text.contains("2099"),
+      "{text}"
+    );
+  }
+}
+
+#[tokio::test]
+async fn delegate_explains_helper_failures_for_named_and_aliased_accounts() {
+  use simpleharness_link::told;
+  const ADDRESS: &str = "https://private.example.org";
+  type Problem = fn(&'static str) -> AgentError;
+  let cases: &[(&str, Problem)] = &[
+    ("signed out", |agent| AgentError::SignedOut {
+      agent,
+      command: "login",
+    }),
+    ("refused the account key", |agent| AgentError::KeyRefused {
+      provider: agent.into(),
+    }),
+    ("could not be reached", |name| {
+      AgentError::Failed(told!(
+        "chat_api.not_reached",
+        name,
+        address = ADDRESS,
+        why = "SyntheticKey"
+      ))
+    }),
+    ("not installed", |_| {
+      AgentError::Process(ProcessError::NotFound {
+        program: ADDRESS.into(),
+      })
+    }),
+    ("too old", |_| {
+      AgentError::Failed(told!(
+        "codex.too_old",
+        version = "1",
+        oldest = "2",
+        path = "SyntheticKey"
+      ))
+    }),
+    ("model is unavailable", |agent| {
+      AgentError::Failed(told!("helper.no_model", agent, model = "m", models = ADDRESS))
+    }),
+    ("effort is unavailable", |_| {
+      AgentError::Failed(told!("helper.no_effort", model = "m", effort = "x", efforts = ADDRESS))
+    }),
+    ("model is unavailable", |_| {
+      AgentError::Failed(told!("codex.no_such_model", model = "retired@v1"))
+    }),
+    ("effort is unavailable", |_| {
+      AgentError::Failed(told!(
+        "codex.no_such_effort",
+        model = "m",
+        effort = "retired@v1",
+        efforts = "high"
+      ))
+    }),
+    ("no longer available", |_| AgentError::Failed(told!("account.gone"))),
+    ("at its limit", |agent| AgentError::AtLimit {
+      agent: agent.into(),
+      model: None,
+      until: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(4_080_000_000)),
+    }),
+  ];
+  for (name, account_name) in [
+    ("Local", "Studio"),
+    (ADDRESS, "team@example.org"),
+    ("[private]", "Studio"),
+  ] {
+    for background in [false, true] {
+      let office = Office::new(&[]).await;
+      let id = review_account(&office, name, account_name).await;
+      let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+      for &(reason, problem) in cases {
+        let go = CancellationToken::new();
+        let start = go.clone();
+        office.cast.plays(
+          &id,
+          Box::new(move |_: Stage| {
+            Box::pin(async move {
+              if background {
+                start.cancelled().await;
+              }
+              Err(problem(name))
+            })
+          }),
+        );
+        let cast = office.cast.clone();
+        let selected = id.clone();
+        let (send, receive) = tokio::sync::oneshot::channel();
+        office.cast.plays(
+          CLAUDE,
+          scene(async move |stage: Stage| {
+            let (agent, account) = offered_review(&stage);
+            let order = gives(
+              &agent,
+              "review",
+              json!({"account":account, "model":"review", "background":background}),
+            );
+            if ["signed out", "refused the account key", "not installed"].contains(&reason) {
+              cast.refuse_once(&selected, problem(name));
+              let refused = stage.uses("delegate", order.clone()).await;
+              assert!(refused.failed);
+              check_failure(&refused.text, &agent, &account, reason);
+            }
+            let reply = stage.uses("delegate", order).await;
+            assert_eq!(reply.failed, !background, "{}", reply.text);
+            if background {
+              assert!(
+                reply.text.contains(&agent) && reply.text.contains(&account),
+                "{}",
+                reply.text
+              );
+            } else {
+              check_failure(&reply.text, &agent, &account, reason);
+            }
+            send.send((agent, account)).unwrap();
+          }),
+        );
+        if background {
+          office.cast.plays(CLAUDE, says("c", "Read."));
+        }
+        say(&room, "Review.", CLAUDE).await;
+        screen.done().await;
+        let (agent, account) = receive.await.unwrap();
+        if background {
+          go.cancel();
+          let heard = of_helpers(&screen.done().await);
+          assert_eq!(heard[0].by.agent, name);
+          assert_eq!(heard[0].by.account, id);
+          check_failure(
+            &given_to(&office, CLAUDE).last().unwrap().prompt,
+            &agent,
+            &account,
+            reason,
+          );
+        }
+      }
+      office.cast.plays(
+        CLAUDE,
+        scene(async move |stage: Stage| {
+          let (agent, account) = offered_review(&stage);
+          for (args, reason) in [
+            (json!({"account":"Missing"}), "no account with that name"),
+            (json!({"account":account,"model":"missing"}), "has no model"),
+            (
+              json!({"account":account,"model":"review","effort":"invalid"}),
+              "has no effort",
+            ),
+            (json!({"account":account,"model":"review"}), "at its limit"),
+          ] {
+            let mut task = gives(&agent, "next", args);
+            task["background"] = json!(background);
+            let reply = stage.uses("delegate", task).await;
+            assert!(reply.failed);
+            check_failure(&reply.text, &agent, &account, reason);
+          }
+        }),
+      );
+      say(&room, "Try again.", CLAUDE).await;
+      screen.done().await;
+      assert_eq!(given_to(&office, &id).len(), cases.len());
+    }
+  }
+}
+
+#[tokio::test]
+async fn helper_keeps_private_defaults_for_execution_only() {
+  const MODEL: &str = "id@example.org";
+  const EFFORT: &str = "https://example.org/effort";
+  let office = Office::new(&[("app/a.txt", "one")]).await;
+  let account = NewAccount {
+    model: Some(MODEL.into()),
+    effort: Some(EFFORT.into()),
+    ..local_account("Main")
+  };
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(account))
+    .await
+    .unwrap()
+    .unwrap();
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(&id, vec![model(MODEL, MODEL, &[EFFORT])]);
+  office.cast.plays(
+    &id,
+    scene(async |stage: Stage| {
+      succeeds(stage.uses("read_file", json!({"path":"a.txt"})).await);
+      stage.step(Step::Text("Read.".into())).await;
+    }),
+  );
+  let go = CancellationToken::new();
+  office.cast.plays(&id, waits_for(&go, "Reviewed.".into()));
+  office.cast.plays(
+    CLAUDE,
+    scene(async |stage: Stage| {
+      let review = gives("Local", "review", json!({}));
+      let again = gives(
+        "Local",
+        "check",
+        json!({"background":true,"model":MODEL,"effort":EFFORT}),
+      );
+      for reply in [
+        stage.uses("delegate", review).await,
+        stage.uses("delegate", again).await,
+        stage.uses("helpers", json!({})).await,
+      ] {
+        let answer = succeeds(reply);
+        assert!(
+          answer.contains("model id withheld, effort id withheld") && !answer.contains("example.org"),
+          "{answer}"
+        );
+      }
+    }),
+  );
+  office.cast.plays(CLAUDE, says("c", "Done."));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  go.cancel();
+  screen.done().await;
+  let notice = &given_to(&office, CLAUDE)[1].prompt;
+  assert!(
+    notice.contains("model id withheld, effort id withheld") && !notice.contains("example.org"),
+    "{notice}"
+  );
+  let turns = given_to(&office, &id);
+  assert_eq!(turns.len(), 2);
+  for turn in turns {
+    assert_eq!(turn.model.as_deref(), Some(MODEL));
+    assert_eq!(turn.effort.as_deref(), Some(EFFORT));
+  }
+  let log = office.log(room.chat().id());
+  assert!(!serde_json::to_string(&log).unwrap().contains("example.org"));
+  let read = log.iter().find(|record| record.tool == "read_file").unwrap();
+  assert!(read.model.is_none());
+  assert!(read.effort.is_none());
+}
+
+#[tokio::test]
+async fn helper_uses_the_exact_api_names_and_reports_them_in_the_background() {
+  let office = Office::new(&[]).await;
+  let local = local_account("Main");
+  office.change(Change::AddAccount(local.clone())).await;
+  let id = office
+    .parts
+    .settings
+    .change(Change::AddAccount(NewAccount {
+      name: "Studio".into(),
+      ..local
+    }))
+    .await
+    .unwrap()
+    .unwrap();
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.plays(&id, says("h", "Good."));
+  let order = gives(
+    "Local",
+    "review",
+    json!({"account":"Studio", "model":"My/Name", "effort":"custom", "background":true}),
+  );
+  office.cast.plays(CLAUDE, hands_out(vec![order]));
+  office.cast.plays(CLAUDE, says("c", "Done."));
+  say(&room, "Review.", CLAUDE).await;
+  screen.done().await;
+  let told = of_helpers(&screen.done().await);
+  assert_eq!(told[0].by.account, id);
+  assert_eq!(told[0].account_name.as_deref(), Some("Studio"));
+  assert_eq!(told[0].by.model.as_deref(), Some("My/Name"));
+  assert_eq!(told[0].by.effort.as_deref(), Some("custom"));
+  assert!(
+    given_to(&office, CLAUDE)[1]
+      .prompt
+      .contains("account `Studio`, model `My/Name`, effort `custom`")
+  );
+}
+
 #[tokio::test]
 async fn helpers_answer_the_one_call_of_today_as_before() {
   let office = Office::new(&[]).await;
@@ -269,7 +1765,7 @@ async fn helpers_ask_beside_each_other_and_what_one_is_allowed_holds_for_all() {
   for name in ["one", "two"] {
     office
       .cast
-      .plays_for(CODEX, &format!("Do {name}."), command("'same'", "ran"));
+      .plays_for(CODEX, &format!("Do {name}."), command("echo same", "ran"));
   }
   office.cast.plays_for(CODEX, "Do three.", command("'other'", "never"));
   let asks = async |stage: Stage| {
@@ -334,7 +1830,7 @@ async fn helper_that_only_reads_can_change_nothing_and_asks_about_nothing() {
   let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
   let reviews = async |stage: Stage| {
     let expected = "read_file list_files search task_output list_tasks web_search web_fetch ask_user update_plan skill \
-                    list_mcp_resources read_mcp_resource";
+                    list_mcp_resources read_mcp_resource send_message";
     let mut offered = stage.offered();
     let mut expected: Vec<_> = expected.split_whitespace().collect();
     offered.sort_unstable();
@@ -408,9 +1904,9 @@ async fn helper_takes_a_role_that_only_takes_away() {
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
   let reads = |text: &'static str| {
     scene(async move |stage: Stage| {
-      assert_eq!(stage.offered(), ["read_file", "search"]);
+      assert_eq!(stage.offered(), ["read_file", "search", "send_message"]);
       refused(
-        stage.uses("run_command", json!({"command": "'x'"})).await,
+        stage.uses("run_command", json!({"command": "echo x"})).await,
         "There is no tool",
       );
       stage.step(Step::Text(text.into())).await;
@@ -627,15 +2123,15 @@ async fn helper_keeps_the_text_of_its_role_whatever_becomes_of_the_file() {
   let changed = REVIEWER.replace("You review.", "You look.").replace("Grep", "Bash");
   fs::write(&file, changed).unwrap();
   office.cast.plays(CODEX, never_begins());
-  room.go_on_helper(1, None).await.unwrap();
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   until(|| turns().len() == 2).await;
-  let works = room.go_on_helper(1, None).await.unwrap_err();
+  let works = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err();
   assert_eq!(works.told.sentence, "`review` still works.");
   in_time(room.stop_helper(1)).await;
 
   fs::remove_file(&file).unwrap();
   office.cast.plays(CODEX, never_begins());
-  room.go_on_helper(1, None).await.unwrap();
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   until(|| turns().len() == 3).await;
   in_time(room.stop_helper(1)).await;
   is_quiet(&room).await;
@@ -646,7 +2142,7 @@ async fn helper_keeps_the_text_of_its_role_whatever_becomes_of_the_file() {
   let room = office.open(chat).await;
   let _goes_on = goes_on_as_in_rooms(&room);
   let looks = async |stage: Stage| {
-    assert_eq!(stage.offered(), ["read_file", "search"]);
+    assert_eq!(stage.offered(), ["read_file", "search", "send_message"]);
     stage.step(Step::Text("It is fine.".into())).await;
   };
   office.cast.plays(CODEX, scene(looks));
@@ -670,6 +2166,47 @@ async fn helper_keeps_the_text_of_its_role_whatever_becomes_of_the_file() {
 }
 
 #[tokio::test]
+async fn helper_go_on_refuses_a_missing_model_or_effort_before_another_turn() {
+  let office = Office::new(&[]).await;
+  let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  office.cast.lists(CODEX, vec![model("a", "A", &["high"])]);
+  office.cast.plays(CODEX, never_begins());
+  let order = gives(
+    "Codex",
+    "review",
+    json!({"background":true,"model":"a","effort":"high"}),
+  );
+  office.cast.plays(CLAUDE, hands_out(vec![order]));
+  say(&room, "Go.", CLAUDE).await;
+  screen.done().await;
+  until(|| given_to(&office, CODEX).len() == 1).await;
+  in_time(room.stop_helper(1)).await;
+  office.cast.lists(CODEX, vec![model("b", "B", &["high"])]);
+  let why = room
+    .go_on_helper(1, None, &CancellationToken::new())
+    .await
+    .unwrap_err()
+    .told;
+  assert_eq!(why.key, "helper.no_model");
+  assert!(
+    why.sentence.contains("`a`") && why.sentence.contains("Available models: b"),
+    "{why:?}"
+  );
+  office.cast.lists(CODEX, vec![model("a", "A", &["low"])]);
+  let why = room
+    .go_on_helper(1, None, &CancellationToken::new())
+    .await
+    .unwrap_err()
+    .told;
+  assert_eq!(why.key, "helper.no_effort");
+  assert!(
+    why.sentence.contains("`high`") && why.sentence.contains("Available efforts: low"),
+    "{why:?}"
+  );
+  assert_eq!(given_to(&office, CODEX).len(), 1);
+}
+
+#[tokio::test]
 async fn helper_without_an_account_is_refused_in_words_for_the_person() {
   let office = Office::new(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
@@ -680,7 +2217,7 @@ async fn helper_without_an_account_is_refused_in_words_for_the_person() {
   until(|| given_to(&office, CODEX).len() == 1).await;
   in_time(room.stop_helper(1)).await;
   office.change(Change::RemoveAccount(CODEX.into())).await;
-  let refused = room.go_on_helper(1, None).await.unwrap_err();
+  let refused = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err();
   assert_eq!(refused.told.key, "helper.no_account");
   assert_eq!(
     refused.told.sentence,
@@ -695,9 +2232,9 @@ async fn helpers_are_all_stopped_and_each_can_go_on() {
   room.set_mode(Mode::Autopilot).await.unwrap();
   let runs = async |stage: Stage| {
     stage.step(Step::Session("h1".into())).await;
-    let server = json!({"command": "Start-Sleep 600", "run_in_background": true});
+    let server = json!({"command": SLEEPS, "run_in_background": true});
     succeeds(stage.uses("run_command", server).await);
-    stage.uses("run_command", json!({"command": "Start-Sleep 600"})).await;
+    stage.uses("run_command", json!({"command": SLEEPS})).await;
   };
   office.cast.plays_for(CODEX, "Do one.", scene(runs));
   let asks = async |stage: Stage| {
@@ -890,14 +2427,21 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
   };
   let settings = office.parts.settings.change(Change::AddAccount(other)).await;
   let other = settings.unwrap().unwrap();
-  let of_another = room.go_on_helper(1, Some(&with(CLAUDE))).await.unwrap_err();
+  let of_another = room
+    .go_on_helper(1, Some(&with(CLAUDE)), &CancellationToken::new())
+    .await
+    .unwrap_err();
   assert!(
     of_another.told.sentence.contains("take an account of its own agent"),
     "{of_another:?}"
   );
+  office.cast.lists(&other, vec![model("small", "Small", &[])]);
   office.cast.plays(&other, says("h2", "It is imported."));
   office.cast.plays(CLAUDE, says("c", "Good."));
-  room.go_on_helper(1, Some(&with(&other))).await.unwrap();
+  room
+    .go_on_helper(1, Some(&with(&other)), &CancellationToken::new())
+    .await
+    .unwrap();
   let told = of_helpers(&screen.done().await);
   assert_eq!(
     (told[0].ended.clone(), &*told[0].said, &*told[0].by.account),
@@ -913,9 +2457,9 @@ async fn helper_at_its_limit_is_told_of_and_goes_on_with_another_account() {
     assert!(given.prompt.contains(part), "{part}\n\n{}", given.prompt);
   }
   is_quiet(&room).await;
-  let done = room.go_on_helper(1, None).await.unwrap_err();
+  let done = room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap_err();
   assert!(done.told.sentence.contains("`importer` is done"), "{done:?}");
-  assert!(room.go_on_helper(9, None).await.is_err());
+  assert!(room.go_on_helper(9, None, &CancellationToken::new()).await.is_err());
 }
 
 #[tokio::test]
@@ -1003,10 +2547,7 @@ fn runs_two_commands(begin: &CancellationToken, end: PathBuf) -> Scene {
     };
     let told = in_time(told).await;
     assert!(told.contains("the first"), "{told}");
-    let last = format!(
-      "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'the last'",
-      end.display()
-    );
+    let last = format!("{}; echo 'the last'", until_there(&end));
     succeeds(stage.uses("run_command", in_the_background(&last)).await);
   })
 }
@@ -1110,7 +2651,7 @@ async fn helper_that_the_person_lets_go_on_is_told_of_its_commands_too() {
   for _ in 0..2 {
     office.cast.plays(CLAUDE, says("c", "Good."));
   }
-  room.go_on_helper(1, None).await.unwrap();
+  room.go_on_helper(1, None, &CancellationToken::new()).await.unwrap();
   assert_eq!(ends(&mut screen, 2).await, [(1, Ended::Stopped), (1, Ended::Done)]);
   fs::write(end, "").unwrap();
   is_quiet(&room).await;
@@ -1221,8 +2762,12 @@ async fn with_repository(files: &[(&str, &str)]) -> Office {
 async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
   let office = with_repository(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Autopilot).await;
+  let work = second_codex(&office).await;
+  office.cast.lists(&work, vec![model("astra", "Astra", &["high"])]);
   for text in ["first", "second"] {
     let builds = async move |stage: Stage| {
+      assert_eq!(stage.turn.model.as_deref(), Some("astra"));
+      assert_eq!(stage.turn.effort.as_deref(), Some("high"));
       assert!(
         stage.turn.instructions.contains("a copy with the branch `winter"),
         "{}",
@@ -1238,16 +2783,23 @@ async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
       );
       stage.step(Step::Text(format!("It is {text}."))).await;
     };
-    office.cast.plays(CODEX, scene(builds));
+    office.cast.plays(&work, scene(builds));
   }
   let project = office.path("app");
   let gives_it = async move |stage: Stage| {
-    let order = || gives("Codex", "winter", json!({"worktree": true}));
+    let order = || {
+      gives(
+        "Codex",
+        "winter",
+        json!({"worktree": true, "account":"Work", "model":"astra", "effort":"high"}),
+      )
+    };
     let both = join(stage.uses("delegate", order()), stage.uses("delegate", order())).await;
     let mut both = [succeeds(both.0), succeeds(both.1)];
     both.sort_by_key(|said| said.contains("`winter-2`"));
     for (said, branch) in both.into_iter().zip(["winter", "winter-2"]) {
-      let left = format!(r"\.simpleharness\worktrees\{branch}`, on the branch `{branch}`, with 1 commit (`");
+      let left = native(&format!("/.simpleharness/worktrees/{branch}`"))
+        + &format!(", on the branch `{branch}`, with 1 commit (`");
       assert!(said.contains(&left), "{said}");
       assert!(said.contains(" 1 file in it is not committed: `left.txt`."), "{said}");
       git(&project, &["cat-file", "-e", branch]);
@@ -1295,7 +2847,7 @@ async fn helpers_change_the_same_file_each_in_a_worktree_of_its_own() {
     r"winter\a.txt",
     r"winter\left.txt",
   ];
-  assert_eq!(paths, expected.map(|file| format!(r"{place}\{file}")));
+  assert_eq!(paths, expected.map(|file| native(&format!(r"{place}\{file}"))));
 
   // Going back takes nothing back in them, and they stay with the chat.
   let first = screen_number_of_the_first_message(&room).await;
@@ -1432,10 +2984,14 @@ async fn helper_in_a_worktree_gets_no_yes_for_the_folder_of_its_agent() {
 async fn helper_in_a_worktree_may_run_there_what_its_agent_may_in_the_folder_of_the_chat() {
   let office = with_repository(&[]).await;
   let (room, mut screen, _goes_on) = begins(&office, Mode::Write).await;
-  let runs = async |stage: Stage| drop(succeeds(stage.uses("run_command", json!({"command": "'same'"})).await));
+  let runs = async |stage: Stage| {
+    drop(succeeds(
+      stage.uses("run_command", json!({"command": "echo same"})).await,
+    ))
+  };
   office.cast.plays(CODEX, scene(runs));
   let gives_it = async move |stage: Stage| {
-    succeeds(stage.uses("run_command", json!({"command": "'same'"})).await);
+    succeeds(stage.uses("run_command", json!({"command": "echo same"})).await);
     let order = gives("Codex", "winter", json!({"worktree": true}));
     succeeds(stage.uses("delegate", order).await);
   };
@@ -1489,8 +3045,11 @@ async fn helpers_in_one_folder_change_it_one_after_the_other_and_read_meanwhile(
   let begun = CancellationToken::new();
   let begins_to_change = begun.clone();
   let changes = async move |stage: Stage| {
-    let command =
-      "Set-Content begun x; while (!(Test-Path go)) { Start-Sleep -Milliseconds 20 }; Set-Content b.txt first";
+    let command = format!(
+      "echo x > begun; {}; {} b.txt",
+      until_there("go".as_ref()),
+      here("Set-Content -Value first", "echo first >")
+    );
     succeeds(stage.uses("run_command", json!({"command": command})).await);
     begins_to_change.cancelled().await;
   };

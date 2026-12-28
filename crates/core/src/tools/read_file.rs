@@ -69,7 +69,12 @@ impl Tool for ReadFile {
   }
 
   fn plan(&self, call: &Call) -> Result<Plan, String> {
-    let asked: Arguments = arguments(call.arguments)?;
+    let picture = call.script.is_some() && call.arguments["picture"] == true;
+    let asked: Arguments = if picture {
+      arguments(&json!({"path":call.arguments["path"]}))?
+    } else {
+      arguments(call.arguments)?
+    };
     let place = call.workspace.find(&asked.path)?;
     if asked.has_lines() && asked.pages.is_some() {
       return Err("`pages` is for PDFs and notebooks, `offset` and `limit` are for text. Give only what fits.".into());
@@ -77,6 +82,16 @@ impl Tool for ReadFile {
     Ok(Plan {
       needs: vec![Need::Read(place.clone())],
       act: match call.script {
+        Some(_) if picture => Act::look(move |stop| {
+          let Some(Other::Picture(bytes)) = other(&place) else {
+            return Err("The file is not a readable picture.".into());
+          };
+          let seen = picture::see(&bytes, stop).map_err(|problem| problem.to_string())?;
+          Ok(Answer {
+            images: vec![seen.image],
+            ..Answer::from(seen.said)
+          })
+        }),
         Some(_) => Act::look(move |_| read_whole(&place)),
         None => Act::look(move |stop| read(place, &asked, stop)),
       },

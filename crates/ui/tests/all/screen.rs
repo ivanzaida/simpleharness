@@ -11,6 +11,7 @@ use simpleharness_link::settings::Theme;
 use simpleharness_ui::controls::{icon_button, plain, scroll};
 use simpleharness_ui::rows::row;
 use simpleharness_ui::theme::Shade;
+use tokio::task::yield_now;
 
 use crate::support::Screen;
 
@@ -49,6 +50,34 @@ fn screen_scrolls_to_what_is_pressed() {
     screen.click(&format!("row-{number}"));
     assert_eq!(pressed.get_untracked(), number);
   }
+}
+
+#[test]
+fn screen_loses_no_press_while_something_comes_and_goes_beside_the_button() {
+  let (pressed, beside) = (Signal::new(0), Signal::new(0));
+  let mut screen = Screen::of((400, 300), {
+    let (pressed, beside) = (pressed.clone(), beside.clone());
+    move |_| {
+      let pressed = pressed.clone();
+      let above = (beside.get() % 2 == 1).then(|| Row::new().width(9.0).key("above"));
+      let button = plain("Press").id("press").key("press");
+      Column::new()
+        .with_children(above)
+        .child(button.on_click(move |_| pressed.update(|pressed| *pressed += 1)))
+        .into()
+    }
+  });
+  let changes = screen.backstage.runtime().spawn(async move {
+    loop {
+      beside.update(|beside| *beside += 1);
+      yield_now().await;
+    }
+  });
+  for number in 1..=300 {
+    screen.click("press");
+    assert_eq!(pressed.get_untracked(), number);
+  }
+  changes.abort();
 }
 
 #[test]

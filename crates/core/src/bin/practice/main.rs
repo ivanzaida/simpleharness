@@ -8,7 +8,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use simpleharness_core::browser::Options;
-use simpleharness_core::tools::computer::{self, Start};
+use simpleharness_core::tools::computer;
+#[cfg(windows)]
+use simpleharness_core::tools::computer::Start;
 use simpleharness_core::work::notices::Nobody;
 use simpleharness_core::work::on_screen::stand_in;
 use simpleharness_core::work::usage::NOT_TWICE_WITHIN;
@@ -24,11 +26,13 @@ mod clock;
 #[path = "../../../tests/all/support/keys.rs"]
 #[allow(clippy::unwrap_used, dead_code)]
 mod keys;
+#[cfg(windows)]
 #[path = "../../../tests/all/support/windows.rs"]
 #[allow(clippy::unwrap_used, dead_code)]
 mod made_up;
 mod models;
 mod place;
+#[cfg(windows)]
 mod programs;
 mod project;
 mod scene;
@@ -48,17 +52,23 @@ use site::{OnlyHere, Site};
 /// Before the folder of a project and the data folder.
 const PROJECT: &str = "--project";
 const BROKEN_SERVER: &str = "--broken-server";
+#[cfg(windows)]
 const HANDS: &str = "--hands";
 /// Before the file into which goes what a screen would show.
+#[cfg(windows)]
 const SCREEN: &str = "--screen";
 
 fn main() -> ExitCode {
+  if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--decode-picture")) {
+    return simpleharness_core::work::decode_picture();
+  }
   let mut given: Vec<OsString> = env::args_os().skip(1).collect();
   if given == [BROKEN_SERVER] {
     eprintln!("connecting to postgres://localhost:5432/ferries");
     eprintln!("error: connection refused, is the database running?");
     return ExitCode::FAILURE;
   }
+  #[cfg(windows)]
   match given.as_slice() {
     [first] if first == HANDS => programs::hands(),
     [first, file] if first == SCREEN => stand_in(Some(Path::new(file))),
@@ -107,22 +117,33 @@ fn means(place: &Place, site: &Site, keys: &Arc<MemoryKeys>) -> Means {
     notifier: Arc::new(Nobody),
     clock: Arc::new(AheadClock::begin(place.clock())),
     git: None,
-    // No program of the person is looked at or touched, and nothing is drawn on their screen.
-    computer: computer::Means {
-      simulated_apps: true,
-      hands: Start {
-        program: own_program(),
-        arguments: vec![HANDS.into()],
-      },
-      screen: Start {
-        program: own_program(),
-        arguments: vec![SCREEN.into(), place.screen().into()],
-      },
-      ..computer::Means::default()
-    },
+    computer: made_up_programs(place),
   }
 }
 
+/// No program of the person is looked at or touched, and nothing is drawn on their screen.
+#[cfg(windows)]
+fn made_up_programs(place: &Place) -> computer::Means {
+  computer::Means {
+    simulated_apps: true,
+    hands: Start {
+      program: own_program(),
+      arguments: vec![HANDS.into()],
+    },
+    screen: Start {
+      program: own_program(),
+      arguments: vec![SCREEN.into(), place.screen().into()],
+    },
+    ..computer::Means::default()
+  }
+}
+
+#[cfg(not(windows))]
+fn made_up_programs(_: &Place) -> computer::Means {
+  computer::Means::default()
+}
+
+#[cfg(windows)]
 fn own_program() -> PathBuf {
   env::current_exe().unwrap_or_default()
 }
@@ -135,7 +156,7 @@ fn run(folder: &Path) -> Result<ExitCode, String> {
     Ok(Some((place, site)))
   });
   match opened {
-    Ok(Some((place, site))) => Ok(program::run(folder, means(&place, &site, &keys))),
+    Ok(Some((place, site))) => Ok(program::run(folder, means(&place, &site, &keys), Ok(()))),
     // Another one is there already, and that is no fault.
     Ok(None) => Ok(ExitCode::SUCCESS),
     Err(why) => {

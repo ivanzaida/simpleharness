@@ -8,13 +8,14 @@ pub use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::woken::OfTask;
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::output::Output;
 use self::wake::{Listener, Pace, Wake, Waker};
+use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
 
@@ -63,6 +64,7 @@ pub struct Order {
   pub folder: String,
   pub description: Option<String>,
   pub background: bool,
+  pub ends_what_it_leaves: bool,
 }
 
 /// Once the last of its copies is gone, every command in it ends.
@@ -74,7 +76,9 @@ struct Inner {
   list: watch::Sender<Vec<Task>>,
   known: Mutex<Known>,
   outputs: Outputs,
+  hidden: Hidden,
   listener: OnceLock<Arc<dyn Listener>>,
+  on_end: OnceLock<Arc<Notify>>,
 }
 
 impl Inner {
@@ -163,11 +167,21 @@ impl Tasks {
   }
 
   pub fn keeping_in(outputs: &Outputs) -> Self {
+    Self::hiding(outputs, Hidden::default())
+  }
+
+  /// Also what is added to `hidden` later, when a command runs already.
+  pub fn hiding(outputs: &Outputs, hidden: Hidden) -> Self {
     let outputs = outputs.clone();
     Self(Arc::new(Inner {
       outputs,
+      hidden,
       ..Inner::default()
     }))
+  }
+
+  pub(crate) fn notify_on_end(&self, notify: Arc<Notify>) {
+    let _ = self.0.on_end.set(notify);
   }
 
   pub fn watch(&self) -> watch::Receiver<Vec<Task>> {
@@ -268,7 +282,7 @@ impl Tasks {
 
   /// Has to be called inside tokio.
   pub(crate) fn start(&self, launch: Launch, order: Order) -> Result<Front, TaskError> {
-    let output = Arc::new(Output::new().map_err(TaskError::NoRoom)?);
+    let output = Arc::new(Output::new(self.0.hidden.clone()).map_err(TaskError::NoRoom)?);
     let (mut program, pipe) = launch.start_watched(order.background)?;
     let collected = output.clone();
     // A thread of its own: it waits for as long as the command runs.
@@ -287,14 +301,15 @@ impl Tasks {
     let mut known = self.known();
     known.last += 1;
     let id = known.last;
+    let covered = |text| self.0.hidden.text(text);
     let task = Task {
       id,
       who: order.who,
       call: order.call,
-      command: order.command,
+      command: covered(order.command),
       shell: order.shell,
-      folder: order.folder,
-      description: order.description,
+      folder: covered(order.folder),
+      description: order.description.map(covered),
       background: order.background,
       begun: now(),
       state: TaskState::Running,
@@ -307,6 +322,7 @@ impl Tasks {
       _typing: typing,
       output: output.clone(),
       stop: stop.clone(),
+      ends_what_it_leaves: order.ends_what_it_leaves,
       list: self.0.list.clone(),
       chat: Arc::downgrade(&self.0),
       outputs: self.0.outputs.clone(),
@@ -453,6 +469,7 @@ struct Keeper {
   _typing: Option<AbortOnDropHandle<()>>,
   output: Arc<Output>,
   stop: CancellationToken,
+  ends_what_it_leaves: bool,
   list: watch::Sender<Vec<Task>>,
   chat: Weak<Inner>,
   outputs: Outputs,
@@ -463,15 +480,15 @@ impl Keeper {
     let stop = self.stop.clone();
     let code = stop.run_until_cancelled(self.over()).await;
     if code.is_none() {
-      self.program.end();
-      // Whatever has a hand on the pipe from outside does not keep the task alive.
-      if timeout(LINGER, self.all_over()).await.is_err() {
-        tracing::warn!(task = self.id, "something of a command that was ended is still there");
-      }
-      self.output.close();
+      self.ends().await;
     }
     // Before anybody hears that it is over.
     self.outputs.keep(&self.chat, self.id);
+    if let Some(chat) = self.chat.upgrade()
+      && let Some(notify) = chat.on_end.get()
+    {
+      notify.notify_one();
+    }
     let at = now();
     change(&self.list, self.id, |task| {
       task.state = match code {
@@ -479,6 +496,15 @@ impl Keeper {
         None => TaskState::Stopped { at },
       }
     });
+  }
+
+  async fn ends(&mut self) {
+    self.program.end();
+    // Whatever has a hand on the pipe from outside does not keep the task alive.
+    if timeout(LINGER, self.all_over()).await.is_err() {
+      tracing::warn!(task = self.id, "something of a command that was ended is still there");
+    }
+    self.output.close();
   }
 
   async fn over(&mut self) -> i32 {
@@ -490,7 +516,12 @@ impl Keeper {
       }
     };
     let at = now();
-    if timeout(MOMENT, self.all_over()).await.is_err() {
+    if timeout(MOMENT, self.all_over()).await.is_ok() {
+      return code;
+    }
+    if self.ends_what_it_leaves {
+      self.ends().await;
+    } else {
       change(&self.list, self.id, |task| {
         task.state = TaskState::LeftRunning { code, at };
         task.background = true;
@@ -549,10 +580,23 @@ mod tests {
   use std::path::Path;
 
   use super::*;
-  use crate::process::find;
+
+  const TOP: &str = if cfg!(windows) { r"C:\" } else { "/" };
+  /// It prints three bytes.
+  const ECHO: &str = if cfg!(windows) { "echo x" } else { "echo xy" };
+  const WAIT: &str = if cfg!(windows) { "pause" } else { "sleep 600" };
+  const LINE_END: &str = if cfg!(windows) { "\r\n" } else { "\n" };
+
+  fn shell(script: &str) -> Launch {
+    #[cfg(windows)]
+    let (shell, runs) = (crate::process::find("cmd").unwrap(), "/c");
+    #[cfg(not(windows))]
+    let (shell, runs) = ("/bin/sh".into(), "-c");
+    Launch::new(shell, Path::new(TOP)).args([runs, script])
+  }
 
   fn start(tasks: &Tasks, script: &str, background: bool) -> Front {
-    let launch = Launch::new(find("cmd").unwrap(), Path::new("C:\\")).args(["/c", script]);
+    let launch = shell(script);
     let order = Order {
       who: Who {
         agent: "tester".into(),
@@ -563,9 +607,10 @@ mod tests {
       call: "1".into(),
       command: script.into(),
       shell: "cmd".into(),
-      folder: "C:\\".into(),
+      folder: TOP.into(),
       description: None,
       background,
+      ends_what_it_leaves: false,
     };
     tasks.start(launch, order).unwrap()
   }
@@ -589,9 +634,8 @@ mod tests {
   async fn commands_of_all_chats_keep_so_much_output_together() {
     let outputs = Outputs::with_room(9);
     let [one, other] = [(); 2].map(|()| Tasks::keeping_in(&outputs));
-    let runs = start(&one, "echo x& pause", true).task.id;
-    // Each prints three bytes.
-    let echo = async |tasks: &Tasks| _ = run(tasks, "echo x").await;
+    let runs = start(&one, &format!("{ECHO} && {WAIT}"), true).task.id;
+    let echo = async |tasks: &Tasks| _ = run(tasks, ECHO).await;
     for tasks in [&other, &one, &other] {
       echo(tasks).await;
     }
@@ -609,7 +653,7 @@ mod tests {
     assert_eq!(kept(&one), [runs, 4, 5, 6]);
     let long = run(&one, "echo 0123456789").await;
     assert_eq!(kept(&one), [runs, long]);
-    assert_eq!(one.output(long, 0).await.unwrap().text, "0123456789\r\n");
+    assert_eq!(one.output(long, 0).await.unwrap().text, format!("0123456789{LINE_END}"));
     echo(&one).await;
     assert_eq!(kept(&one), [runs, long + 1]);
     one.stop(runs).await.unwrap();
@@ -618,10 +662,10 @@ mod tests {
   #[tokio::test]
   async fn commands_that_are_over_make_room_for_others() {
     let tasks = Tasks::new();
-    let server = start(&tasks, "pause", true).task.id;
+    let server = start(&tasks, WAIT, true).task.id;
     let more = KEPT_TASKS as u32 + 5;
     for _ in 0..more {
-      run(&tasks, "echo x").await;
+      run(&tasks, ECHO).await;
     }
     let last = server + more;
     let expected: Vec<_> = [server]
@@ -630,7 +674,7 @@ mod tests {
       .collect();
     assert_eq!(kept(&tasks), expected);
     assert!(tasks.output(2, 0).await.is_none());
-    assert_eq!(tasks.output(last, 0).await.unwrap().text, "x\r\n");
+    assert_eq!(tasks.output(last, 0).await.unwrap().text.trim_end(), &ECHO[5..]);
     tasks.stop(server).await.unwrap();
   }
 }

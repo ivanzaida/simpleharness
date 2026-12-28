@@ -1,40 +1,29 @@
 use std::env;
-use std::fs::{self, OpenOptions};
-use std::io;
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::os::windows::process::CommandExt;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::ptr::{from_mut, from_ref, null, null_mut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use simpleharness_link::local::{Local, address};
+use simpleharness_link::local::Local;
 use simpleharness_link::runner::{Runner, RunnerError, Way};
 use tempfile::TempDir;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::Mutex;
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, WAIT_OBJECT_0};
-use windows_sys::Win32::System::JobObjects::{
-  AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-  JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
-  JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
-};
-use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
-use windows_sys::Win32::System::Threading::{
-  CREATE_NO_WINDOW, INFINITE, OpenProcess, PROCESS_SET_QUOTA, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
-  WaitForSingleObject,
-};
+
+use system::{NO_FILE, Running, quiet, tidy_up, who_answers};
+
+#[cfg_attr(windows, path = "computer/windows.rs")]
+#[cfg_attr(target_os = "macos", path = "computer/mac.rs")]
+mod system;
 
 /// `Local` waits half a minute for a runner, which is not enough on a computer that builds as well.
 const STARTS: usize = 6;
 const TO_LET_GO: Duration = Duration::from_secs(120);
 const BRIEF: Duration = Duration::from_millis(10);
-/// Windows leaves it to whoever uses the browser. It is a link that nobody may look into, and `remove_dir_all` would.
-const LOCKED: &str = r"data\practice\home\AppData\Local\Microsoft\Windows\INetCache\Content.IE5";
 
 pub struct Computer {
   door: Arc<Door>,
@@ -148,7 +137,7 @@ impl Drop for Computer {
     runtime.into_iter().for_each(Runtime::shutdown_background);
     let folder = self.folder.take().map(TempDir::keep);
     let is_gone = folder.is_none_or(|folder| {
-      let _ = fs::remove_dir(folder.join(LOCKED));
+      tidy_up(&folder);
       let began = Instant::now();
       // Windows lets go of the files of a program a moment after it has ended.
       while fs::remove_dir_all(&folder).is_err() && folder.exists() {
@@ -209,81 +198,13 @@ impl Door {
   }
 }
 
-async fn who_answers(data: &Path) -> Option<u32> {
-  let address = address(data).unwrap();
-  loop {
-    match OpenOptions::new().read(true).write(true).open(&address) {
-      Ok(pipe) => {
-        let mut number = 0;
-        assert_ne!(
-          unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut number) },
-          0
-        );
-        return Some(number);
-      }
-      Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => tokio::time::sleep(BRIEF).await,
-      // It was about to end when it answered. The window notices that, and comes again.
-      Err(error) if error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32) => return None,
-      Err(error) => panic!("the runner has only just answered: {error}"),
-    }
-  }
-}
-
-struct Running {
-  number: u32,
-  process: OwnedHandle,
-  /// Windows closes it when the program of the tests ends, however that ends, and then ends all that is in it.
-  job: OwnedHandle,
-}
-
-impl Running {
-  fn of(number: u32) -> Self {
-    let rights = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_SET_QUOTA;
-    unsafe {
-      let process = OpenProcess(rights, 0, number);
-      assert!(!process.is_null(), "{}", io::Error::last_os_error());
-      let process = OwnedHandle::from_raw_handle(process);
-      let job = OwnedHandle::from_raw_handle(CreateJobObjectW(null(), null()));
-      let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-      limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-      let (kind, size) = (JobObjectExtendedLimitInformation, size_of_val(&limits) as u32);
-      let limited = SetInformationJobObject(job.as_raw_handle(), kind, from_ref(&limits).cast(), size);
-      assert_ne!(limited, 0, "{}", io::Error::last_os_error());
-      let is_in = AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle());
-      assert_ne!(is_in, 0, "{}", io::Error::last_os_error());
-      Self { number, process, job }
-    }
-  }
-
-  fn kill(&self) {
-    unsafe {
-      TerminateProcess(self.process.as_raw_handle(), 1);
-      assert_eq!(
-        WaitForSingleObject(self.process.as_raw_handle(), INFINITE),
-        WAIT_OBJECT_0
-      );
-    }
-  }
-
-  fn end(&self) {
-    unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
-    while self.is_at_work() {
-      thread::sleep(BRIEF);
-    }
-  }
-
-  fn is_at_work(&self) -> bool {
-    let mut counts = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-    let size = size_of_val(&counts) as u32;
-    let (kind, place) = (JobObjectBasicAccountingInformation, from_mut(&mut counts).cast());
-    let is_told = unsafe { QueryInformationJobObject(self.job.as_raw_handle(), kind, place, size, null_mut()) };
-    is_told != 0 && counts.ActiveProcesses > 0
-  }
-}
-
 fn practice() -> PathBuf {
   let tests = env::current_exe().unwrap();
-  let built = tests.ancestors().nth(2).unwrap().join("simpleharness-practice.exe");
+  let built = tests
+    .ancestors()
+    .nth(2)
+    .unwrap()
+    .join(format!("simpleharness-practice{}", env::consts::EXE_SUFFIX));
   assert!(
     built.exists(),
     "`python scripts/dev.py test` has not built {}",
@@ -309,7 +230,7 @@ fn writes_the_project(project: &Path, data: &Path) {
     for (name, _) in env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with("GIT_")) {
       git.env_remove(name);
     }
-    git.env("GIT_CONFIG_GLOBAL", "nul").env("GIT_CONFIG_NOSYSTEM", "1");
+    git.env("GIT_CONFIG_GLOBAL", NO_FILE).env("GIT_CONFIG_NOSYSTEM", "1");
     git
       .current_dir(project)
       .args(who.iter().flat_map(|who| ["-c", who]))
@@ -319,11 +240,7 @@ fn writes_the_project(project: &Path, data: &Path) {
 }
 
 fn runs(command: &mut Command) {
-  let done = command
-    .creation_flags(CREATE_NO_WINDOW)
-    .stdin(Stdio::null())
-    .output()
-    .unwrap();
+  let done = quiet(command).stdin(Stdio::null()).output().unwrap();
   assert!(
     done.status.success(),
     "{command:?}: {}",

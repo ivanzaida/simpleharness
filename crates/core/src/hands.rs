@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
 
-use serde::{Deserialize, Serialize};
 use simpleharness_link::on_screen;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
@@ -15,7 +14,9 @@ use crate::question::Who;
 use crate::tools::Image;
 
 pub mod act;
+mod app;
 mod call;
+mod did;
 pub mod look;
 mod messages;
 pub(crate) mod patience;
@@ -25,8 +26,10 @@ mod stop;
 pub(crate) mod timing;
 mod window;
 
+pub use app::{App, Largest, Program};
 pub use call::{Allowed, Call};
-pub use messages::{Did, End, News, Order, Refused, Run, Wish, Work};
+pub use did::{Did, Done, Way};
+pub use messages::{End, News, Order, Refused, Run, Wish, Work};
 pub use serve::{Play, serve, serve_with};
 pub use stop::{Stop, Why};
 
@@ -61,23 +64,6 @@ impl Trouble {
       _ => None,
     }
   }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct App {
-  /// From Windows' own list of apps, else from the version information of the file, else the file's name. Whatever
-  /// decides goes by the others.
-  pub name: String,
-  pub program: Program,
-  /// Only of a signature that Windows has found to be valid.
-  pub signer: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Program {
-  File(String),
-  AppId(String),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -188,13 +174,6 @@ pub struct Picture {
   pub image: Image,
   pub width: u32,
   pub height: u32,
-}
-
-/// A picture keeps within both.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Largest {
-  pub side: u32,
-  pub pixels: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -404,21 +383,6 @@ pub enum Button {
   Left,
   Right,
   Middle,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Done {
-  pub way: Way,
-  /// `false` if it cannot be told. In a [`Did`] it is so too for one that failed or was stopped halfway.
-  pub arrived: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Way {
-  Control,
-  Message,
-  Real,
 }
 
 /// Both are made on the thread that runs the scripts, and stay there with all that they hold of COM.

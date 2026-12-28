@@ -1,19 +1,26 @@
 #![allow(dead_code)]
 
 pub mod clock;
+#[cfg(windows)]
 pub mod computer;
+pub mod files;
 pub mod keys;
 pub mod letters;
 pub mod limits;
 pub mod mcp;
 pub mod meeting;
 pub mod model;
+pub mod port;
+pub mod processes;
 pub mod program;
 pub mod project;
 pub mod repository;
 pub mod searchers;
+#[cfg(windows)]
 pub mod share;
+#[cfg(windows)]
 pub mod windows;
+pub mod work;
 
 use std::env;
 use std::path::Path;
@@ -31,7 +38,6 @@ use simpleharness_core::tools::tool::Tool;
 use simpleharness_core::tools::{Desk, Door, Setup, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 use simpleharness_link::commands;
 use simpleharness_link::told::Told;
-use tokio::net::TcpSocket;
 
 pub struct NoTools;
 
@@ -53,18 +59,16 @@ impl Commands for NoCommands {
   }
 }
 
-/// Taken as long as this is there: a port that was given back could be that of another test in the next moment.
 pub struct Nobody {
   pub url: String,
-  _port: TcpSocket,
+  _port: port::Refusing,
 }
 
 impl Nobody {
   pub fn new() -> Self {
-    let port = TcpSocket::new_v4().unwrap();
-    port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = port::Refusing::new();
     Self {
-      url: format!("http://{}", port.local_addr().unwrap()),
+      url: format!("http://127.0.0.1:{}", port.number()),
       _port: port,
     }
   }

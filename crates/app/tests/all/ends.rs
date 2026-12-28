@@ -930,7 +930,12 @@ fn ends_how_to_install_is_a_page() {
   let mut screen = page(&stage, SIZE);
   comes_to(&mut screen, &["How to install", "Try again"]);
   press(&mut screen, "how-to-install-");
+  screen.awaits_id("agent-instructions");
+  assert!(stage.shown().is_empty());
+  screen.click("agent-instructions");
   assert_eq!(stage.shown(), ["https://developers.openai.com/codex/cli"]);
+  screen.key("Esc");
+  screen.settle();
 
   let stage = stage_with(chat);
   let mut screen = page(&stage, SIZE);
@@ -1342,7 +1347,11 @@ fn ends_whom_the_person_has_chosen_is_named() {
   }
   chat.chosen.set(Some(with(DEEPSEEK)));
   press(&mut screen, "try-again-");
-  assert_eq!(tries(&stage), [with(DEEPSEEK)]);
+  let set_for_the_account = With {
+    model: Some("deepseek-flash".to_owned()),
+    ..with(DEEPSEEK)
+  };
+  assert_eq!(tries(&stage), [set_for_the_account]);
 }
 
 #[test]
@@ -1463,7 +1472,11 @@ fn ends_wait_dimmed_without_a_runner() {
       screen.picture("ends-without-a-runner");
     } else {
       press(&mut screen, "how-to-install-");
+      screen.awaits_id("agent-instructions");
+      screen.click("agent-instructions");
       assert_eq!(stage.shown().len(), 1, "a page needs no runner");
+      screen.key("Esc");
+      screen.settle();
     }
     assert_eq!(tries(&stage), []);
 

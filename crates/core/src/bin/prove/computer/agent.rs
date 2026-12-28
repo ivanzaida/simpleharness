@@ -205,7 +205,7 @@ fn person(_: &Asker, question: &Question) -> Answer {
     }
     Question::Plan(_) => Answer::Plan(PlanReply::Start { allow_edits: false }),
     Question::InPage(_) => Answer::InPage { done: false },
-    Question::ToRun(_) | Question::OfScript(_) => Answer::Dropped,
+    Question::ToRun(_) | Question::OfScript(_) | Question::GoesOn(_) | Question::NewChat(_) => Answer::Dropped,
   }
 }
 

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::approval::Mode;
+use crate::messages::With;
 use crate::server::Server;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +16,7 @@ pub struct Settings {
   pub accounts: Vec<Account>,
   pub servers: Vec<Server>,
   pub projects: Vec<Project>,
+  pub secrets: Vec<KeptSecret>,
 }
 
 impl Settings {
@@ -30,14 +32,40 @@ impl Settings {
     self.projects.iter().find(|project| project.folder == folder)
   }
 
+  pub fn last_account(&self, last: Option<&With>) -> Option<&Account> {
+    last
+      .and_then(|last| self.account(&last.account))
+      .or(self.accounts.first())
+  }
+
+  /// Those of the project first. One of them goes before one of the same name for every project, which is left out here.
+  pub fn secrets_of(&self, project: &str) -> Vec<&KeptSecret> {
+    let (own, others): (Vec<_>, Vec<_>) = self
+      .secrets
+      .iter()
+      .filter(|secret| secret.project.as_deref().is_none_or(|its| its == project))
+      .partition(|secret| secret.project.is_some());
+    let is_hidden = |secret: &&KeptSecret| own.iter().any(|own| is_same_variable(&own.name, &secret.name));
+    let others: Vec<_> = others.into_iter().filter(|secret| !is_hidden(secret)).collect();
+    own.into_iter().chain(others).collect()
+  }
+
   pub fn beginning(&self, project: &str) -> Beginning<'_> {
     let own = self.project(project);
-    let account = |id: &Option<String>| self.account(id.as_deref()?);
+    let general = &self.general;
+    let fixed = |id: &Option<String>| self.account(id.as_deref()?);
+    let (account, last) = match own {
+      Some(own) if own.start_with_last => (None, own.last.as_ref()),
+      _ => match own.and_then(|own| fixed(&own.start_with)) {
+        Some(account) => (Some(account), None),
+        None if general.start_with_last => (None, general.last.as_ref()),
+        None => (fixed(&general.start_with), None),
+      },
+    };
+    let last = last.and_then(|last| Some((self.account(&last.account)?, last)));
     Beginning {
-      account: own
-        .and_then(|own| account(&own.start_with))
-        .or_else(|| account(&self.general.start_with))
-        .or(self.accounts.first()),
+      account: account.or(last.map(|(account, _)| account)).or(self.accounts.first()),
+      last: last.map(|(_, last)| last),
       mode: own.and_then(|own| own.mode).unwrap_or(self.general.mode),
     }
   }
@@ -46,6 +74,7 @@ impl Settings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Beginning<'a> {
   pub account: Option<&'a Account>,
+  pub last: Option<&'a With>,
   pub mode: Mode,
 }
 
@@ -53,6 +82,9 @@ pub struct Beginning<'a> {
 #[serde(default)]
 pub struct General {
   pub start_with: Option<String>,
+  pub start_with_last: bool,
+  pub last: Option<With>,
+  #[serde(default)]
   pub mode: Mode,
   pub theme: Theme,
   pub delegation: bool,
@@ -67,7 +99,9 @@ impl Default for General {
   fn default() -> Self {
     Self {
       start_with: None,
-      mode: Mode::default(),
+      start_with_last: false,
+      last: None,
+      mode: Mode::Autopilot,
       theme: Theme::default(),
       delegation: true,
       search_with: None,
@@ -175,6 +209,8 @@ pub struct Project {
   pub folder: String,
   pub trusted: Vec<String>,
   pub start_with: Option<String>,
+  pub start_with_last: bool,
+  pub last: Option<With>,
   pub mode: Option<Mode>,
   /// Where its last new chat was begun.
   pub in_worktree: bool,
@@ -187,11 +223,42 @@ impl Project {
   }
 }
 
-/// An account goes by its id, a server by its name and a project by its folder.
+/// The variables `token` and `TOKEN` are one on Windows and two on a Mac.
+pub fn is_same_variable(one: &str, other: &str) -> bool {
+  match cfg!(windows) {
+    true => one.eq_ignore_ascii_case(other),
+    false => one == other,
+  }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptSecret {
+  /// It stays when the value is replaced, and one that is added again later under the same name gets another.
+  pub id: String,
+  /// Not the value, but the name under which the runner's store of keys has it.
+  pub key: String,
+  pub name: String,
+  #[serde(default)]
+  pub purpose: String,
+  /// Its folder, or `None` if it can be used in every project.
+  #[serde(default)]
+  pub project: Option<String>,
+  /// In milliseconds since 1970.
+  #[serde(default)]
+  pub used: Option<u64>,
+}
+
+/// In characters.
+pub const SHORTEST_SECRET: usize = 6;
+
+/// An account and a secret go by their id, a server by its name and a project by its folder.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Change {
   StartWith(Option<String>),
+  StartWithLast {
+    project: Option<String>,
+  },
   Mode(Mode),
   Theme(Theme),
   Delegation(bool),
@@ -242,7 +309,7 @@ pub enum Change {
   RemoveServer(String),
 
   AddProject(String),
-  /// The folder and its chats stay, but what runs in them is stopped, for nobody would see it.
+  /// The folder and its chats stay, but what runs in them is stopped, for nobody would see it. Its secrets go with it.
   RemoveProject(String),
   Trust {
     project: String,
@@ -265,6 +332,24 @@ pub enum Change {
     project: String,
     on: bool,
   },
+
+  AddSecret(NewSecret),
+  ReplaceSecret {
+    secret: String,
+    value: Typed,
+  },
+  RemoveSecret(String),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NewSecret {
+  pub name: String,
+  pub value: Typed,
+  #[serde(default)]
+  pub purpose: String,
+  /// `None` for every project.
+  #[serde(default)]
+  pub project: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -339,7 +424,7 @@ mod tests {
       (begins.account.map(|account| account.id.clone()), begins.mode)
     };
     let app = r"E:\code\app";
-    assert_eq!(begins(&settings, app), (Some("a".into()), Mode::Write));
+    assert_eq!(begins(&settings, app), (Some("a".into()), Mode::Autopilot));
     settings.general.start_with = Some("b".into());
     settings.general.mode = Mode::Read;
     assert_eq!(begins(&settings, app), (Some("b".into()), Mode::Read));
@@ -350,7 +435,7 @@ mod tests {
 
     settings.projects[0].start_with = Some("unknown".into());
     assert_eq!(begins(&settings, app).0, Some("b".into()));
-    assert_eq!(begins(&Settings::default(), app), (None, Mode::Write));
+    assert_eq!(begins(&Settings::default(), app), (None, Mode::Autopilot));
   }
 
   #[test]
@@ -380,5 +465,49 @@ mod tests {
       panic!("{sent}")
     };
     assert_eq!(key.reveal(), "sk-123");
+    let added = Change::AddSecret(NewSecret {
+      name: "TOKEN".into(),
+      value: Typed::new("made-up-1"),
+      purpose: String::new(),
+      project: None,
+    });
+    let replaced = Change::ReplaceSecret {
+      secret: "1".into(),
+      value: Typed::new("made-up-1"),
+    };
+    assert!(!format!("{added:?} {replaced:?}").contains("made-up-1"));
+  }
+
+  #[test]
+  fn secrets_of_a_project_go_before_those_of_the_same_name_for_all() {
+    let secret = |id: &str, name: &str, project: Option<&str>| KeptSecret {
+      id: id.into(),
+      key: String::new(),
+      name: name.into(),
+      purpose: String::new(),
+      project: project.map(Into::into),
+      used: None,
+    };
+    let settings = Settings {
+      secrets: vec![
+        secret("1", "TOKEN", None),
+        secret("2", "OTHER", None),
+        secret("3", "TOKEN", Some("app")),
+        secret("4", "THIRD", Some("app-2")),
+      ],
+      ..Settings::default()
+    };
+    let ids = |project: &str| -> Vec<_> { settings.secrets_of(project).iter().map(|secret| &*secret.id).collect() };
+    assert_eq!(ids("app"), ["3", "2"]);
+    assert_eq!(ids("app-2"), ["4", "1", "2"]);
+    assert_eq!(ids("elsewhere"), ["1", "2"]);
+
+    let settings = Settings {
+      secrets: vec![secret("1", "TOKEN", None), secret("2", "token", Some("app"))],
+      ..Settings::default()
+    };
+    let ids: Vec<_> = settings.secrets_of("app").iter().map(|secret| &*secret.id).collect();
+    let expected: &[&str] = if cfg!(windows) { &["2"] } else { &["2", "1"] };
+    assert_eq!(ids, expected);
   }
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use pulldown_cmark::{BrokenLink, CodeBlockKind, Event, LinkType, OffsetIter, Options, Parser, Tag, TagEnd};
 use simpleharness_link::visible::written_out;
 
-use super::leads::{Address, sign_behind};
+use super::leads::{addresses, sign_behind};
 use super::meant::meant;
 
 /// Each round reads what the one before has written. No agent writes so many tags into each other.
@@ -173,6 +173,7 @@ impl<'a> Round<'a> {
     let mut lines: Vec<Range<usize>> = Vec::new();
     let mut links: Vec<(LinkType, String)> = Vec::new();
     let mut read_until = 0;
+    let mut scanned = 0;
     for (event, range) in parser.into_offset_iter() {
       let is_start = matches!(event, Event::Start(_));
       let words_end = mem::replace(&mut read_until, if is_start { range.start } else { range.end });
@@ -245,7 +246,11 @@ impl<'a> Round<'a> {
         Event::Text(_) => {
           if links.is_empty() {
             let most = ends_of_open_tags.last().copied().unwrap_or(source.len());
-            self.addresses(range.clone(), most);
+            // An address can extend beyond the Markdown text event that started it.
+            scanned = scanned.max(self.edits.done);
+            for (at, plain, _) in addresses(source, range.clone(), &mut scanned, most, true) {
+              self.edits.put(at, format!("<{plain}>"));
+            }
           }
           if !links.last().is_some_and(|(link, _)| is_address(*link)) {
             self.dollars(range);
@@ -339,29 +344,6 @@ impl<'a> Round<'a> {
     }
   }
 
-  fn addresses(&mut self, text: Range<usize>, most: usize) {
-    let source = self.source;
-    let mut from = text.start.max(self.edits.done);
-    while let Some(at) = source
-      .get(from..text.end)
-      .and_then(|rest| rest.find("://"))
-      .map(|at| from + at)
-    {
-      from = at + 3;
-      let scheme = source[..at].bytes().rev().take_while(u8::is_ascii_alphabetic).count();
-      let begin = at - scheme;
-      // Chinese and Japanese put no space before an address.
-      if begin < text.start || source[..begin].ends_with(|char: char| char.is_ascii_alphanumeric()) {
-        continue;
-      }
-      // What looks like Markdown in an address has parted the text of it.
-      if let Some(Address { plain, bytes_written }) = Address::at_start(&source[begin..most]) {
-        from = begin + bytes_written;
-        self.edits.put(begin..from, format!("<{plain}>"));
-      }
-    }
-  }
-
   fn names(&self) -> String {
     let mut names = String::new();
     for (name, address) in &self.names {
@@ -427,8 +409,13 @@ impl Edits {
   }
 
   pub fn made(&mut self, source: &str) -> String {
-    let mut text = String::with_capacity(source.len());
-    let mut taken = 0;
+    self.made_of(source, 0..source.len())
+  }
+
+  /// Nothing outside of `part` may have been changed.
+  fn made_of(&mut self, source: &str, part: Range<usize>) -> String {
+    let mut text = String::with_capacity(part.len());
+    let mut taken = part.start;
     self.made.sort_by_key(|(range, _)| range.start);
     for (range, put) in self.made.drain(..) {
       if range.start < taken {
@@ -438,7 +425,7 @@ impl Edits {
       text.push_str(&put);
       taken = range.end;
     }
-    text.push_str(&source[taken..]);
+    text.push_str(&source[taken..part.end]);
     text
   }
 }
@@ -486,4 +473,225 @@ fn as_written(text: &str) -> String {
     }
   }
   written
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Illustration {
+  pub name: String,
+  pub address: String,
+}
+
+pub(super) enum Section {
+  Text(Written),
+  Pictures(Vec<Illustration>),
+}
+
+pub(super) fn illustrated(source: &str, defined: &AddressesByName, codes: usize, unnamed: &str) -> Vec<Section> {
+  let resolve = |link: BrokenLink<'_>| Some((defined.0.get(&key(&link.reference))?.clone().into(), "".into()));
+  let parser = Parser::new_with_broken_link_callback(source, options(), Some(resolve));
+  let mut sections = Sections {
+    source,
+    defined,
+    codes,
+    unnamed,
+    begins: 0,
+    edits: Edits::default(),
+    made: Vec::new(),
+  };
+  let (mut deep, mut links) = (0, 0);
+  let mut block = Block::default();
+  let mut current: Option<(Words, String)> = None;
+  for (event, range) in parser.into_offset_iter() {
+    if let Some((words, _)) = &mut current {
+      if words.ends_with(&event)
+        && let Some((words, address)) = current.take()
+      {
+        let name = match words.text.trim() {
+          "" => unnamed.to_owned(),
+          name => name.replace('\n', " "),
+        };
+        block.pictures.push(Found {
+          range: words.range,
+          shows: Illustration { name, address },
+          is_in_link: links > 0,
+          is_marked: deep > 1,
+        });
+      }
+      continue;
+    }
+    match event {
+      Event::Start(Tag::Image { dest_url, .. }) => {
+        let words = Words {
+          range,
+          ..Words::default()
+        };
+        current = Some((words, dest_url.into_string()));
+      }
+      Event::Start(tag) => {
+        if deep == 0 {
+          block = Block {
+            begins: range.start,
+            is_paragraph: matches!(tag, Tag::Paragraph),
+            ..Block::default()
+          };
+        }
+        let is_link = matches!(tag, Tag::Link { .. });
+        links += usize::from(is_link);
+        block.has_words |= is_link || matches!(tag, Tag::CodeBlock(_));
+        deep += 1;
+      }
+      Event::End(tag) => {
+        links -= usize::from(matches!(tag, TagEnd::Link));
+        deep -= 1;
+        if deep == 0 {
+          sections.add(mem::take(&mut block), range.end);
+        }
+      }
+      Event::SoftBreak | Event::HardBreak => {}
+      Event::Text(text) => block.has_words |= !text.trim().is_empty(),
+      _ => block.has_words = true,
+    }
+  }
+  if !sections.made.is_empty() {
+    sections.text_until(source.len());
+  }
+  sections.made
+}
+
+#[derive(Default)]
+struct Block {
+  begins: usize,
+  is_paragraph: bool,
+  has_words: bool,
+  pictures: Vec<Found>,
+}
+
+struct Found {
+  range: Range<usize>,
+  shows: Illustration,
+  is_in_link: bool,
+  /// Within bold words or a list, which cannot be cut in two.
+  is_marked: bool,
+}
+
+struct Sections<'a> {
+  source: &'a str,
+  defined: &'a AddressesByName,
+  codes: usize,
+  unnamed: &'a str,
+  begins: usize,
+  edits: Edits,
+  made: Vec<Section>,
+}
+
+impl Sections<'_> {
+  fn add(&mut self, block: Block, ends: usize) {
+    if block.pictures.is_empty() {
+      return;
+    }
+    if !block.has_words {
+      self.text_until(block.begins);
+      self.begins = ends;
+      self.pictures(block.pictures.into_iter().map(|found| found.shows).collect());
+      return;
+    }
+    let source = self.source;
+    let alone = alone_in_their_lines(&source[..ends], &block);
+    let mut below = Vec::new();
+    for (found, is_alone) in block.pictures.into_iter().zip(alone) {
+      let Range { start, end } = found.range;
+      if is_alone {
+        self.text_until(start);
+        let rest = &source[end..ends];
+        let rest = rest.strip_prefix('\\').unwrap_or(rest).trim_start();
+        self.begins = ends - rest.len();
+        below.push(found.shows);
+        self.pictures(mem::take(&mut below));
+        continue;
+      }
+      let is_said =
+        !found.is_in_link && plain_end(&source[self.begins.max(block.begins)..start]) == plain_end(&found.shows.name);
+      let name = match is_said {
+        true => String::new(),
+        false => escaped(&found.shows.name),
+      };
+      self.edits.put(start..end, name);
+      below.push(found.shows);
+    }
+    self.text_until(ends);
+    self.pictures(below);
+  }
+
+  fn text_until(&mut self, end: usize) {
+    let text = self.edits.made_of(self.source, self.begins..end);
+    self.begins = end;
+    // What broke the line before a picture would be a character of its own at the end.
+    let whole = text.trim_end();
+    let text = match whole.strip_suffix('\\') {
+      Some(before) if !is_escaped(whole, before.len()) => before,
+      _ => &*text,
+    };
+    if text.trim().is_empty() {
+      return;
+    }
+    let safe = written(text, text, self.defined, self.codes, self.unnamed);
+    if read(&safe.source).next().is_some() {
+      self.codes += safe.codes.len();
+      self.made.push(Section::Text(safe));
+    }
+  }
+
+  fn pictures(&mut self, mut more: Vec<Illustration>) {
+    match self.made.last_mut() {
+      _ if more.is_empty() => {}
+      Some(Section::Pictures(before)) => before.append(&mut more),
+      _ => self.made.push(Section::Pictures(more)),
+    }
+  }
+}
+
+fn alone_in_their_lines(source: &str, block: &Block) -> Vec<bool> {
+  let pictures = &block.pictures;
+  let mut alone: Vec<bool> = pictures
+    .iter()
+    .map(|found| block.is_paragraph && !found.is_marked)
+    .collect();
+  let mut is_free = true;
+  let mut ends = block.begins;
+  for (found, alone) in pictures.iter().zip(&mut alone) {
+    let between = &source[ends..found.range.start];
+    is_free = match between.rsplit_once('\n') {
+      Some((_, line)) => line.trim().is_empty(),
+      None => is_free && between.trim().is_empty(),
+    };
+    *alone &= is_free;
+    ends = found.range.end;
+  }
+  let mut is_free = true;
+  let mut begins = source.len();
+  for (found, alone) in pictures.iter().zip(&mut alone).rev() {
+    let between = &source[found.range.end..begins];
+    is_free = match between.split_once('\n') {
+      Some((line, _)) => matches!(line.trim(), "" | "\\"),
+      None => is_free && between.trim().is_empty(),
+    };
+    *alone &= is_free;
+    begins = found.range.start;
+  }
+  alone
+}
+
+pub(super) fn plain_end(text: &str) -> String {
+  let line = text
+    .lines()
+    .rev()
+    .find(|line| !line.trim().is_empty())
+    .unwrap_or_default();
+  let words: String = line.chars().filter(|char| !"*_#\\`~|>:".contains(*char)).collect();
+  let words = words.trim();
+  let number = words.trim_start_matches(|char: char| char.is_ascii_digit());
+  let after_number = number.strip_prefix(['.', ')']).filter(|_| number.len() < words.len());
+  let after = after_number.or_else(|| words.strip_prefix(['-', '+']));
+  let after = after.and_then(|rest| rest.strip_prefix(' '));
+  after.unwrap_or(words).trim().to_lowercase()
 }

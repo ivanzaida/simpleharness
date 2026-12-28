@@ -74,6 +74,7 @@ fn wants() -> Vec<Want> {
 
 fn entry(what: What) -> Entry {
   Entry {
+    thinking_since: None,
     number: 13,
     at: 1,
     what,
@@ -93,6 +94,7 @@ fn script_is_started_with_a_message_and_managed_in_the_settings() {
   let project = || Some(r"C:\code\ferry-times".to_owned());
   for ask in [
     Ask::Say {
+      thinking_since: None,
       chat: 3,
       message: Message {
         text: "/changelog patch".into(),
@@ -250,6 +252,7 @@ fn script_that_runs_is_told_step_by_step() {
   let ends = ends.into_iter().chain(kinds.into_iter().map(failed));
   news.extend(ends.map(ScriptNews::Ended));
   arrives(&entry(What::Runs {
+    called: None,
     name: "changelog".into(),
     whose: Whose::Project,
     file: FILE.into(),

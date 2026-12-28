@@ -2,7 +2,6 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::future::pending;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::mpsc as blocking;
 use std::sync::{Arc, Mutex};
@@ -35,6 +34,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::NoCommands;
+use crate::support::files::nobody_changes;
 use crate::support::model::{Model, Say};
 
 mod going_back;
@@ -427,6 +427,7 @@ impl Tool for Slow {
       before: None,
       after: Some(Text::new("slow\n".into())),
       moved_from: None,
+      has_secret: false,
     };
     self.begun.notify_one();
     self.goes_on.lock().unwrap().recv().unwrap();
@@ -680,6 +681,117 @@ async fn changes_are_listed_until_a_file_is_as_it_was() {
 }
 
 #[tokio::test]
+async fn changes_with_a_pre_epoch_time_do_not_prevent_saving_the_next_edit() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  room.writes("a.txt", "one\n").await;
+  room.chat.all_saved().await;
+  let path = runner.path("a.txt");
+  fs::write(&path, "two\n").unwrap();
+  let time = std::time::UNIX_EPOCH - Duration::from_secs(86400);
+  fs::File::options()
+    .write(true)
+    .open(path)
+    .unwrap()
+    .set_modified(time)
+    .unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["+a.txt"])).await;
+  room.writes("b.txt", "three\n").await;
+  room.chat.all_saved().await;
+  assert_eq!(runner.count("chat_notes"), 0);
+  let (_runner, room) = runner.next(room).await;
+  assert_eq!(room.in_short(), ["+a.txt", "+b.txt +1 -0"]);
+  assert_eq!(room.compared("b.txt").await, shown("b.txt", None, whole("three\n")));
+}
+
+#[tokio::test]
+async fn changes_keep_the_refreshed_totals_when_a_drive_is_missing_after_restart() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  room.writes("temporary", "one\ntwo\n").await;
+  room.writes("local", "three\n").await;
+  room.chat.all_saved().await;
+  let entries = runner.count("chat_entries");
+  fs::remove_file(runner.path("temporary")).unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["+local +1 -0"])).await;
+  room.chat.all_saved().await;
+  assert_eq!(runner.count("chat_entries"), entries);
+
+  let mut disks = ('A'..='Z').rev().map(|letter| match cfg!(windows) {
+    true => format!(r"\\?\{letter}:\"),
+    false => format!("/Volumes/no disk {letter}/"),
+  });
+  let gone = disks.find(|disk| fs::metadata(disk).is_err()).unwrap();
+  let path = format!("{gone}temporary");
+  runner
+    .look()
+    .execute(
+      "UPDATE chat_files SET files = json_set(files, '$[0].is.full', ?)",
+      [path],
+    )
+    .unwrap();
+  let (runner, room) = runner.next(room).await;
+  assert_eq!(room.in_short(), ["+local +1 -0"]);
+  fs::remove_file(runner.path("local")).unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().is_empty())).await;
+  assert_eq!(runner.texts(), ["one\ntwo\n", "three\n"]);
+}
+
+#[tokio::test]
+async fn changes_follow_deletions_and_reappearances_across_restarts() {
+  let runner = Runner::new().await;
+  let room = runner.chat().await;
+  let path = runner.path("a.txt");
+  fs::write(&path, "first\n").unwrap();
+  room.reads("a.txt").await;
+  room.writes("a.txt", "second\n").await;
+  room.writes("tree/new.txt", "row\n").await;
+  room.chat.all_saved().await;
+  fs::remove_file(&path).unwrap();
+  fs::remove_dir_all(runner.path("tree")).unwrap();
+  let (runner, room) = runner.next(room).await;
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["-a.txt"])).await;
+  assert_eq!(room.files()[0].who, who(""));
+  assert_eq!(room.compared("a.txt").await, shown("a.txt", whole("first\n"), None));
+  assert_eq!(room.compared("tree/new.txt").await, None);
+
+  fs::write(&path, "first\n").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().is_empty())).await;
+  fs::write(&path, "by someone else").unwrap();
+  fs::create_dir(runner.path("tree")).unwrap();
+  fs::write(runner.path("tree/new.txt"), "different").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().len() == 2)).await;
+  assert_eq!(room.in_short(), ["~a.txt", "+tree/new.txt"]);
+  assert_eq!(
+    room.compared("a.txt").await,
+    shown("a.txt", whole("first\n"), left_out(15))
+  );
+  assert_eq!(
+    room.compared("tree/new.txt").await,
+    shown("tree/new.txt", None, left_out(9))
+  );
+  fs::write(&path, "second\n").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files()[0].lines.is_some())).await;
+  assert_eq!(room.files()[0].who, who("Codex"));
+  assert_eq!(
+    room.compared("a.txt").await,
+    shown("a.txt", whole("first\n"), whole("second\n"))
+  );
+  room.reads("a.txt").await;
+  room.patches("*** Delete File: a.txt").await;
+  fs::write(path, "first\n").unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.in_short() == ["+tree/new.txt"])).await;
+}
+
+#[tokio::test]
 async fn changes_name_who_made_them() {
   let runner = Runner::new().await;
   let room = runner.chat().await;
@@ -701,6 +813,10 @@ async fn changes_name_who_made_them() {
     ..who("Codex")
   };
   assert_eq!(by, [("a.txt".into(), helping), ("b.txt".into(), who("Codex"))]);
+  fs::remove_file(runner.path("a.txt")).unwrap();
+  room.chat.refresh_changes();
+  in_time(until(|| room.files().len() == 1)).await;
+  assert_eq!(room.in_short(), ["+b.txt +1 -0"]);
 }
 
 #[tokio::test]
@@ -1117,8 +1233,7 @@ async fn changes_that_were_refused_leave_no_note() {
   let room = runner.chat().await;
   fs::write(runner.path("a.txt"), "a\n").unwrap();
   room.reads("a.txt").await;
-  let mut open = fs::OpenOptions::new();
-  let held = open.read(true).share_mode(0x1).open(runner.path("a.txt")).unwrap();
+  let held = nobody_changes(&runner.path("a.txt"));
   let patch = "*** Begin Patch\n*** Add File: b.txt\n+b\n*** Delete File: a.txt\n*** End Patch";
   let answer = room.calls("1", "apply_patch", json!({"patch": patch})).await;
   assert!(
@@ -1133,7 +1248,7 @@ async fn changes_that_were_refused_leave_no_note() {
     .look()
     .execute_batch("CREATE TRIGGER full BEFORE DELETE ON chat_notes BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
     .unwrap();
-  let held = open.open(runner.path("a.txt")).unwrap();
+  let held = nobody_changes(&runner.path("a.txt"));
   let answer = room.calls("2", "apply_patch", json!({"patch": patch})).await;
   assert!(answer.failed, "{}", answer.text);
   assert_eq!((runner.count("chat_notes"), runner.chats.working().len()), (1, 1));

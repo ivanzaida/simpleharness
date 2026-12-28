@@ -23,7 +23,7 @@ impl Commands for Spelled {
   }
 }
 
-fn codex(agent: &Arc<Script>) -> Answerer {
+pub(super) fn codex(agent: &Arc<Script>) -> Answerer {
   Answerer {
     commands: Arc::new(Spelled),
     ..by("Codex", agent)

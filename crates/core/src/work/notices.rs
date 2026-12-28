@@ -11,8 +11,11 @@ use crate::conversation::ChatError;
 use board::{Act, Board, News};
 
 mod board;
+#[cfg(target_os = "macos")]
+mod mac;
 mod said;
-pub mod windows;
+#[cfg(windows)]
+mod windows;
 mod words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +33,13 @@ pub trait Notifier: Send + Sync + 'static {
 
   /// Also of one that an earlier runner has shown. It is no error if there is none.
   fn take_away(&self, chat: ChatId) -> Result<(), String>;
+}
+
+pub fn of_this_computer() -> Arc<dyn Notifier> {
+  #[cfg(windows)]
+  return Arc::new(windows::WindowsNotices);
+  #[cfg(target_os = "macos")]
+  Arc::new(mac::MacNotices::default())
 }
 
 pub struct Nobody;
@@ -146,7 +156,7 @@ impl Teller {
     if let Ok(Err(why)) = done
       && self.refused.is_news(&why)
     {
-      tracing::warn!(error = why, "Windows does not take a notice");
+      tracing::warn!(error = why, "the system does not take a notice");
     }
   }
 }

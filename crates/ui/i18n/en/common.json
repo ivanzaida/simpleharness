@@ -12,6 +12,7 @@
   "edit": "Edit",
   "helpers": "Helpers",
   "how_to_install": "How to install",
+  "how_to_update": "How to update",
   "mcp_servers": "MCP servers",
   "name": "Name",
   "of": {
@@ -21,6 +22,7 @@
     "cancel": "Cancel the sign-in to {{name}}",
     "edit": "Edit {{name}}",
     "how_to_install": "How to install {{name}}",
+    "how_to_update": "How to update {{name}}",
     "more": "More for {{name}}",
     "reconnect": "Reconnect {{name}}",
     "remove": "Remove {{name}}",

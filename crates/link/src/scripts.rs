@@ -9,6 +9,12 @@ use crate::told::Told;
 use crate::turn::Step;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Called {
+  pub id: String,
+  pub helper: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Script {
   /// The number of its [`What::Runs`](crate::chat::What::Runs).
   pub run: u64,
@@ -79,12 +85,16 @@ pub enum NotNamed {
   TellAgent,
   ReadChat,
   OpenChats,
+  UseSecret(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Want {
+  Agents,
   Run(Program),
+  /// Only for programs that it starts. A program that gets one can do with it what it likes.
+  Secrets(Vec<Secret>),
   Change(Files),
   /// And to read this chat. In [`Mode::Autopilot`] the agent then does it without a question.
   TellAgent,
@@ -101,6 +111,13 @@ pub struct Program {
   /// `None` if it can do anything that the person can. Otherwise the command asks before each run with an argument that is
   /// not known to do only this.
   pub only: Option<Only>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Secret {
+  pub name: String,
+  /// In the words of the script, one line of 200 characters at most.
+  pub purpose: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +157,7 @@ impl Want {
   pub fn can_do_harm(&self, mode: Mode) -> bool {
     match self {
       Self::Run(program) => program.only.is_none(),
+      Self::Agents | Self::Secrets(_) => true,
       Self::Change(files) => files.every,
       Self::TellAgent => mode == Mode::Autopilot,
       Self::OpenChats | Self::ReadChat | Self::Read(_) => false,
@@ -195,6 +213,9 @@ pub enum ScriptAsks {
     yes: Option<String>,
     no: Option<String>,
   },
+  /// It cannot go on without this one, which its manifest names. No answer holds the value: the window adds it to the settings, and
+  /// with that the question is withdrawn.
+  Secret(Secret),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

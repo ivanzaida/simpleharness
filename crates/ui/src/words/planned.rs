@@ -71,6 +71,16 @@ const FOR: Days = Days {
   later_year: "words.for.later_year",
 };
 
+const SINCE: Days = Days {
+  yesterday: Some("words.since.yesterday"),
+  // Nothing has begun later than now.
+  tomorrow: "words.since.today",
+  from_monday: ["words.since.today"; 7],
+  today: "words.since.today",
+  later: "words.since.later",
+  later_year: "words.since.later_year",
+};
+
 const GOES_ON: Days = Days {
   yesterday: None,
   today: "words.goes_on.today",
@@ -235,6 +245,10 @@ impl Words {
   /// A day that is over is named by its date, or it would be taken for the next one.
   pub fn at(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {
     self.day_and_time(&AT, time, now, zone)
+  }
+
+  pub fn since_time(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {
+    self.day_and_time(&SINCE, time.min(now), now, zone)
   }
 
   pub fn for_time(&self, time: u64, now: u64, zone: &TimeZone) -> Arc<str> {

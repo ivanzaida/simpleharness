@@ -16,7 +16,7 @@ use lurq::ui::{Button, MenuEntry, MenuItem, MenuKeys};
 pub use self::field::Search;
 use self::floats::Heights;
 pub(crate) use self::line::{BEGINS, CHOICE, HELPS, KEYED, NOT_DIMMED, TOLD, TYPED, draw_line, told};
-pub use self::line::{Line, QUIET, TROUBLE};
+pub use self::line::{CODE, Line, QUIET, TROUBLE};
 use self::line::{MORE, STARTS, STILL};
 use crate::controls::{icon_button, symbol, tipped};
 use crate::i18n::Words;
@@ -122,21 +122,22 @@ impl Handle {
     button.ref_element(self.button.clone()).on_click(turns)
   }
 
-  /// It hangs from what is around the row: on an element with the open card of a long name lurq gives no menu the focus.
-  pub(crate) fn on_row(&self, name: &str, row: Entry, place: &InPlace) -> Column {
+  pub(crate) fn on_row(&self, name: &str, row: Entry, place: &InPlace) -> Entry {
     let (open, own, turns) = (self.open.clone(), place.clone(), self.turns(name));
     let presses = self.keys.presses().clone();
-    let row = row.in_place(place).on_click(move |event: MouseEvent| {
-      // One that is open closes with any press beside it, so also with this one.
-      match own.hears(&event) || open.get_untracked() {
-        true => turns(event),
-        false => {
-          event.prevent_default();
-          presses.was_not_meant();
+    row
+      .ref_element(self.button.clone())
+      .in_place(place)
+      .on_click(move |event: MouseEvent| {
+        // One that is open closes with any press beside it, so also with this one.
+        match own.hears(&event) || open.get_untracked() {
+          true => turns(event),
+          false => {
+            event.prevent_default();
+            presses.was_not_meant();
+          }
         }
-      }
-    });
-    Column::new().ref_element(self.button.clone()).child(row)
+      })
   }
 
   fn turns(&self, control: &str) -> impl Fn(MouseEvent) + Send + Sync + use<> {
@@ -469,7 +470,9 @@ impl Menu {
       .child(cut(name, Type::Name).name())
       .child(Row::new().flex(1.0))
       .with_children(at_the_right);
+    let button = self.handle.back_button.clone();
     self
+      .begins_at(&button)
       .page(name, move || back())
       .part(Part::Stays(MenuEntry::Element(line.into())))
       .separator()
@@ -490,6 +493,7 @@ pub fn item(label: &str) -> MenuItem {
 pub fn choice(symbol_name: &'static str, name: &str, says: &str) -> MenuItem {
   MenuItem::new(name)
     .leading(symbol(symbol_name))
+    .detail(says)
     .content(meant(name, says))
     .state(CHOICE, true)
 }

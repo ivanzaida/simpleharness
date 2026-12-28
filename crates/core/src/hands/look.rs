@@ -1906,6 +1906,11 @@ mod tests {
       self.until_it_answers(|eyes, window| eyes.mark(window)).unwrap()
     }
 
+    fn tree_within(&mut self, time: Duration) -> Rc<Tree> {
+      self.eyes.asker.limits.whole_reading = time;
+      self.until_it_answers(|eyes, window| eyes.glance(window)).unwrap().tree
+    }
+
     fn has_changed(&mut self, since: Mark) -> bool {
       self
         .until_it_answers(|eyes, window| eyes.has_changed(window, since))
@@ -2470,8 +2475,12 @@ mod tests {
     looking.forget_the_elements();
     let trouble = looking.aim_at(last).unwrap_err().to_string();
     assert!(trouble.contains("in what could be read of this window"), "{trouble}");
-    let mark = looking.mark();
-    assert!(!looking.has_changed(mark));
+    // Not the pictures: the lists are drawn by the same thread that tells of their rows so slowly.
+    for (first, second) in [(300, 300), (300, 40), (40, 300), (120, 220)] {
+      let [then, now] = [first, second].map(|time| looking.tree_within(Duration::from_millis(time)));
+      assert!(!then.has_changed_to(&now), "{first} ms, {second} ms: {then:?}, {now:?}");
+    }
+    looking.eyes.asker.limits.whole_reading = Duration::from_millis(300);
     let lost = looking.since(&seen);
     assert!(lost.contains("not read to its end") && !lost.contains("Gone"), "{lost}");
 

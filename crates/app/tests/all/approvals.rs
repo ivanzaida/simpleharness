@@ -12,6 +12,7 @@ use simpleharness_link::question::{Choice, Who};
 use simpleharness_link::task::{Task, TaskState};
 use simpleharness_link::turn::{Ended, ToolCall};
 use simpleharness_ui::i18n::{self, Texts};
+use simpleharness_ui::keys::BACK;
 use simpleharness_ui::screen::time;
 
 use crate::support::conversation::{Conversation, helper, who};
@@ -52,6 +53,7 @@ fn runs(command: &str) -> Need {
     folder: FERRY_TIMES.to_owned(),
     is_own_folder: true,
     background: false,
+    secrets: Vec::new(),
   }
 }
 
@@ -260,6 +262,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
     close,
   };
   let runs_in = |shell: &str, folder: &str, background| Need::Command {
+    secrets: Vec::new(),
     command: "ls".to_owned(),
     shell: shell.to_owned(),
     folder: folder.to_owned(),
@@ -285,6 +288,7 @@ fn approvals_have_words_for_everything_that_is_needed() {
   for (tool, need, expected) in [
     ("run_command", runs("cargo test"), "Run cargo test"),
     ("run_command", runs_in(usual, FERRY_TIMES, false), "Run ls"),
+    ("run_command", runs_in("zsh", FERRY_TIMES, false), "Run ls"),
     (
       "run_command",
       runs_in(usual, FERRY_TIMES, true),
@@ -1005,7 +1009,7 @@ fn approvals_lead_back_after_a_choice_in_another_pane_and_after_the_settings() {
         screen.key("Ctrl+,");
         screen.settle();
         assert_eq!(screen.focus().as_deref(), Some("settings-general"));
-        screen.key("Alt+Left");
+        screen.key(BACK);
         screen.settle();
         tabs_to(&mut screen, "enlarge-proposed");
       }
@@ -1101,6 +1105,10 @@ fn approvals_offer_what_the_runner_offers() {
     (
       vec![Offer::Command(named("ls"))],
       vec!["Allow this command in this chat"],
+    ),
+    (
+      vec![Offer::Secrets(vec![named("TOKEN")])],
+      vec!["Allow this secret in this chat TOKEN"],
     ),
     (
       vec![Offer::File(named("a.csv")), Offer::Folder(named(archive))],
@@ -1261,7 +1269,10 @@ fn approvals_name_the_helper_that_asks() {
   let stage = stage();
   let mut screen = opened(&stage);
   let of_a_helper = asked_by(&mut screen, helper("DeepSeek", "Claude Code", 1), command("cargo test"));
-  assert_eq!(screen.text("approval-body"), "tests · DeepSeek Run cargo test");
+  assert_eq!(
+    screen.text("approval-body"),
+    "tests · DeepSeek · Main · deepseek-flash Run cargo test"
+  );
   withdrawn(&mut screen, of_a_helper);
   asked(&mut screen, command("cargo test"));
   assert_eq!(screen.text("approval-body"), "Run cargo test");

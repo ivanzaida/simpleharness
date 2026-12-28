@@ -10,7 +10,7 @@ use simpleharness::chat::asking::{Asking, AskingProps};
 use simpleharness::desk::Desk;
 use simpleharness_link::approval::Mode;
 use simpleharness_link::chat::{ChatId, Question, Reply};
-use simpleharness_link::messages::Ask;
+use simpleharness_link::messages::{Ask, Reply as Answered, ReplyPicture};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::turn::{Ended, Step, ToolCall};
 use simpleharness_ui::controls::quiet;
@@ -70,6 +70,10 @@ fn page(stage: &Stage) -> Screen<'_> {
       pictures: Arc::default(),
       sees_no_pictures: false,
       state: State::Ready,
+      delivery: simpleharness_ui::message_box::Delivery {
+        card_has_enter: true,
+        ..Default::default()
+      },
       agent_works: true,
       focus: desk.places.message_box().clone(),
       names_files: true,
@@ -153,6 +157,45 @@ fn plans_are_approved_with_a_press() {
   screen.key("Ctrl+Enter");
   is_gone(&mut screen);
   assert_eq!((&*answers(&stage), mode(&stage)), (&says(ASKS)[..], Mode::Write));
+}
+
+#[test]
+fn plans_show_their_pictures() {
+  let mut chat = Conversation::new(CSV, FERRY_TIMES, "Last CSV row missing", 0);
+  chat.said("Show me a plan first.");
+  chat.begins(&codex());
+  let plan = ProposedPlan {
+    title: TITLE.to_owned(),
+    plan: "1. Draw it so:\n\n![Desert](desert.png)".to_owned(),
+  };
+  chat.calls(TITLE, "present_plan", json!(plan));
+  let question = chat.asks(who("Codex"), Question::Plan(plan));
+  chat.ends_at(now());
+  let stage = stage_with(chat);
+  stage.answers(|ask| match ask {
+    Ask::ReplyPicture { .. } => Some(Ok(Answered::ReplyPicture(ReplyPicture::Local {
+      image: scene::photo(),
+      folder: "design".into(),
+    }))),
+    _ => None,
+  });
+  let mut screen = page(&stage);
+  let id = |screen: &Screen| {
+    screen
+      .ids("proposed-plan")
+      .into_iter()
+      .find(|id| id.ends_with("-picture-1"))
+  };
+  screen.until("the picture is there", |screen| {
+    id(screen).is_some_and(|id| screen.said(&id, "a11y_role").as_deref() == Some("button"))
+  });
+  let asked = stage.asked(|ask| match ask {
+    Ask::ReplyPicture {
+      entry, helper, address, ..
+    } => Some((*entry, *helper, address.clone())),
+    _ => None,
+  });
+  assert_eq!(asked, [(question, None, "desert.png".to_owned())]);
 }
 
 #[test]

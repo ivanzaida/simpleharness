@@ -9,6 +9,7 @@ use simpleharness_ui::controls::quiet;
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::proposed_plan::{Press, ProposedPlan, opened};
 use simpleharness_ui::reply::Pressed;
+use simpleharness_ui::screen::written_with_ctrl;
 
 use crate::support::Screen;
 
@@ -168,7 +169,10 @@ fn proposed_plan_can_ask_before_each_edit() {
   shown.screen.settle();
   assert_eq!(
     shown.screen.text("plan-menu"),
-    "Start and allow edits Ctrl Enter Start and ask before each edit Allowing edits sets Workspace write."
+    format!(
+      "Start and allow edits {} Start and ask before each edit Allowing edits sets Workspace write.",
+      written_with_ctrl("Enter")
+    )
   );
   shown.screen.picture("plan-ways");
   shown.takes(|screen| screen.click("plan-ask"), &[ASKS]);

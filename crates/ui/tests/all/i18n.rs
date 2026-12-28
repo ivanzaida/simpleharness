@@ -258,6 +258,7 @@ fn i18n_changes_the_words_that_are_shown_and_nothing_that_was_written() {
       pictures: [].into(),
       sees_no_pictures: false,
       state: State::Ready,
+      delivery: Default::default(),
       agent_works: false,
       focus: focus.clone(),
       names_files: true,
@@ -443,6 +444,8 @@ fn i18n_check_finds_what_a_person_would_read_in_the_code() {
       fn text() -> &'static str { "Not a text" }
     }
     const LAST: &str = "Können";
+    #[test]
+    fn alone() { Text::new("Not a text"); }
   "##;
   let demo = Crate {
     code_by_path: files([("demo/src/ferry.rs", source)]),

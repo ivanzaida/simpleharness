@@ -1,7 +1,11 @@
 use serde_json::json;
 
-use crate::programs::{COMMAND_PROMPT, EXPLORER, LABELS, PARCELS};
 use crate::scene::Scene;
+
+pub const PARCELS: &str = "Parcel List";
+pub const EXPLORER: &str = "Explorer";
+pub const LABELS: &str = "Parcel Label Printer";
+pub const COMMAND_PROMPT: &str = "Command Prompt";
 
 const OFF: &str =
   "I have no tool for the programs of this PC. Switch it on under General in the settings, and write to me again.";

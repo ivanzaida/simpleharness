@@ -14,6 +14,7 @@ use simpleharness::story::{
 use simpleharness_link::approval::{Approval, Decision, Need, Offer, Part};
 use simpleharness_link::changes::{Edited, How, Lines};
 use simpleharness_link::chat::{Begun, Compacted, Entry, Next, Picture, Question, Reply, What};
+use simpleharness_link::goal::{By, Checked};
 use simpleharness_link::helper::{Stage as At, Stopper};
 use simpleharness_link::question::{AskedInPage, Choice, ChoiceOption, Picked, PlanReply, ProposedPlan, Who};
 use simpleharness_link::task::{Task, TaskState};
@@ -34,6 +35,8 @@ use crate::support::conversation::{Conversation, helper, who};
 use crate::support::helping::{Order, delegates, ended};
 use crate::support::scene::{self, Far, claude, codex, csv, deepseek_flash, picture, runs};
 use crate::support::words;
+
+mod mail;
 
 fn clock() -> &'static Clock {
   static CLOCK: LazyLock<Clock> = LazyLock::new(|| Clock::standing(scene::now(), scene::zone()));
@@ -69,6 +72,7 @@ fn says(line: &Line) -> String {
     Says::Agent { by, .. } => format!("@{}", by.agent),
     Says::Task(task) => format!("task: {task}"),
     Says::Text(text) => text.clone(),
+    Says::Thought(thought) => thought.words.to_string(),
     Says::Step(step) => step_says(step),
     Says::Plan(plan) => {
       let steps = plan.steps.iter().map(|step| match step.state {
@@ -101,6 +105,9 @@ fn says(line: &Line) -> String {
     Says::End(end) => format!("{:?} by {}, last: {}", end.how, end.by.account, end.is_last),
     Says::GoesOnFrom { chat, title } => format!("goes on from {chat}, {title}"),
     Says::Woken(woken) => woken_says(woken),
+    Says::Written(texts) => format!("written: {}", texts.join(" | ")),
+    Says::NewChat { question, suggested } => format!("{question}: start {}?", suggested.name),
+    Says::GoesOn { question, title, .. } => format!("{question}: go on with {title}?"),
   }
 }
 
@@ -111,6 +118,8 @@ fn woken_says(woken: &Woken) -> String {
       "{} by {}: {:?}, {} commits, {} not committed",
       of.name, of.agent, of.how, of.commits, of.not_committed
     ),
+    WokenBy::Mail(mail) => format!("{:?} wrote {}", mail.from, mail.text),
+    WokenBy::File(of) => format!("{} is {:?}", of.file, of.now),
   });
   let tasks = tasks.collect::<Vec<_>>().join("; ");
   match &woken.untold {
@@ -324,7 +333,8 @@ fn story_of_the_drawn_chat() {
     [
       "> The timetable import loses the last row of",
       "@Claude Code",
-      "Explored 1 file, 1 search",
+      r"Searched for `read_line|\.lines\(\)` in src",
+      "Read [csv.rs]",
       "The loop only keeps lines that end with a ne",
       "Edited [csv.rs] +1 -1",
       "Delegated tests to DeepSeek +22 -0 (1 min 14",
@@ -337,7 +347,7 @@ fn story_of_the_drawn_chat() {
       "All three tests pass and the fix is right. O",
     ]
   );
-  assert_eq!(said[11], "Ran `cargo test --test csv_rows` (3 passed, 6 s)");
+  assert_eq!(said[12], "Ran `cargo test --test csv_rows` (3 passed, 6 s)");
   assert_eq!(told.answers.as_deref(), Some(&codex()));
   let context = [
     Context {
@@ -417,7 +427,7 @@ fn story_names_the_agent_again_below_a_message_that_it_got_while_it_worked() {
   meanwhile(&mut chat, "Look at b.rs, too.");
   assert_eq!(
     lines(&chat).split_off(2),
-    ["I look.", "Explored 1 file", ">> Look at b.rs, too.", "@Codex"]
+    ["I look.", "Read [a.rs]", ">> Look at b.rs, too.", "@Codex"]
   );
   chat.uses("b", "read_file", json!({"path": "b.rs"}), "1\t");
   meanwhile(&mut chat, "And this.");
@@ -432,7 +442,7 @@ fn story_names_the_agent_again_below_a_message_that_it_got_while_it_worked() {
     [
       ">> Look at b.rs, too.",
       "@Codex",
-      "Explored 1 file",
+      "Read [b.rs]",
       ">> And this.",
       ">> And that.",
       "@Codex",
@@ -507,19 +517,19 @@ fn tools() -> Vec<ToolSays> {
       "read_file",
       json!({"path": "src/import/csv.rs"}),
       "Reading csv.rs",
-      "Explored 1 file",
+      "Read csv.rs",
     ),
     (
       "list_files",
       json!({"path": "src/import"}),
       "Listing src/import",
-      "Explored 1 folder",
+      "Listed src/import",
     ),
     (
       "search",
       json!({"pattern": "fn main", "path": "src"}),
       "Searching for `fn main` in src",
-      "Explored 1 search",
+      "Searched for `fn main` in src",
     ),
     (
       "task_output",
@@ -652,6 +662,25 @@ fn tools() -> Vec<ToolSays> {
     ),
     ("schedule", json!({}), "Using `schedule`", "Used `schedule`"),
     ("helpers", json!({}), "Using `helpers`", "Used `helpers`"),
+    ("list_chats", json!({}), "Listing the chats", "Listed the chats"),
+    (
+      "send_message",
+      json!({"chat": 7, "message": "Is the feed done?"}),
+      "Writing to another chat",
+      "Wrote to another chat",
+    ),
+    (
+      "start_chat",
+      json!({"name": "Winter", "brief": "Read the winter feed."}),
+      "Suggesting Winter",
+      "Suggested Winter",
+    ),
+    (
+      "hold_file",
+      json!({"files": ["src/feed.rs"], "reason": "I rewrite it"}),
+      "Holding src/feed.rs “I rewrite it”",
+      "Held src/feed.rs “I rewrite it”",
+    ),
     ("computer", json!({}), "Using `computer`", "Used `computer`"),
     ("Mystery", json!({}), "Using `Mystery`", "Used `Mystery`"),
   ]
@@ -683,16 +712,18 @@ fn story_every_tool_has_its_words() {
     let mut refused = chat.clone();
     refused.fails("a", "There is no such thing.");
     let said = after_the_byline(&refused);
-    let is_quiet = matches!(tool, "read_file" | "list_files" | "search");
-    match is_quiet {
-      true => assert_eq!(said, [over], "{tool}"),
-      false => assert!(said[0].starts_with(&format!("failed: {over} (failed")), "{said:?}"),
-    }
+    let how = if tool == "send_message" {
+      "not delivered"
+    } else {
+      "failed"
+    };
+    assert!(said[0].starts_with(&format!("failed: {over} ({how}")), "{said:?}");
 
     chat.gives("a", "Fine.");
     let said = after_the_byline(&chat);
     match tool {
       // An empty plan is none.
+      "read_file" => assert_eq!(said, ["Read [csv.rs]"]),
       "update_plan" => assert!(said.is_empty()),
       _ => assert!(said[0].starts_with(over), "{said:?}"),
     }
@@ -787,9 +818,15 @@ fn story_steps_that_only_read_are_one() {
   chat.uses("s", "search", json!({"pattern": "x"}), "src/0.rs");
   chat.uses("t", "search", json!({"pattern": "y"}), "src/0.rs");
   chat.calls("gone", "read_file", json!({"path": "src/gone.rs"}));
-  assert_eq!(after_the_byline(&chat), ["running: Exploring 4 files, 2 searches"]);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Explored 3 files, 2 searches", "running: Reading gone.rs"]
+  );
   chat.fails("gone", "There is no `src/gone.rs`.");
-  assert_eq!(after_the_byline(&chat), ["Explored 4 files, 2 searches"]);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["failed: Explored 4 files, 2 searches (1 failed)"]
+  );
 
   let one = told(&chat);
   let first = chat.entries[2].number;
@@ -819,7 +856,7 @@ fn story_steps_that_only_read_are_one() {
   chat.uses("e", "edit_file", json!({"path": "src/9.rs"}), "Done.");
   chat.uses("r8", "read_file", json!({"path": "src/8.rs"}), "1\tx");
   let said = after_the_byline(&chat);
-  let rest = ["Now the rest.", "Explored 1 file", "Edited 9.rs", "Explored 1 file"];
+  let rest = ["Now the rest.", "Edited 1 file, explored 2 files"];
   assert_eq!(said[1..], rest);
 }
 
@@ -832,7 +869,10 @@ fn story_a_picture_stands_alone() {
   reads(&mut chat, "p", "shots/page.png");
   reads(&mut chat, "b", "b.rs");
   chat.gives("b", "1\tx");
-  assert_eq!(after_the_byline(&chat), ["running: Exploring 3 files"]);
+  assert_eq!(
+    after_the_byline(&chat),
+    ["Read [a.rs]", "running: Reading page.png", "Read [b.rs]"]
+  );
   chat.step(Step::ToolResult {
     id: "p".to_owned(),
     answer: ToolAnswer {
@@ -844,7 +884,7 @@ fn story_a_picture_stands_alone() {
   let told = told(&chat);
   assert_eq!(
     read(&told.lines)[2..],
-    ["Explored 1 file", "Read [page.png]", "Explored 1 file"]
+    ["Read [a.rs]", "Read [page.png]", "Read [b.rs]"]
   );
   let Opens::Pictures(pictures) = &step_of(&told.lines[3]).opens else {
     panic!("{told:?}");
@@ -887,8 +927,11 @@ fn story_an_edit_has_its_file_and_lines() {
       .to_vec(),
   }));
   chat.gives("c", "Done.");
-  let step = last_step(&chat);
-  assert_eq!(step_says(&step), "Edited 3 files +412 -96");
+  let group = last_step(&chat);
+  assert_eq!(step_says(&group), "Edited 5 files +420 -97");
+  let Opens::Steps(inside) = &group.opens else { panic!() };
+  let step = step_of(&inside[2]);
+  assert_eq!(step_says(step), "Edited 3 files +412 -96");
   assert_eq!(step.opens, opens(None));
 
   let gone = Edited {
@@ -899,15 +942,23 @@ fn story_an_edit_has_its_file_and_lines() {
   assert_eq!(step_says(&last_step(&chat)), "running: Deleting old.rs");
   chat.edits("d", gone);
   chat.gives("d", "Done.");
-  assert_eq!(step_says(&last_step(&chat)), "Deleted [old.rs] +0 -30");
+  let group = last_step(&chat);
+  let Opens::Steps(inside) = &group.opens else { panic!() };
+  let Opens::Steps(patches) = &step_of(&inside[2]).opens else {
+    panic!()
+  };
+  assert_eq!(says(&patches[1]), "Deleted [old.rs] +0 -30");
 
   chat.calls("a", "edit_file", json!({"path": "src/a.rs"}));
   chat.ends(Ended::Stopped);
   chat.begins(&codex());
   chat.edits("a", edited("src/a.rs", 2, 2, own));
-  let said = after_the_byline(&chat);
-  assert_eq!(said[4], "stopped: Edited [a.rs] +2 -2 (stopped)");
-  assert_eq!(said[0], "Edited [a.rs] +3 -1");
+  let shown = told(&chat);
+  let group = step_of(&shown.lines[2]);
+  assert_eq!(step_says(group), "stopped: Edited 6 files +422 -129 (stopped)");
+  let Opens::Steps(inside) = &group.opens else { panic!() };
+  assert_eq!(says(&inside[3]), "stopped: Edited [a.rs] +2 -2 (stopped)");
+  assert_eq!(says(&inside[0]), "Edited [a.rs] +3 -1");
 }
 
 #[test]
@@ -1279,7 +1330,7 @@ fn story_joins_the_pieces_of_a_text() {
   assert_eq!(last(&told).key, Key::Entry(begins));
   chat.uses("a", "read_file", json!({"path": "a"}), "");
   chat.text("Another.");
-  assert_eq!(after_the_byline(&chat), ["One text.", "Explored 1 file", "Another."]);
+  assert_eq!(after_the_byline(&chat), ["One text.", "Read [a]", "Another."]);
 }
 
 fn asks_again() -> Step {
@@ -1318,13 +1369,13 @@ fn story_takes_words_back_on_both_sides_of_the_answer_to_a_call() {
   });
   chat.step(asks_again());
   chat.text("lf");
-  assert_eq!(after_the_byline(&chat), ["Explored 1 file", "Half"]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Half"]);
   chat.step(Step::TakenBack(4));
-  assert_eq!(after_the_byline(&chat), ["Explored 1 file"]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]"]);
   chat.uses("b", "read_file", json!({"path": "b"}), "");
-  assert_eq!(after_the_byline(&chat), ["Explored 2 files"]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Read [b]"]);
   chat.text("Whole.");
-  assert_eq!(after_the_byline(&chat), ["Explored 2 files", "Whole."]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Read [b]", "Whole."]);
 }
 
 #[test]
@@ -1390,16 +1441,13 @@ fn story_a_blank_text_separates_nothing() {
   let begins = chat.last() + 1;
   chat.text(" \n");
   chat.step(Step::Context(10));
-  assert_eq!(after_the_byline(&chat), ["Explored 2 files"]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Read [b]"]);
   chat.text("Now ");
   let shown = told(&chat);
-  assert_eq!(read(&shown.lines)[2..], ["Explored 2 files", " \nNow "]);
+  assert_eq!(read(&shown.lines)[2..], ["Read [a]", "Read [b]", " \nNow "]);
   assert_eq!(last(&shown).key, Key::Entry(begins));
   chat.uses("c", "read_file", json!({"path": "c"}), "");
-  assert_eq!(
-    after_the_byline(&chat),
-    ["Explored 2 files", " \nNow ", "Explored 1 file"]
-  );
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Read [b]", " \nNow ", "Read [c]"]);
 
   // Between two that are shown it is what keeps them apart.
   let mut chat = begun();
@@ -1481,9 +1529,9 @@ fn story_a_helper_has_its_own_lines() {
   };
   let said = read(&tests.lines);
   assert!(said[0].starts_with("task: Add tests for read_rows"));
-  assert_eq!(said[1..3], ["@DeepSeek", "Explored 2 files"]);
-  assert_eq!(said[4], "Wrote [csv_rows.rs] +22 -0");
-  assert!(said[5].starts_with("I added three tests"));
+  assert_eq!(said[1..4], ["@DeepSeek", "Read [csv.rs]", "Read [error.rs]"]);
+  assert_eq!(said[5], "Wrote [csv_rows.rs] +22 -0");
+  assert!(said[6].starts_with("I added three tests"));
   assert_eq!(
     (tests.number, &*tests.name, &*tests.works_for),
     (1, "tests", "Claude Code")
@@ -1491,7 +1539,7 @@ fn story_a_helper_has_its_own_lines() {
   assert_eq!(tests.by, deepseek_flash());
   assert_eq!(tests.is_at, over(Ended::Done, 74_000));
   assert_eq!(tests.changed, Some(Lines { added: 22, removed: 0 }));
-  let step = step_of(&told_.lines[5]);
+  let step = step_of(&told_.lines[6]);
   assert_eq!(step.opens, Opens::Pane(Pane::Helpers { helper: Some(1) }));
 
   let works = told(&csv(Far::Delegated));
@@ -1511,6 +1559,9 @@ fn story_a_helper_has_the_same_time_in_the_chat_and_in_its_card() {
   let at = chat.at;
   chat.add(What::Woken(vec![
     simpleharness_link::helper::OfHelper {
+      account_name: None,
+      agent_alias: None,
+      accounts: Vec::new(),
       helper: 1,
       name: "docs".into(),
       by: claude(),
@@ -1737,7 +1788,7 @@ fn story_the_plan_is_the_last_line_while_its_turn_goes_on() {
   assert_eq!(
     read(&shown.lines)[2..],
     [
-      "Explored 1 file",
+      "Read [a]",
       "failed: Updated the plan (failed)",
       "Now I fix it.",
       "plan, works: [x] Look [>] Fix [ ] Test"
@@ -1785,14 +1836,18 @@ fn story_reads_are_one_line_also_over_a_plan_that_is_not_shown_there() {
 
   let mut chat = begun();
   chat.uses("a", "read_file", json!({"path": "a"}), "");
+  chat.step(Step::Thought("Check b.".into()));
   chat.uses("p", "update_plan", steps("completed"), "The user sees the plan.");
   chat.uses("b", "read_file", json!({"path": "b"}), "");
-  assert_eq!(after_the_byline(&chat), ["Explored 2 files", now]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Check b.", "Read [b]", now]);
+  let live = told_of(&chat.entries, 1, &[]);
+  assert_eq!(live, told(&chat));
   chat.ends(Ended::Done);
   let over = "plan, over: [x] Look [ ] Fix";
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
   assert_eq!(
     after_the_byline(&chat),
-    ["Explored 1 file", over, "Explored 1 file"],
+    ["Read [a]", "Check b.", over, "Read [b]"],
     "there the plan stands between them"
   );
 }
@@ -1852,7 +1907,7 @@ fn story_breaks_off_what_goes_on_until_there_is_a_runner_again() {
   assert_eq!(broken.helpers[0].is_at, over(Ended::Interrupted, 4000));
   assert_eq!(
     read(&broken.helpers[0].lines).last().unwrap(),
-    "stopped: Explored 1 file (broke off)"
+    "stopped: Read a.md (broke off)"
   );
   let keys = |told: &Told| told.lines.iter().map(|line| line.key).collect::<Vec<_>>();
   assert_eq!(keys(&broken), keys(&before));
@@ -1910,6 +1965,7 @@ fn story_questions_and_their_answers() {
   assert_eq!(shown.lines.len(), 2);
   let open: Vec<u64> = shown.asked.iter().map(|asked| asked.number).collect();
   assert_eq!(open, [first, second]);
+  assert!(shown.thinking.is_none());
   assert_eq!(shown.asked[0].who, own);
   assert_eq!(shown.asked[0].question, Question::Choices(choices.clone()));
 
@@ -2008,6 +2064,7 @@ fn story_plans_and_what_became_of_them() {
   let called = chat.entries[chat.entries.len() - 2].number;
   let shown = told(&chat);
   assert_eq!((shown.lines.len(), shown.asked.len()), (2, 1));
+  assert!(shown.thinking.is_none());
   assert_eq!(shown.asked[0].question, Question::Plan(proposed("Skip them", "Do it.")));
 
   let different = "Leave the tests.".to_owned();
@@ -2332,7 +2389,7 @@ fn story_a_call_that_waits_has_no_line() {
   chat.step(Step::ToolCall(run.clone()));
   let place = chat.last();
   let question = chat.asks(who("Codex"), runs(run, "cargo test --test csv_rows", false));
-  assert_eq!(after_the_byline(&chat), ["Explored 1 file"]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]"]);
   chat.wait(60);
 
   let mut denied = chat.clone();
@@ -2414,10 +2471,10 @@ fn story_a_read_that_asked_joins_the_others() {
   chat.step(Step::ToolCall(given.clone()));
   let question = chat.asks(who("Codex"), runs(given, "", false));
   chat.uses("c", "list_files", json!({"path": "."}), "");
-  assert_eq!(after_the_byline(&chat), ["Explored 1 file", "Explored 1 folder"]);
+  assert_eq!(after_the_byline(&chat), ["Read [a]", "Listed the files"]);
   let mut denied = chat.clone();
   denied.answered(question, Reply::Dropped);
-  let said = ["Explored 1 file", "Read b (denied)", "Explored 1 folder"];
+  let said = ["Read [a]", "Read b (denied)", "Listed the files"];
   assert_eq!(after_the_byline(&denied), said);
   let mut withdrawn = chat.clone();
   withdrawn.ends(Ended::Stopped);
@@ -2890,6 +2947,44 @@ fn story_the_browser_asks_on_its_way_and_can_go_on_after_a_no() {
 }
 
 #[test]
+fn empty_pc_web_steps_name_what_was_missing() {
+  let address = "https://ferries.example/";
+  let mut chat = begun();
+  let answer = format!(
+    "{}\n\n[Read without a browser. Scripts did not run.]",
+    framed(address, "Ferries")
+  );
+  chat.uses("plain", "web_fetch", json!({"url":address}), &answer);
+  assert!(after_the_byline(&chat)[0].contains("without a browser"));
+  let offline = simpleharness_link::told!("connection.offline").whole().sentence;
+  let script = format!(
+    "{}\n\nThe script ended at line 1, `await page.goto(url)`. {offline}",
+    framed(address, "Ferries")
+  );
+  let quoted = format!("{}\n\nThe script ended. The script failed.", framed(address, &offline));
+  for (tool, error, note) in [
+    ("browser", script.as_str(), "no connection to the internet"),
+    ("browser", quoted.as_str(), "failed"),
+    ("web_search", offline.as_str(), "no connection to the internet"),
+    (
+      "browser",
+      "There is no browser to read the web with. Tell the user to install Microsoft Edge or Google Chrome.",
+      "needs Edge or Chrome",
+    ),
+    ("web_fetch", offline.as_str(), "no connection to the internet"),
+  ] {
+    let mut chat = begun();
+    chat.calls("a", tool, json!({"url":address}));
+    chat.fails("a", error);
+    assert!(
+      after_the_byline(&chat)[0].contains(note),
+      "{:?}",
+      after_the_byline(&chat)
+    );
+  }
+}
+
+#[test]
 fn story_the_browser_waits_for_the_person_in_a_page() {
   let words = "Please sign in to the harbour office.";
   let code = "const shown = await browser.show(\"https://harbour-office.example/berths\");\nawait shown.ask(\"…\");";
@@ -2950,9 +3045,16 @@ fn story_a_page_is_shown_without_what_stands_around_it_for_the_agent() {
   let read_on = "[This is part 1 of 2. To read on, call `web_fetch` with the same `url` and `part` 2.]";
   let address = "https://ferries.example/";
   let mut chat = begun();
-  let came_back = |chat: &Conversation| match last_step(chat).opens {
-    Opens::Sent(sent) => sent.back.unwrap().text.clone(),
-    opens => panic!("{opens:?}"),
+  let came_back = |chat: &Conversation| {
+    let shown = told(chat);
+    let mut step = step_of(last(&shown));
+    while let Opens::Steps(steps) = &step.opens {
+      step = step_of(steps.last().unwrap());
+    }
+    let Opens::Sent(sent) = &step.opens else {
+      panic!("{step:?}")
+    };
+    sent.back.as_ref().unwrap().text.clone()
   };
   for (tool, answer, shown) in [
     ("web_fetch", framed(address, page), page),
@@ -3370,6 +3472,10 @@ fn untold(number: u64, of: OfTask, held: Option<Held>) -> Untold {
 
 fn waiting(entries: Vec<Entry>, untold: Vec<Untold>) -> Next {
   Next::Waiting {
+    more: false,
+    goal: None,
+    entered: Vec::new(),
+    takes_messages: false,
     entries,
     waiting: Vec::new(),
     untold,
@@ -3519,6 +3625,7 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
   chat.calls("a", "run_command", json!({"command": "mine"}));
   for id in [3, 4] {
     let run = chat.add(What::Runs {
+      called: None,
       name: "watch".into(),
       whose: Whose::Project,
       file: "watch.js".into(),
@@ -3602,4 +3709,451 @@ fn story_background_tasks_belong_to_the_script_run_even_after_it_ends() {
     let Says::Script(run) = &with[1].says else { panic!() };
     assert_eq!(step_of(&run.steps[0]).opens, Opens::Pane(Pane::Tasks { task: Some(4) }));
   }
+}
+
+#[test]
+fn thought_before_each_of_twenty_reads_leaves_one_summary() {
+  let mut chat = begun();
+  for i in 0..20 {
+    chat.step(Step::Thought(format!("Consider {i}")));
+    chat.uses(
+      &i.to_string(),
+      "read_file",
+      json!({"path":format!("{i}.rs")}),
+      "1\tHello",
+    );
+  }
+  chat.text("Done.");
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Explored 20 files", "Done."]);
+  let all = told(&chat);
+  let Says::Step(step) = &all.lines[2].says else { panic!() };
+  let Opens::Steps(inside) = &step.opens else { panic!() };
+  assert_eq!(inside.len(), 40);
+  for (i, pair) in inside.chunks_exact(2).enumerate() {
+    assert_eq!(says(&pair[0]), format!("Consider {i}"));
+    assert!(matches!(pair[1].says, Says::Step(_)));
+  }
+}
+
+#[test]
+fn thought_during_a_call_is_kept_after_the_call_live_and_on_replay() {
+  let mut chat = begun();
+  chat.calls("a", "read_file", json!({"path": "a.rs"}));
+  chat.step(Step::Thought("Check ".into()));
+  chat.step(Step::Thought("the result.".into()));
+  assert!(told_of(&chat.entries, 1, &[]).thinking.is_none());
+  let since = chat.at;
+  chat.wait(5);
+  chat.gives("a", "1");
+  let resumed = told(&chat).thinking.unwrap();
+  assert_eq!(resumed.since, since);
+  assert_eq!(resumed.gap_since, Some(chat.at));
+  chat.ends(Ended::Done);
+  assert_eq!(after_the_byline(&chat), ["Read [a.rs]", "Check the result."]);
+  assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
+}
+
+#[test]
+fn thought_keeps_indentation_in_separate_live_entries_and_joined_replay() {
+  let mut chat = begun();
+  chat.step(Step::Thought("Consider this.".into()));
+  chat.text("    code");
+  chat.ends(Ended::Done);
+  let joined = told(&chat);
+  assert_eq!(after_the_byline(&chat), ["Consider this.", "    code"]);
+  for size in [1, 4] {
+    let separate = cut(&chat.entries, size);
+    assert!(separate.len() > chat.entries.len());
+    assert_eq!(told_of(&separate, 1, &[]), joined);
+  }
+}
+
+#[test]
+fn thought_ends_on_the_first_word_live_joined_and_read_back() {
+  let mut chat = begun_in(1000);
+  chat.entries.last_mut().unwrap().thinking_since = Some(500);
+  let mut live = chat.entries.clone();
+  for (at, step) in [
+    (2000, Step::Thought("Check.".into())),
+    (6400, Step::Text("    ".into())),
+    (6600, Step::Text("code".into())),
+    (7800, Step::Text(".".into())),
+  ] {
+    chat.at = at;
+    let number = chat.step(step.clone());
+    live.push(Entry {
+      number,
+      at,
+      what: What::Step(step),
+      ..live[0].clone()
+    });
+  }
+  let before_word = told_of(&live[..4], 1, &[]).thinking.unwrap();
+  assert_eq!(before_word.since, 500);
+  let split = told_of(&live, 1, &[]);
+  let Says::Thought(thought) = &split.lines[2].says else {
+    panic!()
+  };
+  assert_eq!(thought.since, before_word.since);
+  assert_eq!(thought.end, Some((6600, story::ThoughtEnd::Done)));
+  assert_eq!(read(&split.lines[2..]), ["Check.", "    code."]);
+  assert_eq!(chat.entries.len(), 4);
+  assert_eq!(told(&chat), split);
+  let saved: Vec<_> = chat
+    .entries
+    .iter()
+    .map(|entry| {
+      let json = serde_json::to_string(entry).unwrap();
+      serde_json::from_str::<Entry>(&json).unwrap()
+    })
+    .collect();
+  assert_eq!(told_of(&saved, usize::MAX, &[]), split);
+}
+
+#[test]
+fn thought_waits_for_visible_reply_text() {
+  let mut chat = begun();
+  chat.step(Step::Thought("One moment".into()));
+  let before = told(&chat).thinking.unwrap();
+  chat.text(
+    "
+",
+  );
+  chat.text(" 	");
+  assert_eq!(told_of(&chat.entries, 1, &[]).thinking, Some(before));
+  chat.text("Here.");
+  assert!(told(&chat).thinking.is_none());
+  chat.text(
+    "
+",
+  );
+  assert!(told(&chat).thinking.is_none());
+}
+
+#[test]
+fn thought_waits_until_helper_and_script_cards_are_dismissed() {
+  use simpleharness_link::commands::Whose;
+  use simpleharness_link::scripts::{Script, ScriptAsks};
+
+  let mut chat = begun();
+  let ask = |chat: &mut Conversation| asks_to_change(chat, "h", helper("DeepSeek", "Codex", 1));
+  let approval = ask(&mut chat);
+  assert!(told(&chat).thinking.is_none());
+  chat.answered(approval, Reply::Decision(Decision::Allow { offer: None }));
+  assert!(told(&chat).thinking.is_some());
+  let mut script = who("/tidy");
+  script.script = Some(Script {
+    run: 10,
+    name: "tidy".into(),
+    whose: Whose::Project,
+  });
+  let question = chat.asks(
+    script,
+    Question::OfScript(ScriptAsks::Confirm {
+      question: "Do it?".into(),
+      yes: None,
+      no: None,
+    }),
+  );
+  assert!(told(&chat).thinking.is_none());
+  let approval = ask(&mut chat);
+  chat.add(What::Withdrawn { question });
+  assert!(told(&chat).thinking.is_none());
+  chat.add(What::Withdrawn { question: approval });
+  assert!(told_of(&chat.entries, 1, &[]).thinking.is_some());
+}
+
+#[test]
+fn thought_clock_follows_calls_retries_and_runner_loss() {
+  let mut chat = begun();
+  assert_eq!(told(&chat).thinking.unwrap().since, 1_000_000);
+  chat.calls("a", "read_file", json!({"path":"a.rs"}));
+  chat.calls("b", "read_file", json!({"path":"b.rs"}));
+  chat.gives("a", "1");
+  assert!(told(&chat).thinking.is_none());
+  chat.gives("b", "2");
+  let gap = told(&chat).thinking.unwrap();
+  assert_eq!(gap.gap_since, Some(chat.at));
+  assert_eq!(gap.since, chat.at);
+  chat.step(Step::Retry {
+    attempt: 2,
+    of: None,
+    at: chat.at,
+  });
+  assert!(told(&chat).thinking.is_none());
+  chat.step(Step::Thought("A clue".into()));
+  let mut story = Story::default();
+  story.take(Next::Entries(chat.entries));
+  story.breaks_off(Some(chat.at + 4000));
+  let lost = story.told().thinking.unwrap();
+  assert_eq!(lost.end, Some((chat.at + 4000, story::ThoughtEnd::Interrupted)));
+  story.breaks_off(None);
+  assert_eq!(story.told().thinking.unwrap().end, None);
+}
+
+#[test]
+fn thought_ends_when_approval_comes_before_the_call() {
+  let mut chat = begun();
+  chat.step(Step::Thought("Check permission.".into()));
+  let number = asks_to_change(&mut chat, "a", who("Codex"));
+  assert!(told(&chat).thinking.is_none());
+  chat.answered(number, Reply::Decision(Decision::Allow { offer: None }));
+  assert!(told(&chat).thinking.is_some());
+  chat.text("Done.");
+  assert!(told(&chat).thinking.is_none());
+  assert_eq!(after_the_byline(&chat), ["Check permission.", "Done."]);
+}
+
+#[test]
+fn story_folds_edits_reads_and_a_command_as_it_ends() {
+  let mut chat = begun();
+  chat.uses("r", "read_file", json!({"path":"a.rs"}), "");
+  for i in 0..5 {
+    let id = format!("edit-{i}");
+    chat.calls(&id, "edit_file", json!({}));
+    chat.edits(&id, edited(r"src\windows_msi.rs", 2, 1, who("Codex")));
+    chat.gives(&id, "Done");
+  }
+  chat.step(Step::Thought("Check these.".into()));
+  for path in ["b.rs", "c.rs"] {
+    chat.uses(path, "read_file", json!({"path":path}), "");
+  }
+  chat.calls("patch", "apply_patch", json!({}));
+  for path in ["./src/windows_msi.rs", "setup.rs"] {
+    chat.edits("patch", edited(path, 5, 2, who("Codex")));
+  }
+  chat.gives("patch", "Done");
+  chat.calls("again", "edit_file", json!({"path":"setup.rs"}));
+  chat.edits("again", edited("setup.rs", 1, 1, who("Codex")));
+  chat.gives("again", "Done");
+  chat.calls("cmd", "run_command", json!({"command":"cargo test"}));
+  let before = told_of(&chat.entries, 1, &[]);
+  assert_eq!(before, told(&chat));
+  assert_eq!(
+    read(&before.lines)[2..],
+    [
+      "Edited 2 files, explored 3 files +21 -10",
+      "running: Running `cargo test`"
+    ]
+  );
+  chat.gives("cmd", "Exit code 0 after 3.0 s.");
+  let after = told_of(&chat.entries, 1, &[]);
+  assert_eq!(after, told(&chat));
+  assert_eq!(before.lines[2].key, last(&after).key);
+  assert_eq!(
+    says(last(&after)),
+    "Edited 2 files, ran 1 command, explored 3 files +21 -10 (3 s)"
+  );
+  let Opens::Steps(inside) = &step_of(last(&after)).opens else {
+    panic!()
+  };
+  assert_eq!(says(&inside[1]), "Edited 1 file +10 -5 (5 times)");
+  assert_eq!(says(&inside[2]), "Check these.");
+  assert_eq!(says(&inside[3]), "Explored 2 files");
+  let Opens::Steps(edits) = &step_of(&inside[1]).opens else {
+    panic!()
+  };
+  assert_eq!(edits.len(), 5);
+}
+
+#[test]
+fn story_repeated_tools_keep_their_answers_and_an_earlier_failure_is_quiet() {
+  let mut chat = begun();
+  for i in 0..3 {
+    let id = i.to_string();
+    chat.calls(&id, "call_tool", json!({"name":"pencil__execute"}));
+    chat.wait(1);
+    chat.gives(&id, &id);
+  }
+  chat.calls("f", "multica__get_issue", json!({}));
+  chat.fails("f", "gone");
+  assert_eq!(
+    after_the_byline(&chat),
+    ["failed: Used pencil and multica (1 failed, 3 s)"]
+  );
+  chat.uses("a", "another__tool", json!({}), "done");
+  let shown = told(&chat);
+  assert_eq!(says(last(&shown)), "Used pencil, multica and 1 more (3 s)");
+  let Opens::Steps(inside) = &step_of(last(&shown)).opens else {
+    panic!()
+  };
+  assert_eq!(says(&inside[0]), "Used `pencil execute` (3 times, 3 s)");
+  let Opens::Steps(all) = &step_of(&inside[0]).opens else {
+    panic!()
+  };
+  assert_eq!(all.len(), 3);
+  assert!(matches!(step_of(&inside[1]).state, State::Failed { .. }));
+}
+
+#[test]
+fn story_two_steps_on_each_side_of_a_standalone_call_do_not_fold() {
+  for (tool, args, answer) in [
+    (
+      "run_command",
+      json!({"command":"serve"}),
+      "It runs in the background, as task 4.",
+    ),
+    ("ask_user", json!({}), "No answer"),
+    ("delegate", json!({"name":"review"}), "Done"),
+    ("helpers", json!({"stop":1}), "Stopped"),
+    ("helpers", json!({}), "Helpers"),
+    ("present_plan", json!({"plan":"A plan"}), "Done"),
+    ("task_output", json!({"task":4}), "ok"),
+  ] {
+    let mut chat = begun();
+    let pair = |chat: &mut Conversation, id: &str| {
+      chat.uses(&format!("r{id}"), "read_file", json!({"path":"a.rs"}), "ok");
+      chat.uses(&format!("e{id}"), "edit_file", json!({"path":"a.rs"}), "ok");
+    };
+    pair(&mut chat, "1");
+    chat.uses("divider", tool, args, answer);
+    pair(&mut chat, "2");
+    let all = after_the_byline(&chat);
+    assert_eq!(all.len(), 5, "{tool} {all:?}");
+    assert_eq!(&all[..2], &all[3..]);
+    assert_eq!(told_of(&chat.entries, 1, &[]), told(&chat));
+  }
+}
+
+#[test]
+fn story_repeated_calls_with_different_details_name_only_the_tool() {
+  for (name, field) in [
+    ("web_fetch", "url"),
+    ("web_search", "query"),
+    ("skill", "skill"),
+    ("find_tools", "query"),
+  ] {
+    let mut chat = begun();
+    for id in ["one", "two", "three"] {
+      chat.uses(id, name, json!({(field):format!("https://{id}.example/")}), "ok");
+    }
+    let group = last_step(&chat);
+    let Opens::Steps(inside) = &group.opens else { panic!() };
+    assert_eq!(read(inside), [format!("Used `{name}` (3 times)")]);
+    let Opens::Steps(calls) = &step_of(&inside[0]).opens else {
+      panic!()
+    };
+    assert_eq!(calls.len(), 3);
+    for (line, id) in calls.iter().zip(["one", "two", "three"]) {
+      assert!(says(line).contains(&format!("https://{id}.example/")), "{line:?}");
+    }
+  }
+}
+
+#[test]
+fn story_a_server_tool_allowed_for_the_chat_keeps_its_name_on_later_calls() {
+  let mut chat = begun();
+  let tool = "My_Notes__add_1a2b";
+  let given = call("a", tool, json!({}));
+  chat.step(Step::ToolCall(given.clone()));
+  let question = chat.asks(who("Codex"), scene::calls_a_server(given, "My Notes", "add.note"));
+  chat.answered(question, Reply::Decision(Decision::Allow { offer: Some(0) }));
+  chat.gives("a", "{}");
+  chat.uses("b", tool, json!({"text":"one"}), "ok");
+  chat.uses("c", "call_tool", json!({"name":tool, "arguments":{"text":"two"}}), "ok");
+  let shown = told(&chat);
+  assert_eq!(shown, told_of(&chat.entries, 1, &[]));
+  assert_eq!(says(last(&shown)), "Used My Notes");
+  let Opens::Steps(inside) = &step_of(last(&shown)).opens else {
+    panic!()
+  };
+  assert_eq!(read(inside), ["Used `My Notes add.note` (3 times)"]);
+  let Opens::Steps(calls) = &step_of(&inside[0]).opens else {
+    panic!()
+  };
+  assert_eq!(read(calls), ["Used `My Notes add.note` (1 s)"; 3]);
+}
+
+#[test]
+fn story_goes_on_after_a_check_of_the_goal_without_another_byline() {
+  let checked = |by, holds, said: &str| {
+    What::Checked(Checked {
+      condition: "All tests pass".into(),
+      by,
+      holds,
+      said: said.into(),
+      took: 14_000,
+    })
+  };
+  let mut chat = begun();
+  chat.text("I begin.");
+  chat.ends(Ended::Done);
+  let command = |folder: Option<&str>| By::Command {
+    command: "cargo test".into(),
+    folder: folder.map(Into::into),
+    code: 101,
+  };
+  let printed = "test result: FAILED. 6 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out";
+  chat.add(checked(command(None), false, printed));
+  chat.add(checked(command(Some("packages/empty")), false, printed));
+  chat.begins(&codex());
+  chat.text("I go on.");
+  chat.ends(Ended::Done);
+  let model = |tokens| By::Model {
+    name: "Opus 5.6".into(),
+    tokens,
+  };
+  chat.add(checked(model(3_100), false, "Two tests fail."));
+  chat.begins(&claude());
+  chat.text("I take over.");
+  chat.ends(Ended::Done);
+  chat.add(checked(model(0), true, "All pass."));
+  let shown = told(&chat);
+  let told = read(&shown.lines);
+  let bylines: Vec<_> = told.iter().filter(|line| line.starts_with('@')).collect();
+  assert_eq!(bylines, ["@Codex", "@Claude Code"], "{told:?}");
+  let checks: Vec<_> = told.iter().filter(|line| line.contains("Checked the goal")).collect();
+  assert_eq!(
+    checks,
+    [
+      "failed: Checked the goal `cargo test` (3 failed, 14 s)",
+      "failed: Checked the goal `cargo test` in `packages/empty` (3 failed, 14 s)",
+      "failed: Checked the goal (it does not hold yet, as Opus 5.6 judges with 3,100 tokens, which can be wrong, 14 s)",
+      "Checked the goal (it holds, as Opus 5.6 judges, which can be wrong, 14 s)",
+    ]
+  );
+  assert!(matches!(&step_of(last(&shown)).opens, Opens::Reason(why) if &**why == "All pass."));
+}
+
+#[test]
+fn story_script_called_by_an_agent_opens_as_one_step_with_its_own_steps() {
+  use simpleharness_link::commands::Whose;
+  use simpleharness_link::scripts::{Called, ScriptEnded, ScriptNews};
+  let mut chat = begun();
+  chat.calls("c", "use_command", json!({"name":"image"}));
+  let run = chat.add(What::Runs {
+    called: Some(Called {
+      id: "c".into(),
+      helper: None,
+    }),
+    name: "image".into(),
+    whose: Whose::Person,
+    file: "image.js".into(),
+    text: "/image".into(),
+  });
+  for what in [
+    ScriptNews::Starts,
+    ScriptNews::Step(Step::ToolCall(ToolCall {
+      id: "r".into(),
+      tool: "read_file".into(),
+      arguments: json!({"path":"boat.png"}),
+    })),
+    ScriptNews::Step(Step::ToolResult {
+      id: "r".into(),
+      answer: ToolAnswer::ok("read"),
+    }),
+    ScriptNews::Ended(ScriptEnded::Done),
+  ] {
+    chat.add(What::OfScript { run, what });
+  }
+  chat.gives("c", "done");
+  let step = told_step(&chat, 1);
+  assert!(step_says(&step).contains("Used `/image`"), "{:?}", lines(&chat));
+  let Opens::Command { steps, .. } = step.opens else {
+    panic!()
+  };
+  assert_eq!(steps.len(), 1);
+  assert!(says(&steps[0]).contains("boat.png"));
+  assert!(!lines(&chat).contains(&"/image".to_owned()));
 }

@@ -20,7 +20,6 @@ use crate::web::{Asked, Opened, Saved};
 /// A page can ask for each picture in it who one is.
 const MOST: usize = 20;
 
-/// lurq_browser would draw each of these over the window, and with the focus.
 pub struct Asking {
   asks: Signal<Option<Asked>>,
   opens: Signal<Option<Opened>>,
@@ -38,6 +37,7 @@ struct Waiting {
   asks: Vec<(Asked, Answers)>,
   opens: Option<(Opened, Chooses)>,
   saves: Vec<(Saved, PathBuf, Reply<PathBuf>)>,
+  not_opened: Option<Shows>,
 }
 
 type Shown = (Option<Asked>, Option<Opened>, Option<Saved>);
@@ -45,9 +45,12 @@ type Shown = (Option<Asked>, Option<Opened>, Option<Saved>);
 enum Answers {
   Dialog(Dialog, Reply<String>),
   SignIn(Option<Site>, String, Vec<Reply<SignIn>>),
-  Certificate(Reply<()>),
+  Certificate(Shows, Vec<Reply<()>>),
   Permission(String, Permission, Vec<Reply<()>>),
 }
+
+/// The address, the fault, and to whom and by whom it was given.
+type Shows = (String, Fault, String, String);
 
 enum Chooses {
   Command(Reply<i32>),
@@ -105,12 +108,8 @@ impl Asking {
     &self.rules
   }
 
-  pub fn keyboard(&self) -> bool {
-    self.has_the_keyboard.load(Ordering::Relaxed)
-  }
-
-  pub fn has_the_keyboard(&self, has: bool) -> bool {
-    self.has_the_keyboard.swap(has, Ordering::Relaxed) != has
+  pub fn has_the_keyboard(&self, has: bool) {
+    self.has_the_keyboard.store(has, Ordering::Relaxed);
   }
 
   pub fn takes(&self, request: Request, page: Option<&WebPage>) -> Option<Request> {
@@ -161,12 +160,30 @@ impl Asking {
         issued_by,
         reply,
       } => {
-        let asks = Question::Certificate {
-          fault: of_certificate(fault),
-          to: issued_to.into(),
-          by: issued_by.into(),
-        };
-        self.asks_one_more(&address, asks, false, Answers::Certificate(reply));
+        let shows = (address, fault, issued_to, issued_by);
+        // WebKit asks for each connection that it opens, and tries another one after a no.
+        if self
+          .waiting
+          .change(|waiting| waiting.not_opened.as_ref() == Some(&shows))
+        {
+          return None;
+        }
+        let reply = self.joins(
+          |answers| match answers {
+            Answers::Certificate(own, replies) if *own == shows => Some(replies),
+            _ => None,
+          },
+          reply,
+        );
+        if let Some(reply) = reply {
+          let (address, _, to, by) = &shows;
+          let asks = Question::Certificate {
+            fault: of_certificate(fault),
+            to: to.as_str().into(),
+            by: by.as_str().into(),
+          };
+          self.asks_one_more(&address.clone(), asks, false, Answers::Certificate(shows, vec![reply]));
+        }
       }
       Request::Permission { site, what, reply } => match self.rules.decide(&site, &Right::Permission(what)) {
         Some(true) => reply.allow(),
@@ -320,7 +337,7 @@ impl Asking {
           });
         }
       }
-      (Answers::Certificate(reply), Given::Yes) => reply.allow(),
+      (Answers::Certificate(_, replies), Given::Yes) => replies.into_iter().for_each(Reply::allow),
       (Answers::Permission(address, what, replies), given) => {
         let allowed = given == Given::Yes;
         if let (true, Ok(site)) = (lasts, Site::of(&address)) {
@@ -339,7 +356,11 @@ impl Asking {
         }
       }
       // What is let go of is refused.
-      (Answers::SignIn(..) | Answers::Certificate(_), _) => {}
+      (Answers::Certificate(shows, replies), _) => {
+        self.waiting.change(|waiting| waiting.not_opened = Some(shows));
+        drop(replies);
+      }
+      (Answers::SignIn(..), _) => {}
     }
     false
   }
@@ -377,6 +398,11 @@ impl Asking {
     }
   }
 
+  /// Who comes back to a site that was refused is asked about it again.
+  pub fn goes_somewhere(&self) {
+    self.waiting.change(|waiting| waiting.not_opened = None);
+  }
+
   /// The engine refuses all that a page has asked, also to save a file, once somebody sends it away.
   pub fn is_left(&self) {
     self.forgets_all();
@@ -397,7 +423,7 @@ impl Asking {
   pub fn is_another_page(&self) {
     let gone = self.waiting.change(|waiting| {
       let asked_before =
-        |(_, answers): &(Asked, Answers)| matches!(answers, Answers::SignIn(..) | Answers::Certificate(_));
+        |(_, answers): &(Asked, Answers)| matches!(answers, Answers::SignIn(..) | Answers::Certificate(..));
       let (stay, go) = mem::take(&mut waiting.asks)
         .into_iter()
         .partition::<Vec<_>, _>(asked_before);

@@ -4,8 +4,12 @@ use std::time::Duration;
 use simpleharness_link::agent::{AccountUsage, Limit};
 use simpleharness_link::approval::{Decision, Mode};
 use simpleharness_link::changes::Edited;
-use simpleharness_link::chat::{ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Waiting, What};
+use simpleharness_link::chat::{
+  ChatId, Entry, Message, Next, Now, Question, Reply as Answer, Waiting, WaitingParts, What,
+};
+use simpleharness_link::goal::Goal;
 use simpleharness_link::later::Planned;
+use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Messages, News, Refusal, Reply, Shown, With};
 use simpleharness_link::runner::{Runner, RunnerError};
 use simpleharness_link::scripts::{ForWindow, Script};
@@ -32,6 +36,7 @@ pub struct Screen {
   pub servers: Option<Vec<ServerStatus>>,
   pub limits: Option<Vec<Limit>>,
   pub usage: Option<Vec<AccountUsage>>,
+  pub held: Vec<HeldFile>,
   pub chats: Option<BTreeMap<ChatId, Shown>>,
   pub open: BTreeMap<ChatId, Opened>,
   looks: u64,
@@ -49,8 +54,11 @@ pub struct Opened {
   pub tasks: Option<Vec<Task>>,
   pub files: Option<Vec<Edited>>,
   pub waiting: Option<Vec<Waiting>>,
+  parts: WaitingParts,
+  pub entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
   pub planned: Vec<Planned>,
+  pub goal: Option<Goal>,
   pub lost: Option<String>,
   /// Where the runner took entries back.
   pub back: Vec<u64>,
@@ -124,6 +132,7 @@ impl Screen {
       servers: None,
       limits: None,
       usage: None,
+      held: Vec::new(),
       chats: None,
       open: BTreeMap::new(),
       looks: 0,
@@ -282,6 +291,7 @@ impl Screen {
       News::Servers(servers) => self.servers = Some(servers),
       News::Limits(limits) => self.limits = Some(limits),
       News::Usage(usage) => self.usage = Some(usage),
+      News::Held(held) => self.held = held,
       News::Chats(chats) => {
         let chats = chats.into_iter().map(|shown| (shown.chat.id, shown)).collect();
         self.chats = Some(chats);
@@ -296,6 +306,9 @@ impl Screen {
           self.passed_over += 1;
           return Ok(());
         };
+        let Some(next) = open.parts.join(next) else {
+          return Ok(());
+        };
         match next {
           Next::Entries(entries) => {
             assert!(!entries.is_empty());
@@ -306,7 +319,12 @@ impl Screen {
             waiting,
             untold,
             planned,
+            entered,
+            goal,
+            ..
           } => {
+            open.goal = goal.map(|goal| *goal);
+            open.entered.extend(entered);
             open.add(entries);
             (open.waiting, open.untold, open.planned) = (Some(waiting), untold, planned);
           }
@@ -360,8 +378,22 @@ fn still_open(open: &mut BTreeMap<ChatId, Opened>, chat: ChatId, look: u64) -> O
   Some(open)
 }
 
+pub fn steer(chat: ChatId, account: &str, text: &str) -> Ask {
+  Ask::Steer {
+    thinking_since: None,
+    chat,
+    message: Message {
+      text: text.into(),
+      ..Message::default()
+    },
+    with: with(account),
+    place: None,
+  }
+}
+
 pub fn say(chat: ChatId, account: &str, text: &str) -> Ask {
   Ask::Say {
+    thinking_since: None,
     chat,
     message: Message {
       text: text.into(),

@@ -15,6 +15,8 @@ simpleharness-link = { path = "crates/link" }
 simpleharness-ui = { path = "crates/ui" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.23.1"
+# As lurq has it.
+block2 = "0.6.2"
 futures-util = { version = "0.3.34", default-features = false, features = ["async-await", "async-await-macro", "std"] }
 getrandom = "0.4.4"
 globset = "0.4.22"
@@ -26,9 +28,12 @@ ignore = "0.4.35"
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 imara-diff = { version = "0.2.0", default-features = false }
 jiff = "1.1.1"
-lurq = { version = "0.89.0", features = ["markdown", "tokio"] }
-# Always the version of lurq. For Windows alone.
-lurq_browser = "0.89.0"
+libc = "0.2.192"
+lurq = { version = "0.90.0", features = ["markdown", "tokio"] }
+# Always the version of lurq. For Windows, and for macOS from 14.4 on.
+lurq_browser = "0.90.0"
+# As lurq has it.
+objc2 = "0.6.5"
 pdf-extract = "0.12.1"
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "job-object", "kill-on-drop", "tokio1"] }
 # As lurq has it, so that both read a reply alike and it is built once.
@@ -37,6 +42,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["charset",
 rmcp = { version = "3.16.0", features = ["auth", "client", "server", "transport-child-process", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 rquickjs = { version = "0.15.0", features = ["loader"] }
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "cache"] }
+# As reqwest has it.
+security-framework = "3.7.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_path_to_error = "0.1.20"
@@ -60,6 +67,7 @@ windows = { version = "0.62.2", features = [
   "Storage_Streams",
   "UI_Notifications",
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Direct3D",
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dwm",

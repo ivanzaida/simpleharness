@@ -13,7 +13,7 @@ use crate::chats::fork;
 use crate::desk::Desk;
 use crate::known::OpenChat;
 use crate::place::Dialog;
-use crate::story::{Key, Line, Says};
+use crate::story::{Key, Line, Says, last_turn_is_over};
 
 #[derive(Clone)]
 pub struct Standing {
@@ -34,8 +34,14 @@ impl Standing {
       let chat = of.chat.clone();
       move || {
         let (listed, asked, is_sending) = (chat.listed.get(), chat.asked.get(), chat.sending.get());
-        let works = listed.is_some_and(|listed| listed.chat.now != Now::Idle);
-        works || is_sending || !asked.is_empty()
+        let is_over = chat.lines.with(|lines| last_turn_is_over(lines));
+        let is_asked = asked.iter().any(|asked| !asked.asks_to_go_on());
+        let works = listed.is_some_and(|listed| match listed.chat.now {
+          Now::Idle => false,
+          Now::Waiting => is_asked || !is_over,
+          Now::Working => true,
+        });
+        works || is_sending || is_asked
       }
     };
     let known = desk.known.clone();
@@ -66,7 +72,12 @@ impl Standing {
 }
 
 fn number(key: Key) -> u64 {
-  let (Key::Entry(number) | Key::Several(number) | Key::GoesOnAfter(number) | Key::Untold(number)) = key;
+  let (Key::Entry(number)
+  | Key::Several(number)
+  | Key::Repeated(number)
+  | Key::GoesOnAfter(number)
+  | Key::Untold(number)
+  | Key::Unread(number)) = key;
   number
 }
 

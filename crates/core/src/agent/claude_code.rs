@@ -12,7 +12,7 @@ use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use simpleharness_link::agent::{Quota, UsedLimit};
+use simpleharness_link::agent::{LoginMethod, Quota, UsedLimit};
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use tempfile::TempDir;
@@ -25,7 +25,7 @@ use super::{
 use crate::event::{Step, SumsUp, Usage, since_1970};
 use crate::halves;
 use crate::hands::Largest;
-use crate::process::{Launch, ProcessError, Running, find, find_in};
+use crate::process::{Launch, ProcessError, Running, find_in};
 use crate::tools::path::plain;
 use crate::tools::{Image, ToolAnswer, ToolCall};
 use coming::{Coming, Streamed};
@@ -200,7 +200,7 @@ impl ClaudeCode {
     write(&instructions, &told.join("\n\n")).await?;
     tokio::fs::create_dir_all(&self.empty).await.map_err(unwritten)?;
     let launch = self
-      .program(Some(&self.empty))?
+      .printing(Some(&self.empty)).await?
       .args(["-p", "--output-format", "stream-json", "--verbose"])
       .args(["--tools", "", "--strict-mcp-config", "--mcp-config"])
       .arg(servers)
@@ -254,7 +254,7 @@ impl ClaudeCode {
   fn program(&self, folder: Option<&Path>) -> Result<Launch, ProcessError> {
     let program = match &self.path {
       Some(path) => find_in("claude", path),
-      None => find("claude"),
+      None => crate::agent::installed("claude", ("USERPROFILE", r".local\bin")),
     }?;
     let own = program.parent().expect("it was found in a folder").to_owned();
     let mut launch = Launch::new(program, folder.unwrap_or(&own))
@@ -344,7 +344,11 @@ impl Agent for ClaudeCode {
   }
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(self.login())
+    self.sign_in_with(None)
+  }
+
+  fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
+    Box::pin(self.login(method))
   }
 
   fn search<'a>(&'a self, query: &'a Query) -> BoxFuture<'a, Result<Found, SearchError>> {
@@ -470,6 +474,8 @@ struct Transcript {
   /// Set once its tools were found to be ours alone.
   model: Option<String>,
   coming: Coming,
+  thinking: bool,
+  half: Option<u16>,
   begun: BegunMessage,
   told_context_of: Option<String>,
   /// Not always the one it began with: when that refuses to answer, Claude Code can go on with another one.
@@ -615,12 +621,24 @@ impl Transcript {
     }
     match event["type"].as_str() {
       Some("message_start") => {
+        self.thinking = false;
+        self.half = None;
         let message = &event["message"];
         self.begun = BegunMessage {
           number: self.begun.number + 1,
           id: message["id"].as_str().map(Into::into),
           tokens: tokens_of(&message["usage"]),
         };
+      }
+      Some("content_block_delta") if event["delta"]["type"] == "thinking_delta" => {
+        if let Ok(Streamed { event }) = serde_json::from_str(written) {
+          let (text, half) = event.delta.text.after(self.half.take());
+          self.half = half;
+          if !text.is_empty() {
+            self.thinking = true;
+            return Ok(vec![Step::Thought(text)]);
+          }
+        }
       }
       Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
         // Read anew, for in `line` half an emoji is a letter that is missing.
@@ -666,6 +684,12 @@ impl Transcript {
     // Each line has whole blocks, and no block comes twice.
     for block in line.message.content.blocks() {
       match block {
+        Block::Thinking { thinking } if line.parent_tool_use_id.is_none() => {
+          self.half = None;
+          if !std::mem::take(&mut self.thinking) && !thinking.trim().is_empty() {
+            steps.push(Step::Thought(thinking));
+          }
+        }
         Block::Text { text } if !text.is_empty() => steps.extend(self.coming.whole(text)),
         Block::ToolUse { id, name, input } => {
           steps.extend(self.coming.take_back());
@@ -933,6 +957,10 @@ impl Content {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Block {
+  Thinking {
+    #[serde(default)]
+    thinking: String,
+  },
   Text {
     text: String,
   },

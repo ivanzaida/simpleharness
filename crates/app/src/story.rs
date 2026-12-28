@@ -3,7 +3,7 @@ mod context;
 mod helpers;
 mod lines;
 mod plan;
-mod steps;
+pub(crate) mod steps;
 mod woken;
 pub mod words;
 
@@ -15,8 +15,10 @@ use simpleharness_link::chat::{Begun, ChatId, Compacted, Next, Picture, Question
 use simpleharness_link::commands::Command;
 use simpleharness_link::helper::Stopper;
 use simpleharness_link::later::{Every, PlannedBy};
+use simpleharness_link::mail::{Mail, OfFile, SuggestedChat};
 use simpleharness_link::question::Who;
 use simpleharness_link::task::Task;
+use simpleharness_link::told;
 use simpleharness_link::turn::{Ended, Failure, ToolAnswer};
 use simpleharness_link::woken::Held;
 use simpleharness_link::worktree::WorktreeId;
@@ -33,6 +35,10 @@ use crate::place::Pane;
 pub struct Story(lines::SoFar);
 
 impl Story {
+  pub(crate) fn sending(&mut self, since: Option<u64>) {
+    self.0.sending(since);
+  }
+
   pub fn take(&mut self, next: Next) {
     self.0.take(next);
   }
@@ -58,12 +64,21 @@ impl Story {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Told {
+  pub thinking: Option<Thinking>,
   pub lines: Arc<[Arc<Line>]>,
   pub asked: Arc<[Arc<Asked>]>,
   pub helpers: Arc<[Arc<Helper>]>,
   /// The agent that worked last comes first.
   pub context: Arc<[Context]>,
   pub answers: Option<Arc<Begun>>,
+  pub mail: Arc<[Arc<Queued>]>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queued {
+  /// As in [`Untold`].
+  pub number: u64,
+  pub mail: Mail,
 }
 
 pub fn last_turn_is_over(lines: &[Arc<Line>]) -> bool {
@@ -81,18 +96,22 @@ pub enum Key {
   Entry(u64),
   /// The number of the first step, which is in there as an `Entry` of its own.
   Several(u64),
+  Repeated(u64),
   GoesOnAfter(u64),
   /// By the number that it has as long as no agent has been told.
   Untold(u64),
+  Unread(u64),
 }
 
 impl fmt::Display for Key {
   fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       Self::Entry(number) => write!(out, "{number}"),
+      Self::Repeated(number) => write!(out, "{number}-times"),
       Self::Several(number) => write!(out, "{number}-more"),
       Self::GoesOnAfter(number) => write!(out, "{number}-goes-on"),
       Self::Untold(number) => write!(out, "{number}-untold"),
+      Self::Unread(number) => write!(out, "{number}-unread"),
     }
   }
 }
@@ -101,6 +120,23 @@ impl fmt::Display for Key {
 pub struct Line {
   pub key: Key,
   pub says: Says,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Thinking {
+  pub turn: u64,
+  pub first: u64,
+  pub since: u64,
+  pub gap_since: Option<u64>,
+  pub words: Arc<str>,
+  pub end: Option<(u64, ThoughtEnd)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThoughtEnd {
+  Done,
+  Stopped,
+  Interrupted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +165,7 @@ pub enum Says {
   },
   Task(String),
   Text(String),
+  Thought(Thinking),
   Step(Step),
   Plan(Plan),
   Answers(Answers),
@@ -145,6 +182,16 @@ pub enum Says {
   Woken(Woken),
   GoesOnFrom {
     chat: ChatId,
+    title: String,
+  },
+  Written(Arc<[Arc<str>]>),
+  NewChat {
+    question: u64,
+    suggested: SuggestedChat,
+  },
+  GoesOn {
+    question: u64,
+    with: ChatId,
     title: String,
   },
 }
@@ -180,6 +227,7 @@ pub struct Did {
   pub key: &'static str,
   pub key_of_helper: &'static str,
   pub places: Vec<(&'static str, Word)>,
+  pub has_chat: bool,
 }
 
 /// Characters that hide something are written out in it already.
@@ -189,8 +237,10 @@ pub enum Word {
   Code(String),
   Command(Explained),
   Link { name: String, opens: Pane },
+  Chat { chat: ChatId, title: Option<String> },
   Task { number: String },
   Text { key: &'static str },
+  Servers(Vec<String>),
   Counts(Vec<(&'static str, usize)>),
   Goes(Goes),
 }
@@ -208,6 +258,10 @@ pub struct Goes {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
   AtSite(String),
+  WithoutBrowser,
+  NeedsBrowser,
+  Offline,
+  Unreachable,
   Denied,
   NotAllowed,
   DeniedProgram(String),
@@ -222,9 +276,22 @@ pub enum Outcome {
   InWorktree,
   OnlyReads,
   WaitsForPlace,
+  HasQuestion,
+  NotReadYet,
+  StoppedUnread,
+  FailedUnread,
+  NotDelivered,
+  HeldByAnother,
+  WentOnAlone,
+  NotNow,
+  Times(usize),
+  StepsFailed(usize),
   TestsPassed(usize),
   TestsFailed(usize),
   Exit { code: i32 },
+  GoalHolds,
+  GoalHoldsNotYet,
+  JudgedBy { model: String, tokens: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -238,6 +305,11 @@ pub enum Opens {
   NotKept,
   Pictures(Arc<[Picture]>),
   Sent(Sent),
+  Command {
+    steps: Arc<[Arc<Line>]>,
+    sent: Sent,
+    pictures: Arc<[Picture]>,
+  },
   Used {
     script: Arc<str>,
     /// `None` while it is awaited.
@@ -249,6 +321,30 @@ pub enum Opens {
   Steps(Arc<[Arc<Line>]>),
   Pane(Pane),
   Written(Arc<str>),
+  Reason(Arc<str>),
+  Message(Message),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+  pub text: Arc<str>,
+  pub is_question: bool,
+  pub unread: Option<Unread>,
+  pub waits: Option<Waits>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unread {
+  Said(Arc<str>),
+  Told(told::Told),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waits {
+  pub did: Did,
+  /// In milliseconds since 1970.
+  pub since: u64,
+  pub opens: Option<Pane>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -327,6 +423,8 @@ pub struct Woken {
 pub enum WokenBy {
   Task(OfTask),
   Helper(OfHelper),
+  Mail(Mail),
+  File(OfFile),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -388,6 +486,20 @@ pub struct Asked {
   pub question: Question,
 }
 
+impl Asked {
+  pub(crate) fn in_chat(&self) -> bool {
+    !matches!(self.question, Question::InPage(_))
+  }
+
+  pub(crate) fn is_above_the_box(&self) -> bool {
+    self.in_chat() && !matches!(self.question, Question::GoesOn(_) | Question::NewChat(_))
+  }
+
+  pub(crate) fn asks_to_go_on(&self) -> bool {
+    matches!(self.question, Question::GoesOn(_))
+  }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Helper {
   pub number: u32,
@@ -408,6 +520,7 @@ pub struct Helper {
 pub enum HelperIsAt {
   Place,
   Worktree,
+  Agent,
   Work {
     since: u64,
   },

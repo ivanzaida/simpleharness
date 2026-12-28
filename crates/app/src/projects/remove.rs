@@ -8,7 +8,7 @@ use lurq::core::{Memo, Ref, Signal};
 use lurq::node::Element;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::messages::{Ask, Shown};
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, KeptSecret};
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::controls::{main, quiet};
 use simpleharness_ui::dialog::{buttons, question, refused, says};
@@ -84,6 +84,10 @@ impl Component for RemoveProject {
     self.was_busy.update(|was_busy| *was_busy |= !busy.is_empty());
     let is_careful = self.was_busy.get();
 
+    let secrets = self.desk.known.settings().with(|settings| {
+      let own = |secret: &&KeptSecret| secret.project.as_deref() == Some(&project);
+      settings.secrets.iter().filter(own).count()
+    });
     let stays = words.t("sidebar.remove.stays");
     let stays = match stops(&words, &busy) {
       Some(stops) => format!("{stops} {stays}"),
@@ -113,6 +117,7 @@ impl Component for RemoveProject {
       .id("remove-project")
       .child(card)
       .child(says(&stays))
+      .children((secrets > 0).then(|| says(&words.t_count("sidebar.remove.secrets_go", secrets)).id("secrets-go")))
       .children(self.removing.refused().map(|why| refused(&words.told(&why.told))))
       .footer(buttons(match is_careful {
         true => [remove, cancel],

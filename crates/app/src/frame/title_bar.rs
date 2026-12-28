@@ -3,14 +3,16 @@ use std::sync::Arc;
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::app::events::NavigationCommand;
-use lurq::components::Column;
+use lurq::components::{Column, Row};
 use lurq::node::Element;
 use lurq::node::dimension::Dimension;
 use simpleharness_link::settings::Project;
 use simpleharness_link::visible::written_out;
 use simpleharness_ui::i18n::Words;
+use simpleharness_ui::keys::IS_A_MAC;
 use simpleharness_ui::menu::Handle;
 use simpleharness_ui::title_bar::{self, Button, Press, State, Title, WindowButton, WindowButtons};
+use simpleharness_ui::window::HasLights;
 
 use crate::chats::menu::{ChatMenu, ChatMenuProps};
 use crate::chats::rename::{NameField, NameFieldProps};
@@ -27,6 +29,7 @@ pub struct TitleBar {
   desk: Desk,
   layout: Layout,
   menu: Handle,
+  has_lights: HasLights,
   on_press: Arc<dyn Fn(Press) + Send + Sync>,
 }
 
@@ -52,6 +55,7 @@ impl Component for TitleBar {
     };
     Self {
       menu: Handle::new(ctx),
+      has_lights: HasLights::of(ctx),
       desk,
       layout,
       on_press,
@@ -70,6 +74,7 @@ impl Component for TitleBar {
     let bar = title_bar::TitleBar::<Dialog>::new(ID, self.on_press.clone())
       .beside_sidebar(layout.has_sidebar())
       .sidebar_over(laid_over == Some(Part::Sidebar))
+      .beside_lights(self.has_lights.get())
       .button(Button::Back, can_lead(leads.back))
       .button(Button::Forward, can_lead(leads.forward));
     let words = Words::of(ctx);
@@ -155,6 +160,7 @@ fn show_changes(desk: &Desk) -> bool {
 
 /// By themselves, because they render with whatever happens to the window.
 pub struct ButtonsOfWindow {
+  has_lights: HasLights,
   on_press: Arc<dyn Fn(WindowButton) + Send + Sync>,
 }
 
@@ -164,6 +170,7 @@ impl Component for ButtonsOfWindow {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     Self {
+      has_lights: HasLights::of(ctx),
       on_press: Arc::new(move |button| match button {
         WindowButton::Minimize => desk.window.set_minimized(true),
         WindowButton::Maximize => desk.window.set_maximized(true),
@@ -174,10 +181,13 @@ impl Component for ButtonsOfWindow {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    WindowButtons {
+    let are_lights = self.has_lights.get();
+    let buttons = WindowButtons {
       id: ID.into(),
       is_maximized: ctx.window().info().is_maximized,
+      are_lights,
       on_press: self.on_press.clone(),
-    }
+    };
+    Row::new().with_children((are_lights || !IS_A_MAC).then_some(buttons))
   }
 }

@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::refusal::refused;
 use super::room::refusal::fault;
-use super::room::{begun, kit, pictures, takes_no_pictures};
+use super::room::{begun, kit, prepare_message, takes_no_pictures};
 use super::rooms::{AtDoor, Rooms, busy};
 use super::{Parts, Work};
 use crate::worktrees::of_helpers::OfHelper;
@@ -98,14 +98,15 @@ impl Work {
     place: Option<u64>,
   ) -> Result<(), Refusal> {
     self.has_project(listed.id).await?;
-    message.images = pictures::fit(message.images, &CancellationToken::new()).await?;
+    prepare_message(&mut message, &CancellationToken::new()).await?;
     self.can_be_used(listed.id, &message).await?;
     let by = begun(&self.parts.settings.now(), with)?;
     if let Some(command) = &message.command {
       will_have(&self.parts, listed, command, &door.given_up).await?;
     }
     let chat = self.parts.chats.chat(listed.id).await?;
-    chat.wait_first(message, by, place).await?;
+    chat.wait_first(message, by.clone(), place).await?;
+    self.parts.settings.sent(&listed.project, by);
     Rooms::begin_beside(door, chat);
     Ok(())
   }
@@ -180,8 +181,11 @@ impl Work {
   ) -> Result<T, Refusal> {
     let worktrees = &self.parts.worktrees;
     let of_helpers = worktrees.helpers_with(id).await?;
+    let chats = worktrees.chats(id).await?;
     if of_helpers.is_empty() {
-      return self.rooms.without(&worktrees.chats(id).await?, work).await;
+      let done = self.rooms.without(&chats, work).await?;
+      self.parts.chats.refresh_open_changes(&chats);
+      return Ok(done);
     }
     let mut held = Vec::new();
     for OfHelper { chat, helper, .. } in of_helpers {
@@ -190,7 +194,11 @@ impl Work {
       }
     }
     match self.busy(&worktrees.row(id).await?).await? {
-      Some(Busy::Making) | None => work(&CancellationToken::new()).await,
+      Some(Busy::Making) | None => {
+        let done = work(&CancellationToken::new()).await?;
+        self.parts.chats.refresh_open_changes(&chats);
+        Ok(done)
+      }
       Some(_) => Err(busy()),
     }
   }

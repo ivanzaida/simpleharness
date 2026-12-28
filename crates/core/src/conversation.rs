@@ -9,6 +9,7 @@ use simpleharness_link::approval::{FileChange, Mode};
 use simpleharness_link::changes::{Edited, Returning};
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Outcome, Reply, What};
 use simpleharness_link::later::{Planned, Times, When};
+use simpleharness_link::mail::SuggestedChat;
 use simpleharness_link::messages::{Refusal, Until};
 use simpleharness_link::question::Who;
 use simpleharness_link::told;
@@ -21,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::agent::Agent;
+use crate::clock::{Clock, SystemClock};
 use crate::commands::Commands;
 use crate::question::Questions;
 use crate::store::{Store, StoreError};
@@ -32,14 +34,17 @@ use changes::notes::{self, SETTLING};
 use database::Found;
 use keeper::{Begin, GoBack, Keeper, Order};
 use list::{List, to_its_end};
-use shared::{New, Running, Shared, State, WithFiles, since_1970};
+pub(crate) use shared::since_1970;
+use shared::{New, Running, Shared, State, WithFiles};
 
 mod alone;
 mod back;
+mod between;
 mod changes;
 mod compacting;
 mod copy;
 mod database;
+mod goal;
 mod helpers;
 mod history;
 mod keeper;
@@ -58,11 +63,16 @@ mod woken;
 pub use alone::Reason;
 pub use back::Forgotten;
 pub(crate) use back::{forget, session};
+pub(crate) use between::TABLES as BETWEEN;
+pub use between::{Between, Gate, MOST_WITHOUT_A_WORD, ToHold};
 pub use changes::returning::Reach;
 pub use copy::BegunFrom;
 pub(crate) use database::TABLES;
 pub(crate) use database::beginning;
-pub(crate) use helpers::{Again, MailOfHelpers, Retold};
+pub use goal::Due;
+pub(crate) use goal::TABLES as GOALS;
+pub(crate) use goal::why_of;
+pub(crate) use helpers::{Again, LABELS, MailOfHelpers, Retold};
 pub(crate) use history::CutOff;
 pub(crate) use later::TABLES as LATER;
 pub use later::{MOST as MOST_PLANNED, Plans, TakenBack, ToPlan, Upcoming, stopped};
@@ -72,6 +82,9 @@ pub(crate) use turns::TABLES as TURNS;
 pub(crate) use waiting::TABLES as WAITING;
 pub use watch::Watch;
 pub(crate) use woken::TABLES as UNTOLD;
+pub(crate) use woken::asking::Answered;
+pub(crate) use woken::chats::{LastOf, Taken};
+pub(crate) use woken::main_agent;
 
 /// Longer than the lines of a change may be counted, for the chat hears of no helper meanwhile. Shorter than the runner
 /// is given to close, or it would be cut off here.
@@ -114,6 +127,8 @@ pub enum ChatError {
   #[error("{}", self.told())]
   Later(Wrong),
   #[error("{}", self.told())]
+  NoGoal,
+  #[error("{}", self.told())]
   Alone,
   #[error("{}", self.told())]
   NothingToCompact,
@@ -147,6 +162,7 @@ impl ChatError {
       Self::NotPlanned => told!("later.gone"),
       Self::PlanHeld => told!("later.held"),
       Self::Later(wrong) => wrong.told(),
+      Self::NoGoal => told!("goal.none"),
       Self::Alone => told!("chat.alone", count = alone::MOST),
       Self::NothingToCompact => told!("compact.nothing"),
       Self::CompactedAlready(agent) => told!("compact.already", agent),
@@ -172,7 +188,7 @@ pub struct Answerer {
 }
 
 impl Answerer {
-  fn begun(&self) -> Begun {
+  pub(crate) fn begun(&self) -> Begun {
     Begun {
       agent: self.name.clone(),
       account: self.account.clone(),
@@ -198,10 +214,16 @@ pub struct Chats {
 impl Chats {
   /// Also ends what the last runner has left open, which can take a few seconds.
   pub async fn open(store: Arc<Store>) -> Result<Self, ChatError> {
+    Self::open_with(store, Arc::new(SystemClock::default())).await
+  }
+
+  /// The times of the entries come from the system all the same.
+  pub async fn open_with(store: Arc<Store>, clock: Arc<dyn Clock>) -> Result<Self, ChatError> {
     let settled = notes::settle(&store, &SETTLING).await?;
     let now = since_1970();
     let base = store.write(move |change| database::start(change, now, settled)).await?;
-    let list = List::new(store.clone());
+    let between = Arc::new(Between::open(store.clone()).await?);
+    let list = List::new(store.clone(), clock, between);
     list.timetable.is(store.read(later::timetable).await?);
     Ok(Self {
       list: Arc::new(list),
@@ -259,6 +281,13 @@ impl Chats {
     self.list.watch().await
   }
 
+  pub(crate) fn refresh_open_changes(&self, ids: &[ChatId]) {
+    let open = self.chats();
+    for chat in ids.iter().filter_map(|id| open.get(id)) {
+      chat.refresh_changes();
+    }
+  }
+
   pub async fn chat(&self, id: ChatId) -> Result<Arc<Chat>, ChatError> {
     let open = self.chats().get(&id).cloned();
     let chat = match open {
@@ -311,14 +340,24 @@ impl Chats {
       chat.stop().await;
       list.write(move |change| database::delete(change, id)).await?;
       chat.shared.close();
+      list.between.is_gone(id);
       list.tells(id, Happened::Deleted);
       Ok(())
     };
     to_its_end(delete).await
   }
 
+  pub fn between(&self) -> &Arc<Between> {
+    &self.list.between
+  }
+
   pub fn timetable(&self) -> latest::Receiver<BTreeMap<ChatId, Upcoming>> {
     self.list.timetable.follow()
+  }
+
+  pub fn break_off_goals(&self) {
+    let chats: Vec<_> = self.chats().values().cloned().collect();
+    chats.iter().for_each(|chat| chat.goal_is_broken_off());
   }
 
   pub fn working(&self) -> Vec<Arc<Chat>> {
@@ -365,7 +404,7 @@ impl Chat {
     let (questions, asked) = Questions::new();
     let (changes, made) = Changes::new();
     let (helped, news) = mpsc::channel(64);
-    let keeper = Keeper::new(shared.clone(), given, news, asked, made);
+    let keeper = Keeper::new(shared.clone(), given, news, asked, made, changes.refresh.clone());
     let saver = shared.clone();
     let tasks = [
       tokio::spawn(keeper.run()),
@@ -423,6 +462,10 @@ impl Chat {
     self.changes.clone()
   }
 
+  pub fn refresh_changes(&self) {
+    self.changes.refresh.notify_one();
+  }
+
   pub fn programs(&self) -> Programs {
     Programs(Arc::downgrade(&self.shared))
   }
@@ -450,7 +493,14 @@ impl Chat {
   /// Comes back when the message is saved, and the turn goes on by itself. If only saving it fails, that is no error
   /// here: the turn then fails, and can be tried again.
   pub async fn say(&self, message: Message, by: Answerer) -> Result<(), ChatError> {
-    self.begin(Some(New::said(message)), by, Reason::Person).await.map(drop)
+    self.say_at(message, by, None).await
+  }
+
+  pub async fn say_at(&self, message: Message, by: Answerer, thinking_since: Option<u64>) -> Result<(), ChatError> {
+    self
+      .begin(Some(New::said(message, thinking_since)), by, Reason::Person)
+      .await
+      .map(drop)
   }
 
   pub async fn try_again(&self, by: Answerer) -> Result<(), ChatError> {
@@ -468,19 +518,23 @@ impl Chat {
         (None, Some(_)) => {}
       }
       state.tell_first(&by.name);
-      if let Some(said) = said {
+      let thinking_since = said.and_then(|mut said| {
+        let since = said.thinking_since.take();
         state.append(said);
-      }
-      Ok(self.begin_turn(state, by, reason))
+        since
+      });
+      Ok(self.begin_turn(state, by, reason, thinking_since))
     })?;
     // Whatever becomes of it now, the chat has it and shows it.
     let _ = self.shared.saved(begun).await;
     Ok(begun)
   }
 
-  fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason) -> u64 {
+  fn begin_turn(&self, state: &mut State, by: Answerer, reason: Reason, thinking_since: Option<u64>) -> u64 {
     state.begins(reason);
-    let begun = state.append(What::Begun(by.begun()).into());
+    let mut entry = New::from(What::Begun(by.begun()));
+    entry.thinking_since = thinking_since;
+    let begun = state.append(entry);
     let stop = CancellationToken::new();
     state.turn = Some(Running::new(begun, &by, stop.clone()));
     // The keeper is there as long as the chat is not gone.
@@ -497,15 +551,27 @@ impl Chat {
 
   /// Comes back when the message is saved. `false` if nobody works in the chat: here it would wait for ever.
   pub async fn wait(&self, message: Message, by: Begun, place: Option<u64>) -> Result<bool, ChatError> {
+    self.wait_for_turn(message, by, place, false).await
+  }
+
+  pub async fn wait_for_turn(
+    &self,
+    message: Message,
+    by: Begun,
+    place: Option<u64>,
+    steer: bool,
+  ) -> Result<bool, ChatError> {
+    self.shared.hears_the_person_in_queue();
     self
       .shared
-      .wait(message, by, place, None)
+      .wait(message, by, place, None, steer)
       .await
       .map(|waits| waits.is_some())
   }
 
   /// Also if nobody works. Somebody has to send it then, as after [`Self::follows`].
   pub async fn wait_first(&self, message: Message, by: Begun, place: Option<u64>) -> Result<(), ChatError> {
+    self.shared.hears_the_person_in_queue();
     self.shared.wait_first(message, by, place).await
   }
 
@@ -647,7 +713,19 @@ impl Chat {
     reach: Option<Reach>,
     forget: impl FnOnce(&Forgotten) + Send + 'static,
   ) -> Result<(), ChatError> {
-    let said = New::said(message);
+    self.say_instead_at(of, message, by, None, reach, forget).await
+  }
+
+  pub(crate) async fn say_instead_at(
+    &self,
+    of: u64,
+    message: Message,
+    by: Answerer,
+    thinking_since: Option<u64>,
+    reach: Option<Reach>,
+    forget: impl FnOnce(&Forgotten) + Send + 'static,
+  ) -> Result<(), ChatError> {
+    let said = New::said(message, thinking_since);
     let with = WithFiles {
       files: HashSet::new(),
       reach,
@@ -745,8 +823,16 @@ impl Chat {
     Ok(())
   }
 
+  pub fn suggested(&self, question: u64) -> Option<SuggestedChat> {
+    self.shared.state().suggested(question).cloned()
+  }
+
   pub fn watch(&self, after: u64) -> Watch {
     Watch::new(self.shared.clone(), after)
+  }
+
+  pub fn came_in_this_run(&self, number: u64) -> bool {
+    self.shared.state().has_begun_here(number)
   }
 
   pub async fn picture(&self, name: &str) -> Result<Option<Image>, ChatError> {

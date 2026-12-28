@@ -10,7 +10,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SUSPEND_RESUME};
 
-use super::all_processes_in;
+use super::system::processes_in;
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -23,7 +23,7 @@ pub struct Still(Arc<AtomicU32>);
 
 impl Still {
   pub fn next_of(folder: &Path) -> Self {
-    let all = all_processes_in(folder);
+    let all = processes_in(folder);
     let browser = all.iter().find(|process| !process.contains("--type=")).unwrap();
     let browser = browser.split_once(' ').unwrap().0.parse().unwrap();
     let (still, before) = (Arc::new(AtomicU32::new(0)), children(browser));

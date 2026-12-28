@@ -1,4 +1,6 @@
 pub mod explored;
+pub mod goal;
+pub mod mail;
 pub mod programs;
 mod ran;
 mod scheduled;
@@ -20,6 +22,7 @@ use crate::place::Pane;
 use crate::story::asked::{Asking, Permit};
 use crate::story::lines::event::{Back, Called};
 use crate::story::steps::explored::Looks;
+use crate::story::steps::mail::{OfMail, held_by_another};
 use crate::story::steps::programs::Programs;
 use crate::story::steps::ran::{How, Ran};
 use crate::story::steps::tested::Tested;
@@ -40,8 +43,10 @@ pub struct Call {
   pub in_page: Option<(u64, AskedInPage)>,
   pub changes: Vec<Edited>,
   pub handed: Option<Handed>,
+  pub script: Option<Arc<crate::story::Run>>,
   pub task: Option<Task>,
   pub aims: Option<Word>,
+  pub mail: OfMail,
   pub back: Option<(u64, Back)>,
   pub programs: Programs,
   ran: Option<Ran>,
@@ -76,7 +81,7 @@ impl Handed {
 
 pub enum Shown {
   Nothing,
-  Reads(Step),
+  Together(Step),
   Alone(Says),
 }
 
@@ -105,12 +110,22 @@ impl Call {
       in_page: None,
       changes: Vec::new(),
       handed: None,
+      script: None,
       task: None,
       aims: None,
+      mail: OfMail::default(),
       back: None,
       programs: Programs::default(),
       ran: None,
     }
+  }
+
+  pub fn matches_run(&self, run: &crate::story::Run) -> bool {
+    self.is("use_command")
+      && match &self.script {
+        Some(before) => before.script.run == run.script.run,
+        None => text(&self.arguments, "name").is_some_and(|name| name.trim_start_matches('/') == run.script.name),
+      }
   }
 
   pub fn is(&self, tool: &str) -> bool {
@@ -152,8 +167,11 @@ impl Call {
 
   pub fn shown(&self, over: Option<&Ended>) -> Shown {
     let goes_on = self.back.is_none() && over.is_none();
-    if goes_on && !self.permit.open().is_empty() {
+    if goes_on && (!self.permit.open().is_empty() || self.mail.is_held_back) {
       return Shown::Nothing;
+    }
+    if let Some(says) = self.suggests().filter(|_| goes_on) {
+      return Shown::Alone(says);
     }
     if let Some(asking) = &self.asking {
       if let Some(answers) = asking.answers(over.is_none()) {
@@ -172,11 +190,30 @@ impl Call {
     {
       return Shown::Alone(Says::ProposedPlan(plan));
     }
-    let is_alone = stands.form == Form::Wants || self.has_pictures();
+    let alone = stands.form == Form::Wants
+      || matches!(stands.state, State::Running { .. })
+      || self.has_pictures()
+      || self.is_question()
+      || matches!(
+        &*self.tool,
+        "delegate"
+          | "helpers"
+          | "update_plan"
+          | "task_output"
+          | "list_tasks"
+          | "stop_task"
+          | "send_to_task"
+          | "send_message"
+          | "start_chat"
+          | "hold_file"
+      )
+      || (self.is("run_command")
+        && (self.starts() || self.is_in_background() || stands.result.contains(&Outcome::LeavesRunning)));
     let step = self.step(stands);
-    match self.looks {
-      Some(_) if !is_alone => Shown::Reads(step),
-      _ => Shown::Alone(Says::Step(step)),
+    if alone {
+      Shown::Alone(Says::Step(step))
+    } else {
+      Shown::Together(step)
     }
   }
 
@@ -213,6 +250,28 @@ impl Call {
       mut result,
       form,
     } = stands;
+    if let Some((_, back)) = &self.back {
+      let text = &back.answer.text;
+      if self.is("web_fetch")
+        && !back.answer.failed
+        && in_frame(text).is_some_and(|frame| frame.after.contains("[Read without a browser."))
+      {
+        result.push(Outcome::WithoutBrowser);
+      } else if result == [Outcome::Failed] {
+        if held_by_another(text).is_some() {
+          result[0] = Outcome::HeldByAnother;
+        } else if self.is("browser") && text.starts_with("There is no browser to read the web with.") {
+          result[0] = Outcome::NeedsBrowser;
+        } else if self.is("web_fetch") || self.is("browser") || self.is("web_search") {
+          let reason = in_frame(text).map_or(text.as_str(), |frame| frame.after).trim_end();
+          if reason.ends_with("No connection to the internet.") || reason.contains("ERR_INTERNET_DISCONNECTED") {
+            result[0] = Outcome::Offline;
+          } else if text.starts_with("Could not reach ") || text.starts_with("There is no host ") {
+            result[0] = Outcome::Unreachable;
+          }
+        }
+      }
+    }
     if self.is("browser")
       && let Some(sites) = self.sites()
     {
@@ -229,7 +288,7 @@ impl Call {
       did: did(self, form, is_done),
       lines,
       result,
-      opens: if form == Form::Wants && !self.is("computer") {
+      opens: if form == Form::Wants && !self.is("send_message") && !self.is("computer") {
         Opens::Nothing
       } else {
         self.opens(state)
@@ -266,6 +325,9 @@ impl Call {
     }
     if self.asking.as_ref().is_some_and(|asking| asking.is_withdrawn) {
       return Stands::stopped(None, over);
+    }
+    if let Some(stands) = self.mail_stands(over) {
+      return stands;
     }
     let since = self.permit.since(self.at);
     if self.is("run_command") {
@@ -369,6 +431,10 @@ impl Call {
         | "present_plan"
         | "update_plan"
         | "schedule"
+        | "send_message"
+        | "list_chats"
+        | "start_chat"
+        | "hold_file"
     );
     !is_quick
   }
@@ -381,7 +447,28 @@ impl Call {
       })
     };
     let sent = || sent_and(self.answer());
+    if let Some(message) = self.message(state) {
+      return Opens::Message(message);
+    }
+    if matches!(state, State::Failed { .. })
+      && let Some((_, back)) = &self.back
+      && let Some(why) = held_by_another(&back.answer.text)
+    {
+      return Opens::Reason(why.into());
+    }
     match (&*self.tool, state) {
+      ("use_command", _) => Opens::Command {
+        steps: self.script.as_ref().map(|run| run.steps.clone()).unwrap_or_default(),
+        sent: Sent {
+          sent: self.arguments.clone(),
+          back: self.answer(),
+        },
+        pictures: self
+          .back
+          .as_ref()
+          .map(|(_, back)| back.pictures.clone())
+          .unwrap_or_default(),
+      },
       ("run_command", _) => self.opens_output(state),
       ("delegate", _) if self.handed.is_some() => {
         let helper = self.handed.as_ref().map(|handed| handed.helper);

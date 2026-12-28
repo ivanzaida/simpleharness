@@ -79,10 +79,7 @@ impl Component for OfAgent {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let OnePage {
-      page, lasts, of_chat, ..
-    } = ctx.props::<OnePage>().clone();
-    let around_last_stop = of_chat.of.keyboard().last_stop_of_agent().clone();
+    let OnePage { page, lasts, .. } = ctx.props::<OnePage>().clone();
     let place = Column::new().width(ALL).ref_element(self.place.clone());
     let Some(page) = page else { return place };
     let shown = page.hands().shown();
@@ -102,7 +99,6 @@ impl Component for OfAgent {
       };
       let note = Words::of(ctx).t_args(note, [("site", &*site), ("agent", &*asks.agent)]);
       return place.child(Element::from(AgentAsks {
-        around_last_stop,
         agent: asks.agent,
         words: asks.words,
         note,
@@ -110,7 +106,6 @@ impl Component for OfAgent {
       }));
     }
     let row = agent.map(|agent| AgentRow {
-      around_last_stop,
       agent,
       at: shown.at.get(),
       on_press: self.on_press.clone(),

@@ -1,8 +1,9 @@
+use crate::support::program::here;
 use std::collections::BTreeSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{Cursor, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::Arc;
 
@@ -21,10 +22,13 @@ use simpleharness_link::turn::{Ended, Step};
 
 use super::near::{Near, near};
 use super::screen::{Screen, is_a_sentence};
+#[cfg(windows)]
 use crate::paths::raw_junction;
 use crate::room::notes::Notes;
+use crate::support::files::{junction, native};
 use crate::support::model::{Model, Say};
-use crate::support::project::{edit, junction};
+use crate::support::project::edit;
+#[cfg(windows)]
 use crate::support::share::Share;
 
 const MOST_TEXT: usize = 2 * 1024 * 1024;
@@ -53,12 +57,11 @@ impl Looking {
   }
 
   fn path(&self, path: &str) -> PathBuf {
-    self.folder.join(path.replace('/', "\\"))
+    self.folder.join(native(path))
   }
 
   fn whole(&self, path: &str) -> String {
-    let path = self.path(path).to_str().unwrap().to_owned();
-    path.trim_start_matches(r"\\?\").to_owned()
+    native(self.path(path).to_str().unwrap())
   }
 
   /// It leads to the same file, which would be found if somebody looked.
@@ -160,13 +163,17 @@ fn runner_tells_the_branch_of_a_project() {
     fs::remove_file(&git).unwrap();
     junction(&git, &looking.path("main/.git"));
     assert_eq!(branch().await.as_deref(), Some("main"));
-    fs::remove_dir(&git).unwrap();
-    let share = looking.on_a_share("main/.git");
-    raw_junction(git.to_str().unwrap(), &format!(r"\??\UNC\{}", &share[2..]));
-    assert_eq!(branch().await, None);
+    #[cfg(windows)]
+    {
+      fs::remove_dir(&git).unwrap();
+      let share = looking.on_a_share("main/.git");
+      raw_junction(git.to_str().unwrap(), &format!(r"\??\UNC\{}", &share[2..]));
+      assert_eq!(branch().await, None);
+    }
   });
 }
 
+#[cfg(windows)]
 #[test]
 fn runner_does_not_look_where_the_git_link_of_a_project_leads() {
   near(Arc::new(OfSettings), async |near| {
@@ -298,8 +305,9 @@ fn runner_shows_a_file_by_every_path_that_a_tool_takes() {
     let whole = |path| looking.whole(path);
     for (path, shown, said) in [
       ("src/Main.rs", "src/Main.rs".to_owned(), "main"),
-      (r".\SRC\none\..\main.rs", "src/Main.rs".into(), "main"),
+      (&native(r".\SRC\none\..\main.rs"), "src/Main.rs".into(), "main"),
       (&whole("repo/app/src/Main.rs"), "src/Main.rs".into(), "main"),
+      #[cfg(windows)]
       (
         &format!(r"\\?\{}", whole("repo/app/src/Main.rs")),
         "src/Main.rs".into(),
@@ -332,7 +340,7 @@ fn runner_keeps_its_own_folder_out_of_a_project_around_it() {
     let mut screen = Screen::following(near).await;
     let account = screen.add_account("Main", &model.url).await;
     let project = screen.add_project(&near.folder).await;
-    let whole = |path: &str| format!("{project}\\{}", path.replace('/', "\\"));
+    let whole = |path: &str| native(&format!("{project}/{path}"));
     for (path, text) in [
       ("CLAUDE.md", "The rules. @data/more.md"),
       ("data/more.md", "The chats."),
@@ -489,7 +497,7 @@ fn runner_shows_pictures_and_says_how_large_the_rest_is() {
       assert_eq!(show(bytes).await, Contents::Other { bytes: bytes_of_it }, "{bytes:?}");
     }
     looking.write("repo/app/huge.png", packed(30, 20, ImageFormat::Png));
-    let huge = OpenOptions::new()
+    let huge = File::options()
       .write(true)
       .open(looking.path("repo/app/huge.png"))
       .unwrap();
@@ -499,18 +507,46 @@ fn runner_shows_pictures_and_says_how_large_the_rest_is() {
   });
 }
 
+#[cfg(not(windows))]
 #[test]
 fn runner_tells_the_person_why_a_file_is_not_shown() {
   near(Arc::new(OfSettings), async |near| {
     let looking = Looking::new(near, &[("repo/app/src/a.txt", "one"), ("repo/app/mine.txt", "one")]).await;
     let app = |path: &str| looking.path("repo/app").join(path);
-    let _held = OpenOptions::new()
-      .write(true)
-      .create(true)
-      .truncate(true)
-      .share_mode(0)
-      .open(app("held.txt"))
-      .unwrap();
+    let _closed = crate::support::files::nobody_opens(&app("mine.txt"));
+    junction(&app("one"), &app("two"));
+    junction(&app("two"), &app("one"));
+    let long = "x".repeat(100_000);
+    for (path, because) in [
+      ("none.txt", "`none.txt` is not there"),
+      ("src/a.txt/b", "is not there"),
+      (&looking.whole("none/a.txt"), "is not there"),
+      ("src", "`src` is a folder"),
+      ("..", "is a folder"),
+      ("/dev/null", "`/dev/null` is a device and not a file"),
+      ("src/a.txt/..namedfork/rsrc", "a stream inside a file"),
+      ("one/a.txt", "a link that cannot be followed"),
+      (&"d/".repeat(10_000), "leads deeper than 1000 folders"),
+      ("mine.txt", "This Mac does not let you read `mine.txt`"),
+      ("a\0b", "cannot be read"),
+      (&long, "cannot be read"),
+      (&format!("one/{long}"), "a link that cannot be followed"),
+    ] {
+      let refusal = looking.refused(path).await;
+      is_a_sentence(&refusal);
+      let said = refusal.told.sentence;
+      assert!(said.len() < 500 && said.contains(because), "{path:?}: {said}");
+    }
+  });
+}
+
+#[cfg(windows)]
+#[test]
+fn runner_tells_the_person_why_a_file_is_not_shown() {
+  near(Arc::new(OfSettings), async |near| {
+    let looking = Looking::new(near, &[("repo/app/src/a.txt", "one"), ("repo/app/mine.txt", "one")]).await;
+    let app = |path: &str| looking.path("repo/app").join(path);
+    let _held = crate::support::files::log_in_use(&app("held.txt"));
     let deny = Command::new("icacls")
       .arg(app("mine.txt"))
       .args(["/deny", "*S-1-1-0:(RD)"])
@@ -626,7 +662,7 @@ fn runner_looks_only_at_projects_that_it_knows() {
   });
 }
 
-fn ordinary_calls() -> [(&'static str, Value); 25] {
+fn ordinary_calls(nobody: ChatId) -> [(&'static str, Value); 29] {
   [
     ("list_files", json!({})),
     ("search", json!({"pattern": "one"})),
@@ -639,14 +675,14 @@ fn ordinary_calls() -> [(&'static str, Value); 25] {
     ),
     (
       "run_command",
-      json!({"command": "[Console]::In.ReadLine(); Start-Sleep 600", "run_in_background": true}),
+      json!({"command": here("[Console]::In.ReadLine(); Start-Sleep 600", "read; sleep 600"), "run_in_background": true}),
     ),
     ("send_to_task", json!({"task": 1, "text": "hello"})),
     ("task_output", json!({"task": 1})),
     ("list_tasks", json!({})),
     ("stop_task", json!({"task": 1})),
     ("web_search", json!({"query": "ferries"})),
-    ("web_fetch", json!({"url": "https://example.com/"})),
+    ("web_fetch", json!({"url": "https://ferries.invalid/"})),
     ("browser", json!({"code": "await page.goto('https://example.com/');"})),
     ("ask_user", json!({"questions": [{"question": "Which one?"}]})),
     ("present_plan", json!({"title": "Look", "plan": "At all."})),
@@ -659,6 +695,13 @@ fn ordinary_calls() -> [(&'static str, Value); 25] {
     ("read_mcp_resource", json!({"server": "notes", "uri": "notes://a"})),
     ("delegate", json!({"agent": "Scripted", "task": "Say hello."})),
     ("helpers", json!({})),
+    ("list_chats", json!({})),
+    (
+      "start_chat",
+      json!({"name": "Harbour", "brief": "Look at the harbour."}),
+    ),
+    ("hold_file", json!({"files": ["d.txt"], "reason": "I write it."})),
+    ("send_message", json!({"chat": nobody, "message": "Hello?"})),
     (
       "schedule",
       json!({"action": "plan", "message": "Look again.", "at": "09:00"}),
@@ -701,6 +744,7 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
           question: entry.number,
           reply: match question {
             Question::Plan(_) => Answer::Plan(PlanReply::Start { allow_edits: false }),
+            Question::NewChat(_) => Answer::Dropped,
             _ => Answer::Picked(vec![picked]),
           },
         };
@@ -713,7 +757,7 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
       }
       What::Ended(ended) => {
         assert_eq!(ended, Ended::Done);
-        assert_eq!(calls.len(), ordinary_calls().len());
+        assert_eq!(calls.len(), ordinary_calls(chat).len());
         return [asked, failed];
       }
       _ => {}
@@ -725,8 +769,8 @@ async fn allow_all(screen: &mut Screen, chat: ChatId) -> [Vec<String>; 2] {
 fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
   let modes = [Mode::Read, Mode::Write, Mode::Autopilot];
   near(Arc::new(OfSettings), async |near| {
-    let script = modes.iter().flat_map(|_| {
-      let calls = ordinary_calls().into_iter().flat_map(|(tool, arguments)| {
+    let script = (1..).step_by(2).take(modes.len()).flat_map(|nobody| {
+      let calls = ordinary_calls(nobody).into_iter().flat_map(|(tool, arguments)| {
         // The next one that the model hears is the helper.
         let helper = (tool == "delegate").then(|| Say::text("Hello."));
         [Say::call(tool, arguments)].into_iter().chain(helper)
@@ -757,11 +801,17 @@ fn runner_offers_the_built_in_tools_of_the_settings_and_asks_as_they_say() {
       let skill = "---\nname: greet\ndescription: How to greet.\n---\nSay hello.";
       fs::write(folder.join(".agents/skills/greet/SKILL.md"), skill).unwrap();
       let project = screen.add_project(&folder).await;
+      let nobody = screen.begin(&project, Some(mode)).await;
       let chat = screen.begin(&project, Some(mode)).await;
+      assert_eq!(chat, nobody + 1);
       screen.open(chat).await;
       screen.say(chat, &account, "Use all of them.").await;
       let [mut asked, failed] = allow_all(&mut screen, chat).await;
-      assert_eq!(failed, ["web_fetch", "browser"], "{mode:?}");
+      assert_eq!(
+        failed,
+        ["web_fetch", "browser", "start_chat", "send_message"],
+        "{mode:?}"
+      );
       let asks = |tool: &BuiltIn| match tool.asks_up_to {
         // It asks in the middle of its script, for which there is no browser here.
         _ if tool.name == "browser" => false,

@@ -7,9 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{Transaction, params};
+use simpleharness_link::chat::Begun;
+use simpleharness_link::messages::With;
 use simpleharness_link::project::FolderKind;
 pub use simpleharness_link::settings::{
-  Account, AgentKind, Beginning, Change, General, NewAccount, Notify, Project, ServerForm, Settings, Theme, Typed,
+  Account, AgentKind, Beginning, Change, General, KeptSecret, NewAccount, NewSecret, Notify, Project, SHORTEST_SECRET,
+  ServerForm, Settings, Theme, Typed,
 };
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
@@ -20,6 +23,7 @@ use url::Url;
 use crate::accounts;
 use crate::agent::{Agent, Browser};
 use crate::keys::Keys;
+use crate::mcp::servers::Hidden;
 use crate::mcp::{Client, ServerPlace, SignIn};
 use crate::secret::Secret;
 use crate::store::{Store, StoreError};
@@ -29,6 +33,7 @@ use rows::Rows;
 pub(crate) mod edit;
 pub(crate) mod folder;
 mod rows;
+pub(crate) mod secrets;
 
 /// A new one has the sign-ins that may be on the computer already.
 pub(crate) const TABLES: &str = r#"
@@ -95,13 +100,18 @@ pub(crate) fn refused<T>(why: Told) -> Result<T, SettingsError> {
 
 /// There is only one for each database.
 pub struct SettingsStore {
-  orders: mpsc::Sender<Order>,
+  orders: mpsc::UnboundedSender<Order>,
   now: watch::Receiver<Arc<Settings>>,
   programs: watch::Receiver<Option<CancellationToken>>,
   outside: Outside,
 }
 
 enum Order {
+  Sent {
+    project: String,
+    with: With,
+  },
+  Settle(oneshot::Sender<()>),
   Change {
     change: Box<Change>,
     done: oneshot::Sender<Result<Option<String>, SettingsError>>,
@@ -110,6 +120,10 @@ enum Order {
     account: String,
     browser: Browser,
     done: oneshot::Sender<Result<Arc<dyn Agent>, SettingsError>>,
+  },
+  Used {
+    secrets: Vec<String>,
+    at: u64,
   },
 }
 
@@ -138,7 +152,7 @@ impl SettingsStore {
       Ok(())
     })
     .await?;
-    let (orders, received) = mpsc::channel(16);
+    let (orders, received) = mpsc::unbounded_channel();
     // Nobody waits for this task. If it ever fell over, each change would come back as `Broken`.
     tokio::spawn(keeper.work(received));
     Ok(Self {
@@ -157,6 +171,19 @@ impl SettingsStore {
     self.now.borrow().clone()
   }
 
+  /// It blocks.
+  pub(crate) fn has_key_in(&self, text: &str) -> bool {
+    let hidden = Hidden::default();
+    for loose in Loose::all_of(&self.now()) {
+      if let Loose::Key(name) = loose
+        && let Ok(Some(key)) = self.outside.keys.read(&name)
+      {
+        hidden.add(&key);
+      }
+    }
+    hidden.has_key(text)
+  }
+
   /// Whoever is slow gets the latest.
   pub fn follow(&self) -> watch::Receiver<Arc<Settings>> {
     let mut now = self.now.clone();
@@ -172,8 +199,28 @@ impl SettingsStore {
       change: Box::new(change),
       done,
     };
-    self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
+    self.orders.send(order).map_err(|_| SettingsError::Broken)?;
     result.await.map_err(|_| SettingsError::Broken)?
+  }
+
+  /// It does not wait: a change before it can ask a server on the web, and the agent works already.
+  pub(crate) fn sent(&self, project: &str, by: Begun) {
+    let with = With {
+      account: by.account,
+      model: by.model,
+      effort: by.effort,
+    };
+    let project = project.to_owned();
+    if self.orders.send(Order::Sent { project, with }).is_err() {
+      tracing::warn!("the last agent could not be saved");
+    }
+  }
+
+  pub(crate) async fn settle(&self) {
+    let (done, settled) = oneshot::channel();
+    if self.orders.send(Order::Settle(done)).is_ok() {
+      let _ = settled.await;
+    }
   }
 
   /// One that was made before does not follow later changes.
@@ -201,8 +248,41 @@ impl SettingsStore {
       browser,
       done,
     };
-    self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
+    self.orders.send(order).map_err(|_| SettingsError::Broken)?;
     result.await.map_err(|_| SettingsError::Broken)?
+  }
+
+  /// It blocks for a moment. The error names the secret, never its value.
+  pub fn value_of(&self, id: &str) -> Result<Secret, Told> {
+    let kept = || self.now().secrets.iter().find(|secret| secret.id == id).cloned();
+    let mut secret = kept().ok_or_else(|| told!("secret.gone"))?;
+    loop {
+      let gone = || told!("secret.value_gone", name = &secret.name);
+      match self.outside.keys.read(&secret.key) {
+        Ok(Some(value)) => return Ok(value),
+        Ok(None) => {}
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => return Err(gone()),
+        Err(error) => return Err(told!("secret.not_read", name = &secret.name, why = &error)),
+      }
+      // It can have been replaced between the two looks.
+      match kept() {
+        Some(now) if now.key != secret.key => secret = now,
+        _ => return Err(gone()),
+      }
+    }
+  }
+
+  /// Nobody waits for it, and once in a minute is enough.
+  pub fn have_been_used(&self, secrets: Vec<String>, at: u64) {
+    let settings = self.now();
+    let is_old = |id: &String| {
+      let secret = settings.secrets.iter().find(|secret| secret.id == *id);
+      secret.is_some_and(|secret| secret.used.is_none_or(|used| at.abs_diff(used) >= 60_000))
+    };
+    let secrets: Vec<_> = secrets.into_iter().filter(is_old).collect();
+    if !secrets.is_empty() && self.orders.send(Order::Used { secrets, at }).is_err() {
+      tracing::warn!("when a secret was used last is not in the settings");
+    }
   }
 }
 
@@ -220,17 +300,38 @@ struct Keeper {
 }
 
 impl Keeper {
-  async fn work(mut self, mut orders: mpsc::Receiver<Order>) {
+  async fn work(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
     while let Some(order) = orders.recv().await {
       // Without a receiver nobody waits for it any more.
       match order {
+        Order::Sent { project, with } => {
+          if let Err(error) = self.sent(&project, with).await {
+            tracing::warn!(%error, "the last agent could not be saved");
+          }
+        }
+        Order::Settle(done) => {
+          let _ = done.send(());
+        }
         Order::Change { change, done } => {
           let _ = done.send(self.change(*change).await);
         }
         Order::Agent { account, browser, done } => {
           let _ = done.send(self.agent(&account, browser).await);
         }
+        Order::Used { secrets, at } => self.used(&secrets, at).await,
       }
+    }
+  }
+
+  async fn used(&mut self, secrets: &[String], at: u64) {
+    let old = self.said.borrow().clone();
+    let mut new = (*old).clone();
+    let meant = new.secrets.iter_mut().filter(|secret| secrets.contains(&secret.id));
+    meant.for_each(|secret| secret.used = Some(at));
+    if new != *old
+      && let Err(error) = self.put(&old, new, Vec::new()).await
+    {
+      tracing::warn!(%error, "when a secret was used last is not in the settings");
     }
   }
 
@@ -247,6 +348,22 @@ impl Keeper {
     agent.await
   }
 
+  async fn sent(&mut self, project: &str, with: With) -> Result<(), StoreError> {
+    let old = self.said.borrow().clone();
+    let mut new = (*old).clone();
+    if let Some(own) = new.projects.iter_mut().find(|own| own.folder == project) {
+      own.last = Some(with.clone());
+    }
+    new.general.last = Some(with);
+    if new != *old {
+      let rows = self.rows.changed(&old, &new);
+      self.save(&self.rows, &rows, &[], &[]).await?;
+      self.rows = rows;
+      self.said.send_replace(Arc::new(new));
+    }
+    Ok(())
+  }
+
   async fn change(&mut self, change: Change) -> Result<Option<String>, SettingsError> {
     let (change, kind) = on_disk(change).await?;
     let old = self.said.borrow().clone();
@@ -255,7 +372,14 @@ impl Keeper {
       secrets: Vec::new(),
     };
     let added = edit.make(change, kind)?;
-    let Edit { settings: new, secrets } = edit;
+    let Edit {
+      settings: mut new,
+      secrets,
+    } = edit;
+    // Older versions would fall through to General for an unknown project account.
+    for project in new.projects.iter_mut().filter(|project| project.start_with_last) {
+      project.start_with = new.accounts.first().map(|account| account.id.clone());
+    }
     if new != *old {
       let mut servers = new.servers.iter().map(|server| &server.name);
       if let Some(name) = servers.find(|name| old.server(name).is_none() && self.rows.has_server(name)) {
@@ -295,6 +419,12 @@ impl Keeper {
       return Err(error);
     }
 
+    // An unknown project mode inherits a stricter General. Keep its original value on disk.
+    let new = if old.general.mode == new.general.mode {
+      new
+    } else {
+      rows.settings()
+    };
     self.rows = rows;
     // A slow watcher can miss Off altogether when the person switches back on.
     if old.general.programs != new.general.programs
@@ -406,7 +536,8 @@ impl Loose {
     let folders = folders.map(|account| Self::Folder(account.id.clone()));
     let servers = settings.servers.iter().flat_map(edit::locked);
     let keys = accounts.filter_map(|account| account.key.clone()).chain(servers);
-    folders.chain(keys.map(Self::Key)).collect()
+    let secrets = settings.secrets.iter().map(|secret| secret.key.clone());
+    folders.chain(keys.chain(secrets).map(Self::Key)).collect()
   }
 
   fn row(&self) -> (&'static str, &str) {

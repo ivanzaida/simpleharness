@@ -10,7 +10,9 @@ pub mod controls;
 pub mod details;
 pub mod dialogs;
 pub mod file_menu;
+pub mod goal;
 pub mod helper_task;
+mod mail;
 pub mod marks;
 pub mod menus;
 pub mod message_box;
@@ -71,6 +73,8 @@ pub static PAGES: [(&str, &[Page]); 8] = [
       send_later::PAGE,
       waiting::PAGE,
       woken::PAGE,
+      mail::PAGE,
+      goal::PAGE,
       file_menu::PAGE,
       command_menu::PAGE,
       under_box::PAGE,

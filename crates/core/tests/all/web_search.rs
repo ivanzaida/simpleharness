@@ -163,6 +163,22 @@ async fn web_search_that_nobody_can_do_says_what_helps() {
 }
 
 #[tokio::test]
+async fn empty_pc_web_search_reports_offline_and_does_not_hold_it_against_the_account() {
+  let stage = Arc::new(Stage::new(&[CODEX, WORK], async |_, query| {
+    if query.words == "one" {
+      return Err(AgentError::Failed(simpleharness_link::told!("connection.offline")).into());
+    }
+    Ok(found(&[PAGE]))
+  }));
+  let project = with(&stage);
+  let answer = search(&project, json!({"query": "one"})).await;
+  assert!(answer.failed);
+  assert_eq!(answer.text, "No connection to the internet.");
+  succeeds(search(&project, json!({"query": "two"})).await);
+  assert_eq!(stage.did(), ["Codex, Main: one", "Codex, Main: two"]);
+}
+
+#[tokio::test]
 async fn web_search_ends_when_the_model_does_something_else() {
   let stage = Stage::new(&[WORK, CODEX], async |_, _| {
     Err(SearchError::Failed(Told::said(

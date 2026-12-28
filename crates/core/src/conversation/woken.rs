@@ -6,9 +6,12 @@ use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use simpleharness_link::chat::{Begun, ChatId, What};
 use simpleharness_link::helper::OfHelper;
+use simpleharness_link::mail::{FileNow, Mail as Written, Party};
 use simpleharness_link::messages::Refusal;
 use simpleharness_link::question::Who;
 use simpleharness_link::task::{Task, TaskState};
+use simpleharness_link::told;
+use simpleharness_link::told::Told;
 use simpleharness_link::turn::Ended;
 use simpleharness_link::woken::{Became, Held, OfTask, Untold};
 
@@ -20,6 +23,8 @@ use super::{Answerer, Chat, ChatError};
 use crate::agent::{Letters, Meanwhile};
 use crate::tasks::wake::{Listener, MOST_LINES};
 
+pub(super) mod asking;
+pub(super) mod chats;
 pub(super) mod words;
 
 pub(crate) const TABLES: &str = "
@@ -40,6 +45,7 @@ pub(crate) const TABLES: &str = "
 const FIRST: u64 = 7 << 29;
 const MOST_PRINTED_BY_ALL: usize = 256 * 1024;
 const LEAST_PRINTED: usize = 1024;
+const STOPPED_UNREAD: &str = "helper.stopped_unread";
 
 pub(crate) type Reads = dyn Fn(&Who, &OfTask) + Send + Sync;
 
@@ -86,7 +92,7 @@ pub(super) struct News {
   entered: Vec<Entered>,
   /// What was started in them goes on, and wakes nobody.
   undone_times: Vec<Range<u64>>,
-  is_quiet: bool,
+  pub is_quiet: bool,
   reads: Option<Arc<Reads>>,
 }
 
@@ -148,6 +154,8 @@ impl News {
       match &mut of {
         Became::Task(of) => of.printed = words::both_ends(&of.printed, LEAST_PRINTED),
         Became::Helper(of) => of.said = words::ends_of_helper(&of.said, LEAST_PRINTED),
+        // A message is short enough, and nobody could read again what is left out of it.
+        Became::Mail(_) | Became::File(_) => {}
       }
     }
     let same = of.task().and_then(|of| {
@@ -191,6 +199,12 @@ impl News {
     taken
   }
 
+  /// One that is done begins again with it at any moment.
+  pub fn has_mail_for_helpers(&self) -> bool {
+    let mut slots = self.slots.iter();
+    slots.any(|slot| slot.note.of.mail().is_some() && reader(&slot.note.of).is_some())
+  }
+
   fn nobody_has(&mut self, helper: Option<u32>) -> bool {
     let had = |slot: &Slot| slot.given.is_some_and(|given| given.helper == helper);
     self.change(had, |slot| slot.given = None)
@@ -219,12 +233,40 @@ fn of_others(of: &Became) -> &str {
   match of {
     Became::Task(of) => &of.printed,
     Became::Helper(of) => &of.said,
+    Became::Mail(_) | Became::File(_) => "",
+  }
+}
+
+fn reader(of: &Became) -> Option<u32> {
+  match of {
+    Became::Task(of) => of.who.helper,
+    Became::Mail(of) if of.unread.is_none() => of.to.helper(),
+    _ => None,
+  }
+}
+
+/// Whichever agent works in the chat is the one that another chat writes to.
+fn is_for_the_chat(of: &Became) -> bool {
+  match of {
+    Became::Mail(of) => of.from.chat().or(of.to.chat()).is_some(),
+    Became::File(_) => true,
+    Became::Task(_) | Became::Helper(_) => false,
   }
 }
 
 /// Whoever has stopped a helper knows it, and does not want an agent to begin because of that.
 fn begins_a_turn(of: &Became) -> bool {
-  of.helper().is_none_or(|of| of.ended != Ended::Stopped)
+  match of {
+    Became::Helper(of) => of.ended != Ended::Stopped,
+    Became::Mail(of) => of.unread.as_ref().is_none_or(|why| why.key != STOPPED_UNREAD),
+    Became::File(of) => of.now == FileNow::Free,
+    Became::Task(_) => true,
+  }
+}
+
+/// Another chat goes on with what it has written, wherever somebody goes back to here.
+fn is_undone(of: &Became, undone: &Range<u64>) -> bool {
+  !chats::is_from_another(of) && undone.contains(&of.begun())
 }
 
 fn go_on_with(of: &mut OfTask, mut then: OfTask) {
@@ -249,12 +291,14 @@ pub(crate) fn main_agent(name: &str) -> Who {
 impl State {
   /// By its name, for the person can have given it another account or model since then, and it is still the same to them.
   fn is_for(&self, slot: &Slot, agent: &str) -> bool {
-    slot.given.is_none() && slot.note.by.agent == agent && !self.is_for_helper(slot)
+    let is_its_own = slot.note.by.agent == agent || is_for_the_chat(&slot.note.of);
+    slot.given.is_none() && is_its_own && !self.is_for_helper(slot)
   }
 
   fn is_for_helper(&self, slot: &Slot) -> bool {
-    let helper = slot.note.of.task().and_then(|of| of.who.helper);
-    helper.is_some_and(|helper| self.has_helper(helper))
+    // What is written to a helper that is done lets it begin again, and is never for its agent.
+    let is_mail = slot.note.of.mail().is_some();
+    reader(&slot.note.of).is_some_and(|helper| is_mail || self.has_helper(helper))
   }
 
   fn numbers(&self, which: impl Fn(&Slot) -> bool) -> Vec<u64> {
@@ -263,7 +307,7 @@ impl State {
   }
 
   fn next_untold(&self) -> Option<&Slot> {
-    if self.news.is_quiet || self.alone.is_enough() {
+    if self.news.is_quiet || self.is_enough_by_itself() {
       return None;
     }
     let goes = |slot: &&Slot| {
@@ -278,12 +322,13 @@ impl State {
   }
 
   fn changed_news(&mut self) {
+    self.let_go_on_alone();
     self.save_queue();
     self.follow();
   }
 
   pub fn hears_of(&mut self, by: Begun, of: Became) {
-    let is_undone = self.news.undone_times.iter().any(|undone| undone.contains(&of.begun()));
+    let is_undone = self.news.undone_times.iter().any(|undone| is_undone(&of, undone));
     if !self.gone && !is_undone {
       self.news.add(by, of, None);
       self.changed_news();
@@ -311,7 +356,9 @@ impl State {
   }
 
   pub fn is_stopped(&mut self) {
+    self.goal_is_paused();
     self.news.is_quiet = true;
+    self.let_go_on_alone();
     if self.news.change(|_| true, |_| {}) {
       self.save_queue();
     }
@@ -331,7 +378,9 @@ impl State {
       Reason::Person | Reason::TryAgain => self.hears_the_person(),
       // After a stop only the person ends the quiet, so a message that an agent has planned leaves it.
       Reason::Task | Reason::Plan | Reason::Script => self.alone.goes_on(),
+      Reason::Goal => {}
     }
+    self.goal_hears_of_turn(reason);
     self.follows = false;
   }
 
@@ -347,6 +396,7 @@ impl State {
       return false;
     }
     let all: Vec<_> = told.iter().map(|slot| slot.note.of.clone()).collect();
+    self.questions_are_told(&all);
     self
       .news
       .has_read(&main_agent(agent), all.iter().filter_map(Became::task));
@@ -392,11 +442,46 @@ impl State {
     }
   }
 
-  /// From now on it is for the agent that the helper has worked for.
-  pub fn helper_is_done(&mut self, helper: u32) {
+  pub fn helper_has_read(&mut self, helper: u32, all: &[Written]) {
+    let has = |slot: &Slot| {
+      let mail = slot.note.of.mail().filter(|_| is_to_helper(slot, helper));
+      mail.is_some_and(|mail| all.iter().any(|read| read.written_by == mail.written_by))
+    };
+    if !self.news.take(has).is_empty() {
+      self.save_queue();
+    }
+  }
+
+  pub fn helper_begins_with(&mut self, helper: u32, call: &str) {
+    let is_it =
+      |slot: &Slot| is_to_helper(slot, helper) && slot.note.of.mail().is_some_and(|mail| mail.written_by == call);
+    if !self.news.take(is_it).is_empty() {
+      self.save_queue();
+    }
+  }
+
+  /// What is written to a helper stays only for one that is done, for it begins again with that.
+  pub fn helper_is_done(&mut self, helper: u32, ended: &Ended) {
     self.news.nobody_has(Some(helper));
+    self.asks_no_more(helper);
     let is_of_it = |slot: &Slot| slot.note.of.task().is_some_and(|of| of.who.helper == Some(helper));
     if self.news.change(is_of_it, |_| {}) {
+      self.changed_news();
+    }
+    self.reads_no_more(helper, ended);
+  }
+
+  fn reads_no_more(&mut self, helper: u32, ended: &Ended) {
+    match ended {
+      Ended::Done => {}
+      Ended::Failed(_) => self.has_not_read(helper, |name| told!("helper.failed_unread", name)),
+      Ended::Stopped | Ended::Interrupted => self.has_not_read(helper, stopped_unread),
+    }
+  }
+
+  fn has_not_read(&mut self, helper: u32, why: impl Fn(&str) -> Told) {
+    let comes_back = |slot: &mut Slot| is_back(&mut Arc::make_mut(&mut slot.note).of, &why);
+    if self.news.change(|slot| is_to_helper(slot, helper), comes_back) {
       self.changed_news();
     }
   }
@@ -418,16 +503,18 @@ impl State {
   }
 
   pub fn news_go_back(&mut self, undone: Range<u64>, untold: Vec<(Begun, Became)>) {
-    self.news.take(|slot| undone.contains(&slot.note.of.begun()));
+    self.news.take(|slot| is_undone(&slot.note.of, &undone));
+    // Nobody works any more who could wait for the answer.
+    let untold = untold.into_iter().filter(|(_, of)| !is_question(of));
     // It has happened after all that is untold again, also to the same command.
     let later = self.news.take(|slot| slot.given.is_none());
-    let untold = untold.into_iter().map(|(by, of)| (by, of, None));
+    let untold = untold.map(|(by, of)| (by, of, None));
     let later = later.into_iter().map(|slot| {
       let Note { by, of } = Arc::unwrap_or_clone(slot.note);
       (by, of, slot.why)
     });
     for (by, of, why) in untold.chain(later) {
-      if !undone.contains(&of.begun()) {
+      if !is_undone(&of, &undone) {
         self.news.add(by, of, why);
       }
     }
@@ -464,15 +551,42 @@ impl State {
     let works = self.turn.as_ref().map(|turn| &*turn.by.agent);
     match &slot.why {
       _ if self.is_for_helper(slot) || works == Some(&*slot.note.by.agent) => None,
+      _ if works.is_some() && is_for_the_chat(&slot.note.of) => None,
       Some(why) => Some(Held::Refused(why.clone())),
       None if self.news.is_quiet => Some(Held::UntilAWord),
-      None => (works.is_none() && self.alone.is_enough()).then_some(Held::Enough(alone::MOST)),
+      None => (works.is_none() && self.is_enough_by_itself()).then_some(Held::Enough(alone::MOST)),
     }
   }
 }
 
 fn is_new_for_helper(slot: &Slot, helper: u32) -> bool {
-  slot.given.is_none() && slot.note.of.task().is_some_and(|of| of.who.helper == Some(helper))
+  slot.given.is_none() && reader(&slot.note.of) == Some(helper)
+}
+
+fn is_to_helper(slot: &Slot, helper: u32) -> bool {
+  slot.note.of.mail().is_some() && reader(&slot.note.of) == Some(helper)
+}
+
+fn is_question(of: &Became) -> bool {
+  of.mail().is_some_and(|mail| mail.from.helper().is_some())
+}
+
+fn stopped_unread(name: &str) -> Told {
+  told!("helper.stopped_unread", name)
+}
+
+fn is_back(of: &mut Became, why: impl Fn(&str) -> Told) {
+  if let Became::Mail(mail) = of
+    && let Party::Helper { name, .. } = &mail.to
+  {
+    mail.unread = Some(why(name));
+  }
+}
+
+pub(super) fn not_read_by_a_stopped_helper(mail: Written) -> Became {
+  let mut of = mail.into();
+  is_back(&mut of, stopped_unread);
+  of
 }
 
 impl Shared {
@@ -589,15 +703,51 @@ pub(super) struct MailOfHelper {
 }
 
 impl MailOfHelpers {
-  pub fn taken(&self, helper: u32, first: u64) -> Vec<OfTask> {
+  pub fn taken(&self, helper: u32, first: u64) -> (Vec<OfTask>, Vec<Written>) {
     let Some(chat) = self.chat().upgrade() else {
-      return Vec::new();
+      return Default::default();
     };
     let state = chat.state();
     let helper = Some(helper);
     let taken = state.news.slots.iter();
     let taken = taken.filter(|slot| slot.given == Some(Given { helper, first }));
-    taken.filter_map(|slot| slot.note.of.task().cloned()).collect()
+    let taken: Vec<_> = taken.map(|slot| &slot.note.of).collect();
+    let tasks = taken.iter().filter_map(|of| of.task().cloned());
+    (
+      tasks.collect(),
+      taken.iter().filter_map(|of| of.mail().cloned()).collect(),
+    )
+  }
+
+  pub fn writes(&self, by: Begun, mail: Written) {
+    if let Some(chat) = self.chat().upgrade() {
+      chat.change(|state| state.hears_of(by, mail.into()));
+    }
+  }
+
+  pub fn left_for(&self, helper: u32) -> Option<Written> {
+    let chat = self.chat().upgrade()?;
+    let state = chat.state();
+    let left = state.news.slots.iter().find(|slot| is_to_helper(slot, helper))?;
+    left.note.of.mail().cloned()
+  }
+
+  pub fn is_stopped_unread(&self, helper: u32) {
+    if let Some(chat) = self.chat().upgrade() {
+      chat.change(|state| state.has_not_read(helper, stopped_unread));
+    }
+  }
+
+  pub fn reads_no_more(&self, helper: u32, ended: &Ended) {
+    if let Some(chat) = self.chat().upgrade() {
+      chat.change(|state| state.reads_no_more(helper, ended));
+    }
+  }
+
+  pub fn cannot_be_read(&self, helper: u32, why: &Told) {
+    if let Some(chat) = self.chat().upgrade() {
+      chat.change(|state| state.has_not_read(helper, |_| why.clone()));
+    }
   }
 }
 
@@ -639,6 +789,29 @@ pub(super) fn leave(change: &Transaction, chat: ChatId, nth: u64, by: Begun, of:
   let note = json(&Note { by, of })?;
   let leave = "INSERT INTO chat_untold (chat, number, news, given) VALUES (?, ?, ?, 0)";
   change.execute(leave, params![sql(chat), sql(FIRST + nth), note])?;
+  Ok(())
+}
+
+/// After a crash no helper works any more. What was written to one is back with its agent, and nobody waits for an answer.
+pub(super) fn no_helper_reads(change: &Transaction) -> rusqlite::Result<()> {
+  let mut find = change.prepare("SELECT DISTINCT chat FROM chat_untold WHERE news LIKE '%\"written_by\"%'")?;
+  let chats = find.query_map([], |row| row.get::<_, i64>(0))?;
+  for chat in chats.collect::<Result<Vec<_>, _>>()? {
+    for (number, mut note, _) in notes(change, chat.unsigned_abs(), false)? {
+      if is_question(&note.of) {
+        change.execute(
+          "DELETE FROM chat_untold WHERE chat = ? AND number = ?",
+          [chat, sql(number)],
+        )?;
+      } else if note.of.mail().is_some() && reader(&note.of).is_some() {
+        is_back(&mut note.of, stopped_unread);
+        change.execute(
+          "UPDATE chat_untold SET news = ? WHERE chat = ? AND number = ?",
+          params![json(&note)?, chat, sql(number)],
+        )?;
+      }
+    }
+  }
   Ok(())
 }
 

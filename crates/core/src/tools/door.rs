@@ -6,6 +6,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
+use crate::tools::log::By;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use jiff::ZonedDateTime;
@@ -14,6 +15,7 @@ use simpleharness_link::scripts::{NotNamed, Script};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tokio_util::task::task_tracker::TaskTrackerToken;
+use url::Url;
 
 use super::approval::{Approval, Grant, Mode, Need, NotAllowed, Request, Verdict};
 use super::change::{Changes, FileChange, Ready};
@@ -21,11 +23,19 @@ use super::changing::{Changing, door_of};
 use super::log::{About, Decided, NotDone, Record, ToolLog};
 use super::path::{Place, Workspace, holds_keys, plain, shortened};
 use super::tool::{Act, Actions, Answer, Call, Plan, Shelf, Tool, Work};
+use super::written::{Writer, Written};
 use super::{ToolAnswer, ToolCall, ToolDefinition, Toolbox, find_tools, plan_first};
+use crate::hidden::{Hidden, MARK};
 use crate::question::{Questions, Who};
 use crate::scripts::uses::Uses;
 use crate::scripts::{named, written};
 use crate::worktrees;
+
+const LONGEST_PATH: usize = 4096;
+const NAMED_BY_A_SECRET: &str = "The name of the file has a secret of the user in it, and the chat would keep that name. Nothing was done; take \
+                                 another name.";
+const LOSES_A_SECRET: &str = "The file has a secret of the user in it, which you read as `[hidden]`, and this would write that word in its \
+                              place. Nothing was done; change only the other parts of the file, with `edit_file`.";
 
 pub struct Setup {
   pub workspace: PathBuf,
@@ -57,11 +67,18 @@ pub struct Desk {
   working: TaskTracker,
   log: Arc<Mutex<ToolLog>>,
   changes: Changes,
+  /// The secrets that a command of the chat has had. No agent reads one, wherever a command has left it.
+  hidden: Hidden,
+  writer: Writer,
+  held_by_others: Arc<OnceLock<Box<Holds>>>,
   is_of_a_helper: bool,
 }
 
+/// The text is the refusal.
+pub(crate) type Holds = dyn Fn(&Path) -> Option<String> + Send + Sync;
+
 enum Allowed {
-  ByAnswer,
+  ByAnswer(Option<Grant>),
   /// With something that the person has allowed while this question waited behind another one.
   Meanwhile,
 }
@@ -80,6 +97,9 @@ impl Desk {
       working,
       log: Arc::new(Mutex::new(setup.log)),
       changes: setup.changes,
+      hidden: Hidden::default(),
+      writer: Writer::default(),
+      held_by_others: Arc::default(),
       is_of_a_helper: false,
     }))
   }
@@ -97,8 +117,47 @@ impl Desk {
       working: self.working.clone(),
       log: self.log.clone(),
       changes: self.changes.clone(),
+      hidden: self.hidden.clone(),
+      writer: self.writer.clone(),
+      held_by_others: self.held_by_others.clone(),
       is_of_a_helper: true,
     }))
+  }
+
+  /// It may block.
+  pub(crate) fn refuses_what_is_held(&self, holds: impl Fn(&Path) -> Option<String> + Send + Sync + 'static) {
+    let _ = self.held_by_others.set(Box::new(holds));
+  }
+
+  fn held(&self, needs: &[Need]) -> Option<String> {
+    let holds = self.held_by_others.get()?;
+    needs.iter().find_map(|need| match need {
+      Need::Change(place) => holds(&place.full),
+      Need::ServerTool { arguments, .. } => self.named_in(arguments).iter().find_map(|file| holds(file)),
+      _ => None,
+    })
+  }
+
+  fn named_in(&self, arguments: &Value) -> Vec<PathBuf> {
+    let (mut named, mut values) = (Vec::new(), vec![arguments]);
+    while let Some(value) = values.pop() {
+      match value {
+        Value::Array(items) => values.extend(items),
+        Value::Object(fields) => values.extend(fields.values()),
+        Value::String(text) if text.len() <= LONGEST_PATH => {
+          let address = Url::parse(text).ok().filter(|url| url.scheme() == "file");
+          let path = address.and_then(|url| url.to_file_path().ok());
+          let path = path.map_or(text.clone(), |path| path.to_string_lossy().into_owned());
+          named.extend(self.workspace.find(&path).ok().map(|place| place.full));
+        }
+        _ => {}
+      }
+    }
+    named
+  }
+
+  pub(crate) fn watches_what_is_written(&self) -> Arc<Written> {
+    self.writer.watches()
   }
 
   pub(crate) fn folder(&self) -> PathBuf {
@@ -117,6 +176,10 @@ impl Desk {
     &self.workspace
   }
 
+  pub fn hidden(&self) -> &Hidden {
+    &self.hidden
+  }
+
   /// Its folder with the file `.git`. Once that is gone git would take what is in there for a part of the project around it,
   /// and commit it to the branch of the project. So nothing is changed there any more.
   pub fn works_in_worktree(&self, top: PathBuf, mark: String) {
@@ -128,7 +191,7 @@ impl Desk {
     self.working.wait().await;
   }
 
-  fn has_its_worktree(&self) -> Result<(), String> {
+  pub(crate) fn has_its_worktree(&self) -> Result<(), String> {
     let worktree = self.worktree.lock().unwrap_or_else(PoisonError::into_inner);
     match &*worktree {
       Some(Worktree { top, mark }) if !worktrees::is_still(top, mark) => Err(format!(
@@ -161,9 +224,11 @@ impl Desk {
   }
 
   async fn ask(self: &Arc<Self>, who: &Who, request: &Request) -> Result<Allowed, NotAllowed> {
-    // Nothing that an agent is allowed holds for a command in JavaScript, and each yes to that is for one call.
     if who.script.is_some() {
-      return self.approval.ask(who, request).await.map(|_| Allowed::ByAnswer);
+      if let Some(grant @ Grant::Secrets(_)) = self.approval.ask(who, request).await? {
+        self.approval.keep(grant, &self.workspace);
+      }
+      return Ok(Allowed::ByAnswer(None));
     }
     // Before anything is looked at, so that nothing is missed.
     let (mut grants, mut trusting) = (self.approval.granting(), self.workspace.trusting());
@@ -178,12 +243,12 @@ impl Desk {
         Ok(()) = trusting.changed() => {}
       }
     };
-    match granted {
+    match granted.clone() {
       Some(Grant::Folder(folder)) => self.workspace.trust(folder),
+      Some(Grant::WithItsAnswer | Grant::AllBetween) | None => {}
       Some(grant) => self.approval.keep(grant, &self.workspace),
-      None => {}
     }
-    Ok(Allowed::ByAnswer)
+    Ok(Allowed::ByAnswer(granted))
   }
 
   async fn is_allowed_by_now(self: &Arc<Self>, request: &Request) -> bool {
@@ -201,27 +266,41 @@ impl Desk {
 
   /// In the list of the chat a path from another folder would be taken for that of its own.
   fn named_for_the_chat(&self, changes: &Arc<Vec<FileChange>>) -> Arc<Vec<FileChange>> {
-    if !self.is_of_a_helper {
+    let has_secret = |change: &FileChange| {
+      let mut texts = change.before.iter().chain(&change.after);
+      texts.any(|text| self.hidden.finds_something(&text.whole))
+    };
+    if !self.is_of_a_helper && !changes.iter().any(has_secret) {
       return changes.clone();
     }
     let named = changes.iter().map(|change| FileChange {
       place: Place {
-        shown: plain(&change.place.full),
+        shown: match self.is_of_a_helper {
+          true => plain(&change.place.full),
+          false => change.place.shown.clone(),
+        },
         ..change.place.clone()
       },
+      has_secret: has_secret(change),
       ..change.clone()
     });
     Arc::new(named.collect())
   }
 
-  fn log(&self) -> MutexGuard<'_, ToolLog> {
-    self.log.lock().unwrap_or_else(PoisonError::into_inner)
+  pub(crate) fn record_picture(&self, record: &Record) -> bool {
+    self.write_down(record.clone(), || Ok(())).is_ok()
+  }
+
+  fn write_down(&self, record: Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
+    let record = record.covered(&self.hidden);
+    let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);
+    log.append(&record, act)
   }
 }
 
 pub struct Door {
   inner: Arc<Inner>,
-  account: Option<String>,
+  with: Option<By>,
 }
 
 struct Inner {
@@ -276,14 +355,27 @@ impl Door {
         known: Mutex::default(),
         know_how_commands_are_made: Mutex::default(),
       }),
-      account: None,
+      with: None,
     }
   }
 
   pub fn used_by(&self, account: &str) -> Self {
     Self {
       inner: self.inner.clone(),
-      account: Some(account.into()),
+      with: Some(By {
+        agent_alias: None,
+        name: None,
+        account: account.into(),
+        model: None,
+        effort: None,
+      }),
+    }
+  }
+
+  pub(crate) fn for_helper_turn(&self, with: Option<By>) -> Self {
+    Self {
+      inner: self.inner.clone(),
+      with,
     }
   }
 
@@ -313,7 +405,7 @@ impl Toolbox for Door {
   }
 
   fn call<'a>(&'a self, agent: &'a str, call: ToolCall) -> BoxFuture<'a, ToolAnswer> {
-    Box::pin(self.visit(agent, call, Arc::default()))
+    Box::pin(self.visit(agent, call, Arc::default(), None))
   }
 }
 
@@ -333,13 +425,25 @@ pub enum WhyNot {
 impl Door {
   /// Of one that is [for a script](Self::for_script).
   pub async fn call_with_aside(&self, call: ToolCall) -> (ToolAnswer, Aside) {
+    self.call_for(call, None).await
+  }
+
+  pub(crate) async fn call_for(&self, call: ToolCall, caller: Option<&Who>) -> (ToolAnswer, Aside) {
     let name = self
       .inner
       .script
       .as_ref()
       .map(|(script, _)| format!("/{}", script.name));
+    self.answered(&name.unwrap_or_default(), call, caller).await
+  }
+
+  pub async fn call_as(&self, agent: &str, call: ToolCall) -> (ToolAnswer, Aside) {
+    self.answered(agent, call, None).await
+  }
+
+  async fn answered(&self, agent: &str, call: ToolCall, caller: Option<&Who>) -> (ToolAnswer, Aside) {
     let aside = Arc::<Mutex<Aside>>::default();
-    let answer = self.visit(&name.unwrap_or_default(), call, aside.clone()).await;
+    let answer = self.visit(agent, call, aside.clone(), caller).await;
     let aside = std::mem::take(&mut *aside.lock().unwrap_or_else(PoisonError::into_inner));
     (answer, aside)
   }
@@ -349,19 +453,25 @@ impl Door {
     agent: &str,
     call: ToolCall,
     aside: Arc<Mutex<Aside>>,
+    caller: Option<&Who>,
   ) -> impl Future<Output = ToolAnswer> + Send + 'static {
     let given_up = CancellationToken::new();
     let helper = self.inner.helper.as_ref();
     let visit = Arc::new(Visit {
       door: self.inner.clone(),
-      account: self.account.clone(),
+      with: self.with.clone(),
       who: Who {
-        agent: agent.into(),
-        helper_of: helper.map(|helper| helper.of.clone()),
-        helper: helper.map(|helper| helper.number),
+        agent: caller.map_or_else(|| agent.into(), |who| who.agent.clone()),
+        helper_of: caller
+          .and_then(|who| who.helper_of.clone())
+          .or_else(|| helper.map(|helper| helper.of.clone())),
+        helper: caller
+          .and_then(|who| who.helper)
+          .or_else(|| helper.map(|helper| helper.number)),
         script: self.inner.script.as_ref().map(|(script, _)| script.clone()),
       },
       aside,
+      from_agent: caller.is_some(),
       called: call.tool.clone(),
       given_up: given_up.clone(),
       asked_at: OnceLock::new(),
@@ -406,7 +516,8 @@ impl Inner {
 
 struct Visit {
   door: Arc<Inner>,
-  account: Option<String>,
+  with: Option<By>,
+  from_agent: bool,
   who: Who,
   called: String,
   given_up: CancellationToken,
@@ -414,7 +525,7 @@ struct Visit {
   aside: Arc<Mutex<Aside>>,
 }
 
-type Said = (Request, Result<(), String>);
+type Answered = (Request, Result<(), String>);
 
 enum Next {
   Answered(ToolAnswer),
@@ -461,7 +572,7 @@ impl Visit {
           said = match answer {
             // It runs because of the other answer, and is looked at anew for that.
             Ok(Allowed::Meanwhile) => None,
-            Ok(Allowed::ByAnswer) => Some((request, Ok(()))),
+            Ok(Allowed::ByAnswer(_)) => Some((request, Ok(()))),
             Err(no) => {
               if matches!(no, NotAllowed::Denied(_)) {
                 self.aside().why_not = Some(WhyNot::Denied("You have said no to this step.".into()));
@@ -481,7 +592,7 @@ impl Visit {
     self: Arc<Self>,
     call: Arc<ToolCall>,
     tool: Result<Arc<dyn Tool>, String>,
-    said: Option<Said>,
+    said: Option<Answered>,
     changing: Option<Changing>,
   ) -> (Next, Option<Changing>) {
     // Here it also goes on to its end when this future is dropped, so that a change and its record stay together.
@@ -497,13 +608,14 @@ impl Visit {
     self: &Arc<Self>,
     call: &Arc<ToolCall>,
     tool: Result<Arc<dyn Tool>, String>,
-    said: Option<Said>,
+    said: Option<Answered>,
     can_change: bool,
   ) -> Next {
     if self.given_up.is_cancelled() {
       return Next::Answered(given_up());
     }
     let mut about = About {
+      with: self.with.clone(),
       call: call.clone(),
       through_call_tool: self.called != call.tool,
       decided: None,
@@ -539,7 +651,7 @@ impl Visit {
       let tool_call = Call {
         id: &call.id,
         who: &self.who,
-        account: self.account.as_deref(),
+        account: self.with.as_ref().map(|with| with.account.as_str()),
         arguments: &call.arguments,
         workspace,
         actions: &about.actions,
@@ -598,6 +710,15 @@ impl Visit {
         .iter_mut()
         .for_each(|need| need.newly_trusted_is_outside(workspace));
     }
+    if uses.is_some() && changes.iter().any(|change| self.is_named_by_a_secret(change)) {
+      return Next::Answered(self.refuse(&about, NAMED_BY_A_SECRET.into()));
+    }
+    if self.door.script.is_none() && changes.iter().any(|change| self.would_lose_a_secret(change)) {
+      return Next::Answered(self.refuse(&about, LOSES_A_SECRET.into()));
+    }
+    if let Some(held) = self.door.desk.held(&needs) {
+      return Next::Answered(self.refuse(&about, held));
+    }
     let changes = Arc::new(changes);
     let is_all_allowed = |shown: &[Need]| {
       let mut each = needs.iter().zip(shown);
@@ -615,7 +736,9 @@ impl Visit {
         Verdict::Runs(decided) => Some(decided),
         Verdict::Asks(offers) => {
           return Next::Ask(
-            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root()).with_keys(about.keys.clone()),
+            Request::new(ToolCall::clone(call), needs, changes, offers, workspace.root())
+              .with_keys(about.keys.clone())
+              .with_hidden(self.door.desk.hidden.clone()),
           );
         }
         Verdict::Refuses(why) => {
@@ -632,7 +755,7 @@ impl Visit {
       }),
       Ok(act) => {
         let begun = Record::begun(&self.who, &about);
-        match self.door.desk.log().append(&begun, || Ok(())) {
+        match self.door.desk.write_down(begun, || Ok(())) {
           Err(NotDone::Record(error)) => Next::Answered(not_logged(&error)),
           _ => {
             let files_with_keys = Arc::default();
@@ -647,6 +770,12 @@ impl Visit {
               Act::Look(_) | Act::Change { .. } => unreachable!("taken apart above"),
             };
             let open = Open {
+              check_files: needs.iter().any(|need| {
+                matches!(
+                  need,
+                  Need::Command { .. } | Need::Program { .. } | Need::ServerTool { .. }
+                )
+              }),
               visit: self.clone(),
               about,
               files_with_keys,
@@ -666,6 +795,20 @@ impl Visit {
     (!place.outside && (changes_files || uses.may_read(&place.shown))).then_some(place)
   }
 
+  /// A command in JavaScript can have read a value. To go back the chat keeps the names of files as they are.
+  fn is_named_by_a_secret(&self, change: &FileChange) -> bool {
+    self.door.desk.hidden.finds_something(&change.place.shown)
+  }
+
+  /// An agent that writes a whole file writes what it has read.
+  fn would_lose_a_secret(&self, change: &FileChange) -> bool {
+    let (Some(before), Some(after)) = (&change.before, &change.after) else {
+      return false;
+    };
+    let marks = |text: &str| text.matches(MARK).count();
+    marks(&after.whole) > marks(&before.whole) && self.door.desk.hidden.finds_something(&before.whole)
+  }
+
   fn of_commands(&self, changes: &[FileChange]) -> String {
     if self.door.script.is_some() {
       return String::new();
@@ -683,12 +826,14 @@ impl Visit {
       workspace, approval, ..
     } = &*self.door.desk;
     match &self.door.script {
+      Some((_, uses)) if self.from_agent => approval.verdict_of_called_script(call, needs, uses),
       Some((_, uses)) => approval.verdict_of_script(call, needs, uses),
       None => approval.verdict(workspace, call, needs),
     }
   }
 
   fn refuse_not_named(&self, about: &About, not_named: NotNamed) -> ToolAnswer {
+    let not_named = named::covered(not_named, &self.door.desk.hidden);
     let refusal = named::in_words(&not_named);
     self.aside().why_not = Some(WhyNot::NotNamed(not_named));
     self.refuse(about, refusal)
@@ -704,7 +849,7 @@ impl Visit {
     }
     let changes = &self.door.desk.named_for_the_chat(changes);
     // Before anything is on the disk: by the note the next runner finds what a crash has left.
-    let noted = match self.door.desk.changes.note(&self.who, &about.call.id, changes) {
+    let mut noted = match self.door.desk.changes.note(&self.who, &about.call.id, changes) {
       Ok(noted) => noted,
       Err(refusal) => return self.refuse(about, refusal),
     };
@@ -713,13 +858,17 @@ impl Visit {
       noted.refused();
       return given_up();
     }
-    let told = ToolAnswer::ok(answer.text.clone());
+    let told = ToolAnswer::ok(self.door.desk.hidden.text(answer.text.clone()));
     // Before the record is written, so that after it only the last step can still fail.
-    let ready = Ready::make(&noted).map_err(NotDone::Act);
+    let ready = Ready::make(&mut noted).map_err(NotDone::Act);
     let done = ready.and_then(|ready| {
       let records = changes.iter().map(FileChange::record).collect();
       let record = Record::new(&self.who, about, &told, records);
-      self.door.desk.log().append(&record, || ready.put())
+      let writes = || self.door.desk.writer.writes(changes);
+      writes();
+      let done = self.door.desk.write_down(record, || ready.put());
+      writes();
+      done
     });
     match done {
       Ok(()) => {
@@ -792,10 +941,18 @@ impl Visit {
   }
 
   fn logged(&self, about: &About, answer: ToolAnswer) -> ToolAnswer {
+    let answer = self.covered(answer);
     let record = Record::new(&self.who, about, &answer, Vec::new());
-    match self.door.desk.log().append(&record, || Ok(())) {
+    match self.door.desk.write_down(record, || Ok(())) {
       Err(NotDone::Record(error)) => not_logged(&error),
       _ => answer,
+    }
+  }
+
+  fn covered(&self, answer: ToolAnswer) -> ToolAnswer {
+    ToolAnswer {
+      text: self.door.desk.hidden.text(answer.text),
+      ..answer
     }
   }
 
@@ -819,6 +976,11 @@ impl Visit {
   }
 }
 
+pub(crate) enum Yes {
+  NotAsked,
+  OfThePerson(Option<Grant>),
+}
+
 #[derive(Clone)]
 pub struct Asks {
   visit: Arc<Visit>,
@@ -839,6 +1001,10 @@ impl Asks {
     &self.visit.door.desk.workspace
   }
 
+  pub(super) fn hidden(&self) -> &Hidden {
+    &self.visit.door.desk.hidden
+  }
+
   /// What these files with keys hold can be in the answer too, from an earlier call.
   pub fn may_show(&self, files: impl Iterator<Item = String>) {
     self.files_with_keys().extend(files);
@@ -846,32 +1012,30 @@ impl Asks {
 
   /// An error is the no, or the reason why nobody could be asked.
   pub async fn allow(&self, need: Need) -> Result<(), String> {
-    self.permission(need).await.map_err(|error| error.to_string())
+    self.permission(need).await.map(drop).map_err(|error| error.to_string())
   }
 
-  pub(super) async fn permission(&self, need: Need) -> Result<(), NotAllowed> {
+  pub(crate) async fn permission(&self, need: Need) -> Result<Yes, NotAllowed> {
     let asks = self.clone();
     let looked = tokio::task::spawn_blocking(move || {
       asks.files_with_keys().extend(with_keys(std::slice::from_ref(&need)));
       let needs = vec![need];
       match asks.visit.verdict(&asks.call, &needs) {
         Verdict::Runs(decided) => asks.decided(&needs[0], decided).map(|()| None),
-        Verdict::Asks(offers) => Ok(Some(Request::new(
-          ToolCall::clone(&asks.call),
-          needs,
-          Arc::default(),
-          offers,
-          asks.workspace().root(),
-        ))),
+        Verdict::Asks(offers) => {
+          let call = ToolCall::clone(&asks.call);
+          let request = Request::new(call, needs, Arc::default(), offers, asks.workspace().root());
+          Ok(Some(request.with_hidden(asks.hidden().clone())))
+        }
         Verdict::Refuses(why) => Err(NotAllowed::Rule(why)),
       }
     });
     let Some(request) = looked.await.map_err(|error| NotAllowed::Failed(broke(&error)))?? else {
-      return Ok(());
+      return Ok(Yes::NotAsked);
     };
     let answer = self.visit.door.desk.ask(&self.visit.who, &request).await;
     let (asks, decided) = match &answer {
-      Ok(Allowed::ByAnswer) => (self.clone(), Decided::Person),
+      Ok(Allowed::ByAnswer(_)) => (self.clone(), Decided::Person),
       Ok(Allowed::Meanwhile) => (self.clone(), Decided::Earlier),
       Err(_) => (self.clone(), Decided::Refused),
     };
@@ -879,7 +1043,11 @@ impl Asks {
     let noted = noted
       .await
       .unwrap_or_else(|error| Err(NotAllowed::Failed(broke(&error))));
-    answer.and(noted)
+    let allowed = answer?;
+    noted.map(|()| match allowed {
+      Allowed::ByAnswer(grant) => Yes::OfThePerson(grant),
+      Allowed::Meanwhile => Yes::NotAsked,
+    })
   }
 
   fn files_with_keys(&self) -> MutexGuard<'_, BTreeSet<String>> {
@@ -889,6 +1057,7 @@ impl Asks {
   /// Before it is done, as with every other call.
   fn decided(&self, need: &Need, decided: Decided) -> Result<(), NotAllowed> {
     let about = About {
+      with: self.visit.with.clone(),
       call: self.call.clone(),
       through_call_tool: self.visit.called != self.call.tool,
       decided: Some(decided),
@@ -896,7 +1065,7 @@ impl Asks {
       actions: Actions::default(),
     };
     let record = Record::on_the_way(&self.visit.who, &about, need.logged());
-    match self.visit.door.desk.log().append(&record, || Ok(())) {
+    match self.visit.door.desk.write_down(record, || Ok(())) {
       Err(NotDone::Record(error)) => Err(NotAllowed::Failed(not_logged(&error).text)),
       _ => Ok(()),
     }
@@ -909,6 +1078,7 @@ fn broke(error: &tokio::task::JoinError) -> String {
 }
 
 struct Open {
+  check_files: bool,
   visit: Arc<Visit>,
   about: About,
   files_with_keys: Arc<Mutex<BTreeSet<String>>>,
@@ -933,6 +1103,7 @@ impl Open {
       Ok(Err(refusal)) => ToolAnswer::failed(refusal),
       Err(_) => broken(),
     };
+    let answer = self.visit.covered(answer);
     self.answer = Some(answer.clone());
     // Its drop writes to the log, so it belongs on a thread that may block.
     let _ = tokio::task::spawn_blocking(move || drop(self)).await;
@@ -942,6 +1113,9 @@ impl Open {
 
 impl Drop for Open {
   fn drop(&mut self) {
+    if self.check_files {
+      self.visit.door.desk.changes.refresh.notify_one();
+    }
     let Some(answer) = self.answer.take() else { return };
     let files = std::mem::take(&mut *self.files_with_keys.lock().unwrap_or_else(PoisonError::into_inner));
     self.about.keys.extend(files);
@@ -950,8 +1124,9 @@ impl Drop for Open {
     self.about.actions.at_the_end(move |actions| {
       record.actions = actions;
       // The call has happened, so the agent gets its answer whatever becomes of this record.
-      if let Err(NotDone::Record(error)) = desk.log().append(&record, || Ok(())) {
-        tracing::error!(%error, tool = record.tool, "the end of a call could not be logged");
+      let tool = record.tool.clone();
+      if let Err(NotDone::Record(error)) = desk.write_down(record, || Ok(())) {
+        tracing::error!(%error, tool, "the end of a call could not be logged");
       }
       drop(works);
     });

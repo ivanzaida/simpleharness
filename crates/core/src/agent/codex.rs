@@ -350,7 +350,7 @@ impl Codex {
   fn program(&self) -> Result<PathBuf, AgentError> {
     Ok(match &self.path {
       Some(path) => process::find_in("codex", path)?,
-      None => process::find("codex")?,
+      None => crate::agent::installed("codex", ("LOCALAPPDATA", r"Programs\OpenAI\Codex\bin"))?,
     })
   }
 
@@ -371,7 +371,7 @@ impl Codex {
       self.ask(&program, ["features", "list"].into_iter().chain(switches())),
       self.list(&program),
     );
-    is_new_enough(version?)?;
+    is_new_enough(&program, version?)?;
     // Without an account Codex would try for 15 seconds before it gives up.
     let login = login?;
     if login == Login::Out {
@@ -427,7 +427,7 @@ impl Codex {
     let (version, login) = tokio::join!(self.ask(&program, ["--version"]), self.login(&program));
     let version = version?;
     let number = version.0.split_whitespace().last().map(Into::into);
-    is_new_enough(version)?;
+    is_new_enough(&program, version)?;
     let (login, home) = (login?, self.home());
     let standing = blocking(move || login.standing(home.as_deref())).await?;
     Ok(Standing {
@@ -443,7 +443,7 @@ impl Codex {
       self.login(&program),
       self.list(&program)
     );
-    is_new_enough(version?)?;
+    is_new_enough(&program, version?)?;
     let login = login?;
     // Codex would give the list that came with the program.
     if login == Login::Out {
@@ -457,7 +457,7 @@ impl Codex {
       return Err(AgentError::Failed(told!("agent.has_no_sign_in")));
     }
     let program = self.program()?;
-    is_new_enough(self.ask(&program, ["--version"]).await?)?;
+    is_new_enough(&program, self.ask(&program, ["--version"]).await?)?;
     if let Some(home) = self.codex_home.clone() {
       // Codex does not make it, and stops without it.
       let made = blocking(move || std::fs::create_dir_all(home)).await;
@@ -828,7 +828,7 @@ fn lost() -> AgentError {
   AgentError::SessionLost { agent: "Codex".into() }
 }
 
-fn is_new_enough((version, exit): (String, Exit)) -> Result<(), AgentError> {
+fn is_new_enough(program: &Path, (version, exit): (String, Exit)) -> Result<(), AgentError> {
   let Some(version) = number(&version) else {
     return Err(AgentError::Failed(match why(&exit, None) {
       Why::Said(why) => told!("codex.unknown_version_because", why),
@@ -839,13 +839,30 @@ fn is_new_enough((version, exit): (String, Exit)) -> Result<(), AgentError> {
   if version < OLDEST {
     let written = |(major, minor, patch)| format!("{major}.{minor}.{patch}");
     let (version, oldest) = (written(version), written(OLDEST));
-    return Err(AgentError::Failed(told!("codex.too_old", version, oldest)));
+    return Err(AgentError::Failed(told!(
+      "codex.too_old",
+      version,
+      oldest,
+      path = program.display().to_string()
+    )));
   }
   Ok(())
 }
 
 fn not_kept_from_writing(why: Told) -> AgentError {
   AgentError::Failed(told!("codex.can_write", why))
+}
+
+fn check_network(message: &str) -> Result<(), AgentError> {
+  let trouble = message.strip_prefix(WHILE_SHORTENING).unwrap_or(message);
+  // Unlike a numbered retry, Codex repeats this event indefinitely, even in a one-shot search.
+  if trouble
+    .strip_prefix(AGAIN)
+    .is_some_and(|why| why.starts_with("waiting for network"))
+  {
+    return Err(AgentError::Failed(told!("connection.offline").whole()));
+  }
+  Ok(())
 }
 
 fn broken_off(exit: &Exit, trouble: Option<&str>) -> AgentError {
@@ -974,6 +991,10 @@ enum Line {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Item {
+  Reasoning {
+    #[serde(default)]
+    text: Option<String>,
+  },
   AgentMessage {
     text: String,
   },
@@ -1142,6 +1163,9 @@ impl Reader {
         steps.push(answer(call));
       }
       Line::Completed {
+        item: Item::Reasoning { text: Some(text) },
+      } if !text.trim().is_empty() => steps.push(Step::Thought(text)),
+      Line::Completed {
         item: Item::AgentMessage { text },
       } => {
         steps.push(Step::Text(if self.in_text { format!("\n\n{text}") } else { text }));
@@ -1165,8 +1189,12 @@ impl Reader {
         }));
         self.end = Some(Ok(()));
       }
-      Line::Failed { error } => self.end = Some(Err(error.message)),
+      Line::Failed { error } => {
+        check_network(&error.message)?;
+        self.end = Some(Err(error.message));
+      }
       Line::Trouble { message } => {
+        check_network(&message)?;
         tracing::info!(message, "Codex has trouble");
         steps.extend(self.retry(&message));
         self.trouble = Some(message);
@@ -1178,8 +1206,7 @@ impl Reader {
     Ok(steps)
   }
 
-  /// Codex counts the times that it asks again and not the first one, and says so 0.2 to 3.5 seconds later. Without a
-  /// network it says `Reconnecting... waiting for network (...)` every 20 seconds or so, and has no end.
+  // Codex counts the times it asks again and leaves out the first attempt.
   fn retry(&mut self, trouble: &str) -> Option<Step> {
     let said = trouble.strip_prefix(AGAIN)?;
     let counted = said.split_whitespace().next().and_then(|word| word.split_once('/'));
@@ -1208,7 +1235,7 @@ fn is_own(item: &Item) -> bool {
       true
     }
     Item::McpToolCall(call) => call.server != ToolAccess::SERVER && !call.is_look(),
-    Item::AgentMessage { .. } | Item::Other => false,
+    Item::AgentMessage { .. } | Item::Reasoning { .. } | Item::Other => false,
   }
 }
 

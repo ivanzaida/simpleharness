@@ -15,6 +15,7 @@ use crate::support::words;
 
 fn entry(number: u64, text: &str) -> Next {
   Next::Entries(vec![Entry {
+    thinking_since: None,
     number,
     at: scene::now(),
     what: What::Said(text.to_owned()),

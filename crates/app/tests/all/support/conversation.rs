@@ -8,6 +8,7 @@ use simpleharness_link::chat::{
   What,
 };
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{Check, Goal, Run, State as OfGoal};
 use simpleharness_link::helper::{Stage as HelperStage, Stopper};
 use simpleharness_link::later::{OneOf, PlannedBy};
 use simpleharness_link::messages::{Refusal, Shown, TakenOut};
@@ -36,7 +37,10 @@ pub struct Conversation {
   base: u64,
   letters: Vec<Letter>,
   last_letter: u64,
+  pub(super) entered: Vec<(u64, u64)>,
   pub untold: Vec<Untold>,
+  pub goal: Option<Goal>,
+  pub commands: Vec<Run>,
   pub(super) plans: Vec<Plan>,
   pub(super) last_plan: u64,
 }
@@ -47,6 +51,7 @@ struct Letter {
   taken: TakenOut,
   by: Begun,
   is_sent: bool,
+  steers: bool,
   is_taken_out: bool,
   why: Option<Refusal>,
   was_for: Option<u64>,
@@ -78,9 +83,13 @@ impl Open {
           }
         }
         HelperNews::Ended(_) => _ = self.helpers.remove(helper),
-        HelperNews::Step(_) | HelperNews::Woken(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
+        HelperNews::Step(_)
+        | HelperNews::Woken(_)
+        | HelperNews::Read(_)
+        | HelperNews::Stage(_)
+        | HelperNews::StoppedBy(_) => {}
       },
-      What::Woken(_) | What::WokenMeanwhile(_) => {}
+      What::Woken(_) | What::WokenMeanwhile(_) | What::Checked(_) => {}
       What::Said(_) | What::SaidMeanwhile(_) | What::Step(_) | What::Changed(_) | What::GoesOnFrom { .. } => {}
       What::SentBy { .. } | What::Runs { .. } | What::OfScript { .. } | What::Program(_) => {}
     }
@@ -107,7 +116,7 @@ impl Conversation {
         begun: at,
         changed: at,
         put_away: false,
-        mode: Mode::default(),
+        mode: Mode::Write,
         now: Now::Idle,
         ended: None,
         over_before: 0,
@@ -130,7 +139,10 @@ impl Conversation {
       base: 0,
       letters: Vec::new(),
       last_letter: 0,
+      entered: Vec::new(),
       untold: Vec::new(),
+      goal: None,
+      commands: Vec::new(),
       plans: Vec::new(),
       last_plan: 0,
     }
@@ -195,23 +207,18 @@ impl Conversation {
     let helpers = self.open.helpers.values().copied();
     self.listed.still_open = helpers.filter(|begun| *begun < self.listed.over_before).collect();
     // The pieces of one text are told one by one, and are one entry for whoever opens the chat later.
-    if let Some(last) = self.entries.last_mut()
-      && last.number + length == number
-      && whose(&last.what) == whose(&what)
-      && let (Some(text), Some(more)) = (text_mut(&mut last.what), text_of(&what))
-    {
-      text.push_str(more);
-      last.number = number;
-      return number;
-    }
-    self.entries.push(Entry {
+    let entry = Entry {
+      thinking_since: None,
       number,
       at: self.at,
       what,
       pictures,
       planned_by: None,
       command: None,
-    });
+    };
+    if !self.entries.last_mut().is_some_and(|last| last.join_piece(&entry)) {
+      self.entries.push(entry);
+    }
     number
   }
 
@@ -433,7 +440,7 @@ impl Conversation {
   fn works(&self) -> Option<&Begun> {
     let begun = self.entries.iter().rev().filter(|_| self.open.turn.is_some());
     let mut begun = begun.filter_map(|entry| match &entry.what {
-      What::Begun(by) => Some(by),
+      What::Begun(by) | What::Compacts { by, .. } => Some(by),
       _ => None,
     });
     begun.next()
@@ -442,7 +449,7 @@ impl Conversation {
   pub fn waiting(&self) -> Vec<Waiting> {
     let after = |by: &Begun| Goes::AfterTurn(by.agent.clone());
     let mut ahead = self.works();
-    let mut goes = ahead.map_or(Goes::Now, |_| Goes::AfterStep);
+    let mut goes = ahead.map_or(Goes::Now, after);
     let mut all = Vec::new();
     for letter in self.letters.iter().filter(|letter| !letter.is_taken_out) {
       let message = &letter.taken.message;
@@ -465,6 +472,10 @@ impl Conversation {
         all.push(waiting(Goes::NotSent(letter.why.clone())));
         continue;
       }
+      if letter.steers {
+        all.push(waiting(Goes::Unread));
+        continue;
+      }
       if let Some(ahead) = ahead.filter(|ahead| **ahead != letter.by || message.command.is_some()) {
         goes = after(ahead);
       }
@@ -478,18 +489,24 @@ impl Conversation {
     self.letters.iter().filter(|letter| !letter.is_taken_out).count() >= MOST_WAIT
   }
 
-  pub fn waits(&mut self, taken: TakenOut, by: Begun, place: Option<u64>) {
+  pub fn waits(&mut self, taken: TakenOut, by: Begun, place: Option<u64>, steer: bool) {
     let is_its_place = |letter: &Letter| letter.is_taken_out && Some(letter.number) == place;
     let at = self.letters.iter().position(is_its_place);
-    if let Some(at) = at {
-      self.letters.remove(at);
-    }
+    let previous = at.map(|at| self.letters.remove(at)).filter(|letter| letter.steers);
+    let was = previous.as_ref().is_some_and(|letter| letter.by == by);
+    let steers = (was || steer && self.works() == Some(&by)) && taken.message.command.is_none();
+    let at = match (previous.is_some(), steers) {
+      (false, true) => Some(self.letters.partition_point(|letter| letter.steers)),
+      (true, false) => None,
+      _ => at,
+    };
     self.last_letter += 1;
     let letter = Letter {
       number: self.last_letter,
       taken,
       by,
       is_sent: true,
+      steers,
       is_taken_out: false,
       why: None,
       was_for: None,
@@ -501,7 +518,7 @@ impl Conversation {
     if self.listed.title.is_empty() {
       self.listed.title = title(&taken.message.text);
     }
-    self.waits(taken, by, place);
+    self.waits(taken, by, place, false);
     self.letters.iter_mut().for_each(|letter| letter.is_sent = true);
     self.makes_worktree(true);
   }
@@ -564,6 +581,7 @@ impl Conversation {
       number,
       taken,
       by,
+      steers: false,
       is_sent: !is_missed,
       is_taken_out: false,
       why: None,
@@ -604,6 +622,7 @@ impl Conversation {
           number,
           taken,
           by,
+          steers: false,
           is_sent: false,
           is_taken_out: false,
           why: None,
@@ -626,7 +645,12 @@ impl Conversation {
     (letter.is_sent, letter.why) = (true, None);
     let is_ahead = |other: &Letter| self.works().is_some_and(|by| other.is_sent && other.by == *by);
     let ahead = self.letters.iter().take_while(|other| is_ahead(other)).count();
-    let at = if self.works() == Some(&letter.by) { 0 } else { ahead };
+    letter.steers = self.works() == Some(&letter.by) && letter.taken.message.command.is_none();
+    let at = if letter.steers {
+      self.letters.partition_point(|letter| letter.steers)
+    } else {
+      ahead
+    };
     self.letters.insert(at, letter);
     if !self.is_working() {
       self.next_begins();
@@ -642,33 +666,59 @@ impl Conversation {
 
   fn next_begins(&mut self) {
     if let Some(at) = self.next_letter() {
-      let Letter { taken, by, .. } = self.letters.remove(at);
-      self.begins_with(&taken.message, &by);
+      let Letter {
+        number,
+        taken,
+        by,
+        steers,
+        ..
+      } = self.letters.remove(at);
+      self.begins_with(&taken.message, &by, None);
+      if steers {
+        self.entered.push((number, self.entries[self.entries.len() - 2].number));
+      }
     }
   }
 
-  pub(super) fn begins_with(&mut self, message: &Message, by: &Begun) {
+  pub(super) fn begins_with(&mut self, message: &Message, by: &Begun, thinking_since: Option<u64>) {
     if let Some(command @ Command::Compact) = &message.command {
       let keep = command.words(&message.text).unwrap_or_default();
       return self.sums_up(by, keep);
     }
+    if let Some(command @ Command::Goal) = &message.command {
+      self.goal = Some(Goal {
+        condition: command.words(&message.text).unwrap_or_default().trim().to_owned(),
+        check: Check::default(),
+        state: OfGoal::AtWork,
+        worked: 0,
+        since: Some(self.at),
+        last: None,
+      });
+    }
     self.said_as(message);
     self.begins(by);
+    self.entries.last_mut().unwrap().thinking_since = thinking_since;
   }
 
   pub fn takes_what_is_for_it(&mut self) {
-    while let Some(at) = self.next_letter()
-      && self.works() == Some(&self.letters[at].by)
-      && self.letters[at].taken.message.command.is_none()
+    while let Some(at) = self
+      .letters
+      .iter()
+      .position(|letter| !letter.is_taken_out && letter.steers && self.works() == Some(&letter.by))
     {
-      let message = self.letters.remove(at).taken.message;
+      let Letter { number, taken, .. } = self.letters.remove(at);
+      let message = taken.message;
       let pictures = message.images.iter().map(|image| self.keep(image)).collect();
-      self.add_with(What::SaidMeanwhile(message.text), pictures);
+      let entry = self.add_with(What::SaidMeanwhile(message.text), pictures);
+      self.entered.push((number, entry));
     }
   }
 
   fn holds_back(&mut self) {
-    self.letters.iter_mut().for_each(|letter| letter.is_sent = false);
+    self
+      .letters
+      .iter_mut()
+      .for_each(|letter| (letter.is_sent, letter.steers) = (false, false));
   }
 
   pub fn could_not_go(&mut self, number: u64, why: Refusal) {
@@ -880,6 +930,8 @@ pub(super) fn fits(question: &Question, reply: &Reply) -> bool {
     }
     (Question::Approval(_), Reply::Decision(_))
     | (Question::Plan(_), Reply::Plan(_))
+    | (Question::GoesOn(_), Reply::GoesOn(_))
+    | (Question::NewChat(_), Reply::NewChat(None))
     | (Question::InPage(_), Reply::InPage { .. }) => true,
     (Question::Choices(choices), Reply::Picked(picked)) => {
       picked.len() == choices.len()
@@ -912,14 +964,14 @@ fn step_mut(what: &mut What) -> Option<&mut Step> {
 
 fn text_mut(what: &mut What) -> Option<&mut String> {
   match step_mut(what) {
-    Some(Step::Text(text)) => Some(text),
+    Some(Step::Text(text) | Step::Thought(text)) => Some(text),
     _ => None,
   }
 }
 
 fn text_of(what: &What) -> Option<&str> {
   match what {
-    What::Step(Step::Text(text)) => Some(text),
+    What::Step(Step::Text(text) | Step::Thought(text)) => Some(text),
     What::Helped(Helped {
       what: HelperNews::Step(Step::Text(text)),
       ..
@@ -930,13 +982,6 @@ fn text_of(what: &What) -> Option<&str> {
 
 fn length(what: &What) -> u64 {
   text_of(what).map_or(1, |text| text.len() as u64)
-}
-
-fn whose(what: &What) -> Option<u32> {
-  match what {
-    What::Helped(helped) => Some(helped.helper),
-    _ => None,
-  }
 }
 
 pub(super) fn one_line(text: &str) -> String {

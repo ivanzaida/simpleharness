@@ -29,6 +29,10 @@ use crate::desk::Desk;
 use crate::place::Opened;
 
 const OF_THE_ENVIRONMENT: &str = "${NAME}";
+const LOCK_NOTE: &str = match cfg!(target_os = "macos") {
+  true => "server_form.lock_note_on_a_mac",
+  false => "server_form.lock_note",
+};
 
 #[derive(Clone, PartialEq)]
 pub struct ServerFormProps {
@@ -298,7 +302,7 @@ impl ServerForm {
       id: id.into(),
       label,
       add,
-      note: words.t_args("server_form.lock_note", [("example", OF_THE_ENVIRONMENT)]),
+      note: words.t_args(LOCK_NOTE, [("example", OF_THE_ENVIRONMENT)]),
       pairs: all.iter().map(|one| shown.pair(pairs.pair, one)).collect(),
       is_busy: shown.is_busy,
       adds: button,

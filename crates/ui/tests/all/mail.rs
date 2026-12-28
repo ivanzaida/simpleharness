@@ -1,0 +1,143 @@
+use std::sync::{Arc, Mutex};
+
+use lurq::components::Column;
+use lurq::core::Signal;
+use lurq::node::Element;
+use lurq::node::dimension::Dimension;
+use simpleharness_ui::mail::{Asks, AsksYou, Press, message};
+
+use crate::support::Screen;
+
+const WIDTH: u32 = 720;
+const WINTER: &str = "Winter timetable";
+
+fn long(lines: usize) -> String {
+  (1..=lines).map(|line| format!("line {line}\n")).collect()
+}
+
+#[test]
+fn mail_message_shows_all_of_a_text_and_scrolls_a_long_one() {
+  for (says, width) in [
+    ("Is the feed done?".to_owned(), WIDTH),
+    (long(200), WIDTH),
+    (long(200), 320),
+  ] {
+    let expected = says.trim_end().to_owned();
+    let mut screen = Screen::of((width, 600), move |_| {
+      Column::new()
+        .id("all")
+        .width(Dimension::Pct(100.0))
+        .child(message("mail", "Wrote to Winter timetable", &says))
+        .into()
+    });
+    screen.settle();
+    assert_eq!(screen.text("all"), expected);
+    assert_eq!(screen.label("mail"), "Wrote to Winter timetable");
+    let shown = screen.bounds("all");
+    assert!(shown.height < 400.0, "{}", shown.height);
+    assert_eq!(screen.sticks_out_of("all"), Vec::<String>::new());
+  }
+}
+
+#[test]
+fn mail_message_writes_out_what_hides() {
+  let screen = Screen::of((WIDTH, 300), |_| message("mail", "Wrote", "Read notes\u{202e}txt.exe"));
+  assert_eq!(screen.text("mail"), "Read notes\\u{202E}txt.exe");
+}
+
+#[derive(Clone)]
+struct Card {
+  now: Signal<(bool, Option<Press>, Option<&'static str>)>,
+  pressed: Arc<Mutex<Vec<Press>>>,
+}
+
+impl Card {
+  fn new() -> Self {
+    Self {
+      now: Signal::new((true, None, None)),
+      pressed: Arc::default(),
+    }
+  }
+
+  fn screen(&self, width: u32, asks: Asks) -> Screen {
+    let (now, pressed) = (self.now.clone(), self.pressed.clone());
+    let on_press: Arc<dyn Fn(Press) + Send + Sync> = Arc::new(move |press| pressed.lock().unwrap().push(press));
+    let mut screen = Screen::of((width, 600), move |_| {
+      let (can_be_answered, answering, refused) = now.get();
+      Element::from(AsksYou {
+        id: "asks".into(),
+        asks: asks.clone(),
+        can_be_answered,
+        answering,
+        refused: refused.map(Arc::from),
+        on_press: on_press.clone(),
+      })
+    });
+    screen.settle();
+    screen
+  }
+
+  fn taken(&self) -> Vec<Press> {
+    std::mem::take(&mut self.pressed.lock().unwrap())
+  }
+}
+
+fn new_chat(brief: &str) -> Asks {
+  Asks::NewChat {
+    name: WINTER.into(),
+    brief: brief.into(),
+    with: ["Claude Code", "Work"].map(Arc::from).into(),
+  }
+}
+
+#[test]
+fn mail_card_asks_and_says_what_was_pressed() {
+  let goes_on = Asks::GoesOn { with: WINTER.into() };
+  for (asks, says, yes) in [
+    (
+      goes_on,
+      "This chat and Winter timetable have written ten messages to each other without you.",
+      "Go on",
+    ),
+    (
+      new_chat("Read the winter feed."),
+      "Winter timetable Read the winter feed. Claude Code · Work",
+      "Start chat",
+    ),
+  ] {
+    let card = Card::new();
+    let mut screen = card.screen(WIDTH, asks);
+    let shown = screen.text("asks").replace('\n', " ");
+    assert!(shown.contains(says), "{shown}");
+    assert_eq!(screen.label("asks-yes"), yes);
+    screen.click("asks-no");
+    screen.click("asks-yes");
+    assert_eq!(card.taken(), [Press::NotNow, Press::Yes]);
+  }
+}
+
+#[test]
+fn mail_card_takes_no_answer_while_one_is_on_its_way_or_nobody_is_there() {
+  let card = Card::new();
+  let mut screen = card.screen(WIDTH, new_chat("Read the winter feed."));
+  for now in [(false, None, None), (true, Some(Press::Yes), None)] {
+    card.now.set(now);
+    screen.settle();
+    screen.click("asks-no");
+    screen.click("asks-yes");
+    assert_eq!(card.taken(), []);
+  }
+  card.now.set((true, None, Some("The account is gone.")));
+  screen.settle();
+  assert!(screen.shows("The account is gone."));
+  screen.click("asks-yes");
+  assert_eq!(card.taken(), [Press::Yes]);
+}
+
+#[test]
+fn mail_card_fits_into_little_room_with_a_long_brief() {
+  let card = Card::new();
+  let mut screen = card.screen(360, new_chat(&long(200)));
+  assert_eq!(screen.sticks_out_of("asks"), Vec::<String>::new());
+  assert!(screen.bounds("asks").height < 420.0);
+}

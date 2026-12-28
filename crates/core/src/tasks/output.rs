@@ -1,5 +1,8 @@
 use std::fs::File;
 use std::io::{self, Read};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
+#[cfg(windows)]
 use std::os::windows::fs::FileExt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -7,6 +10,7 @@ use simpleharness_link::task::Printed;
 use tokio::sync::watch;
 
 use super::terminal::clean;
+use crate::hidden::{Covered, Hidden};
 
 /// What is printed between the beginning and what came last is overwritten once there is more.
 const BEGINNING: u64 = 1024 * 1024;
@@ -19,6 +23,9 @@ const LOOKED_AT_FOR_EACH: usize = 8;
 const PIECE: usize = 64 * 1024;
 
 pub struct Output {
+  /// Nothing gets into the file but through this, so whoever reads it reads no secret.
+  covered: Mutex<Covered>,
+  hidden: Hidden,
   file: Mutex<File>,
   /// `printed` grows only while the file is locked.
   progress: watch::Sender<Progress>,
@@ -62,13 +69,29 @@ impl Part {
   }
 }
 
+fn write_at(file: &File, bytes: &[u8], place: u64) -> io::Result<usize> {
+  #[cfg(windows)]
+  return file.seek_write(bytes, place);
+  #[cfg(unix)]
+  file.write_at(bytes, place)
+}
+
+fn read_at(file: &File, bytes: &mut [u8], place: u64) -> io::Result<usize> {
+  #[cfg(windows)]
+  return file.seek_read(bytes, place);
+  #[cfg(unix)]
+  file.read_at(bytes, place)
+}
+
 impl Output {
-  pub fn new() -> io::Result<Self> {
-    Self::with_room(BEGINNING, RECENT)
+  pub fn new(hidden: Hidden) -> io::Result<Self> {
+    Self::with_room(BEGINNING, RECENT, hidden)
   }
 
-  fn with_room(beginning: u64, recent: u64) -> io::Result<Self> {
+  fn with_room(beginning: u64, recent: u64, hidden: Hidden) -> io::Result<Self> {
     Ok(Self {
+      covered: Mutex::new(Covered::new(hidden.clone())),
+      hidden,
       file: Mutex::new(tempfile::tempfile()?),
       progress: watch::Sender::new(Progress::default()),
       beginning,
@@ -94,16 +117,23 @@ impl Output {
   }
 
   pub fn close(&self) {
+    let mut covered = self.covered();
+    self.write(&covered.end());
     self.progress.send_modify(|progress| progress.closed = true);
   }
 
-  pub(super) fn add(&self, mut bytes: &[u8]) {
+  pub(super) fn add(&self, bytes: &[u8]) {
+    let mut covered = self.covered();
+    self.write(&covered.add(bytes));
+  }
+
+  fn write(&self, mut bytes: &[u8]) {
     let file = self.file();
     let mut progress = self.progress();
     while !bytes.is_empty() && !progress.broken {
       let (place, room) = self.place(progress.printed);
       let part = &bytes[..room.min(bytes.len() as u64) as usize];
-      match file.seek_write(part, place) {
+      match write_at(&file, part, place) {
         Ok(written @ 1..) => {
           progress.printed += written as u64;
           bytes = &bytes[written..];
@@ -144,7 +174,7 @@ impl Output {
     while done < bytes.len() {
       let (place, room) = self.place(from + done as u64);
       let part = room.min((bytes.len() - done) as u64) as usize;
-      match file.seek_read(&mut bytes[done..done + part], place)? {
+      match read_at(&file, &mut bytes[done..done + part], place)? {
         0 => return Err(io::ErrorKind::UnexpectedEof.into()),
         read => done += read,
       }
@@ -186,6 +216,15 @@ impl Output {
         (self.beginning + round, self.recent - round)
       }
     }
+  }
+
+  fn covered(&self) -> MutexGuard<'_, Covered> {
+    self.covered.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// What a program has written over and over can be a value only now.
+  pub(super) fn clean(&self, text: &str) -> String {
+    self.hidden.text(clean(text))
   }
 
   fn file(&self) -> MutexGuard<'_, File> {
@@ -232,7 +271,7 @@ impl Output {
     if first.from == from && first.end() == printed {
       let all = first.of_whole_characters();
       next = all.end();
-      told = clean(&all.text());
+      told = self.clean(&all.text());
       if told.len() > most {
         let (head, tail) = (head(&told), tail(&told));
         told = shortened(head, (told.len() - head.len() - tail.len()) as u64, tail);
@@ -243,7 +282,7 @@ impl Output {
         .read(printed.saturating_sub(looked_at as u64), looked_at)?
         .of_whole_characters();
       next = last.end();
-      let (first, last) = (clean(&first.text()), clean(&last.text()));
+      let (first, last) = (self.clean(&first.text()), self.clean(&last.text()));
       let (head, tail) = (head(&first), tail(&last));
       let shown = (head.len() + tail.len()) as u64;
       told = shortened(head, (printed - from).saturating_sub(shown), tail);
@@ -311,7 +350,7 @@ mod tests {
 
   #[test]
   fn commands_output_is_kept_at_both_ends() {
-    let output = Output::with_room(10, 20).unwrap();
+    let output = Output::with_room(10, 20, Hidden::default()).unwrap();
     let letters: Vec<u8> = (b'a'..=b'z').cycle().take(97).collect();
     for part in letters[..25].chunks(7) {
       output.add(part);
@@ -336,7 +375,7 @@ mod tests {
 
   #[tokio::test]
   async fn commands_output_is_followed_over_what_is_gone() {
-    let output = Arc::new(Output::with_room(10, 21).unwrap());
+    let output = Arc::new(Output::with_room(10, 21, Hidden::default()).unwrap());
     let follow = async |mut from: u64, end: u64| {
       let mut pieces = Vec::new();
       while from < end || end == u64::MAX {
@@ -372,7 +411,7 @@ mod tests {
 
   #[test]
   fn commands_output_is_told_from_both_ends() {
-    let output = Output::new().unwrap();
+    let output = Output::new(Hidden::default()).unwrap();
     let line = |number: u32| format!("line {number}\n");
     let add = |from: u32, to: u32| output.add((from..to).map(line).collect::<String>().as_bytes());
     let check = |told: &str, first: u32, last: u32| {
@@ -412,7 +451,7 @@ mod tests {
     ] {
       assert_eq!(whole(bytes), complete, "{bytes:?}");
     }
-    let output = Output::new().unwrap();
+    let output = Output::new(Hidden::default()).unwrap();
     output.add(b"a\xe2\x82");
     assert_eq!(output.told(0).unwrap(), ("a".into(), 1));
     output.add(b"\xac");

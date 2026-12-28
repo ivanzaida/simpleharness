@@ -29,6 +29,7 @@ use crate::desk::Desk;
 use crate::place::Dialog;
 use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
 use crate::settings::general::{MODES, id_of};
+use crate::settings::secrets::{Secrets, SecretsProps};
 use crate::settings::start_with::StartWith;
 
 #[derive(Clone, PartialEq)]
@@ -95,6 +96,9 @@ impl Component for ProjectPage {
       .child(ctx.mount::<Trusted>(TrustedProps {
         project: folder.clone(),
       }))
+      .child(ctx.mount::<Secrets>(SecretsProps {
+        project: Some(folder.clone()),
+      }))
       .child(ctx.mount::<NewChats>(NewChatsProps {
         project: folder.clone(),
       }))
@@ -102,6 +106,12 @@ impl Component for ProjectPage {
       .child(settings([remove]).key("remove"))
   }
 }
+
+const CANNOT_BE_USED: [&str; 3] = [
+  "project.folder_gone",
+  "project.not_opened",
+  "project.not_opened_on_a_mac",
+];
 
 /// Again whenever the window comes to the front, for the folder is put back outside the app.
 fn looks_for(desk: &Desk, folder: &str, why: &Signal<Option<Refusal>>) -> impl Fn() + Send + Sync + 'static {
@@ -116,7 +126,7 @@ fn looks_for(desk: &Desk, folder: &str, why: &Signal<Option<Refusal>>) -> impl F
     let looks = desk.runtime().spawn(async move {
       match known.ask(ask).await {
         Ok(_) => set(&why, None),
-        Err(refusal) if ["project.folder_gone", "project.not_opened"].contains(&&*refusal.told.key) => {
+        Err(refusal) if CANNOT_BE_USED.contains(&&*refusal.told.key) => {
           set(&why, Some(refusal));
         }
         Err(_) => {}

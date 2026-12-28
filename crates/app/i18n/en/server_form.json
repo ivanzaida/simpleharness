@@ -17,6 +17,7 @@
   "headers": "Headers",
   "here": "On this computer",
   "lock_note": "The lock keeps a value in Windows Credential Manager: it’s never shown again, only replaced. {{example}} reads an environment variable.",
+  "lock_note_on_a_mac": "The lock keeps a value in the keychain of this Mac: it’s never shown again, only replaced. {{example}} reads an environment variable.",
   "more": "More options",
   "more_here": "time limit",
   "more_on_the_web": "sign-in, time limit",

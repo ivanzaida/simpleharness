@@ -1,3 +1,4 @@
+use crate::support::program::until_there;
 use jiff::Timestamp;
 use simpleharness_core::agent::AgentError;
 use simpleharness_core::clock::Clock;
@@ -313,10 +314,7 @@ async fn slash_command_is_only_named_to_another_agent_that_a_task_wakes() {
     (release(&office), "/release v2"),
   ] {
     let go = office.path(command.name());
-    let waits = format!(
-      "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
-      go.display()
-    );
+    let waits = until_there(&go);
     let starts = scene(async move |stage: Stage| {
       let command = json!({"command": waits, "run_in_background": true});
       succeeds(stage.uses("run_command", command).await);
@@ -351,10 +349,7 @@ async fn slash_plan_still_holds_for_a_turn_that_a_task_begins() {
   let mut screen = Screen::of(&room);
   let _goes_on = goes_on_as_in_rooms(&room);
   let go = office.path("go");
-  let command = format!(
-    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}",
-    go.display()
-  );
+  let command = until_there(&go);
   let starts = scene(async move |stage: Stage| {
     let command = json!({"command": command, "run_in_background": true});
     succeeds(stage.uses("run_command", command).await);
@@ -408,7 +403,7 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
     succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await);
     let heard = stage.hears().await;
     let words: Vec<_> = heard.iter().map(|message| &*message.text).collect();
-    assert_eq!(words, ["First."]);
+    assert!(words.is_empty());
   });
   office.cast.plays(CLAUDE, works);
   sends(&room, message("Go."), CLAUDE).await.unwrap();
@@ -447,6 +442,7 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
   let (message, by) = taken;
   room.chat().put_back(rows[1].number, message, by).await.unwrap();
 
+  office.cast.plays(CLAUDE, says("c1", "First done."));
   office.cast.plays(CLAUDE, tries_to_write(Some(NOT_NOW)));
   office.cast.plays(CLAUDE, says("c1", "Released."));
   office.cast.plays(CLAUDE, says("c1", "Seen."));
@@ -475,12 +471,15 @@ async fn slash_commands_wait_for_a_turn_of_their_own() {
   assert_eq!(story, expected);
   let given = office.cast.given();
   assert!(
-    given[2].prompt.contains("<skill>\nTag it as v2.\n</skill>"),
+    given[3].prompt.contains("<skill>\nTag it as v2.\n</skill>"),
     "{}",
-    given[2].prompt
+    given[3].prompt
   );
   let sessions: Vec<_> = given.iter().map(|given| given.session.as_deref()).collect();
-  assert_eq!(sessions, [None, Some("c1"), Some("c1"), Some("c1"), Some("c1")]);
+  assert_eq!(
+    sessions,
+    [None, Some("c1"), Some("c1"), Some("c1"), Some("c1"), Some("c1")]
+  );
 }
 
 #[tokio::test]
@@ -697,10 +696,7 @@ async fn slash_compact_leaves_a_task_running_and_the_agent_hears_of_its_end_afte
   let mut screen = Screen::of(&room);
   let _goes_on = goes_on_as_in_rooms(&room);
   let go = office.path("go");
-  let command = format!(
-    "while (!(Test-Path '{}')) {{ Start-Sleep -Milliseconds 20 }}; 'all passed'",
-    go.display()
-  );
+  let command = format!("{}; echo 'all passed'", until_there(&go));
   let starts = scene(async move |stage: Stage| {
     stage.step(Step::Session("c1".into())).await;
     let command = json!({"command": command, "run_in_background": true});

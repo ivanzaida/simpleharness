@@ -2,7 +2,7 @@ mod parse;
 
 use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
-use std::path::{Component, Path};
+use std::path::{Component, MAIN_SEPARATOR_STR, Path};
 
 use serde::Deserialize;
 use serde_json::json;
@@ -16,8 +16,8 @@ use super::tool::{Act, Call, Plan, Tool};
 use super::write_file::written;
 
 const DESCRIPTION: &str = "\
-Changes, adds, deletes and moves text files with one patch: all that it says is done, or nothing. Read every file first \
-that you change, move or delete. The patch looks like this:
+Use this to add, change, rename or move (`*** Move to`) and delete (`*** Delete File`) text files instead of commands \
+like Remove-Item, del, rm or mv. All or nothing. Read existing files first.
 
 *** Begin Patch
 *** Update File: src/a.rs
@@ -145,7 +145,7 @@ fn is_no_link(call: &Call, path: &str, place: &Place) -> Result<(), String> {
     return Ok(());
   }
   // By the spelling alone, as `Workspace::find` does it before it follows any link.
-  let spelled = path.replace('/', "\\");
+  let spelled = path.replace('/', MAIN_SEPARATOR_STR);
   let mut names = Vec::new();
   for part in Path::new(&spelled).components() {
     match part {
@@ -180,6 +180,7 @@ fn change(
     before: Some(before),
     after: None,
     moved_from: None,
+    has_secret: false,
   };
   match section.what {
     What::Add { content } => {
@@ -228,6 +229,7 @@ fn change(
           before: Some(before),
           after: Some(after),
           moved_from: None,
+          has_secret: false,
         });
         return Ok(format!("Changed `{shown}` {}.", done.unwrap_or_default()));
       };
@@ -235,6 +237,7 @@ fn change(
       let moved = FileChange {
         before: Text::open_if_there(call, &to)?,
         after: Some(after),
+        has_secret: false,
         moved_from: Some(place.full.clone()),
         place: to,
       };

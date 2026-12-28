@@ -1,6 +1,8 @@
 use std::mem;
 use std::sync::Arc;
 
+use simpleharness_link::chat::ChatId;
+use simpleharness_link::visible::written_out;
 use simpleharness_ui::clock::Clock;
 use simpleharness_ui::i18n::{Part, Words};
 use simpleharness_ui::step::Word as Drawn;
@@ -15,13 +17,31 @@ impl Did {
     let mut first = String::new();
     if let Some(Part::Text(text)) = parts.first_mut() {
       let (word, rest) = text.split_once(' ').unwrap_or((text, ""));
-      (first, *text) = (word.to_owned(), rest.to_owned());
+      // Words with a no-break space between them stand out together.
+      (first, *text) = (word.replace('\u{a0}', " "), rest.to_owned());
     }
     (first, self.drawn((words, clock), parts, None))
   }
 
   pub fn says_of_helper(&self, helper: &str, words: &Words, clock: &Clock) -> Vec<Drawn> {
     self.drawn((words, clock), words.t_parts(self.key_of_helper), Some(helper))
+  }
+
+  pub fn chat(&self) -> Option<ChatId> {
+    self.places.iter().find_map(|(_, word)| match word {
+      Word::Chat { chat, .. } => Some(*chat),
+      _ => None,
+    })
+  }
+
+  pub fn with_chat(&self, title: Option<String>) -> Self {
+    let mut did = self.clone();
+    for (_, word) in &mut did.places {
+      if let Word::Chat { title: then, .. } = word {
+        (*then, did.has_chat) = (title.clone().or(then.take()), title.is_some());
+      }
+    }
+    did
   }
 
   pub fn link(&self) -> Option<&Pane> {
@@ -62,9 +82,42 @@ impl Did {
           drawn.extend(whole(&mut plain));
           drawn.push(Drawn::Link(name.clone()));
         }
+        Some(Word::Chat { title, .. }) => {
+          let title = match title.as_deref() {
+            None => words.t("steps.what.chat"),
+            Some("") => words.t("words.new_chat"),
+            Some(title) => written_out(title).as_ref().into(),
+          };
+          if self.has_chat && helper.is_none() {
+            drawn.extend(whole(&mut plain));
+            drawn.push(Drawn::Link(title.to_string()));
+          } else {
+            plain.push_str(&title);
+          }
+        }
         Some(Word::Plain(says) | Word::Link { name: says, .. }) => plain.push_str(says),
         Some(Word::Task { number }) => plain.push_str(&words.t_args("steps.what.task_number", [("number", number)])),
         Some(Word::Text { key }) => plain.push_str(&words.t(key)),
+        Some(Word::Servers(names)) => {
+          let names = match names.as_slice() {
+            [] => continue,
+            [one] => one.clone(),
+            [one, two] => words
+              .t_args("steps.group.both", [("one", one), ("two", two)])
+              .to_string(),
+            [one, two, more @ ..] => {
+              let many = more.len().to_string();
+              words
+                .t_args("steps.group.more", [("one", one), ("two", two), ("many", &many)])
+                .to_string()
+            }
+          };
+          if plain.trim().is_empty() {
+            plain.push_str(&names);
+          } else {
+            plain.push_str(&words.t_args("steps.group.also_used", [("names", names)]));
+          }
+        }
         Some(Word::Counts(counts)) => {
           let counts = counts.iter().map(|(key, many)| words.t_count(key, *many));
           plain.push_str(&counts.collect::<Vec<_>>().join(", "));
@@ -87,6 +140,10 @@ fn whole(plain: &mut String) -> Option<Drawn> {
 impl Outcome {
   pub fn says(&self, words: &Words) -> Arc<str> {
     match self {
+      Self::WithoutBrowser => words.t("steps.result.without_browser"),
+      Self::NeedsBrowser => words.t("steps.result.needs_browser"),
+      Self::Offline => words.t("steps.result.offline"),
+      Self::Unreachable => words.t("steps.result.unreachable"),
       Self::AtSite(site) => site.as_str().into(),
       Self::Denied => words.t("steps.result.denied"),
       Self::NotAllowed => words.t("steps.result.not_allowed_for_agents"),
@@ -102,8 +159,28 @@ impl Outcome {
       Self::InWorktree => words.t("steps.result.in_worktree"),
       Self::OnlyReads => words.t("steps.result.only_reads"),
       Self::WaitsForPlace => words.t("steps.result.waits_for_place"),
+      Self::HasQuestion => words.t("steps.result.has_question"),
+      Self::NotReadYet => words.t("steps.result.not_read_yet"),
+      Self::StoppedUnread => words.t("steps.result.stopped_unread"),
+      Self::FailedUnread => words.t("steps.result.failed_unread"),
+      Self::NotDelivered => words.t("steps.result.not_delivered"),
+      Self::HeldByAnother => words.t("steps.result.held_by_another"),
+      Self::WentOnAlone => words.t("steps.result.went_on_alone"),
+      Self::NotNow => words.t("steps.result.not_now"),
+      Self::Times(many) => words.t_count("steps.counts.times", *many),
+      Self::StepsFailed(many) => words.t_count("steps.result.failed_steps", *many),
       Self::TestsPassed(many) => words.t_count("steps.result.tests_passed", *many),
       Self::TestsFailed(many) => words.t_count("steps.result.tests_failed", *many),
+      Self::GoalHolds => words.t("steps.result.goal_holds"),
+      Self::GoalHoldsNotYet => words.t("steps.result.goal_holds_not_yet"),
+      Self::JudgedBy { model, tokens: 0 } => words.t_args("steps.result.judged_by", [("model", written_out(model))]),
+      Self::JudgedBy { model, tokens } => {
+        let tokens = words.number(usize::try_from(*tokens).unwrap_or(usize::MAX));
+        words.t_args(
+          "steps.result.judged_by_with",
+          [("model", &*written_out(model)), ("tokens", &*tokens)],
+        )
+      }
       Self::Exit { code } => words.t_args("steps.result.exit_code", [("code", *code)]),
     }
   }

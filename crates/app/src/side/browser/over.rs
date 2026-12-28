@@ -2,10 +2,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lurq::app::component::Component;
-use lurq::app::ctx::{Ctx, FocusHandle, Interval};
-use lurq::app::events::KeyboardEvent;
-use lurq::components::{Column, Row};
-use lurq::core::{Ref, Signal};
+use lurq::app::ctx::{Ctx, Interval};
+use lurq::components::Column;
+use lurq::core::{ElementRef, Ref, Signal};
 use lurq::node::{Element, HitTestBehavior};
 use simpleharness_ui::browser::{self, Answer, Chosen, Download, Given, LeftBehind, PageAsks, Saves, Saving};
 use simpleharness_ui::i18n::Words;
@@ -14,17 +13,16 @@ use simpleharness_ui::words::split_path;
 
 use super::{ALL, OnePage};
 use crate::desk::Desk;
-use crate::web::Page;
+use crate::web::Stands;
 use crate::web::keyboard::Part;
-use crate::web::pages::OfChat;
 
 const LOOKS_AGAIN: Duration = Duration::from_millis(100);
 
 pub(super) struct Over {
   desk: Desk,
   keys: Keys,
-  focus: FocusHandle,
   led: Ref<Led>,
+  between: ElementRef,
   rests: Signal<u32>,
   on_press: Arc<dyn Fn(u64, Given, bool) + Send + Sync>,
   on_left_behind: Arc<dyn Fn(Answer) + Send + Sync>,
@@ -39,7 +37,7 @@ enum OverThePage {
 #[derive(Clone, Copy, Default)]
 struct Led {
   shown: Option<OverThePage>,
-  into: Option<OverThePage>,
+  entered: bool,
   times: u64,
 }
 
@@ -68,8 +66,8 @@ impl Component for Over {
     Self {
       keys: Keys::of(ctx),
       desk,
-      focus: ctx.focus_handle(),
       led: ctx.create_ref(Led::default()),
+      between: ElementRef::new(),
       rests: ctx.signal(0),
       on_press: Arc::new(on_press),
       on_left_behind: Arc::new(on_left_behind),
@@ -94,23 +92,33 @@ impl Component for Over {
     // The question about closing the page lies over all this, and one is led into that one then.
     let is_led = of.closing().with(Option::is_none) && keyboard.is_led_to_the_page();
     let mut led = self.led.get();
-    let loses_its_box = keyboard.is_in(Part::Asks) && led.shown != shown;
-    // It can be left behind once more.
-    if shown.is_none() {
-      led.into = None;
+    let changed = led.shown != shown;
+    let in_box = keyboard.is_in(Part::Asks);
+    if changed {
+      led.shown = shown;
+      led.entered = false;
     }
-    // What comes by itself takes the keyboard only from the page, and not in the middle of a word.
-    let is_owed = shown.is_some() && led.into != shown && keyboard.is_in_any_part();
-    led.shown = shown;
-    if shown.is_some() && (is_led || is_owed && self.keys.are_at_rest()) {
-      led.into = shown;
+    // Tab may already have led to a button while the question waited for a pause.
+    let is_owed =
+      shown.is_some() && !led.entered && keyboard.is_in_any_part() && (changed || !in_box || self.between.focused());
+    let waits = is_owed && !is_led && !self.keys.are_at_rest();
+    if waits {
+      // A word in the page can finish there. A control that is gone or covered cannot keep the focus.
+      if (in_box && changed)
+        || keyboard.is_in(Part::Instead)
+        || (keyboard.is_in(Part::View) && page.stands().get() != Stands::Shown)
+      {
+        ctx.focus(&self.between);
+      }
+    } else if shown.is_some() && (is_led || is_owed) {
+      led.entered = true;
       led.times += 1;
-    } else if is_led || loses_its_box {
+    } else if shown.is_none() && (is_led || in_box && changed) {
       ctx.focus(&keyboard.view());
     }
     self.led.set(led);
-    let waits = (is_owed && led.into != shown).then(|| ctx.mount_keyed::<Waits>("waits", Rests(self.rests.clone())));
-    let asks_for_focus = if led.into == shown { led.times } else { 0 };
+    let waits = waits.then(|| ctx.mount_keyed::<Waits>("waits", Rests(self.rests.clone())));
+    let asks_for_focus = if led.entered { led.times } else { 0 };
     let holds: Option<Element> = match (asked, left_behind) {
       (Some(asked), _) => {
         let asks = PageAsks {
@@ -139,51 +147,24 @@ impl Component for Over {
       (None, None) => None,
     };
     let Some(holds) = holds else {
-      return Column::new()
-        .absolute_position(0.0, 0.0)
-        .with_children(self.stops(&page, &of));
+      return Column::new().absolute_position(0.0, 0.0);
     };
     let (comes, leaves) = (of.clone(), of);
+    let between = Column::new()
+      .size(0.0, 0.0)
+      .ref_element(self.between.clone())
+      .focusable(true)
+      .tab_stop(false);
     let holds = Column::new()
       .size(ALL, ALL)
       .on_focus(move || comes.keyboard().comes_into(Part::Asks))
       .on_blur(move || leaves.keyboard().leaves(Part::Asks))
+      .child(between)
       .child(holds);
     Column::new()
       .absolute(0.0, 0.0, ALL, ALL)
       .child(holds)
       .with_children(waits)
-  }
-}
-
-impl Over {
-  /// The page itself is no stop of Tab, for lurq would go by all that stands in it.
-  fn stops(&self, page: &Arc<dyn Page>, of: &Arc<OfChat>) -> [Row; 3] {
-    let into_the_page = |is_back: bool| {
-      let (page, of, focus) = (page.clone(), of.clone(), self.focus.clone());
-      let beginning = self.desk.places.beginning().clone();
-      let comes = move || {
-        // Behind the last stop of the window lurq leads to the one before.
-        if of.keyboard().is_led_out(false) {
-          focus.focus(&beginning);
-          return;
-        }
-        focus.focus(&of.keyboard().view());
-        page.is_come_to_by_tab(is_back);
-      };
-      Row::new().size(0.0, 0.0).tab_index(0).on_focus(comes)
-    };
-    let next_key = of.clone();
-    let before = into_the_page(false).on_key_down(move |_: KeyboardEvent| {
-      next_key.keyboard().is_led_out(false);
-    });
-    let focus = self.focus.clone();
-    let out = Row::new()
-      .size(0.0, 0.0)
-      .focusable(true)
-      .ref_element(of.keyboard().way_out().clone())
-      .on_focus(move || focus.focus_onward());
-    [before, into_the_page(true), out]
   }
 }
 

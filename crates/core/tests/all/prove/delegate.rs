@@ -71,6 +71,7 @@ fn numbered(whats: &[What]) -> Vec<Told> {
       _ => 1,
     };
     Told {
+      thinking_since: None,
       number,
       at: 0,
       what: what.clone(),

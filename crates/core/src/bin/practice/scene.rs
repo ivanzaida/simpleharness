@@ -81,6 +81,23 @@ impl<'a> Scene<'a> {
     self.tokens += tokens(text);
   }
 
+  pub async fn aloud(&self) {
+    let lines = [
+      "The import stops at the first blank line.",
+      "The reader passes it to the parser.",
+      "The parser needs four fields.",
+      "An empty line gives it just one.",
+      "Should the parser accept fewer fields?",
+      "That would hide broken rows too.",
+      "The reader can skip empty lines first.",
+      "That leaves the parser strict.",
+    ];
+    for line in lines {
+      self.steps.send(Step::Thought(format!("{line}\n"))).await;
+      self.think(Duration::from_secs(1)).await;
+    }
+  }
+
   pub async fn think(&self, time: Duration) {
     sleep(time).await;
   }
@@ -169,6 +186,12 @@ impl<'a> Scene<'a> {
 
   pub fn has(&self, tool: &str) -> bool {
     self.tools.definitions().iter().any(|offered| offered.name == tool)
+  }
+
+  pub fn takes(&self, tool: &str, argument: &str) -> bool {
+    let mut all = self.tools.definitions().into_iter();
+    let offered = all.find(|offered| offered.name == tool);
+    offered.is_some_and(|offered| !offered.parameters["properties"][argument].is_null())
   }
 
   pub fn choices(&self, tool: &str, argument: &str) -> Vec<String> {

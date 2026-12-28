@@ -892,6 +892,22 @@ fn browser_agent_opens_no_page_where_none_can_be_shown() {
 }
 
 #[test]
+fn browser_agent_is_offered_no_page_where_none_lets_it_in() {
+  let stage = codex_works_with(IMPORT);
+  let mut window = Beside::on(&stage);
+  stage.web().keeps_agents_out();
+  let calls = [Does::Show(url(IMPORT)), Does::List].map(|does| window.asks(&who("Codex"), None, does));
+  for call in calls {
+    assert_eq!(window.answers(call), Err(WhyNot::NoPages));
+  }
+  window.screen.click("open-browser");
+  window.screen.settle();
+  super::types(&mut window.screen, "harbour-office.example/berths");
+  assert!(window.screen.is_there("browser-page"));
+  assert!(!window.screen.is_there("browser-who") && !window.screen.shows("Only you"));
+}
+
+#[test]
 fn browser_agent_is_not_told_of_a_page_that_is_only_yours() {
   let stage = codex_works_with(IMPORT);
   let mut window = Beside::on(&stage);
@@ -1295,7 +1311,7 @@ fn browser_agent_lets_go_of_a_page_with_its_turn_also_if_the_next_one_follows_at
         },
         times: None,
       };
-      chat.waits(taken, scene::codex(), None);
+      chat.waits(taken, scene::codex(), None, false);
       chat.ends(Ended::Done);
       assert_eq!(chat.listed.now, Now::Working);
     });

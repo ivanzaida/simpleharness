@@ -120,6 +120,14 @@ impl Actor {
       let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
       return words::sum_up(&mut scene, keep, &before.word).await;
     }
+    if turn.leaves_no_trace {
+      let mut scene = Scene::new(self.name(), &self.place, &self.site, steps, turn, &before, 0);
+      if scene.has("judge") {
+        words::judge(&mut scene, &turn.prompt).await;
+        scene.end().await;
+        return Ok(());
+      }
+    }
     let told = Told::of(&turn.prompt);
     let word = told.message.map_or_else(|| before.word.clone(), first_word);
     let window = models::window(&self.account.agent, turn.model.as_deref());
@@ -149,10 +157,7 @@ impl Actor {
       scene.say("I go on where this was cut off.").await;
     }
     let done = match told.by_app {
-      Some(by_app) if told.message.is_none() && !told.is_begun => {
-        words::go_on(&word, &mut scene, by_app).await;
-        Ok(())
-      }
+      Some(by_app) if told.message.is_none() && !told.is_begun => words::go_on(&word, &mut scene, by_app).await,
       by_app => {
         if let Some(by_app) = by_app {
           let short = in_short(by_app);

@@ -25,7 +25,7 @@ use crate::store::{Store, StoreError};
 use crate::tools::delegate::runs_beside_others;
 use crate::tools::{ToolCall, Toolbox};
 use message::{LeaveOut, Message};
-use models::Maker;
+pub(super) use models::Maker;
 use session::{Session, SessionError};
 use shortening::{Context, Weight};
 use stream::{Call, Lines, Reply, StreamError, complaint, in_messages, no_money, too_long};
@@ -552,7 +552,7 @@ impl ChatApi {
   async fn pass_on(
     &self,
     status: StatusCode,
-    read: Result<Option<String>, StreamError>,
+    read: Result<stream::Pieces, StreamError>,
     session: &mut Session,
     steps: &Steps,
   ) -> Result<(), Refusal> {
@@ -562,14 +562,19 @@ impl ChatApi {
       steps.took_all(&mut session.untaken_mail).await;
     }
     match read {
-      Ok(Some(text)) => {
+      Ok(stream::Pieces { thought, text }) => {
+        if !thought.is_empty() && !session.is_aside {
+          steps.send(Step::Thought(thought)).await;
+        }
+        if text.is_empty() {
+          return Ok(());
+        }
         session.save_coming().await.map_err(|error| self.not_saved(&error))?;
         self.tell_session(session, steps).await;
         if !session.is_aside {
           steps.send(Step::Text(text)).await;
         }
       }
-      Ok(None) => {}
       Err(StreamError::Reported(error)) => {
         let told = |why: &str| told!("chat_api.broke_off_because", name, why);
         let refusal = self.complained(told, status, &error);
@@ -749,7 +754,20 @@ impl Agent for ChatApi {
   fn models(&self) -> BoxFuture<'_, Result<Vec<Model>, AgentError>> {
     Box::pin(async {
       let list = self.look_up(&models::models_url(&self.base_url)).await?;
-      Ok(list.map_or(Vec::new(), |list| self.maker.models(&list, self.sees)))
+      let mut models = list.map_or(Vec::new(), |list| self.maker.models(&list, self.sees));
+      let key = self.key.reveal();
+      if !key.is_empty() {
+        for model in &mut models {
+          // Dropping ids can change the default or make an empty list accept arbitrary ids.
+          if model.id.contains(key) || model.efforts.iter().any(|effort| effort.contains(key)) {
+            return Err(AgentError::Failed(told!("chat_api.unsafe_models")));
+          }
+          if model.name.contains(key) {
+            model.name.clone_from(&model.id);
+          }
+        }
+      }
+      Ok(models)
     })
   }
 }

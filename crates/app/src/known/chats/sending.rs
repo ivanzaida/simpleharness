@@ -6,7 +6,9 @@ use futures_util::future::{BoxFuture, join};
 use simpleharness_link::chat::{ChatId, Message};
 use simpleharness_link::commands::Command;
 use simpleharness_link::later::When;
-use simpleharness_link::messages::{Ask, Reply, With};
+use simpleharness_link::messages::{Ask, Refusal, Reply, With};
+use simpleharness_link::told;
+use simpleharness_link::turn::FailureKind;
 use simpleharness_ui::signals::set;
 use tokio_util::sync::CancellationToken;
 
@@ -20,19 +22,24 @@ use crate::known::connection::{No, another, asking};
 use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
-pub fn waits(chat: &OpenChat, when: Option<When>) {
-  let known = chat.known.upgrade().map(Known);
+pub fn waits(chat: &OpenChat, when: Option<When>, steer: bool) -> bool {
+  let (Some(known), Some(with)) = (chat.known.upgrade(), chat.sends_with()) else {
+    return false;
+  };
   {
     let mut keeping = lock(&chat.keeping);
-    keeping.waits_on = known.map(|known| known.0.places.now().get_untracked());
+    keeping.waits_on = Some((known.places.now().get_untracked(), with));
     keeping.goes_at = when;
+    keeping.steer = steer;
   }
   chat.sending.set(true);
+  true
 }
 
 pub fn waits_no_more(chat: &OpenChat) {
   {
     let mut keeping = lock(&chat.keeping);
+    keeping.steer = false;
     (keeping.waits_on, keeping.goes_at) = (None, None);
   }
   chat.sending.set(false);
@@ -43,8 +50,16 @@ pub fn waits_no_more(chat: &OpenChat) {
 }
 
 pub fn send(chat: &OpenChat) {
-  let (Some(known), Some(with)) = (chat.known.upgrade().map(Known), chat.goes_with()) else {
+  let Some(known) = chat.known.upgrade().map(Known) else {
     return;
+  };
+  let waiting = lock(&chat.keeping).waits_on.clone();
+  let (page, with) = match waiting {
+    Some(sent) => sent,
+    None => {
+      let Some(with) = chat.sends_with() else { return };
+      (known.0.places.now().get_untracked(), with)
+    }
   };
   let editing = chat.editing.get_untracked();
   let draft = chat.draft_with(editing.as_deref());
@@ -60,7 +75,7 @@ pub fn send(chat: &OpenChat) {
   }
   let stop = CancellationToken::new();
   let begins_no_turn = chat.goes_later();
-  let (waited_on, when) = {
+  let (when, steer) = {
     let mut keeping = lock(&chat.keeping);
     if keeping.sending.is_some() {
       return;
@@ -69,17 +84,26 @@ pub fn send(chat: &OpenChat) {
       stop: stop.clone(),
       begins_no_turn,
     });
-    (keeping.waits_on.take(), keeping.goes_at.take())
+    keeping.waits_on = None;
+    (keeping.goes_at.take(), mem::take(&mut keeping.steer))
   };
+  let thinking_since = (!begins_no_turn
+    && !chat.is_at_work()
+    && !matches!(message.command, Some(Command::Compact | Command::Script { .. })))
+  .then(|| known.0.clock.now());
+  if thinking_since.is_some() {
+    stand(chat).change(|stand| stand.sending(thinking_since));
+  }
   chat.sending.set(true);
   set(&chat.refused, None);
-  let page = waited_on.unwrap_or_else(|| known.0.places.now().get_untracked());
   let sending = Sending {
     known: Arc::downgrade(&known.0),
     chat: chat.clone(),
     editing,
+    steer,
     when,
     begins_no_turn,
+    thinking_since,
     page_before: Some(page).filter(|page| matches!(page, Place::NewChat { .. })),
     stop,
     has_stopped: false,
@@ -92,8 +116,10 @@ struct Sending {
   known: Weak<Inner>,
   chat: OpenChat,
   editing: Option<Arc<Editing>>,
+  steer: bool,
   when: Option<When>,
   begins_no_turn: bool,
+  thinking_since: Option<u64>,
   page_before: Option<Place>,
   stop: CancellationToken,
   has_stopped: bool,
@@ -114,7 +140,7 @@ impl Sending {
 
   async fn go(mut self, message: Message, with: With) {
     let command = message.command.clone();
-    let said = self.say(message, with.clone()).await;
+    let said = self.say(message, with.clone().fixed()).await;
     let Ok(known) = self.known() else {
       return;
     };
@@ -133,6 +159,7 @@ impl Sending {
         self.shows_it(&known);
       }
       Err(no) => {
+        stand(&chat).change(|stand| stand.sending(None));
         let was_refused = !matches!(no, Some(No::Unclear(_) | No::Lost(_)));
         if !was_refused || !self.takes_back(&known) {
           self.shows_it(&known);
@@ -163,6 +190,18 @@ impl Sending {
   }
 
   async fn say(&mut self, message: Message, with: With) -> Result<(), NotTaken> {
+    if self
+      .known()?
+      .settings()
+      .get_untracked()
+      .account(&with.account)
+      .is_none()
+    {
+      return Err(Some(No::Refused(Refusal {
+        kind: FailureKind::Other,
+        told: told!("account.gone_take_another"),
+      })));
+    }
     let id = match self.chat.number.get_untracked() {
       Some(id) => id,
       None => self.begin().await?,
@@ -174,6 +213,7 @@ impl Sending {
     let edits = self.editing.as_ref().map(|editing| &editing.what);
     let ask = match (edits, self.when.take()) {
       (Some(Edits::Earlier { entry: of }), _) => Ask::SayInstead {
+        thinking_since: self.thinking_since,
         chat: id,
         of: *of,
         message,
@@ -192,13 +232,25 @@ impl Sending {
         with,
         when,
       },
+      (Some(Edits::Waiting { .. }) | None, None) if self.steer => Ask::Steer {
+        thinking_since: self.thinking_since,
+        chat: id,
+        message,
+        with,
+        place: match edits {
+          Some(Edits::Waiting { row, .. }) => Some(row.number),
+          _ => None,
+        },
+      },
       (Some(Edits::Waiting { row, .. }), None) => Ask::Say {
+        thinking_since: self.thinking_since,
         chat: id,
         message,
         with,
         place: Some(row.number),
       },
       (None, None) => Ask::Say {
+        thinking_since: self.thinking_since,
         chat: id,
         message,
         with,
@@ -339,11 +391,16 @@ pub(super) async fn bring_back(known: &Weak<Inner>, chat: &OpenChat, id: ChatId)
 
 pub fn stop(chat: &OpenChat) {
   let works = chat.is_at_work();
-  if let Some(sending) = &lock(&chat.keeping).sending
-    && !(works && sending.begins_no_turn)
   {
-    sending.stop.cancel();
-    return;
+    let keeping = lock(&chat.keeping);
+    if let Some(sending) = &keeping.sending
+      && !(works && sending.begins_no_turn)
+    {
+      sending.stop.cancel();
+      drop(keeping);
+      stand(chat).change(|stand| stand.sending(None));
+      return;
+    }
   }
   let (Some(known), Some(id)) = (chat.known.upgrade().map(Known), chat.number.get_untracked()) else {
     return;
@@ -360,7 +417,7 @@ pub fn try_again(chat: &OpenChat) {
   let (Some(known), Some(id), Some(with)) = (
     chat.known.upgrade().map(Known),
     chat.number.get_untracked(),
-    chat.goes_with(),
+    chat.sends_with(),
   ) else {
     return;
   };
@@ -377,7 +434,7 @@ pub fn try_again(chat: &OpenChat) {
         &known,
         Ask::TryAgain {
           chat: id,
-          with: with.clone(),
+          with: with.clone().fixed(),
         },
       );
       drop(known);

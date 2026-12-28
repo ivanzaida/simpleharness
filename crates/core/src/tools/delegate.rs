@@ -18,6 +18,9 @@ const MOST_OF_ROLES: usize = 3000;
 #[serde(deny_unknown_fields)]
 struct Arguments {
   agent: String,
+  account: Option<String>,
+  model: Option<String>,
+  effort: Option<String>,
   name: Option<String>,
   task: String,
   helper: Option<u32>,
@@ -33,7 +36,7 @@ pub struct Delegate(pub Weak<Helpers>, pub Option<super::computer::Access>);
 /// Claude Code 2.1.358 and Codex 0.180.0 run calls of one step at the same time only if the server says that their tool just reads. Else
 /// a second helper would wait for the first.
 pub(crate) fn runs_beside_others(tool: &str) -> bool {
-  tool == NAME
+  [NAME, super::send_message::NAME].contains(&tool)
 }
 
 fn of_roles(roles: &[(String, String)]) -> String {
@@ -53,9 +56,12 @@ fn of_roles(roles: &[(String, String)]) -> String {
 impl Tool for Delegate {
   fn definition(&self) -> ToolDefinition {
     let helpers = self.0.upgrade();
-    let agents = helpers.as_ref().map(|helpers| helpers.agents()).unwrap_or_default();
+    let (agents, models) = helpers
+      .as_ref()
+      .map(|helpers| helpers.description())
+      .unwrap_or_default();
     let roles = helpers.map(|helpers| helpers.roles()).unwrap_or_default();
-    let mut agent = json!({"type": "string", "description": "Who gets the task."});
+    let mut agent = json!({"type": "string", "description": "Who gets the task. Use the listed name or alias."});
     // Some APIs refuse the whole request over an empty list.
     if !agents.is_empty() {
       agent["enum"] = json!(agents);
@@ -64,6 +70,9 @@ impl Tool for Delegate {
       "type": "object",
       "properties": {
         "agent": agent,
+        "account": {"type": "string", "description": "Use the name listed in this chat. Omit for the first on a new task or keep the previous one."},
+        "model": {"type": "string", "description": models},
+        "effort": {"type": "string", "description": "An effort id for this model. Omit both to keep the previous choice or the account defaults."},
         "name": {
           "type": "string",
           "description": "What the user sees the helper as: one to three words for its task, such as `tests` or `review \
@@ -95,7 +104,7 @@ impl Tool for Delegate {
     }
     ToolDefinition {
       name: NAME.into(),
-      description: "Gives a task to another agent, a helper, and waits until it is done. The answer is what the helper said last, with \
+      description: "Give a helper a task. Never start another agent as a command when delegate can do it. Returns its answer and \
                     its number.\n\n\
                     It works in your folder, with your tools except this one, and asks the user where you would have to. It \
                     knows nothing of this conversation. So `task` has to hold everything: the goal, the files and what you \
@@ -111,6 +120,9 @@ impl Tool for Delegate {
   fn plan(&self, call: &Call) -> Result<Plan, String> {
     let Arguments {
       agent,
+      account,
+      model,
+      effort,
       name,
       task,
       helper,
@@ -126,9 +138,13 @@ impl Tool for Delegate {
       _ => None,
     };
     let wants_worktree = worktree.unwrap_or_else(|| role_file.as_ref().is_some_and(|role| role.wants_worktree));
-    let order = Order {
+    let mut order = Order {
       programs: self.1.clone(),
       agent,
+      agent_alias: None,
+      account,
+      model,
+      effort,
       name,
       task,
       helper,
@@ -142,8 +158,18 @@ impl Tool for Delegate {
       role,
       role_file,
       from: GivenBy::Agent,
+      begins_by_itself: false,
     };
-    helpers.check(&order)?;
+    helpers.check(&mut order)?;
+    for (name, value) in [
+      ("account", &order.account),
+      ("model", &order.model),
+      ("effort", &order.effort),
+    ] {
+      if value.as_ref().is_some_and(|value| value.trim().is_empty()) {
+        return Err(format!("`{name}` is empty. Give an exact id or omit it."));
+      }
+    }
     if order.task.trim().is_empty() {
       return Err("`task` is empty. Say what the helper should do, with all that it has to know.".into());
     }

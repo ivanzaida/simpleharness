@@ -27,7 +27,9 @@ use simpleharness_link::approval::Mode;
 use simpleharness_link::changes::Edited;
 use simpleharness_link::chat::{Begun, ChatId, Listed, Message, Now, Waiting};
 use simpleharness_link::commands::Command;
+use simpleharness_link::goal::{Goal, OfGoal};
 use simpleharness_link::later::{Planned, When};
+use simpleharness_link::mail::HeldFile;
 use simpleharness_link::messages::{Ask, Refusal, Reply, Shown, TakenOut, Until, With};
 use simpleharness_link::project::Surroundings;
 use simpleharness_link::runner::Runner;
@@ -46,7 +48,7 @@ use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 use crate::known::usage::UsedUp;
 use crate::outside::Outside;
 use crate::place::{Place, Places, Side};
-use crate::story::{Asked, Context, Helper, Key, Line};
+use crate::story::{Asked, Context, Helper, Key, Line, Queued};
 use crate::web::agent::Wanted;
 
 #[derive(Clone)]
@@ -63,6 +65,7 @@ struct Inner {
   has_begun: Signal<bool>,
   settings: Signal<Arc<Settings>>,
   servers: Signal<Arc<[ServerStatus]>>,
+  held: Signal<Arc<[HeldFile]>>,
   limits: Signal<Arc<[Limit]>>,
   usage: Signal<Arc<[AccountUsage]>>,
   used_up: Memo<Arc<[UsedUp]>>,
@@ -123,6 +126,7 @@ impl Known {
         has_begun: Signal::new(false),
         settings,
         servers: Signal::new(Arc::default()),
+        held: Signal::new(Arc::default()),
         limits: Signal::new(Arc::default()),
         used_up: usage::used_up(&usage),
         usage,
@@ -248,6 +252,17 @@ impl Known {
 
   pub fn servers(&self) -> &Signal<Arc<[ServerStatus]>> {
     &self.0.servers
+  }
+
+  pub fn held(&self) -> &Signal<Arc<[HeldFile]>> {
+    &self.0.held
+  }
+
+  pub fn title_of(&self, chat: ChatId) -> Option<String> {
+    self.0.chats.with(|chats| {
+      let own = chats.iter().find(|shown| shown.chat.id == chat);
+      own.map(|own| own.chat.title.clone())
+    })
   }
 
   pub fn limits(&self) -> &Signal<Arc<[Limit]>> {
@@ -464,10 +479,21 @@ impl Known {
   }
 
   fn default_model(&self, account: &Account) -> Option<String> {
-    account.model.clone().or_else(|| match self.models(&account.id).get() {
+    account.model.clone().or_else(|| self.agent_default(&account.id))
+  }
+
+  fn with_default(&self, with: With) -> With {
+    With {
+      model: with.model.or_else(|| self.agent_default(&with.account)),
+      ..with
+    }
+  }
+
+  fn agent_default(&self, account: &str) -> Option<String> {
+    match self.models(account).get() {
       Said::Is(models) => models.first().map(|model| model.id.clone()),
       _ => None,
-    })
+    }
   }
 
   /// Asks the runner only the first time, and so does `models`: after that it takes `ask_again` or `keeps_new`.
@@ -486,6 +512,14 @@ impl Known {
   #[must_use]
   pub fn keeps_new(&self, shown: impl Fn() -> Vec<String> + Send + Sync + 'static) -> Effect {
     accounts::keeps_new(self, shown)
+  }
+}
+
+fn as_begun(by: &Begun) -> With {
+  With {
+    account: by.account.clone(),
+    model: by.model.clone(),
+    effort: by.effort.clone(),
   }
 }
 
@@ -557,7 +591,11 @@ impl Known {
   }
 
   pub fn sign_in(&self, to: SignInTo) {
-    accounts::sign_in(self, to);
+    self.sign_in_with(to, None);
+  }
+
+  pub fn sign_in_with(&self, to: SignInTo, method: Option<simpleharness_link::agent::LoginMethod>) {
+    accounts::sign_in(self, to, method);
   }
 
   pub fn cancel(&self, to: &SignInTo) {
@@ -615,13 +653,17 @@ pub struct OpenParts {
   pub listed: Signal<Option<Arc<Shown>>>,
   pub opening: Signal<Opening>,
   pub lines: Signal<Arc<[Arc<Line>]>>,
+  pub thinking: Signal<Option<crate::story::Thinking>>,
   pub asked: Signal<Arc<[Arc<Asked>]>>,
   pub helpers: Signal<Arc<[Arc<Helper>]>>,
   pub tasks: Signal<Arc<[Arc<Task>]>>,
   pub files: Signal<Arc<[Arc<Edited>]>>,
   pub context: Signal<Arc<[Context]>>,
   pub answers: Signal<Option<Arc<Begun>>>,
+  pub takes_messages: Signal<bool>,
+  pub goal: Signal<Option<Arc<Goal>>>,
   pub waiting: Signal<Arc<[Arc<Waiting>]>>,
+  pub mail: Signal<Arc<[Arc<Queued>]>>,
   pub planned: Signal<Arc<[Arc<Planned>]>>,
   /// Whether an agent has one of these can stay unsure until its turn ends.
   pub asked_back: Signal<Arc<BTreeSet<u64>>>,
@@ -859,6 +901,7 @@ impl PartialEq for OpenChat {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WhoHelps {
+  pub by: simpleharness_link::chat::Begun,
   pub number: u32,
   pub name: Arc<str>,
   pub worktree: Option<WorktreeId>,
@@ -868,6 +911,7 @@ impl WhoHelps {
   fn of(helper: &Arc<Helper>) -> Self {
     Self {
       number: helper.number,
+      by: helper.by.clone(),
       name: helper.name.as_str().into(),
       worktree: helper.worktree,
     }
@@ -890,13 +934,17 @@ impl OpenChat {
       listed: Signal::new(None),
       opening: Signal::new(opening),
       lines: Signal::new(Arc::default()),
+      thinking: Signal::new(None),
       asked: Signal::new(Arc::default()),
       helpers: Signal::new(Arc::default()),
       tasks: Signal::new(Arc::default()),
       files: Signal::new(Arc::default()),
       context: Signal::new(Arc::default()),
       answers: Signal::new(None),
+      takes_messages: Signal::new(false),
+      goal: Signal::new(None),
       waiting: Signal::new(Arc::default()),
+      mail: Signal::new(Arc::default()),
       planned: Signal::new(Arc::default()),
       asked_back: Signal::new(Arc::default()),
       surroundings: Signal::new(None),
@@ -1005,19 +1053,55 @@ impl OpenChat {
       .with_untracked(|lines| lines.iter().find(|line| line.key == key).cloned())
   }
 
+  fn goes_on_with(&self) -> Option<With> {
+    let first = || {
+      self.waiting.with(|waiting| {
+        let mut rows = waiting.iter();
+        let row = rows.find(|row| row.was_for.is_none() && row.script.is_none())?;
+        Some(as_begun(&row.by))
+      })
+    };
+    self.answers.get().as_deref().map(as_begun).or_else(first)
+  }
+
+  /// A message steers only a turn that began with the very same. So where that turn has named no model, this names none either,
+  /// though `goes_with` shows the agent's default by its name. A choice without a model means the one that is set for the account.
+  pub fn sends_with(&self) -> Option<With> {
+    let known = Known(self.known.upgrade()?);
+    let settings = known.0.settings.get();
+    let with = self.goes_with()?;
+    let begins = settings.beginning(&self.project.get().unwrap_or_default());
+    // Whoever was sent to last without a model had the agent's default, whatever has been set for the account since.
+    let had_the_default = self.chosen.get().as_ref() != Some(&with) && begins.last == Some(&with);
+    let whole = known.with_default(match had_the_default {
+      true => with.clone(),
+      false => as_begun(&with.begun(&settings)?),
+    });
+    let is_same = |last: &With| *last == with || known.with_default(last.clone()) == whole;
+    Some(self.goes_on_with().filter(is_same).unwrap_or(whole))
+  }
+
   pub fn goes_with(&self) -> Option<With> {
     let known = Known(self.known.upgrade()?);
     let settings = known.0.settings.get();
     let is_there = |with: &With| settings.account(&with.account).is_some();
-    let last = self.answers.get().map(|last| With {
-      account: last.account.clone(),
-      model: last.model.clone(),
-      effort: last.effort.clone(),
-    });
+    let last = self.goes_on_with().map(|last| known.with_default(last));
     let chosen = self.chosen.get().filter(is_there).or(last.filter(is_there));
     chosen.or_else(|| {
       let project = self.project.get().unwrap_or_default();
-      settings.beginning(&project).account.map(begins_with)
+      let beginning = settings.beginning(&project);
+      let account = beginning.account?;
+      if let Some(last) = beginning.last {
+        let mut last = last.clone();
+        if let Said::Is(models) = known.models(&account.id).get() {
+          if lacks(&models, &last) {
+            return Some(begins_with(account));
+          }
+          last.model = last.model.or_else(|| models.first().map(|model| model.id.clone()));
+        }
+        return Some(last);
+      }
+      Some(begins_with(account))
     })
   }
 
@@ -1061,10 +1145,8 @@ impl OpenChat {
     chats::send(self);
   }
 
-  /// Before `send`, if the message cannot go at once: what counts is the page on which it was sent, and not where the person
-  /// is by the time it goes.
-  pub fn waits(&self, when: Option<When>) {
-    chats::waits(self, when);
+  pub fn waits(&self, when: Option<When>, steer: bool) -> bool {
+    chats::waits(self, when, steer)
   }
 
   pub fn goes_later(&self) -> bool {
@@ -1125,8 +1207,22 @@ impl OpenChat {
     chats::try_again(self);
   }
 
+  pub fn change_goal(&self, does: OfGoal) {
+    chats::change_goal(self, does);
+  }
+
   pub fn compact(&self, keep: &str, with: With) {
     chats::compact(self, keep, with);
+  }
+
+  fn read_messages(&self, entered: &[(u64, u64)]) {
+    let mut own = lock(&self.own);
+    let fold = TypeId::of::<Fold>();
+    for &(waiting, entry) in entered {
+      if let Some(state) = own.remove(&(fold, Key::Unread(waiting))) {
+        own.insert((fold, Key::Entry(entry)), state);
+      }
+    }
   }
 
   pub fn fold(&self, line: Key) -> Signal<Fold> {

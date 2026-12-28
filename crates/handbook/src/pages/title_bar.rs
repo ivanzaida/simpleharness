@@ -28,15 +28,23 @@ fn draw(ctx: &mut Ctx) -> Element {
 }
 
 fn window_buttons() -> Shown {
-  let buttons = |id: &str, is_maximized| WindowButtons {
+  let buttons = |id: &str, is_maximized, are_lights| WindowButtons {
     id: id.into(),
     is_maximized,
+    are_lights,
     on_press: Arc::new(|_| {}),
   };
   component("title_bar::WindowButtons")
     .on(Shade::Frame)
-    .state("Of a window", buttons("window", false))
-    .state("Of one that is as large as the screen", buttons("window-large", true))
+    .state("Of a window", buttons("window", false, false))
+    .state(
+      "Of one that is as large as the screen",
+      buttons("window-large", true, false),
+    )
+    .state(
+      "Of a window on a Mac: room for the lights, which the system draws",
+      buttons("window-lights", false, true),
+    )
 }
 
 fn bars(ctx: &mut Ctx) -> Shown {
@@ -74,6 +82,12 @@ fn bars(ctx: &mut Ctx) -> Shown {
     .wide(
       "The sidebar is closed",
       chats("title-wide", &SOME, |begins| begins.has_sidebar = false),
+    )
+    .wide(
+      "Beside the lights of a Mac",
+      led(still("title-lights"))
+        .beside_lights(true)
+        .title(Title::of("New chat").in_project(FERRIES)),
     )
     .wide(
       "Archived",

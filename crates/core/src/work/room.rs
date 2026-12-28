@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::time::Duration;
@@ -12,6 +13,7 @@ use simpleharness_link::commands::Command;
 use simpleharness_link::messages::{Refusal, With};
 use simpleharness_link::question::{PlanReply, Who};
 use simpleharness_link::told;
+use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
 use tokio::sync::{Mutex, MutexGuard};
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
@@ -28,11 +30,13 @@ use crate::mcp::Servers;
 use crate::scripts::trust::Trust;
 use crate::settings::{Settings, SettingsError, SettingsStore};
 use crate::tasks::{Outputs, Tasks};
+use crate::tools::chats::{HoldFile, ListChats, Others, StartChat};
 use crate::tools::computer::Computer;
 use crate::tools::delegate::Delegate;
 use crate::tools::helpers::ListHelpers;
 use crate::tools::present_plan::PresentPlan;
 use crate::tools::schedule::Schedule;
+use crate::tools::send_message::SendMessage;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::web_search::WebSearch;
 use crate::tools::{Door, Toolbox};
@@ -42,10 +46,13 @@ use crate::work::project::Lists;
 use crate::work::usage::Usage;
 use crate::worktrees::Worktrees;
 use kit::Kit;
+use others::OfRoom;
 use refusal::{fault, of_chat, of_settings, refused};
 
+mod goal;
 pub(super) mod kit;
-pub(super) mod pictures;
+mod others;
+mod pictures;
 pub(super) mod refusal;
 mod scripts;
 mod system;
@@ -58,6 +65,10 @@ const LONGEST_LAST: Duration = Duration::from_secs(5);
 const LONGEST_STANDING: Duration = Duration::from_secs(10);
 
 pub trait Agents: Send + Sync + 'static {
+  fn claude_logins<'a>(&self, _data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
+    Box::pin(async { Vec::new() })
+  }
+
   fn agent<'a>(
     &'a self,
     settings: &'a SettingsStore,
@@ -69,6 +80,10 @@ pub trait Agents: Send + Sync + 'static {
 pub struct OfSettings;
 
 impl Agents for OfSettings {
+  fn claude_logins<'a>(&self, data: &'a std::path::Path) -> BoxFuture<'a, Vec<agent::LoginMethod>> {
+    Box::pin(async move { agent::ClaudeCode::new(None, data).methods().await })
+  }
+
   fn agent<'a>(
     &'a self,
     settings: &'a SettingsStore,
@@ -96,8 +111,11 @@ pub struct Parts {
   pub home: Option<PathBuf>,
   pub outputs: Outputs,
   pub lists: Lists,
+  pub models: crate::helpers::models::Lists,
   pub trust: Arc<Trust>,
   pub clock: Arc<dyn Clock>,
+  /// Set once they are there, for they need these.
+  pub rooms: std::sync::OnceLock<Weak<super::rooms::Rooms>>,
   pub computer: Arc<Computer>,
 }
 
@@ -112,7 +130,7 @@ impl Parts {
 /// allowed for the rest of the chat, and which files its agents have read.
 pub struct Room {
   chat: Arc<Chat>,
-  kit: Arc<Kit>,
+  pub(super) kit: Arc<Kit>,
   helpers: Arc<Helpers>,
   /// Nothing on its shelves may hold the helpers, nor they it: neither would ever go.
   door: Arc<Door>,
@@ -121,6 +139,7 @@ pub struct Room {
   beginning: Mutex<()>,
   mode: Arc<Mutex<()>>,
   scripts: scripts::Runs,
+  at_check: Mutex<Option<goal::AtCheck>>,
   me: Weak<Self>,
   #[cfg(feature = "testing")]
   gathering: std::sync::OnceLock<Arc<Gathering>>,
@@ -129,20 +148,24 @@ pub struct Room {
 struct NotForHelpers {
   present_plan: Arc<dyn Tool>,
   schedule: Arc<dyn Tool>,
-  for_turn: RwLock<Vec<Arc<dyn Tool>>>,
+  others: Arc<dyn Others>,
+  with_others: Vec<Arc<dyn Tool>>,
+  for_turn: RwLock<ForTurn>,
+}
+
+#[derive(Default)]
+struct ForTurn {
+  send_message: Option<Arc<dyn Tool>>,
+  others: Vec<Arc<dyn Tool>>,
 }
 
 impl Shelf for NotForHelpers {
   fn tools(&self) -> Vec<Arc<dyn Tool>> {
+    let for_turn = self.for_turn.read().unwrap_or_else(PoisonError::into_inner);
     let mut tools = vec![self.present_plan.clone(), self.schedule.clone()];
-    tools.extend(
-      self
-        .for_turn
-        .read()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .cloned(),
-    );
+    tools.extend(for_turn.send_message.clone());
+    tools.extend(self.with_others.iter().cloned());
+    tools.extend(for_turn.others.iter().cloned());
     tools
   }
 }
@@ -169,20 +192,32 @@ impl Room {
     // Somebody may have changed the mode in there at the last moment.
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
-    let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    let mut past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    kit
+      .name_helpers(&kit.settings(), std::mem::take(&mut past.labels))
+      .await?;
+    kit.tasks.notify_on_end(chat.changes().refresh);
     kit.tasks.tell(chat.bell());
+    tokio::spawn(goal::hears_of_commands(Arc::downgrade(&chat), kit.tasks.watch()));
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);
     let helpers = Arc::new(helpers.with_mail(chat.mail_of_helpers()));
     let cut_off = chat.cut_off_helpers().into_iter();
     let looked_at = join_all(cut_off.map(|helper| kit.looks_at_what_was_cut_off(helper, given_up))).await;
     looked_at.into_iter().for_each(|helper| chat.has_looked_at(helper));
+    let others: Arc<dyn Others> = Arc::new(OfRoom::new(kit.parts().clone(), &chat, &kit));
     let not_for_helpers = Arc::new(NotForHelpers {
       present_plan: Arc::new(PresentPlan::new(chat.questions(), kit.desk.clone())),
       schedule: Arc::new(Schedule::new(chat.plans(), clock)),
+      with_others: vec![
+        Arc::new(ListChats(others.clone())),
+        Arc::new(StartChat(others.clone())),
+        Arc::new(HoldFile(others.clone())),
+      ],
+      others,
       for_turn: RwLock::default(),
     });
-    Ok(Arc::new_cyclic(|me| Self {
+    let room = Arc::new_cyclic(|me| Self {
       chat,
       helpers,
       door: Arc::new(Door::new(kit.desk.clone(), kit.shelves(not_for_helpers.clone()))),
@@ -190,11 +225,14 @@ impl Room {
       beginning: Mutex::default(),
       mode: Arc::default(),
       scripts: scripts::Runs::default(),
+      at_check: Mutex::default(),
       me: me.clone(),
       #[cfg(feature = "testing")]
       gathering: std::sync::OnceLock::new(),
       kit,
-    }))
+    });
+    room.kit.scripts.connect(room.me.clone());
+    Ok(room)
   }
 
   #[cfg(feature = "testing")]
@@ -218,42 +256,62 @@ impl Room {
   /// An error means that the message was not taken. If only saving it fails, it is in the chat, and its turn fails.
   pub async fn say(
     &self,
-    mut message: Message,
+    message: Message,
     with: &With,
     place: Option<u64>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
+    self.say_at(message, with, place, false, None, given_up).await
+  }
+
+  pub(super) async fn say_at(
+    &self,
+    mut message: Message,
+    with: &With,
+    place: Option<u64>,
+    steer: bool,
+    thinking_since: Option<u64>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     // No agent gets it, so it waits for none.
     if let Some(Command::Script { name, file }) = message.command.clone() {
+      takes_no_pictures(&message)?;
+      prepare_message(&mut message, given_up).await?;
       return self.runs(name, file, message, with).await;
     }
     let _one_at_a_time = self.beginning.lock().await;
-    message.images = pictures::fit(message.images, given_up).await?;
+    prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     loop {
-      let begun = begun(&self.kit.settings(), with)?;
+      let mut begun = begun(&self.kit.settings(), with)?;
       // Without anything that the agent which works would notice.
       if self.chat.is_answering()
         && self
           .chat
-          .wait(message.clone(), begun.clone(), place)
+          .wait_for_turn(message.clone(), begun.clone(), place, steer)
           .await
           .map_err(of_chat)?
       {
+        self.kit.sent(begun);
         return Ok(());
       }
       let said = match &message.command {
         Some(Command::Compact) => self.compact(&message, &begun, with).await?,
         command => {
           let by = self.answerer(with).await?;
-          self.wants_plan(command);
-          self.chat.say(message.clone(), by).await
+          begun = by.begun();
+          self.wants_plan_for(command).await.map_err(of_chat)?;
+          self.chat.say_at(message.clone(), by, thinking_since).await
         }
       };
       match said {
         // Something that waits has come back meanwhile and goes first.
         Err(ChatError::Working) => {}
-        said => return said.map_err(of_chat),
+        said => {
+          said.map_err(of_chat)?;
+          self.kit.sent(begun);
+          return Ok(());
+        }
       }
     }
   }
@@ -278,6 +336,15 @@ impl Room {
     self.kit.desk.approval().set_wants_plan(*command == Some(Command::Plan));
   }
 
+  /// A goal allows nothing: a plan that is wanted before it is wanted still.
+  async fn wants_plan_for(&self, command: &Option<Command>) -> Result<(), ChatError> {
+    match command {
+      Some(Command::Goal) => self.wants_plan_as_before().await?,
+      command => self.wants_plan(command),
+    }
+    Ok(())
+  }
+
   async fn wants_plan_as_before(&self) -> Result<(), ChatError> {
     let wants = self.chat.still_wants_plan().await?;
     self.kit.desk.approval().set_wants_plan(wants);
@@ -297,7 +364,9 @@ impl Room {
   pub async fn go_on(&self, given_up: &CancellationToken) -> Result<(), Refusal> {
     self.gathers(given_up).await;
     let one_at_a_time = self.beginning.lock().await;
-    self.begin_next(&one_at_a_time, given_up).await
+    self.begin_next(&one_at_a_time, given_up).await?;
+    self.goes_on_for_goal(given_up).await;
+    Ok(())
   }
 
   async fn begin_next(&self, _: &MutexGuard<'_, ()>, given_up: &CancellationToken) -> Result<(), Refusal> {
@@ -314,7 +383,8 @@ impl Room {
         account: by.account,
         model: by.model,
         effort: by.effort,
-      };
+      }
+      .fixed();
       let ready = async {
         can_begin.map_err(of_chat)?;
         self.can_be_used(&message).await?;
@@ -354,7 +424,7 @@ impl Room {
     }
     match message.command != Some(Command::Plan) && self.chat.is_no_word_of_the_person(waiting) {
       true => self.wants_plan_as_before().await?,
-      false => self.wants_plan(&message.command),
+      false => self.wants_plan_for(&message.command).await?,
     }
     self.chat.send(waiting, by).await
   }
@@ -386,18 +456,27 @@ impl Room {
     of: u64,
     mut message: Message,
     with: &With,
+    thinking_since: Option<u64>,
     given_up: &CancellationToken,
   ) -> Result<(), Refusal> {
     let _one_at_a_time = self.begin().await?;
     self.settles().await?;
-    message.images = pictures::fit(message.images, given_up).await?;
+    prepare_message(&mut message, given_up).await?;
     self.can_be_used(&message).await?;
     let by = self.answerer(with).await?;
-    self.wants_plan(&message.command);
+    let begun = by.begun();
+    self.wants_plan_for(&message.command).await.map_err(of_chat)?;
+    let is_goal = message.command == Some(Command::Goal);
     let said = self
       .chat
-      .say_instead(of, message, by, self.kit.reach().await, self.forget());
-    said.await.map_err(of_chat)
+      .say_instead_at(of, message, by, thinking_since, self.kit.reach().await, self.forget());
+    said.await.map_err(of_chat)?;
+    self.kit.sent(begun);
+    if is_goal {
+      // What it was asked for before can have been behind the message that this one has replaced.
+      self.wants_plan_as_before().await.map_err(of_chat)?;
+    }
+    Ok(())
   }
 
   pub async fn go_back(&self, before: u64, files: HashSet<String>) -> Result<(Message, Vec<Returning>), Refusal> {
@@ -461,6 +540,11 @@ impl Room {
 
     self.kit.renew().await?;
     let access = self.kit.computer.access();
+    let send_message = SendMessage {
+      helpers: Arc::downgrade(&self.helpers),
+      others: self.not_for_helpers.others.clone(),
+      programs: access.clone(),
+    };
     let mut tools: Vec<Arc<dyn Tool>> = Vec::new();
     if settings.general.delegation {
       tools.push(Arc::new(Delegate(Arc::downgrade(&self.helpers), access.clone())));
@@ -471,7 +555,10 @@ impl Room {
       .not_for_helpers
       .for_turn
       .write()
-      .unwrap_or_else(PoisonError::into_inner) = tools;
+      .unwrap_or_else(PoisonError::into_inner) = ForTurn {
+      send_message: Some(Arc::new(send_message)),
+      others: tools,
+    };
     let offered = self.door.definitions().into_iter().map(|tool| tool.name).collect();
     let instructions = self.kit.instructions(agent.clone(), offered).await?;
     Ok(Answerer {
@@ -512,6 +599,9 @@ impl Room {
 
   /// The yes to a plan can set the mode, and an agent that hears it goes on at once.
   pub async fn answer(&self, question: u64, reply: Reply) -> Result<(), Refusal> {
+    if let Reply::NewChat(_) = reply {
+      return self.begins_suggested(question).await;
+    }
     let Reply::Plan(PlanReply::Start { allow_edits }) = reply else {
       return self.chat.answer(question, reply).map_err(of_chat);
     };
@@ -552,7 +642,12 @@ impl Room {
     self.helpers.stop(helper).await;
   }
 
-  pub async fn go_on_helper(&self, helper: u32, with: Option<&With>) -> Result<(), Refusal> {
+  pub async fn go_on_helper(
+    &self,
+    helper: u32,
+    with: Option<&With>,
+    given_up: &CancellationToken,
+  ) -> Result<(), Refusal> {
     if let Some(with) = with {
       let by = begun(&self.kit.settings(), with)?;
       if self.helpers.agent_of(helper).is_some_and(|agent| agent != by.agent) {
@@ -562,11 +657,12 @@ impl Room {
     if !self.chat.is_answering() {
       self.kit.renew().await?;
     }
-    self
+    let programs = self.kit.computer.access();
+    let again = self
       .helpers
       .clone()
-      .give_again(helper, with.cloned(), self.kit.computer.access())
-      .await?;
+      .give_again(helper, with.cloned(), programs, given_up);
+    again.await?;
     self.chat.hears_the_person();
     Ok(())
   }
@@ -602,24 +698,42 @@ impl Room {
   }
 }
 
+pub(super) async fn prepare_message(message: &mut Message, given_up: &CancellationToken) -> Result<(), Refusal> {
+  message.images = pictures::fit(std::mem::take(&mut message.images), given_up).await?;
+  // Count JSON escapes and the fitted pictures as Base64. The two quotes belong to the envelope.
+  let mut room = BytesLeft(LONGEST_MESSAGE + 2);
+  let too_long = |_| refused(told!("chat.message_too_long"));
+  serde_json::to_writer(&mut room, &message.text).map_err(too_long)?;
+  if let Some(command) = &message.command {
+    serde_json::to_writer(&mut room, command).map_err(too_long)?;
+  }
+  if !message.images.is_empty() {
+    serde_json::to_writer(&mut room, &message.images).map_err(too_long)?;
+  }
+  Ok(())
+}
+
+struct BytesLeft(usize);
+
+impl io::Write for BytesLeft {
+  fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+    self.0 = self.0.checked_sub(bytes.len()).ok_or(io::ErrorKind::FileTooLarge)?;
+    Ok(bytes.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
+  }
+}
+
 pub(super) fn begun(settings: &Settings, with: &With) -> Result<Begun, Refusal> {
-  let Some(account) = settings.account(&with.account) else {
-    return Err(refused(told!("account.gone_take_another")));
-  };
-  let (model, effort) = match &with.model {
-    Some(model) => (Some(model.clone()), with.effort.clone()),
-    // The effort that is set for the account goes with the model that is.
-    None => (
-      account.model.clone(),
-      with.effort.clone().or_else(|| account.effort.clone()),
-    ),
-  };
-  Ok(Begun {
-    agent: account.agent.name().into(),
-    account: account.id.clone(),
-    model,
-    effort,
-  })
+  let by = with
+    .begun(settings)
+    .ok_or_else(|| refused(told!("account.gone_take_another")))?;
+  // A row can repeat the agent's name. Leave room for both copies and the rest of the envelope.
+  let mut room = BytesLeft((LONGEST - LONGEST_MESSAGE) / 4);
+  serde_json::to_writer(&mut room, &by).map_err(|_| refused(told!("chat.choice_too_long")))?;
+  Ok(by)
 }
 
 pub(super) fn takes_no_pictures(message: &Message) -> Result<(), Refusal> {
@@ -652,6 +766,7 @@ impl Drop for Room {
   /// The first look at each of these tells it to end already.
   fn drop(&mut self) {
     self.helpers.end_all();
+    self.chat.goal_is_broken_off();
     let _ = self.chat.stop().now_or_never();
     for task in self.running() {
       let _ = self.tasks().stop(task).now_or_never();

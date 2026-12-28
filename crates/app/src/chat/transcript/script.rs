@@ -113,6 +113,7 @@ impl Component for ScriptLine {
       for step in run.steps.iter() {
         if let Says::Step(_) = step.says {
           let props = StepLineProps {
+            nested: false,
             chat: chat.clone(),
             helper: None,
             line: step.clone(),
@@ -140,6 +141,7 @@ fn problem(words: &Words, fault: &Fault) -> Arc<str> {
       NotNamed::TellAgent => words.t("scripts.tell_missing"),
       NotNamed::ReadChat => words.t("scripts.chat_missing"),
       NotNamed::OpenChats => words.t("scripts.open_missing"),
+      NotNamed::UseSecret(name) => words.t_args("scripts.secret_missing", [("name", written_out(name))]),
     },
     FaultKind::Denied => words.t("scripts.denied"),
     _ => match fault.line {

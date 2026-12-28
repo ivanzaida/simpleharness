@@ -75,6 +75,7 @@ fn line() -> Recipe {
       s.typography(Type::Label).foreground(Shade::Soft)
     })
     .state(menu::QUIET, MenuItemPart::Label, |s| s.foreground(Shade::Soft))
+    .state(menu::CODE, MenuItemPart::Label, |s| s.typography(Type::Code))
     .state(menu::TROUBLE, MenuItemPart::Detail, |s| s.foreground(Shade::Attention))
     .when(
       Selector::new().state(menu::HELPS).state(menu::QUIET),

@@ -1,4 +1,58 @@
 {
+  "answer": {
+    "wants": "Answer {{who}}",
+    "does": "Answering {{who}}",
+    "did": "Answered {{who}}",
+    "helper": "{{helper}} is answering {{who}}"
+  },
+  "ask_agent": {
+    "wants": "Ask {{who}}",
+    "does": "Asking {{who}}",
+    "did": "Asked {{who}}",
+    "helper": "{{helper}} is asking {{who}}"
+  },
+  "hold": {
+    "wants": "Hold {{files}} “{{why}}”",
+    "does": "Holding {{files}} “{{why}}”",
+    "did": "Held {{files}} “{{why}}”",
+    "helper": "{{helper}} is holding {{files}} “{{why}}”"
+  },
+  "list_chats": {
+    "wants": "List the chats",
+    "does": "Listing the chats",
+    "did": "Listed the chats",
+    "helper": "{{helper}} is listing the chats"
+  },
+  "release": {
+    "wants": "Release {{files}}",
+    "does": "Releasing {{files}}",
+    "did": "Released {{files}}",
+    "helper": "{{helper}} is releasing {{files}}"
+  },
+  "start_chat": {
+    "wants": "Start {{chat}}",
+    "does": "Starting {{chat}}",
+    "did": "Started {{chat}}",
+    "helper": "{{helper}} is starting {{chat}}"
+  },
+  "suggest_chat": {
+    "wants": "Suggest {{chat}}",
+    "does": "Suggesting {{chat}}",
+    "did": "Suggested {{chat}}",
+    "helper": "{{helper}} is suggesting {{chat}}"
+  },
+  "wait": {
+    "wants": "Wait for {{who}}",
+    "does": "Waiting for {{who}}",
+    "did": "Waited for {{who}}",
+    "helper": "{{helper}} is waiting for {{who}}"
+  },
+  "write_to": {
+    "wants": "Write to {{who}}",
+    "does": "Writing to {{who}}",
+    "did": "Wrote to {{who}}",
+    "helper": "{{helper}} is writing to {{who}}"
+  },
   "ask": {
     "wants": "Ask a question",
     "does": "Asking a question",
@@ -17,7 +71,24 @@
     "did": "Closed the input of {{task}}",
     "helper": "{{helper}} is closing the input of {{task}}"
   },
+  "group": {
+    "edited": "Edited {{what}}{{servers}}",
+    "ran": "Ran {{what}}{{servers}}",
+    "explored": "Explored {{what}}{{servers}}",
+    "used": "Used {{what}}{{servers}}",
+    "also_used": ", used {{names}}",
+    "both": "{{one}} and {{two}}",
+    "more": "{{one}}, {{two}} and {{many}} more"
+  },
   "counts": {
+    "commands": { "one": "{{count}} command", "other": "{{count}} commands" },
+    "ran": { "one": "ran {{count}} command", "other": "ran {{count}} commands" },
+    "explored_files": { "one": "explored {{count}} file", "other": "explored {{count}} files" },
+    "explored_folders": { "one": "explored {{count}} folder", "other": "explored {{count}} folders" },
+    "explored_searches": { "one": "explored {{count}} search", "other": "explored {{count}} searches" },
+    "tools": { "one": "{{count}} tool", "other": "{{count}} tools" },
+    "used": { "one": "used {{count}} tool", "other": "used {{count}} tools" },
+    "times": { "one": "{{count}} time", "other": "{{count}} times" },
     "files": {
       "one": "{{count}} file",
       "other": "{{count}} files"
@@ -64,11 +135,6 @@
     "does": "Editing {{files}}",
     "did": "Edited {{files}}",
     "helper": "{{helper}} is editing {{files}}"
-  },
-  "explore": {
-    "does": "Exploring {{what}}",
-    "did": "Explored {{what}}",
-    "helper": "{{helper}} is exploring {{what}}"
   },
   "list_files": {
     "wants": "List the files",
@@ -168,6 +234,23 @@
     "forbidden_program": "{{name}} not allowed for agents",
     "exit_code": "exit code {{code}}",
     "failed": "failed",
+    "failed_unread": "failed before it read this",
+    "has_question": "has a question",
+    "held_by_another": "held by another chat",
+    "not_delivered": "not delivered",
+    "not_now": "not now",
+    "not_read_yet": "not read yet",
+    "stopped_unread": "stopped before it read this",
+    "went_on_alone": "went on alone",
+    "failed_steps": { "one": "{{count}} failed", "other": "{{count}} failed" },
+    "without_browser": "without a browser",
+    "needs_browser": "needs Edge or Chrome",
+    "offline": "no connection to the internet",
+    "unreachable": "could not connect",
+    "goal_holds": "it holds",
+    "goal_holds_not_yet": "it does not hold yet",
+    "judged_by": "as {{model}} judges, which can be wrong",
+    "judged_by_with": "as {{model}} judges with {{tokens}} tokens, which can be wrong",
     "in_background": "in the background",
     "goes_on": "goes on in the background",
     "leaves_running": "something goes on in the background",
@@ -191,6 +274,12 @@
     "does": "Running {{command}}",
     "did": "Ran {{command}}",
     "helper": "{{helper}} is running {{command}}"
+  },
+  "run_with": {
+    "wants": "Run {{command}} with {{secrets}}",
+    "does": "Running {{command}} with {{secrets}}",
+    "did": "Ran {{command}} with {{secrets}}",
+    "helper": "{{helper}} is running {{command}} with {{secrets}}"
   },
   "search": {
     "wants": "Search for {{pattern}}",
@@ -234,6 +323,12 @@
     "does": "Starting {{command}}",
     "did": "Started {{command}}",
     "helper": "{{helper}} is starting {{command}}"
+  },
+  "start_with": {
+    "wants": "Start {{command}} with {{secrets}}",
+    "does": "Starting {{command}} with {{secrets}}",
+    "did": "Started {{command}} with {{secrets}}",
+    "helper": "{{helper}} is starting {{command}} with {{secrets}}"
   },
   "start_helper": {
     "wants": "Start {{work}} with {{agent}}",
@@ -280,6 +375,7 @@
   "what": {
     "all_servers": "all servers",
     "browser": "the browser",
+    "chat": "another chat",
     "command": "a command",
     "file": "a file",
     "for_you_in_browser": "for you in the browser",

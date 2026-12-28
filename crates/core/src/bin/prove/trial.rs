@@ -4,7 +4,6 @@ use std::time::Duration;
 use std::{fs, io};
 
 use simpleharness_core::tools::log::Record;
-use simpleharness_core::tools::path::plain;
 use simpleharness_link::chat::ChatId;
 use simpleharness_link::local::{Pipe, PipeError};
 use simpleharness_link::messages::{Ask, Messages};
@@ -26,9 +25,10 @@ impl Trial {
     Ok(trial)
   }
 
+  #[cfg(windows)]
   /// `TEMP` can be written in short names or lead through a link, and what other programs tell are the real paths.
   pub fn folder(&self) -> io::Result<PathBuf> {
-    Ok(plain(&self.0.path().canonicalize()?).into())
+    Ok(simpleharness_core::tools::path::plain(&self.0.path().canonicalize()?).into())
   }
 
   pub fn project(&self) -> PathBuf {
@@ -39,6 +39,7 @@ impl Trial {
     self.0.path().join("data")
   }
 
+  #[cfg(windows)]
   /// Beside the project, so that no agent reads it with its other tools without asking.
   pub fn files(&self) -> io::Result<PathBuf> {
     let folder = self.folder()?.join("files");

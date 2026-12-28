@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -9,12 +8,14 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use super::approval::Mode;
+use super::replacement::open_alone;
 use super::tool::Actions;
 use super::{ToolAnswer, ToolCall};
 use crate::hands::Did;
+use crate::helpers::models::{agent_name, private};
+use crate::hidden::Hidden;
 use crate::question::Who;
 
 pub const KEPT_ANSWER: usize = 2 * 1024;
@@ -27,6 +28,15 @@ pub struct Record {
   pub agent: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper_of: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub account: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub model: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub effort: Option<String>,
+  /// As in `/image`, if the agent has called it and it made this call. For one that the person has started, `agent` is its name.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub through_command: Option<String>,
   pub tool: String,
   #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub through_call_tool: bool,
@@ -61,7 +71,17 @@ pub enum Decided {
 }
 
 #[derive(Clone)]
+pub(crate) struct By {
+  pub agent_alias: Option<String>,
+  pub account: String,
+  pub name: Option<String>,
+  pub model: Option<String>,
+  pub effort: Option<String>,
+}
+
+#[derive(Clone)]
 pub(super) struct About {
+  pub with: Option<By>,
   pub call: Arc<ToolCall>,
   pub through_call_tool: bool,
   pub decided: Option<Decided>,
@@ -73,6 +93,13 @@ impl Record {
   pub(super) fn new(who: &Who, about: &About, answer: &ToolAnswer, changes: Vec<Change>) -> Self {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     let mut arguments = about.call.arguments.clone();
+    if matches!(about.call.tool.as_str(), super::delegate::NAME | super::helpers::NAME) {
+      for field in ["agent", "models", "account", "model", "effort"] {
+        if arguments.get(field).and_then(Value::as_str).is_some_and(private) {
+          arguments[field] = "[Left out]".into();
+        }
+      }
+    }
     let mut text = if about.call.tool == super::computer::NAME {
       ""
     } else {
@@ -85,8 +112,26 @@ impl Record {
     }
     Self {
       time: now.unwrap_or_default().as_millis() as u64,
-      agent: who.agent.clone(),
-      helper_of: who.helper_of.clone(),
+      agent: agent_name(&who.agent, about.with.as_ref().and_then(|by| by.agent_alias.as_deref())),
+      helper_of: who.helper_of.as_deref().map(|name| agent_name(name, None)),
+      account: about.with.as_ref().and_then(|with| with.name.clone()),
+      model: about
+        .with
+        .as_ref()
+        .and_then(|with| with.model.as_deref())
+        .filter(|id| !private(id))
+        .map(str::to_owned),
+      effort: about
+        .with
+        .as_ref()
+        .and_then(|with| with.effort.as_deref())
+        .filter(|id| !private(id))
+        .map(str::to_owned),
+      through_command: who
+        .script
+        .as_ref()
+        .map(|script| format!("/{}", script.name))
+        .filter(|command| *command != who.agent),
       tool: about.call.tool.clone(),
       through_call_tool: about.through_call_tool,
       arguments,
@@ -115,6 +160,20 @@ impl Record {
       needed: Some(needed),
       ..Self::begun(who, about)
     }
+  }
+
+  pub(super) fn covered(mut self, hidden: &Hidden) -> Self {
+    hidden.json(&mut self.arguments);
+    self.answer = hidden.text(self.answer);
+    self.needed = self.needed.map(|needed| hidden.text(needed));
+    for change in &mut self.changes {
+      change.path = hidden.text(std::mem::take(&mut change.path));
+    }
+    for did in &mut self.actions {
+      did.app = hidden.text(std::mem::take(&mut did.app));
+      did.what = hidden.text(std::mem::take(&mut did.what));
+    }
+    self
   }
 }
 
@@ -170,14 +229,9 @@ pub(super) enum NotDone {
 
 impl ToolLog {
   pub fn open(path: &Path) -> io::Result<Self> {
-    let mut file = OpenOptions::new()
-      .read(true)
-      .write(true)
-      .create(true)
-      .truncate(false)
-      // A second writer would write over our lines, and once somebody had deleted the file, ours would go nowhere.
-      .share_mode(FILE_SHARE_READ)
-      .open(path)?;
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    let mut file = open_alone(path, &mut options)?;
     if file.seek(SeekFrom::End(0))? > 0 {
       let mut last = [0];
       file.seek(SeekFrom::End(-1))?;

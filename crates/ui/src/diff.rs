@@ -67,6 +67,7 @@ impl From<Diff> for Element {
 /// Made once, in `create`, by whoever shows the change.
 #[derive(Clone)]
 pub struct Shown {
+  source_only: bool,
   seen: Signal<Option<Seen>>,
   /// A comparison is done on another thread than the one on which a person opens something.
   kept: Arc<Truth<Kept, Option<Seen>>>,
@@ -97,6 +98,7 @@ impl Default for Shown {
       move |now| seen.set(now)
     });
     Self {
+      source_only: false,
       seen,
       kept: Arc::new(kept),
       last: Arc::default(),
@@ -105,6 +107,13 @@ impl Default for Shown {
 }
 
 impl Shown {
+  pub fn source() -> Self {
+    Self {
+      source_only: true,
+      ..Self::default()
+    }
+  }
+
   pub fn is_there(&self, change: &FileChange) -> bool {
     let is_it = |seen: &Seen| *seen.compared.wanted.change == *change;
     self.seen.with(|seen| seen.as_ref().is_some_and(is_it))
@@ -215,7 +224,12 @@ async fn compare(wanted: Wanted, shown: Shown) -> Result<(), ()> {
   if last.as_ref() == Some(&wanted) {
     return Ok(());
   }
-  let compared = spawn_blocking(move || (Compared::of(wanted), last)).await;
+  let prepare = if shown.source_only {
+    Compared::source
+  } else {
+    Compared::of
+  };
+  let compared = spawn_blocking(move || (prepare(wanted), last)).await;
   let (compared, mut last) = compared.map_err(|_| ())?;
   *last = Some(compared.wanted.clone());
   shown.show(compared);

@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use simpleharness_link::chat::ChatId;
-use simpleharness_link::messages::{Ask, Reply};
+use simpleharness_link::messages::{Ask, Reply, ReplyPicture};
 use simpleharness_link::turn::Image;
 use simpleharness_ui::picture::Got;
 
@@ -16,32 +16,42 @@ const TRIES: usize = 3;
 
 /// Without them a picture that comes back into view would move all that stands below it.
 #[derive(Clone, Default)]
-pub struct Bytes(Arc<Mutex<VecDeque<(String, Image)>>>);
+pub struct Bytes(Arc<Mutex<VecDeque<Kept>>>);
+
+type Kept = (String, Image, Option<String>);
 
 impl Bytes {
   pub fn of(&self, name: &str) -> Option<Image> {
-    let mut kept = self.lock();
-    let at = kept.iter().position(|(kept, _)| kept == name)?;
-    let used = kept.remove(at)?;
-    let image = used.1.clone();
-    kept.push_back(used);
-    Some(image)
+    self.with_folder(name).map(|(image, _)| image)
   }
 
-  fn keep(&self, name: &str, image: &Image) {
+  pub fn with_folder(&self, name: &str) -> Option<(Image, Option<String>)> {
     let mut kept = self.lock();
-    kept.retain(|(kept, _)| kept != name);
-    kept.push_back((name.to_owned(), image.clone()));
-    let mut many: usize = kept.iter().map(|(_, image)| image.bytes.len()).sum();
+    let at = kept.iter().position(|(kept, ..)| kept == name)?;
+    let used = kept.remove(at)?;
+    let found = (used.1.clone(), used.2.clone());
+    kept.push_back(used);
+    Some(found)
+  }
+
+  pub fn keep(&self, name: &str, image: &Image, folder: Option<String>) {
+    let mut kept = self.lock();
+    kept.retain(|(kept, ..)| kept != name);
+    kept.push_back((name.to_owned(), image.clone(), folder));
+    let mut many: usize = kept.iter().map(|(_, image, _)| image.bytes.len()).sum();
     while many > MOST
       && kept.len() > 1
-      && let Some((_, first)) = kept.pop_front()
+      && let Some((_, first, _)) = kept.pop_front()
     {
       many -= first.bytes.len();
     }
   }
 
-  fn lock(&self) -> MutexGuard<'_, VecDeque<(String, Image)>> {
+  pub fn forget_files(&self) {
+    self.lock().retain(|(_, _, folder)| folder.is_none());
+  }
+
+  fn lock(&self) -> MutexGuard<'_, VecDeque<Kept>> {
     self.0.lock().unwrap_or_else(PoisonError::into_inner)
   }
 }
@@ -63,7 +73,7 @@ pub async fn look_up(desk: &Desk, bytes: &Bytes, chat: ChatId, name: &str) -> Go
       .await
     {
       Ok(Reply::Picture(Some(image))) => {
-        bytes.keep(&name, &image);
+        bytes.keep(&name, &image, None);
         return Got::There(image);
       }
       Ok(_) => return Got::Never,
@@ -74,5 +84,15 @@ pub async fn look_up(desk: &Desk, bytes: &Bytes, chat: ChatId, name: &str) -> Go
       return Got::Never;
     }
     desk.clock.after(PAUSE).await;
+  }
+}
+
+pub async fn look_up_for_reply(desk: &Desk, ask: &Ask) -> ReplyPicture {
+  loop {
+    match desk.known.ask(ask.clone()).await {
+      Ok(Reply::ReplyPicture(got)) => return got,
+      Err(_) if !desk.known.is_there() => desk.clock.after(PAUSE).await,
+      _ => return ReplyPicture::Failed,
+    }
   }
 }

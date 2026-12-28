@@ -1,3 +1,4 @@
+use simpleharness_link::agent::LoginMethod;
 use std::collections::HashMap;
 use std::mem;
 use std::panic::AssertUnwindSafe;
@@ -593,10 +594,14 @@ impl Agent for Watched {
   }
 
   fn sign_in(&self) -> BoxFuture<'_, Result<(), AgentError>> {
-    Box::pin(async {
+    self.sign_in_with(None)
+  }
+
+  fn sign_in_with(&self, method: Option<LoginMethod>) -> BoxFuture<'_, Result<(), AgentError>> {
+    Box::pin(async move {
       // A program that asks can write a renewed token of the old account over the new sign-in.
       let quiet = self.list.quiet(&self.account).await;
-      self.agent.sign_in().await?;
+      self.agent.sign_in_with(method).await?;
       quiet.renew();
       Ok(())
     })

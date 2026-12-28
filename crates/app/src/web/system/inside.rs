@@ -15,11 +15,10 @@ use tokio::time::timeout;
 use crate::known::lock;
 use crate::web::agent::hands::Hands;
 use crate::web::agent::words;
-use crate::web::system::is_so;
 use crate::web::{Act, Aim, NotDone, Read, Reading, Spot, What};
 
-const SECRETS: &str = include_str!("secrets.js");
-const BESIDE: &str = include_str!("beside.js");
+const SECRETS: &str = include_str!("scripts/secrets.js");
+const BESIDE: &str = include_str!("scripts/beside.js");
 /// The page's own scripts do not see it.
 const WORLD: &str = "simpleharness";
 const HEARS: &str = "simpleharnessHears";
@@ -501,7 +500,7 @@ pub fn hears_what_is_typed(page: &WebPage, frame: &str, nothing_watches: impl Fn
       "returnByValue": true,
     });
     of.cdp("Runtime.evaluate", again).then(move |said| {
-      if is_so(&said) == Some(true) {
+      if said.is_ok_and(|said| said["result"]["value"] == true) {
         nothing_watches();
       }
     });

@@ -15,6 +15,7 @@ use super::super::runner::{StandIns, local};
 use super::super::window::{Source, Trouble, Window};
 use super::{WINDOW, deny};
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// They come over stdin and in no argument or variable, for the key of an account is in them.
@@ -95,11 +96,13 @@ pub struct Crashing {
 
 impl Crashing {
   pub async fn start(orders: &Orders) -> Result<(Self, ChatId), Trouble> {
-    let mut program = Command::new(std::env::current_exe()?)
+    let mut program = Command::new(std::env::current_exe()?);
+    #[cfg(windows)]
+    program.creation_flags(CREATE_NO_WINDOW);
+    let mut program = program
       .arg(WINDOW)
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
-      .creation_flags(CREATE_NO_WINDOW)
       .kill_on_drop(true)
       .spawn()?;
     let (Some(mut stdin), Some(stdout)) = (program.stdin.take(), program.stdout.take()) else {

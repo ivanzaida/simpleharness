@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::chat::Begun;
 use crate::helper::{Stage, Stopper, Terms};
+use crate::mail::Mail;
 use crate::told::Told;
 use crate::woken::OfTask;
 
@@ -15,6 +16,7 @@ pub enum Step {
   /// Pieces are joined as they are, so an agent that says two whole messages without a tool call between them begins
   /// the second one with an empty line.
   Text(String),
+  Thought(String),
   /// In bytes from the end of the text: the request broke off there, and the model says it anew. Between the text and this
   /// there can be answers to calls, but no call.
   TakenBack(u64),
@@ -158,6 +160,7 @@ pub enum HelperNews {
   Stage(Stage),
   Step(Step),
   Woken(Vec<OfTask>),
+  Read(Vec<Mail>),
   /// Right before [`Ended::Stopped`], unless it was the person.
   StoppedBy(Stopper),
   Ended(Ended),

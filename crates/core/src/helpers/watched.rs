@@ -1,11 +1,15 @@
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use crate::tools::log::By;
 use futures_util::future::BoxFuture;
 use simpleharness_link::worktree::Names;
 
+use super::Helpers;
+use super::rights::{Allowed, Rights};
 use crate::tools::approval::Need;
 use crate::tools::delegate::NAME;
+use crate::tools::send_message::AskAgent;
 use crate::tools::tool::{Act, Call, Plan, Shelf, Tool};
 use crate::tools::{Desk, Door, ToolAnswer, ToolCall, ToolDefinition, Toolbox};
 
@@ -16,9 +20,10 @@ pub(super) struct Watched {
   desk: Arc<Desk>,
   door: Door,
   /// A helper that goes on can do so with another one.
-  account: Mutex<String>,
+  with: Mutex<Option<By>>,
   shelf: Arc<Watching>,
   helper_of: String,
+  asks: Option<Arc<dyn Tool>>,
 }
 
 /// It leaves out `delegate`: helpers that waited for others could hold all places that those wait for.
@@ -43,14 +48,15 @@ struct Touched {
 }
 
 impl Watched {
-  pub fn new(desk: Arc<Desk>, number: u32, helper_of: &str) -> Self {
+  pub fn new(desk: Arc<Desk>, number: u32, helper_of: &str, helpers: Option<Weak<Helpers>>) -> Self {
     let shelf = Arc::<Watching>::default();
     Self {
       door: Door::for_helper(desk.clone(), vec![shelf.clone()], number, helper_of),
       desk,
-      account: Mutex::default(),
+      with: Mutex::default(),
       shelf,
       helper_of: helper_of.into(),
+      asks: helpers.map(|helpers| Arc::new(AskAgent { helpers, number }) as Arc<dyn Tool>),
     }
   }
 
@@ -63,9 +69,16 @@ impl Watched {
     &self.desk
   }
 
-  pub fn begin(&self, shelves: Vec<Arc<dyn Shelf>>, account: &str, only_reads: bool) {
-    self.door.only_reads(only_reads);
-    *self.account.lock().unwrap_or_else(PoisonError::into_inner) = account.into();
+  pub fn begin(&self, mut shelves: Vec<Arc<dyn Shelf>>, with: By, rights: &Rights) {
+    self.door.only_reads(rights.read_only);
+    if let Some(asks) = &self.asks {
+      shelves.push(Arc::new(Allowed {
+        shelf: Arc::new(vec![asks.clone()]),
+        // Whatever tools its role names: it changes nothing.
+        rights: rights.only_without(),
+      }));
+    }
+    *self.with.lock().unwrap_or_else(PoisonError::into_inner) = Some(with);
     *self.shelf.shelves.lock().unwrap_or_else(PoisonError::into_inner) = shelves;
     self.has_done_nothing();
   }
@@ -96,7 +109,7 @@ impl Toolbox for Watched {
       lock(&self.shelf.did).planned.insert(id.clone(), Vec::new());
       let door = self
         .door
-        .used_by(&self.account.lock().unwrap_or_else(PoisonError::into_inner));
+        .for_helper_turn(self.with.lock().unwrap_or_else(PoisonError::into_inner).clone());
       let answer = door.call(agent, call).await;
       lock(&self.shelf.did).over(&id, answer.failed);
       answer
@@ -169,12 +182,13 @@ impl Tool for WatchedTool {
     }
     drop(did);
     let Plan { needs, act } = plan?;
-    let unseen = needs.iter().any(|need| {
-      matches!(
-        need,
-        Need::Command { .. } | Need::Input { .. } | Need::ServerTool { .. }
-      )
-    });
+    let unseen = self.tool.definition().name == "use_command"
+      || needs.iter().any(|need| {
+        matches!(
+          need,
+          Need::Command { .. } | Need::Input { .. } | Need::ServerTool { .. }
+        )
+      });
     let act = match act {
       // Only once it begins: the person may still say no.
       Act::Run(work) if unseen => {

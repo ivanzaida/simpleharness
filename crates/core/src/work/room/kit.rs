@@ -3,7 +3,7 @@ use std::fs;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,22 +16,24 @@ use simpleharness_link::question::Who;
 use simpleharness_link::told;
 use simpleharness_link::told::Told;
 use simpleharness_link::worktree::{Beginning, Worktree, WorktreeId};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use tokio::task::spawn_blocking;
 use tokio_util::sync::CancellationToken;
-use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
-use super::refusal::{fault, of_settings, refused};
+use super::refusal::{fault, of_chat, of_settings, refused};
+use super::scripts::tool::Catalog;
 use super::{Parts, begun, system};
 use crate::agent::{Agent, Browser};
 use crate::commands::{self, OfProject};
 use crate::conversation::{Chats, Programs, Reach};
+use crate::helpers::models::{Agents, Labels, Named};
 use crate::helpers::rights::{Allowed, Rights};
 use crate::helpers::{Equipment, Grounds, Seat, Staff, looks_too_long};
 use crate::instructions::{self, About, Worktree as InWorktree};
 use crate::mcp::{ListMcpResources, ReadMcpResource};
 use crate::question::Questions;
 use crate::scripts::trust::Trust;
+use crate::secrets::Secrets;
 use crate::settings::{Change, Settings, SettingsError};
 use crate::skills;
 use crate::skills::roles::{self, RoleFile, Roles};
@@ -41,18 +43,19 @@ use crate::tools::ask_user::AskUser;
 use crate::tools::browser::{Pane, UseBrowser};
 use crate::tools::change::Changes;
 use crate::tools::commands::shell::Shells;
-use crate::tools::commands::{ListTasks, RunCommand, SendToTask, StopTask, TaskOutput};
+use crate::tools::commands::{ListTasks, RunCheck, RunCommand, SendToTask, StopTask, TaskOutput};
 use crate::tools::computer;
 use crate::tools::find_tools::Finding;
 use crate::tools::list_files::ListFiles;
 use crate::tools::log::ToolLog;
+use crate::tools::replacement::is_held;
 use crate::tools::search::Search;
 use crate::tools::skill::Skill;
 use crate::tools::tool::{Shelf, Tool};
 use crate::tools::update_plan::UpdatePlan;
 use crate::tools::web_fetch::WebFetch;
 use crate::tools::write_file::WriteFile;
-use crate::tools::{Desk, EditFile, ReadFile, Setup};
+use crate::tools::{Desk, Door, EditFile, ReadFile, Setup};
 use crate::work::pages::Pages;
 use crate::worktrees::git::GitError;
 use crate::worktrees::table::Row;
@@ -68,6 +71,7 @@ fn tools(
   questions: Questions,
   tasks: &Tasks,
   shells: Shells,
+  secrets: &Secrets,
   browser: &Arc<UseBrowser>,
   skill: &Arc<Skill>,
 ) -> Vec<Arc<dyn Tool>> {
@@ -78,7 +82,7 @@ fn tools(
     Arc::new(EditFile),
     Arc::new(WriteFile),
     Arc::new(ApplyPatch),
-    Arc::new(RunCommand::new(tasks.clone(), shells)),
+    Arc::new(RunCommand::new(tasks.clone(), shells, secrets.clone())),
     Arc::new(TaskOutput(tasks.clone())),
     Arc::new(SendToTask(tasks.clone())),
     Arc::new(ListTasks(tasks.clone())),
@@ -103,11 +107,14 @@ pub struct Kit {
   worktree: Option<Worktree>,
   pub desk: Arc<Desk>,
   pub tasks: Tasks,
+  pub secrets: Secrets,
   shells: Shells,
   questions: Questions,
   pub browser: Arc<UseBrowser>,
   skill: Arc<Skill>,
+  pub(super) scripts: Arc<Catalog>,
   roles: RwLock<Roles>,
+  labels: RwLock<(Weak<Settings>, Arc<Labels>)>,
   tools: Arc<dyn Shelf>,
   /// Not among the tools, for it depends on the model, and on the settings at the beginning of a turn.
   pub computer: Arc<computer::Chat>,
@@ -147,12 +154,21 @@ impl Kit {
       if let Some(made) = made {
         desk.works_in_worktree(made.top.into(), made.mark);
       }
-      let tasks = Tasks::keeping_in(&parts.outputs);
+      let tasks = Tasks::hiding(&parts.outputs, desk.hidden().clone());
+      let secrets = Secrets::new(parts.settings.clone(), &chat.project, desk.hidden().clone());
       let shells = Shells::find();
       let skill = Arc::new(Skill::new(skills::Found::default()));
       let pane = Pane::new(parts.pages.clone(), chat.id, turn_of, questions.clone());
       let browser = Arc::new(UseBrowser::new(parts.browser.clone(), pane, works));
-      let tools = tools(&parts, questions.clone(), &tasks, shells.clone(), &browser, &skill);
+      let tools = tools(
+        &parts,
+        questions.clone(),
+        &tasks,
+        shells.clone(),
+        &secrets,
+        &browser,
+        &skill,
+      );
       let computer = Arc::new(computer::Chat::new(parts.computer.clone(), chat.id, programs));
       Ok(Arc::new(Self {
         chat: chat.id,
@@ -161,11 +177,14 @@ impl Kit {
         worktree,
         desk,
         tasks,
+        secrets,
         shells,
         questions,
         browser,
         skill,
+        scripts: Arc::default(),
         roles: RwLock::default(),
+        labels: RwLock::default(),
         tools: Arc::new(tools),
         computer,
         saved: Mutex::default(),
@@ -175,8 +194,48 @@ impl Kit {
     .await
   }
 
+  pub(super) async fn name_helpers(&self, settings: &Arc<Settings>, past: Labels) -> Result<Arc<Labels>, Refusal> {
+    let current = Arc::downgrade(settings);
+    {
+      let saved = self.labels.read().unwrap_or_else(PoisonError::into_inner);
+      if saved.0.ptr_eq(&current) {
+        return Ok(saved.1.clone());
+      }
+    }
+    let labels = self
+      .parts
+      .chats
+      .helper_labels(self.chat, past, settings.clone())
+      .await
+      .map_err(of_chat)?;
+    let labels = Arc::new(labels);
+    let mut saved = self.labels.write().unwrap_or_else(PoisonError::into_inner);
+    // A later settings change can finish before the caller of an older write resumes.
+    if labels.bindings.len() >= saved.1.bindings.len() {
+      *saved = (current, labels.clone());
+    }
+    Ok(labels)
+  }
+
+  fn labels(&self) -> Arc<Labels> {
+    self.labels.read().unwrap_or_else(PoisonError::into_inner).1.clone()
+  }
+
+  pub fn sent(&self, by: Begun) {
+    self.parts.settings.sent(&self.project, by);
+  }
+
+  pub fn check(&self) -> Door {
+    let check: Arc<dyn Tool> = Arc::new(RunCheck::new(self.tasks.clone(), self.shells.clone()));
+    Door::new(self.desk.clone(), vec![Arc::new(vec![check])])
+  }
+
   pub fn settings(&self) -> Arc<Settings> {
     self.parts.settings.now()
+  }
+
+  pub fn follow_settings(&self) -> watch::Receiver<Arc<Settings>> {
+    self.parts.settings.follow()
   }
 
   pub fn limit_of(&self, by: &Begun) -> Option<Limit> {
@@ -185,6 +244,10 @@ impl Kit {
 
   pub async fn reach(&self) -> Option<Reach> {
     reach(&self.parts, &self.project, &self.folder, self.worktree.as_ref()).await
+  }
+
+  pub fn parts(&self) -> &Arc<Parts> {
+    &self.parts
   }
 
   pub fn chats(&self) -> Arc<Chats> {
@@ -208,18 +271,25 @@ impl Kit {
   }
 
   pub fn shelves(&self, not_for_helpers: Arc<dyn Shelf>) -> Vec<Arc<dyn Shelf>> {
-    with_finding(vec![self.tools.clone(), not_for_helpers, self.parts.servers.clone()])
+    with_finding(vec![
+      self.tools.clone(),
+      self.scripts.clone(),
+      not_for_helpers,
+      self.parts.servers.clone(),
+    ])
   }
 
   fn shelves_of_helper(
     &self,
     tools: Arc<dyn Shelf>,
+    scripts: Arc<Catalog>,
     computer: Option<Arc<dyn Tool>>,
     rights: &Rights,
   ) -> Vec<Arc<dyn Shelf>> {
     let allowed = |shelf: Arc<dyn Shelf>, rights: Rights| -> Arc<dyn Shelf> { Arc::new(Allowed { shelf, rights }) };
     let mut shelves = vec![
       allowed(tools, rights.clone()),
+      allowed(scripts, rights.clone()),
       allowed(Arc::new(Vec::from_iter(computer)), rights.clone()),
       allowed(self.parts.servers.clone(), rights.clone()),
     ];
@@ -237,11 +307,15 @@ impl Kit {
   /// Only between two turns: an agent at work was told of the folders and skills that this replaces.
   pub async fn renew(&self) -> Result<(), Refusal> {
     self.renew_folders().await?;
+    self.name_helpers(&self.settings(), Labels::default()).await?;
     let own = self.parts.home.as_deref().map(skills::kept_in).unwrap_or_default();
     let (desk, skill, folder) = (self.desk.clone(), self.skill.clone(), self.folder.clone());
     let home = self.parts.home.clone();
     let data = self.parts.data.clone();
+    let scripts = self.scripts.clone();
+    let commands = self.commands();
     let roles = blocking(move || {
+      scripts.offer(commands, desk.clone(), &Rights::default());
       let trusted = desk.workspace().trusted();
       let folder = folder.as_ref();
       skill.offer(skills::find(folder, &trusted, Some(&data), &own));
@@ -368,14 +442,28 @@ impl Kit {
 }
 
 impl Staff for Kit {
-  fn agents(&self) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for account in &self.settings().accounts {
-      if !names.iter().any(|name| name == account.agent.name()) {
-        names.push(account.agent.name().into());
-      }
-    }
-    names
+  fn programs(&self) -> Option<computer::Access> {
+    self.computer.access()
+  }
+
+  fn agents(&self) -> Agents {
+    self.labels().agents(&self.settings().accounts)
+  }
+
+  fn accounts(&self, agent: &str) -> Vec<Named> {
+    self
+      .labels()
+      .accounts(&self.settings().accounts, agent)
+      .into_iter()
+      .map(|(own, name)| Named {
+        name,
+        choices: self.parts.models.get(own),
+      })
+      .collect()
+  }
+
+  fn at_limit(&self, seat: &Seat) -> Option<simpleharness_link::agent::Limit> {
+    self.parts.limits.with_known_end(&seat.account, seat.model.as_deref())
   }
 
   fn roles(&self) -> Vec<(String, String)> {
@@ -384,7 +472,11 @@ impl Staff for Kit {
 
   fn role(&self, name: &str) -> Result<RoleFile, String> {
     let roles = self.roles.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let shelves = with_finding(vec![self.tools.clone(), self.parts.servers.clone()]);
+    let shelves = with_finding(vec![
+      self.tools.clone(),
+      self.scripts.clone(),
+      self.parts.servers.clone(),
+    ]);
     let known = shelves.iter().flat_map(|shelf| shelf.tools());
     let known = known.flat_map(|tool| tool.names_in_roles());
     let computer = self.parts.computer.is_on().then(|| computer::NAME.to_owned());
@@ -392,14 +484,33 @@ impl Staff for Kit {
     roles.read(name, &known.collect::<Vec<_>>())
   }
 
-  fn seat<'a>(&'a self, agent: &'a str, with: Option<&'a With>) -> BoxFuture<'a, Result<Seat, Told>> {
+  fn seat<'a>(
+    &'a self,
+    agent: &'a str,
+    name: Option<&'a str>,
+    with: Option<&'a With>,
+  ) -> BoxFuture<'a, Result<Seat, Told>> {
     Box::pin(async move {
       let settings = self.settings();
-      let mut own = settings.accounts.iter().filter(|account| account.agent.name() == agent);
-      let wanted = with.and_then(|with| own.clone().find(|account| account.id == with.account));
-      let account = wanted
-        .or_else(|| own.next())
-        .ok_or_else(|| told!("helper.no_account", agent))?;
+      let labels = self
+        .name_helpers(&settings, Labels::default())
+        .await
+        .map_err(|why| why.told)?;
+      let own = labels.accounts(&settings.accounts, agent);
+      let several = own.len() > 1;
+      let first = own.first().ok_or_else(|| told!("helper.no_account", agent))?;
+      let (account, label) = match (name, with) {
+        (Some(name), _) => own
+          .iter()
+          .find(|(own, _)| labels.matches(own, name))
+          .ok_or_else(|| told!("helper.unknown_account", agent, name))?,
+        (None, Some(last)) => own
+          .iter()
+          .find(|(own, _)| own.id == last.account)
+          .ok_or_else(|| told!("account.gone"))?,
+        (None, None) => first,
+      };
+      let listing = self.parts.models.for_account(account);
       let agent = self.agent(&account.id).await;
       let agent = agent.map_err(|error| of_settings(error).told)?;
       let with = With {
@@ -409,6 +520,8 @@ impl Staff for Kit {
       };
       let begun = begun(&settings, &with).map_err(|refusal| refusal.told)?;
       Ok(Seat {
+        account_name: several.then(|| label.clone()),
+        listing: Some(listing),
         agent,
         account: begun.account,
         model: begun.model,
@@ -435,8 +548,19 @@ impl Staff for Kit {
         }
         None => (self.tools.clone(), None),
       };
+      let scripts = Arc::new(self.scripts.beside());
+      let desk = own.as_ref().map_or(&self.desk, |(desk, _)| desk).clone();
+      let folder = desk.folder().to_string_lossy().into_owned();
+      let commands = commands(&self.parts, &folder, desk.workspace().trusted());
+      let for_helper = rights.clone();
+      let scripts = blocking(move || {
+        scripts.offer(commands, desk, &for_helper);
+        Ok(scripts)
+      })
+      .await
+      .map_err(told)?;
       let computer = self.computer.tool(seat.agent.sight(seat.model.as_deref()), programs);
-      let shelves = self.shelves_of_helper(tools, computer, &rights);
+      let shelves = self.shelves_of_helper(tools, scripts, computer, &rights);
       let offered = shelves.iter().flat_map(|shelf| shelf.tools());
       let offered = offered.filter(|tool| !tool.on_demand());
       let names = offered.map(|tool| tool.definition().name).collect();
@@ -506,7 +630,15 @@ impl Kit {
     });
     let (desk, skill) = made.await?;
     let (questions, shells) = (self.questions.clone(), self.shells.clone());
-    let tools = tools(&self.parts, questions, &self.tasks, shells, &self.browser, &skill);
+    let tools = tools(
+      &self.parts,
+      questions,
+      &self.tasks,
+      shells,
+      &self.secrets,
+      &self.browser,
+      &skill,
+    );
     Ok(Workplace {
       desk,
       worktree,
@@ -677,7 +809,10 @@ pub fn is_there(project: &str) -> Result<(), Refusal> {
 }
 
 pub fn cannot_be_opened(project: &str, error: &io::Error) -> Refusal {
-  refused(told!("project.not_opened", folder = project, why = error))
+  refused(match cfg!(target_os = "macos") {
+    true => told!("project.not_opened_on_a_mac", folder = project, why = error),
+    false => told!("project.not_opened", folder = project, why = error),
+  })
 }
 
 /// The last calls of a turn that was stopped can still have the log open for a moment.
@@ -687,20 +822,17 @@ fn open_log(folder: &Path, chat: ChatId) -> Result<ToolLog, Refusal> {
   let give_up = Instant::now() + PATIENCE;
   loop {
     match ToolLog::open(&file) {
-      Err(error) if is_in_use(&error) && Instant::now() < give_up => thread::sleep(PAUSE),
+      Err(error) if is_held(&error) && Instant::now() < give_up => thread::sleep(PAUSE),
       opened => return opened.map_err(|error| no_log(&file, &error)),
     }
   }
 }
 
-fn is_in_use(error: &io::Error) -> bool {
-  error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
-}
-
 fn no_log(path: &Path, error: &io::Error) -> Refusal {
   let file = path.display().to_string();
-  refused(match is_in_use(error) {
+  refused(match is_held(error) {
     true => told!("chat.log_in_use", file),
+    false if cfg!(target_os = "macos") => told!("chat.log_not_written_on_a_mac", file, why = error),
     false => told!("chat.log_not_written", file, why = error),
   })
 }
@@ -714,16 +846,14 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Refusal> +
 
 #[cfg(test)]
 mod tests {
-  use std::os::windows::fs::OpenOptionsExt;
-
   use super::*;
+  use crate::test_files::log_in_use;
 
   #[test]
   fn room_says_what_to_do_about_its_log() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("1.jsonl");
-    let mut open = fs::OpenOptions::new();
-    let _held = open.write(true).create(true).share_mode(0).open(&file).unwrap();
+    let _held = log_in_use(&file);
     let said = |path: &Path| no_log(path, &ToolLog::open(path).err().unwrap()).told.sentence;
     let in_use = said(&file);
     assert!(

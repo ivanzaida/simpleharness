@@ -124,7 +124,8 @@ impl Component for Floats {
       ctx.focus(menu.begins_at.as_ref().unwrap_or(&lock(&self.content)));
     }
     lock(&self.back).clone_from(&menu.back);
-    let hides_the_ring = (begins && menu.back.is_some() && menu.keys.is_none()).then(|| self.hides_the_ring());
+    let hides_the_ring =
+      (begins && menu.back.is_some() && menu.keys.is_none()).then(|| self.hides_the_ring(menu.begins_at.clone()));
     // An element cuts off what reaches beyond it, and that is the shadow of the menu.
     let content = match leaves_focus || !menu.stops.is_empty() {
       // Without it a press on what is no line takes the focus from where it is.
@@ -286,8 +287,10 @@ impl Floats {
 
   /// lurq rings what gets the focus as a menu opens, also after a press, and that is the button of a page that leads back. This
   /// gets it instead, unless a line is chosen, and what then asks for it is ringed only after a key.
-  fn hides_the_ring(&self) -> Row {
-    let (focus, content) = (self.focus.clone(), lock(&self.content).clone());
+  fn hides_the_ring(&self, begins_at: Option<ElementRef>) -> Row {
+    // Focusing the outer column would follow autofocus back to this row.
+    let content = begins_at.unwrap_or_else(|| self.beside.frame());
+    let focus = self.focus.clone();
     Row::new()
       .tab_index(-1)
       .autofocus(true)

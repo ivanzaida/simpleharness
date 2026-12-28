@@ -6,13 +6,14 @@ use simpleharness::chat::attached::Read;
 use simpleharness::known::{OpenChat, Opening};
 use simpleharness::place::{Page, Pane, Place};
 use simpleharness_link::approval::Mode;
-use simpleharness_link::chat::{Compacted, Message, Question, Reply, What};
+use simpleharness_link::chat::{Begun, Compacted, Message, Question, Reply, What};
 use simpleharness_link::commands::{Command, Offered, Whose};
 use simpleharness_link::messages::{Ask, With};
 use simpleharness_link::question::{PlanReply, ProposedPlan};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, Failure, FailureKind};
 use simpleharness_ui::presses::DOUBLE;
+use simpleharness_ui::screen::{REDO, written_with_ctrl};
 
 use crate::message_box::{both, has, reads_slowly};
 use crate::naming::finds_what_is_drawn;
@@ -105,11 +106,13 @@ fn is_commands(ask: &Ask) -> bool {
   matches!(ask, Ask::Commands(_))
 }
 
+/// The menu asks, and so does what looks at the text, unless the first answer is still awaited then.
 fn asked_for_commands(stage: &Stage) -> Vec<String> {
-  let asked = stage.asked(|ask| match ask {
+  let mut asked = stage.asked(|ask| match ask {
     Ask::Commands(project) => Some(project.clone()),
     _ => None,
   });
+  asked.dedup();
   stage.forget_asked();
   asked
 }
@@ -182,16 +185,16 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
   screen.awaits_id(FIRST);
   let expected = [
     "/plan Shows a plan and changes nothing until you say yes",
+    "/goal Works on until this holds",
     "/review Reviews what this chat has changed",
     "/release Publishes a new version with its notes project",
   ];
   let rows = rows(&screen);
-  assert_eq!(rows[..3], expected);
-  assert!(rows[3].starts_with("/harbour-times Compares our timetable") && rows[3].ends_with("project"));
-  assert_eq!(rows[4], "/commit Writes a message for the change yours");
-  assert_eq!(says(&screen, "message-commands-more-0"), "Show more · 11");
+  assert_eq!(rows[..4], expected);
+  assert!(rows[4].starts_with("/harbour-times Compares our timetable") && rows[4].ends_with("project"));
+  assert_eq!(says(&screen, "message-commands-more-0"), "Show more · 12");
   let right_away = [
-    "/new Start a new chat Ctrl N",
+    &format!("/new Start a new chat {}", written_with_ctrl("N")),
     "/compact Sum up for the agent. You keep the whole chat context 34%",
     "/model Choose agent, model and effort",
     "/mode Choose what agents may do",
@@ -206,10 +209,10 @@ fn slash_menu_has_ours_and_the_skills_as_drawn() {
   screen.click("message-commands-more-0");
   screen.settle();
   let all = self::rows(&screen);
-  assert_eq!(all.len(), 16 + 7);
-  assert!(all[6].ends_with("commands in it are not run"), "{}", all[6]);
-  assert_eq!(all[14], "/broken its front matter does not end with ---");
-  assert!(all[15].ends_with("AGENTS.md is there"), "{}", all[15]);
+  assert_eq!(all.len(), 17 + 7);
+  assert!(all[7].ends_with("commands in it are not run"), "{}", all[7]);
+  assert_eq!(all[15], "/broken its front matter does not end with ---");
+  assert!(all[16].ends_with("AGENTS.md is there"), "{}", all[16]);
 
   screen.key("Escape");
   types(&mut screen, "/");
@@ -315,7 +318,7 @@ fn slash_skill_goes_with_the_message_and_stands_in_blue_in_the_chat() {
   let used = names(&screen);
   assert_eq!(
     used[..5],
-    ["/plan", "/review", "/commit", "/release", "/harbour-times"],
+    ["/plan", "/goal", "/review", "/commit", "/release"],
     "those used last come first"
   );
 }
@@ -334,7 +337,7 @@ fn slash_remembers_which_skills_were_used_last() {
   let mut screen = opened(&stage);
   writes(&mut screen, "/");
   screen.awaits_id(FIRST);
-  assert_eq!(names(&screen)[2], "/harbour-times");
+  assert_eq!(names(&screen)[3], "/harbour-times");
 }
 
 #[test]
@@ -438,7 +441,7 @@ fn slash_menu_has_ours_before_a_skill_called_the_same() {
   }
   types(&mut screen, "/");
   let all = names(&screen);
-  assert_eq!(all[2..4], ["/compact", "/new"], "there they can be picked");
+  assert_eq!(all[3..5], ["/compact", "/new"], "there they can be picked");
 }
 
 #[test]
@@ -479,7 +482,7 @@ fn slash_name_written_over_a_picked_one_is_ours() {
       screen.shows("Plan first")
     };
     assert!(!goes("Ctrl+Z", "/plan "), "{how}: that was picked");
-    assert!(goes("Ctrl+Y", "/plan a bridge"), "{how}: and that was not");
+    assert!(goes(REDO, "/plan a bridge"), "{how}: and that was not");
     assert!(!goes("Ctrl+Z", "/plan "), "{how}");
     screen.key("Ctrl+End");
     writes(&mut screen, "to the island");
@@ -519,7 +522,7 @@ fn slash_skill_is_still_picked_after_undo_and_redo() {
   screen.settle();
   assert_eq!(screen.value(TEXT), "/plan");
   assert!(screen.shows("Plan first"), "that was written by hand");
-  screen.key("Ctrl+Y");
+  screen.key(REDO);
   screen.settle();
   assert_eq!(screen.value(TEXT), "/plan ");
   assert!(!screen.shows("Plan first"));
@@ -768,7 +771,7 @@ fn slash_menu_takes_with_enter_a_skill_that_is_told_only_then() {
   screen.awaits_id(FIRST);
   assert_eq!(
     names(&screen)[..4],
-    ["/plan", "/review", "/init", "/new"],
+    ["/plan", "/goal", "/review", "/init"],
     "ours are there at once"
   );
   writes(&mut screen, "harb");
@@ -1244,7 +1247,7 @@ fn slash_init_puts_a_request_into_the_box() {
   let mut screen = opened(&stage);
   writes(&mut screen, "/");
   screen.awaits_id(FIRST);
-  assert_eq!(names(&screen)[2], "/init", "it is wanted before the skills then");
+  assert_eq!(names(&screen)[3], "/init", "it is wanted before the skills then");
   picks(&mut screen, "init");
   let request = screen.value(TEXT);
   assert!(request.starts_with("Write an AGENTS.md for this project"), "{request}");
@@ -1552,6 +1555,45 @@ fn slash_compact_that_failed_is_tried_again_as_a_new_one() {
     let command = message("/compact the numbers", Some(Command::Compact));
     assert_eq!(asked, [(command, by_codex(CODEX))]);
     assert!(!screen.is_there(&again), "only the last one can be tried again");
+  }
+}
+
+#[test]
+fn slash_compact_keeps_the_agents_default_whatever_the_account_begins_with_now() {
+  let by = Begun {
+    model: None,
+    effort: None,
+    ..codex()
+  };
+  let default = With {
+    account: CODEX.to_owned(),
+    model: None,
+    effort: None,
+  };
+  for again in [false, true] {
+    let mut chat = csv(Far::Passed);
+    if again {
+      chat.sums_up(&by, "");
+      chat.has_summed_up(Compacted::Stopped);
+    } else {
+      chat.begins(&by);
+      chat.ends(Ended::Done);
+    }
+    let stage = Stage::with(world_with(chat));
+    let mut screen = opened(&stage);
+    if again {
+      let again = screen.ids("sum-up-again-").remove(0);
+      screen.click(&again);
+    } else {
+      writes(&mut screen, "/comp");
+      screen.key("Enter");
+    }
+    screen.settle();
+    let asked = stage.asked(|ask| match ask {
+      Ask::Say { with, .. } => Some(with.clone()),
+      _ => None,
+    });
+    assert_eq!(asked, [default.clone().fixed()], "again: {again}");
   }
 }
 

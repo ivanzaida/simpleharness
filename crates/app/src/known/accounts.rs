@@ -3,6 +3,7 @@ use std::mem;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use lurq::core::{Effect, Signal};
 use simpleharness_link::agent::{Model, Standing};
 use simpleharness_link::messages::{Ask, Refusal, Reply};
@@ -190,6 +191,7 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
     stand.is_lost = false;
     stand.number
   });
+  let another = another(known);
   let (asked, stand) = (asking(known, Q::ask(account.to_owned())), answer.stand.clone());
   let (window, account) = (Arc::downgrade(&known.0), account.to_owned());
   known.spawn(async move {
@@ -224,10 +226,16 @@ fn ask_for<Q: Question>(known: &Known, account: &str, answer: &Answer<Q::Is>, be
         own == account && stand.at < now
       });
     }
+    // The next runner can have come before this was known to be lost, and has then asked for the others alone.
+    if another.now_or_never().is_some()
+      && let Some(known) = window.upgrade().map(Known)
+    {
+      ask_what_was_lost(&known);
+    }
   });
 }
 
-fn ask_where<Q: Question>(known: &Known, before: Before, which: impl Fn(&str, &Stand<Q::Is>) -> bool) {
+fn ask_where<Q: Question>(known: &Known, before: Before, which: impl Fn(&str, &mut Stand<Q::Is>) -> bool) {
   let answers: Vec<_> = {
     let answers = lock(Q::answers(&known.0.asked));
     let answers = answers.iter().filter(|(_, answer)| answer.is_wanted);
@@ -274,8 +282,10 @@ pub fn broke_off(known: &Known, account: &str, at: u64) {
 }
 
 pub fn ask_what_was_lost(known: &Known) {
-  ask_where::<ItsStanding>(known, Before::IsGone, |_, stand| stand.is_lost);
-  ask_where::<ItsModels>(known, Before::StaysUntilRenewed, |_, stand| stand.is_lost);
+  ask_where::<ItsStanding>(known, Before::IsGone, |_, stand| mem::take(&mut stand.is_lost));
+  ask_where::<ItsModels>(known, Before::StaysUntilRenewed, |_, stand| {
+    mem::take(&mut stand.is_lost)
+  });
 }
 
 #[derive(Default)]
@@ -512,9 +522,12 @@ pub fn times_signed_in(known: &Known, to: &SignInTo) -> Signal<u64> {
   all.entry(to.clone()).or_insert_with(|| Signal::new(0)).clone()
 }
 
-pub fn sign_in(known: &Known, to: SignInTo) {
+pub fn sign_in(known: &Known, to: SignInTo, method: Option<simpleharness_link::agent::LoginMethod>) {
   let ask = match &to {
-    SignInTo::Account(id) => Ask::SignIn(id.clone()),
+    SignInTo::Account(id) => match method {
+      Some(method) => Ask::SignInWith(id.clone(), method),
+      None => Ask::SignIn(id.clone()),
+    },
     SignInTo::Server(name) => Ask::SignInToServer(name.clone()),
   };
   // It is asked while nobody else can change this, so that the runner hears of a cancel after it.

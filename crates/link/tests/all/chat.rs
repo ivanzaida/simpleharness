@@ -32,6 +32,7 @@ fn of_task(ended: Option<TaskEnd>) -> OfTask {
 
 fn entry(what: What) -> Entry {
   Entry {
+    thinking_since: None,
     number: 7,
     at: 1_797_000_000_000,
     what,
@@ -76,6 +77,7 @@ fn chat_entry_of_every_kind_is_read_as_it_was_saved() {
     folder: r"C:\code\app".into(),
     is_own_folder: true,
     background: false,
+    secrets: vec!["GITHUB_TOKEN".into()],
   };
   let approval = Approval {
     call: call.clone(),
@@ -243,6 +245,7 @@ fn chat_news_arrive_as_they_were_sent() {
   let goes = [
     Goes::Now,
     Goes::AfterStep,
+    Goes::Unread,
     Goes::AfterTurn("Claude Code".into()),
     Goes::NotSent(None),
     Goes::NotSent(Some(refusal)),
@@ -288,6 +291,10 @@ fn chat_news_arrive_as_they_were_sent() {
   });
   let entries = || vec![entry(What::SaidMeanwhile("Look.".into()))];
   let with_list = Next::Waiting {
+    more: false,
+    goal: None,
+    entered: Vec::new(),
+    takes_messages: true,
     entries: entries(),
     waiting: waiting.collect(),
     untold: untold.collect(),
@@ -386,5 +393,6 @@ fn chat_entry_with_newer_fields_is_read_and_one_of_a_newer_kind_is_not() {
   let begun = json!({"agent": "Codex", "account": "work", "model": null, "effort": null, "newer": [1]});
   assert!(read(json!({"begun": begun})).is_ok());
   assert!(read(json!({"dreamed": "of sheep"})).is_err());
-  assert!(read(json!({"step": {"thought": "hm"}})).is_err());
+  assert!(read(json!({"step": {"thought": "hm"}})).is_ok());
+  assert!(read(json!({"step": {"dreamed": "hm"}})).is_err());
 }

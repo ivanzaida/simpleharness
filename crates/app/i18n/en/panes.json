@@ -24,6 +24,7 @@
     "one": "{{count}} not started",
     "other": "{{count}} not started"
   },
+  "opening_code": "Opening the code",
   "proposed_files": "Files that would change",
   "running": {
     "one": "{{count}} running",
@@ -32,6 +33,10 @@
   "stopped": {
     "one": "{{count}} stopped",
     "other": "{{count}} stopped"
+  },
+  "wait_for": {
+    "one": "{{count}} waits for {{agent}}",
+    "other": "{{count}} wait for {{agent}}"
   },
   "wait_for_you": {
     "one": "{{count}} waits for you",

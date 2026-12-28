@@ -39,6 +39,21 @@ fn line(verb: &str, body: impl Into<Element>) -> Row {
     .child(Column::new().flex(1.0).min_width(0.0).child(body))
 }
 
+fn in_rows(names: &[&str], per_row: usize) -> Column {
+  let rows = names.chunks(per_row).map(|chunk| {
+    Row::new()
+      .width(ALL)
+      .spacing(Space::Sm)
+      .with_children(chunk.iter().map(|name| {
+        Column::new()
+          .flex(1.0)
+          .min_width(0.0)
+          .child(cut(name, Type::Label).keeps_both_ends().color(Shade::Attention))
+      }))
+  });
+  Column::new().width(ALL).with_children(rows)
+}
+
 fn count(words: &Words, now: Count) -> Text {
   let key = if now.or_more {
     "approval.at_least"
@@ -106,6 +121,20 @@ impl Permissions {
         }
         line(&words.t(verb), body)
       }
+      Want::Secrets(secrets) => {
+        let secrets = secrets.iter().map(|secret| {
+          let purpose = words.t_args("approval.secret_for", [("purpose", from_the_left(&secret.purpose))]);
+          Column::new()
+            .width(ALL)
+            .child(code(&secret.name))
+            .child(label(&purpose, Shade::Soft))
+        });
+        line(
+          &words.t("approval.use"),
+          Column::new().width(ALL).with_children(secrets),
+        )
+      }
+      Want::Agents => line("", label(&words.t("approval.agents"), shade)),
       Want::TellAgent => line(&words.t("approval.tell"), label(&words.t("approval.agent"), shade)),
       Want::OpenChats => line(&words.t("approval.open"), label(&words.t("approval.chats"), shade)),
       Want::ReadChat => line(&words.t("approval.read"), label(&words.t("approval.chat"), shade)),
@@ -132,9 +161,10 @@ impl Permissions {
       }
     }
     if !new.is_empty() || !previous.is_empty() {
-      // Both groups share three rows so the other warnings and Code still fit at minimum height.
+      // Leave room for the agent permission and the code link at minimum height.
+      let rows = if self.wants.contains(&Want::Agents) { 2 } else { 3 };
       let per_row = (4..=12)
-        .find(|&n| new.len().div_ceil(n) + previous.len().div_ceil(n) <= 3)
+        .find(|&n| new.len().div_ceil(n) + previous.len().div_ceil(n) <= rows)
         .unwrap_or(12);
       for (verb, programs) in [("approval.new_run", new), ("approval.run", previous)] {
         if programs.is_empty() {
@@ -146,22 +176,10 @@ impl Permissions {
           _ => names.join(", "),
         };
         let crowded = crate::woken::wide(app, &joined, Type::Label) > width;
-        if crowded {
-          let rows = names.chunks(per_row).map(|chunk| {
-            Row::new()
-              .width(ALL)
-              .spacing(Space::Sm)
-              .with_children(chunk.iter().map(|name| {
-                Column::new()
-                  .flex(1.0)
-                  .min_width(0.0)
-                  .child(cut(name, Type::Label).keeps_both_ends().color(orange))
-              }))
-          });
-          fixed = fixed.child(line(&words.t(verb), Column::new().width(ALL).with_children(rows)));
-        } else {
-          fixed = fixed.child(line(&words.t(verb), label(&joined, orange)));
-        }
+        fixed = fixed.child(match crowded {
+          true => line(&words.t(verb), in_rows(&names, per_row)),
+          false => line(&words.t(verb), label(&joined, orange)),
+        });
         for (name, want) in programs {
           if crowded || matches!(want, Want::Run(program) if name != program.command) {
             body = body.child(self.detail(words, want, Shade::Text));
@@ -170,9 +188,35 @@ impl Permissions {
       }
       fixed = fixed.child(line("", label(&words.t("approval.any"), orange)));
     }
+    let of = |wants: &[Want]| -> Vec<String> {
+      let all = wants.iter().filter_map(|want| match want {
+        Want::Secrets(secrets) => Some(secrets),
+        _ => None,
+      });
+      all.flatten().map(|secret| secret.name.clone()).collect()
+    };
+    let new = self.since.as_ref().map(|since| of(&since.new)).unwrap_or_default();
+    let (new, previous): (Vec<_>, Vec<_>) = of(&self.wants).into_iter().partition(|name| new.contains(name));
+    let rows = new.len().div_ceil(4) + previous.len().div_ceil(4);
+    let per_row = if rows <= 3 { 4 } else { 6 };
+    for (verb, names) in [("approval.new_use", new), ("approval.use", previous)] {
+      if names.is_empty() {
+        continue;
+      }
+      let names: Vec<_> = names.iter().map(String::as_str).collect();
+      let joined = words.t_count_args("approval.secrets", names.len(), [("names", names.join(", "))]);
+      fixed = fixed.child(match crate::woken::wide(app, &joined, Type::Label) > width {
+        true => line(&words.t(verb), in_rows(&names, per_row)),
+        false => line(&words.t(verb), label(&joined, orange)),
+      });
+    }
+    let secrets = self.wants.iter().filter(|want| matches!(want, Want::Secrets(_)));
+    for secrets in secrets {
+      body = body.child(self.detail(words, secrets, Shade::Text));
+    }
     for want in self.wants.iter().filter(danger) {
       match want {
-        Want::Run(_) => {}
+        Want::Run(_) | Want::Secrets(_) => {}
         Want::Change(_) => fixed = fixed.child(line(&words.t("approval.change"), label(&self.every(words), orange))),
         Want::TellAgent => {
           fixed = fixed.child(line(
@@ -263,9 +307,13 @@ impl Asking {
       Mode::Read => "approval.reading",
       _ => "approval.workspace",
     };
-    let body = body
-      .child(line(&words.t("approval.code"), link))
-      .child(label(&words.t(note), Shade::Soft));
+    let code = line(&words.t("approval.code"), link);
+    let note = label(&words.t(note), Shade::Soft);
+    let body = if p.wants.contains(&Want::Agents) {
+      body.child(note).child(code)
+    } else {
+      body.child(code).child(note)
+    };
     let room = ctx.element_ref();
     let end = self.guard.seen().end.clone();
     let guard = self.guard.clone();

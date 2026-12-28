@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
+use crate::chat::ChatId;
 use crate::later::Times;
 use crate::turn::ToolCall;
 
@@ -51,6 +52,9 @@ pub enum Need {
     #[serde(default)]
     is_own_folder: bool,
     background: bool,
+    /// By their names. They are asked about in every mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    secrets: Vec<String>,
   },
   Input {
     command: String,
@@ -81,6 +85,14 @@ pub enum Need {
   Later {
     message: String,
     times: Times,
+  },
+  Message {
+    to: ChatId,
+    title: String,
+    text: String,
+    /// The mode of that chat. It is there only if that one may do more, and then each message is asked about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    may_do_more: Option<Mode>,
   },
   /// A program of the person's computer. There is no offer beside it: a yes holds for the rest of the chat.
   App {
@@ -136,7 +148,8 @@ pub enum Part<T> {
   LeftOut { bytes: u64 },
 }
 
-/// Each is enough for the whole call, except a folder: that only becomes a part of the workspace.
+/// Each is enough for the whole call, except a folder, that only becomes a part of the workspace, and secrets, which are only for
+/// their commands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Offer {
@@ -155,6 +168,10 @@ pub enum Offer {
   Site(String),
   /// Unlike the others, this is kept for later chats.
   Folder(String),
+  /// Those of the question alone, for every command in this chat that names them. The command itself asks as before.
+  Secrets(Vec<String>),
+  WithItsAnswer,
+  AllBetween,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

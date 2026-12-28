@@ -5,12 +5,14 @@ use serde_json::Value;
 use simpleharness_link::approval::Decision;
 use simpleharness_link::chat::{Compacted, Entry, Picture, Question, Reply, What};
 use simpleharness_link::commands::{Command, Whose};
+use simpleharness_link::goal::Checked;
 use simpleharness_link::question::{Choice, Picked};
 use simpleharness_link::scripts::Script;
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Helped, HelperNews, Step, ToolCall, take_back};
 use simpleharness_link::woken::Became;
 
+use super::goal::words as goal;
 use super::later;
 use super::woken::words;
 use crate::agent::{CHAT_BEGINS, Part};
@@ -93,6 +95,7 @@ struct Item {
   command: Option<Command>,
   /// Apart, for the text of a command begins with its name.
   said_first: Option<String>,
+  is_check: bool,
 }
 
 impl Item {
@@ -107,6 +110,7 @@ impl Item {
       retold: None,
       command: None,
       said_first: None,
+      is_check: false,
     }
   }
 
@@ -116,6 +120,23 @@ impl Item {
     Self {
       retold: Some(retold.join("\n")),
       ..Self::new(APP.into(), words::told(&refs, false), Kind::Words)
+    }
+  }
+
+  fn of_check(checked: &Checked) -> Self {
+    Self {
+      retold: Some(goal::retold(checked)),
+      is_check: true,
+      ..Self::new(APP.into(), goal::told(checked), Kind::Words)
+    }
+  }
+
+  fn and(self, other: Self) -> Self {
+    let both = |one: String, other: String| format!("{one}\n\n{other}");
+    Self {
+      text: both(self.text, other.text),
+      retold: self.retold.zip(other.retold).map(|(one, other)| both(one, other)),
+      ..self
     }
   }
 
@@ -205,7 +226,7 @@ impl History {
   pub fn add(&mut self, entry: Entry) {
     self.own &= !matches!(
       entry.what,
-      What::Said(_) | What::SentBy { .. } | What::Woken(_) | What::Begun(_)
+      What::Said(_) | What::SentBy { .. } | What::Woken(_) | What::Checked(_) | What::Begun(_)
     );
     if self.own {
       self.silent &= match &entry.what {
@@ -259,9 +280,19 @@ impl History {
         });
       }
       What::Woken(all) => {
-        // Of a chat that begins from another, the message behind it can be missing.
+        let news = Item::of_app(&all);
+        self.app_said_last = Some(match self.app_said_last.take() {
+          Some(checked) if checked.is_check => checked.and(news),
+          before => {
+            // Of a chat that begins from another, the message behind it can be missing.
+            self.since.extend(before);
+            news
+          }
+        });
+      }
+      What::Checked(checked) => {
         self.since.extend(self.app_said_last.take());
-        self.app_said_last = Some(Item::of_app(&all));
+        self.app_said_last = Some(Item::of_check(&checked));
       }
       What::SaidMeanwhile(text) => {
         let text = later::told(entry.planned_by.as_ref(), text);
@@ -289,7 +320,11 @@ impl History {
             use_tools(&mut self.since, &who, &step);
           }
         }
-        HelperNews::Woken(_) | HelperNews::Ended(_) | HelperNews::Stage(_) | HelperNews::StoppedBy(_) => {}
+        HelperNews::Woken(_)
+        | HelperNews::Read(_)
+        | HelperNews::Ended(_)
+        | HelperNews::Stage(_)
+        | HelperNews::StoppedBy(_) => {}
       },
       What::Asked { question, .. } => {
         self.questions.insert(entry.number, question);
@@ -865,6 +900,7 @@ mod tests {
     let new = [said("Fix it.")];
     for (number, what) in (2..).zip(entries.into_iter().chain(new)) {
       history.add(Entry {
+        thinking_since: None,
         number,
         at: 0,
         what,
@@ -884,7 +920,13 @@ mod tests {
     assert_eq!(told_after(stopped()), format!("{AGAIN}\n\n{chat}{new}"));
 
     let hello = Step::Text("Hello.".into());
-    let other = [said("Hi."), begun("Codex"), What::Step(hello), What::Ended(Ended::Done)];
+    let other = [
+      said("Hi."),
+      begun("Codex"),
+      What::Step(Step::Thought("Leave this out.".into())),
+      What::Step(hello),
+      What::Ended(Ended::Done),
+    ];
     let both = format!("{BACK_AGAIN} {LOOK_AGAIN}\n\n{chat}\n[User]\nHi.\n\n[Codex]\nHello.\n{new}");
     assert_eq!(told_after(stopped().into_iter().chain(other)), both);
     let other = [said("Hi."), begun("Codex"), What::Ended(Ended::Stopped)];
@@ -898,6 +940,7 @@ mod tests {
       let mut history = History::of("Codex", "a", Some(1), 0, true);
       for (number, what) in (2..).zip([What::Step(Step::Session("x".into())), what, What::Ended(Ended::Stopped)]) {
         history.add(Entry {
+          thinking_since: None,
           number,
           at: 0,
           what,
@@ -984,6 +1027,7 @@ mod tests {
       let mut history = History::of(name, "a", last, 0, keeps);
       for (number, what) in (2..).zip(entries) {
         history.add(Entry {
+          thinking_since: None,
           number,
           at: 0,
           what,

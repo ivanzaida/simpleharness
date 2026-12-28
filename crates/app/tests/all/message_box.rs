@@ -157,6 +157,70 @@ pub fn reads_slowly(screen: &Screen<'_>, pictures: usize, read: Read) -> oneshot
 }
 
 #[test]
+fn thought_time_survives_reopening_during_and_after_a_delayed_first_send() {
+  let stage = Stage::drawn();
+  let mut screen = new_chat(&stage);
+  let begin = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
+  screen.write("Read the timetable");
+  screen.key("Enter");
+  screen.awaits("Thinking");
+  screen.wait(Duration::from_secs(5));
+  begin.go();
+  screen.awaits_id(STOP);
+  let id = shown(&screen).number.get_untracked().unwrap();
+  stage.chat(id, |chat| {
+    chat.step(simpleharness_link::turn::Step::Thought("Check times.".into()))
+  });
+  screen.awaits("Check times.");
+  screen.wait(Duration::from_secs(1));
+  screen.awaits("Thinking 6 s");
+  drop(screen);
+
+  let mut reopened = opened(&stage, id);
+  reopened.awaits("Thinking 6 s");
+  stage.chat(id, |chat| {
+    chat.text("Here.");
+    chat.ends(Ended::Done);
+  });
+  reopened.awaits("Thought 6 s");
+  drop(reopened);
+  opened(&stage, id).awaits("Thought 6 s");
+}
+
+#[test]
+fn thought_counts_from_send_through_begin_say_and_the_first_news() {
+  for first in [true, false] {
+    let stage = Stage::drawn();
+    let mut screen = if first { new_chat(&stage) } else { opened(&stage, CSV) };
+    let begin = stage.holds(|ask| matches!(ask, Ask::Begin { .. }));
+    let say = stage.holds(is_say);
+    screen.write("Read the winter timetable");
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    assert!(screen.shows("Thinking"), "{}", screen.texts());
+    screen.wait(Duration::from_secs(4));
+    screen.awaits("Thinking 4 s");
+    assert!(screen.in_view("step-0"), "first message: {first}");
+    begin.go();
+    screen.until("the chat has a number", |s| shown(s).number.get_untracked().is_some());
+    screen.wait(Duration::from_secs(1));
+    screen.awaits("Thinking 5 s");
+    assert!(screen.in_view("step-0"));
+    let news = stage.holds_news();
+    say.go();
+    screen.until("Say returned", |s| !shown(s).sending.get_untracked());
+    assert!(screen.shows("Thinking 5 s"));
+    news.go();
+    screen.awaits_id(STOP);
+    screen.settle();
+    assert!(screen.shows("Thinking 5 s"), "{}", screen.texts());
+    let chat = shown(&screen).number.get_untracked().unwrap();
+    stage.chat(chat, |chat| chat.ends(Ended::Done));
+    screen.until("turn ended", |s| !s.shows("Thinking"));
+  }
+}
+
+#[test]
 fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
   let stage = Stage::drawn();
   let mut screen = opened(&stage, CSV);
@@ -166,10 +230,9 @@ fn message_box_keeps_the_message_until_it_is_taken_and_sends_it_once() {
   screen.click(SEND);
   screen.write("Fix that");
   screen.key("Shift+Enter");
-  screen.key("Ctrl+Enter");
   screen.write("as well.");
   let held = stage.holds(is_say);
-  screen.key("Enter");
+  screen.key("Ctrl+Enter");
   screen.settle();
   assert!(screen.is_there(TAKE_BACK));
   screen.write(" Now");
@@ -231,6 +294,8 @@ fn message_box_sends_no_first_message_with_a_second_press_that_takes_it_back() {
   screen.awaits_id(TAKE_BACK);
   screen.settle();
   screen.click(TAKE_BACK);
+  screen.settle();
+  assert!(!screen.shows("Thinking"));
   held.go();
   screen.awaits_id(SEND);
   screen.settle();
@@ -253,6 +318,7 @@ fn message_box_says_why_a_message_was_refused_and_sends_it_once_more() {
              another project.";
   screen.awaits(why);
   screen.settle();
+  assert!(!screen.shows("Thinking"));
   let (notice, message) = (screen.bounds("refused-close"), screen.bounds("message"));
   assert!(notice.y + notice.height < message.y);
 
@@ -729,6 +795,63 @@ fn message_box_gives_back_a_message_in_which_nothing_is_left() {
   screen.key("Enter");
   screen.awaits_id(STOP);
   assert_eq!(said(&stage).len(), 1);
+}
+
+#[test]
+fn message_box_keeps_the_recipient_at_send_while_reading_pictures() {
+  for removed in [false, true] {
+    let stage = Stage::drawn();
+    let first = With {
+      account: CLAUDE.into(),
+      model: Some("claude-opus-5-6".into()),
+      effort: Some("low".into()),
+    };
+    stage.change(|world| {
+      world.settings.general.start_with_last = true;
+      world.settings.general.last = Some(first.clone());
+    });
+    let mut screen = new_chat(&stage);
+    screen.write(LOST);
+    let picture = scene::attached();
+    let read = Read {
+      pictures: vec![picture.clone()],
+      ..Read::default()
+    };
+    let reads = reads_slowly(&screen, 1, read);
+    screen.settle();
+    screen.key("Enter");
+    screen.awaits_id(TAKE_BACK);
+    stage.change(|world| {
+      world.settings.general.last = Some(With {
+        account: CODEX.into(),
+        model: Some("gpt-6.3-astra".into()),
+        effort: Some("medium".into()),
+      });
+      if removed {
+        world.settings.accounts.retain(|account| account.id != CLAUDE);
+      }
+    });
+    screen.until("the other window has sent", |screen| {
+      let settings = screen.desk.known.settings().get();
+      settings.general.last.as_ref().unwrap().account == CODEX
+    });
+    assert!(said(&stage).is_empty());
+    drop(reads);
+    if removed {
+      screen.awaits("This account is no longer there. Take another one.");
+      assert!(said(&stage).is_empty());
+      assert_eq!(screen.value(TEXT), LOST);
+      assert_eq!(shown(&screen).draft.pictures.get_untracked()[0].image, picture.image);
+      assert!(matches!(page(&screen), Place::NewChat { .. }));
+    } else {
+      screen.awaits_id(STOP);
+      let sent = said(&stage);
+      assert_eq!(sent.len(), 1);
+      assert_eq!(sent[0].2, first);
+      assert_eq!(sent[0].1.text, LOST);
+      assert_eq!(sent[0].1.images, [picture.image]);
+    }
+  }
 }
 
 #[test]

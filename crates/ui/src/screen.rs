@@ -1,6 +1,8 @@
 mod backstage;
 mod camera;
 mod files;
+#[cfg(target_os = "macos")]
+pub mod first_thread;
 mod pen;
 mod pointer;
 
@@ -53,6 +55,30 @@ const ALL: Dimension = Dimension::Pct(100.0);
 struct Wheel {
   pressed_at: (f32, f32),
   is_at: (f32, f32),
+}
+
+/// Of a window that the system rounds.
+pub const CORNERS: f32 = if cfg!(target_os = "macos") { 10.0 } else { 8.0 };
+
+/// What does again what Ctrl+Z has taken back.
+pub const REDO: &str = if cfg!(target_os = "macos") {
+  "Ctrl+Shift+Z"
+} else {
+  "Ctrl+Y"
+};
+
+pub const STEERS: &str = if cfg!(target_os = "macos") {
+  "⌘↩ to steer"
+} else {
+  "Ctrl+Enter to steer"
+};
+
+pub fn written_with_ctrl(key: &str) -> String {
+  match (cfg!(target_os = "macos"), key) {
+    (true, "Enter") => "⌘↩".to_owned(),
+    (true, _) => format!("⌘{key}"),
+    (false, _) => format!("Ctrl {key}"),
+  }
 }
 
 pub struct Screen {
@@ -558,12 +584,26 @@ impl Screen {
     self.press(id, MouseButton::Right, 1);
   }
 
+  /// For a test that itself stops the runtime, or has something happen during the press: any other press waits for the runtime
+  /// and holds it still.
+  #[track_caller]
+  pub fn click_while_all_goes_on(&mut self, id: &str) {
+    self.hover(id);
+    let (x, y) = self.point(id);
+    self.presses(x, y, MouseButton::Left, 1);
+    self.turn();
+  }
+
   #[track_caller]
   fn press(&mut self, id: &str, button: MouseButton, times: u32) -> (f32, f32) {
     self.hover(id);
+    // lurq 0.90 loses a press during which another thread adds or removes something beside what is pressed.
+    let still = self.backstage.holds_still();
     // Something can have come up under the pointer and moved it.
     let (x, y) = self.point(id);
-    self.click_at(x, y, button, times);
+    self.presses(x, y, button, times);
+    drop(still);
+    self.turn();
     (x, y)
   }
 
@@ -578,7 +618,15 @@ impl Screen {
     self.turn();
   }
 
+  #[track_caller]
   pub fn click_at(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
+    let still = (times > 0).then(|| self.backstage.holds_still());
+    self.presses(x, y, button, times);
+    drop(still);
+    self.turn();
+  }
+
+  fn presses(&mut self, x: f32, y: f32, button: MouseButton, times: u32) {
     // Two presses of a test come so quickly that they would be a double press.
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
@@ -587,18 +635,22 @@ impl Screen {
       self.tree.mouse_down(x, y, button);
       self.tree.mouse_up(x, y, button);
     }
-    self.turn();
   }
 
   #[track_caller]
   pub fn tap_with_finger(&mut self, id: &str) {
     let (x, y) = self.bounds(id).center();
+    self.tap_at(x, y);
+  }
+
+  pub fn tap_at(&mut self, x: f32, y: f32) {
     self.pressed += Duration::from_secs(2);
     self.tree.set_press_clock(Some(self.pressed));
+    let still = self.backstage.holds_still();
     for phase in [TouchPhase::Start, TouchPhase::End] {
-      self.tree.touch_event(1, phase, x, y, None);
+      self.tree.finger(1, phase, x, y, None);
     }
-    self.tree.touch_tap(x, y, Duration::ZERO);
+    drop(still);
     self.turn();
   }
 
@@ -747,12 +799,13 @@ impl Screen {
       key,
       code,
       ctrl,
+      cmd,
       shift,
       alt,
     } = Stroke::from(key);
     match self.down.insert(code.clone()) {
-      true => self.tree.key_down(key, code, shift, ctrl, alt),
-      false => self.tree.key_repeat(key, code, shift, ctrl, alt, false),
+      true => self.tree.key_down_with_meta(key, code, shift, ctrl, alt, cmd),
+      false => self.tree.key_repeat(key, code, shift, ctrl, alt, cmd),
     }
   }
 
@@ -761,11 +814,12 @@ impl Screen {
       key,
       code,
       ctrl,
+      cmd,
       shift,
       alt,
     } = Stroke::from(key);
     self.down.remove(&code);
-    self.tree.key_up(key, code, shift, ctrl, alt);
+    self.tree.key_up_with_meta(key, code, shift, ctrl, alt, cmd);
   }
 
   pub fn copied(&self) -> Option<String> {

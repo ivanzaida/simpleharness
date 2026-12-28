@@ -115,6 +115,7 @@ impl Service for Played {
 
 fn entry(chat: ChatId, look: u64, number: u64) -> News {
   let entry = Entry {
+    thinking_since: None,
     number,
     at: 0,
     what: What::Said(number.to_string()),

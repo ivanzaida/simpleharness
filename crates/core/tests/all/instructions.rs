@@ -15,8 +15,10 @@ use tempfile::TempDir;
 use tracing::field::{Field, Visit};
 use tracing::span;
 
+use crate::support::files::junction;
+use crate::support::files::native;
 use crate::support::no_chat;
-use crate::support::project::{Project, call, junction, refused, succeeds};
+use crate::support::project::{Project, call, refused, succeeds};
 
 struct Place(TempDir);
 
@@ -33,7 +35,7 @@ impl Place {
   }
 
   fn path(&self, path: &str) -> PathBuf {
-    self.0.path().canonicalize().unwrap().join(path.replace('/', "\\"))
+    self.0.path().canonicalize().unwrap().join(native(path))
   }
 
   fn shown(&self, path: &str) -> String {
@@ -134,7 +136,7 @@ fn pair(path: &str, text: &str) -> (String, String) {
 fn instructions_say_where_and_how() {
   let place = Place::new(&[]);
   let folder = place.path("repo/packages/app");
-  let tools = ["read_file", "edit_file", "run_command", "github__search"].map(String::from);
+  let tools = ["read_file", "edit_file", "apply_patch", "run_command", "github__search"].map(String::from);
   let shells = ["PowerShell 5.1", "Git Bash"].map(String::from);
   let trusted = [place.path("elsewhere")];
   let about = About {
@@ -152,9 +154,12 @@ fn instructions_say_where_and_how() {
     "Windows 11",
     "PowerShell 5.1, unless you choose Git Bash",
     "2026-12-22",
-    "and no others: `read_file`, `edit_file`, `run_command`, `github__search`.",
+    "and no others: `read_file`, `edit_file`, `apply_patch`, `run_command`, `github__search`.",
     "Reading and changing files in the workspace runs by itself",
-    "Change files with the tools for that",
+    "Change text files with the file tools",
+    "Rename, move or delete them with `apply_patch`",
+    "Remove-Item, del, rm, mv",
+    "Builds, git and formatters",
   ] {
     assert!(told.contains(part), "{part}\n\n{told}");
   }
@@ -191,6 +196,7 @@ fn instructions_name_the_tools_as_the_agent_calls_them() {
     "read_file",
     "search",
     "edit_file",
+    "apply_patch",
     "run_command",
     "ask_user",
     "present_plan",
@@ -218,7 +224,7 @@ fn instructions_name_the_tools_as_the_agent_calls_them() {
     let named = format!("`{tool}`");
     // Some of them stand in the advice as well.
     let times = match tool.as_str() {
-      "search" | "ask_user" | "present_plan" | "update_plan" | "skill" | "find_tools" => 2,
+      "search" | "apply_patch" | "ask_user" | "present_plan" | "update_plan" | "skill" | "find_tools" => 2,
       _ => 1,
     };
     assert_eq!(ours.matches(&named).count(), times, "{named}: {ours}");
@@ -630,7 +636,7 @@ async fn skill_gives_its_text_and_its_folder() {
        {shown}/a.ps1\n"
     )
   );
-  let forms = json!({"path": format!(r"{shown}\forms.md")});
+  let forms = json!({"path": native(&format!("{shown}/forms.md"))});
   assert_eq!(
     succeeds(door.call("tester", call("read_file", forms)).await),
     "1\thow forms work\n"

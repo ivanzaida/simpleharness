@@ -30,6 +30,13 @@ const NOTHING_CHANGED: &str = "The user wants you to review what was changed in 
                                tools for that. A command can have changed some. If it is not clear from the chat what is meant, \
                                ask the user.";
 
+const GOAL: &str = "This is a goal of the user, and you work on by yourself until it holds. After each of your turns the app checks whether it \
+                    does, with a command that the user has chosen or by asking a model that reads this chat. If it does not, you are told what \
+                    the check has said and go on. So do as much as you can in this turn, and end it when you think that the goal is reached: \
+                    say then what shows that it is. You cannot declare it reached, nor change it or how it is checked. Reach what is meant, and \
+                    never by weakening what the check looks at, such as a test. It allows nothing: what needs a yes still does. If you cannot go \
+                    on without the user, ask them.";
+
 /// As the message is told, which can be long after it was sent: it can be tried again.
 #[derive(Debug, Default)]
 pub struct SoFar {
@@ -180,6 +187,7 @@ impl Commands for OfProject {
         PlanFirst::NotWanted => words.into(),
       }),
       Command::Review => Ok(review(message, &chat.changed_files)),
+      Command::Goal => Ok(format!("{words}\n\n{GOAL}")),
       Command::Compact | Command::Script { .. } => Ok(message.into()),
       // Only one that is offered now: a window could name any file.
       Command::Skill { name, file } => {

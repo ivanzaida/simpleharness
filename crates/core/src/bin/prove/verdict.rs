@@ -211,6 +211,7 @@ pub fn calls(entries: &[Told]) -> Vec<Called<'_>> {
         }
       }
       Step::Text(_)
+      | Step::Thought(_)
       | Step::TakenBack(_)
       | Step::Context(_)
       | Step::Usage(_)

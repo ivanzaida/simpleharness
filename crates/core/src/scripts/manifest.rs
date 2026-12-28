@@ -4,7 +4,8 @@ use simpleharness_link::told;
 use simpleharness_link::told::Told;
 
 use super::literal::{Literal, Placed, Reader, Wrong};
-use super::uses::{MOST, OfChat, OfProject, Pattern, Program, Uses};
+use super::uses::{MOST, OfChat, OfProject, Pattern, Program, Secret, Uses};
+use crate::settings::secrets::is_same_name;
 
 const API: f64 = 1.0;
 
@@ -167,19 +168,32 @@ fn manifest(reader: &mut Reader) -> Result<Manifest, Unusable> {
       }
     }
   }
-  let mut fields = Fields::of(value, "manifest", &["api", "description", "input", "uses"])?;
+  let mut fields = Fields::of(value, "manifest", &["api", "description", "input", "uses", "when"])?;
+  let mut uses = fields.take("uses").map(self::uses).transpose()?.unwrap_or_default();
+  if let Some(when) = fields.take("when") {
+    let mut when = Fields::of(when, "when", &["agents"])?;
+    if let Some(Placed { line, value }) = when.take("agents") {
+      let Literal::Bool(agents) = value else {
+        return Err(
+          Wrong {
+            line,
+            why: told!("script.no_boolean", name = "agents"),
+          }
+          .into(),
+        );
+      };
+      uses.agents = agents;
+    }
+  }
   Ok(Manifest {
     description: fields.text("description")?,
     input: fields.text("input")?,
-    uses: match fields.take("uses") {
-      Some(uses) => self::uses(uses)?,
-      None => Uses::default(),
-    },
+    uses,
   })
 }
 
 fn uses(value: Placed) -> Result<Uses, Wrong> {
-  let mut fields = Fields::of(value, "uses", &["chat", "chats", "project"])?;
+  let mut fields = Fields::of(value, "uses", &["chat", "chats", "project", "secrets"])?;
   let chat = fields.one_of("chat", &[("read", OfChat::Read), ("send", OfChat::Send)])?;
   let chats = fields.one_of("chats", &[("open", ())])?;
   let project = fields.take("project").map(|project| {
@@ -191,10 +205,34 @@ fn uses(value: Placed) -> Result<Uses, Wrong> {
     })
   });
   Ok(Uses {
+    agents: false,
     chat,
     opens_chats: chats.is_some(),
     project: project.transpose()?,
+    secrets: fields.take("secrets").map_or(Ok(Vec::new()), secrets)?,
   })
+}
+
+fn secrets(Placed { line, value }: Placed) -> Result<Vec<Secret>, Wrong> {
+  let wrong = |line, why| Err(Wrong { line, why });
+  let Literal::Object(all) = value else {
+    return wrong(line, told!("script.no_object", name = "secrets"));
+  };
+  if all.len() > MOST {
+    return wrong(line, told!("script.too_many_entries", name = "secrets", count = MOST));
+  }
+  let mut secrets: Vec<Secret> = Vec::new();
+  for (name, Placed { line, value }) in all {
+    let Literal::Text(purpose) = value else {
+      return wrong(line, told!("script.no_text", name = shortened(&name)));
+    };
+    let secret = Secret::new(&name, &purpose).map_err(|why| Wrong { line, why })?;
+    if secrets.iter().any(|other| is_same_name(&other.name, &name)) {
+      return wrong(line, told!("script.named_twice", name));
+    }
+    secrets.push(secret);
+  }
+  Ok(secrets)
 }
 
 struct Fields(Vec<(String, Placed)>);
@@ -401,7 +439,8 @@ export default async function () {}
   fn script_manifest_has_only_what_this_version_knows() {
     for (fields, why) in [
       ("name: \"a\"", "`name` is not known in this version"),
-      ("when: { agents: true }", "`when` is not known in this version"),
+      ("when: { agents: 1 }", "`agents` has to be true or false"),
+      ("when: { hidden: true }", "`hidden` is not known in this version"),
       ("__proto__: { uses: {} }", "`__proto__` is not known in this version"),
       ("constructor: 1", "`constructor` is not known in this version"),
       (
@@ -438,6 +477,29 @@ export default async function () {}
     assert!(too_many.ends_with("`read` has more than 12 entries"), "{too_many}");
     let leads_out = with("uses: { project: { read: [\n\"docs/**\",\n\"../secrets\"] } }").unwrap_err();
     assert!(leads_out.contains("line 4: `../secrets` is no path"), "{leads_out}");
+  }
+
+  #[test]
+  fn script_manifest_names_secrets_and_what_each_is_for() {
+    let uses = "uses: { secrets: { GITHUB_TOKEN: \"publishes releases\", NPM_TOKEN: \"b\" } }";
+    let secrets = with(uses).unwrap().unwrap().uses.secrets;
+    let secrets: Vec<_> = secrets.iter().map(|secret| (&*secret.name, &*secret.purpose)).collect();
+    assert_eq!(secrets, [("GITHUB_TOKEN", "publishes releases"), ("NPM_TOKEN", "b")]);
+    for (secrets, why) in [
+      ("[\"TOKEN\"]", "`secrets` has to be an object"),
+      ("{ TOKEN: 1 }", "`TOKEN` has to be a text"),
+      ("{ TOKEN: \"\" }", "`TOKEN` has to say"),
+      ("{ TOKEN: \"a\\nb\" }", "`TOKEN` has to say"),
+      ("{ TOKEN: \"a\\u202eb\" }", "`TOKEN` has to say"),
+      ("{ \"A B\": \"a\" }", "A name has only letters"),
+      ("{ LD_PRELOAD: \"a\" }", "`LD_PRELOAD` cannot be a secret"),
+    ] {
+      let said = with(&format!("uses: {{ secrets: {secrets} }}")).unwrap_err();
+      assert!(said.contains(why), "{secrets}: {said}");
+    }
+    let many: String = (0..13).map(|number| format!("A{number}: \"a\",")).collect();
+    let said = with(&format!("uses: {{ secrets: {{ {many} }} }}")).unwrap_err();
+    assert!(said.contains("more than 12 entries"), "{said}");
   }
 
   #[test]

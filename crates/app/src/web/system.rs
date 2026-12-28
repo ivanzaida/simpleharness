@@ -1,8 +1,10 @@
 pub mod asks;
 pub mod commands;
 mod complaints;
+mod engine;
 mod heard;
 mod inside;
+#[cfg_attr(target_os = "macos", path = "system/installed/mac.rs")]
 mod installed;
 
 use std::collections::HashMap;
@@ -15,11 +17,11 @@ use futures_util::future::BoxFuture;
 use lurq::core::{Effect, Signal};
 use lurq::node::Element;
 use lurq_browser::{
-  Area, Browser as Engine, Cookie, Data, Dialog, EngineOptions, Error, JournalOptions, Life, Listening, OnRequest,
-  PageOptions, Part, Pending, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView,
+  Area, Browser as Engine, Cookie, Data, Dialog, EngineOptions, JournalOptions, Life, Listening, OnRequest,
+  PageOptions, Part, Profile, ProfileData, Reply, Request, Rules, SignIn, Site, Sites, WebPage, WebView,
   What as Happens,
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use simpleharness_link::pages::Refused;
 use simpleharness_link::settings::Theme;
 use simpleharness_ui::browser::{Chosen, Given};
@@ -31,25 +33,22 @@ use tokio::time::timeout;
 use url::Url;
 
 use self::asks::Asking;
+use self::engine::{Arrivals, Hears, Listens};
 use self::heard::{Heard, Way, without_place};
 use self::inside::{Inside, hears_what_is_typed};
 use crate::known::lock;
-use crate::web::agent::hands::{Because, Hands};
+use crate::web::agent::hands::{Because, Hands, Shared};
 use crate::web::agent::words;
 use crate::web::rules::{Whose, may_go_to, may_open};
 use crate::web::{Act, Aim, Asked, NotDone, OnWindow, Opened, Page, Read, Reading, Saved, Spot, Stands, Web, Working};
 
+const LETS_AGENTS_IN: bool = cfg!(windows);
 const WITHOUT_PAGES: Duration = Duration::from_secs(5 * 60);
 /// Of the addresses that the browser tells while it loads, each is looked at as it comes, and none is kept.
 const LONGEST_ADDRESS: usize = 4096;
 /// A page that says nothing for so long can have something in it that nobody wants to lose.
 const PATIENCE: Duration = Duration::from_secs(1);
 
-const HAS_FOCUS: &str = "document.hasFocus()";
-/// Once Tab has led out of a page at one of its ends, WebView2 leads the focus to the other one a moment later.
-const IS_LEFT: &str = include_str!("system/scripts/is_left.js");
-const HAS_NO_STOP: &str = include_str!("system/scripts/has_no_stop.js");
-const IS_SEEN: &str = include_str!("system/scripts/is_seen.js");
 const IS_WRITTEN_IN: &str = include_str!("system/scripts/is_written_in.js");
 const INITIAL_VALUES: &str = include_str!("system/scripts/initial_values.js");
 
@@ -141,6 +140,11 @@ impl Web for Browser {
     installed::is_webview2_there()
   }
 
+  /// WebKit has no DevTools.
+  fn lets_agents_in(&self) -> bool {
+    LETS_AGENTS_IN
+  }
+
   fn open(&self, address: &Url, whose: &Whose, on_window: &OnWindow) -> Option<Arc<dyn Page>> {
     let page = self.0.page(address.as_str(), whose, on_window)?;
     page.led.page.go(address.as_str());
@@ -178,22 +182,28 @@ impl Inner {
     whose: &Whose,
     on_window: &OnWindow,
   ) -> Shown {
-    let hands = Hands::new(self.clock.clone(), self.runtime.clone(), whose.begins());
+    let shared = match LETS_AGENTS_IN {
+      true => whose.begins(),
+      false => Shared::Not,
+    };
+    let hands = Hands::new(self.clock.clone(), self.runtime.clone(), shared);
     let heard = Arc::new(Heard::going_to(address, &hands));
     let asks = Arc::new(Asking::new(self.rules(whose)));
+    let arrivals = Arc::new(Arrivals::new());
+    let mut start_scripts = arrivals.scripts();
+    start_scripts.push(INITIAL_VALUES.to_owned());
     let profile = match whose.is_kept() {
       true => Profile::kept(whose.profile()),
       false => Profile::temporary(lock(&self.running).of_agents.opens(whose)),
     };
     let options = PageOptions {
       profile: profile.clone(),
-      on_request: self.answers(own, &heard, &asks, whose, on_window),
-      start_scripts: vec![INITIAL_VALUES.to_owned()],
+      on_request: self.answers(own, (&heard, &asks, &arrivals), whose, on_window),
+      start_scripts,
       journal: JournalOptions {
-        network: true,
         keeps: 1,
         longest: LONGEST_ADDRESS,
-        ..JournalOptions::default()
+        ..engine::journal()
       },
       ..PageOptions::default()
     };
@@ -212,23 +222,38 @@ impl Inner {
         }
       }
     });
-    for event in ["Page.frameNavigated", "Page.frameAttached"] {
-      let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
-      page.on_cdp(event, move |said| {
-        let has_moved = said["frame"].is_object();
-        let is_another_page = has_moved && heard.arrives(&said);
-        if is_another_page {
+    let hears = Hears {
+      is_at: Box::new({
+        let heard = heard.clone();
+        move |address| heard.is_at(address)
+      }),
+      comes: Box::new({
+        let (heard, asks, own) = (heard.clone(), asks.clone(), own.clone());
+        move |came| {
+          heard.arrives(came);
           asks.is_another_page();
           // The browser can have fallen, and then the page is made anew and knows none of it.
           if let Some(page) = own.upgrade() {
             page.is_typed_in.store(false, Ordering::Relaxed);
             set(page.led.page.close_wanted(), false);
-            tell_the_theme(&page.led.page, page.theme.get_untracked());
-            page.tells_of_the_keyboard();
+            engine::tell_the_theme(&page.led.page, page.theme.get_untracked());
           }
-        } else if has_moved && heard.has_moved_there(&said) {
-          asks.has_come_or_stays();
         }
+      }),
+      moves: Box::new({
+        let (heard, asks) = (heard.clone(), asks.clone());
+        move |address| {
+          if heard.has_moved_there(address) {
+            asks.has_come_or_stays();
+          }
+        }
+      }),
+    };
+    let hears_arrivals = arrivals.listen(&page, hears);
+    for event in ["Page.frameNavigated", "Page.frameAttached"] {
+      let own = own.clone();
+      page.on_cdp(event, move |said| {
+        let is_another_page = said["frame"].is_object() && !said["frame"]["parentId"].is_string();
         let frame = said["frame"]["id"].as_str().or(said["frameId"].as_str());
         if let (Some(frame), Some(page)) = (frame, own.upgrade()) {
           let own = own.clone();
@@ -241,33 +266,19 @@ impl Inner {
         }
       });
     }
-    page.on_cdp("Page.navigatedWithinDocument", {
-      let (heard, asks) = (heard.clone(), asks.clone());
-      move |said| {
-        if heard.has_moved_there(&said) {
-          asks.has_come_or_stays();
-        }
-      }
-    });
     let follows = [
-      follows_address(&page, &heard),
-      follows_loading(&page, &heard, &asks),
+      follows_loading(&page, &heard, &asks, &arrivals),
       follows_life(&page, &heard, &asks),
       follows_theme(&page, &self.theme),
       complaints::are_heard(&page, &hands),
     ];
-    // lurq_browser tells each page that the keyboard is with it.
-    tell_of_the_keyboard(&page, false);
     Shown {
       inside,
       led: Led { page, heard, asks },
-      own: own.clone(),
       theme: self.theme.clone(),
       is_typed_in: AtomicBool::new(false),
-      is_watched: AtomicBool::new(false),
-      leaves: Mutex::default(),
       runtime: self.runtime.clone(),
-      _listening: listening,
+      _listening: (listening, hears_arrivals),
       _follows: follows,
       _counted: Counted {
         inner: Arc::downgrade(self),
@@ -305,13 +316,12 @@ impl Inner {
   fn answers(
     self: &Arc<Self>,
     page: &Weak<Shown>,
-    heard: &Arc<Heard>,
-    asks: &Arc<Asking>,
+    (heard, asks, arrivals): (&Arc<Heard>, &Arc<Asking>, &Arc<Arrivals>),
     whose: &Whose,
     on_window: &OnWindow,
   ) -> OnRequest {
     let (inner, page, heard, asks) = (Arc::downgrade(self), page.clone(), heard.clone(), asks.clone());
-    let (whose, on_window) = (whose.clone(), on_window.clone());
+    let (whose, on_window, arrivals) = (whose.clone(), on_window.clone(), arrivals.clone());
     let hands = heard.hands().clone();
     let answer = move |request| {
       let request = match request {
@@ -325,6 +335,8 @@ impl Inner {
         Request::Navigate { address, reply } => {
           if hands.may_go_to(&address) {
             heard.goes_to(&address);
+            arrivals.goes_to(&address);
+            asks.goes_somewhere();
             reply.allow();
           }
           return None;
@@ -548,16 +560,16 @@ fn refused(hands: &Hands, request: &Request) {
   });
 }
 
-fn follows_address(page: &WebPage, heard: &Arc<Heard>) -> Effect {
-  let (address, heard) = (page.address().clone(), heard.clone());
-  Effect::new(move || heard.is_at(&address.get()))
-}
-
-fn follows_loading(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>) -> Effect {
-  let (loading, heard, asks) = (page.loading().clone(), heard.clone(), asks.clone());
+fn follows_loading(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>, arrivals: &Arc<Arrivals>) -> Effect {
+  let (loading, arrivals) = (page.loading().clone(), arrivals.clone());
+  let (heard, asks) = (heard.clone(), asks.clone());
   Effect::new(move || {
     // Only now: one that asks again and again does so until the next page has come.
-    if heard.loads_now(loading.get()) {
+    let loads = loading.get();
+    if !loads {
+      arrivals.has_ended();
+    }
+    if heard.loads_now(loads) {
       asks.has_come_or_stays();
     }
   })
@@ -577,33 +589,8 @@ fn follows_life(page: &WebPage, heard: &Arc<Heard>, asks: &Arc<Asking>) -> Effec
 
 fn follows_theme(page: &WebPage, theme: &Signal<Theme>) -> Effect {
   let (page, theme) = (page.clone(), theme.clone());
-  Effect::new(move || tell_the_theme(&page, theme.get()))
+  Effect::new(move || engine::tell_the_theme(&page, theme.get()))
 }
-
-fn tell_the_theme(page: &WebPage, theme: Theme) {
-  let value = match theme {
-    Theme::Dark => "dark",
-    Theme::Light => "light",
-  };
-  let features = json!([{ "name": "prefers-color-scheme", "value": value }]);
-  drop(page.cdp("Emulation.setEmulatedMedia", json!({ "features": features })));
-}
-
-fn tell_of_the_keyboard(page: &WebPage, has: bool) {
-  drop(page.cdp("Emulation.setFocusEmulationEnabled", json!({ "enabled": has })));
-}
-
-/// Unlike with `WebPage::eval` this is not as good as a press to the page.
-fn asked(page: &WebPage, script: &str) -> Pending<Value> {
-  let script = json!({ "expression": script, "returnByValue": true, "awaitPromise": true });
-  page.cdp("Runtime.evaluate", script)
-}
-
-fn is_so(said: &Result<Value, Error>) -> Option<bool> {
-  said.as_ref().ok()?["result"]["value"].as_bool()
-}
-
-type Leaves = Box<dyn FnOnce() + Send>;
 
 #[derive(Clone)]
 struct Led {
@@ -619,13 +606,9 @@ impl Led {
 
   fn loads_again(&self) {
     let led = self.clone();
-    let history = self.page.cdp("Page.getNavigationHistory", json!({}));
-    history.then(move |said| {
-      // WebView2 would send the form that has led here once more, and does not ask as a browser does.
-      match where_a_form_led(&said.unwrap_or_default()) {
-        Some(address) => led.loads_anew(address),
-        None => led.goes(Way::Again, WebPage::reload),
-      }
+    engine::no_form_is_sent_again(&self.page, move |instead| match instead {
+      Some(address) => led.loads_anew(address),
+      None => led.goes(Way::Again, WebPage::reload),
     });
   }
 
@@ -635,51 +618,32 @@ impl Led {
   }
 
   fn goes(&self, way: Way, goes: impl FnOnce(&WebPage)) {
+    let is_a_step = way == Way::ThroughHistory;
     set(self.page.close_wanted(), false);
     self.heard.is_sent(way);
     self.asks.is_left();
     goes(&self.page);
-    // A browser that does not start for the same reason as before is still in the life that it was in.
+    if is_a_step {
+      let (heard, asks) = (self.heard.clone(), self.asks.clone());
+      engine::after_a_step_through_history(&self.page, move || {
+        if heard.has_not_begun() {
+          asks.has_come_or_stays();
+        }
+      });
+    }
     let heard = self.heard.clone();
-    self.page.cdp("Page.getNavigationHistory", json!({})).then(move |said| {
-      if matches!(said, Err(Error::NoBrowser(_))) {
-        heard.has_no_browser();
-      }
-    });
+    engine::may_not_start(&self.page, move || heard.has_no_browser());
   }
-}
-
-/// Each place in a page that somebody has gone to is an entry of its own, which does not say that a form has led to the page.
-fn where_a_form_led(history: &Value) -> Option<&str> {
-  let now = history["currentIndex"].as_u64()? as usize;
-  let entries = history["entries"].as_array()?.get(..=now)?;
-  let address = entries.last()?["url"].as_str()?;
-  for entry in entries.iter().rev() {
-    let own = entry["url"].as_str()?;
-    if without_place(own) != without_place(address) {
-      return None;
-    }
-    if entry["transitionType"] == "form_submit" {
-      return Some(address);
-    }
-    if !own.contains('#') {
-      return None;
-    }
-  }
-  None
 }
 
 struct Shown {
   inside: Inside,
   led: Led,
-  own: Weak<Shown>,
   theme: Signal<Theme>,
   is_typed_in: AtomicBool,
-  is_watched: AtomicBool,
-  leaves: Mutex<Option<Leaves>>,
   runtime: Handle,
-  _listening: Listening,
-  _follows: [Effect; 5],
+  _listening: (Listening, Listens),
+  _follows: [Effect; 4],
   _counted: Counted,
 }
 
@@ -691,54 +655,6 @@ impl Shown {
     if self.hands().is_shared() {
       complaints::begins(&self.led.page);
     }
-  }
-
-  fn tells_of_the_keyboard(&self) {
-    let has = self.led.asks.keyboard();
-    tell_of_the_keyboard(&self.led.page, has);
-    if has {
-      self.is_watched_at_its_ends();
-    }
-  }
-
-  fn is_watched_at_its_ends(&self) {
-    if self.is_watched.swap(true, Ordering::Relaxed) {
-      return;
-    }
-    let own = self.own.clone();
-    asked(&self.led.page, IS_LEFT).then(move |said| {
-      let Some(page) = own.upgrade() else { return };
-      page.is_watched.store(false, Ordering::Relaxed);
-      // Of another page nobody has asked it yet.
-      if said.is_ok() {
-        page.is_left_by_tab();
-        page.tells_of_the_keyboard();
-      }
-    });
-  }
-
-  fn is_left_by_tab(&self) {
-    let leaves = lock(&self.leaves).take();
-    if let Some(leaves) = leaves {
-      leaves();
-    }
-  }
-
-  fn presses_tab(&self, is_back: bool) -> Pending<Value> {
-    let shift = if is_back { 8 } else { 0 };
-    let key =
-      json!({ "type": "rawKeyDown", "key": "Tab", "code": "Tab", "windowsVirtualKeyCode": 9, "modifiers": shift });
-    self.led.page.cdp("Input.dispatchKeyEvent", key)
-  }
-
-  /// lurq_browser tells a page that is seen again that the keyboard is with it.
-  fn is_seen_again(&self) {
-    let own = self.own.clone();
-    asked(&self.led.page, IS_SEEN).then(move |_| {
-      if let Some(page) = own.upgrade() {
-        page.tells_of_the_keyboard();
-      }
-    });
   }
 }
 
@@ -800,36 +716,7 @@ impl Page for Shown {
   }
 
   fn has_the_keyboard(&self, has: bool) {
-    if self.led.asks.has_the_keyboard(has) {
-      self.tells_of_the_keyboard();
-    }
-  }
-
-  fn tab(&self, is_back: bool, leaves: Leaves) {
-    *lock(&self.leaves) = Some(leaves);
-    let own = self.own.clone();
-    self.presses_tab(is_back).then(move |_| {
-      let Some(page) = own.upgrade() else { return };
-      // Out of a frame at its end the page itself is not told that it is left.
-      asked(&page.led.page, HAS_FOCUS).then(move |said| {
-        let Some(page) = own.upgrade() else { return };
-        match is_so(&said) {
-          Some(false) => page.is_left_by_tab(),
-          _ => drop(lock(&page.leaves).take()),
-        }
-      });
-    });
-  }
-
-  fn is_come_to_by_tab(&self, is_back: bool) {
-    // Without it the key would do nothing there.
-    self.has_the_keyboard(true);
-    let own = self.own.clone();
-    asked(&self.led.page, HAS_NO_STOP).then(move |said| {
-      if let Some(page) = own.upgrade().filter(|_| is_so(&said) == Some(true)) {
-        drop(page.presses_tab(is_back));
-      }
-    });
+    self.led.asks.has_the_keyboard(has);
   }
 
   fn hears_typing(&self) {
@@ -838,10 +725,10 @@ impl Page for Shown {
 
   fn is_written_in(&self) -> BoxFuture<'static, bool> {
     let is_typed_in = self.is_typed_in.load(Ordering::Relaxed);
-    let said = asked(&self.led.page, IS_WRITTEN_IN);
+    let said = engine::is_so(&self.led.page, IS_WRITTEN_IN);
     Box::pin(async move {
       let said = timeout(PATIENCE, said).await;
-      is_typed_in || !said.is_ok_and(|said| is_so(&said) == Some(false))
+      is_typed_in || said.ok().flatten() != Some(false)
     })
   }
 
@@ -916,8 +803,7 @@ impl Page for Shown {
     self.runtime.spawn(async move {
       let page = &led.page;
       forget_cookies(page.data(), &site).await;
-      let of_site = json!({ "origin": site.as_str(), "storageTypes": "all" });
-      let _ = page.cdp("Storage.clearDataForOrigin", of_site).await;
+      engine::forget_site(page, &site).await;
       if let Ok(items) = page.storage(Area::Page).await {
         let _ = page
           .change_storage(Area::Page, items.into_keys().map(|name| (name, None)))
@@ -929,8 +815,10 @@ impl Page for Shown {
   }
 
   fn view(&self) -> Element {
-    self.is_seen_again();
-    let view = WebView::new(&self.led.page).captures_keys(false).shows_agent(false);
+    let view = WebView::new(&self.led.page)
+      .captures_keys(false)
+      .shows_agent(false)
+      .shows_stuck(false);
     lurq::components::Row::new().size(ALL, ALL).child(view).into()
   }
 
