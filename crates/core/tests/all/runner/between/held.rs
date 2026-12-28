@@ -1,6 +1,11 @@
+use simpleharness_core::event::Step;
 use simpleharness_link::mail::{FileNow, HeldFile};
+use simpleharness_link::server::ServerState;
+use simpleharness_link::settings::{Change, ServerForm};
+use url::Url;
 
 use super::*;
+use crate::servers::stand_in::{Script, Web, tool};
 
 const PATCH: &str = "*** Begin Patch\n*** Add File: b.txt\n+b\n*** Delete File: a.txt\n*** End Patch";
 
@@ -204,5 +209,60 @@ fn held_file_stays_held_after_a_restart() {
     screen.open(ferries).await;
     screen.done(Ask::ReleaseFile(file.id)).await;
     screen.until_ended(ferries, 2).await;
+  });
+}
+
+#[test]
+fn held_file_is_refused_to_a_helper_and_to_a_server_that_is_told_its_name() {
+  between(async |near, cast| {
+    let mut two = Two::new(near, cast, [Mode::Autopilot; 2]).await;
+    let app = near.folder.join("ferry-times");
+    std::fs::write(app.join("a.txt"), "one\n").unwrap();
+    let web = Web::with(Script {
+      tools: vec![tool("write")],
+      ..Script::default()
+    })
+    .await;
+    let form = ServerForm {
+      server: web.server("Notes"),
+      typed: Default::default(),
+    };
+    two.screen.change(Change::AddServer(form)).await;
+    let is_ready = |screen: &Screen| {
+      let mut servers = screen.servers.iter().flatten();
+      servers.any(|server| matches!(server.state, ServerState::Ready { .. }))
+    };
+    two.screen.until(is_ready).await;
+    two.play(0, hold(json!(["a.txt"])));
+    two.say(0, "Hold it.").await;
+    two.ended(0, 1).await;
+
+    let address = Url::from_file_path(app.join("a.txt")).unwrap().to_string();
+    let gives = async |stage: Stage| {
+      let task = json!({"agent": "Scripted", "account": "Other", "task": "Change it."});
+      succeeds(stage.uses("delegate", task).await);
+    };
+    let tries = async move |stage: Stage| {
+      for named in ["a.txt", &address] {
+        let nested = json!({"word": named, "more": [{"at": named}]});
+        refused(
+          stage.uses("Notes__write", nested).await,
+          "Winter has held this file since ",
+        );
+      }
+      let answer = stage.uses("Notes__write", json!({"word": "b.txt"})).await;
+      assert!(!answer.text.contains("has held this file"), "{}", answer.text);
+      let whole = json!({"path": "a.txt", "content": "two"});
+      refused(
+        stage.uses("write_file", whole).await,
+        "Winter has held this file since ",
+      );
+      stage.step(Step::Text("It is held.".into())).await;
+    };
+    two.play(1, scene(gives));
+    two.play(1, scene(tries));
+    two.say(1, "Have it changed.").await;
+    two.ended(1, 1).await;
+    assert_eq!(std::fs::read_to_string(app.join("a.txt")).unwrap(), "one\n");
   });
 }

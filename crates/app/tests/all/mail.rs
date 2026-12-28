@@ -113,7 +113,7 @@ fn mail_of_others_waits_above_the_message_box_until_the_next_step() {
   assert!(!screen.is_there(&format!("{}-remove", shown[1])));
   screen.picture("mail-waits");
   screen.click(&format!("{}-remove", shown[0]));
-  let removes = |_: &Screen<'_>| {
+  let removes = |_: &mut Screen<'_>| {
     let removed = stage.asked(|ask| match ask {
       Ask::RemoveMail { chat, untold } => Some((*chat, *untold)),
       _ => None,

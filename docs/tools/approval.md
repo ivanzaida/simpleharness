@@ -20,6 +20,8 @@ The mode of the chat decides, for every agent and for the helpers it starts.
 | reading a file that is [likely to hold keys](#files-that-are-likely-to-hold-keys), such as `.env` or `id_ed25519` | asks | asks | runs |
 | any file outside the workspace | asks | asks | runs |
 | a command that names one of your [secrets](commands.md#secrets) | asks | asks | asks, until you allow that secret for the chat |
+| a [message to another chat](chats.md#what-asks-you) that may do no more than this one | asks | asks | runs |
+| one to a chat that may do more than this one | asks | asks | asks each time |
 
 The other everyday tools never ask: they change nothing by themselves, and what a helper does goes through the same check. The
 web asks because an address or a search can carry something out of your project. An address of this computer is mostly what the

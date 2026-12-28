@@ -6,6 +6,8 @@ Part of [the built-in tools](../tools.md).
 
 - **Only what was read.** A file that is changed, moved or deleted has to have been read by the same agent, and not have changed
   since, for example because you saved it in your editor. Reading a part of it is enough.
+- **Not what another chat holds.** A file that another chat keeps [for itself](chats.md#hold_file) is refused, with who has it, since when
+  and why.
 - **All or nothing.** If one file of a call cannot be written, those before it are as they were, new files and folders are gone,
   and the log has no change. If you save one of them in just that moment, your version stays, and the answer names the file and
   where its old version is.

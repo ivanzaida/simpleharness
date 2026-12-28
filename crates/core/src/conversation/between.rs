@@ -342,10 +342,6 @@ impl Between {
     Ok(gone)
   }
 
-  pub fn has_held_files(&self) -> bool {
-    !self.state().held.is_empty()
-  }
-
   pub fn is_gone(&self, chat: ChatId) {
     self.state().pairs.retain(|of, _| of.0 != chat && of.1 != chat);
     self.change_held(|held| {
