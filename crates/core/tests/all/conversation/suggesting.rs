@@ -67,8 +67,9 @@ impl Asking {
   async fn asks(&self) -> Option<JoinHandle<()>> {
     let due = self.chat.begins_suggestion(self.reply()).await.unwrap()?;
     let (chat, by) = (self.chat.clone(), by("Codex", &self.agent));
+    let offered = by.tools.definitions();
     Some(tokio::spawn(async move {
-      chat.asks_for_suggestion(due, by, Hidden::default()).await
+      chat.asks_for_suggestion(due, by, offered, Hidden::default()).await
     }))
   }
 

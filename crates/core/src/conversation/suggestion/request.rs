@@ -11,7 +11,6 @@ use tokio::time::{Instant, sleep};
 
 use super::{Came, SuggestionDue};
 use crate::agent::{self, Turn};
-use crate::conversation::compacting::NoneRuns;
 use crate::conversation::database::{self, sql};
 use crate::conversation::goal::transcript::Transcript;
 use crate::conversation::{Answerer, Chat, ChatError};
@@ -51,6 +50,18 @@ const INSTRUCTIONS: &str = "\
 You suggest the next message to a user who works with an agent in a chat. You get the end of that chat. You do not work on anything \
 yourself.";
 
+struct AsOffered(Vec<ToolDefinition>);
+
+impl Toolbox for AsOffered {
+  fn definitions(&self) -> Vec<ToolDefinition> {
+    self.0.clone()
+  }
+
+  fn call<'a>(&'a self, _: &'a str, _: ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    Box::pin(async { ToolAnswer::failed(NOTHING_RUNS) })
+  }
+}
+
 struct Nothing;
 
 impl Toolbox for Nothing {
@@ -73,9 +84,16 @@ enum Knows {
 }
 
 impl Chat {
-  pub async fn asks_for_suggestion(&self, due: SuggestionDue, by: Answerer, hidden: Hidden) {
+  /// It gets `offered` and not the tools of `by`, which the room can change before the agent asks for them.
+  pub async fn asks_for_suggestion(
+    &self,
+    due: SuggestionDue,
+    by: Answerer,
+    offered: Vec<ToolDefinition>,
+    hidden: Hidden,
+  ) {
     let came = match self.known_for_suggestion(&due).await {
-      Ok(knows) => ask(knows, &due, by, &hidden).await,
+      Ok(knows) => ask(knows, &due, by, offered, &hidden).await,
       Err(error) => {
         tracing::warn!(%error, chat = self.id(), "no next message is suggested, for the chat cannot be read");
         Came::default()
@@ -119,7 +137,7 @@ fn end_of(look: &Connection, chat: ChatId, by: &Begun) -> rusqlite::Result<Strin
   Ok(transcript.told_with_last_of_person(MOST_OF_THE_END))
 }
 
-async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, hidden: &Hidden) -> Came {
+async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, offered: Vec<ToolDefinition>, hidden: &Hidden) -> Came {
   let had_whole_chat = matches!(knows, Knows::WholeChat { .. });
   let mut came = Came {
     had_whole_chat,
@@ -127,10 +145,7 @@ async fn ask(knows: Knows, due: &SuggestionDue, by: Answerer, hidden: &Hidden) -
   };
   let Ok((prompt, instructions, tools, session)) = (match knows {
     Knows::WholeChat { session } => {
-      let tools: Arc<dyn Toolbox> = Arc::new(NoneRuns {
-        tools: by.tools,
-        told: NOTHING_RUNS,
-      });
+      let tools: Arc<dyn Toolbox> = Arc::new(AsOffered(offered));
       Ok((REQUEST.to_owned(), by.instructions, tools, Some(session)))
     }
     Knows::End { transcript } => from_outside("the end of the chat", &transcript).map(|chat| {

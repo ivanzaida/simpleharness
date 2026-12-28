@@ -79,8 +79,15 @@ impl Offers {
   }
 
   fn plays(&self, words: &'static str, sums_up: bool) {
+    let looks = CancellationToken::new();
+    looks.cancel();
+    self.plays_once(looks, words, sums_up);
+  }
+
+  fn plays_once(&self, looks: CancellationToken, words: &'static str, sums_up: bool) {
     let tell = self.tell.clone();
     let play = scene(async move |stage: Stage| {
+      looks.cancelled().await;
       tell.send((stage.offered(), stage.turn.instructions.clone())).unwrap();
       if sums_up {
         stage.step(Step::SumsUp(SumsUp::Done)).await;
@@ -134,6 +141,10 @@ impl Offers {
   async fn suggestion(&mut self) -> Offered {
     self.plays(WORDS, false);
     suggests(&self.room).await;
+    self.of_suggestion().await
+  }
+
+  async fn of_suggestion(&mut self) -> Offered {
     until(|| stage(&self.room) == Some(SuggestionStage::Words(WORDS.into()))).await;
     self.told.recv().await.unwrap()
   }
@@ -174,6 +185,22 @@ async fn suggestion_offers_what_the_turn_of_the_reply_did_if_that_took_the_summa
     assert_eq!(offers.suggestion().await, of_reply, "{restarts}");
     assert!(!has_history(&offers.say("Go on.", false).await));
   }
+}
+
+#[tokio::test]
+async fn suggestion_offers_what_the_turn_of_the_reply_did_if_the_room_offers_more_before_the_agent_looks() {
+  let mut offers = Offers::new().await;
+  offers.say("Hello.", false).await;
+  let of_reply = offers.say("It is long.", true).await;
+  let looks = CancellationToken::new();
+  offers.plays_once(looks.clone(), WORDS, false);
+  suggests(&offers.room).await;
+  in_time(offers.room.try_again(&with(CLAUDE))).await.unwrap_err();
+  looks.cancel();
+  let of_suggestion = offers.of_suggestion().await;
+  assert!(!has_history(&of_suggestion));
+  assert_eq!(of_suggestion, of_reply);
+  assert!(has_history(&offers.say("Go on.", false).await));
 }
 
 #[tokio::test]

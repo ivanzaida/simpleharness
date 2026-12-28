@@ -21,11 +21,11 @@ impl Room {
       // With other tools than the reply had, nothing would come from the cache.
       self.kit.chat_history.offers(due.offered_history);
       let ready = stop.run_until_cancelled(self.answerer_as_offered(&with(&due.by))).await;
-      Ok::<_, Refusal>(ready.transpose()?.map(|by| (due, by)))
+      Ok::<_, Refusal>(ready.transpose()?.map(|(by, offered)| (due, by, offered)))
     };
-    if let Some(Some((due, by))) = given_up.run_until_cancelled(begins).await.transpose()? {
+    if let Some(Some((due, by, offered))) = given_up.run_until_cancelled(begins).await.transpose()? {
       let (chat, hidden) = (self.chat.clone(), self.kit.desk.hidden().clone());
-      tokio::spawn(async move { chat.asks_for_suggestion(due, by, hidden).await });
+      tokio::spawn(async move { chat.asks_for_suggestion(due, by, offered, hidden).await });
     }
     Ok(())
   }
