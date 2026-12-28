@@ -19,8 +19,7 @@ const STEP: f32 = 40.0;
 pub struct Scrolled {
   pub scroll: ScrollState,
   pub region: ElementRef,
-  /// So much at its lower edge lies behind something else.
-  pub covered: Signal<f32>,
+  pub covered_below: Signal<f32>,
 }
 
 impl Default for Scrolled {
@@ -28,13 +27,12 @@ impl Default for Scrolled {
     Self {
       scroll: ScrollState::default(),
       region: ElementRef::default(),
-      covered: Signal::new(0.0),
+      covered_below: Signal::new(0.0),
     }
   }
 }
 
-/// For what lies over something that scrolls and hands the wheel on to it. What scrolls within it has the wheel first, and lurq
-/// calls `on_scroll` there only if it can still go that way.
+/// lurq calls `on_scroll` of what scrolls within only if that can still go the way that the wheel turns.
 #[derive(Clone, Default)]
 pub struct WheelWithin(Arc<AtomicBool>);
 
@@ -87,7 +85,7 @@ impl Scrolled {
   }
 
   fn takes_key(&self, event: &KeyboardEvent) -> bool {
-    let page = self.scroll.viewport_height() - self.covered.get_untracked();
+    let page = self.scroll.viewport_height() - self.covered_below.get_untracked();
     let most = self.scroll.content_height() - self.scroll.viewport_height();
     if most <= 0.0 || event.ctrl || event.alt || event.meta {
       return false;

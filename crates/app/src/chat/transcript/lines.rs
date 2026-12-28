@@ -32,15 +32,16 @@ pub enum Item {
   Under(Under),
   Unread(Arc<Waiting>, bool),
   Bottom(f32),
-  /// So much more than what lies over the lines.
-  Covered(f32),
+  RoomBehindTheBox {
+    more: f32,
+  },
 }
 
 impl Item {
   pub fn key(&self) -> Option<Key> {
     match self {
       Self::Line { line, .. } => Some(line.key),
-      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) | Self::Covered(_) => None,
+      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
     }
   }
 
@@ -54,7 +55,7 @@ impl Item {
         of: under.head.key,
         line: None,
       }),
-      Self::Unread(..) | Self::Bottom(_) | Self::Covered(_) => None,
+      Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
     }
   }
 
@@ -62,14 +63,14 @@ impl Item {
     match self {
       Self::Line { line, .. } => matches!(line.says, Says::You { .. }),
       Self::Under(_) | Self::Unread(..) => true,
-      Self::Bottom(_) | Self::Covered(_) => false,
+      Self::Bottom(_) | Self::RoomBehindTheBox { .. } => false,
     }
   }
 
   fn stands(&self) -> Option<(Key, f32, Option<Key>)> {
     match self {
       Self::Line { line, above, head, .. } => Some((line.key, *above, *head)),
-      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) | Self::Covered(_) => None,
+      Self::Under(_) | Self::Unread(..) | Self::Bottom(_) | Self::RoomBehindTheBox { .. } => None,
     }
   }
 
@@ -79,7 +80,7 @@ impl Item {
       Self::Under(under) => under.id(),
       Self::Unread(row, _) => format!("unread-{}", row.number),
       Self::Bottom(_) => "bottom".to_owned(),
-      Self::Covered(_) => "covered".to_owned(),
+      Self::RoomBehindTheBox { .. } => "covered".to_owned(),
     }
   }
 
@@ -92,7 +93,7 @@ impl Item {
       Self::Under(_) => ROW_BELOW,
       Self::Unread(..) => BETWEEN_BLOCKS + ROW_BELOW,
       Self::Bottom(height) => *height,
-      Self::Covered(more) => more + reading.covered().get_untracked(),
+      Self::RoomBehindTheBox { more } => more + reading.covered_below().get_untracked(),
     }
   }
 }
@@ -103,7 +104,8 @@ impl PartialEq for Item {
     match (self, other) {
       (Self::Under(one), Self::Under(two)) => one == two,
       (Self::Unread(a, asking), Self::Unread(b, other)) => a == b && asking == other,
-      (Self::Bottom(one), Self::Bottom(two)) | (Self::Covered(one), Self::Covered(two)) => one == two,
+      (Self::Bottom(one), Self::Bottom(two))
+      | (Self::RoomBehindTheBox { more: one }, Self::RoomBehindTheBox { more: two }) => one == two,
       (Self::Line { .. }, Self::Line { .. }) => self.stands() == other.stands(),
       _ => false,
     }
@@ -252,7 +254,7 @@ impl Component for Lines {
               Some(Item::Unread(..)) => BETWEEN_BLOCKS - BELOW_UNREAD,
               _ => 0.0,
             };
-            items.push(Item::Covered(more));
+            items.push(Item::RoomBehindTheBox { more });
             items
           }
           Some(_) => items_of_helper(&lines),

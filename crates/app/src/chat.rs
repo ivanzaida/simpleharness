@@ -154,7 +154,7 @@ impl Component for Chat {
     ctx.provide(reading.within().clone());
     let below = ElementRef::new();
     below.observe_rect_before_paint({
-      let covered = reading.covered().clone();
+      let covered = reading.covered_below().clone();
       move |rect| set(&covered, rect.height)
     });
     let layout = Layout::of(ctx);

@@ -20,7 +20,7 @@ pub struct Reading(Arc<Inner>);
 struct Inner {
   scrolled: Scrolled,
   is_away: Signal<bool>,
-  seen: Signal<Option<u64>>,
+  last_seen_answer: Signal<Option<u64>>,
   within: WheelWithin,
   turned: Mutex<Option<Turned>>,
   turns: Signal<u64>,
@@ -75,7 +75,7 @@ impl Default for Reading {
     Self(Arc::new(Inner {
       scrolled,
       is_away: Signal::new(false),
-      seen: Signal::new(None),
+      last_seen_answer: Signal::new(None),
       within: WheelWithin::default(),
       turned: Mutex::default(),
       turns: Signal::new(0),
@@ -101,13 +101,12 @@ impl Reading {
     &self.0.is_away
   }
 
-  /// The last answer that stood there while the person was at the end.
-  pub fn seen(&self) -> &Signal<Option<u64>> {
-    &self.0.seen
+  pub fn last_seen_answer(&self) -> &Signal<Option<u64>> {
+    &self.0.last_seen_answer
   }
 
-  pub fn covered(&self) -> &Signal<f32> {
-    &self.scrolled().covered
+  pub fn covered_below(&self) -> &Signal<f32> {
+    &self.scrolled().covered_below
   }
 
   pub fn within(&self) -> &WheelWithin {
@@ -209,7 +208,7 @@ impl Reading {
       return;
     }
     let (view, was) = (self.scrolled().region.bounds(), old.bounds());
-    if was.y < view.y + view.height - self.covered().get_untracked() && was.y + was.height > view.y {
+    if was.y < view.y + view.height - self.covered_below().get_untracked() && was.y + was.height > view.y {
       kept.moved = Some(Moved {
         step: step.clone(),
         was_at: was.y,
@@ -298,10 +297,10 @@ impl Reading {
     let Scrolled {
       scroll,
       region,
-      covered,
+      covered_below,
     } = self.scrolled();
     let (step, view) = (step.bounds(), region.bounds());
-    let below = step.y + step.height + BUTTON + covered.get_untracked() - view.y - view.height;
+    let below = step.y + step.height + BUTTON + covered_below.get_untracked() - view.y - view.height;
     let by = below.min(step.y - view.y);
     if by > 0.0 {
       scroll.set_scroll(0.0, scroll.scroll_y() + by);

@@ -203,7 +203,7 @@ impl Component for BehindTheBox {
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let BehindTheBoxProps { reading, has } = ctx.props::<BehindTheBoxProps>().clone();
-    let covered = reading.covered().get();
+    let covered = reading.covered_below().get();
     let row = Column::new().width(ALL);
     match has {
       Behind::Room { more } => row.height(more + covered),
@@ -226,7 +226,7 @@ fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
   match item {
     Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
     Item::Unread(..) => true,
-    Item::Under(_) | Item::Bottom(_) | Item::Covered(_) => false,
+    Item::Under(_) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => false,
   }
 }
 
@@ -267,12 +267,12 @@ impl Component for LineRow {
     }
     let was_at = AtomicUsize::new(match item {
       Item::Line { at, .. } => at,
-      Item::Under(_) | Item::Unread(..) | Item::Bottom(_) | Item::Covered(_) => 0,
+      Item::Under(_) | Item::Unread(..) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => 0,
     });
     let standing = Standing::of(ctx);
     let stands_at = match &item {
       Item::Under(under) => Some(under.head.key),
-      Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) | Item::Covered(_) => key,
+      Item::Line { .. } | Item::Unread(..) | Item::Bottom(_) | Item::RoomBehindTheBox { .. } => key,
     };
     let goes_with_the_edited = stands_at.map(|key| standing.goes_with_the_edited(ctx, key));
     let has_thought = (matches!(item, Item::Bottom(_)) && of.helper.is_none()).then(|| {
@@ -357,7 +357,7 @@ impl Component for LineRow {
           bottom
         };
       }
-      Item::Covered(more) => {
+      Item::RoomBehindTheBox { more } => {
         return Column::new()
           .width(ALL)
           .child(behind(ctx, Behind::Room { more: *more }));

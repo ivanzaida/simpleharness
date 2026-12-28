@@ -16,7 +16,7 @@ use super::TranscriptProps;
 use super::reading::Reading;
 use crate::desk::Desk;
 use crate::known::Known;
-use crate::story::{Compacts, Helper, HelperIsAt, Key, Line, Says};
+use crate::story::{Compacts, Helper, HelperIsAt, Key, Line, Says, last_turn_is_over};
 
 #[derive(Clone)]
 pub struct ToTheEndProps {
@@ -47,20 +47,20 @@ impl Component for ToTheEnd {
       let (known, of) = (Desk::of(ctx).known.clone(), of.clone());
       ctx.memo(move || who_works(&known, &of))
     };
-    let answered = ctx.memo(move || last_answer(&of.lines()));
+    let answered = ctx.memo(move || last_answered_turn(&of.lines()));
     ctx.on_effect({
       let (answered, reading) = (answered.clone(), reading.clone());
       move || {
         let (answered, is_away) = (answered.get(), reading.is_away().get());
         if !is_away {
-          set(reading.seen(), answered);
+          set(reading.last_seen_answer(), answered);
         }
       }
     });
     Self {
       works,
       has_new_answer: ctx.memo(move || {
-        let (answered, seen) = (answered.get(), reading.seen().get());
+        let (answered, seen) = (answered.get(), reading.last_seen_answer().get());
         answered > seen
       }),
     }
@@ -77,7 +77,7 @@ impl Component for ToTheEnd {
     Column::new()
       .overflow_visible()
       .on_wheel(reading.hears_wheel())
-      .padding(Padding::new().bottom(Space::Md.px() + reading.covered().get()))
+      .padding(Padding::new().bottom(Space::Md.px() + reading.covered_below().get()))
       .child(to_the_end::ToTheEnd {
         id,
         works: self.works.get(),
@@ -89,12 +89,14 @@ impl Component for ToTheEnd {
 
 /// Whoever waits for the person does not work.
 fn who_works(known: &Known, of: &TranscriptProps) -> Option<Arc<str>> {
-  let (chat, is_away, is_in_a_turn) = (&of.chat, known.is_away(), of.goes_on());
+  let (chat, is_away) = (&of.chat, known.is_away());
   let (asked, last) = (chat.asked.get(), chat.answers.get());
   let last = last.map(|by| Arc::from(&*by.agent));
-  let is_asked_by = |helper: Option<u32>| asked.iter().any(|asked| asked.who.helper == helper);
-  let works =
-    |helper: &Helper| helper.works() && helper.is_at != HelperIsAt::Place && !is_asked_by(Some(helper.number));
+  let helper_waits = |helper: u32| asked.iter().any(|asked| asked.who.helper == Some(helper));
+  let own_agent_waits = asked
+    .iter()
+    .any(|asked| asked.who.helper.is_none() && asked.who.script.is_none());
+  let works = |helper: &Helper| helper.works() && helper.is_at != HelperIsAt::Place && !helper_waits(helper.number);
   let (own, any) = chat.helpers.with(|helpers| {
     let name = |helper: &Helper| Arc::from(&*helper.by.agent);
     let own = of.helper(helpers).filter(|helper| works(helper)).map(name);
@@ -105,21 +107,21 @@ fn who_works(known: &Known, of: &TranscriptProps) -> Option<Arc<str>> {
     let is_at_work = |goal: &Arc<Goal>| goal.state.is_at_work();
     goal.as_ref().is_some_and(is_at_work)
   });
-  let is_working = |now| {
-    chat
-      .listed
-      .with(|listed| listed.as_ref().is_some_and(|listed| listed.chat.now == now))
-  };
-  let sums_up = chat.lines.with(|lines| who_sums_up(lines));
+  // A question of a helper has the whole chat wait, while its own agent works on.
+  let is_idle = chat
+    .listed
+    .with(|listed| listed.as_ref().is_none_or(|listed| listed.chat.now == Now::Idle));
+  let own_agent_can_work = !is_idle && !own_agent_waits;
+  let (is_turn_open, sums_up) = chat.lines.with(|lines| (!last_turn_is_over(lines), who_sums_up(lines)));
   if is_away {
     None
   } else if of.helper.is_some() {
     own
-  } else if is_in_a_turn {
+  } else if is_turn_open && own_agent_can_work {
     last
   } else {
-    let sums_up = sums_up.filter(|_| is_working(Now::Working));
-    let of_goal = last.filter(|_| has_goal && !is_asked_by(None));
+    let sums_up = sums_up.filter(|_| own_agent_can_work);
+    let of_goal = last.filter(|_| has_goal && !own_agent_waits);
     sums_up.or(any).or(of_goal)
   }
 }
@@ -136,9 +138,8 @@ fn who_sums_up(lines: &[Arc<Line>]) -> Option<Arc<str>> {
   }
 }
 
-/// By the number of the turn. A message parts a turn, and only the last part has its end. What was said before that is of the
-/// same answer.
-fn last_answer(lines: &[Arc<Line>]) -> Option<u64> {
+/// A message parts a turn, and only the last part has its end. What was said before that is of the same answer.
+fn last_answered_turn(lines: &[Arc<Line>]) -> Option<u64> {
   let (mut has_words, mut answered) = (false, None);
   for line in lines.iter().rev() {
     match (&line.says, line.key) {

@@ -31,7 +31,7 @@ const BRIGHTENS: KeyframesId = KeyframesId::new(4);
 const GROWS: KeyframesId = KeyframesId::new(5);
 const HOPS: KeyframesId = KeyframesId::new(6);
 
-/// Parts of a round. The third dot begins 0.32 s after the first and still has to come to rest within it.
+/// The third dot begins 0.32 s after the first and still has to come to rest within it.
 const AT_ITS_MOST: f32 = 0.3;
 const AT_REST: f32 = 0.6;
 

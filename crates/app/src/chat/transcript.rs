@@ -133,7 +133,7 @@ impl Component for Waits {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let covered = reading_of(ctx.props::<TranscriptProps>()).covered().clone();
+    let covered = reading_of(ctx.props::<TranscriptProps>()).covered_below().clone();
     let middle = Column::new()
       .size(ALL, ALL)
       .padding_bottom(covered.get())

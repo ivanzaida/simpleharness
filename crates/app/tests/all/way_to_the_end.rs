@@ -82,9 +82,8 @@ fn block(screen: &mut Screen<'_>, begin: &str, says: &str) -> String {
   found.unwrap()
 }
 
-/// With nothing that stands below it.
 #[track_caller]
-fn rests(screen: &mut Screen<'_>, id: &str) {
+fn is_the_last_block_at_rest(screen: &mut Screen<'_>, id: &str) {
   screen.settle();
   let (is, edge) = (bottom(screen.bounds(id)), edge(screen));
   assert_eq!(edge - is, AT_REST, "`{id}` ends at {is} above {edge}");
@@ -98,8 +97,7 @@ fn scrolls_up(screen: &mut Screen<'_>, by: f32) {
   screen.settle();
 }
 
-/// Of one that stays in view when the lines move a little.
-fn answer_in_view(screen: &mut Screen<'_>) -> String {
+fn answer_in_the_lower_half(screen: &mut Screen<'_>) -> String {
   let middle = edge(screen) / 2.0;
   let answers = all(screen, "reply-");
   let below = answers.into_iter().find(|id| screen.bounds(id).y > middle);
@@ -128,28 +126,28 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
   let stage = with(long(12));
   let mut screen = opened(&stage);
   let last = block(&mut screen, "reply-", "Answer 12,");
-  rests(&mut screen, &last);
+  is_the_last_block_at_rest(&mut screen, &last);
 
   stage.chat(CSV, |chat| chat.said("Go on."));
   let asked = block(&mut screen, "message-", "Go on.");
-  rests(&mut screen, &asked);
+  is_the_last_block_at_rest(&mut screen, &asked);
   stage.chat(CSV, |chat| {
     chat.begins(&scene::claude());
     chat.uses("r1", "read_file", json!({"path": "a.rs"}), "contents");
   });
   let read = block(&mut screen, "step-", "Read");
-  rests(&mut screen, &read);
+  is_the_last_block_at_rest(&mut screen, &read);
   screen.wait(SECOND);
   let thinks = block(&mut screen, "step-", "Thinking");
-  rests(&mut screen, &thinks);
+  is_the_last_block_at_rest(&mut screen, &thinks);
   stage.chat(CSV, |chat| chat.step(Step::Thought("Which file is it?".into())));
   screen.awaits("Which file is it?");
   let words = format!("{}-words", block(&mut screen, "step-", "Thinking"));
-  rests(&mut screen, &words);
+  is_the_last_block_at_rest(&mut screen, &words);
   stage.chat(CSV, plan);
   screen.awaits("Skip blank lines");
   let framed = screen.ids("plan-").into_iter().find(|id| id.ends_with("-block"));
-  rests(&mut screen, &framed.expect("the plan stands in a frame"));
+  is_the_last_block_at_rest(&mut screen, &framed.expect("the plan stands in a frame"));
 
   stage.chat(CSV, |chat| {
     chat.ends(Ended::Done);
@@ -158,7 +156,7 @@ fn way_to_the_end_as_much_is_free_below_the_last_block_whatever_it_is() {
     chat.text("It is done.");
   });
   let answer = block(&mut screen, "reply-", "It is done.");
-  rests(&mut screen, &answer);
+  is_the_last_block_at_rest(&mut screen, &answer);
   let stood = screen.bounds(&answer);
   stage.chat(CSV, |chat| chat.ends(Ended::Done));
   screen.settle();
@@ -184,7 +182,7 @@ fn way_to_the_end_as_much_is_free_below_a_message_that_is_not_read_yet() {
   screen.settle();
   screen.key("Ctrl+Enter");
   screen.awaits_id("unread-1-change");
-  rests(&mut screen, "unread-1-change");
+  is_the_last_block_at_rest(&mut screen, "unread-1-change");
 }
 
 #[test]
@@ -218,7 +216,6 @@ fn at(quad: &Quad) -> [f32; 4] {
   [quad.x, quad.y, quad.width, quad.height]
 }
 
-/// All that stands behind the box lies below what covers it, and nothing beside that.
 #[track_caller]
 fn goes_on_behind(screen: &mut Screen<'_>) -> bool {
   let (edge, lines) = (edge(screen), screen.bounds(LINES));
@@ -284,7 +281,7 @@ fn way_to_the_end_the_wheel_over_the_box_scrolls_the_lines() {
   let stage = with(long(40));
   let mut screen = opened(&stage);
   screen.hold_still();
-  let id = answer_in_view(&mut screen);
+  let id = answer_in_the_lower_half(&mut screen);
   let mut was_at = screen.bounds(&id).y;
   for down in [-60.0, -40.0, 50.0] {
     screen.scroll(TEXT, down);
@@ -319,7 +316,7 @@ fn way_to_the_end_a_long_text_in_the_box_has_the_wheel_first() {
   shown(&screen).draft.text.set(text);
   screen.settle();
   let last = block(&mut screen, "reply-", "Answer 40,");
-  rests(&mut screen, &last);
+  is_the_last_block_at_rest(&mut screen, &last);
   let stood = screen.bounds(&last);
   screen.click(TEXT);
   screen.key("Ctrl+End");
@@ -348,7 +345,7 @@ fn way_to_the_end_the_wheel_over_a_card_scrolls_the_lines() {
   chat.goal = Some(goal(State::AtWork));
   let stage = with(chat);
   let mut screen = opened(&stage);
-  let id = answer_in_view(&mut screen);
+  let id = answer_in_the_lower_half(&mut screen);
   for over in ["approval", "goal"] {
     let was_at = screen.bounds(&id).y;
     screen.scroll(over, -30.0);
@@ -367,14 +364,14 @@ fn way_to_the_end_is_the_same_place_however_high_the_box_is() {
   let few = edge(&mut screen);
   let text = shown(&screen).draft.text.clone();
   text.set("line\n".repeat(6));
-  rests(&mut screen, &last);
+  is_the_last_block_at_rest(&mut screen, &last);
   assert!(edge(&mut screen) < few - 60.0);
   text.set(String::new());
-  rests(&mut screen, &last);
+  is_the_last_block_at_rest(&mut screen, &last);
   assert_eq!(edge(&mut screen), few);
 
   scrolls_up(&mut screen, 400.0);
-  let id = answer_in_view(&mut screen);
+  let id = answer_in_the_lower_half(&mut screen);
   let stood = screen.bounds(&id);
   text.set("line\n".repeat(6));
   screen.settle();
@@ -382,7 +379,7 @@ fn way_to_the_end_is_the_same_place_however_high_the_box_is() {
   let button = screen.bounds(END);
   assert_eq!(bottom(button), edge(&mut screen) - 12.0);
   screen.click(END);
-  rests(&mut screen, &last);
+  is_the_last_block_at_rest(&mut screen, &last);
   text.set(String::new());
 
   scrolls_up(&mut screen, 400.0);
@@ -395,7 +392,7 @@ fn way_to_the_end_is_the_same_place_however_high_the_box_is() {
   screen.awaits_id("approval");
   screen.click(END);
   let last = block(&mut screen, "reply-", "I run them.");
-  rests(&mut screen, &last);
+  is_the_last_block_at_rest(&mut screen, &last);
   stage.chat(CSV, |chat| {
     chat.add(What::Withdrawn { question });
   });
@@ -526,6 +523,35 @@ fn way_to_the_end_says_who_is_at_work() {
     &|chat| delegates(chat, 1, &Order::of("winter", scene::deepseek_flash())),
     &works("Claude Code"),
   );
+  for has_second_helper in [false, true] {
+    goes(
+      &|chat| {
+        if has_second_helper {
+          delegates(chat, 2, &Order::of("routes", scene::codex()));
+        }
+        question.set(asks_to_run(chat, 1, "DeepSeek", FERRY_TIMES, "cargo test"));
+      },
+      &works("Claude Code"),
+    );
+    let of_helper = question.get();
+    let working_helper = works("Codex");
+    goes(
+      &|chat| question.set(chat.asks(who("Claude Code"), asked_to_run())),
+      if has_second_helper { &working_helper } else { REST },
+    );
+    goes(
+      &|chat| {
+        for question in [of_helper, question.get()] {
+          chat.add(What::Withdrawn { question });
+        }
+      },
+      &works("Claude Code"),
+    );
+  }
+  goes(
+    &|chat| chat.helps(2, HelperNews::Ended(Ended::Done)),
+    &works("Claude Code"),
+  );
   goes(&|chat| chat.ends(Ended::Done), &works("DeepSeek"));
   goes(
     &|chat| question.set(asks_to_run(chat, 1, "DeepSeek", FERRY_TIMES, "cargo test")),
@@ -545,6 +571,13 @@ fn way_to_the_end_says_who_is_at_work() {
     REST,
   );
   goes(&|chat| chat.sums_up(&scene::codex(), ""), &works("Codex"));
+  goes(
+    &|chat| {
+      delegates(chat, 3, &Order::of("winter", scene::deepseek_flash()));
+      asks_to_run(chat, 3, "DeepSeek", FERRY_TIMES, "cargo test");
+    },
+    &works("Codex"),
+  );
 }
 
 #[test]
@@ -683,7 +716,7 @@ fn way_to_the_end_the_wheel_over_a_menu_leaves_the_lines_where_they_are() {
   let stage = with(long(40));
   let mut screen = opened(&stage);
   scrolls_up(&mut screen, 600.0);
-  let id = answer_in_view(&mut screen);
+  let id = answer_in_the_lower_half(&mut screen);
   let stood = screen.bounds(&id);
   for (button, menu) in [("agent", "agent-menu"), ("under-box-mode", "mode-menu")] {
     screen.click(button);
