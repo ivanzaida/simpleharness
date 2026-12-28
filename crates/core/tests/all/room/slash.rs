@@ -352,15 +352,17 @@ async fn slash_command_still_counts_after_each_memory_in_the_middle_of_its_turn(
     let office = Office::new(&[("app/a.txt", "one\n"), RELEASE]).await;
     let room = office.room(Mode::Autopilot).await;
     let mut screen = Screen::of(&room);
+    let changes = scene(async |stage: Stage| {
+      succeeds(stage.uses("write_file", writes("b.txt")).await);
+    });
+    office.cast.plays(CODEX, changes);
+    screen.say(&room, "Write it.", CODEX).await;
     let file = office.path(RELEASE.0);
     let begins = scene(async move |stage: Stage| {
       stage.step(Step::Session("c1".into())).await;
       match file_becomes {
         Some(text) => fs::write(file, text).unwrap(),
         None => fs::remove_file(file).unwrap(),
-      }
-      if text == "/review" {
-        succeeds(stage.uses("write_file", writes("b.txt")).await);
       }
       stage.is_full().await;
       panic!("it would begin again");
@@ -388,7 +390,7 @@ async fn slash_command_still_counts_after_each_memory_in_the_middle_of_its_turn(
     sends(&room, picked(command, text), CLAUDE).await.unwrap();
     screen.done().await;
     let given = office.cast.given();
-    for told in [&given[2].prompt, &given[4].prompt] {
+    for told in [&given[3].prompt, &given[5].prompt] {
       let (_, about) = told.split_once("\n</memory>").expect(told);
       assert!(about.contains(still_told) && !about.contains("Delete v2."), "{told}");
     }

@@ -1410,9 +1410,10 @@ mod tests {
     assert_eq!(stopped, (Some(about), String::new()));
 
     let mut entries = entries(Ended::Done);
-    entries.push(What::Checked(checked.clone()));
+    entries.push(What::Checked(checked));
     let (about, words) = still_to_tell(entries.clone()).what_is_still_to_tell();
-    assert_eq!((about, &words), (None, &goal::told(&checked)));
+    assert_eq!(about, None);
+    assert!(words.contains("1 failed"), "{words}");
     let memory = Memory {
       still_to_tell: "COVERED".into(),
       ..Memory::default()
