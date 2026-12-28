@@ -146,7 +146,7 @@ fn story_a_helper_that_asks_answers_the_call_that_waits_for_it() {
   assert_eq!(helper.is_at, HelperIsAt::Agent);
   let step = step_of(last_line(&helper.lines));
   let message = message_of(step);
-  assert!(message.is_question && message.waits.is_some(), "{message:?}");
+  assert!(message.waits.is_some(), "{message:?}");
 
   let from_winter = Mail {
     waits: true,

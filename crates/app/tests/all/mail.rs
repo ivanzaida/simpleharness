@@ -188,12 +188,11 @@ fn mail_that_was_written_shows_at_a_press_and_leads_to_the_chat() {
   let stage = stage_with(chat);
   let mut screen = opened(&stage);
   let title = title_of(&stage, PARSER);
-  assert!(screen.shows("not delivered") && screen.shows("The account Work is at its limit until 16:00."));
-  assert_eq!(
-    screen.texts().matches("Is the feed done?").count(),
-    1,
-    "the refused one is open"
-  );
+  assert!(screen.shows("not delivered"));
+  assert!(!screen.shows("The account Work is at its limit until 16:00.") && !screen.shows("Is the feed done?"));
+  screen.click_text("not delivered");
+  screen.awaits("The account Work is at its limit until 16:00.");
+  assert_eq!(screen.texts().matches("Is the feed done?").count(), 1);
   screen.click_text("Wrote to");
   screen.settle();
   assert_eq!(screen.texts().matches("Is the feed done?").count(), 2);
@@ -226,8 +225,17 @@ fn mail_to_a_helper_is_shown_in_its_pane_and_the_helper_waits_for_its_agent() {
   screen.settle();
   screen.wait(TO_SEE_IT);
   screen.awaits("Leave the old files.");
-  assert!(screen.shows("Which year is it for?"));
+  assert!(screen.shows("Waiting for") && !screen.shows("Which year is it for?"));
+  screen.click_text("Asked");
+  screen.awaits("Which year is it for?");
   screen.picture("mail-helper-waits");
+  screen.click_text("Asked");
+  screen.until("it is folded", |screen| !screen.shows("Which year is it for?"));
+  stage.chat(CSV, |chat| {
+    chat.as_helper(DOCS, |chat| chat.fails("q1", "Nobody can be asked."));
+  });
+  screen.until("it waits no more", |screen| !screen.shows("Waiting for"));
+  assert!(!screen.shows("Which year is it for?") && !screen.shows("Nobody can be asked."));
 }
 
 fn writes(may_do_more: Option<Mode>) -> Question {
