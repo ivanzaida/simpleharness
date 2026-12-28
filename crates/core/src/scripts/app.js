@@ -119,6 +119,13 @@
     delete: (key) => ask("store.delete", text(key, "The key")),
   };
 
+  const show = (value) => {
+    if (given.forAgent && typeof value?.image === "string") {
+      now("picture", value.image);
+    } else {
+      now("show", written(value));
+    }
+  };
   const exports = {
     args: freeze({ text: given.args.text, words: freeze(given.args.words) }),
     chat: freeze(chat),
@@ -126,8 +133,8 @@
     you: freeze(you),
     project: freeze(project),
     store: freeze(store),
-    show: (value) => now("show", written(value)),
+    show,
     AppError,
   };
-  return { exports, settle };
+  return { exports, settle, show };
 })

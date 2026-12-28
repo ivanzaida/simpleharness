@@ -19,7 +19,7 @@ mod web;
 
 const FIRST_WEEK: u32 = 24;
 
-pub const WORDS: [(&str, &str); 43] = [
+pub const WORDS: [(&str, &str); 44] = [
   (
     "read",
     "looks through the project and reads some files, a picture too if there is one",
@@ -31,6 +31,7 @@ pub const WORDS: [(&str, &str); 43] = [
     "project",
     "writes into a file of the project's own folder, which asks you if the chat works in a worktree",
   ),
+  ("tally", "finds and uses the /tally command to count lines of code"),
   ("command", "runs a command whose tests pass"),
   ("long", "runs a command of thirty lines"),
   (
@@ -142,6 +143,15 @@ pub async fn act(word: &str, scene: &mut Scene<'_>, goes_on: bool) -> Result<(),
     "helpers" => helpers::in_worktrees(scene).await,
     "crowd" => helpers::crowd(scene).await,
     "review" | "astra" | "work-review" => helpers::review(scene, word).await,
+    "tally" => {
+      let query = json!({"query":"use_command"});
+      if scene.try_to("find_tools", query).await.is_some() {
+        let call = json!({"name":"use_command","arguments":{"name":"tally"}});
+        if let Some(lines) = scene.try_to("call_tool", call).await {
+          scene.say(&lines).await;
+        }
+      }
+    }
     "later" => later::later(scene).await,
     "page" => web::page(scene).await,
     "browser" => web::browser(scene).await,

@@ -251,6 +251,7 @@ impl Work {
       account: None,
       model: None,
       effort: None,
+      through_command: None,
       tool: "reply_picture".into(),
       through_call_tool: false,
       arguments: json!({"url": from}),

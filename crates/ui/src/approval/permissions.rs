@@ -134,6 +134,7 @@ impl Permissions {
           Column::new().width(ALL).with_children(secrets),
         )
       }
+      Want::Agents => line("", label(&words.t("approval.agents"), shade)),
       Want::TellAgent => line(&words.t("approval.tell"), label(&words.t("approval.agent"), shade)),
       Want::OpenChats => line(&words.t("approval.open"), label(&words.t("approval.chats"), shade)),
       Want::ReadChat => line(&words.t("approval.read"), label(&words.t("approval.chat"), shade)),
@@ -160,9 +161,10 @@ impl Permissions {
       }
     }
     if !new.is_empty() || !previous.is_empty() {
-      // Both groups share three rows so the other warnings and Code still fit at minimum height.
+      // Leave room for the agent permission and the code link at minimum height.
+      let rows = if self.wants.contains(&Want::Agents) { 2 } else { 3 };
       let per_row = (4..=12)
-        .find(|&n| new.len().div_ceil(n) + previous.len().div_ceil(n) <= 3)
+        .find(|&n| new.len().div_ceil(n) + previous.len().div_ceil(n) <= rows)
         .unwrap_or(12);
       for (verb, programs) in [("approval.new_run", new), ("approval.run", previous)] {
         if programs.is_empty() {
@@ -305,9 +307,13 @@ impl Asking {
       Mode::Read => "approval.reading",
       _ => "approval.workspace",
     };
-    let body = body
-      .child(line(&words.t("approval.code"), link))
-      .child(label(&words.t(note), Shade::Soft));
+    let code = line(&words.t("approval.code"), link);
+    let note = label(&words.t(note), Shade::Soft);
+    let body = if p.wants.contains(&Want::Agents) {
+      body.child(note).child(code)
+    } else {
+      body.child(code).child(note)
+    };
     let room = ctx.element_ref();
     let end = self.guard.seen().end.clone();
     let guard = self.guard.clone();

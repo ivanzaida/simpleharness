@@ -597,9 +597,9 @@ impl Keeper {
     let (answer, answered) = oneshot::channel();
     let who = asked.who.clone();
     let number = self.shared.change(|state| {
-      let asker = Asker::of(&who);
-      let new = What::Asked { who, question }.into();
-      state.is_at_work(asker).then(|| state.ask(asker, new, waiting(answer)))
+      state
+        .is_at_work(Asker::of(&who))
+        .then(|| state.ask(who, question, waiting(answer)))
     });
     // It is from a turn or a run that was stopped, and dropped here.
     let Some(number) = number else { return };

@@ -9,7 +9,7 @@ pub struct Who {
   pub helper_of: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub helper: Option<u32>,
-  /// Then `agent` is `/` and its name.
+  /// For a command the person started, `agent` is `/` and its name.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub script: Option<Script>,
 }

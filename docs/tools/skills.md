@@ -42,6 +42,22 @@ told where and how much.
 
 The files are read at the beginning of each turn, so a change counts from your next message on.
 
+## `use_command`
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `name` | text | the command name without the slash |
+| `text` | optional text | what follows the name, given as `args.text` and split into `args.words` |
+
+An agent can run a [JavaScript command](../scripts.md#when-an-agent-calls-a-command) that declares `when: { agents: true }`.
+For example, call `find_tools` with `{"query":"changelog"}`, then `call_tool` with
+`{"name":"use_command","arguments":{"name":"changelog","text":"0.5.0"}}`.
+
+One tool lists the commands in the current folder and your own, with their descriptions and input hints, up to 16 KB.
+Of two available commands with the same name, the project's comes first. A worktree has its own list.
+Without an available command there is no tool. A helper gets only what its role and read access allow.
+The answer holds what the command shows or returns, including pictures. You answer its questions and approve its first run.
+
 ## `skill`
 
 | Argument | | |

@@ -168,6 +168,9 @@ Programs run in "Workspace write", other than for an agent, because you have sai
 Autopilot too, for the question before the first run did not speak of them. There are no offers beside "Allow", and nothing that you have
 allowed an agent in the chat counts for a command.
 
+This holds as well if [an agent has called the command](../scripts.md#when-an-agent-calls-a-command), but for a secret: its first use in
+the chat asks, also in Autopilot, and there you can allow it for the chat.
+
 The last row is a folder that you trusted from a question of an agent and that is not in the project's settings, such as the project's
 own folder for a chat in a [worktree](../worktrees.md). For a command it is outside, and the question says so. Even an answer about a
 call that changes nothing would tell what is there, so it asks to read the file first: for an edit that finds nothing, a write of just

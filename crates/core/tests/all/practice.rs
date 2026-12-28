@@ -51,7 +51,8 @@ mod screen;
 use screen::{Opened, Screen, is_a_sentence, soon, with};
 
 const PRACTICE: &str = env!("CARGO_BIN_EXE_simpleharness-practice");
-const WORDS: [&str; 43] = [
+const WORDS: [&str; 44] = [
+  "tally",
   "read",
   "edit",
   "cleanup",

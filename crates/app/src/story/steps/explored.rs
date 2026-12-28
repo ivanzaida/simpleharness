@@ -78,6 +78,7 @@ impl Call {
     }
     self.tool_name() == other.tool_name()
       && (!matches!(&*self.tool, "list_mcp_resources" | "read_mcp_resource") || self.server() == other.server())
+      && (!self.is("use_command") || self.arguments.get("name") == other.arguments.get("name"))
       && (!self.is("run_command") || self.arguments.get("command") == other.arguments.get("command"))
   }
 }

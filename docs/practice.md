@@ -58,6 +58,7 @@ The first word of a message says what the agent does, in every chat and with eve
 | `work-review` | asks the Work account of Claude Code for a read-only review using Sonnet 5.6 with high effort. Open the helper to see the account and model |
 | `astra` | with the practice Codex installed as described below, asks it for a read-only review using `gpt-6.3-astra` with `high` effort. Open the helper to see GPT-6.3-Astra |
 | `review` | has the project reviewed by a helper with the role `reviewer`, which can only read and says so when it wants to change something |
+| `tally` | finds and calls `/tally` as the agent and reports the line count. Open the step to see which files it read |
 | `later` | asks whether it may write to itself in two minutes, and then every five minutes, three times; the first one does `read`, the others `command` |
 | `page` | asks for a page of the web, http://ferries.example/timetable |
 | `browser` | asks to open http://ferries.example/tickets, looks at it, books a ticket there and takes two pictures |

@@ -74,6 +74,7 @@ fn record(tool: &str, change: Option<(&str, Option<&str>, Option<&str>)>) -> Rec
     answer: "ok".into(),
     failed: false,
     helper_of: None,
+    through_command: None,
     begun: false,
     needed: None,
     decided: None,
