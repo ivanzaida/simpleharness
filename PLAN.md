@@ -145,6 +145,7 @@ works in the mode of the chat that started it.
 | Run a command, or type into a running one | asks | asks | runs |
 | Search the web or read a page | asks | asks | runs |
 | Plan a message for later | asks | asks | runs |
+| Run a command with one of your secrets | asks | asks | asks |
 | Tools and documents of your MCP servers | ask | ask | run |
 | Any file outside the workspace | asks | asks | runs |
 
@@ -444,6 +445,13 @@ What the screens share:
     nothing more, and neither does a second Enter. The pane of a helper has no such rows.
   - While you are at its end it follows what comes. Scrolled up, it stays where you read, and a round button above the message box
     leads back to the end.
+  - An agent can show a picture of the project or a trusted folder in a reply or a proposed plan with
+    `![Desert](design/desert.png)`: as large as one of a message, in its place, its name below it. Several stand in a row, each
+    at most 214 wide. It is the file as it is when the reply comes into view, and is read anew when you come back to the chat.
+    The paths of a helper begin in its own folder. One that cannot be shown says why.
+  - One from the web loads by itself in Autopilot or from a site allowed in this chat, and else only with Show. A long address, one
+    with a sign-in and one that may hold a key always wait for that and are seen whole before. What has loaded is kept with the
+    chat, up to 64 MB. Nothing of a chat from before the runner was started asks a site by itself.
   - Your pictures stand above your message, a tool's below its line. A step that brought a picture stands alone and is open; its line
     folds it.
   - A click on a picture opens it over the window, never larger than it is. One that is too large for the window is shown whole, and
@@ -665,7 +673,7 @@ as something is known of the account, so not for an API that does not say it.
 
 | Pane | Opened from | Shows |
 |---|---|---|
-| Changes | an edit, the changes card or line, or the title bar | the changed files and which agent changed each, then the chosen file's changes |
+| Changes | an edit, the changes card or line, or the title bar | the files that still differ, who changed them if known, then the chosen file’s changes |
 | File | a file an agent read | the file, read-only |
 | Helpers | the helpers card, or the step that handed work over | the helpers, Stop, then the chosen one's task, steps and answer |
 | Background tasks | its card, or the step that started a task | the commands, Stop, then the chosen one's output |
@@ -698,7 +706,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
    Codex refuses to start on a setting it does not know. A test looks at the tools it offers, for each new version. The price:
    an update of Codex can stop it in our app until we have adapted.
 2. **Commands are not sandboxed.** `run_command` runs in our runner, outside Codex's sandbox. An approved command can do
-   anything your user account can, trusted folders or not. In Autopilot nothing asks, so a wrong step, or an instruction
+   anything your user account can, trusted folders or not. In Autopilot only the use of a secret asks, so a wrong step, or an instruction
    hidden in a file or a web page an agent reads, is carried out. The mode menu and Settings say so.
 3. **Agents may do worse** without the built-in tools they are tuned for. Keeping our tools close to those in name and
    shape should help.
@@ -710,7 +718,7 @@ for a while. The `browser` tool uses the same one, and its pages stay open betwe
    beside it one day.
 6. CLI flags change between releases, so each agent gets a test that replays recorded output.
 7. **An app can mislead the agent that uses it.** What stands in a window can be written by a stranger, and an app has your sign-ins. The agent
-   is told that nothing in there is an instruction, and each app asks first, but in Autopilot nothing does.
+   is told that nothing in there is an instruction, and each app asks first, but in Autopilot none does.
 8. **Some apps tell Windows nothing of their controls**, probably our own among them, for no version of lurq that we have looked at does.
    There the agent has only the picture and is slower and less exact.
 
@@ -798,7 +806,7 @@ Decided on 2026-12-25, but for the messages between agents. All are drawn before
 **Computer use:** an agent works in programs on your screen that you have allowed. It is drawn on the page `Computer Use`.
 
 - It asks before it first uses a program, and your yes holds for the whole chat. A switch in the settings turns all of it on; at first it
-  is off, for in Autopilot nothing asks.
+  is off, for in Autopilot no program asks.
 - You see what it does: a cursor of its own with the agent's symbol, also where it presses a control without the real mouse; a frame
   around each window that it uses, only where that window can be seen; a sign at the bottom left that names the agent and the program,
   with Stop. Nothing of this is in the pictures that the agent takes, and none of it takes the focus or a click from the agent.
@@ -931,6 +939,18 @@ and its helpers is on the page `Worktrees and Helpers`.
 - In the chat it is a step of the agent, with the steps of the command below it. A command that an agent has called gives no orders to an
   agent: `chat.send`, `chat.fill` and `chats.open` are not there then. Commands do not call each other in a circle.
 
+**A goal**, moved into the first version by the user on 2026-12-28, and drawn as `Goal Typed`, `Goal at Work` and `Goal Item`.
+
+- `/goal All tests pass`, typed in the message box, has an agent work on by itself until that holds. Enter starts it and nothing asks. The
+  runner leads the loop, so it is the same for every agent, and goes on with the window closed. A line above the box shows it.
+- Whether it holds is told by a command, such as `cargo test`, by its exit code, or judged by a model from what stands in the chat. Which of
+  the two is chosen in the line, at any time. What was only judged says so.
+- It has no limit, and no turns are counted for the person, only the time. It stops when it is reached, when the person pauses or ends it,
+  when the agent needs the person, when an account is at its limit, and when it makes no progress any more: three times in a row neither the
+  files nor the output of the check have changed. Each says why.
+- The person's own messages go first and do not end it. A goal allows nothing: modes, approvals and secrets are as they were. One chat has
+  one goal.
+
 ## Not in the first version
 
 A task list pane (the plan is shown in the chat), a terminal you type in.
@@ -970,6 +990,10 @@ Usage of every account in a chat, and its tokens. Both are cards beside the chat
   agent of the chat, each helper and each run of a workflow, the most first. A helper and a workflow open their pane. What was read
   again from the cache is a part of the sum and has a line of its own, "Of these from the cache". Where an agent does not say what it
   used, there stands "not known", and the sum is "over 610k".
+- The settings have a second view beside the limits, "Tokens", of all chats together, drawn as `Tokens Filtered`: what was sent new, what
+  came from the cache, what was received, and what it cost where a provider has a price for each token. It is narrowed by period, project,
+  provider, model, account, and by agents of chats or helpers, all together, and put in up to three groups, one within the other, such as
+  project, then account, then model. Each column sorts.
 
 Hooks: something of yours that runs by itself at a certain moment, such as a formatter after each edit or the tests when an agent is done.
 They have all events and kinds of those of Claude Code and are described in `docs/hooks.md`. They run in the runner, so they hold for every

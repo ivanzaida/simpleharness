@@ -39,6 +39,7 @@ pub mod rows;
 #[cfg(feature = "driven")]
 pub mod screen;
 pub mod search;
+pub mod secrets;
 pub mod send_later;
 pub mod sent;
 pub mod servers;

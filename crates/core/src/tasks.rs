@@ -8,13 +8,14 @@ pub use simpleharness_link::task::{Printed, Task, TaskState};
 use simpleharness_link::woken::OfTask;
 use tokio::io::AsyncWriteExt;
 use tokio::process::ChildStdin;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use self::output::Output;
 use self::wake::{Listener, Pace, Wake, Waker};
+use crate::hidden::Hidden;
 use crate::process::{Launch, ProcessError, Watched};
 use crate::question::Who;
 
@@ -74,7 +75,9 @@ struct Inner {
   list: watch::Sender<Vec<Task>>,
   known: Mutex<Known>,
   outputs: Outputs,
+  hidden: Hidden,
   listener: OnceLock<Arc<dyn Listener>>,
+  on_end: OnceLock<Arc<Notify>>,
 }
 
 impl Inner {
@@ -163,11 +166,21 @@ impl Tasks {
   }
 
   pub fn keeping_in(outputs: &Outputs) -> Self {
+    Self::hiding(outputs, Hidden::default())
+  }
+
+  /// Also what is added to `hidden` later, when a command runs already.
+  pub fn hiding(outputs: &Outputs, hidden: Hidden) -> Self {
     let outputs = outputs.clone();
     Self(Arc::new(Inner {
       outputs,
+      hidden,
       ..Inner::default()
     }))
+  }
+
+  pub(crate) fn notify_on_end(&self, notify: Arc<Notify>) {
+    let _ = self.0.on_end.set(notify);
   }
 
   pub fn watch(&self) -> watch::Receiver<Vec<Task>> {
@@ -268,7 +281,7 @@ impl Tasks {
 
   /// Has to be called inside tokio.
   pub(crate) fn start(&self, launch: Launch, order: Order) -> Result<Front, TaskError> {
-    let output = Arc::new(Output::new().map_err(TaskError::NoRoom)?);
+    let output = Arc::new(Output::new(self.0.hidden.clone()).map_err(TaskError::NoRoom)?);
     let (mut program, pipe) = launch.start_watched(order.background)?;
     let collected = output.clone();
     // A thread of its own: it waits for as long as the command runs.
@@ -287,14 +300,15 @@ impl Tasks {
     let mut known = self.known();
     known.last += 1;
     let id = known.last;
+    let covered = |text| self.0.hidden.text(text);
     let task = Task {
       id,
       who: order.who,
       call: order.call,
-      command: order.command,
+      command: covered(order.command),
       shell: order.shell,
-      folder: order.folder,
-      description: order.description,
+      folder: covered(order.folder),
+      description: order.description.map(covered),
       background: order.background,
       begun: now(),
       state: TaskState::Running,
@@ -472,6 +486,11 @@ impl Keeper {
     }
     // Before anybody hears that it is over.
     self.outputs.keep(&self.chat, self.id);
+    if let Some(chat) = self.chat.upgrade()
+      && let Some(notify) = chat.on_end.get()
+    {
+      notify.notify_one();
+    }
     let at = now();
     change(&self.list, self.id, |task| {
       task.state = match code {

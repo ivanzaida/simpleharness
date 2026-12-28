@@ -389,7 +389,9 @@ impl World {
           chat.stops_task(*task, now);
         }
       }
+      Ask::ReplyPicture { .. } => return Ok(Reply::ReplyPicture(simpleharness_link::messages::ReplyPicture::Missing)),
       Ask::Picture { chat, name } => return Ok(Reply::Picture(self.chat_mut(*chat)?.pictures.get(name).cloned())),
+      Ask::RefreshChanges(_) => {}
       Ask::FileChange { chat, path } => {
         let changes = &self.chat_mut(*chat)?.changes;
         let change = changes.iter().find(|change| change.path == *path).cloned();

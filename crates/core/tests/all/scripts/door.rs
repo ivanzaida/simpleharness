@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use simpleharness_core::process::find;
 use simpleharness_core::question::{Question, Questions};
 use simpleharness_core::scripts::manifest::Top;
+use simpleharness_core::secrets::Secrets;
 use simpleharness_core::tasks::Tasks;
 use simpleharness_core::tools::approval::{Decision, Grant, Mode};
 use simpleharness_core::tools::commands::RunProgram;
@@ -122,7 +123,10 @@ impl Stage {
       Arc::new(Search),
       Arc::new(EditFile),
       Arc::new(WriteFile),
-      Arc::new(RunProgram(Tasks::new())),
+      Arc::new(RunProgram {
+        tasks: Tasks::new(),
+        secrets: Secrets::default(),
+      }),
       Arc::new(WebFetch::new(browser)),
     ];
     let script = Script {

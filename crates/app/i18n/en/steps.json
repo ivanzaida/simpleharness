@@ -205,6 +205,12 @@
     "did": "Ran {{command}}",
     "helper": "{{helper}} is running {{command}}"
   },
+  "run_with": {
+    "wants": "Run {{command}} with {{secrets}}",
+    "does": "Running {{command}} with {{secrets}}",
+    "did": "Ran {{command}} with {{secrets}}",
+    "helper": "{{helper}} is running {{command}} with {{secrets}}"
+  },
   "search": {
     "wants": "Search for {{pattern}}",
     "does": "Searching for {{pattern}}",
@@ -247,6 +253,12 @@
     "does": "Starting {{command}}",
     "did": "Started {{command}}",
     "helper": "{{helper}} is starting {{command}}"
+  },
+  "start_with": {
+    "wants": "Start {{command}} with {{secrets}}",
+    "does": "Starting {{command}} with {{secrets}}",
+    "did": "Started {{command}} with {{secrets}}",
+    "helper": "{{helper}} is starting {{command}} with {{secrets}}"
   },
   "start_helper": {
     "wants": "Start {{work}} with {{agent}}",

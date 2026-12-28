@@ -125,7 +125,7 @@ impl Parts {
 /// allowed for the rest of the chat, and which files its agents have read.
 pub struct Room {
   chat: Arc<Chat>,
-  kit: Arc<Kit>,
+  pub(super) kit: Arc<Kit>,
   helpers: Arc<Helpers>,
   /// Nothing on its shelves may hold the helpers, nor they it: neither would ever go.
   door: Arc<Door>,
@@ -178,6 +178,7 @@ impl Room {
     let mode = kit.chats().mode(chat.id()).await.map_err(of_chat)?;
     kit.desk.approval().set_mode(mode);
     let past = chat.past_helpers(Past::hear).await.map_err(of_chat)?;
+    kit.tasks.notify_on_end(chat.changes().refresh);
     kit.tasks.tell(chat.bell());
     chat.when_told(kit.tasks.when_told());
     let helpers = Helpers::new(kit.desk.clone(), kit.clone(), chat.helped(), past);

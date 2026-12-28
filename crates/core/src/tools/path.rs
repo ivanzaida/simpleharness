@@ -164,7 +164,17 @@ impl Workspace {
   }
 
   pub(crate) fn look_up(&self, path: &str) -> Result<Place, NoPlace> {
-    let full = self.followed(spelled(path, &self.root)?)?;
+    self.resolve(path, false)
+  }
+
+  /// `None` without a look at what a path or a link on its way leads to outside of the workspace.
+  pub(crate) fn picture(&self, path: &str) -> Option<Place> {
+    let place = self.resolve(path, true).ok()?;
+    (!place.outside && !holds_keys(&place.full)).then_some(place)
+  }
+
+  fn resolve(&self, path: &str, only_inside: bool) -> Result<Place, NoPlace> {
+    let full = self.followed(spelled(path, &self.root)?, only_inside)?;
     let outside = !self.holds(&full);
     let shown = match full.strip_prefix(&self.root) {
       Ok(inside) if !outside => {
@@ -275,9 +285,15 @@ impl Workspace {
   }
 
   /// Only what is there decides where a path ends once every link is followed: the rest of it cannot lead elsewhere.
-  fn followed(&self, path: PathBuf) -> Result<PathBuf, NoPlace> {
+  fn followed(&self, path: PathBuf, only_inside: bool) -> Result<PathBuf, NoPlace> {
     let mut path = path;
     'links: for _ in 0..=MOST_LINKS {
+      if only_inside {
+        path = self.as_our_folders_are_spelled(&path).ok_or(NoPlace::ABadLink)?;
+        if !self.holds(&path) || holds_keys(&path) {
+          return Err(NoPlace::ABadLink);
+        }
+      }
       path = self.may_be_looked_at(path)?;
       // Our own folders go through no link.
       let mut there = self.around(&path).unwrap_or_else(|| top(&path));
@@ -315,11 +331,14 @@ impl Workspace {
     if !is_on_the_network(&path) {
       return Ok(path);
     }
+    self.as_our_folders_are_spelled(&path).ok_or(NoPlace::OnTheNetwork)
+  }
+
+  fn as_our_folders_are_spelled(&self, path: &Path) -> Option<PathBuf> {
     let folders = self.folders();
-    let ours = folders
+    folders
       .iter()
-      .find_map(|folder| Some(folder.join(below(&path, folder)?)));
-    ours.ok_or(NoPlace::OnTheNetwork)
+      .find_map(|folder| Some(folder.join(below(path, folder)?)))
   }
 }
 

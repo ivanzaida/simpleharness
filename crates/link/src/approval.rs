@@ -51,6 +51,9 @@ pub enum Need {
     #[serde(default)]
     is_own_folder: bool,
     background: bool,
+    /// By their names. They are asked about in every mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    secrets: Vec<String>,
   },
   Input {
     command: String,
@@ -111,7 +114,8 @@ pub enum Part<T> {
   LeftOut { bytes: u64 },
 }
 
-/// Each is enough for the whole call, except a folder: that only becomes a part of the workspace.
+/// Each is enough for the whole call, except a folder, that only becomes a part of the workspace, and secrets, which are only for
+/// their commands.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Offer {
@@ -130,6 +134,8 @@ pub enum Offer {
   Site(String),
   /// Unlike the others, this is kept for later chats.
   Folder(String),
+  /// Those of the question alone, for every command in this chat that names them. The command itself asks as before.
+  Secrets(Vec<String>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,13 @@
 {
   "beside": "Open in the side pane",
   "code": "Code",
-  "picture": "Picture"
+  "picture": "Picture",
+  "show": "Show",
+  "show_name": "Show {{name}}",
+  "folder": "Open folder",
+  "missing": "File not found",
+  "large": "Picture too large",
+  "broken": "Invalid or broken picture",
+  "failed": "Couldn’t load this picture",
+  "full": "This chat has reached its picture limit"
 }

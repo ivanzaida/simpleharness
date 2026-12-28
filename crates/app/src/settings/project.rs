@@ -29,6 +29,7 @@ use crate::desk::Desk;
 use crate::place::Dialog;
 use crate::settings::choice::{Choice, closes_without_a_runner, with_menu};
 use crate::settings::general::{MODES, id_of};
+use crate::settings::secrets::{Secrets, SecretsProps};
 use crate::settings::start_with::StartWith;
 
 #[derive(Clone, PartialEq)]
@@ -94,6 +95,9 @@ impl Component for ProjectPage {
       .with_children(why.map(|why| notice::failed(ctx, &words.told(&why.told), [])))
       .child(ctx.mount::<Trusted>(TrustedProps {
         project: folder.clone(),
+      }))
+      .child(ctx.mount::<Secrets>(SecretsProps {
+        project: Some(folder.clone()),
       }))
       .child(ctx.mount::<NewChats>(NewChatsProps {
         project: folder.clone(),

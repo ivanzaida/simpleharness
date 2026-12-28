@@ -18,7 +18,7 @@ use simpleharness_core::keys::Keys;
 use simpleharness_core::mcp::{Client, Field, Server, ServerPlace, SignIn, SignInError, Value};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::settings::{
-  AgentKind, Change, General, NewAccount, Notify as Notices, Project, ServerForm, Settings, SettingsError,
+  AgentKind, Change, General, NewAccount, NewSecret, Notify as Notices, Project, ServerForm, Settings, SettingsError,
   SettingsStore, Theme, Typed,
 };
 use simpleharness_core::store::Store;
@@ -210,7 +210,17 @@ fn referred(settings: &Settings) -> BTreeSet<String> {
       names.extend(client.secret.clone());
     }
   }
+  names.extend(settings.secrets.iter().map(|secret| secret.key.clone()));
   names
+}
+
+fn secret(name: &str, value: &str, project: Option<&str>) -> Change {
+  Change::AddSecret(NewSecret {
+    name: name.into(),
+    value: Typed::new(value),
+    purpose: "publishes\n releases ".into(),
+    project: project.map(Into::into),
+  })
 }
 
 fn fields(server: &Server) -> &[Field] {
@@ -913,7 +923,7 @@ async fn settings_give_an_agent_its_new_key_in_the_middle_of_the_change() {
 #[tokio::test]
 async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
   type Make = fn(&Settings) -> Change;
-  let changes: [(&str, Make); 8] = [
+  let changes: [(&str, Make); 12] = [
     ("add an account", |_| {
       Change::AddAccount(api("OpenRouter", "Main key", Some("new")))
     }),
@@ -943,6 +953,17 @@ async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
       }
     }),
     ("remove a server", |_| Change::RemoveServer("Tickets".into())),
+    ("add a secret", |_| secret("OTHER_TOKEN", "a new one", None)),
+    ("replace a secret", |settings| Change::ReplaceSecret {
+      secret: settings.secrets[0].id.clone(),
+      value: Typed::new("a new one"),
+    }),
+    ("remove a secret", |settings| {
+      Change::RemoveSecret(settings.secrets[0].id.clone())
+    }),
+    ("remove a project", |settings| {
+      Change::RemoveProject(settings.projects[0].folder.clone())
+    }),
     ("rename an account", |settings| Change::RenameAccount {
       account: settings.accounts[2].id.clone(),
       name: "Other".into(),
@@ -958,6 +979,10 @@ async fn settings_and_keys_fit_together_whenever_the_key_store_fails() {
         let server = web("Tickets", &[("A", locked("a")), ("B", locked("b"))], "c");
         let add = form(server, &[("a", "old a"), ("b", "old b"), ("c", "old c")]);
         desk.change(Change::AddServer(add)).await;
+        let app = desk.change(Change::AddProject(desk.path("app"))).await.unwrap();
+        for name in ["TOKEN", "KEY"] {
+          desk.change(secret(name, "an old one", Some(&app))).await;
+        }
         let (before, values) = (desk.settings.now(), desk.keys.values());
 
         desk.keys.fail(call..if lasts { usize::MAX } else { call + 1 });
@@ -1550,4 +1575,119 @@ async fn settings_let_a_server_go_that_does_not_answer_a_sign_out() {
   timeout(Duration::from_secs(20), going).await.expect("it ends");
   assert!(desk.settings.now().servers.is_empty());
   assert!(matches!(sign_in.token().await, Err(SignInError::Needed)));
+}
+
+#[tokio::test]
+async fn secrets_are_kept_replaced_and_removed_and_never_told() {
+  let mut desk = Desk::new().await;
+  let app = desk.change(Change::AddProject(desk.path("app"))).await.unwrap();
+  let shared = desk.change(Change::AddProject(desk.path("shared"))).await.unwrap();
+  let own = desk
+    .change(secret("GITHUB_TOKEN", "made-up-1", Some(&app)))
+    .await
+    .unwrap();
+  let every = desk.change(secret("GITHUB_TOKEN", "made-up-2", None)).await.unwrap();
+  desk.change(secret("OTHER_KEY", "made-up-3", Some(&shared))).await;
+
+  let settings = desk.settings.now();
+  let first = settings.secrets[0].clone();
+  assert_eq!((&*first.name, &*first.purpose), ("GITHUB_TOKEN", "publishes releases"));
+  assert_eq!(
+    (&first.id, &first.project, first.used),
+    (&own, &Some(app.clone()), None)
+  );
+  let of = |project: &str| -> Vec<_> {
+    settings
+      .secrets_of(project)
+      .iter()
+      .map(|secret| secret.id.clone())
+      .collect()
+  };
+  assert_eq!(of(&app), [&*own]);
+  assert_eq!(of(&shared).last(), Some(&every));
+  assert_eq!(desk.settings.value_of(&own).unwrap().reveal(), "made-up-1");
+
+  let replace = Change::ReplaceSecret {
+    secret: own.clone(),
+    value: Typed::new("made-up-4"),
+  };
+  desk.change(replace).await;
+  desk.fits("after a new value");
+  let replaced = desk.settings.now().secrets[0].clone();
+  assert_ne!(replaced.key, first.key);
+  assert_eq!((&replaced.id, &replaced.name), (&own, &first.name));
+  assert_eq!(desk.settings.value_of(&own).unwrap().reveal(), "made-up-4");
+
+  desk.again().await;
+  let settings = desk.settings.now();
+  assert_eq!(settings.secrets[0], replaced);
+  let mut shown = format!("{settings:?}{}", serde_json::to_string(&*settings).unwrap()).into_bytes();
+  for name in ["a.db", "a.db-wal"] {
+    shown.extend(fs::read(desk.folder.path().join("data").join(name)).unwrap());
+  }
+  let has = |text: &str| shown.windows(text.len()).any(|part| part == text.as_bytes());
+  assert!(has("GITHUB_TOKEN") && has("publishes releases"));
+  assert!(!has("made-up-"));
+
+  desk.change(Change::RemoveProject(app)).await;
+  desk.fits("without the project");
+  assert_eq!(desk.settings.now().secrets.len(), 2);
+  assert_eq!(desk.settings.value_of(&own).unwrap_err().key, "secret.gone");
+  desk.change(Change::RemoveSecret(every)).await;
+  desk.change(Change::RemoveProject(shared)).await;
+  assert!(desk.keys.kept.names().is_empty() && desk.settings.now().secrets.is_empty());
+}
+
+#[tokio::test]
+async fn secrets_that_do_not_fit_are_refused() {
+  let desk = Desk::new().await;
+  let app = desk.change(Change::AddProject(desk.path("app"))).await.unwrap();
+  desk.change(secret("TOKEN", "made-up-1", Some(&app))).await;
+  desk.change(secret("TOKEN", "made-up-1", None)).await;
+  for (change, because) in [
+    (secret("TOKEN", "made-up-2", Some(&app)), "a secret `TOKEN`"),
+    (secret("TOKEN", "made-up-2", None), "a secret `TOKEN`"),
+    (secret("OTHER", "made-up-2", Some("nowhere")), "no project"),
+    (secret("OTHER", " 12345 ", None), "6 characters at least"),
+    (secret("Path", "made-up-2", None), "how programs start"),
+    (secret("A-B", "made-up-2", None), "only letters"),
+    (Change::RemoveSecret("1".into()), "no longer there"),
+  ] {
+    desk.refused(change, because).await;
+  }
+  let same = desk.settings.change(secret("token", "made-up-2", Some(&app))).await;
+  assert_eq!(same.is_err(), cfg!(windows));
+  let id = desk.settings.now().secrets[0].id.clone();
+  let short = Change::ReplaceSecret {
+    secret: id.clone(),
+    value: Typed::new("short"),
+  };
+  desk.refused(short, "6 characters at least").await;
+  assert_eq!(desk.settings.value_of(&id).unwrap().reveal(), "made-up-1");
+
+  let key = desk.settings.now().secrets[0].key.clone();
+  desk.keys.kept.remove(&key).unwrap();
+  let gone = desk.settings.value_of(&id).unwrap_err();
+  assert_eq!(gone.key, "secret.value_gone");
+}
+
+#[tokio::test]
+async fn secrets_say_when_they_were_used_last() {
+  let desk = Desk::new().await;
+  let id = desk.change(secret("TOKEN", "made-up-1", None)).await.unwrap();
+  let used = || desk.settings.now().secrets[0].used;
+  let mut follows = desk.settings.follow();
+  desk.settings.have_been_used(vec![id.clone(), "gone".into()], 100_000);
+  timeout(Duration::from_secs(30), follows.changed())
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(used(), Some(100_000));
+  desk.settings.have_been_used(vec![id.clone()], 159_999);
+  desk.settings.have_been_used(vec![id], 160_000);
+  timeout(Duration::from_secs(30), follows.changed())
+    .await
+    .unwrap()
+    .unwrap();
+  assert_eq!(used(), Some(160_000));
 }

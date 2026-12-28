@@ -11,9 +11,11 @@ use super::path::{Place, plain, shortened};
 use super::search;
 use super::text::arguments;
 use super::tool::{Act, Answer, Call, Plan, Tool};
+use crate::hidden::Hidden;
 use crate::process::{Launch, find};
 use crate::question::Who;
 use crate::scripts::uses::{QUIET_GIT, known};
+use crate::secrets::{Named, Secrets};
 use crate::tasks::wake::Wake;
 use crate::tasks::{Order, Task, TaskError, TaskState, Tasks, now};
 
@@ -45,7 +47,8 @@ that it prints as well, or of nothing.
 started with `run_in_background` can be typed into, with `send_to_task`.
 - The input of such a background command stays open. One that reads it to its end, like `sort`, or `rg` without a path, \
 waits until `send_to_task` closes it.
-- To read, search and change files take the tools for that.",
+- Use file tools to read, search or change files. Rename, move or delete text files with `apply_patch`, never with \
+Remove-Item, del, rm or mv. Builds, git and formatters are fine.",
 ];
 const TASK_OUTPUT: &str = "\
 Reads what a background task has printed since you last read it, and says whether it still runs. Of much output you \
@@ -66,12 +69,23 @@ fn wait(asked: Option<u64>) -> Duration {
 pub struct RunCommand {
   tasks: Tasks,
   shells: Shells,
+  secrets: Secrets,
 }
 
 impl RunCommand {
-  pub fn new(tasks: Tasks, shells: Shells) -> Self {
-    Self { tasks, shells }
+  /// `tasks` has to hide what `secrets` gives.
+  pub fn new(tasks: Tasks, shells: Shells, secrets: Secrets) -> Self {
+    Self { tasks, shells, secrets }
   }
+}
+
+async fn with_secrets(launch: Launch, secrets: &Secrets, wanted: Vec<Named>) -> Result<Launch, String> {
+  let taken = secrets.take(wanted).await?;
+  Ok(
+    taken
+      .into_iter()
+      .fold(launch, |launch, (name, value)| launch.env(name, value.reveal())),
+  )
 }
 
 #[derive(Deserialize)]
@@ -84,6 +98,8 @@ struct Run {
   timeout: Option<u64>,
   run_in_background: Option<bool>,
   wake: Option<String>,
+  #[serde(default)]
+  secrets: Vec<String>,
 }
 
 impl Tool for RunCommand {
@@ -92,7 +108,7 @@ impl Tool for RunCommand {
     let names = self.shells.names();
     let shells: Vec<_> = names.iter().map(|(name, what)| format!("`{name}`: {what}")).collect();
     let names: Vec<_> = names.iter().map(|(name, _)| name).collect();
-    ToolDefinition {
+    let mut definition = ToolDefinition {
       name: "run_command".into(),
       description: format!("Runs a command in a shell on the user's {COMPUTER}. {before}\n{ABOUT}\n{after}"),
       parameters: json!({
@@ -131,7 +147,11 @@ impl Tool for RunCommand {
         "required": ["command"],
         "additionalProperties": false,
       }),
+    };
+    if let Some(secrets) = told_of(&self.secrets) {
+      definition.parameters["properties"]["secrets"] = secrets;
     }
+    definition
   }
 
   /// Nobody knows what a command does to the files, so changes wait for it until it goes to the background.
@@ -179,11 +199,14 @@ impl Tool for RunCommand {
       folder: place.full.clone(),
       background,
     };
-    let (tasks, wait) = (self.tasks.clone(), wait(run.timeout));
+    let wanted = self.secrets.find(&run.secrets)?;
+    let needs = [need].into_iter().chain(wanted.iter().cloned().map(Need::Secret));
+    let (tasks, secrets, wait) = (self.tasks.clone(), self.secrets.clone(), wait(run.timeout));
     Ok(Plan {
-      needs: vec![need],
+      needs: needs.collect(),
       act: Act::run(async move {
         is_folder(&place)?;
+        let launch = with_secrets(launch, &secrets, wanted).await?;
         let front = tasks
           .start(launch, order)
           .map_err(|error| format!("The command could not be started: {error}."))?;
@@ -217,7 +240,11 @@ impl Tool for RunCommand {
 }
 
 /// For a command in JavaScript, which has no shell: whatever stands in an argument is a part of that argument.
-pub struct RunProgram(pub Tasks);
+pub struct RunProgram {
+  /// They have to hide what `secrets` gives.
+  pub tasks: Tasks,
+  pub secrets: Secrets,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -230,6 +257,8 @@ struct Start {
   workdir: Option<String>,
   timeout: Option<u64>,
   run_in_background: Option<bool>,
+  #[serde(default)]
+  secrets: Vec<String>,
 }
 
 impl Tool for RunProgram {
@@ -252,6 +281,7 @@ impl Tool for RunProgram {
       workdir,
       timeout,
       run_in_background,
+      secrets,
       ..
     } = arguments(call.arguments)?;
     let words: Vec<_> = [program].into_iter().chain(args).collect();
@@ -265,25 +295,29 @@ impl Tool for RunProgram {
     let background = run_in_background.unwrap_or(false);
     let need = Need::Program {
       words: words.clone(),
-      shown: command.clone(),
+      shown: command,
       folder: place.clone(),
       background,
     };
     let order = Order {
       who: call.who.clone(),
       call: call.id.into(),
-      command,
+      command: shown_line(&words, self.secrets.hidden()),
       shell: String::new(),
       folder: plain(&place.full),
       description: None,
       background,
     };
-    let (tasks, at_most) = (self.0.clone(), timeout.map(Duration::from_millis));
+    let wanted = self.secrets.find(&secrets)?;
+    let needs = [need].into_iter().chain(wanted.iter().cloned().map(Need::Secret));
+    let (tasks, at_most) = (self.tasks.clone(), timeout.map(Duration::from_millis));
+    let secrets = self.secrets.clone();
     Ok(Plan {
-      needs: vec![need],
+      needs: needs.collect(),
       act: Act::run(async move {
         is_folder(&place)?;
         let launch = without_a_shell(&words, &order.folder)?;
+        let launch = with_secrets(launch, &secrets, wanted).await?;
         let front = tasks
           .start(launch, order)
           .map_err(|error| format!("The program could not be started: {error}."))?;
@@ -318,6 +352,30 @@ impl Tool for RunProgram {
   }
 }
 
+/// `None` without any, for then there is nothing to choose from.
+fn told_of(secrets: &Secrets) -> Option<serde_json::Value> {
+  let all = secrets.all();
+  let lines = all.iter().map(|secret| match &*secret.purpose {
+    "" => format!("- `{}`", secret.name),
+    purpose => format!("- `{}`: {purpose}", secret.name),
+  });
+  let lines: Vec<_> = lines.collect();
+  let names: Vec<_> = all.iter().map(|secret| &secret.name).collect();
+  (!all.is_empty()).then(|| {
+    json!({
+      "type": "array",
+      "items": {"type": "string", "enum": names},
+      "description": format!(
+        "Secrets of the user that this command needs. It finds each in the environment variable of the same name, `$env:NAME` in \
+         PowerShell and `$NAME` in Bash, and no other command has it. You never see a value: where one is printed you read \
+         `[hidden]`. Name only those that it needs, for the user is asked about each, and never write a value to a file or into \
+         the command. There are:\n{}",
+        lines.join("\n")
+      ),
+    })
+  })
+}
+
 fn without_a_shell(words: &[String], folder: &str) -> Result<Launch, String> {
   let program = find(&words[0]).map_err(|error| format!("{error}."))?;
   let launch = Launch::new(program, Path::new(folder)).args(&words[1..]);
@@ -342,6 +400,12 @@ pub(crate) fn command_line<'a>(words: impl IntoIterator<Item = &'a String>) -> S
     }
   });
   quoted.collect::<Vec<_>>().join(" ")
+}
+
+/// Word by word first, for a quoted value is written in another way.
+pub(crate) fn shown_line(words: &[String], hidden: &Hidden) -> String {
+  let words: Vec<_> = words.iter().map(|word| hidden.text(word.clone())).collect();
+  hidden.text(command_line(&words))
 }
 
 fn wake(asked: Option<&str>) -> Result<Wake, String> {
@@ -776,7 +840,7 @@ mod tests {
     };
 
     let tasks = Tasks::new();
-    let run = RunCommand::new(tasks.clone(), Shells::find());
+    let run = RunCommand::new(tasks.clone(), Shells::find(), Secrets::default());
     let [usual, other] = [Shell::default().name(), Shell::Bash.name()];
     let plain = needs(&run, json!({"command": "echo x"}));
     assert_eq!(plain, Ok(vec![need(usual, root.clone(), false)]));

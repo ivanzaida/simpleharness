@@ -11,6 +11,24 @@ between two lines with a random code and is named as coming from outside, so tha
 words. That makes it less likely, not impossible. Addresses that a page names stand there too, and of one with more than 2,000 letters
 only the host.
 
+## Pictures in replies
+
+`![Map](https://example.com/map.png)` in a reply is loaded once it comes into view: by itself in Autopilot, or from a site that you
+allowed for `web_fetch` in this chat. Else its name and site stand there with **Show**, which loads this one and allows nothing else.
+Three kinds of address always wait for it, and are seen whole before, because an address can carry something away: one of more than
+500 characters, one with a user name or a password, and one that may hold a key, which is one of yours or looks like one.
+
+- The runner loads it, never the window: over HTTP or HTTPS, as `simpleharness`, without cookies, sign-ins or a referrer.
+- After each lookup of a name and each redirect the address has to be on the web, not on this PC, in its network or a service of a
+  cloud. It follows ten redirects at most, and to another host only in Autopilot.
+- It may have 20 MB and take 40 seconds. Four load at a time in a chat. Stop ends them, and no turn waits for them.
+- Only a PNG, JPEG, WebP or GIF by its content is shown, of a GIF the first picture. A program of its own unpacks it.
+- It is kept with the chat, up to 64 MB for all of them, and copied with it. An address that has failed waits for Show from then on.
+- What came before the runner was started asks no site by itself, whether it is kept or not.
+
+The log of the chat has a record `reply_picture` for each, with the address, the agent or helper that wrote it or `user` for Show,
+and what became of it. Of an address that may hold a key only the site is written.
+
 ## `web_fetch`
 
 | Argument | | |

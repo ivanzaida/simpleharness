@@ -33,6 +33,11 @@
     "not_sandboxed": "Commands aren’t sandboxed.",
     "patches": "Allow patches in this chat",
     "patches_still_ask": "A patch adds, changes, moves and deletes files. Still asks for files outside the workspace, likely to hold keys or run by other programs.",
+    "other_secrets_ask": "For every command that names it. Other secrets still ask.",
+    "secrets": {
+      "one": "Allow this secret in this chat",
+      "other": "Allow these secrets in this chat"
+    },
     "server": "Allow all of {{server}} in this chat",
     "site": "Allow this site in this chat",
     "still_asks": "Still asks for files outside the workspace, likely to hold keys or run by other programs.",
@@ -53,6 +58,10 @@
   "type": "Type {{text}} into {{command}}",
   "use": "Use {{tool}}",
   "with_account": "with {{account}}, or another account if it can’t",
+  "with_secrets": {
+    "one": "with the secret {{names}}",
+    "other": "with the secrets {{names}}"
+  },
   "with_shell": "with {{shell}}",
   "write": "Write {{file}}",
   "write_files": "Write {{files}}"

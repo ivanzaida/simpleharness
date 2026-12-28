@@ -204,7 +204,7 @@ impl Copied {
     change.execute(entries, params![to, from, sql(self.before), json(&self.sessions)?])?;
     let pictures = "INSERT INTO chat_pictures
                     SELECT ?1, name, media_type, bytes FROM chat_pictures
-                    WHERE chat = ?2 AND name IN (SELECT value FROM json_each(?3))";
+                    WHERE chat = ?2 AND (name IN (SELECT value FROM json_each(?3)) OR name GLOB 'reply-*')";
     change.execute(pictures, params![to, from, json(&self.pictures)?])?;
 
     let files = files(change, old)?.ever_named(&self.files_in_small_letters);

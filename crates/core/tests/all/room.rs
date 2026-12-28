@@ -11,7 +11,7 @@ use simpleharness_core::event::{Ended, FailureKind, Step};
 use simpleharness_core::helpers::{Helped, HelperNews};
 use simpleharness_core::secret::Secret;
 use simpleharness_core::server::ToolServer;
-use simpleharness_core::settings::{AgentKind, Change, NewAccount, SettingsError, SettingsStore, Typed};
+use simpleharness_core::settings::{AgentKind, Change, NewAccount, NewSecret, SettingsError, SettingsStore, Typed};
 use simpleharness_core::tasks::TaskState;
 use simpleharness_core::tools::ToolDefinition;
 use simpleharness_core::tools::approval::Mode;
@@ -79,17 +79,55 @@ fn helped(seen: &[What]) -> Vec<Helped> {
   news.collect()
 }
 
-/// Of a browser there is none here: a plain page is read without one, and `browser` says that it needs one.
+#[tokio::test]
+async fn changes_refresh_during_a_turn_after_commands_server_tools_and_background_tasks() {
+  let office = Office::new(&[]).await;
+  let notes = Notes::start().await;
+  office.connects(notes.server()).await;
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let path = office.path("app/server.txt");
+  let files = room.chat().changed_files();
+  let play = async move |stage: Stage| {
+    for path in ["command.txt", "server.txt", "background.txt"] {
+      succeeds(stage.uses("write_file", json!({"path":path, "content":"one\n"})).await);
+    }
+    let command = here("Remove-Item -LiteralPath command.txt", "rm command.txt");
+    succeeds(stage.uses("run_command", json!({"command":command})).await);
+    until(|| files.borrow().len() == 2).await;
+    succeeds(stage.uses("find_tools", json!({"query":"note 7"})).await);
+    fs::remove_file(path).unwrap();
+    succeeds(
+      stage
+        .uses("call_tool", json!({"name":"notes__note_7","arguments":{}}))
+        .await,
+    );
+    until(|| files.borrow().len() == 1).await;
+    let command = here(
+      "[Console]::In.ReadLine(); Remove-Item -LiteralPath background.txt",
+      "read -r line; rm background.txt",
+    );
+    let run = json!({"command":command, "run_in_background":true, "wake":"never"});
+    succeeds(stage.uses("run_command", run).await);
+    succeeds(stage.uses("send_to_task", json!({"task":2,"text":"go"})).await);
+    until(|| files.borrow().is_empty()).await;
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  screen.say(&room, "Clean up.", CLAUDE).await;
+  assert!(room.chat().changed_files().borrow().is_empty());
+}
+
+/// Of a browser there is none here: `web_fetch` then reads the page without one, and only `browser` cannot do its work.
 #[tokio::test]
 async fn room_has_every_tool() {
   let office = Office::new(&[("app/a.txt", "one\n"), ("app/.agents/skills/greet/SKILL.md", SKILL)]).await;
   let notes = Notes::start().await;
   office.connects(notes.server()).await;
-  let site = Site::of(&[("/ferries", "<h1>Ferry timetable</h1>")]).await;
-  let page = site.url("/ferries");
   let room = office.room(Mode::Autopilot).await;
   let mut screen = Screen::of(&room);
 
+  let site = Site::of(&[("/page", "<h1>Ferry timetable</h1>")]).await;
+  let page = site.url("/page");
   office.cast.plays(CODEX, says("helper", "It is a list."));
   let (tell, told) = oneshot::channel();
   let play = async move |stage: Stage| {
@@ -150,8 +188,8 @@ async fn room_has_every_tool() {
       let said = succeeds(stage.uses(tool, arguments).await);
       assert!(said.contains(answer), "{tool}: {said}");
     }
-    let browser = stage.uses("browser", json!({"code": "show(1);"})).await;
-    refused(browser, "There is no browser");
+    let script = json!({"code": "show(1);"});
+    refused(stage.uses("browser", script).await, "There is no browser");
   };
   office.cast.plays(CLAUDE, scene(play));
 
@@ -208,6 +246,64 @@ async fn room_has_every_tool() {
   ] {
     assert!(instructions.contains(part), "{part}\n\n{instructions}");
   }
+}
+
+#[tokio::test]
+async fn room_keeps_no_secret_of_a_command_and_of_no_file_that_has_one() {
+  let value = "made-up/Value.4711";
+  let office = Office::new(&[("app/a.txt", "name: a\n")]).await;
+  let secret = Change::AddSecret(NewSecret {
+    name: "TOKEN".into(),
+    value: Typed::new(value),
+    purpose: String::new(),
+    project: None,
+  });
+  office.parts.settings.change(secret).await.unwrap();
+  let room = office.room(Mode::Autopilot).await;
+  let mut screen = Screen::of(&room);
+  let command = here(
+    "\"got $env:TOKEN\"; Add-Content a.txt \"key: $env:TOKEN\" -Encoding ascii",
+    "echo \"got $TOKEN\"; echo \"key: $TOKEN\" >> a.txt",
+  );
+  let play = async move |stage: Stage| {
+    let run = json!({"command": command, "secrets": ["TOKEN"]});
+    assert!(succeeds(stage.uses("run_command", run).await).contains("got [hidden]"));
+    assert!(succeeds(stage.uses("read_file", json!({"path": "a.txt"})).await).contains("key: [hidden]"));
+    succeeds(stage.uses("edit_file", edit("a.txt", "name: a", "name: b")).await);
+  };
+  office.cast.plays(CLAUDE, scene(play));
+  room
+    .say(message("Use it."), &with(CLAUDE), None, &CancellationToken::new())
+    .await
+    .unwrap();
+  let (number, question) = screen.asked().await;
+  assert!(!format!("{question:?}").contains(value));
+  let yes = Decision::Allow { offer: Some(0) };
+  room.answer(number, Reply::Decision(yes)).await.unwrap();
+  let seen = screen.done().await;
+  assert!(!format!("{seen:?}").contains(value));
+  assert!(fs::read_to_string(office.path("app/a.txt")).unwrap().contains(value));
+  room.chat().all_saved().await;
+  is_kept_only_in(&office, value, &["a.txt"]);
+}
+
+fn is_kept_only_in(office: &Office, value: &str, files: &[&str]) {
+  let mut looked_at = 0;
+  let mut folders = vec![office.path("")];
+  while let Some(folder) = folders.pop() {
+    for entry in fs::read_dir(folder).unwrap() {
+      let entry = entry.unwrap();
+      if entry.file_type().unwrap().is_dir() {
+        folders.push(entry.path());
+      } else if !files.iter().any(|file| entry.file_name() == **file) {
+        looked_at += 1;
+        let bytes = fs::read(entry.path()).unwrap_or_default();
+        let has = bytes.windows(value.len()).any(|part| part == value.as_bytes());
+        assert!(!has, "{}", entry.path().display());
+      }
+    }
+  }
+  assert!(looked_at > 1);
 }
 
 #[tokio::test]
@@ -338,6 +434,17 @@ fn have_whole_names(told: &str, tools: &[ToolDefinition]) {
     assert!(all.contains(part), "{part} is missing: {all}");
   };
   says("run_command", "`mcp__harness__task_output` reads what they print.");
+  says(
+    "run_command",
+    "Rename, move or delete text files with `mcp__harness__apply_patch`",
+  );
+  says(
+    "apply_patch",
+    "rename or move (`*** Move to`) and delete (`*** Delete File`)",
+  );
+  for tool in ["apply_patch", "run_command"] {
+    says(tool, "Remove-Item, del, rm");
+  }
   says("call_tool", "that `mcp__harness__find_tools` has given you");
   // Such a tool is not offered. It is called by this name, through the other one.
   says("find_tools", "with `mcp__harness__call_tool`");

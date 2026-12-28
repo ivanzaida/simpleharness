@@ -39,6 +39,7 @@ mod runner;
 mod scripts;
 mod search;
 mod searching;
+mod secrets;
 mod server;
 mod servers;
 mod settings;

@@ -13,7 +13,7 @@ end. "Step" is the step of `PLAN.md` that builds the tool; "later" is not in the
 | `read_file` | reads a text file, whole or in part, and images, PDFs and notebooks | 1, 2 |
 | `edit_file` | replaces text in a file | 1 |
 | `write_file` | writes a whole file, new or not | 2 |
-| `apply_patch` | changes, adds, moves and deletes several files with one patch | 2 |
+| `apply_patch` | changes, adds, renames, moves and deletes files with one patch | 2 |
 | `list_files` | lists a folder, or finds files by a pattern such as `**/*.rs` | 2 |
 | `search` | searches the contents of files, with ripgrep | 2 |
 | `edit_notebook` | changes the cells of a Jupyter notebook | later |
@@ -68,6 +68,8 @@ very many, and called through `call_tool`. If nothing is left out, neither of th
   there, for it did nothing.
   A call through `call_tool` is logged as one of the tool that is meant, with `through_call_tool` beside it.
   An edit is logged with the file's hash (SHA-256) before and after.
+- **No answer holds a secret.** What a command was given as one of your [secrets](tools/commands.md#secrets) is `[hidden]` in every answer
+  to an agent of that chat, and so in the log.
 - **One change at a time in a folder.** Two calls that can change files there never work at the same moment, whether they are of two
   chats, of an agent and its helper or of two helpers. Reading goes on beside them, and so do commands in the background. Whoever has a
   [worktree](worktrees.md) waits for none of those outside of it. And no agent changes a file that somebody has changed since it read it.
