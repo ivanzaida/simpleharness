@@ -10,16 +10,79 @@ use lurq::core::Signal;
 use lurq::layout::layout_kind::Justify;
 use lurq::node::Element;
 use simpleharness_link::chat::Picture;
+use simpleharness_link::messages::{Ask, ReplyPicture};
 use simpleharness_ui::i18n::Words;
 use simpleharness_ui::picture::{self as drawn, Got, Large, Whose, over};
+use simpleharness_ui::reply::{OnPress, ReplyPictures};
 use simpleharness_ui::theme::Space;
 use tokio_util::task::AbortOnDropHandle;
 
-use self::bytes::{Bytes, look_up};
+use self::bytes::{Bytes, look_up, look_up_for_reply};
 use crate::desk::Desk;
 use crate::known::{Attached, OpenChat};
 use crate::place::{Dialog, Opened, Seen};
 use crate::story::Key;
+
+pub fn replies(desk: Desk, chat: OpenChat, helper: Option<u32>, entry: u64, link: OnPress) -> ReplyPictures {
+  let viewing = desk.clone();
+  let bytes = chat.own::<Bytes>(Key::Entry(0)).get_untracked();
+  let kept_as = move |address: &str| format!("{entry} {address}");
+  let known = {
+    let bytes = bytes.clone();
+    move |address: &str| {
+      let (image, folder) = bytes.with_folder(&kept_as(address))?;
+      Some(match folder {
+        Some(folder) => ReplyPicture::Local { image, folder },
+        None => ReplyPicture::Loaded(image),
+      })
+    }
+  };
+  ReplyPictures {
+    known: Arc::new(known),
+    load: Arc::new(move |address, show, response| {
+      let (desk, bytes) = (desk.clone(), bytes.clone());
+      let number = chat.number.get_untracked();
+      Box::new(AbortOnDropHandle::new(desk.clone().runtime().spawn(async move {
+        let Some(chat) = number else { return };
+        let name = kept_as(&address);
+        let ask = Ask::ReplyPicture {
+          chat,
+          entry,
+          helper,
+          address,
+          show,
+        };
+        let got = look_up_for_reply(&desk, &ask).await;
+        match &got {
+          ReplyPicture::Loaded(image) => bytes.keep(&name, image, None),
+          ReplyPicture::Local { image, folder } => bytes.keep(&name, image, Some(folder.clone())),
+          _ => {}
+        }
+        response.set(Some(got));
+      })))
+    }),
+    open: Arc::new(move |image, name, folder| {
+      let picture = Attached {
+        image,
+        name: Some(name),
+      };
+      let seen = match folder {
+        Some(folder) => Seen::Local { picture, folder },
+        None => Seen::Attached(picture),
+      };
+      viewing.dialogs.open(Dialog::Picture {
+        pictures: Arc::from([seen]),
+        at: 0,
+      });
+    }),
+    link,
+  }
+}
+
+pub fn looks_at_files_again(chat: &OpenChat) {
+  let bytes = chat.own::<Bytes>(Key::Entry(0)).get_untracked();
+  bytes.forget_files();
+}
 
 fn label(words: &Words, at: usize, of: usize) -> Arc<str> {
   match of {
@@ -134,9 +197,18 @@ impl Component for PictureOver {
   fn create(ctx: &mut Ctx) -> Self {
     let desk = Desk::of(ctx);
     let pictures = ctx.props::<PictureOverProps>().pictures.clone();
+    if let [Seen::Local { folder, .. }] = pictures.as_ref() {
+      let outside = desk.outside.clone();
+      let folder = folder.clone();
+      ctx.provide(drawn::PictureFolder(Arc::new(move || outside.open_folder(&folder))));
+    }
     let got = pictures.iter().map(|seen| match seen {
       Seen::Kept { .. } => Got::NotYet,
-      Seen::Attached(Attached { image, .. }) => Got::There(image.clone()),
+      Seen::Local {
+        picture: Attached { image, .. },
+        ..
+      }
+      | Seen::Attached(Attached { image, .. }) => Got::There(image.clone()),
     });
     let got = Signal::new(got.collect::<Arc<[_]>>());
     let on_shown = {
@@ -175,7 +247,11 @@ impl Component for PictureOver {
     let large = pictures.iter().zip(&*got).enumerate().map(|(at, (seen, got))| {
       let label = label(&words, at, pictures.len());
       let label = match seen {
-        Seen::Attached(Attached { name: Some(name), .. }) => {
+        Seen::Local {
+          picture: Attached { name: Some(name), .. },
+          ..
+        }
+        | Seen::Attached(Attached { name: Some(name), .. }) => {
           words.t_args("pictures.with_name", [("picture", &*label), ("name", name.as_str())])
         }
         _ => label,

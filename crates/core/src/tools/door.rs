@@ -236,6 +236,10 @@ impl Desk {
     Arc::new(named.collect())
   }
 
+  pub(crate) fn record_picture(&self, record: &Record) -> bool {
+    self.write_down(record.clone(), || Ok(())).is_ok()
+  }
+
   fn write_down(&self, record: Record, act: impl FnOnce() -> Result<(), String>) -> Result<(), NotDone> {
     let record = record.covered(&self.hidden);
     let mut log = self.log.lock().unwrap_or_else(PoisonError::into_inner);

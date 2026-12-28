@@ -760,6 +760,7 @@ impl SecretIs {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Seen {
+  Local { picture: Attached, folder: String },
   Kept { chat: ChatId, picture: Picture },
   Attached(Attached),
 }

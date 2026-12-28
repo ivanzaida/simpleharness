@@ -771,6 +771,10 @@ impl Chat {
     Watch::new(self.shared.clone(), after)
   }
 
+  pub fn came_in_this_run(&self, number: u64) -> bool {
+    self.shared.state().has_begun_here(number)
+  }
+
   pub async fn picture(&self, name: &str) -> Result<Option<Image>, ChatError> {
     self.shared.picture(name).await
   }

@@ -137,6 +137,7 @@ impl Component for Chat {
     let drops = Drops::default();
     ctx.provide(drops.clone());
     let chat = ctx.props::<ChatProps>().chat.clone();
+    picture::looks_at_files_again(&chat);
     Self {
       desk: Desk::of(ctx),
       drops,

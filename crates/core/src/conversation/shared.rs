@@ -961,6 +961,10 @@ impl Shared {
 }
 
 impl State {
+  pub fn has_begun_here(&self, number: u64) -> bool {
+    number > self.base
+  }
+
   pub fn append(&mut self, new: New) -> u64 {
     let New {
       what,

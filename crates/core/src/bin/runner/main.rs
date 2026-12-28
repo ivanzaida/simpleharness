@@ -6,6 +6,9 @@ use simpleharness_core::process::path_of_shell::take_path_of_shell;
 use simpleharness_core::work::{Means, program};
 
 fn main() -> ExitCode {
+  if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--decode-picture")) {
+    return simpleharness_core::work::decode_picture();
+  }
   let Some(folder) = std::env::args_os().skip(1).last() else {
     eprintln!(
       "The runner of simpleharness is started by its window. Give it the folder of its data to start it by hand."
