@@ -16,7 +16,7 @@ use super::TranscriptProps;
 use super::reading::Reading;
 use crate::desk::Desk;
 use crate::known::Known;
-use crate::story::{Compacts, Helper, HelperIsAt, Line, Says};
+use crate::story::{Compacts, Helper, HelperIsAt, Key, Line, Says};
 
 #[derive(Clone)]
 pub struct ToTheEndProps {
@@ -136,16 +136,17 @@ fn who_sums_up(lines: &[Arc<Line>]) -> Option<Arc<str>> {
   }
 }
 
-/// A message parts a turn, and only the last part has its end. What was said before that is of the same answer.
+/// By the number of the turn. A message parts a turn, and only the last part has its end. What was said before that is of the
+/// same answer.
 fn last_answer(lines: &[Arc<Line>]) -> Option<u64> {
-  let (mut has_words, mut end) = (false, None);
+  let (mut has_words, mut answered) = (false, None);
   for line in lines.iter().rev() {
-    match &line.says {
-      Says::Text(_) => has_words = true,
-      Says::Agent { ended, .. } => {
-        end = ended.or(end);
-        if has_words && end.is_some() {
-          return end;
+    match (&line.says, line.key) {
+      (Says::Text(_), _) => has_words = true,
+      (Says::Agent { ended, .. }, Key::Entry(number) | Key::GoesOnAfter(number) | Key::Several(number)) => {
+        answered = ended.map(|_| number).or(answered);
+        if has_words && answered.is_some() {
+          return answered;
         }
         has_words = false;
       }

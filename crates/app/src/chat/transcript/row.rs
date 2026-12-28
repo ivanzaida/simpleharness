@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use lurq::app::component::Component;
 use lurq::app::ctx::Ctx;
 use lurq::components::Column;
-use lurq::core::{ElementRef, Memo, Signal};
+use lurq::core::{ElementRef, Memo};
 use lurq::layout::Alignment;
 use lurq::layout::layout_kind::Sticky;
 use lurq::node::Element;
@@ -179,29 +179,54 @@ impl PartialEq for RowProps {
   }
 }
 
-#[derive(Clone)]
-struct KeepsClearProps(Signal<f32>);
-
-impl PartialEq for KeepsClearProps {
-  fn eq(&self, other: &Self) -> bool {
-    self.0.id() == other.0.id()
-  }
+#[derive(Clone, PartialEq)]
+enum Behind {
+  Room { more: f32 },
+  KeepsClear,
 }
 
-/// What takes the focus is scrolled by lurq to where nothing that sticks to the edge covers it, and lurq knows of nothing else
-/// that lies there. Each row has one, for only the rows near the view are built.
-struct KeepsClear;
+#[derive(Clone, PartialEq)]
+struct BehindTheBoxProps {
+  reading: Reading,
+  has: Behind,
+}
 
-impl Component for KeepsClear {
-  type Props = KeepsClearProps;
+/// By itself, so that a box that gets higher renders no row.
+struct BehindTheBox;
+
+impl Component for BehindTheBox {
+  type Props = BehindTheBoxProps;
 
   fn create(_: &mut Ctx) -> Self {
     Self
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let covered = ctx.props::<KeepsClearProps>().0.get();
-    Column::new().width(ALL).height(0.0).sticky(Sticky::bottom(covered))
+    let BehindTheBoxProps { reading, has } = ctx.props::<BehindTheBoxProps>().clone();
+    let covered = reading.covered().get();
+    let row = Column::new().width(ALL);
+    match has {
+      Behind::Room { more } => row.height(more + covered),
+      // What takes the focus is scrolled by lurq to where nothing that sticks to the edge covers it, and lurq knows of nothing
+      // else that lies there.
+      Behind::KeepsClear => row.height(0.0).sticky(Sticky::bottom(covered)),
+    }
+  }
+}
+
+/// One of the rows that are built has to have it, and only those near the view are. Each that has it costs each time that one
+/// scrolls.
+fn has_what_keeps_clear(item: &Item, line: Option<&Line>) -> bool {
+  const EACH: usize = 3;
+  const CAN_FILL_THE_VIEW: usize = 1000;
+  let is_high = |line: &Line| match &line.says {
+    Says::Text(text) => text.len() > CAN_FILL_THE_VIEW,
+    _ => matches!(line.key, Key::Several(_)),
+  };
+  match item {
+    Item::Line { at, .. } => at % EACH == 0 || line.is_some_and(is_high),
+    Item::Unread(..) => true,
+    Item::Under(_) | Item::Bottom(_) | Item::Covered(_) => false,
   }
 }
 
@@ -283,9 +308,13 @@ impl Component for LineRow {
     let props = ctx.props::<RowProps>().clone();
     let is_dimmed = self.goes_with_the_edited.as_ref().is_some_and(Memo::get);
     let dims = |row: Column| if is_dimmed { row.opacity(SOON_REMOVED) } else { row };
-    let can_be_covered = props.of.helper.is_none() && !matches!(props.item, Item::Bottom(_) | Item::Covered(_));
-    let keeps_clear = can_be_covered
-      .then(|| ctx.mount_keyed::<KeepsClear>("keeps-clear", KeepsClearProps(props.reading.covered().clone())));
+    let line = self.line.get();
+    let behind = |ctx: &mut Ctx, has: Behind| {
+      let reading = props.reading.clone();
+      ctx.mount_keyed::<BehindTheBox>("behind", BehindTheBoxProps { reading, has })
+    };
+    let has_what_keeps_clear = props.of.helper.is_none() && has_what_keeps_clear(&props.item, line.as_deref());
+    let keeps_clear = has_what_keeps_clear.then(|| behind(ctx, Behind::KeepsClear));
     let above = match &props.item {
       Item::Line { above, .. } => *above,
       Item::Under(under) => {
@@ -300,7 +329,7 @@ impl Component for LineRow {
           .padding_left(BESIDE - LEFT_OF_WORDS)
           .padding_right(BESIDE)
           .child(self.watched(row));
-        return dims(row).with_children(keeps_clear);
+        return dims(row);
       }
       Item::Unread(row, asking) => {
         let chat = props.of.chat.clone();
@@ -329,10 +358,12 @@ impl Component for LineRow {
         };
       }
       Item::Covered(more) => {
-        return Column::new().width(ALL).height(more + props.reading.covered().get());
+        return Column::new()
+          .width(ALL)
+          .child(behind(ctx, Behind::Room { more: *more }));
       }
     };
-    let Some(line) = self.line.get() else {
+    let Some(line) = line else {
       return Column::new();
     };
     let said = self.said(ctx, &props, &line);

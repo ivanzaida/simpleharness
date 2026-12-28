@@ -1257,7 +1257,7 @@ fn transcript_goes_through_thousands_of_lines_with_the_wheel_held_down() {
     *before = now;
     moved
   };
-  let (middle, top, bottom) = (view.center().0, view.y + 10.0, view.y + view.height - 10.0);
+  let (middle, top, bottom) = (view.center().0, view.y + 10.0, end(&mut screen) - 10.0);
   for (up, from, until) in [(true, bottom, 1), (false, top, 600)] {
     screen.press_wheel_at(middle, from);
     for far in [20.0, 60.0, 200.0] {

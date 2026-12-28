@@ -101,7 +101,7 @@ impl Reading {
     &self.0.is_away
   }
 
-  /// When the last answer had come that stood there while the person was at the end.
+  /// The last answer that stood there while the person was at the end.
   pub fn seen(&self) -> &Signal<Option<u64>> {
     &self.0.seen
   }
