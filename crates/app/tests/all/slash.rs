@@ -1559,6 +1559,45 @@ fn slash_compact_that_failed_is_tried_again_as_a_new_one() {
 }
 
 #[test]
+fn slash_compact_keeps_the_agents_default_whatever_the_account_begins_with_now() {
+  let by = Begun {
+    model: None,
+    effort: None,
+    ..codex()
+  };
+  let default = With {
+    account: CODEX.to_owned(),
+    model: None,
+    effort: None,
+  };
+  for again in [false, true] {
+    let mut chat = csv(Far::Passed);
+    if again {
+      chat.sums_up(&by, "");
+      chat.has_summed_up(Compacted::Stopped);
+    } else {
+      chat.begins(&by);
+      chat.ends(Ended::Done);
+    }
+    let stage = Stage::with(world_with(chat));
+    let mut screen = opened(&stage);
+    if again {
+      let again = screen.ids("sum-up-again-").remove(0);
+      screen.click(&again);
+    } else {
+      writes(&mut screen, "/comp");
+      screen.key("Enter");
+    }
+    screen.settle();
+    let asked = stage.asked(|ask| match ask {
+      Ask::Say { with, .. } => Some(with.clone()),
+      _ => None,
+    });
+    assert_eq!(asked, [default.clone().fixed()], "again: {again}");
+  }
+}
+
+#[test]
 fn slash_try_again_is_whole_whatever_the_reason() {
   let failed = |sentence: &str| {
     Compacted::Failed(Failure {

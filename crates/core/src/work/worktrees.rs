@@ -106,7 +106,7 @@ impl Work {
     }
     let chat = self.parts.chats.chat(listed.id).await?;
     chat.wait_first(message, by.clone(), place).await?;
-    self.parts.settings.sent(&listed.project, by).await;
+    self.parts.settings.sent(&listed.project, by);
     Rooms::begin_beside(door, chat);
     Ok(())
   }

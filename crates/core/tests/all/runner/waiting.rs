@@ -8,7 +8,7 @@ use simpleharness_core::work::room::Agents;
 use simpleharness_link::chat::{ChatId, Goes, Message, Now, What};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
 use simpleharness_link::serve::Service;
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, Theme};
 use simpleharness_link::told::Told;
 use simpleharness_link::turn::{Ended, FailureKind, Step};
 use simpleharness_link::wire::{LONGEST, LONGEST_MESSAGE};
@@ -201,6 +201,8 @@ fn runner_begins_the_turns_of_what_waits_one_after_the_other() {
     one.say(chat, &account, "One").await;
     one.say(chat, &account, "Two").await;
     one.say(chat, &other_account, "Three").await;
+    // It comes behind all that was to be saved before it.
+    one.change(Change::Theme(Theme::Light)).await;
     let newest = Screen::following(near).await;
     assert_eq!(newest.settings.unwrap().general.last.unwrap().account, other_account);
     let both = [("Two", after_it()), ("Three", after_it())];

@@ -118,7 +118,7 @@ pub fn put_back(chat: &OpenChat, row: Arc<Waiting>, taken: TakenOut) {
     chat: id,
     waiting: row.number,
     message: taken.message,
-    with: taken.with,
+    with: taken.with.fixed(),
   };
   let number = row.number;
   let when_lost = {
@@ -170,7 +170,7 @@ pub fn compact(chat: &OpenChat, keep: &str, with: With) {
     thinking_since: None,
     chat,
     message,
-    with,
+    with: with.fixed(),
     place: None,
   };
   goes_on(chat, ask, || {});

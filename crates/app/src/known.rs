@@ -447,6 +447,13 @@ impl Known {
     account.model.clone().or_else(|| self.agent_default(&account.id))
   }
 
+  fn with_default(&self, with: With) -> With {
+    With {
+      model: with.model.or_else(|| self.agent_default(&with.account)),
+      ..with
+    }
+  }
+
   fn agent_default(&self, account: &str) -> Option<String> {
     match self.models(account).get() {
       Said::Is(models) => models.first().map(|model| model.id.clone()),
@@ -997,25 +1004,37 @@ impl OpenChat {
       .with_untracked(|lines| lines.iter().find(|line| line.key == key).cloned())
   }
 
+  fn goes_on_with(&self) -> Option<With> {
+    let sent = |by: &Begun| With {
+      account: by.account.clone(),
+      model: by.model.clone(),
+      effort: by.effort.clone(),
+    };
+    let first = || {
+      self.waiting.with(|waiting| {
+        let mut rows = waiting.iter();
+        let row = rows.find(|row| row.was_for.is_none() && row.script.is_none())?;
+        Some(sent(&row.by))
+      })
+    };
+    self.answers.get().as_deref().map(sent).or_else(first)
+  }
+
+  /// A message steers only a turn that began with the very same. So where that turn has named no model, this names none either,
+  /// though `goes_with` shows the agent's default by its name.
+  pub fn sends_with(&self) -> Option<With> {
+    let known = Known(self.known.upgrade()?);
+    let with = known.with_default(self.goes_with()?);
+    let last = self.goes_on_with();
+    let is_same = |last: &With| known.with_default(last.clone()) == with;
+    Some(last.filter(is_same).unwrap_or(with))
+  }
+
   pub fn goes_with(&self) -> Option<With> {
     let known = Known(self.known.upgrade()?);
     let settings = known.0.settings.get();
     let is_there = |with: &With| settings.account(&with.account).is_some();
-    let sent = |by: &Begun| With {
-      account: by.account.clone(),
-      model: by.model.clone().or_else(|| known.agent_default(&by.account)),
-      effort: by.effort.clone(),
-    };
-    let answered = self.answers.get();
-    let first = || {
-      self.waiting.with(|waiting| {
-        let row = waiting
-          .iter()
-          .find(|row| row.was_for.is_none() && row.script.is_none())?;
-        Some(sent(&row.by))
-      })
-    };
-    let last = answered.as_deref().map(sent).or_else(first);
+    let last = self.goes_on_with().map(|last| known.with_default(last));
     let chosen = self.chosen.get().filter(is_there).or(last.filter(is_there));
     chosen.or_else(|| {
       let project = self.project.get().unwrap_or_default();

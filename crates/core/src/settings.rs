@@ -96,7 +96,7 @@ pub(crate) fn refused<T>(why: Told) -> Result<T, SettingsError> {
 
 /// There is only one for each database.
 pub struct SettingsStore {
-  orders: mpsc::Sender<Order>,
+  orders: mpsc::UnboundedSender<Order>,
   now: watch::Receiver<Arc<Settings>>,
   outside: Outside,
 }
@@ -105,8 +105,8 @@ enum Order {
   Sent {
     project: String,
     with: With,
-    done: oneshot::Sender<Result<(), SettingsError>>,
   },
+  Settle(oneshot::Sender<()>),
   Change {
     change: Box<Change>,
     done: oneshot::Sender<Result<Option<String>, SettingsError>>,
@@ -141,7 +141,7 @@ impl SettingsStore {
       Ok(())
     })
     .await?;
-    let (orders, received) = mpsc::channel(16);
+    let (orders, received) = mpsc::unbounded_channel();
     // Nobody waits for this task. If it ever fell over, each change would come back as `Broken`.
     tokio::spawn(keeper.work(received));
     Ok(Self { orders, now, outside })
@@ -166,24 +166,27 @@ impl SettingsStore {
       change: Box::new(change),
       done,
     };
-    self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
+    self.orders.send(order).map_err(|_| SettingsError::Broken)?;
     result.await.map_err(|_| SettingsError::Broken)?
   }
 
-  pub(crate) async fn sent(&self, project: &str, by: Begun) {
+  /// It does not wait: a change before it can ask a server on the web, and the agent works already.
+  pub(crate) fn sent(&self, project: &str, by: Begun) {
     let with = With {
       account: by.account,
       model: by.model,
       effort: by.effort,
     };
-    let (done, result) = oneshot::channel();
-    let order = Order::Sent {
-      project: project.to_owned(),
-      with,
-      done,
-    };
-    if self.orders.send(order).await.is_err() || !matches!(result.await, Ok(Ok(()))) {
+    let project = project.to_owned();
+    if self.orders.send(Order::Sent { project, with }).is_err() {
       tracing::warn!("the last agent could not be saved");
+    }
+  }
+
+  pub(crate) async fn settle(&self) {
+    let (done, settled) = oneshot::channel();
+    if self.orders.send(Order::Settle(done)).is_ok() {
+      let _ = settled.await;
     }
   }
 
@@ -212,7 +215,7 @@ impl SettingsStore {
       browser,
       done,
     };
-    self.orders.send(order).await.map_err(|_| SettingsError::Broken)?;
+    self.orders.send(order).map_err(|_| SettingsError::Broken)?;
     result.await.map_err(|_| SettingsError::Broken)?
   }
 }
@@ -230,12 +233,17 @@ struct Keeper {
 }
 
 impl Keeper {
-  async fn work(mut self, mut orders: mpsc::Receiver<Order>) {
+  async fn work(mut self, mut orders: mpsc::UnboundedReceiver<Order>) {
     while let Some(order) = orders.recv().await {
       // Without a receiver nobody waits for it any more.
       match order {
-        Order::Sent { project, with, done } => {
-          let _ = done.send(self.sent(&project, with).await);
+        Order::Sent { project, with } => {
+          if let Err(error) = self.sent(&project, with).await {
+            tracing::warn!(%error, "the last agent could not be saved");
+          }
+        }
+        Order::Settle(done) => {
+          let _ = done.send(());
         }
         Order::Change { change, done } => {
           let _ = done.send(self.change(*change).await);
@@ -260,7 +268,7 @@ impl Keeper {
     agent.await
   }
 
-  async fn sent(&mut self, project: &str, with: With) -> Result<(), SettingsError> {
+  async fn sent(&mut self, project: &str, with: With) -> Result<(), StoreError> {
     let old = self.said.borrow().clone();
     let mut new = (*old).clone();
     if let Some(own) = new.projects.iter_mut().find(|own| own.folder == project) {

@@ -7,8 +7,8 @@ use lurq::app::events::{ClipboardContent, MouseButton};
 use lurq::core::Effect;
 use simpleharness::chat::attached::{Attaching, Read};
 use simpleharness::chat::message_box::changing;
-use simpleharness::known::OpenChat;
-use simpleharness_link::chat::{Entry, Message, Question, What};
+use simpleharness::known::{OpenChat, Said};
+use simpleharness_link::chat::{Begun, Entry, Message, Question, What};
 use simpleharness_link::messages::{Ask, TakenOut, With};
 use simpleharness_link::question::ProposedPlan;
 use simpleharness_link::settings::Theme;
@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 
 use crate::message_box::both;
 use crate::support::conversation::{Conversation, who};
-use crate::support::scene::{self, CODEX, CSV, Far, NOTES_SITE, ROUTES};
+use crate::support::scene::{self, CLAUDE, CODEX, CSV, Far, NOTES_SITE, ROUTES};
 use crate::support::screen::{Screen, light};
 use crate::support::stage::{Held, Reach, Stage};
 use crate::support::world::refusal;
@@ -1443,6 +1443,55 @@ fn waiting_ctrl_enter_queues_for_another_agent_or_model() {
     waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
     assert!(!has_arrow(&mut screen, REVIEW));
   }
+}
+
+#[test]
+fn waiting_ctrl_enter_steers_a_turn_that_began_without_a_model() {
+  let by = Begun {
+    model: None,
+    effort: None,
+    ..scene::claude()
+  };
+  let mut chat = scene::csv(Far::Delegated);
+  chat.begins(&by);
+  let stage = Stage::with(scene::world_with(chat));
+  let lists = stage.holds_replies(|ask| matches!(ask, Ask::Models(_)));
+  let mut screen = opened(&stage);
+  let listed = screen.desk.known.models(CLAUDE);
+  assert!(!matches!(listed.get_untracked(), Said::Is(_)));
+  lists.go();
+  screen.until("its models are known", |_| matches!(listed.get_untracked(), Said::Is(_)));
+  let shows = shown(&screen).goes_with().unwrap();
+  assert_eq!(shows.model.as_deref(), Some("claude-opus-5-6"));
+  // An account that begins with another model from now on changes nothing for this turn.
+  stage.change(|world| {
+    let mut accounts = world.settings.accounts.iter_mut();
+    let own = accounts.find(|own| own.id == CLAUDE).unwrap();
+    own.model = Some("claude-sonnet-5-6".into());
+  });
+  screen.until("the account has another model", |screen| {
+    let settings = screen.desk.known.settings().get();
+    settings.account(CLAUDE).unwrap().model.as_deref() == Some("claude-sonnet-5-6")
+  });
+  screen.write(KEEP);
+  screen.awaits(screen::STEERS);
+  screen.key("Ctrl+Enter");
+  screen.awaits(UNREAD);
+  let sent = stage.asked(|ask| match ask {
+    Ask::Steer { with, .. } => Some(with.clone()),
+    _ => None,
+  });
+  assert_eq!(sent, [with(CLAUDE).fixed()]);
+
+  // What was taken out to be changed goes back into the same turn.
+  screen.write(REVIEW);
+  screen.key("Enter");
+  waits(&mut screen, &[(REVIEW, AFTER_CLAUDE)]);
+  assert!(has_arrow(&mut screen, REVIEW));
+  let queued = row(&mut screen, REVIEW);
+  screen.click(&format!("{queued}-change"));
+  screen.awaits_id(BANNER);
+  screen.awaits(screen::STEERS);
 }
 
 #[test]

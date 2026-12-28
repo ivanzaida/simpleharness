@@ -9,7 +9,7 @@ use simpleharness_link::chat::{ChatId, Goes, Message, Now, Question, Waiting, Wh
 use simpleharness_link::later::{Every, First, When};
 use simpleharness_link::messages::{Ask, Refusal, Reply, TakenOut};
 use simpleharness_link::serve::Service;
-use simpleharness_link::settings::Change;
+use simpleharness_link::settings::{Change, Theme};
 use simpleharness_link::turn::{Ended, FailureKind, Step};
 
 use super::means;
@@ -139,6 +139,8 @@ fn later_message_goes_by_itself_when_its_time_has_come() {
       _ => None,
     });
     assert_eq!(accounts.collect::<Vec<_>>(), [&*other_account, &*account, &*account]);
+    // It comes behind all that was to be saved before it.
+    one.change(Change::Theme(Theme::Light)).await;
     let fresh = Screen::following(near).await;
     let settings = fresh.settings.unwrap();
     assert!(settings.general.last.is_none() && settings.projects[0].last.is_none());

@@ -22,16 +22,8 @@ use crate::known::connection::{No, another, asking};
 use crate::known::{Editing, Edits, Inner, Known, OpenChat, lock, remembered};
 use crate::place::Place;
 
-fn recipient(chat: &OpenChat) -> Option<With> {
-  let mut with = chat.goes_with()?;
-  if with.model.is_none() {
-    with.model = Known(chat.known.upgrade()?).agent_default(&with.account);
-  }
-  Some(with)
-}
-
 pub fn waits(chat: &OpenChat, when: Option<When>, steer: bool) -> bool {
-  let (Some(known), Some(with)) = (chat.known.upgrade(), recipient(chat)) else {
+  let (Some(known), Some(with)) = (chat.known.upgrade(), chat.sends_with()) else {
     return false;
   };
   {
@@ -65,7 +57,7 @@ pub fn send(chat: &OpenChat) {
   let (page, with) = match waiting {
     Some(sent) => sent,
     None => {
-      let Some(with) = recipient(chat) else { return };
+      let Some(with) = chat.sends_with() else { return };
       (known.0.places.now().get_untracked(), with)
     }
   };
@@ -425,7 +417,7 @@ pub fn try_again(chat: &OpenChat) {
   let (Some(known), Some(id), Some(with)) = (
     chat.known.upgrade().map(Known),
     chat.number.get_untracked(),
-    recipient(chat),
+    chat.sends_with(),
   ) else {
     return;
   };

@@ -226,7 +226,7 @@ impl World {
         if stage == Some(Stage::Wanted) {
           let taken = TakenOut {
             message: message.clone(),
-            with: with.clone(),
+            with: named(&by),
             times: None,
           };
           chat.waits_for_its_worktree(taken, by, *place);
@@ -243,7 +243,7 @@ impl World {
         } else {
           let taken = TakenOut {
             message: message.clone(),
-            with: with.clone(),
+            with: named(&by),
             times: None,
           };
           chat.waits(taken, by, *place, matches!(ask, Ask::Steer { .. }));
@@ -827,5 +827,13 @@ pub(super) fn signed_out(agent: &str) -> Refusal {
   Refusal {
     kind: FailureKind::SignedOut,
     told: Told::said(format!("{agent} is signed out. Sign in with `{command}`.")),
+  }
+}
+
+fn named(by: &Begun) -> With {
+  With {
+    account: by.account.clone(),
+    model: by.model.clone(),
+    effort: by.effort.clone(),
   }
 }

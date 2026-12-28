@@ -264,7 +264,7 @@ impl Room {
           .await
           .map_err(of_chat)?
       {
-        self.kit.sent(begun).await;
+        self.kit.sent(begun);
         return Ok(());
       }
       let said = match &message.command {
@@ -281,7 +281,7 @@ impl Room {
         Err(ChatError::Working) => {}
         said => {
           said.map_err(of_chat)?;
-          self.kit.sent(begun).await;
+          self.kit.sent(begun);
           return Ok(());
         }
       }
@@ -431,7 +431,7 @@ impl Room {
       .chat
       .say_instead_at(of, message, by, thinking_since, self.kit.reach().await, self.forget());
     said.await.map_err(of_chat)?;
-    self.kit.sent(begun).await;
+    self.kit.sent(begun);
     Ok(())
   }
 

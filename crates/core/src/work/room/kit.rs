@@ -172,8 +172,8 @@ impl Kit {
     .await
   }
 
-  pub async fn sent(&self, by: Begun) {
-    self.parts.settings.sent(&self.project, by).await;
+  pub fn sent(&self, by: Begun) {
+    self.parts.settings.sent(&self.project, by);
   }
 
   pub fn settings(&self) -> Arc<Settings> {
