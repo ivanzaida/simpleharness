@@ -15318,6 +15318,19 @@
                           "textGrowth": "fixed-width"
                         },
                         {
+                          "type": "text",
+                          "id": "iY6Y1",
+                          "x": 0,
+                          "y": 0,
+                          "name": "Do Not Send",
+                          "enabled": false,
+                          "fill": "$text",
+                          "fontFamily": "$font-ui",
+                          "fontSize": "$size-label",
+                          "fontWeight": "$weight-regular",
+                          "content": "Don’t send"
+                        },
+                        {
                           "type": "icon",
                           "id": "I0zkO",
                           "name": "Stop Editing",
@@ -16303,9 +16316,40 @@
                     "O1NEh": {
                       "content": "Changing a message that waits. It isn’t sent until you are done."
                     },
+                    "iY6Y1": {
+                      "enabled": true
+                    },
                     "gQPt0": {
                       "content": "Review the change and run all tests, also those of the nightly import.",
                       "fill": "$text"
+                    },
+                    "p7gMk": {
+                      "enabled": true
+                    }
+                  }
+                },
+                {
+                  "id": "Q1EfJ",
+                  "type": "ref",
+                  "ref": "NB1A9",
+                  "name": "A message that was sent before",
+                  "width": "fill_container",
+                  "descendants": {
+                    "ep5H4": {
+                      "enabled": true
+                    },
+                    "He1NO": {
+                      "icon": "history"
+                    },
+                    "O1NEh": {
+                      "content": "Sent before. Enter sends it again as a new message."
+                    },
+                    "iY6Y1": {
+                      "enabled": false
+                    },
+                    "gQPt0": {
+                      "fill": "$text",
+                      "content": "Review the change and run all tests, also those of the nightly import."
                     },
                     "p7gMk": {
                       "enabled": true
