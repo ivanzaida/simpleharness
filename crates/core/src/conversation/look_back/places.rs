@@ -254,9 +254,8 @@ impl Places<'_> {
   }
 
   fn add_end(&mut self, number: u64, speaker: Option<u32>, ended: &str) {
-    match ended.starts_with(r#""done""#) {
-      true => {}
-      false => self.add_whole(number, speaker, ended),
+    if !ended.starts_with(r#""done""#) {
+      self.add_whole(number, speaker, ended);
     }
     self.goes_on(speaker);
   }
