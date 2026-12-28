@@ -157,7 +157,7 @@ impl Person {
         listens: Some(listens),
       }),
       _ => Err(Trouble::Refused(
-        "Windows does not let us hear whether the user presses Esc, so their mouse and keyboard are left alone.".into(),
+        "Windows does not let us hear what the user does, such as whether they press Esc, so their mouse and keyboard are left alone.".into(),
       )),
     }
   }
@@ -256,6 +256,9 @@ fn looks_until_told_to_end(begun: &Sender<core::Result<u32>>) {
   // SAFETY: the timer and the messages are of this thread, and the timer is gone before it ends.
   unsafe {
     let looks = SetTimer(None, 0, LOOKS_EVERY.as_millis() as u32, Some(looks_by_itself));
+    if looks == 0 {
+      return drop(begun.send(Err(core::Error::from_thread())));
+    }
     let mut message = MSG::default();
     // Until it has once asked for a message it cannot be told to end.
     let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);

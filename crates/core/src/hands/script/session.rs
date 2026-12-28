@@ -147,7 +147,7 @@ impl Session {
   pub fn heed(&mut self, trouble: &Trouble) {
     match trouble {
       Trouble::Stopped(why) => self.stopped = Some(*why),
-      Trouble::Hangs { app } => self.hang.push(app.clone()),
+      Trouble::Hangs { app } | Trouble::HangsWhileTyping { app, .. } => self.hang.push(app.clone()),
       _ => {}
     }
   }

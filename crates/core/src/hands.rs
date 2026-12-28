@@ -52,6 +52,11 @@ pub enum Trouble {
   Renumbered(String),
   #[error("{app} does not answer. Wait and look again, or tell the user that it hangs.")]
   Hangs { app: String },
+  #[error(
+    "{app} does not answer. Wait and look again, or tell the user that it hangs. Before that {done} of the {all} signs \
+     were typed."
+  )]
+  HangsWhileTyping { app: String, done: usize, all: usize },
   /// A script that catches it ends all the same.
   #[error("{0}")]
   Stopped(Why),

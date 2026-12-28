@@ -1219,6 +1219,31 @@ fn computer_says_that_an_app_hangs_and_asks_it_no_more() {
 }
 
 #[test]
+fn computer_asks_an_app_no_more_that_hangs_while_text_is_typed() {
+  let (world, app) = notes();
+  world.needs_input(&app);
+  let hangs = Trouble::HangsWhileTyping {
+    app: "Notes".into(),
+    done: 2,
+    all: 4,
+  };
+  world.fails_once_sent("Save", hangs);
+  let mut hands = Hands::new(&world);
+  let said = hands.fails(&format!("{WINDOW} win.look();\nwin.click(3)"));
+  assert!(
+    said.contains("Notes does not answer") && said.contains("2 of the 4 signs"),
+    "{said}"
+  );
+  let after_a_hang = world.reads();
+
+  let (world, app) = notes();
+  world.needs_input(&app);
+  world.fails_once_sent("Save", Trouble::Refused("No.".into()));
+  Hands::new(&world).fails(&format!("{WINDOW} win.look();\nwin.click(3)"));
+  assert!(after_a_hang < world.reads(), "{after_a_hang}");
+}
+
+#[test]
 fn computer_ends_when_it_is_stopped_whatever_the_script_does() {
   for (why, said) in [(Why::Esc, "The user pressed Esc"), (Why::Gone, "Nobody waits")] {
     for more in ["", "try { win.press(3) } catch {}\nshow('on');"] {

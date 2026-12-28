@@ -7,7 +7,7 @@ use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetKeyboardLayout, VK_MENU, VK_RETURN, VK_TAB};
 
-use super::patience::{Free, LONGEST_ANSWER, answers, aside, is_answered_within};
+use super::patience::{Free, LONGEST_ANSWER, answers, aside};
 use super::timing;
 use super::{
   Act, Action, Aim, Allowed, App, Area, Button, Call, Did, Done, Handle, Look, Mark, Point, Target, Trouble, Way,
@@ -25,6 +25,7 @@ mod message;
 mod person;
 mod shown;
 mod start;
+mod waiting;
 
 pub use desk::{Came, Desk, Event, Focus, Hit, Touches};
 
@@ -35,15 +36,16 @@ use front::Front;
 use keys::Sign;
 use message::{Taker, Takes};
 use shown::{Shown, Spot};
+use waiting::Waiting;
 
 const BEAT: Duration = Duration::from_millis(50);
 const SHORT: Duration = Duration::from_millis(10);
 /// The new Notepad mixes up what is typed faster, as others have found.
 const KEY: Duration = Duration::from_millis(5);
-/// An app that takes longer for an answer was behind, so what it said tells nothing yet of the last key.
-const QUICK_ANSWER: Duration = Duration::from_millis(30);
-/// So many tell enough, also if the app is slow each time.
-const MOST_ANSWERS: usize = 4;
+/// Of a window that takes no mark only this tells that nothing waits for it. An app that draws all the time never answers
+/// so quickly, and is believed after many answers.
+const QUICK_ANSWER: Duration = Duration::from_millis(5);
+const MOST_ANSWERS: usize = 20;
 const QUIET: Duration = Duration::from_millis(200);
 /// Once a value was read back, there is nothing left to wait for but that the window has drawn it.
 const QUIET_ONCE_SET: Duration = Duration::from_millis(50);
@@ -88,6 +90,8 @@ const TAKEN: &str =
   "The user moved the mouse while something was dragged, so it was let go where it was taken. Look again.";
 const UNSEEN: &str = "What shows the user where you work was gone for a moment while something was dragged, so it was let go where it \
                       was taken. Look again.";
+const BEHIND: &str = "The app is so far behind that it has not read the last key for seconds, so no other was pressed. Wait \
+                      and look again.";
 const MOVED: &str = "The focus has gone to another place in the window meanwhile. Look again.";
 
 #[derive(Clone, Copy, Debug)]
@@ -804,7 +808,12 @@ impl Hand {
       };
       let went = went.and_then(|()| self.write_until_the_focus_moves(look, window, &signs, &mut done));
       went.map_err(|why| match why {
-        Trouble::Refused(_) | Trouble::Hangs { .. } if done > 0 => Trouble::Refused(format!(
+        Trouble::Hangs { app } if done > 0 => Trouble::HangsWhileTyping {
+          app,
+          done,
+          all: signs.len(),
+        },
+        Trouble::Refused(why) if done > 0 => Trouble::Refused(format!(
           "{why} Before that {done} of the {} signs were typed.",
           signs.len()
         )),
@@ -867,12 +876,17 @@ impl Hand {
     self.call.input(&window.app)?;
     let mut place = self.place(look, window)?;
     while let Some(sign) = signs.get(*done) {
-      let field = self.wait_in_place(look, window, &mut place)?.window;
+      let mut field = self.wait_in_place(look, window, &mut place)?.window;
       let last = match sign {
         Sign::Of(sign) => match *sign.encode_utf16(&mut [0; 2]) {
           [first, second] => {
             self.send(&[Event::Half(first)])?;
+            let began_in = (field, place.field);
             self.wait_until_taken(look, window, &mut place, field)?;
+            field = self.wait_in_place(look, window, &mut place)?.window;
+            if (field, place.field) != began_in {
+              return Err(refused(MOVED));
+            }
             vec![Event::Half(second)]
           }
           _ => vec![Event::Sign(*sign)],
@@ -895,8 +909,8 @@ impl Hand {
     Ok(())
   }
 
-  /// An app gets the letter of a key only when it comes to that key, and then it is the last one that was sent. An answer
-  /// comes before the keys that wait, so only the second one says that the app has gone on to them.
+  /// An app gets the letter of a key only when it comes to that key, and then it is the last one that was sent. A key can
+  /// reach it a little after the first mark, or something in the app can draw at once, so it has to come to a second one.
   fn wait_until_taken(
     &mut self,
     look: &mut dyn Look,
@@ -904,34 +918,37 @@ impl Hand {
     place: &mut Place,
     field: Handle,
   ) -> Result<(), Trouble> {
-    let mut asked = vec![field];
-    // In some apps the field is of another thread than the window, and hands the key on to it.
-    if window::thread_of(window.handle) != window::thread_of(field) {
-      asked.push(window.handle);
-    }
-    let (mut answers, mut quick_ones) = (0, 0);
-    let mut last = Instant::now();
-    while quick_ones < 2 && answers < MOST_ANSWERS {
+    let mut waiting = Waiting::at(field, window.handle);
+    let (mut drained, mut answers) = (0, 0);
+    let (mut began, mut last_answer) = (Instant::now(), Instant::now());
+    while drained < 2 {
+      if !waiting.is_marked() {
+        waiting.mark();
+      }
       thread::sleep(KEY / 2);
       self.call.stop.check()?;
       if self.have_they_left(place.since) {
         self.wait_in_place(look, window, place)?;
+        (began, last_answer) = (Instant::now(), Instant::now());
       }
-      let began = Instant::now();
-      let is_answered = |window: &Handle| is_answered_within(BEAT, *window) || !window::exists(*window);
-      if asked.iter().all(is_answered) {
+      if waiting.takes_marks() && !waiting.is_marked() {
+        drained += 1;
+        continue;
+      }
+      let asked = Instant::now();
+      if waiting.is_answered(BEAT) {
         answers += 1;
-        quick_ones = if began.elapsed() < QUICK_ANSWER {
-          quick_ones + 1
+        last_answer = Instant::now();
+        if waiting.takes_marks() {
+          if began.elapsed() >= LONGEST_ANSWER {
+            return Err(refused(BEHIND));
+          }
         } else {
-          0
-        };
-        last = Instant::now();
-      } else {
-        quick_ones = 0;
-        if last.elapsed() >= LONGEST_ANSWER {
-          return Err(hangs(&window.app));
+          let tells = asked.elapsed() < QUICK_ANSWER || answers >= MOST_ANSWERS;
+          drained = if tells { drained + 1 } else { 0 };
         }
+      } else if last_answer.elapsed() >= LONGEST_ANSWER {
+        return Err(hangs(&window.app));
       }
     }
     Ok(())
