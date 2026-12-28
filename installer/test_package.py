@@ -375,101 +375,90 @@ class Cancelling(Package):
         command = self.SLOW.format(KEPT / "slow")
         return self.variant(name, ("Slow", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", command, place), when=when)
 
-    def cancel_while_slow(self, words, wants):
-        over = threading.Event()
-        seen = {"windows": 0, "buttons": 0, "all": [], "when": []}
-        presses = threading.Thread(target=self.press_cancel, args=(over, seen))
-        presses.start()
-        begun = time.time()
+    def while_it_runs(self, look, pause, words, wants):
+        """`look` is called with each window of Windows Installer that has a Cancel, and with that button."""
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def each(window, _):
+            owner, kind = wintypes.DWORD(), ctypes.create_unicode_buffer(20)
+            user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            user32.GetClassNameW(window, kind, 20)
+            if self.running and owner.value == self.running.pid and kind.value == "#32770" and user32.IsWindowVisible(window):
+                if sure := user32.GetDlgItem(window, IDYES):
+                    user32.PostMessageW(sure, BM_CLICK, 0, 0)
+                elif cancel := user32.GetDlgItem(window, IDCANCEL):
+                    look(window, cancel)
+            return True
+
+        def watch():
+            while not over.wait(pause):
+                user32.EnumWindows(each, 0)
+
+        self.running, over = None, threading.Event()
+        watching = threading.Thread(target=watch)
+        watching.start()
         try:
             self.order(words, wants)
-        except subprocess.TimeoutExpired:
-            self.fail("it does not end. The windows: " + "\n".join(dict.fromkeys(seen["all"])))
         finally:
-            ended = time.time()
             over.set()
-            presses.join()
-            slow = (KEPT / 'slow').stat().st_mtime
-            print(f"\n::notice title=presses::{self.id()} looked {seen['windows']} pressed {seen['buttons']} {seen['when'][:6]} slow at {slow - begun:.2f} ended after it {ended - slow:.2f}")
-        self.assertGreater(seen["windows"], 0, "no window has a Cancel: " + "\n".join(dict.fromkeys(seen["all"])))
-        return seen["buttons"]
+            watching.join()
 
-    def press_cancel(self, over, seen):
-        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        def look(window, _):
-            kind, texts = ctypes.create_unicode_buffer(200), []
-            user32.GetClassNameW(window, kind, 200)
-            if kind.value != "#32770" or not user32.IsWindowVisible(window):
-                return True
+    def cancel_while_slow(self, words, wants):
+        """After so long a step Windows shows the button again for a moment, with the time that remains. That is no longer looked at."""
+        looked = []
 
-            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-            def part(child, _):
-                text = ctypes.create_unicode_buffer(200)
-                user32.GetWindowTextW(child, text, 200)
-                texts.append(f"{user32.GetDlgCtrlID(child)}={text.value!r}{'' if user32.IsWindowVisible(child) else ' hidden'}")
-                return True
-
-            owner = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-            is_ours = owner.value == self.running.pid
-            texts.append(f"{'ours' if is_ours else 'other'} process {owner.value} window {window}:")
-            part(window, 0)
-            user32.EnumChildWindows(window, part, 0)
-            seen["all"].append(" ".join(texts))
-            if sure := user32.GetDlgItem(window, IDYES):
-                user32.PostMessageW(sure, BM_CLICK, 0, 0)
-            elif not (KEPT / "slow").exists():
-                pass
-            elif cancel := user32.GetDlgItem(window, IDCANCEL):
-                seen["windows"] += 1
-                if user32.IsWindowVisible(cancel) and user32.IsWindowEnabled(cancel):
-                    seen["buttons"] += 1
-                    seen["when"].append(f"{time.time() - (KEPT / 'slow').stat().st_mtime:.2f} {texts[-1]}")
+        def press(window, cancel):
+            if (KEPT / "slow").exists() and time.time() - (KEPT / "slow").stat().st_mtime < 4:
+                looked.append(bool(user32.IsWindowVisible(cancel)))
+                if looked[-1]:
                     user32.PostMessageW(cancel, BM_CLICK, 0, 0)
                 else:
                     user32.PostMessageW(window, WM_COMMAND, IDCANCEL, cancel)
                     user32.PostMessageW(window, WM_CLOSE, 0, 0)
-            return True
 
-        while not over.wait(0.05):
-            user32.EnumWindows(look, 0)
+        self.while_it_runs(press, 0.05, words, wants)
+        self.assertGreater(len(looked), 10)
+        return any(looked)
+
+    def shown(self, words):
+        """How often the button came and went, without a step that is slow."""
+        turns = []
+
+        def note(_, cancel):
+            is_shown = bool(user32.IsWindowVisible(cancel))
+            if not turns or turns[-1][0] != is_shown:
+                turns.append((is_shown, time.time()))
+
+        self.while_it_runs(note, 0.002, words, 0)
+        ended = time.time()
+        print(f"\n::notice title=shown::{self.id()} {[(is_shown, round(at - ended, 3)) for is_shown, at in turns]}")
+        return [is_shown for is_shown, _ in turns]
 
     def test_cancel_before_the_old_version_goes_takes_all_back(self):
         self.install("old")
         package = self.slow("new", 4001, "NOT REMOVE")
-        self.assertGreater(self.cancel_while_slow(f'/i "{package}" /qb', CANCELLED), 0)
+        self.assertTrue(self.cancel_while_slow(f'/i "{package}" /qb', CANCELLED))
         self.assert_whole("old")
         self.assertIsNone(self.opened(3))
 
-    def test_cancel_does_nothing_while_the_old_version_goes(self):
+    def test_cancel_is_away_while_the_old_version_goes(self):
         self.install(self.slow("old", 3400, "UPGRADINGPRODUCTCODE"))
-        self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0)
+        self.assertFalse(self.cancel_while_slow(f'/i "{FOLDER / "new.msi"}" /qb', 0))
         self.assert_whole("new")
         self.remove("new")
         self.assert_gone()
 
-    def test_cancel_is_away_while_the_old_version_goes_2(self):
-        self.test_cancel_does_nothing_while_the_old_version_goes()
-
-    def test_cancel_is_away_while_the_old_version_goes_3(self):
-        self.test_cancel_does_nothing_while_the_old_version_goes()
-
-    def test_cancel_is_away_while_the_old_version_goes_4(self):
-        self.test_cancel_does_nothing_while_the_old_version_goes()
-
-    def test_cancel_does_nothing_in_a_removal(self):
+    def test_cancel_is_away_in_a_removal(self):
         self.install(self.slow("old", 3400, "REMOVE"))
-        self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0)
+        self.assertFalse(self.cancel_while_slow(f'/x {product(FOLDER / "old.msi")} /qb', 0))
         self.assert_gone()
 
-    def test_cancel_is_away_in_a_removal_2(self):
-        self.test_cancel_does_nothing_in_a_removal()
-
-    def test_cancel_is_away_in_a_removal_3(self):
-        self.test_cancel_does_nothing_in_a_removal()
-
-    def test_cancel_is_away_in_a_removal_4(self):
-        self.test_cancel_does_nothing_in_a_removal()
+    def test_cancel_does_not_come_back(self):
+        for turn in range(4):
+            with self.subTest(turn=turn):
+                self.begin()
+                self.install("old")
+                self.assertEqual(self.shown(f'/i "{FOLDER / "new.msi"}" /qb'), [True, False])
+                self.assertEqual(self.shown(f'/x {product(FOLDER / "new.msi")} /qb'), [True, False])
 
 
 class Failing(Package):
