@@ -507,7 +507,8 @@ What the screens share:
     backticks around a path or a name.
   - While an agent works, Enter and the button Send put a message into the queue: rows above the box, and above an approval, a question
     or a plan. Each says when it goes, "when Claude Code is done", and to whom. They go in the order in which you sent them, and 50 can
-    wait.
+    wait. Those that stand one after the other for the same agent, account, model and effort go together, in one turn: each stands in the
+    chat as a message of its own, and the agent answers below the last. A command goes alone, and so does what was planned for a time.
   - Ctrl+Enter steers: the message stands in the chat at once, below what the agent does, and says "Claude Code hasn't read this yet".
     The agent gets it after its step, before the queue, or begins the next turn with it if it is done first. Then that line goes, and
     the agent goes on below under its name. The cornered arrow in a row, "Steer", does the same with one from the queue.
