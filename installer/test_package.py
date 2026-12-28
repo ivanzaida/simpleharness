@@ -191,12 +191,12 @@ class Package(unittest.TestCase):
                         f"INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES ('{step}', '{when}', {place})")
         return package
 
-    def assert_whole(self, name, folder=USUAL):
+    def assert_whole(self, name, folder=USUAL, is_known=True):
         there, wanted = content(folder), content(FOLDER / name)
         self.assertEqual(sorted(there), sorted(build.NAMES))
         self.assertEqual([file for file in wanted if there[file] != wanted[file]], [], f"these are not of {name}")
         self.assertEqual(listed(), [BUILDS.get(name) or build.release.version(FOLDER)])
-        self.assertEqual(known(), [name], self.told())
+        self.assertEqual(known(), [name] if is_known else [], self.told())
         self.assertEqual(leads_to(), folder / "simpleharness.exe")
         self.assertEqual([each for each in for_next_start() if each.lower().endswith((".exe", ".png", ".txt", "license"))], [])
 
@@ -388,15 +388,17 @@ class Failing(Package):
                 self.assert_gone()
 
     def test_old_version_that_cannot_be_removed_stays_whole(self):
+        """Without an administrator Windows then forgets that it was installed, and the next try has to mend that."""
         step = ("Fails", PROGRAM_IN_FOLDER | IN_SCRIPT, "INSTALLFOLDER", "cmd.exe /c exit 1", 3601)
-        self.install(self.variant("old", step, when="UPGRADINGPRODUCTCODE"))
+        folder = LOCAL / "Größe" / "simpleharness"
+        self.install(self.variant("old", step, when="UPGRADINGPRODUCTCODE"), folder)
         self.install("new", wants=FAILED)
-        self.assert_whole("old")
+        self.assert_whole("old", folder, is_known=False)
         self.assertIsNone(self.opened(3))
-        self.remove("old")
-        self.assert_gone()
         self.install("new")
-        self.assert_whole("new")
+        self.assert_whole("new", folder)
+        self.remove("new")
+        self.assert_gone(folder)
 
     def test_full_disk_keeps_the_old_version_whole(self):
         disk = Path(os.environ["SMALL_DISK"])
