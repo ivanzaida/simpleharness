@@ -76,9 +76,7 @@ fn is_open(fold: Fold, step: &Step, nested: bool) -> bool {
     Fold::AsItBegins if matches!(step.state, State::Failed { .. }) => false,
     Fold::AsItBegins => match &step.opens {
       Opens::Command { pictures, .. } => !pictures.is_empty(),
-      Opens::Message(message) => !nested && message.is_question && message.waits.is_some(),
       Opens::Pictures(_) => !nested,
-      Opens::Written(_) => !nested && matches!(step.state, State::Running { .. }),
       _ => false,
     },
   }

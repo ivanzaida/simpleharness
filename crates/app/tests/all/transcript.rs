@@ -87,11 +87,16 @@ fn over(chat: &mut Conversation, task: u32, code: i32) {
 }
 
 fn opened(screen: &mut Screen<'_>, command: &str) -> String {
-  let line = step(screen, command);
-  screen.click(&line);
-  let output = format!("{line}-output");
-  screen.awaits_id(&output);
-  output
+  opens(screen, command, "output")
+}
+
+fn opens(screen: &mut Screen<'_>, says: &str, what: &str) -> String {
+  let line = step(screen, says);
+  tabs_to(screen, &line);
+  screen.key("Enter");
+  let below = format!("{line}-{what}");
+  screen.awaits_id(&below);
+  below
 }
 
 fn numbered(lines: usize) -> String {
@@ -361,22 +366,28 @@ fn all_are_folded(screen: &mut Screen<'_>, results: &[&str]) {
   screen.settle();
   let steps = all(screen, "step-");
   for result in results {
-    let failed = steps.iter().filter(|id| screen.label(id).contains(result));
-    assert!(failed.count() > 0, "no step says “{result}”:\n{}", screen.outline());
+    let failed = steps.iter().find(|id| {
+      let name = screen.said(id, "a11y_name");
+      name.is_some_and(|name| name.contains(result))
+    });
+    let failed = failed.unwrap_or_else(|| panic!("no step is named “{result}”:\n{}", screen.outline()));
+    assert_eq!(
+      screen.said(failed, "a11y_expanded").as_deref(),
+      Some("false"),
+      "{result}"
+    );
   }
   for id in &steps {
-    let name = screen.label(id);
-    let expanded = screen.said(id, "a11y_expanded");
-    assert_ne!(expanded.as_deref(), Some("true"), "{name}");
-    let is_failed = results.iter().any(|result| name.contains(result));
-    assert!(!is_failed || expanded.is_some(), "“{name}” does not say that it opens");
+    assert_ne!(screen.said(id, "a11y_expanded").as_deref(), Some("true"), "{id}");
   }
   assert!(!screen.shows("the reason"), "{}", screen.texts());
 }
 
 #[test]
 fn transcript_opens_no_step_that_has_failed() {
+  let rows = "the reason\n".repeat(40);
   let calls = [
+    ("write", "write_file", json!({"path": "src/a.rs", "content": rows})),
     ("edit", "edit_file", json!({"path": "src/a.rs"})),
     ("server", "github__create_issue", json!({"title": "A"})),
     ("own", "use_command", json!({"name": "image"})),
@@ -390,15 +401,21 @@ fn transcript_opens_no_step_that_has_failed() {
     let mut chat = long(12);
     chat.said("Do it.");
     chat.begins(&scene::codex());
+    chat.text("I begin.");
     chat.calls(call, tool, arguments);
     let stage = with(chat);
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
-    screen.settle();
+    let read = reply(&mut screen, "I begin.");
+    all_are_folded(&mut screen, &[]);
+    let line = all(&screen, "step-").pop().unwrap();
+    let places = |screen: &mut Screen<'_>| [&read, &line].map(|id| (screen.bounds(id).y, screen.bounds(id).height));
+    let stood = places(&mut screen);
     stage.chat(CSV, |chat| chat.fails(call, "the reason"));
     let result = if call == "mail" { "not delivered" } else { "failed" };
     screen.awaits(result);
     all_are_folded(&mut screen, &[result]);
+    assert_eq!(places(&mut screen), stood, "{call}");
     stage.chat(CSV, |chat| chat.ends(Ended::Done));
     all_are_folded(&mut screen, &[result]);
     screen.open(ROUTES);
@@ -894,7 +911,7 @@ fn transcript_leaves_the_keys_to_the_box_that_has_the_focus() {
   screen.open(CSV);
   let short = opened(&mut screen, "cargo fmt");
   let output = opened(&mut screen, "cargo test");
-  let file = format!("{}-file", step(&mut screen, "Writing rows.rs"));
+  let file = opens(&mut screen, "Writing rows.rs", "file");
   screen.awaits("line 200.");
   screen.awaits("row 1;");
 
@@ -1015,6 +1032,9 @@ fn transcript_shows_a_file_while_it_is_written() {
   screen.open(CSV);
   let writing = step(&mut screen, "Writing rows.rs");
   let file = format!("{writing}-file");
+  screen.settle();
+  assert!(!screen.is_there(&file), "it does not open by itself");
+  screen.click(&writing);
   screen.awaits_id(&file);
   assert!(screen.shows("let row_1 = 1;"), "of a long one the beginning is there");
   assert!(!screen.shows("let row_40 = 40;"));
@@ -1053,7 +1073,7 @@ fn transcript_shows_the_words_only_once_that_are_said_anew() {
 }
 
 #[test]
-fn transcript_folds_a_file_that_is_no_longer_written() {
+fn transcript_keeps_a_file_folded_that_is_no_longer_written() {
   for (how, says) in [(Ended::Stopped, "stopped"), (Ended::Interrupted, "broke off")] {
     let mut chat = begun("Write the rows.");
     let written = json!({"path": "src/rows.rs", "content": "let row = 1;\n"});
@@ -1061,7 +1081,7 @@ fn transcript_folds_a_file_that_is_no_longer_written() {
     let stage = with(chat);
     let mut screen = Screen::on(&stage);
     screen.open(CSV);
-    screen.awaits("let row = 1;");
+    step(&mut screen, "Writing rows.rs");
     stage.chat(CSV, |chat| chat.ends(how));
     let stopped = step(&mut screen, says);
     screen.settle();
@@ -1470,13 +1490,9 @@ fn transcript_leaves_the_wheel_to_a_box_that_can_go_up_or_down() {
   let stage = with(chat);
   let mut screen = Screen::on(&stage);
   screen.open(CSV);
-  let [short, output] = ["cargo fmt", "cargo test"].map(|command| {
-    let line = step(&mut screen, command);
-    tabs_to(&mut screen, &line);
-    screen.key("Enter");
-    format!("{line}-output")
-  });
-  let file = format!("{}-file", step(&mut screen, "Writing rows.rs"));
+  let short = opened(&mut screen, "cargo fmt");
+  let output = opened(&mut screen, "cargo test");
+  let file = opens(&mut screen, "Writing rows.rs", "file");
   screen.awaits("line 200.");
   screen.awaits("row 1;");
   screen.key("End");
@@ -2131,8 +2147,9 @@ fn transcript_shows_the_lines_of_a_helper_from_its_task_on() {
   *chat.lock().unwrap() = Some(shown(&screen));
   screen.resize(519, 700);
   screen.awaits_id("lines-of-1");
-  let writing = step(&mut screen, "Writing csv_rows.rs");
-  let file = screen.bounds(&format!("{writing}-file"));
+  let file = opens(&mut screen, "Writing csv_rows.rs", "file");
+  screen.settle();
+  let file = screen.bounds(&file);
   assert_eq!(file.width, 519.0 - 24.0);
   assert_eq!(file.height, 256.0, "twelve lines of it");
   assert!(screen.shows("DeepSeek") && screen.shows("Read error.rs"));

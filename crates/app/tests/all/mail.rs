@@ -225,8 +225,17 @@ fn mail_to_a_helper_is_shown_in_its_pane_and_the_helper_waits_for_its_agent() {
   screen.settle();
   screen.wait(TO_SEE_IT);
   screen.awaits("Leave the old files.");
-  assert!(screen.shows("Which year is it for?"));
+  assert!(screen.shows("Waiting for") && !screen.shows("Which year is it for?"));
+  screen.click_text("Asked");
+  screen.awaits("Which year is it for?");
   screen.picture("mail-helper-waits");
+  screen.click_text("Asked");
+  screen.until("it is folded", |screen| !screen.shows("Which year is it for?"));
+  stage.chat(CSV, |chat| {
+    chat.as_helper(DOCS, |chat| chat.fails("q1", "Nobody can be asked."));
+  });
+  screen.until("it waits no more", |screen| !screen.shows("Waiting for"));
+  assert!(!screen.shows("Which year is it for?") && !screen.shows("Nobody can be asked."));
 }
 
 fn writes(may_do_more: Option<Mode>) -> Question {
