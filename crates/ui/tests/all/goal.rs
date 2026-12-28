@@ -263,9 +263,10 @@ fn goal_line_keeps_its_buttons_where_there_is_little_room() {
   let shown = Shown::new(at_work(Some("3 tests fail")));
   shown.change(|goal| {
     goal.condition = "Every page of the timetable says when the last boat goes.\nAlso in winter.".into();
-    goal.check = Check::Command(Run::in_folder_of_chat(
-      "cargo test --workspace --all-features -- --nocapture",
-    ));
+    goal.check = Check::Command(Run {
+      folder: Some("packages/timetable".into()),
+      ..Run::in_folder_of_chat("cargo test --workspace --all-features -- --nocapture")
+    });
   });
   for width in [400, 520, WIDTH] {
     let mut screen = shown.screen(width);

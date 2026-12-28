@@ -29,6 +29,7 @@ const HIGH: f32 = 44.0;
 const CHECKS: f32 = 300.0;
 const MORE: f32 = 320.0;
 const WIDEST_CHECK: f32 = 220.0;
+const WIDEST_WITH_FOLDER: f32 = 320.0;
 const LEAST_OF_A_CHECK: f32 = 60.0;
 const MINUTE: u64 = 60_000;
 
@@ -315,8 +316,12 @@ impl Line {
         }
       };
     }
+    let widest = match &goal.check {
+      Check::Command(Run { folder: Some(_), .. }) => WIDEST_WITH_FOLDER,
+      _ => WIDEST_CHECK,
+    };
     let shown = Row::new()
-      .max_width(WIDEST_CHECK)
+      .max_width(widest)
       .flex_shrink(1.0)
       .shrink_limit(ShrinkLimit::ContentOr(LEAST_OF_A_CHECK))
       .child(button)
