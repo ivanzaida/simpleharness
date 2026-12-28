@@ -1695,3 +1695,20 @@ fn notches(down: i32, right: i32) -> impl Iterator<Item = (i32, i32)> {
   let turns = down.unsigned_abs().max(right.unsigned_abs());
   (0..turns).map(move |turn| (notch(down, turn), notch(right, turn)))
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn hands_rest_for_less_only_once_a_set_value_was_read_back() {
+    let set = Action::Set {
+      target: Target::Control(1),
+      value: "paid".into(),
+    };
+    let press = Action::Press(Target::Control(1));
+    assert_eq!(long_enough(&set, Went::Arrived), QUIET_ONCE_SET);
+    assert_eq!(long_enough(&set, Went::NotTold), QUIET);
+    assert_eq!(long_enough(&press, Went::Arrived), QUIET);
+  }
+}

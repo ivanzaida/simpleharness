@@ -408,6 +408,29 @@ For each of the 17 inputs of the form that is 0.17 s of waiting, 0.15 s of captu
 table it is 0.30, 0.66 and 1.62 s. So the table is slow because its controls are read, wherever that happens: `look`, `since`, `aim`
 and `changed` together are 30 of its 37 seconds.
 
+What each step made of it, again the middle of five runs. From the third line on other builds ran on the PC now and then, and the
+same program took up to 5 s more or less for the table. So less than a second is no result there.
+
+| after | form | table | what it saved |
+|---|---:|---:|---|
+| nothing | 17 | 37 | |
+| few values are asked for one by one | 12 | 20 | `look`, `since`, `aim` and `changed` no longer search the window for values |
+| the quiet counts between the beginnings of two pictures | 12 | 24 | 0.4 s of `quiet` in the form; the table ran beside other builds |
+| what was read once the window had settled is not read again | 11 | 16 | nearly all of `look` and `since`: 1.3 s and 6.4 s |
+| 50 ms of rest and not 200 once a set value was read back | 10 and 11 | 17 and 19 | 0.6 s of `quiet` in the form; the table sets one cell |
+
+Tried and taken out again: to read only the card of a control before an act that needs no place on the screen, if the pixels are the
+same. The table took 16 to 20 s with it and 16 to 21 s without.
+
+The table does not get to 12 s. Each of its 5 acts reads all 375 controls twice, just before it and once it is quiet. WPF takes 0.5
+to 1 s for that, and at least 0.2 s even if only one property is asked for. What would save more, and what it costs:
+
+- Before an act read only the control and what holds it, and trust the pixels for the rest: up to 4 s. Then nobody sees that the
+  number stands beside another name than before if that is not in sight.
+- After an act leave out the reading if the pixels changed: nothing here, for the next look needs it. An agent that does not look
+  would save 1 s for each act, but hear less of what changed.
+- 50 ms of rest after every act: about 0.1 s for each. A list that fills after a moment would be read half full.
+
 ## Left out
 
 For the third part, found while this one was built:
